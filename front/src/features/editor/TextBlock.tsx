@@ -7,6 +7,8 @@ import type { Block } from '@/lib/types'
 import type { RichTextRun } from '@/lib/types'
 import { updateBlock } from '@/lib/api'
 import { FloatingToolbar } from './FloatingToolbar'
+import { SlashCommandMenu } from './SlashCommandMenu'
+import type { BlockTypeDefinition } from './blockTypes'
 import './prosemirror.css'
 
 const AUTOSAVE_DELAY = 500
@@ -15,6 +17,7 @@ interface TextBlockProps {
   block: Block
   onEnterAtEnd: (blockId: string) => void
   onBackspaceAtStart: (blockId: string) => void
+  onSlashSelect?: (blockId: string, blockType: BlockTypeDefinition, deleteSlashText: () => void) => void
   onFocusRef?: (ref: { focus: () => void }) => void
 }
 
@@ -22,6 +25,7 @@ export function TextBlock({
   block,
   onEnterAtEnd,
   onBackspaceAtStart,
+  onSlashSelect,
   onFocusRef,
 }: TextBlockProps) {
   const [editorView, setEditorView] = useState<import('prosemirror-view').EditorView | null>(null)
@@ -69,13 +73,20 @@ export function TextBlock({
     onBackspaceAtStart(block.id)
   }, [block.id, onBackspaceAtStart])
 
-  const { editorRef, viewRef } = useProseMirror({
+  const { editorRef, viewRef, slashMenu, closeSlashMenu, deleteSlashText } = useProseMirror({
     initialDoc,
     onUpdate: handleUpdate,
     onEnterAtEnd: handleEnterAtEnd,
     onBackspaceAtStart: handleBackspaceAtStart,
     onViewReady: setEditorView,
   })
+
+  const handleSlashSelect = useCallback(
+    (blockType: BlockTypeDefinition) => {
+      onSlashSelect?.(block.id, blockType, deleteSlashText)
+    },
+    [block.id, onSlashSelect, deleteSlashText],
+  )
 
   // Expose focus method to parent
   useEffect(() => {
@@ -96,6 +107,14 @@ export function TextBlock({
   return (
     <div className="text-block relative" data-block-id={block.id}>
       <FloatingToolbar view={editorView} />
+      {slashMenu && (
+        <SlashCommandMenu
+          query={slashMenu.query}
+          position={slashMenu.position}
+          onSelect={handleSlashSelect}
+          onClose={closeSlashMenu}
+        />
+      )}
       <div ref={editorRef} />
     </div>
   )

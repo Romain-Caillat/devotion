@@ -305,3 +305,104 @@ async fn update_block_with_rich_text_persists() {
     assert_eq!(rt[0]["text"], "hello");
     assert_eq!(rt[0]["marks"][0]["type"], "bold");
 }
+
+#[tokio::test]
+async fn create_child_with_type_heading_returns_201() {
+    let Some(pool) = setup_pool().await else { return };
+    let page = create_test_page(&pool).await;
+
+    let app = app(pool);
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(&format!("/api/blocks/{}/children", page.id))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "type": "heading" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["data"]["type"], "heading");
+    assert_eq!(json["data"]["properties"]["level"], 1);
+    assert_eq!(json["data"]["properties"]["rich_text"], serde_json::json!([]));
+}
+
+#[tokio::test]
+async fn create_child_with_invalid_type_returns_400() {
+    let Some(pool) = setup_pool().await else { return };
+    let page = create_test_page(&pool).await;
+
+    let app = app(pool);
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(&format!("/api/blocks/{}/children", page.id))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "type": "invalid-type" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn create_child_without_type_defaults_to_text() {
+    let Some(pool) = setup_pool().await else { return };
+    let page = create_test_page(&pool).await;
+
+    let app = app(pool);
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(&format!("/api/blocks/{}/children", page.id))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["data"]["type"], "text");
+}
+
+#[tokio::test]
+async fn create_child_with_type_page_returns_400() {
+    let Some(pool) = setup_pool().await else { return };
+    let page = create_test_page(&pool).await;
+
+    let app = app(pool);
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(&format!("/api/blocks/{}/children", page.id))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "type": "page" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}

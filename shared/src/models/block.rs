@@ -51,6 +51,44 @@ impl std::fmt::Display for BlockType {
     }
 }
 
+impl std::str::FromStr for BlockType {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        serde_json::from_value(serde_json::Value::String(s.to_string()))
+            .map_err(|_| format!("Invalid block type: {s}"))
+    }
+}
+
+impl BlockType {
+    /// Returns the default JSONB properties for a new block of this type.
+    pub fn default_properties(&self) -> serde_json::Value {
+        match self {
+            BlockType::Page => serde_json::json!({ "title": "Untitled" }),
+            BlockType::Text => serde_json::json!({ "rich_text": [] }),
+            BlockType::Heading => serde_json::json!({ "rich_text": [], "level": 1 }),
+            BlockType::BulletList => serde_json::json!({ "rich_text": [] }),
+            BlockType::NumberedList => serde_json::json!({ "rich_text": [] }),
+            BlockType::ToggleList => serde_json::json!({ "rich_text": [] }),
+            BlockType::Image => serde_json::json!({ "url": "" }),
+            BlockType::Video => serde_json::json!({ "url": "" }),
+            BlockType::Embed => serde_json::json!({ "url": "" }),
+            BlockType::Code => serde_json::json!({ "rich_text": [], "language": "" }),
+            BlockType::Quote => serde_json::json!({ "rich_text": [] }),
+            BlockType::Divider => serde_json::json!({}),
+            BlockType::Table => serde_json::json!({ "rows": [] }),
+            BlockType::Callout => serde_json::json!({ "rich_text": [], "icon": "💡" }),
+            BlockType::Collection => serde_json::json!({ "schema": {} }),
+            BlockType::CollectionView => serde_json::json!({ "view_type": "table" }),
+        }
+    }
+
+    /// Block types that can be created as children of a page via the slash command.
+    pub fn is_child_block_type(&self) -> bool {
+        !matches!(self, BlockType::Page | BlockType::Collection | BlockType::CollectionView)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

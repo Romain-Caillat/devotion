@@ -42,13 +42,28 @@ pub struct CreateChildQuery {
     pub after_sort_order: Option<f64>,
 }
 
+#[derive(Deserialize, Default)]
+pub struct CreateChildBody {
+    #[serde(rename = "type", default = "default_block_type")]
+    pub block_type: String,
+}
+
+fn default_block_type() -> String {
+    "text".to_string()
+}
+
 pub async fn create_child_block(
     State(pool): State<PgPool>,
     Path(page_id): Path<Uuid>,
     axum::extract::Query(query): axum::extract::Query<CreateChildQuery>,
+    body: Option<Json<CreateChildBody>>,
 ) -> Result<impl IntoResponse, AppError> {
+    let block_type = body
+        .map(|b| b.0.block_type)
+        .unwrap_or_else(|| "text".to_string());
     let block =
-        block_service::create_text_block(&pool, page_id, query.after_sort_order).await?;
+        block_service::create_typed_child_block(&pool, page_id, &block_type, query.after_sort_order)
+            .await?;
     Ok((StatusCode::CREATED, Json(json!({ "data": block }))))
 }
 
