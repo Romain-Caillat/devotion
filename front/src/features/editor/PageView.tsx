@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import { getPage, updateBlock } from '@/lib/api'
 import type { Block } from '@/lib/types'
+import { BlockEditor } from './BlockEditor'
 
 const AUTOSAVE_DELAY = 500
 
@@ -99,18 +100,20 @@ export function PageView({ onPageUpdated }: PageViewProps) {
   }
 
   return (
-    <div className="flex-1 overflow-y-auto p-12">
-      <input
-        ref={titleRef}
-        type="text"
-        value={title}
-        onChange={(e) => handleTitleChange(e.target.value)}
-        placeholder="Untitled"
-        className="w-full border-none bg-transparent text-4xl font-bold tracking-tight text-foreground outline-none placeholder:text-muted-foreground"
-        aria-label="Page title"
-      />
-      <div className="mt-6 min-h-[200px] text-muted-foreground">
-        <p className="text-sm italic">Start typing or press / for commands...</p>
+    <div className="flex-1 overflow-y-auto px-4 py-8 md:px-12 md:py-12">
+      <div className="mx-auto max-w-[720px]">
+        <input
+          ref={titleRef}
+          type="text"
+          value={title}
+          onChange={(e) => handleTitleChange(e.target.value)}
+          placeholder="Untitled"
+          className="w-full border-none bg-transparent text-4xl font-bold tracking-tight text-foreground outline-none placeholder:text-muted-foreground"
+          aria-label="Page title"
+        />
+        <div className="mt-6 min-h-[200px]">
+          <BlockEditor pageId={id!} />
+        </div>
       </div>
     </div>
   )

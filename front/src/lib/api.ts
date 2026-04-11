@@ -35,3 +35,26 @@ export function updateBlock(
 export function listPages(): Promise<Block[]> {
   return request<Block[]>('/blocks/pages')
 }
+
+export async function deleteBlock(id: string): Promise<void> {
+  const response = await fetch(`${API_BASE}/blocks/${id}`, { method: 'DELETE' })
+  if (!response.ok) {
+    const json = await response.json()
+    throw new Error(json.error?.message ?? 'Delete failed')
+  }
+}
+
+export function createChildBlock(
+  pageId: string,
+  afterSortOrder?: number,
+): Promise<Block> {
+  const query =
+    afterSortOrder != null ? `?after_sort_order=${afterSortOrder}` : ''
+  return request<Block>(`/blocks/${pageId}/children${query}`, {
+    method: 'POST',
+  })
+}
+
+export function listChildBlocks(pageId: string): Promise<Block[]> {
+  return request<Block[]>(`/blocks/${pageId}/children`)
+}

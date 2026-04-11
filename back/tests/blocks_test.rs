@@ -15,9 +15,21 @@ fn app(pool: PgPool) -> Router {
         .route(
             "/api/blocks/{id}",
             get(devotion_back::api::rest::blocks::get_block)
-                .patch(devotion_back::api::rest::blocks::update_block),
+                .patch(devotion_back::api::rest::blocks::update_block)
+                .delete(devotion_back::api::rest::blocks::delete_block),
+        )
+        .route(
+            "/api/blocks/{page_id}/children",
+            post(devotion_back::api::rest::blocks::create_child_block)
+                .get(devotion_back::api::rest::blocks::list_children),
         )
         .with_state(pool)
+}
+
+async fn create_test_page(pool: &PgPool) -> devotion_back::db::blocks::BlockRow {
+    devotion_back::services::block_service::create_page(pool)
+        .await
+        .unwrap()
 }
 
 async fn setup_pool() -> Option<PgPool> {
@@ -37,7 +49,11 @@ async fn setup_pool() -> Option<PgPool> {
         .run(&pool)
         .await
         .expect("Failed to run migrations");
-    // Clean up test data
+    // Clean up test data (children first to avoid FK issues)
+    sqlx::query("DELETE FROM blocks WHERE type != 'page'")
+        .execute(&pool)
+        .await
+        .ok();
     sqlx::query("DELETE FROM blocks WHERE type = 'page'")
         .execute(&pool)
         .await
@@ -158,4 +174,134 @@ async fn list_pages_includes_created_page() {
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let pages = json["data"].as_array().unwrap();
     assert!(pages.iter().any(|p| p["id"] == block.id.to_string()));
+}
+
+#[tokio::test]
+async fn create_child_block_returns_201() {
+    let Some(pool) = setup_pool().await else { return };
+    let page = create_test_page(&pool).await;
+
+    let app = app(pool);
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(&format!("/api/blocks/{}/children", page.id))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["data"]["type"], "text");
+    assert_eq!(json["data"]["parentId"], page.id.to_string());
+    assert_eq!(json["data"]["properties"]["rich_text"], serde_json::json!([]));
+}
+
+#[tokio::test]
+async fn list_children_returns_ordered_blocks() {
+    let Some(pool) = setup_pool().await else { return };
+    let page = create_test_page(&pool).await;
+
+    // Create two child blocks
+    devotion_back::services::block_service::create_text_block(&pool, page.id, None)
+        .await
+        .unwrap();
+    devotion_back::services::block_service::create_text_block(&pool, page.id, None)
+        .await
+        .unwrap();
+
+    let app = app(pool);
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri(&format!("/api/blocks/{}/children", page.id))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let children = json["data"].as_array().unwrap();
+    assert!(children.len() >= 2);
+    // Verify ordered by sort_order
+    let s1 = children[0]["sortOrder"].as_f64().unwrap();
+    let s2 = children[1]["sortOrder"].as_f64().unwrap();
+    assert!(s1 < s2);
+}
+
+#[tokio::test]
+async fn create_child_under_non_page_returns_400() {
+    let Some(pool) = setup_pool().await else { return };
+    let page = create_test_page(&pool).await;
+
+    // Create a text child first
+    let text_block = devotion_back::services::block_service::create_text_block(&pool, page.id, None)
+        .await
+        .unwrap();
+
+    // Try to create child under a text block (not a page)
+    let app = app(pool);
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(&format!("/api/blocks/{}/children", text_block.id))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn update_block_with_rich_text_persists() {
+    let Some(pool) = setup_pool().await else { return };
+    let page = create_test_page(&pool).await;
+    let text_block = devotion_back::services::block_service::create_text_block(&pool, page.id, None)
+        .await
+        .unwrap();
+
+    let rich_text = serde_json::json!({
+        "properties": {
+            "rich_text": [
+                { "type": "text", "text": "hello", "marks": [{ "type": "bold" }] }
+            ]
+        }
+    });
+
+    let app = app(pool);
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(&format!("/api/blocks/{}", text_block.id))
+                .header("content-type", "application/json")
+                .body(Body::from(rich_text.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let rt = &json["data"]["properties"]["rich_text"];
+    assert!(rt.is_array());
+    assert_eq!(rt[0]["text"], "hello");
+    assert_eq!(rt[0]["marks"][0]["type"], "bold");
 }
