@@ -47,11 +47,14 @@ export async function deleteBlock(id: string): Promise<void> {
 export function createChildBlock(
   pageId: string,
   afterSortOrder?: number,
+  blockType?: string,
 ): Promise<Block> {
   const query =
     afterSortOrder != null ? `?after_sort_order=${afterSortOrder}` : ''
+  const body = blockType ? JSON.stringify({ type: blockType }) : undefined
   return request<Block>(`/blocks/${pageId}/children${query}`, {
     method: 'POST',
+    body,
   })
 }
 

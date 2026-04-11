@@ -1,5 +1,6 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
+use devotion_shared::models::block::BlockType;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -21,6 +22,25 @@ pub async fn create_text_block(
     page_id: Uuid,
     after_sort_order: Option<f64>,
 ) -> Result<BlockRow, AppError> {
+    create_typed_child_block(pool, page_id, "text", after_sort_order).await
+}
+
+pub async fn create_typed_child_block(
+    pool: &PgPool,
+    page_id: Uuid,
+    block_type_str: &str,
+    after_sort_order: Option<f64>,
+) -> Result<BlockRow, AppError> {
+    let block_type: BlockType = block_type_str
+        .parse()
+        .map_err(|e: String| AppError::ValidationError(e))?;
+
+    if !block_type.is_child_block_type() {
+        return Err(AppError::ValidationError(format!(
+            "Cannot create {block_type_str} as a child block"
+        )));
+    }
+
     let parent = blocks::get_block(pool, page_id).await?;
     if parent.block_type != "page" {
         return Err(AppError::ValidationError(format!(
@@ -29,17 +49,16 @@ pub async fn create_text_block(
     }
     let sort_order = match after_sort_order {
         Some(after) => {
-            // Find the next block's sort_order to compute midpoint
             let next = blocks::next_sort_order_after(pool, page_id, after).await?;
             match next {
                 Some(next_so) => (after + next_so) / 2.0,
-                None => after + 1.0, // No block after — append
+                None => after + 1.0,
             }
         }
         None => blocks::max_child_sort_order(pool, page_id).await? + 1.0,
     };
-    let properties = serde_json::json!({ "rich_text": [] });
-    blocks::create_child_block(pool, page_id, "text", properties, sort_order).await
+    let properties = block_type.default_properties();
+    blocks::create_child_block(pool, page_id, block_type_str, properties, sort_order).await
 }
 
 pub async fn list_page_blocks(pool: &PgPool, page_id: Uuid) -> Result<Vec<BlockRow>, AppError> {
@@ -67,17 +86,32 @@ pub async fn update_block_properties(
     id: Uuid,
     properties: serde_json::Value,
 ) -> Result<BlockRow, AppError> {
+    let block = blocks::get_block(pool, id).await?;
     // Validate: only allow known property keys
     if let Some(obj) = properties.as_object() {
         for key in obj.keys() {
             match key.as_str() {
-                "title" | "rich_text" => {}
+                "title" | "rich_text" | "level" | "language" | "icon" => {}
                 _ => {
                     return Err(AppError::ValidationError(format!(
                         "Unknown property: {key}"
                     )));
                 }
             }
+        }
+        // Cross-validate: level only allowed on heading blocks
+        if obj.contains_key("level") && block.block_type != "heading" {
+            return Err(AppError::ValidationError(format!(
+                "Property 'level' is not valid for block type '{}'",
+                block.block_type
+            )));
+        }
+        // Cross-validate: language only allowed on code blocks
+        if obj.contains_key("language") && block.block_type != "code" {
+            return Err(AppError::ValidationError(format!(
+                "Property 'language' is not valid for block type '{}'",
+                block.block_type
+            )));
         }
         // Validate title if present
         if let Some(title) = obj.get("title") {
