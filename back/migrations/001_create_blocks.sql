@@ -16,3 +16,15 @@ CREATE TABLE blocks (
 CREATE INDEX idx_blocks_parent_id ON blocks(parent_id);
 CREATE INDEX idx_blocks_type ON blocks(type);
 CREATE INDEX idx_blocks_alive ON blocks(alive) WHERE alive = true;
+
+CREATE OR REPLACE FUNCTION set_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = now();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER blocks_set_updated_at
+    BEFORE UPDATE ON blocks
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();

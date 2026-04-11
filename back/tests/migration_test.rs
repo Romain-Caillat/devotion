@@ -1,12 +1,14 @@
 /// Integration test: verifies blocks table exists after migration.
 /// Requires a running PostgreSQL instance (set DATABASE_URL env var).
+/// Skipped (not failed) when DATABASE_URL is unset — CI must set it explicitly.
 /// Run with: DATABASE_URL=postgres://devotion:devotion_dev@localhost:5432/devotion cargo test --test migration_test
 #[tokio::test]
 async fn blocks_table_exists_after_migration() {
     let database_url = match std::env::var("DATABASE_URL") {
         Ok(url) => url,
         Err(_) => {
-            eprintln!("DATABASE_URL not set, skipping migration test");
+            eprintln!("⚠ DATABASE_URL not set — SKIPPING migration_test (not a pass!)");
+            eprintln!("  Set DATABASE_URL to run this integration test.");
             return;
         }
     };

@@ -1,6 +1,6 @@
 # Story 1.1: Project Setup & First Page Render
 
-Status: review
+Status: done
 
 ## Story
 
