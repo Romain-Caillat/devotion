@@ -1,5 +1,5 @@
 [jobs.run]
-command = ["cargo", "run", "--package", "devotion_back"]
+command = ["cargo", "run", "--manifest-path", "back/Cargo.toml"]
 need_stdout = true
 watch = ["back/src", "shared/src"]
 
