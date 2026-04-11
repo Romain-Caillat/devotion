@@ -5,26 +5,35 @@ import type { Block } from '@/lib/types'
 
 const AUTOSAVE_DELAY = 500
 
-export function PageView() {
+interface PageViewProps {
+  onPageUpdated?: (block: Block) => void
+}
+
+export function PageView({ onPageUpdated }: PageViewProps) {
   const { id } = useParams<{ id: string }>()
   const [page, setPage] = useState<Block | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const titleRef = useRef<HTMLInputElement>(null)
   const isNewPage = useRef(false)
+  const lastSavedTitle = useRef('')
 
   useEffect(() => {
     if (!id) return
     setLoading(true)
+    setError(null)
     getPage(id)
       .then((p) => {
         setPage(p)
         const t = (p.properties.title as string) || ''
         setTitle(t)
+        lastSavedTitle.current = t
         if (t === 'Untitled' || t === '') {
           isNewPage.current = true
         }
       })
+      .catch((e) => setError(e.message ?? 'Failed to load page'))
       .finally(() => setLoading(false))
   }, [id])
 
@@ -43,26 +52,40 @@ export function PageView() {
     [],
   )
 
-  // Auto-save debounced 500ms
+  // Auto-save debounced 500ms — uses lastSavedTitle ref to avoid re-trigger loop
   useEffect(() => {
     if (!id || !page) return
     const currentTitle = title
-    if (currentTitle === (page.properties.title as string)) return
+    if (currentTitle === lastSavedTitle.current) return
 
     const timer = setTimeout(() => {
-      updateBlock(id, { title: currentTitle }).then((updated) => {
-        setPage(updated)
-      })
+      updateBlock(id, { title: currentTitle })
+        .then((updated) => {
+          lastSavedTitle.current = currentTitle
+          setPage(updated)
+          onPageUpdated?.(updated)
+        })
+        .catch(() => {
+          // Silently retry on next keystroke — no user disruption for transient errors
+        })
     }, AUTOSAVE_DELAY)
 
     return () => clearTimeout(timer)
-  }, [id, title, page])
+  }, [id, title]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) {
     return (
       <div className="flex-1 p-12">
         <div className="h-10 w-64 animate-pulse rounded bg-muted" />
         <div className="mt-4 h-4 w-96 animate-pulse rounded bg-muted" />
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="flex flex-1 items-center justify-center text-muted-foreground">
+        <p>{error}</p>
       </div>
     )
   }

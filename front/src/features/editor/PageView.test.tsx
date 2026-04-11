@@ -28,13 +28,15 @@ const testPage = {
 }
 
 function renderPageView(pageId = 'test-uuid-1') {
-  return render(
+  const onPageUpdated = vi.fn()
+  const result = render(
     <MemoryRouter initialEntries={[`/page/${pageId}`]}>
       <Routes>
-        <Route path="page/:id" element={<PageView />} />
+        <Route path="page/:id" element={<PageView onPageUpdated={onPageUpdated} />} />
       </Routes>
     </MemoryRouter>,
   )
+  return { ...result, onPageUpdated }
 }
 
 describe('PageView', () => {
@@ -50,29 +52,37 @@ describe('PageView', () => {
   })
 
   it('shows skeleton while loading', () => {
-    mockGetPage.mockReturnValue(new Promise(() => {})) // never resolves
+    mockGetPage.mockReturnValue(new Promise(() => {}))
     renderPageView()
     expect(document.querySelector('.animate-pulse')).toBeTruthy()
   })
 
   it('auto-saves title after debounce', async () => {
-    renderPageView()
+    const { onPageUpdated } = renderPageView()
     const input = await screen.findByDisplayValue('My Test Page')
 
     await act(async () => {
       fireEvent.change(input, { target: { value: 'New Title' } })
     })
 
-    // Should not have called update yet
     expect(mockUpdateBlock).not.toHaveBeenCalled()
 
-    // Wait for debounce (500ms + buffer)
     await waitFor(
       () => {
         expect(mockUpdateBlock).toHaveBeenCalledWith('test-uuid-1', { title: 'New Title' })
       },
       { timeout: 2000 },
     )
+
+    await waitFor(() => {
+      expect(onPageUpdated).toHaveBeenCalled()
+    })
+  })
+
+  it('shows error when page load fails', async () => {
+    mockGetPage.mockRejectedValue(new Error('Network error'))
+    renderPageView()
+    expect(await screen.findByText('Network error')).toBeInTheDocument()
   })
 
   it('passes axe-core accessibility check', async () => {

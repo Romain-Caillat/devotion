@@ -24,12 +24,19 @@ function EmptyState({ onCreatePage }: { onCreatePage: () => void }) {
 
 function Layout() {
   const [pages, setPages] = useState<Block[]>([])
+  const [creating, setCreating] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const navigate = useNavigate()
   const params = useParams()
   const activePageId = params['*']?.replace('page/', '')
 
   const refreshPages = useCallback(() => {
-    listPages().then(setPages).catch(() => {})
+    listPages()
+      .then((p) => {
+        setPages(p)
+        setLoadError(null)
+      })
+      .catch((e) => setLoadError(e.message ?? 'Failed to load pages'))
   }, [])
 
   useEffect(() => {
@@ -37,10 +44,18 @@ function Layout() {
   }, [refreshPages])
 
   const handleCreatePage = useCallback(async () => {
-    const page = await createPage()
-    setPages((prev) => [page, ...prev])
-    navigate(`/page/${page.id}`)
-  }, [navigate])
+    if (creating) return
+    setCreating(true)
+    try {
+      const page = await createPage()
+      setPages((prev) => [page, ...prev])
+      navigate(`/page/${page.id}`)
+    } catch {
+      // Page creation failed — user can retry
+    } finally {
+      setCreating(false)
+    }
+  }, [creating, navigate])
 
   const handleSelectPage = useCallback(
     (id: string) => {
@@ -48,6 +63,10 @@ function Layout() {
     },
     [navigate],
   )
+
+  const handlePageUpdated = useCallback((updated: Block) => {
+    setPages((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+  }, [])
 
   return (
     <div className="flex h-screen bg-background text-foreground">
@@ -57,10 +76,17 @@ function Layout() {
         onCreatePage={handleCreatePage}
         onSelectPage={handleSelectPage}
       />
-      <Routes>
-        <Route index element={<EmptyState onCreatePage={handleCreatePage} />} />
-        <Route path="page/:id" element={<PageView />} />
-      </Routes>
+      {loadError && (
+        <div className="flex flex-1 items-center justify-center text-muted-foreground">
+          <p>{loadError}</p>
+        </div>
+      )}
+      {!loadError && (
+        <Routes>
+          <Route index element={<EmptyState onCreatePage={handleCreatePage} />} />
+          <Route path="page/:id" element={<PageView onPageUpdated={handlePageUpdated} />} />
+        </Routes>
+      )}
     </div>
   )
 }

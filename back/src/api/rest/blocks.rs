@@ -33,9 +33,15 @@ pub async fn update_block(
     Path(id): Path<Uuid>,
     Json(body): Json<UpdateBlockBody>,
 ) -> Result<impl IntoResponse, AppError> {
-    let title = body.properties.get("title")
-        .and_then(|v| v.as_str())
-        .unwrap_or("Untitled");
+    let title = match body.properties.get("title") {
+        Some(v) => v
+            .as_str()
+            .ok_or_else(|| AppError::ValidationError("title must be a string".into()))?,
+        None => return Err(AppError::ValidationError("properties.title is required".into())),
+    };
+    if title.len() > 512 {
+        return Err(AppError::ValidationError("Title exceeds 512 characters".into()));
+    }
     let block = block_service::update_page_title(&pool, id, title).await?;
     Ok(Json(json!({ "data": block })))
 }

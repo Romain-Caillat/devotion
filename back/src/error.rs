@@ -17,7 +17,11 @@ impl IntoResponse for AppError {
             AppError::ValidationError(msg) => (StatusCode::BAD_REQUEST, "VALIDATION_ERROR", msg),
             AppError::InternalError(msg) => {
                 tracing::error!("Internal error: {msg}");
-                (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", msg)
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "INTERNAL_ERROR",
+                    "An internal error occurred".to_string(),
+                )
             }
         };
         (
@@ -66,9 +70,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn internal_error_returns_500() {
-        let (status, json) = error_to_json(AppError::InternalError("boom".into())).await;
+    async fn internal_error_returns_500_with_generic_message() {
+        let (status, json) = error_to_json(AppError::InternalError("secret db error".into())).await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(json["error"]["code"], "INTERNAL_ERROR");
+        assert_eq!(json["error"]["message"], "An internal error occurred");
     }
 }
