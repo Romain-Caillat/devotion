@@ -21,6 +21,7 @@ import { ListKit } from '@/components/editor/plugins/list-kit';
 import { MarkdownKit } from '@/components/editor/plugins/markdown-kit';
 import { SlashKit } from '@/components/editor/plugins/slash-kit';
 import { ToggleKit } from '@/components/editor/plugins/toggle-kit';
+import { PageLinkKit } from '@/components/editor/plugins/page-link-kit';
 
 export const DevotionEditorKit = [
   // Block menu (drag handle + context menu)
@@ -31,6 +32,7 @@ export const DevotionEditorKit = [
   ...CodeBlockKit,
   ...ToggleKit,
   ...CalloutKit,
+  ...PageLinkKit,
   ...LinkKit,
 
   // Marks

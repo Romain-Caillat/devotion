@@ -5,6 +5,7 @@ import App from './App'
 
 // Mock the API module
 vi.mock('@/lib/api', () => ({
+  listPageTree: vi.fn().mockResolvedValue([]),
   listPages: vi.fn().mockResolvedValue([]),
   createPage: vi.fn().mockResolvedValue({
     id: 'test-uuid-1',

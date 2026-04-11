@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { BrowserRouter, Route, Routes, useNavigate, useParams } from 'react-router'
-import { Sidebar } from '@/features/sidebar'
+import { Sidebar, SidebarToggle } from '@/features/sidebar'
 import { PageView } from '@/features/editor'
-import { createPage, listPages } from '@/lib/api'
+import { createPage, listPageTree, movePage } from '@/lib/api'
 import type { Block } from '@/lib/types'
 
 function EmptyState({ onCreatePage }: { onCreatePage: () => void }) {
@@ -25,13 +25,14 @@ function EmptyState({ onCreatePage }: { onCreatePage: () => void }) {
 function Layout() {
   const [pages, setPages] = useState<Block[]>([])
   const [creating, setCreating] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const navigate = useNavigate()
   const params = useParams()
   const activePageId = params['*']?.replace('page/', '')
 
   const refreshPages = useCallback(() => {
-    listPages()
+    listPageTree()
       .then((p) => {
         setPages(p)
         setLoadError(null)
@@ -42,6 +43,18 @@ function Layout() {
   useEffect(() => {
     refreshPages()
   }, [refreshPages])
+
+  // Cmd+/ or Ctrl+/ to toggle sidebar
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === '/') {
+        e.preventDefault()
+        setSidebarCollapsed((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [])
 
   const handleCreatePage = useCallback(async () => {
     if (creating) return
@@ -68,14 +81,37 @@ function Layout() {
     setPages((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
   }, [])
 
+  const handleMovePage = useCallback(
+    async (id: string, parentId: string | null, sortOrder: number) => {
+      try {
+        const updated = await movePage(id, parentId, sortOrder)
+        setPages((prev) =>
+          prev.map((p) => (p.id === updated.id ? updated : p)),
+        )
+      } catch {
+        // Move failed — refresh to get correct state
+        refreshPages()
+      }
+    },
+    [refreshPages],
+  )
+
+  const handleToggleCollapse = useCallback(() => {
+    setSidebarCollapsed((prev) => !prev)
+  }, [])
+
   return (
     <div className="flex h-screen bg-background text-foreground">
       <Sidebar
         pages={pages}
         activePage={activePageId}
+        collapsed={sidebarCollapsed}
         onCreatePage={handleCreatePage}
         onSelectPage={handleSelectPage}
+        onMovePage={handleMovePage}
+        onToggleCollapse={handleToggleCollapse}
       />
+      {sidebarCollapsed && <SidebarToggle onClick={handleToggleCollapse} />}
       {loadError && (
         <div className="flex flex-1 items-center justify-center text-muted-foreground">
           <p>{loadError}</p>
@@ -84,7 +120,19 @@ function Layout() {
       {!loadError && (
         <Routes>
           <Route index element={<EmptyState onCreatePage={handleCreatePage} />} />
-          <Route path="page/:id" element={<PageView onPageUpdated={handlePageUpdated} />} />
+          <Route
+            path="page/:id"
+            element={
+              <PageView
+                onPageUpdated={handlePageUpdated}
+                onPageCreated={(newPage) => {
+                  setPages((prev) => [...prev, newPage])
+                }}
+                pages={pages}
+                onSelectPage={handleSelectPage}
+              />
+            }
+          />
         </Routes>
       )}
     </div>

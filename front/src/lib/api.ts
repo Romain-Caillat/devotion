@@ -61,3 +61,18 @@ export function createChildBlock(
 export function listChildBlocks(pageId: string): Promise<Block[]> {
   return request<Block[]>(`/blocks/${pageId}/children`)
 }
+
+export function listPageTree(): Promise<Block[]> {
+  return request<Block[]>('/blocks/pages/tree')
+}
+
+export function movePage(
+  id: string,
+  parentId: string | null,
+  sortOrder: number,
+): Promise<Block> {
+  return request<Block>(`/blocks/${id}/move`, {
+    method: 'PATCH',
+    body: JSON.stringify({ parentId, sortOrder }),
+  })
+}

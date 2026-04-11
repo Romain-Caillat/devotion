@@ -1,17 +1,59 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
-import { getPage, updateBlock } from '@/lib/api'
+import { createPage, getPage, updateBlock } from '@/lib/api'
 import type { Block } from '@/lib/types'
 import { PlateEditor } from './PlateEditor'
+import { PagePicker } from './PagePicker'
+import { Breadcrumbs } from '@/features/sidebar/Breadcrumbs'
 import type { Value } from 'platejs'
 
 const AUTOSAVE_DELAY = 500
 
-interface PageViewProps {
-  onPageUpdated?: (block: Block) => void
+function buildInitialContent(
+  content: Value | undefined,
+  pageId: string,
+  pages: Block[],
+): Value | undefined {
+  const childPages = pages
+    .filter((p) => p.parentId === pageId)
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+
+  if (childPages.length === 0) return content
+
+  const nodes = content && content.length > 0 ? [...content] : []
+
+  // Find which child pages already have a page_link block
+  const linkedIds = new Set<string>()
+  for (const node of nodes) {
+    if ((node as { type?: string }).type === 'page_link') {
+      const pid = (node as { pageId?: string }).pageId
+      if (pid) linkedIds.add(pid)
+    }
+  }
+
+  // Append page_link blocks for child pages not yet in content
+  for (const child of childPages) {
+    if (!linkedIds.has(child.id)) {
+      nodes.push({
+        type: 'page_link',
+        pageId: child.id,
+        title: (child.properties.title as string) || 'Untitled',
+        children: [{ text: '' }],
+      } as unknown as Value[number])
+    }
+  }
+
+  return nodes.length > 0 ? nodes : undefined
 }
 
-export function PageView({ onPageUpdated }: PageViewProps) {
+interface PageViewProps {
+  onPageUpdated?: (block: Block) => void
+  onPageCreated?: (block: Block) => void
+  pages?: Block[]
+  onSelectPage?: (id: string) => void
+}
+
+export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPage }: PageViewProps) {
   const { id } = useParams<{ id: string }>()
   const [page, setPage] = useState<Block | null>(null)
   const [loading, setLoading] = useState(true)
@@ -54,7 +96,6 @@ export function PageView({ onPageUpdated }: PageViewProps) {
     [],
   )
 
-  // Auto-save debounced 500ms — uses lastSavedTitle ref to avoid re-trigger loop
   useEffect(() => {
     if (!id || !page) return
     const currentTitle = title
@@ -67,13 +108,70 @@ export function PageView({ onPageUpdated }: PageViewProps) {
           setPage(updated)
           onPageUpdated?.(updated)
         })
-        .catch(() => {
-          // Silently retry on next keystroke — no user disruption for transient errors
-        })
+        .catch(() => {})
     }, AUTOSAVE_DELAY)
 
     return () => clearTimeout(timer)
   }, [id, title]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Listen for sub-page creation from slash menu
+  useEffect(() => {
+    const handler = async (e: Event) => {
+      if (!id) return
+      const detail = (e as CustomEvent).detail
+      try {
+        const subPage = await createPage()
+        const { movePage } = await import('@/lib/api')
+        const moved = await movePage(subPage.id, id, Date.now())
+        onPageCreated?.(moved)
+
+        // Insert a page_link block in the editor content
+        if (detail?.editor) {
+          const editor = detail.editor
+          editor.tf.insertNodes(
+            { type: 'page_link', pageId: moved.id, title: 'Untitled', children: [{ text: '' }] },
+            { select: true },
+          )
+        }
+      } catch {
+        // Sub-page creation failed
+      }
+    }
+    window.addEventListener('devotion:create-subpage', handler)
+    return () => window.removeEventListener('devotion:create-subpage', handler)
+  }, [id, onPageCreated])
+
+  // Listen for "Link to page" from slash menu
+  const [pagePicker, setPagePicker] = useState<{ editor: any; position: { top: number; left: number } } | null>(null)
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const { editor, position } = (e as CustomEvent).detail
+      setPagePicker({ editor, position })
+    }
+    window.addEventListener('devotion:link-to-page', handler)
+    return () => window.removeEventListener('devotion:link-to-page', handler)
+  }, [])
+
+  const handlePagePicked = useCallback((pickedPage: Block) => {
+    if (pagePicker?.editor) {
+      pagePicker.editor.tf.insertNodes(
+        { type: 'page_link', pageId: pickedPage.id, title: (pickedPage.properties.title as string) || 'Untitled', children: [{ text: '' }] },
+        { select: true },
+      )
+    }
+    setPagePicker(null)
+  }, [pagePicker])
+
+  // Listen for page navigation from page_link blocks
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const { pageId } = (e as CustomEvent).detail
+      onSelectPage?.(pageId)
+    }
+    window.addEventListener('devotion:navigate-page', handler)
+    return () => window.removeEventListener('devotion:navigate-page', handler)
+  }, [onSelectPage])
 
   if (loading) {
     return (
@@ -102,7 +200,18 @@ export function PageView({ onPageUpdated }: PageViewProps) {
 
   return (
     <div className="flex-1 overflow-y-auto px-4 py-8 md:px-12 md:py-12">
+      {pagePicker && (
+        <PagePicker
+          pages={pages}
+          position={pagePicker.position}
+          onSelect={handlePagePicked}
+          onClose={() => setPagePicker(null)}
+        />
+      )}
       <div className="mx-auto max-w-[720px]">
+        {id && onSelectPage && (
+          <Breadcrumbs pageId={id} pages={pages} onSelectPage={onSelectPage} />
+        )}
         <input
           ref={titleRef}
           type="text"
@@ -116,7 +225,11 @@ export function PageView({ onPageUpdated }: PageViewProps) {
           <PlateEditor
             key={id}
             pageId={id!}
-            initialContent={Array.isArray(page.properties.content) ? page.properties.content as Value : undefined}
+            initialContent={buildInitialContent(
+              Array.isArray(page.properties.content) ? page.properties.content as Value : undefined,
+              id!,
+              pages,
+            )}
           />
         </div>
       </div>

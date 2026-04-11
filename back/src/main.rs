@@ -50,10 +50,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(api::rest::blocks::create_page).get(api::rest::blocks::list_pages),
         )
         .route(
+            "/api/blocks/pages/tree",
+            get(api::rest::blocks::list_page_tree),
+        )
+        .route(
             "/api/blocks/{id}",
             get(api::rest::blocks::get_block)
                 .patch(api::rest::blocks::update_block)
                 .delete(api::rest::blocks::delete_block),
+        )
+        .route(
+            "/api/blocks/{id}/move",
+            axum::routing::patch(api::rest::blocks::move_page),
         )
         .route(
             "/api/blocks/{page_id}/children",

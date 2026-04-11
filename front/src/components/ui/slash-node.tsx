@@ -7,7 +7,9 @@ import type { PlateEditor, PlateElementProps } from 'platejs/react';
 import {
   ChevronRightIcon,
   Code2,
+  FileTextIcon,
   Heading1Icon,
+  Link2Icon,
   Heading2Icon,
   Heading3Icon,
   LightbulbIcon,
@@ -48,6 +50,45 @@ type Group = {
 };
 
 const groups: Group[] = [
+  {
+    group: 'Pages',
+    items: [
+      {
+        icon: <FileTextIcon />,
+        keywords: ['page', 'subpage', 'child', 'sous-page', 'new'],
+        label: 'New sub-page',
+        value: 'page',
+        onSelect: (editor: PlateEditor) => {
+          window.dispatchEvent(new CustomEvent('devotion:create-subpage', {
+            detail: { editor },
+          }))
+        },
+      },
+      {
+        icon: <Link2Icon />,
+        keywords: ['link', 'page', 'reference', 'lien', 'existing'],
+        label: 'Link to page',
+        value: 'link_to_page',
+        onSelect: (editor: PlateEditor) => {
+          // Delay to let the slash menu close first
+          setTimeout(() => {
+            const editorEl = document.querySelector('[data-slate-editor]')
+            const rect = editorEl?.getBoundingClientRect()
+            const sel = window.getSelection()
+            const selRect = sel?.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null
+            const pos = selRect && selRect.top > 0
+              ? { top: selRect.bottom + 4, left: selRect.left }
+              : rect
+                ? { top: rect.top + 100, left: rect.left + 64 }
+                : { top: 200, left: 300 }
+            window.dispatchEvent(new CustomEvent('devotion:link-to-page', {
+              detail: { editor, position: pos },
+            }))
+          }, 50)
+        },
+      },
+    ],
+  },
   {
     group: 'Basic blocks',
     items: [

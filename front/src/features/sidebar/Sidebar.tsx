@@ -1,31 +1,66 @@
-import { PageList } from './PageList'
+import { PageTree } from './PageTree'
 import type { Block } from '@/lib/types'
+import { PanelLeftClose, PanelLeft, Plus } from 'lucide-react'
 
 interface SidebarProps {
   pages: Block[]
   activePage: string | undefined
+  collapsed: boolean
   onCreatePage: () => void
   onSelectPage: (id: string) => void
+  onMovePage?: (id: string, parentId: string | null, sortOrder: number) => void
+  onToggleCollapse: () => void
 }
 
-export function Sidebar({ pages, activePage, onCreatePage, onSelectPage }: SidebarProps) {
+export function Sidebar({
+  pages,
+  activePage,
+  collapsed,
+  onCreatePage,
+  onSelectPage,
+  onMovePage,
+  onToggleCollapse,
+}: SidebarProps) {
   return (
-    <aside className="flex h-screen w-60 flex-col border-r border-border bg-sidebar text-sidebar-foreground">
+    <aside
+      className={`flex h-screen flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-all duration-200 ${
+        collapsed ? 'w-0 overflow-hidden border-r-0' : 'w-60'
+      }`}
+    >
       <div className="flex items-center justify-between p-3">
         <span className="text-sm font-semibold">Pages</span>
-        <button
-          onClick={onCreatePage}
-          className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-          aria-label="New Page"
-        >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M8 3v10M3 8h10" />
-          </svg>
-        </button>
+        <div className="flex items-center gap-0.5">
+          <button
+            onClick={onCreatePage}
+            className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label="New Page"
+          >
+            <Plus size={16} />
+          </button>
+          <button
+            onClick={onToggleCollapse}
+            className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label="Toggle sidebar"
+          >
+            <PanelLeftClose size={16} />
+          </button>
+        </div>
       </div>
-      <nav className="flex-1 overflow-y-auto px-2">
-        <PageList pages={pages} activePage={activePage} onSelectPage={onSelectPage} />
+      <nav className="flex-1 overflow-y-auto px-2 pb-2" aria-label="Page navigation">
+        <PageTree pages={pages} activePage={activePage} onSelectPage={onSelectPage} onMovePage={onMovePage} />
       </nav>
     </aside>
+  )
+}
+
+export function SidebarToggle({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className="fixed left-2 top-3 z-10 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+      aria-label="Open sidebar"
+    >
+      <PanelLeft size={18} />
+    </button>
   )
 }
