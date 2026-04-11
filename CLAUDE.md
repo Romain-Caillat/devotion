@@ -26,14 +26,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Tech Stack
 
 - **Desktop/Mobile shell**: Tauri 2.x (Rust) — macOS, Windows, Linux, iOS, Android
-- **Frontend**: React 19 + TypeScript + Vite 7 + urql (GraphQL client)
-- **Backend**: Rust + Axum (async, tokio-based)
+- **Frontend**: React 19 + TypeScript + Vite 8 + urql (GraphQL client)
+- **Backend**: Rust + Axum 0.8 (async, tokio-based)
 - **Database**: PostgreSQL 17 (JSONB, LISTEN/NOTIFY, pgvector)
-- **UI System**: shadcn/ui + Tailwind CSS (dark/light theme)
+- **UI System**: shadcn/ui (cli v4) + Tailwind CSS v4 (dark/light theme)
 - **Editor**: ProseMirror (low-level, custom blocks)
 - **GraphQL**: async-graphql (server) + urql (client) + GraphQL Subscriptions (real-time)
-- **DB access**: sqlx (compile-time checked queries)
-- **Package manager**: Bun (frontend), Cargo (Rust workspace)
+- **DB access**: sqlx 0.8 (compile-time checked queries)
+- **Package manager**: Bun (frontend + scripts), Cargo (Rust workspace)
 - **Deployment**: Docker Compose (Axum server + PostgreSQL)
 - **License**: GPL v3
 
@@ -63,28 +63,51 @@ _bmad-output/   # Generated artifacts (PRD, architecture, brainstorming)
 
 ## Development Commands
 
+All commands run from the project root via `bun run`.
+
+### Dev (launches services)
+
 ```bash
-# Run full app (Tauri starts frontend + opens desktop window)
-bun tauri dev
-
-# Frontend only
-cd front && bun run dev        # Dev server on :5173
-cd front && bun run build      # TypeScript check + Vite build
-cd front && bun run lint        # ESLint
-
-# Backend only
-cd back && cargo run            # Starts Axum on :3333
-
-# Run tests
-cd back && cargo test           # Rust backend tests
-cd front && bun run test        # Vitest frontend tests
-
-# Docker (production)
-docker compose up               # PostgreSQL + Axum server
-
-# Tauri build (production)
-bun tauri build
+bun run dev              # PostgreSQL + backend + frontend (browser on :5173)
+bun run dev:tauri        # PostgreSQL + backend + Tauri desktop window
+bun run dev:ios          # PostgreSQL + backend + Tauri iOS simulator
+bun run dev:android      # PostgreSQL + backend + Tauri Android emulator
+bun run dev:back         # Backend only (needs DB running)
+bun run dev:front        # Frontend only (needs backend running)
 ```
+
+### Build (production)
+
+```bash
+bun run build            # Build backend (release) + frontend
+bun run build:back       # Rust release build only
+bun run build:front      # TypeScript check + Vite build only
+bun run build:tauri      # Build Tauri desktop app (all platforms)
+```
+
+### Test
+
+```bash
+bun run test             # All tests (Rust + Frontend)
+bun run test:back        # Rust tests only (cargo test)
+bun run test:front       # Vitest frontend tests only
+```
+
+### Database
+
+```bash
+bun run db:start         # Start PostgreSQL (idempotent — safe if already running)
+bun run db:stop          # Stop PostgreSQL
+bun run db:reset         # Drop volumes + restart (WARNING: deletes all data)
+```
+
+### Notes
+
+- `db:start` is idempotent: re-running it when PostgreSQL is already up is a no-op.
+- Tauri commands (`dev:tauri`, `dev:ios`, `dev:android`) automatically launch Vite via `beforeDevCommand`.
+- First Tauri/iOS/Android build is slow (~5-10 min), subsequent builds are incremental.
+- Mobile dev requires the backend reachable: simulator uses localhost, physical devices need your LAN IP.
+- Backend needs `DATABASE_URL` env var — copy `.env.example` to `.env` on first setup.
 
 ## Communication
 
