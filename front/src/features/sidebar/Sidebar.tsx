@@ -1,4 +1,5 @@
 import { PageTree } from './PageTree'
+import { PageTreeSkeleton } from './PageTreeSkeleton'
 import type { Block } from '@/lib/types'
 import { PanelLeftClose, PanelLeft, Plus } from 'lucide-react'
 
@@ -6,6 +7,7 @@ interface SidebarProps {
   pages: Block[]
   activePage: string | undefined
   collapsed: boolean
+  loading?: boolean
   onCreatePage: () => void
   onSelectPage: (id: string) => void
   onMovePage?: (id: string, parentId: string | null, sortOrder: number) => void
@@ -16,6 +18,7 @@ export function Sidebar({
   pages,
   activePage,
   collapsed,
+  loading,
   onCreatePage,
   onSelectPage,
   onMovePage,
@@ -47,7 +50,11 @@ export function Sidebar({
         </div>
       </div>
       <nav className="flex-1 overflow-y-auto px-2 pb-2" aria-label="Page navigation">
-        <PageTree pages={pages} activePage={activePage} onSelectPage={onSelectPage} onMovePage={onMovePage} />
+        {loading ? (
+          <PageTreeSkeleton />
+        ) : (
+          <PageTree pages={pages} activePage={activePage} onSelectPage={onSelectPage} onMovePage={onMovePage} />
+        )}
       </nav>
     </aside>
   )
