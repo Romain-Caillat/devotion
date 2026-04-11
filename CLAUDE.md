@@ -104,6 +104,8 @@ bun run db:reset         # Drop volumes + restart (WARNING: deletes all data)
 ### Notes
 
 - `db:start` is idempotent: re-running it when PostgreSQL is already up is a no-op.
+- Backend dev uses **bacon** (hot-reload): auto-recompiles and restarts on file changes in `back/src/` and `shared/src/`.
+- Run `bacon` interactively for TUI mode (switch between run/test/clippy with keyboard shortcuts).
 - Tauri commands (`dev:tauri`, `dev:ios`, `dev:android`) automatically launch Vite via `beforeDevCommand`.
 - First Tauri/iOS/Android build is slow (~5-10 min), subsequent builds are incremental.
 - Mobile dev requires the backend reachable: simulator uses localhost, physical devices need your LAN IP.
