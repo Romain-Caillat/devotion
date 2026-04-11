@@ -1,0 +1,16 @@
+[jobs.run]
+command = ["cargo", "run", "--package", "devotion_back"]
+need_stdout = true
+watch = ["back/src", "shared/src"]
+
+[jobs.check]
+command = ["cargo", "check", "--workspace"]
+
+[jobs.test]
+command = ["cargo", "test", "--workspace"]
+
+[jobs.clippy]
+command = ["cargo", "clippy", "--workspace", "--", "-W", "clippy::pedantic"]
+
+[defaults]
+job = "run"
