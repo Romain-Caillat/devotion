@@ -45,13 +45,12 @@ pub async fn create_block(
 }
 
 pub async fn get_block(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
-    let row = sqlx::query_as::<_, BlockRow>(
-        "SELECT * FROM blocks WHERE id = $1 AND alive = true",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))?;
+    let row =
+        sqlx::query_as::<_, BlockRow>("SELECT * FROM blocks WHERE id = $1 AND alive = true")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))?;
     Ok(row)
 }
 
@@ -70,6 +69,27 @@ pub async fn update_block_properties(
     )
     .bind(id)
     .bind(properties)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))?;
+    Ok(row)
+}
+
+pub async fn merge_block_properties(
+    pool: &PgPool,
+    id: Uuid,
+    patch: serde_json::Value,
+) -> Result<BlockRow, AppError> {
+    let row = sqlx::query_as::<_, BlockRow>(
+        r#"
+        UPDATE blocks
+        SET properties = properties || $2, version = version + 1
+        WHERE id = $1 AND alive = true
+        RETURNING *
+        "#,
+    )
+    .bind(id)
+    .bind(patch)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))?;

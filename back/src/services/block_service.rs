@@ -21,13 +21,13 @@ pub async fn update_page_title(
     id: Uuid,
     title: &str,
 ) -> Result<BlockRow, AppError> {
-    let block = blocks::get_block(pool, id).await?;
+    // Atomic merge — no read-then-write race condition
+    let patch = serde_json::json!({ "title": title });
+    let block = blocks::merge_block_properties(pool, id, patch).await?;
     if block.block_type != "page" {
         return Err(AppError::NotFound(format!("Page {id} not found")));
     }
-    let mut props = block.properties.clone();
-    props["title"] = serde_json::Value::String(title.to_string());
-    blocks::update_block_properties(pool, id, props).await
+    Ok(block)
 }
 
 pub async fn list_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
