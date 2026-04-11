@@ -1,6 +1,6 @@
 # Story 1.2: Create and Display a Page
 
-Status: review
+Status: done
 
 ## Story
 
