@@ -154,3 +154,44 @@ pub async fn update_block_properties(
 pub async fn list_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     blocks::list_pages(pool).await
 }
+
+pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
+    blocks::list_page_tree(pool).await
+}
+
+pub async fn move_page(
+    pool: &PgPool,
+    page_id: Uuid,
+    new_parent_id: Option<Uuid>,
+    new_sort_order: f64,
+) -> Result<BlockRow, AppError> {
+    let page = blocks::get_block(pool, page_id).await?;
+    if page.block_type != "page" {
+        return Err(AppError::ValidationError("Can only move page blocks".into()));
+    }
+    if let Some(parent_id) = new_parent_id {
+        if parent_id == page_id {
+            return Err(AppError::ValidationError(
+                "Cannot move a page under itself".into(),
+            ));
+        }
+        let parent = blocks::get_block(pool, parent_id).await?;
+        if parent.block_type != "page" {
+            return Err(AppError::ValidationError(
+                "Target parent must be a page".into(),
+            ));
+        }
+        // Check for circular reference: walk up parent chain
+        let mut current_parent = parent.parent_id;
+        while let Some(pid) = current_parent {
+            if pid == page_id {
+                return Err(AppError::ValidationError(
+                    "Cannot create circular page hierarchy".into(),
+                ));
+            }
+            let ancestor = blocks::get_block(pool, pid).await?;
+            current_parent = ancestor.parent_id;
+        }
+    }
+    blocks::move_block(pool, page_id, new_parent_id, new_sort_order).await
+}

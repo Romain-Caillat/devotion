@@ -154,3 +154,35 @@ pub async fn list_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     .await?;
     Ok(rows)
 }
+
+pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
+    let rows = sqlx::query_as::<_, BlockRow>(
+        "SELECT * FROM blocks WHERE type = 'page' AND alive = true ORDER BY parent_id NULLS FIRST, sort_order ASC",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn move_block(
+    pool: &PgPool,
+    id: Uuid,
+    new_parent_id: Option<Uuid>,
+    new_sort_order: f64,
+) -> Result<BlockRow, AppError> {
+    let row = sqlx::query_as::<_, BlockRow>(
+        r#"
+        UPDATE blocks
+        SET parent_id = $2, sort_order = $3, version = version + 1
+        WHERE id = $1 AND alive = true
+        RETURNING *
+        "#,
+    )
+    .bind(id)
+    .bind(new_parent_id)
+    .bind(new_sort_order)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))?;
+    Ok(row)
+}

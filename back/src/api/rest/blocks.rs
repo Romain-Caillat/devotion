@@ -87,3 +87,24 @@ pub async fn list_pages(State(pool): State<PgPool>) -> Result<impl IntoResponse,
     let pages = block_service::list_pages(&pool).await?;
     Ok(Json(json!({ "data": pages })))
 }
+
+pub async fn list_page_tree(State(pool): State<PgPool>) -> Result<impl IntoResponse, AppError> {
+    let pages = block_service::list_page_tree(&pool).await?;
+    Ok(Json(json!({ "data": pages })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MovePageBody {
+    pub parent_id: Option<Uuid>,
+    pub sort_order: f64,
+}
+
+pub async fn move_page(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<MovePageBody>,
+) -> Result<impl IntoResponse, AppError> {
+    let block = block_service::move_page(&pool, id, body.parent_id, body.sort_order).await?;
+    Ok(Json(json!({ "data": block })))
+}
