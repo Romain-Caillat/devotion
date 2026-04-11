@@ -4,7 +4,9 @@ import { createPage, getPage, updateBlock } from '@/lib/api'
 import type { Block } from '@/lib/types'
 import { PlateEditor } from './PlateEditor'
 import { PagePicker } from './PagePicker'
+import { PageSkeleton } from './PageSkeleton'
 import { Breadcrumbs } from '@/features/sidebar/Breadcrumbs'
+import { toast } from 'sonner'
 import type { Value } from 'platejs'
 
 const AUTOSAVE_DELAY = 500
@@ -108,7 +110,9 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
           setPage(updated)
           onPageUpdated?.(updated)
         })
-        .catch(() => {})
+        .catch(() => {
+          toast.error('Failed to save', { duration: Infinity })
+        })
     }, AUTOSAVE_DELAY)
 
     return () => clearTimeout(timer)
@@ -174,12 +178,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
   }, [onSelectPage])
 
   if (loading) {
-    return (
-      <div className="flex-1 p-12">
-        <div className="h-10 w-64 animate-pulse rounded bg-muted" />
-        <div className="mt-4 h-4 w-96 animate-pulse rounded bg-muted" />
-      </div>
-    )
+    return <PageSkeleton />
   }
 
   if (error) {

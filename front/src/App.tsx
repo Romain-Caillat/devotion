@@ -4,18 +4,24 @@ import { Sidebar, SidebarToggle } from '@/features/sidebar'
 import { PageView } from '@/features/editor'
 import { createPage, listPageTree, movePage } from '@/lib/api'
 import type { Block } from '@/lib/types'
+import { FileText, Plus } from 'lucide-react'
+import { toast } from 'sonner'
 
 function EmptyState({ onCreatePage }: { onCreatePage: () => void }) {
   return (
     <div className="flex flex-1 items-center justify-center">
-      <div className="text-center">
-        <h2 className="text-xl font-semibold text-foreground">No pages yet</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Create your first page to get started</p>
+      <div className="flex flex-col items-center gap-4 text-center">
+        <FileText size={48} className="text-muted-foreground" />
+        <div>
+          <h2 className="text-xl font-semibold text-foreground">No pages yet</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Create your first page to get started</p>
+        </div>
         <button
           onClick={onCreatePage}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
-          Create first page
+          <Plus size={16} />
+          Create your first page
         </button>
       </div>
     </div>
@@ -24,6 +30,7 @@ function EmptyState({ onCreatePage }: { onCreatePage: () => void }) {
 
 function Layout() {
   const [pages, setPages] = useState<Block[]>([])
+  const [pagesLoading, setPagesLoading] = useState(true)
   const [creating, setCreating] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -32,12 +39,14 @@ function Layout() {
   const activePageId = params['*']?.replace('page/', '')
 
   const refreshPages = useCallback(() => {
+    setPagesLoading(true)
     listPageTree()
       .then((p) => {
         setPages(p)
         setLoadError(null)
       })
       .catch((e) => setLoadError(e.message ?? 'Failed to load pages'))
+      .finally(() => setPagesLoading(false))
   }, [])
 
   useEffect(() => {
@@ -63,8 +72,9 @@ function Layout() {
       const page = await createPage()
       setPages((prev) => [page, ...prev])
       navigate(`/page/${page.id}`)
+      toast.success('Page created')
     } catch {
-      // Page creation failed — user can retry
+      toast.error('Failed to create page', { duration: Infinity })
     } finally {
       setCreating(false)
     }
@@ -89,7 +99,7 @@ function Layout() {
           prev.map((p) => (p.id === updated.id ? updated : p)),
         )
       } catch {
-        // Move failed — refresh to get correct state
+        toast.error('Failed to move page', { duration: Infinity })
         refreshPages()
       }
     },
@@ -106,6 +116,7 @@ function Layout() {
         pages={pages}
         activePage={activePageId}
         collapsed={sidebarCollapsed}
+        loading={pagesLoading}
         onCreatePage={handleCreatePage}
         onSelectPage={handleSelectPage}
         onMovePage={handleMovePage}

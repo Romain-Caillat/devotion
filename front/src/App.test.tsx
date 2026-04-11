@@ -63,7 +63,7 @@ describe('App', () => {
 
   it('shows create first page button in empty state', async () => {
     render(<App />)
-    expect(await screen.findByText('Create first page')).toBeInTheDocument()
+    expect(await screen.findByText('Create your first page')).toBeInTheDocument()
   })
 
   it('renders sidebar with Pages heading', async () => {
