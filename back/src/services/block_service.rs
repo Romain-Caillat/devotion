@@ -91,7 +91,7 @@ pub async fn update_block_properties(
     if let Some(obj) = properties.as_object() {
         for key in obj.keys() {
             match key.as_str() {
-                "title" | "rich_text" | "level" | "language" | "icon" => {}
+                "title" | "rich_text" | "level" | "language" | "icon" | "content" => {}
                 _ => {
                     return Err(AppError::ValidationError(format!(
                         "Unknown property: {key}"
@@ -129,6 +129,21 @@ pub async fn update_block_properties(
             if !rt.is_array() {
                 return Err(AppError::ValidationError(
                     "rich_text must be an array".into(),
+                ));
+            }
+        }
+        // Cross-validate: content only allowed on page blocks
+        if obj.contains_key("content") && block.block_type != "page" {
+            return Err(AppError::ValidationError(format!(
+                "Property 'content' is not valid for block type '{}'",
+                block.block_type
+            )));
+        }
+        // Validate content is an array if present
+        if let Some(content) = obj.get("content") {
+            if !content.is_array() {
+                return Err(AppError::ValidationError(
+                    "content must be an array".into(),
                 ));
             }
         }

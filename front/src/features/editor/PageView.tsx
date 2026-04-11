@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import { getPage, updateBlock } from '@/lib/api'
 import type { Block } from '@/lib/types'
-import { BlockEditor } from './BlockEditor'
+import { PlateEditor } from './PlateEditor'
+import type { Value } from 'platejs'
 
 const AUTOSAVE_DELAY = 500
 
@@ -112,7 +113,11 @@ export function PageView({ onPageUpdated }: PageViewProps) {
           aria-label="Page title"
         />
         <div className="mt-6 min-h-[200px]">
-          <BlockEditor pageId={id!} />
+          <PlateEditor
+            key={id}
+            pageId={id!}
+            initialContent={Array.isArray(page.properties.content) ? page.properties.content as Value : undefined}
+          />
         </div>
       </div>
     </div>
