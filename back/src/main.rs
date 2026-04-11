@@ -51,7 +51,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route(
             "/api/blocks/{id}",
-            get(api::rest::blocks::get_block).patch(api::rest::blocks::update_block),
+            get(api::rest::blocks::get_block)
+                .patch(api::rest::blocks::update_block)
+                .delete(api::rest::blocks::delete_block),
+        )
+        .route(
+            "/api/blocks/{page_id}/children",
+            post(api::rest::blocks::create_child_block)
+                .get(api::rest::blocks::list_children),
         )
         .with_state(pool)
         .layer(cors);

@@ -12,3 +12,14 @@ export interface Block {
   createdAt: string
   updatedAt: string
 }
+
+export interface MarkDef {
+  type: string
+  attrs?: Record<string, string>
+}
+
+export interface RichTextRun {
+  type: 'text' | 'paragraph_break'
+  text?: string
+  marks?: MarkDef[]
+}

@@ -2,6 +2,8 @@
 command = ["cargo", "run", "--manifest-path", "back/Cargo.toml"]
 need_stdout = true
 watch = ["back/src", "shared/src"]
+background = true
+allow_warnings = true
 
 [jobs.check]
 command = ["cargo", "check", "--workspace"]
