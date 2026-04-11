@@ -1,25 +1,84 @@
 import { render, screen } from '@testing-library/react'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import axe from 'axe-core'
 import App from './App'
 
+// Mock the API module
+vi.mock('@/lib/api', () => ({
+  listPages: vi.fn().mockResolvedValue([]),
+  createPage: vi.fn().mockResolvedValue({
+    id: 'test-uuid-1',
+    type: 'page',
+    parentId: null,
+    sortOrder: 0,
+    version: 1,
+    properties: { title: 'Untitled' },
+    encryptionTier: 4,
+    alive: true,
+    createdBy: null,
+    updatedBy: null,
+    createdAt: '2026-04-11T00:00:00Z',
+    updatedAt: '2026-04-11T00:00:00Z',
+  }),
+  getPage: vi.fn().mockResolvedValue({
+    id: 'test-uuid-1',
+    type: 'page',
+    parentId: null,
+    sortOrder: 0,
+    version: 1,
+    properties: { title: 'Test Page' },
+    encryptionTier: 4,
+    alive: true,
+    createdBy: null,
+    updatedBy: null,
+    createdAt: '2026-04-11T00:00:00Z',
+    updatedAt: '2026-04-11T00:00:00Z',
+  }),
+  updateBlock: vi.fn().mockResolvedValue({
+    id: 'test-uuid-1',
+    type: 'page',
+    parentId: null,
+    sortOrder: 0,
+    version: 2,
+    properties: { title: 'Updated' },
+    encryptionTier: 4,
+    alive: true,
+    createdBy: null,
+    updatedBy: null,
+    createdAt: '2026-04-11T00:00:00Z',
+    updatedAt: '2026-04-11T00:00:00Z',
+  }),
+}))
+
 describe('App', () => {
-  it('renders without crash', () => {
-    render(<App />)
-    expect(screen.getByText('Devotion')).toBeInTheDocument()
+  beforeEach(() => {
+    vi.clearAllMocks()
   })
 
-  it('has dark/light theme class support', () => {
-    const root = document.documentElement
-    // Verify theme toggle mechanism works
-    root.classList.add('dark')
-    expect(root.classList.contains('dark')).toBe(true)
-    root.classList.remove('dark')
-    expect(root.classList.contains('dark')).toBe(false)
+  it('renders empty state when no pages', async () => {
+    render(<App />)
+    expect(await screen.findByText('No pages yet')).toBeInTheDocument()
+  })
+
+  it('shows create first page button in empty state', async () => {
+    render(<App />)
+    expect(await screen.findByText('Create first page')).toBeInTheDocument()
+  })
+
+  it('renders sidebar with Pages heading', async () => {
+    render(<App />)
+    expect(await screen.findByText('Pages')).toBeInTheDocument()
+  })
+
+  it('has new page button in sidebar', async () => {
+    render(<App />)
+    expect(await screen.findByRole('button', { name: 'New Page' })).toBeInTheDocument()
   })
 
   it('passes axe-core accessibility check', async () => {
     const { container } = render(<App />)
+    // Wait for async state to settle
+    await screen.findByText('Pages')
     const results = await axe.run(container)
     expect(results.violations).toEqual([])
   })

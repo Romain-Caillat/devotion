@@ -1,8 +1,11 @@
 mod api;
 mod config;
+mod db;
+mod error;
+mod services;
 
 use axum::Router;
-use axum::routing::get;
+use axum::routing::{get, post};
 use sqlx::postgres::PgPoolOptions;
 use tower_http::cors::CorsLayer;
 use tracing_subscriber::EnvFilter;
@@ -36,11 +39,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::http::Method::PUT,
             axum::http::Method::DELETE,
             axum::http::Method::OPTIONS,
+            axum::http::Method::PATCH,
         ])
         .allow_headers(tower_http::cors::Any);
 
     let app = Router::new()
         .route("/api/health", get(api::rest::health::health))
+        .route(
+            "/api/blocks/pages",
+            post(api::rest::blocks::create_page).get(api::rest::blocks::list_pages),
+        )
+        .route(
+            "/api/blocks/{id}",
+            get(api::rest::blocks::get_block).patch(api::rest::blocks::update_block),
+        )
+        .with_state(pool)
         .layer(cors);
 
     let addr = format!("0.0.0.0:{}", config.port);
