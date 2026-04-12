@@ -1,5 +1,6 @@
 import { PageTree } from './PageTree'
 import { PageTreeSkeleton } from './PageTreeSkeleton'
+import { SidebarSection } from './SidebarSection'
 import type { Block } from '@/lib/types'
 import { PanelLeftClose, PanelLeft, Plus } from 'lucide-react'
 
@@ -8,11 +9,16 @@ interface SidebarProps {
   activePage: string | undefined
   collapsed: boolean
   loading?: boolean
+  favorites?: string[]
+  recent?: string[]
   onCreatePage: () => void
   onSelectPage: (id: string) => void
   onMovePage?: (id: string, parentId: string | null, sortOrder: number) => void
   onDeletePage?: (id: string) => void
   onDuplicatePage?: (id: string) => void
+  onToggleFavorite?: (id: string) => void
+  isFavorite?: (id: string) => boolean
+  onRenamePage?: (id: string) => void
   onToggleCollapse: () => void
 }
 
@@ -21,11 +27,16 @@ export function Sidebar({
   activePage,
   collapsed,
   loading,
+  favorites = [],
+  recent = [],
   onCreatePage,
   onSelectPage,
   onMovePage,
   onDeletePage,
   onDuplicatePage,
+  onToggleFavorite,
+  isFavorite,
+  onRenamePage,
   onToggleCollapse,
 }: SidebarProps) {
   return (
@@ -57,14 +68,39 @@ export function Sidebar({
         {loading ? (
           <PageTreeSkeleton />
         ) : (
-          <PageTree
-            pages={pages}
-            activePage={activePage}
-            onSelectPage={onSelectPage}
-            onMovePage={onMovePage}
-            onDeletePage={onDeletePage}
-            onDuplicatePage={onDuplicatePage}
-          />
+          <>
+            {favorites.length > 0 && (
+              <SidebarSection
+                title="Favorites"
+                icon="star"
+                pages={pages}
+                pageIds={favorites}
+                activePage={activePage}
+                onSelectPage={onSelectPage}
+              />
+            )}
+            {recent.length > 0 && (
+              <SidebarSection
+                title="Recent"
+                icon="clock"
+                pages={pages}
+                pageIds={recent}
+                activePage={activePage}
+                onSelectPage={onSelectPage}
+              />
+            )}
+            <PageTree
+              pages={pages}
+              activePage={activePage}
+              onSelectPage={onSelectPage}
+              onMovePage={onMovePage}
+              onDeletePage={onDeletePage}
+              onDuplicatePage={onDuplicatePage}
+              onToggleFavorite={onToggleFavorite}
+              isFavorite={isFavorite}
+              onRenamePage={onRenamePage}
+            />
+          </>
         )}
       </nav>
     </aside>
