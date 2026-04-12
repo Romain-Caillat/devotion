@@ -155,6 +155,19 @@ function Layout() {
     [],
   )
 
+  const handleRenamePage = useCallback(
+    (id: string) => {
+      navigate(`/page/${id}`)
+      // Dispatch after navigation so PageView can pick it up
+      setTimeout(() => {
+        window.dispatchEvent(
+          new CustomEvent('devotion:focus-title', { detail: { pageId: id } }),
+        )
+      }, 100)
+    },
+    [navigate],
+  )
+
   const handleToggleCollapse = useCallback(() => {
     setSidebarCollapsed((prev) => !prev)
   }, [])
@@ -187,6 +200,7 @@ function Layout() {
         onDuplicatePage={handleDuplicatePage}
         onToggleFavorite={toggleFavorite}
         isFavorite={isFavorite}
+        onRenamePage={handleRenamePage}
         onOpenTrash={() => navigate('/trash')}
         onToggleCollapse={handleToggleCollapse}
       />
