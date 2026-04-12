@@ -15,6 +15,7 @@ import { ColumnKit } from '@/components/editor/plugins/column-kit';
 import { CommentKit } from '@/components/editor/plugins/comment-kit';
 import { CursorOverlayKit } from '@/components/editor/plugins/cursor-overlay-kit';
 import { DiscussionKit } from '@/components/editor/plugins/discussion-kit';
+import { DuplicateBlockKit } from '@/components/editor/plugins/duplicate-block-kit';
 import { DateKit } from '@/components/editor/plugins/date-kit';
 import { DndKit } from '@/components/editor/plugins/dnd-kit';
 import { EmojiKit } from '@/components/editor/plugins/emoji-kit';
@@ -75,6 +76,7 @@ export const DevotionEditorKit = [
   ...AutoformatKit,
   ...CursorOverlayKit,
   ...DndKit,
+  ...DuplicateBlockKit,
   ...ExitBreakKit,
   TrailingBlockPlugin,
 
