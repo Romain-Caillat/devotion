@@ -6,6 +6,7 @@ import { PlateEditor } from './PlateEditor'
 import { PagePicker } from './PagePicker'
 import { PageSkeleton } from './PageSkeleton'
 import { PageIcon } from './PageIcon'
+import { PageCover } from './PageCover'
 import { Breadcrumbs } from '@/features/sidebar/Breadcrumbs'
 import { toast } from 'sonner'
 import type { Value } from 'platejs'
@@ -225,7 +226,21 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
         {id && onSelectPage && (
           <Breadcrumbs pageId={id} pages={pages} onSelectPage={onSelectPage} />
         )}
-        <div className="mb-2">
+        <PageCover
+          cover={(page.properties.cover as string) || null}
+          onChange={(newCover) => {
+            if (!id) return
+            updateBlock(id, { cover: newCover ?? '' })
+              .then((updated) => {
+                setPage(updated)
+                onPageUpdated?.(updated)
+              })
+              .catch(() => {
+                toast.error('Failed to update cover', { duration: Infinity })
+              })
+          }}
+        />
+        <div className="mb-2 mt-4">
           <PageIcon
             icon={(page.properties.icon as string) || null}
             size="lg"

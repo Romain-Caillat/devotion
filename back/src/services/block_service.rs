@@ -87,7 +87,8 @@ pub async fn update_block_properties(
     if let Some(obj) = properties.as_object() {
         for key in obj.keys() {
             match key.as_str() {
-                "title" | "rich_text" | "level" | "language" | "icon" | "content" | "favoritedAt" => {}
+                "title" | "rich_text" | "level" | "language" | "icon" | "content"
+                | "favoritedAt" | "cover" => {}
                 _ => {
                     return Err(AppError::ValidationError(format!(
                         "Unknown property: {key}"
