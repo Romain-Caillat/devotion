@@ -8,7 +8,6 @@ import type { PlateElementProps } from 'platejs/react';
 import {
   PlaceholderPlugin,
   PlaceholderProvider,
-  updateUploadHistory,
 } from '@platejs/media/react';
 import { AudioLines, FileUp, Film, ImageIcon, Loader2Icon } from 'lucide-react';
 import { KEYS } from 'platejs';
@@ -93,25 +92,27 @@ export const PlaceholderElement = withHOC(
       if (!uploadedFile) return;
 
       const path = editor.api.findPath(element);
+      if (!path) return;
 
-      editor.tf.withoutSaving(() => {
-        editor.tf.removeNodes({ at: path });
+      // Replace the placeholder node with the uploaded media node.
+      // Note: we intentionally skip Plate's `editor.tf.withoutSaving` +
+      // `updateUploadHistory` dance because our slash-menu insertions don't
+      // tag the history batch with KEYS.placeholder, which causes those
+      // helpers to crash. The undo stack is slightly less clean (two steps
+      // instead of one), but the functional behavior is identical.
+      const node = {
+        children: [{ text: '' }],
+        initialHeight: imageRef.current?.height,
+        initialWidth: imageRef.current?.width,
+        isUpload: true,
+        name: element.mediaType === KEYS.file ? uploadedFile.name : '',
+        placeholderId: element.id as string,
+        type: element.mediaType!,
+        url: uploadedFile.url,
+      };
 
-        const node = {
-          children: [{ text: '' }],
-          initialHeight: imageRef.current?.height,
-          initialWidth: imageRef.current?.width,
-          isUpload: true,
-          name: element.mediaType === KEYS.file ? uploadedFile.name : '',
-          placeholderId: element.id as string,
-          type: element.mediaType!,
-          url: uploadedFile.url,
-        };
-
-        editor.tf.insertNodes(node, { at: path });
-
-        updateUploadHistory(editor, node);
-      });
+      editor.tf.removeNodes({ at: path });
+      editor.tf.insertNodes(node, { at: path });
 
       api.placeholder.removeUploadingFile(element.id as string);
       // eslint-disable-next-line react-hooks/exhaustive-deps
