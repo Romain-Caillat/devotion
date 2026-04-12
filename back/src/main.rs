@@ -83,9 +83,60 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(api::rest::blocks::duplicate_page),
         )
         .route(
+            "/api/blocks/pages/search",
+            get(api::rest::blocks::search_pages),
+        )
+        .route(
+            "/api/blocks/trash",
+            get(api::rest::blocks::list_trashed_pages),
+        )
+        .route(
+            "/api/blocks/{id}/restore",
+            post(api::rest::blocks::restore_page),
+        )
+        .route(
+            "/api/blocks/{id}/permanent",
+            axum::routing::delete(api::rest::blocks::permanent_delete_block),
+        )
+        .route(
             "/api/blocks/{page_id}/children",
             post(api::rest::blocks::create_child_block)
                 .get(api::rest::blocks::list_children),
+        )
+        .route(
+            "/api/files/upload",
+            post(api::rest::files::upload_file).layer(axum::extract::DefaultBodyLimit::max(
+                60 * 1024 * 1024,
+            )),
+        )
+        .route(
+            "/api/files/{id}",
+            get(api::rest::files::get_file),
+        )
+        .route(
+            "/api/files/{id}/metadata",
+            get(api::rest::files::get_file_metadata),
+        )
+        .route(
+            "/api/comments",
+            post(api::rest::comments::create_comment),
+        )
+        .route(
+            "/api/comments/block/{block_id}",
+            get(api::rest::comments::list_block_comments),
+        )
+        .route(
+            "/api/comments/{id}",
+            axum::routing::patch(api::rest::comments::update_comment)
+                .delete(api::rest::comments::delete_comment),
+        )
+        .route(
+            "/api/comments/discussion/{discussion_id}/resolve",
+            axum::routing::patch(api::rest::comments::resolve_discussion),
+        )
+        .route(
+            "/api/unfurl",
+            get(api::rest::unfurl::unfurl_url),
         )
         .with_state(pool)
         .layer(axum::Extension(schema))

@@ -155,6 +155,31 @@ pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     blocks::list_page_tree(pool).await
 }
 
+pub async fn list_trashed_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
+    blocks::list_trashed_pages(pool).await
+}
+
+pub async fn restore_page(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
+    blocks::restore_block(pool, id).await
+}
+
+pub async fn permanent_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> {
+    blocks::permanent_delete_block(pool, id).await
+}
+
+pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, AppError> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    if trimmed.len() > 256 {
+        return Err(AppError::ValidationError(
+            "Search query too long (max 256 chars)".into(),
+        ));
+    }
+    blocks::search_pages(pool, trimmed).await
+}
+
 pub async fn duplicate_page(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
     let original = blocks::get_block(pool, id).await?;
     if original.block_type != "page" {

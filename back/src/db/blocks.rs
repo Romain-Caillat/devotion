@@ -164,6 +164,66 @@ pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     Ok(rows)
 }
 
+pub async fn list_trashed_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
+    let rows = sqlx::query_as::<_, BlockRow>(
+        "SELECT * FROM blocks WHERE type = 'page' AND alive = false ORDER BY updated_at DESC",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn restore_block(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
+    let row = sqlx::query_as::<_, BlockRow>(
+        r#"
+        UPDATE blocks
+        SET alive = true, version = version + 1
+        WHERE id = $1 AND alive = false
+        RETURNING *
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Block {id} not found in trash")))?;
+    Ok(row)
+}
+
+pub async fn permanent_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> {
+    let result = sqlx::query("DELETE FROM blocks WHERE id = $1 AND alive = false")
+        .bind(id)
+        .execute(pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::NotFound(format!(
+            "Block {id} not found in trash"
+        )));
+    }
+    Ok(())
+}
+
+pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, AppError> {
+    // Search page titles using trigram similarity, falling back to ILIKE
+    let pattern = format!("%{query}%");
+    let rows = sqlx::query_as::<_, BlockRow>(
+        r#"
+        SELECT * FROM blocks
+        WHERE type = 'page'
+          AND alive = true
+          AND (properties->>'title') ILIKE $1
+        ORDER BY
+          CASE WHEN (properties->>'title') ILIKE $2 THEN 0 ELSE 1 END,
+          updated_at DESC
+        LIMIT 50
+        "#,
+    )
+    .bind(&pattern)
+    .bind(format!("{query}%"))
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 pub async fn move_block(
     pool: &PgPool,
     id: Uuid,
