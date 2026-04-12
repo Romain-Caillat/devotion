@@ -11,6 +11,7 @@ import { useFavorites } from '@/lib/useFavorites'
 import { useRecentPages } from '@/lib/useRecentPages'
 import { SearchPalette } from '@/features/search'
 import { TrashView } from '@/features/trash'
+import { setMentionablePages } from '@/lib/mentionablePages'
 
 function EmptyState({ onCreatePage }: { onCreatePage: () => void }) {
   return (
@@ -67,6 +68,11 @@ function Layout() {
   useEffect(() => {
     refreshPages()
   }, [refreshPages])
+
+  // Sync mentionable pages cache for Plate mention picker
+  useEffect(() => {
+    setMentionablePages(pages)
+  }, [pages])
 
   // Cmd+/ or Ctrl+/ to toggle sidebar; Cmd+K or Ctrl+K to open search
   useEffect(() => {

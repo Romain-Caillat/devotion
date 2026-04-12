@@ -16,6 +16,7 @@ import {
 
 import { cn } from '@/lib/utils';
 import { useMounted } from '@/hooks/use-mounted';
+import { getMentionablePages } from '@/lib/mentionablePages';
 
 import {
   InlineCombobox,
@@ -38,12 +39,25 @@ export function MentionElement(
   const mounted = useMounted();
   const readOnly = useReadOnly();
 
+  const handleClick = () => {
+    if (readOnly) {
+      const pageId = (element as TMentionElement & { pageId?: string }).pageId;
+      if (pageId) {
+        window.dispatchEvent(
+          new CustomEvent('devotion:navigate-page', { detail: { pageId } }),
+        );
+      }
+    }
+  };
+
   return (
     <PlateElement
       {...props}
+      onClick={handleClick}
       className={cn(
         'inline-block rounded-md bg-muted px-1.5 py-0.5 align-baseline font-medium text-sm',
         !readOnly && 'cursor-pointer',
+        readOnly && 'cursor-pointer hover:bg-muted/70',
         selected && focused && 'ring-2 ring-ring',
         element.children[0][KEYS.bold] === true && 'font-bold',
         element.children[0][KEYS.italic] === true && 'italic',
@@ -75,13 +89,34 @@ export function MentionElement(
   );
 }
 
-const onSelectItem = getMentionOnSelectItem();
+const onSelectItem = getMentionOnSelectItem<{
+  key: string;
+  text: string;
+  pageId: string;
+}>({
+  key: 'pageId',
+});
 
 export function MentionInputElement(
   props: PlateElementProps<TComboboxInputElement>
 ) {
   const { editor, element } = props;
   const [search, setSearch] = React.useState('');
+
+  // Read from module cache updated by App.tsx
+  const pages = getMentionablePages();
+  const items = pages.slice(0, 100).map((p) => ({
+    key: p.id,
+    text: (p.properties.title as string) || 'Untitled',
+    pageId: p.id,
+    icon: (p.properties.icon as string) || null,
+  }));
+
+  const filtered = search
+    ? items.filter((item) =>
+        item.text.toLowerCase().includes(search.toLowerCase()),
+      )
+    : items;
 
   return (
     <PlateElement {...props} as="span">
@@ -97,15 +132,18 @@ export function MentionInputElement(
         </span>
 
         <InlineComboboxContent className="my-1.5">
-          <InlineComboboxEmpty>No results</InlineComboboxEmpty>
+          <InlineComboboxEmpty>No pages found</InlineComboboxEmpty>
 
           <InlineComboboxGroup>
-            {MENTIONABLES.map((item) => (
+            {filtered.map((item) => (
               <InlineComboboxItem
                 key={item.key}
                 value={item.text}
                 onClick={() => onSelectItem(editor, item, search)}
               >
+                <span className="mr-1.5">
+                  {item.icon ?? '📄'}
+                </span>
                 {item.text}
               </InlineComboboxItem>
             ))}
@@ -118,7 +156,8 @@ export function MentionInputElement(
   );
 }
 
-const MENTIONABLES = [
+// Legacy hardcoded list (unused — kept as commented reference in git history)
+const _MENTIONABLES_UNUSED = [
   { key: '0', text: 'Aayla Secura' },
   { key: '1', text: 'Adi Gallia' },
   {
