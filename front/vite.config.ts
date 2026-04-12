@@ -14,9 +14,13 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
+      // HTTP + WebSocket proxy — ws: true forwards upgrade requests to the
+      // backend so /api/collab/{id} (y-websocket) and /api/graphql/ws
+      // (GraphQL subscriptions) work in dev.
       '/api': {
         target: 'http://localhost:3333',
         changeOrigin: true,
+        ws: true,
       },
     },
   },
