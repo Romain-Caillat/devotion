@@ -11,7 +11,6 @@ import {
   ChevronRightIcon,
   Code2,
   ColumnsIcon,
-  CopyIcon,
   FileIcon,
   FileTextIcon,
   Globe as GlobeIcon,
@@ -25,7 +24,6 @@ import {
   ListOrdered,
   ListTreeIcon,
   MinusIcon,
-  MousePointerClickIcon,
   PilcrowIcon,
   Quote,
   RadicalIcon,
@@ -262,18 +260,10 @@ const groups: Group[] = [
         label: 'Columns',
         value: KEYS.column,
       },
-      {
-        icon: <CopyIcon />,
-        keywords: ['synced', 'sync', 'reference', 'link', 'mirror'],
-        label: 'Synced block',
-        value: 'synced_block',
-      },
-      {
-        icon: <MousePointerClickIcon />,
-        keywords: ['template', 'button', 'insert', 'snippet'],
-        label: 'Template button',
-        value: 'template_button',
-      },
+      // Synced Block and Template Button stubs are intentionally hidden
+      // from the slash menu until their backend persistence lands. The
+      // underlying Plate plugins remain registered in DevotionEditorKit
+      // so content authored before their removal still renders.
     ].map((item) => ({
       ...item,
       onSelect:
