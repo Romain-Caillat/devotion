@@ -106,6 +106,35 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
     return () => window.removeEventListener('devotion:focus-title', handler)
   }, [id])
 
+  // After the page loads, if the URL has a block anchor hash, scroll to it and highlight briefly
+  useEffect(() => {
+    if (loading || !page) return
+    const hash = window.location.hash
+    if (!hash.startsWith('#block-')) return
+    // Wait a tick for the editor to render, then find the block by path
+    const timer = setTimeout(() => {
+      const pathStr = hash.slice('#block-'.length)
+      const pathParts = pathStr.split('-').map(Number)
+      // Plate renders blocks with data-slate-node="element" in order; use nth-child walk
+      const editorEl = document.querySelector('[data-slate-editor]')
+      if (!editorEl) return
+      // Walk to the nth child at root level
+      const firstIndex = pathParts[0]
+      if (Number.isNaN(firstIndex)) return
+      const blocks = editorEl.querySelectorAll(':scope > [data-slate-node="element"]')
+      const target = blocks[firstIndex] as HTMLElement | undefined
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        target.style.transition = 'background-color 0.3s'
+        target.style.backgroundColor = 'var(--muted)'
+        setTimeout(() => {
+          target.style.backgroundColor = ''
+        }, 1500)
+      }
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [loading, page])
+
   const handleTitleChange = useCallback(
     (newTitle: string) => {
       setTitle(newTitle)
