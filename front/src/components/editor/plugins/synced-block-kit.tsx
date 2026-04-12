@@ -1,0 +1,108 @@
+'use client';
+
+import * as React from 'react';
+import { createPlatePlugin } from 'platejs/react';
+import { PlateElement, type PlateElementProps } from 'platejs/react';
+import type { TElement } from 'platejs';
+import { Link2, RefreshCw } from 'lucide-react';
+import { getPage } from '@/lib/api';
+
+interface TSyncedBlockElement extends TElement {
+  type: 'synced_block';
+  sourcePageId: string;
+}
+
+/**
+ * Synced Block — a read-only reference to another page's content.
+ *
+ * Simple v1: stores a sourcePageId; on render, fetches the source page
+ * and displays a snippet plus a navigate link. Not bidirectionally synced
+ * — intentional trade-off to avoid content duplication and conflict
+ * resolution complexity.
+ */
+export function SyncedBlockElement(props: PlateElementProps<TSyncedBlockElement>) {
+  const element = props.element;
+  const [sourceTitle, setSourceTitle] = React.useState<string>('');
+  const [sourceIcon, setSourceIcon] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const loadSource = React.useCallback(() => {
+    if (!element.sourcePageId) return;
+    setLoading(true);
+    setError(null);
+    getPage(element.sourcePageId)
+      .then((page) => {
+        setSourceTitle((page.properties.title as string) || 'Untitled');
+        setSourceIcon((page.properties.icon as string) || null);
+      })
+      .catch((e) => setError(e.message ?? 'Failed to load source'))
+      .finally(() => setLoading(false));
+  }, [element.sourcePageId]);
+
+  React.useEffect(() => {
+    loadSource();
+  }, [loadSource]);
+
+  const handleNavigate = () => {
+    if (element.sourcePageId) {
+      window.dispatchEvent(
+        new CustomEvent('devotion:navigate-page', {
+          detail: { pageId: element.sourcePageId },
+        }),
+      );
+    }
+  };
+
+  return (
+    <PlateElement
+      {...props}
+      className="my-2 rounded-md border-l-4 border-primary bg-primary/5 px-4 py-3"
+      attributes={{
+        ...props.attributes,
+        contentEditable: false,
+      }}
+    >
+      <div className="flex items-center gap-2 text-sm">
+        <Link2 size={14} className="shrink-0 text-primary" />
+        {loading && <span className="text-muted-foreground">Loading synced block…</span>}
+        {error && <span className="text-destructive">{error}</span>}
+        {!loading && !error && (
+          <>
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Synced from
+            </span>
+            <button
+              type="button"
+              onClick={handleNavigate}
+              className="flex items-center gap-1 font-medium hover:underline"
+            >
+              {sourceIcon && <span aria-hidden="true">{sourceIcon}</span>}
+              {sourceTitle}
+            </button>
+            <button
+              type="button"
+              onClick={loadSource}
+              className="ml-auto rounded p-1 text-muted-foreground hover:bg-muted"
+              aria-label="Refresh"
+              title="Refresh"
+            >
+              <RefreshCw size={12} />
+            </button>
+          </>
+        )}
+      </div>
+      {props.children}
+    </PlateElement>
+  );
+}
+
+const syncedBlockPlugin = createPlatePlugin({
+  key: 'synced_block',
+  node: {
+    isElement: true,
+    isVoid: true,
+  },
+}).withComponent(SyncedBlockElement);
+
+export const SyncedBlockKit = [syncedBlockPlugin];
