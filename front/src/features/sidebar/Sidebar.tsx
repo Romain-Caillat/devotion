@@ -2,7 +2,7 @@ import { PageTree } from './PageTree'
 import { PageTreeSkeleton } from './PageTreeSkeleton'
 import { SidebarSection } from './SidebarSection'
 import type { Block } from '@/lib/types'
-import { PanelLeftClose, PanelLeft, Plus, Trash2 } from 'lucide-react'
+import { FileText, PanelLeftClose, PanelLeft, Plus, Trash2 } from 'lucide-react'
 
 interface SidebarProps {
   pages: Block[]
@@ -91,7 +91,14 @@ export function Sidebar({
                 onSelectPage={onSelectPage}
               />
             )}
-            <div className="flex-1">
+            {(favorites.length > 0 || recent.length > 0) && (
+              <div className="mx-2 my-2 border-t border-border" aria-hidden="true" />
+            )}
+            <div className="flex flex-1 flex-col">
+              <div className="flex items-center gap-1 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <FileText size={12} />
+                <span>Pages</span>
+              </div>
               <PageTree
                 pages={pages}
                 activePage={activePage}
