@@ -56,10 +56,27 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
     // room. The first client to connect seeds the Y.Doc with `initialContent`
     // (loaded via REST getPage); subsequent clients receive the state via
     // standard y-sync protocol handshake.
+    //
+    // StrictMode note: React 18/19 intentionally double-invokes effects in
+    // dev to catch non-idempotent cleanup. We handle this by:
+    //   1. Always calling destroy() before init() in case the editor is
+    //      already in a connected state from a previous invocation
+    //   2. Tracking `active` so that if cleanup fires while init() is still
+    //      in-flight, we defer the final destroy() until init() resolves
     useEffect(() => {
       if (!pageId) return
       if (!collabEnabled) return
-      let cancelled = false
+      let active = true
+      let initDone = false
+
+      // Defensive pre-cleanup: if the editor is already connected from a
+      // previous StrictMode invocation, destroy() clears the state. Silently
+      // swallow errors because the editor may not yet be initialized.
+      try {
+        editor.getApi(YjsPlugin).yjs.destroy()
+      } catch {
+        // not yet initialized — fine
+      }
 
       // Configure the provider for THIS specific page before init.
       // We cast because our custom 'websocket' provider type isn't in
@@ -81,19 +98,36 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
               : EMPTY_VALUE,
           autoSelect: 'end',
         })
+        .then(() => {
+          initDone = true
+          // If the effect was already cleaned up while init() was
+          // running, the final cleanup didn't destroy (because initDone
+          // was false). Destroy now that init has settled.
+          if (!active) {
+            try {
+              editor.getApi(YjsPlugin).yjs.destroy()
+            } catch {
+              // ignore
+            }
+          }
+        })
         .catch((err: unknown) => {
-          if (!cancelled) {
+          if (active) {
             // eslint-disable-next-line no-console
             console.error('[collab] YjsPlugin init failed:', err)
           }
         })
 
       return () => {
-        cancelled = true
-        try {
-          editor.getApi(YjsPlugin).yjs.destroy()
-        } catch {
-          // editor may already be unmounted
+        active = false
+        // Only destroy immediately if init() has already resolved. If it's
+        // still in-flight, the .then above will destroy once it settles.
+        if (initDone) {
+          try {
+            editor.getApi(YjsPlugin).yjs.destroy()
+          } catch {
+            // ignore
+          }
         }
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps
