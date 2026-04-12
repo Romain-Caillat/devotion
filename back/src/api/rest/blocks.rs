@@ -100,6 +100,43 @@ pub struct MovePageBody {
     pub sort_order: f64,
 }
 
+#[derive(Deserialize)]
+pub struct SearchQuery {
+    pub q: Option<String>,
+}
+
+pub async fn search_pages(
+    State(pool): State<PgPool>,
+    axum::extract::Query(query): axum::extract::Query<SearchQuery>,
+) -> Result<impl IntoResponse, AppError> {
+    let q = query.q.unwrap_or_default();
+    let pages = block_service::search_pages(&pool, &q).await?;
+    Ok(Json(json!({ "data": pages })))
+}
+
+pub async fn list_trashed_pages(
+    State(pool): State<PgPool>,
+) -> Result<impl IntoResponse, AppError> {
+    let pages = block_service::list_trashed_pages(&pool).await?;
+    Ok(Json(json!({ "data": pages })))
+}
+
+pub async fn restore_page(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse, AppError> {
+    let block = block_service::restore_page(&pool, id).await?;
+    Ok(Json(json!({ "data": block })))
+}
+
+pub async fn permanent_delete_block(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse, AppError> {
+    block_service::permanent_delete_block(&pool, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn duplicate_page(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
