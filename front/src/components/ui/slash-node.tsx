@@ -14,6 +14,7 @@ import {
   CopyIcon,
   FileIcon,
   FileTextIcon,
+  Globe as GlobeIcon,
   Heading1Icon,
   Image as ImageIcon,
   Link2Icon,
@@ -220,7 +221,13 @@ const groups: Group[] = [
       },
       {
         icon: <BookmarkIcon />,
-        keywords: ['bookmark', 'embed', 'link', 'preview'],
+        keywords: ['bookmark', 'link', 'preview', 'url', 'card'],
+        label: 'Bookmark',
+        value: 'bookmark',
+      },
+      {
+        icon: <GlobeIcon />,
+        keywords: ['embed', 'iframe', 'youtube', 'vimeo', 'tweet'],
         label: 'Embed',
         value: KEYS.mediaEmbed,
       },
