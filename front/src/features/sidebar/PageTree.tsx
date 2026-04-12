@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { ChevronRight, FileText, GripVertical } from 'lucide-react'
 import {
   DndContext,
@@ -83,7 +83,6 @@ export function PageTree({
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [activeId, setActiveId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<{ id: string; intent: DropIntent } | null>(null)
-  const itemRectsRef = useRef<Map<string, DOMRect>>(new Map())
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),

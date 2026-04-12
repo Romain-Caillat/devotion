@@ -3,12 +3,19 @@
 
 import React from 'react';
 
-import type {
-  DropdownMenuItemProps,
-  DropdownMenuProps,
-} from '@radix-ui/react-dropdown-menu';
+// Plate generated these types from @radix-ui; we now use @base-ui but keep
+// lightweight compat types here to avoid refactoring the whole component.
+type DropdownMenuItemProps = React.ComponentProps<'div'> & {
+  onSelect?: (event: Event) => void
+}
+type DropdownMenuProps = {
+  children?: React.ReactNode
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+}
 
 import { useComposedRef } from '@udecode/cn';
+// @ts-expect-error — no types shipped for lodash/debounce.js deep import
 import debounce from 'lodash/debounce.js';
 import { CheckIcon, EraserIcon, PlusIcon } from 'lucide-react';
 import {
@@ -484,7 +491,7 @@ function ColorDropdownMenuItem({
         e.preventDefault();
         updateColor(value);
       }}
-      {...props}
+      {...(props as Record<string, unknown>)}
     >
       {isSelected ? <CheckIcon className="!size-3" strokeWidth={3} /> : null}
     </DropdownMenuItem>
