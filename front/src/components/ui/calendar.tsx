@@ -3,22 +3,82 @@ import {
   DayPicker,
   getDefaultClassNames,
   type DayButton,
+  type DropdownProps,
   type Locale,
 } from "react-day-picker"
 
 import { cn } from "@/lib/utils"
 import { Button, buttonVariants } from "@/components/ui/button"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon } from "lucide-react"
+
+// Default year range for the year dropdown: 100 years back to 10 years forward.
+// react-day-picker reads startMonth/endMonth to build its YearsDropdown options.
+const CURRENT_YEAR = new Date().getFullYear()
+const DEFAULT_START_MONTH = new Date(CURRENT_YEAR - 100, 0)
+const DEFAULT_END_MONTH = new Date(CURRENT_YEAR + 10, 11)
+
+/**
+ * Custom replacement for react-day-picker's native <select> dropdown.
+ *
+ * The upstream Dropdown component renders a hidden <select> overlaid on
+ * the month/year label to piggyback on native OS pickers. That breaks
+ * inside our base-ui Popover (click events are captured by the popover
+ * positioner), so we replace it with our shadcn Select which uses the
+ * same base-ui stack.
+ */
+function CustomDropdown({ options, value, onChange, "aria-label": ariaLabel }: DropdownProps) {
+  const selected = value?.toString() ?? ""
+
+  const handleValueChange = (next: string | null) => {
+    if (next == null) return
+    onChange?.({
+      target: { value: next },
+      currentTarget: { value: next },
+    } as unknown as React.ChangeEvent<HTMLSelectElement>)
+  }
+
+  return (
+    <Select value={selected} onValueChange={handleValueChange}>
+      <SelectTrigger
+        size="sm"
+        className="h-7 border-0 px-2 focus-visible:ring-0 focus-visible:ring-offset-0"
+        aria-label={ariaLabel}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent className="max-h-60">
+        {options?.map((option) => (
+          <SelectItem
+            key={option.value}
+            value={option.value.toString()}
+            disabled={option.disabled}
+          >
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
 
 function Calendar({
   className,
   classNames,
   showOutsideDays = true,
-  captionLayout = "label",
+  captionLayout = "dropdown",
   buttonVariant = "ghost",
   locale,
   formatters,
   components,
+  startMonth = DEFAULT_START_MONTH,
+  endMonth = DEFAULT_END_MONTH,
   ...props
 }: React.ComponentProps<typeof DayPicker> & {
   buttonVariant?: React.ComponentProps<typeof Button>["variant"]
@@ -28,6 +88,8 @@ function Calendar({
   return (
     <DayPicker
       showOutsideDays={showOutsideDays}
+      startMonth={startMonth}
+      endMonth={endMonth}
       className={cn(
         "group/calendar bg-background p-2 [--cell-radius:var(--radius-md)] [--cell-size:--spacing(7)] in-data-[slot=card-content]:bg-transparent in-data-[slot=popover-content]:bg-transparent",
         String.raw`rtl:**:[.rdp-button\_next>svg]:rotate-180`,
@@ -70,14 +132,14 @@ function Calendar({
           "flex h-(--cell-size) w-full items-center justify-center gap-1.5 text-sm font-medium",
           defaultClassNames.dropdowns
         ),
+        // dropdown_root is the wrapper around each Select — it's rendered
+        // inline now that we use a real Select component instead of a
+        // hidden <select> overlay.
         dropdown_root: cn(
-          "relative rounded-(--cell-radius)",
+          "rounded-(--cell-radius)",
           defaultClassNames.dropdown_root
         ),
-        dropdown: cn(
-          "absolute inset-0 bg-popover opacity-0",
-          defaultClassNames.dropdown
-        ),
+        dropdown: cn(defaultClassNames.dropdown),
         caption_label: cn(
           "font-medium select-none",
           captionLayout === "label"
@@ -159,6 +221,7 @@ function Calendar({
             <ChevronDownIcon className={cn("size-4", className)} {...props} />
           )
         },
+        Dropdown: CustomDropdown,
         DayButton: ({ ...props }) => (
           <CalendarDayButton locale={locale} {...props} />
         ),
