@@ -17,14 +17,6 @@ pub async fn get_page(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
     Ok(block)
 }
 
-pub async fn create_text_block(
-    pool: &PgPool,
-    page_id: Uuid,
-    after_sort_order: Option<f64>,
-) -> Result<BlockRow, AppError> {
-    create_typed_child_block(pool, page_id, "text", after_sort_order).await
-}
-
 pub async fn create_typed_child_block(
     pool: &PgPool,
     page_id: Uuid,

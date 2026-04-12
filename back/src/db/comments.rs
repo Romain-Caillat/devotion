@@ -53,19 +53,6 @@ pub async fn list_comments_for_block(
     .map_err(Into::into)
 }
 
-pub async fn list_comments_for_discussion(
-    pool: &PgPool,
-    discussion_id: Uuid,
-) -> Result<Vec<CommentRow>, AppError> {
-    sqlx::query_as::<_, CommentRow>(
-        "SELECT * FROM comments WHERE discussion_id = $1 ORDER BY created_at ASC",
-    )
-    .bind(discussion_id)
-    .fetch_all(pool)
-    .await
-    .map_err(Into::into)
-}
-
 pub async fn update_comment_content(
     pool: &PgPool,
     id: Uuid,

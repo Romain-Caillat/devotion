@@ -209,10 +209,10 @@ async fn list_children_returns_ordered_blocks() {
     let page = create_test_page(&pool).await;
 
     // Create two child blocks
-    devotion_back::services::block_service::create_text_block(&pool, page.id, None)
+    devotion_back::services::block_service::create_typed_child_block(&pool, page.id, "text", None)
         .await
         .unwrap();
-    devotion_back::services::block_service::create_text_block(&pool, page.id, None)
+    devotion_back::services::block_service::create_typed_child_block(&pool, page.id, "text", None)
         .await
         .unwrap();
 
@@ -246,7 +246,7 @@ async fn create_child_under_non_page_returns_400() {
     let page = create_test_page(&pool).await;
 
     // Create a text child first
-    let text_block = devotion_back::services::block_service::create_text_block(&pool, page.id, None)
+    let text_block = devotion_back::services::block_service::create_typed_child_block(&pool, page.id, "text", None)
         .await
         .unwrap();
 
@@ -270,7 +270,7 @@ async fn create_child_under_non_page_returns_400() {
 async fn update_block_with_rich_text_persists() {
     let Some(pool) = setup_pool().await else { return };
     let page = create_test_page(&pool).await;
-    let text_block = devotion_back::services::block_service::create_text_block(&pool, page.id, None)
+    let text_block = devotion_back::services::block_service::create_typed_child_block(&pool, page.id, "text", None)
         .await
         .unwrap();
 
