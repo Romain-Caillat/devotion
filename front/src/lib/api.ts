@@ -92,3 +92,11 @@ export function movePage(
     body: JSON.stringify({ parentId, sortOrder }),
   })
 }
+
+export function duplicatePage(id: string): Promise<Block> {
+  return request<Block>(`/blocks/${id}/duplicate`, { method: 'POST' })
+}
+
+export function deletePage(id: string): Promise<void> {
+  return deleteBlock(id)
+}

@@ -79,6 +79,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::routing::patch(api::rest::blocks::move_page),
         )
         .route(
+            "/api/blocks/{id}/duplicate",
+            post(api::rest::blocks::duplicate_page),
+        )
+        .route(
             "/api/blocks/{page_id}/children",
             post(api::rest::blocks::create_child_block)
                 .get(api::rest::blocks::list_children),

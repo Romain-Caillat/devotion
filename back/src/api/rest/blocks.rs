@@ -100,6 +100,14 @@ pub struct MovePageBody {
     pub sort_order: f64,
 }
 
+pub async fn duplicate_page(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse, AppError> {
+    let block = block_service::duplicate_page(&pool, id).await?;
+    Ok((StatusCode::CREATED, Json(json!({ "data": block }))))
+}
+
 pub async fn move_page(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,

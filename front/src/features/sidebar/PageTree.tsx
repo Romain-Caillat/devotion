@@ -13,6 +13,12 @@ import {
   type DragMoveEvent,
 } from '@dnd-kit/core'
 import type { Block } from '@/lib/types'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu'
 
 interface TreeNode {
   page: Block
@@ -56,9 +62,11 @@ interface PageTreeProps {
   activePage: string | undefined
   onSelectPage: (id: string) => void
   onMovePage?: (id: string, parentId: string | null, sortOrder: number) => void
+  onDeletePage?: (id: string) => void
+  onDuplicatePage?: (id: string) => void
 }
 
-export function PageTree({ pages, activePage, onSelectPage, onMovePage }: PageTreeProps) {
+export function PageTree({ pages, activePage, onSelectPage, onMovePage, onDeletePage, onDuplicatePage }: PageTreeProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [activeId, setActiveId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<{ id: string; intent: DropIntent } | null>(null)
@@ -184,6 +192,8 @@ export function PageTree({ pages, activePage, onSelectPage, onMovePage }: PageTr
             expanded={expanded}
             onSelectPage={onSelectPage}
             onToggleExpanded={toggleExpanded}
+            onDeletePage={onDeletePage}
+            onDuplicatePage={onDuplicatePage}
           />
         ))}
       </ul>
@@ -208,6 +218,8 @@ interface DraggableTreeItemProps {
   expanded: Set<string>
   onSelectPage: (id: string) => void
   onToggleExpanded: (id: string) => void
+  onDeletePage?: (id: string) => void
+  onDuplicatePage?: (id: string) => void
 }
 
 function DraggableTreeItem({
@@ -219,6 +231,8 @@ function DraggableTreeItem({
   expanded,
   onSelectPage,
   onToggleExpanded,
+  onDeletePage,
+  onDuplicatePage,
 }: DraggableTreeItemProps) {
   const { page, children } = node
   const hasChildren = children.length > 0
@@ -226,6 +240,7 @@ function DraggableTreeItem({
   const isActive = page.id === activePage
   const isDragging = page.id === activeId
   const title = (page.properties.title as string) || 'Untitled'
+  const icon = (page.properties.icon as string) || null
 
   const isDropTarget = dropTarget?.id === page.id && !isDragging
   const dropIntent = isDropTarget ? dropTarget.intent : null
@@ -249,51 +264,76 @@ function DraggableTreeItem({
       {isDropTarget && dropIntent === 'before' && (
         <div className="mx-2 h-0.5 rounded-full bg-primary" style={{ marginLeft: `${depth * 16 + 4}px` }} />
       )}
-      <div
-        data-tree-id={page.id}
-        className={`group flex items-center rounded-md py-1 pr-2 text-sm transition-colors ${
-          isDropTarget && dropIntent === 'inside'
-            ? 'bg-primary/15 ring-1 ring-primary/40'
-            : isActive
-              ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-              : 'text-sidebar-foreground hover:bg-sidebar-accent/50'
-        }`}
-        style={{ paddingLeft: `${depth * 16 + 4}px` }}
-      >
-        <span
-          ref={setDragRef}
-          className="mr-0.5 shrink-0 cursor-grab rounded p-0.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing"
-          {...attributes}
-          {...listeners}
+      <ContextMenu>
+        <ContextMenuTrigger
+          render={
+            <div
+              data-tree-id={page.id}
+              className={`group flex items-center rounded-md py-1 pr-2 text-sm transition-colors ${
+                isDropTarget && dropIntent === 'inside'
+                  ? 'bg-primary/15 ring-1 ring-primary/40'
+                  : isActive
+                    ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                    : 'text-sidebar-foreground hover:bg-sidebar-accent/50'
+              }`}
+              style={{ paddingLeft: `${depth * 16 + 4}px` }}
+            />
+          }
         >
-          <GripVertical size={12} />
-        </span>
-        <button
-          type="button"
-          className={`mr-0.5 shrink-0 rounded p-0.5 text-muted-foreground ${
-            hasChildren ? 'hover:bg-muted cursor-pointer' : 'invisible'
-          }`}
-          onClick={(e) => {
-            e.stopPropagation()
-            onToggleExpanded(page.id)
-          }}
-          tabIndex={hasChildren ? 0 : -1}
-          aria-label={isExpanded ? 'Collapse' : 'Expand'}
-        >
-          <ChevronRight
-            size={14}
-            className={`transition-transform duration-150 ${isExpanded ? 'rotate-90' : ''}`}
-          />
-        </button>
-        <FileText size={14} className="mr-1.5 shrink-0 text-muted-foreground" />
-        <button
-          type="button"
-          className="min-w-0 flex-1 truncate text-left"
-          onClick={() => onSelectPage(page.id)}
-        >
-          {title}
-        </button>
-      </div>
+          <span
+            ref={setDragRef}
+            className="mr-0.5 shrink-0 cursor-grab rounded p-0.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing"
+            {...attributes}
+            {...listeners}
+          >
+            <GripVertical size={12} />
+          </span>
+          <button
+            type="button"
+            className={`mr-0.5 shrink-0 rounded p-0.5 text-muted-foreground ${
+              hasChildren ? 'hover:bg-muted cursor-pointer' : 'invisible'
+            }`}
+            onClick={(e) => {
+              e.stopPropagation()
+              onToggleExpanded(page.id)
+            }}
+            tabIndex={hasChildren ? 0 : -1}
+            aria-label={isExpanded ? 'Collapse' : 'Expand'}
+          >
+            <ChevronRight
+              size={14}
+              className={`transition-transform duration-150 ${isExpanded ? 'rotate-90' : ''}`}
+            />
+          </button>
+          {icon ? (
+            <span className="mr-1.5 shrink-0 text-base leading-none" aria-hidden="true">{icon}</span>
+          ) : (
+            <FileText size={14} className="mr-1.5 shrink-0 text-muted-foreground" />
+          )}
+          <button
+            type="button"
+            className="min-w-0 flex-1 truncate text-left"
+            onClick={() => onSelectPage(page.id)}
+          >
+            {title}
+          </button>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          {onDuplicatePage && (
+            <ContextMenuItem onClick={() => onDuplicatePage(page.id)}>
+              Duplicate
+            </ContextMenuItem>
+          )}
+          {onDeletePage && (
+            <ContextMenuItem
+              onClick={() => onDeletePage(page.id)}
+              className="text-destructive focus:text-destructive"
+            >
+              Delete
+            </ContextMenuItem>
+          )}
+        </ContextMenuContent>
+      </ContextMenu>
       {isDropTarget && dropIntent === 'after' && (
         <div className="mx-2 h-0.5 rounded-full bg-primary" style={{ marginLeft: `${depth * 16 + 4}px` }} />
       )}
@@ -310,6 +350,8 @@ function DraggableTreeItem({
               expanded={expanded}
               onSelectPage={onSelectPage}
               onToggleExpanded={onToggleExpanded}
+              onDeletePage={onDeletePage}
+              onDuplicatePage={onDuplicatePage}
             />
           ))}
         </ul>
