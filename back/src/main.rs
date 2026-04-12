@@ -26,6 +26,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::migrate!("./migrations").run(&pool).await?;
     tracing::info!("Database migrations applied successfully");
 
+    // Build GraphQL schema
+    let schema = api::graphql::build_schema(pool.clone());
+
     let origins: Vec<_> = config
         .allowed_origins
         .iter()
@@ -45,6 +48,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = Router::new()
         .route("/api/health", get(api::rest::health::health))
+        .route(
+            "/api/graphql",
+            post(graphql_handler).get(graphql_playground),
+        )
         .route(
             "/api/blocks/pages",
             post(api::rest::blocks::create_page).get(api::rest::blocks::list_pages),
@@ -69,6 +76,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .get(api::rest::blocks::list_children),
         )
         .with_state(pool)
+        .layer(axum::Extension(schema))
         .layer(cors);
 
     let addr = format!("0.0.0.0:{}", config.port);
@@ -77,4 +85,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     axum::serve(listener, app).await?;
 
     Ok(())
+}
+
+async fn graphql_handler(
+    schema: axum::Extension<api::graphql::DevotionSchema>,
+    req: async_graphql_axum::GraphQLRequest,
+) -> async_graphql_axum::GraphQLResponse {
+    schema.execute(req.into_inner()).await.into()
+}
+
+async fn graphql_playground() -> impl axum::response::IntoResponse {
+    axum::response::Html(
+        async_graphql::http::GraphiQLSource::build()
+            .endpoint("/api/graphql")
+            .finish(),
+    )
 }
