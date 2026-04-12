@@ -37,6 +37,13 @@ import { type TComboboxInputElement, KEYS } from 'platejs';
 import { PlateElement } from 'platejs/react';
 
 import {
+  insertAudioPlaceholder,
+  insertFilePlaceholder,
+  insertImagePlaceholder,
+  insertVideoPlaceholder,
+} from '@platejs/media';
+
+import {
   insertBlock,
 } from '@/components/editor/transforms';
 
@@ -200,24 +207,36 @@ const groups: Group[] = [
         keywords: ['image', 'photo', 'picture'],
         label: 'Image',
         value: KEYS.img,
+        onSelect: (editor: PlateEditor) => {
+          insertImagePlaceholder(editor, { select: true });
+        },
       },
       {
         icon: <Video />,
         keywords: ['video', 'movie', 'mp4'],
         label: 'Video',
         value: KEYS.video,
+        onSelect: (editor: PlateEditor) => {
+          insertVideoPlaceholder(editor, { select: true });
+        },
       },
       {
         icon: <AudioLines />,
         keywords: ['audio', 'sound', 'music', 'mp3'],
         label: 'Audio',
         value: KEYS.audio,
+        onSelect: (editor: PlateEditor) => {
+          insertAudioPlaceholder(editor, { select: true });
+        },
       },
       {
         icon: <FileIcon />,
         keywords: ['file', 'attachment', 'upload'],
         label: 'File',
         value: KEYS.file,
+        onSelect: (editor: PlateEditor) => {
+          insertFilePlaceholder(editor, { select: true });
+        },
       },
       {
         icon: <BookmarkIcon />,
@@ -257,9 +276,12 @@ const groups: Group[] = [
       },
     ].map((item) => ({
       ...item,
-      onSelect: (editor: PlateEditor, value: string) => {
-        insertBlock(editor, value, { upsert: true });
-      },
+      onSelect:
+        'onSelect' in item && typeof item.onSelect === 'function'
+          ? (item.onSelect as (editor: PlateEditor, value: string) => void)
+          : (editor: PlateEditor, value: string) => {
+              insertBlock(editor, value, { upsert: true });
+            },
     })),
   },
 ];
