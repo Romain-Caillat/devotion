@@ -16,7 +16,7 @@ pub async fn upload_file(
     while let Some(field) = multipart
         .next_field()
         .await
-        .map_err(|e| AppError::ValidationError(format!("Invalid multipart: {e}")))?
+        .map_err(|e| AppError::bad_request_hidden("Invalid multipart upload", e))?
     {
         if field.name() != Some("file") {
             continue;
@@ -32,7 +32,7 @@ pub async fn upload_file(
         let bytes = field
             .bytes()
             .await
-            .map_err(|e| AppError::ValidationError(format!("Failed to read upload: {e}")))?;
+            .map_err(|e| AppError::bad_request_hidden("Failed to read upload body", e))?;
         let row = file_service::store_file(&pool, &filename, &mime_type, &bytes).await?;
         return Ok((StatusCode::CREATED, Json(json!({ "data": row }))));
     }
