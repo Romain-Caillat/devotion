@@ -16,7 +16,7 @@ export default defineConfig({
     css: false,
     server: {
       deps: {
-        inline: [/platejs/, /@platejs/],
+        inline: [/platejs/, /@platejs/, /react-tweet/],
       },
     },
   },

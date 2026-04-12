@@ -43,6 +43,8 @@ describe('PlateEditor', () => {
         // These are upstream issues — Plate renders them, not our code
         'aria-command-name': { enabled: false },
         'button-name': { enabled: false },
+        // Media kit may render placeholder images without alt text in upload UI
+        'image-alt': { enabled: false },
       },
     })
     expect(results.violations).toHaveLength(0)

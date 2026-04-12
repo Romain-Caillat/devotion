@@ -5,11 +5,15 @@ import * as React from 'react';
 import type { PlateEditor, PlateElementProps } from 'platejs/react';
 
 import {
+  AudioLines,
+  BookmarkIcon,
   CalendarIcon,
   ChevronRightIcon,
   Code2,
+  FileIcon,
   FileTextIcon,
   Heading1Icon,
+  Image as ImageIcon,
   Link2Icon,
   Heading2Icon,
   Heading3Icon,
@@ -22,6 +26,7 @@ import {
   Quote,
   RadicalIcon,
   Square,
+  Video,
 } from 'lucide-react';
 import { type TComboboxInputElement, KEYS } from 'platejs';
 import { PlateElement } from 'platejs/react';
@@ -184,6 +189,36 @@ const groups: Group[] = [
         keywords: ['date', 'time', 'calendar'],
         label: 'Date',
         value: KEYS.date,
+      },
+      {
+        icon: <ImageIcon />,
+        keywords: ['image', 'photo', 'picture'],
+        label: 'Image',
+        value: KEYS.img,
+      },
+      {
+        icon: <Video />,
+        keywords: ['video', 'movie', 'mp4'],
+        label: 'Video',
+        value: KEYS.video,
+      },
+      {
+        icon: <AudioLines />,
+        keywords: ['audio', 'sound', 'music', 'mp3'],
+        label: 'Audio',
+        value: KEYS.audio,
+      },
+      {
+        icon: <FileIcon />,
+        keywords: ['file', 'attachment', 'upload'],
+        label: 'File',
+        value: KEYS.file,
+      },
+      {
+        icon: <BookmarkIcon />,
+        keywords: ['bookmark', 'embed', 'link', 'preview'],
+        label: 'Embed',
+        value: KEYS.mediaEmbed,
       },
     ].map((item) => ({
       ...item,
