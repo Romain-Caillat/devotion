@@ -1,4 +1,6 @@
 import type { Block } from './types'
+import { graphqlClient } from './graphql'
+import { BLOCK_QUERY, PAGES_QUERY } from './queries'
 
 const API_BASE = '/api'
 
@@ -64,6 +66,20 @@ export function listChildBlocks(pageId: string): Promise<Block[]> {
 
 export function listPageTree(): Promise<Block[]> {
   return request<Block[]>('/blocks/pages/tree')
+}
+
+// GraphQL query functions
+export async function getBlockGql(id: string): Promise<Block> {
+  const result = await graphqlClient.query(BLOCK_QUERY, { id }).toPromise()
+  if (result.error) throw new Error(result.error.message)
+  if (!result.data?.block) throw new Error('Block not found')
+  return result.data.block as Block
+}
+
+export async function getPageTreeGql(): Promise<Block[]> {
+  const result = await graphqlClient.query(PAGES_QUERY, {}).toPromise()
+  if (result.error) throw new Error(result.error.message)
+  return (result.data?.pages ?? []) as Block[]
 }
 
 export function movePage(
