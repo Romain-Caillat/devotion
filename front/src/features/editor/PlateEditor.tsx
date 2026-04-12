@@ -6,6 +6,7 @@ import type { Value } from 'platejs';
 import { Editor, EditorContainer } from '@/components/ui/editor';
 import { updateBlock } from '@/lib/api';
 import { DevotionEditorKit } from './plate-editor-kit';
+import { YjsPlugin, buildProviderConfig } from './CollabKit';
 
 const AUTOSAVE_DELAY = 500;
 
@@ -30,15 +31,73 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
     const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const lastSavedRef = useRef<string>('');
 
+    // YjsPlugin is disabled in tests (Vitest / jsdom): setting up a real
+    // WebSocket handshake under jsdom is brittle and orthogonal to what we
+    // test. When collab is enabled we pass an empty value and let
+    // `yjs.init()` hydrate from the Y.Doc (seeded with `initialContent` on
+    // first connect).
+    const collabEnabled = !import.meta.env.VITEST
     const editor = usePlateEditor({
       plugins: DevotionEditorKit,
-      value: initialContent && initialContent.length > 0 ? initialContent : EMPTY_VALUE,
+      value: collabEnabled
+        ? EMPTY_VALUE
+        : initialContent && initialContent.length > 0
+          ? initialContent
+          : EMPTY_VALUE,
     });
 
     // Set initial saved state
     useEffect(() => {
       lastSavedRef.current = JSON.stringify(initialContent ?? []);
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Initialize YjsPlugin when pageId is ready. This wires the editor to
+    // the y-websocket provider pointing at our backend's /api/collab/{pageId}
+    // room. The first client to connect seeds the Y.Doc with `initialContent`
+    // (loaded via REST getPage); subsequent clients receive the state via
+    // standard y-sync protocol handshake.
+    useEffect(() => {
+      if (!pageId) return
+      if (!collabEnabled) return
+      let cancelled = false
+
+      // Configure the provider for THIS specific page before init.
+      // We cast because our custom 'websocket' provider type isn't in
+      // Plate's narrow DefaultYjsProviderType union.
+      editor.setOption(
+        YjsPlugin,
+        'providers',
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        [buildProviderConfig(pageId) as any],
+      )
+
+      editor
+        .getApi(YjsPlugin)
+        .yjs.init({
+          id: pageId,
+          value:
+            initialContent && initialContent.length > 0
+              ? initialContent
+              : EMPTY_VALUE,
+          autoSelect: 'end',
+        })
+        .catch((err: unknown) => {
+          if (!cancelled) {
+            // eslint-disable-next-line no-console
+            console.error('[collab] YjsPlugin init failed:', err)
+          }
+        })
+
+      return () => {
+        cancelled = true
+        try {
+          editor.getApi(YjsPlugin).yjs.destroy()
+        } catch {
+          // editor may already be unmounted
+        }
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pageId])
 
     useImperativeHandle(ref, () => ({
       serializeMarkdown: () => {

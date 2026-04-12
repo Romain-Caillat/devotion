@@ -1,4 +1,5 @@
 mod api;
+mod collab;
 mod config;
 mod db;
 mod error;
@@ -33,6 +34,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Build GraphQL schema with both pool and event sender as context data
     let schema = api::graphql::build_schema(pool.clone(), event_sender);
 
+    // Real-time collaboration hub — one y-sync BroadcastGroup per page
+    let collab_hub = collab::CollabHub::new();
+
     let origins: Vec<_> = config
         .allowed_origins
         .iter()
@@ -49,6 +53,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::http::Method::PATCH,
         ])
         .allow_headers(tower_http::cors::Any);
+
+    // Sub-router for the collab WebSocket route — it needs its own state
+    // (CollabHub) distinct from the main router's PgPool state.
+    let collab_router: Router = Router::new()
+        .route(
+            "/api/collab/{page_id}",
+            get(collab::collab_ws_handler),
+        )
+        .with_state(collab_hub);
 
     let app = Router::new()
         .route("/api/health", get(api::rest::health::health))
@@ -139,6 +152,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(api::rest::unfurl::unfurl_url),
         )
         .with_state(pool)
+        .merge(collab_router)
         .layer(axum::Extension(schema))
         .layer(cors);
 

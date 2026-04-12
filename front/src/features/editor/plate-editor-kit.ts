@@ -38,6 +38,7 @@ import { TemplateButtonKit } from '@/components/editor/plugins/template-button-k
 import { TocKit } from '@/components/editor/plugins/toc-kit';
 import { ToggleKit } from '@/components/editor/plugins/toggle-kit';
 import { PageLinkKit } from '@/components/editor/plugins/page-link-kit';
+import { CollabKit } from '@/features/editor/CollabKit';
 
 export const DevotionEditorKit = [
   // Block menu (drag handle + context menu)
@@ -93,6 +94,9 @@ export const DevotionEditorKit = [
   ...BlockPlaceholderKit,
   ...BlockSelectionKit,
   ...FloatingToolbarKit,
+
+  // Real-time collaboration (must be last — wraps editor operations)
+  ...CollabKit,
 ];
 
 export type DevotionEditor = TPlateEditor<Value, (typeof DevotionEditorKit)[number]>;
