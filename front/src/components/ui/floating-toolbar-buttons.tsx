@@ -1,11 +1,12 @@
 'use client';
 
-import * as React from 'react';
 
 import {
   BoldIcon,
   Code2Icon,
+  HighlighterIcon,
   ItalicIcon,
+  PaintbrushIcon,
   StrikethroughIcon,
   UnderlineIcon,
   WandSparklesIcon,
@@ -16,6 +17,7 @@ import { useEditorReadOnly } from 'platejs/react';
 import { AIToolbarButton } from './ai-toolbar-button';
 import { CommentToolbarButton } from './comment-toolbar-button';
 import { InlineEquationToolbarButton } from './equation-toolbar-button';
+import { FontColorToolbarButton } from './font-color-toolbar-button';
 import { LinkToolbarButton } from './link-toolbar-button';
 import { MarkToolbarButton } from './mark-toolbar-button';
 import { MoreToolbarButton } from './more-toolbar-button';
@@ -65,6 +67,17 @@ export function FloatingToolbarButtons() {
             <MarkToolbarButton nodeType={KEYS.code} tooltip="Code (⌘+E)">
               <Code2Icon />
             </MarkToolbarButton>
+
+            <FontColorToolbarButton nodeType={KEYS.color} tooltip="Text color">
+              <PaintbrushIcon />
+            </FontColorToolbarButton>
+
+            <FontColorToolbarButton
+              nodeType={KEYS.backgroundColor}
+              tooltip="Background color"
+            >
+              <HighlighterIcon />
+            </FontColorToolbarButton>
 
             <InlineEquationToolbarButton />
 

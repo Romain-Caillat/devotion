@@ -1,14 +1,25 @@
 import { PageTree } from './PageTree'
+import { PageTreeSkeleton } from './PageTreeSkeleton'
+import { SidebarSection } from './SidebarSection'
 import type { Block } from '@/lib/types'
-import { PanelLeftClose, PanelLeft, Plus } from 'lucide-react'
+import { FileText, PanelLeftClose, PanelLeft, Plus, Trash2 } from 'lucide-react'
 
 interface SidebarProps {
   pages: Block[]
   activePage: string | undefined
   collapsed: boolean
+  loading?: boolean
+  favorites?: string[]
+  recent?: string[]
   onCreatePage: () => void
   onSelectPage: (id: string) => void
   onMovePage?: (id: string, parentId: string | null, sortOrder: number) => void
+  onDeletePage?: (id: string) => void
+  onDuplicatePage?: (id: string) => void
+  onToggleFavorite?: (id: string) => void
+  isFavorite?: (id: string) => boolean
+  onRenamePage?: (id: string) => void
+  onOpenTrash?: () => void
   onToggleCollapse: () => void
 }
 
@@ -16,9 +27,18 @@ export function Sidebar({
   pages,
   activePage,
   collapsed,
+  loading,
+  favorites = [],
+  recent = [],
   onCreatePage,
   onSelectPage,
   onMovePage,
+  onDeletePage,
+  onDuplicatePage,
+  onToggleFavorite,
+  isFavorite,
+  onRenamePage,
+  onOpenTrash,
   onToggleCollapse,
 }: SidebarProps) {
   return (
@@ -46,8 +66,63 @@ export function Sidebar({
           </button>
         </div>
       </div>
-      <nav className="flex-1 overflow-y-auto px-2 pb-2" aria-label="Page navigation">
-        <PageTree pages={pages} activePage={activePage} onSelectPage={onSelectPage} onMovePage={onMovePage} />
+      <nav className="flex flex-1 flex-col overflow-y-auto px-2 pb-2" aria-label="Page navigation">
+        {loading ? (
+          <PageTreeSkeleton />
+        ) : (
+          <>
+            {favorites.length > 0 && (
+              <SidebarSection
+                title="Favorites"
+                icon="star"
+                pages={pages}
+                pageIds={favorites}
+                activePage={activePage}
+                onSelectPage={onSelectPage}
+              />
+            )}
+            {recent.length > 0 && (
+              <SidebarSection
+                title="Recent"
+                icon="clock"
+                pages={pages}
+                pageIds={recent}
+                activePage={activePage}
+                onSelectPage={onSelectPage}
+              />
+            )}
+            {(favorites.length > 0 || recent.length > 0) && (
+              <div className="mx-2 my-2 border-t border-border" aria-hidden="true" />
+            )}
+            <div className="flex flex-1 flex-col">
+              <div className="flex items-center gap-1 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <FileText size={12} />
+                <span>Pages</span>
+              </div>
+              <PageTree
+                pages={pages}
+                activePage={activePage}
+                onSelectPage={onSelectPage}
+                onMovePage={onMovePage}
+                onDeletePage={onDeletePage}
+                onDuplicatePage={onDuplicatePage}
+                onToggleFavorite={onToggleFavorite}
+                isFavorite={isFavorite}
+                onRenamePage={onRenamePage}
+              />
+            </div>
+            {onOpenTrash && (
+              <button
+                type="button"
+                onClick={onOpenTrash}
+                className="mt-2 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-sidebar-accent/50"
+              >
+                <Trash2 size={14} />
+                Trash
+              </button>
+            )}
+          </>
+        )}
       </nav>
     </aside>
   )

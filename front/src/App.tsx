@@ -2,20 +2,32 @@ import { useCallback, useEffect, useState } from 'react'
 import { BrowserRouter, Route, Routes, useNavigate, useParams } from 'react-router'
 import { Sidebar, SidebarToggle } from '@/features/sidebar'
 import { PageView } from '@/features/editor'
-import { createPage, listPageTree, movePage } from '@/lib/api'
+import { createPage, deleteBlock, duplicatePage, listPageTree, movePage } from '@/lib/api'
 import type { Block } from '@/lib/types'
+import { FileText, Plus } from 'lucide-react'
+import { toast } from 'sonner'
+import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
+import { useFavorites } from '@/lib/useFavorites'
+import { useRecentPages } from '@/lib/useRecentPages'
+import { SearchPalette } from '@/features/search'
+import { TrashView } from '@/features/trash'
+import { setMentionablePages } from '@/lib/mentionablePages'
 
 function EmptyState({ onCreatePage }: { onCreatePage: () => void }) {
   return (
     <div className="flex flex-1 items-center justify-center">
-      <div className="text-center">
-        <h2 className="text-xl font-semibold text-foreground">No pages yet</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Create your first page to get started</p>
+      <div className="flex flex-col items-center gap-4 text-center">
+        <FileText size={48} className="text-muted-foreground" />
+        <div>
+          <h2 className="text-xl font-semibold text-foreground">No pages yet</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Create your first page to get started</p>
+        </div>
         <button
           onClick={onCreatePage}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
-          Create first page
+          <Plus size={16} />
+          Create your first page
         </button>
       </div>
     </div>
@@ -24,32 +36,54 @@ function EmptyState({ onCreatePage }: { onCreatePage: () => void }) {
 
 function Layout() {
   const [pages, setPages] = useState<Block[]>([])
+  const [pagesLoading, setPagesLoading] = useState(true)
   const [creating, setCreating] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [searchOpen, setSearchOpen] = useState(false)
   const navigate = useNavigate()
   const params = useParams()
   const activePageId = params['*']?.replace('page/', '')
+  const { favorites, toggleFavorite, isFavorite, removeFavorite } = useFavorites()
+  const { recent, track: trackRecent } = useRecentPages()
+
+  // Track recent on active page change
+  useEffect(() => {
+    if (activePageId) {
+      trackRecent(activePageId)
+    }
+  }, [activePageId, trackRecent])
 
   const refreshPages = useCallback(() => {
+    setPagesLoading(true)
     listPageTree()
       .then((p) => {
         setPages(p)
         setLoadError(null)
       })
       .catch((e) => setLoadError(e.message ?? 'Failed to load pages'))
+      .finally(() => setPagesLoading(false))
   }, [])
 
   useEffect(() => {
     refreshPages()
   }, [refreshPages])
 
-  // Cmd+/ or Ctrl+/ to toggle sidebar
+  // Sync mentionable pages cache for Plate mention picker
+  useEffect(() => {
+    setMentionablePages(pages)
+  }, [pages])
+
+  // Cmd+/ or Ctrl+/ to toggle sidebar; Cmd+K or Ctrl+K to open search
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === '/') {
+      const mod = e.metaKey || e.ctrlKey
+      if (mod && e.key === '/') {
         e.preventDefault()
         setSidebarCollapsed((prev) => !prev)
+      } else if (mod && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault()
+        setSearchOpen((prev) => !prev)
       }
     }
     window.addEventListener('keydown', handler)
@@ -63,8 +97,9 @@ function Layout() {
       const page = await createPage()
       setPages((prev) => [page, ...prev])
       navigate(`/page/${page.id}`)
+      toast.success('Page created')
     } catch {
-      // Page creation failed — user can retry
+      toast.error('Failed to create page', { duration: Infinity })
     } finally {
       setCreating(false)
     }
@@ -89,16 +124,71 @@ function Layout() {
           prev.map((p) => (p.id === updated.id ? updated : p)),
         )
       } catch {
-        // Move failed — refresh to get correct state
+        toast.error('Failed to move page', { duration: Infinity })
         refreshPages()
       }
     },
     [refreshPages],
   )
 
+  const handleDeletePage = useCallback(
+    async (id: string) => {
+      try {
+        await deleteBlock(id)
+        setPages((prev) => prev.filter((p) => p.id !== id))
+        removeFavorite(id)
+        if (activePageId === id) {
+          navigate('/')
+        }
+        toast.success('Page moved to trash')
+      } catch {
+        toast.error('Failed to delete page', { duration: Infinity })
+      }
+    },
+    [activePageId, navigate, removeFavorite],
+  )
+
+  const handleDuplicatePage = useCallback(
+    async (id: string) => {
+      try {
+        const copy = await duplicatePage(id)
+        setPages((prev) => [...prev, copy])
+        toast.success('Page duplicated')
+      } catch {
+        toast.error('Failed to duplicate page', { duration: Infinity })
+      }
+    },
+    [],
+  )
+
+  const handleRenamePage = useCallback(
+    (id: string) => {
+      navigate(`/page/${id}`)
+      // Dispatch after navigation so PageView can pick it up
+      setTimeout(() => {
+        window.dispatchEvent(
+          new CustomEvent('devotion:focus-title', { detail: { pageId: id } }),
+        )
+      }, 100)
+    },
+    [navigate],
+  )
+
   const handleToggleCollapse = useCallback(() => {
     setSidebarCollapsed((prev) => !prev)
   }, [])
+
+  // Subscribe to real-time block changes via GraphQL subscription.
+  // When any page block changes, refresh the page tree so the sidebar stays in sync.
+  const handleBlockChange = useCallback(
+    (event: { eventType: string; blockType: string }) => {
+      if (event.blockType === 'page') {
+        refreshPages()
+      }
+    },
+    [refreshPages],
+  )
+  useBlockChangeSubscription(handleBlockChange)
 
   return (
     <div className="flex h-screen bg-background text-foreground">
@@ -106,9 +196,18 @@ function Layout() {
         pages={pages}
         activePage={activePageId}
         collapsed={sidebarCollapsed}
+        loading={pagesLoading}
+        favorites={favorites}
+        recent={recent}
         onCreatePage={handleCreatePage}
         onSelectPage={handleSelectPage}
         onMovePage={handleMovePage}
+        onDeletePage={handleDeletePage}
+        onDuplicatePage={handleDuplicatePage}
+        onToggleFavorite={toggleFavorite}
+        isFavorite={isFavorite}
+        onRenamePage={handleRenamePage}
+        onOpenTrash={() => navigate('/trash')}
         onToggleCollapse={handleToggleCollapse}
       />
       {sidebarCollapsed && <SidebarToggle onClick={handleToggleCollapse} />}
@@ -133,8 +232,28 @@ function Layout() {
               />
             }
           />
+          <Route
+            path="trash"
+            element={
+              <TrashView
+                onRestored={(page) => {
+                  setPages((prev) => [page, ...prev.filter((p) => p.id !== page.id)])
+                }}
+              />
+            }
+          />
         </Routes>
       )}
+      <SearchPalette
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onSelectPage={handleSelectPage}
+        recentPages={
+          recent
+            .map((id) => pages.find((p) => p.id === id))
+            .filter((p): p is Block => p !== undefined)
+        }
+      />
     </div>
   )
 }

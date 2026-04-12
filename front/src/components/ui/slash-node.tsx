@@ -5,23 +5,43 @@ import * as React from 'react';
 import type { PlateEditor, PlateElementProps } from 'platejs/react';
 
 import {
+  AudioLines,
+  BookmarkIcon,
+  CalendarIcon,
   ChevronRightIcon,
   Code2,
+  ColumnsIcon,
+  CopyIcon,
+  FileIcon,
   FileTextIcon,
+  Globe as GlobeIcon,
   Heading1Icon,
+  Image as ImageIcon,
   Link2Icon,
   Heading2Icon,
   Heading3Icon,
   LightbulbIcon,
   ListIcon,
   ListOrdered,
+  ListTreeIcon,
   MinusIcon,
+  MousePointerClickIcon,
   PilcrowIcon,
   Quote,
+  RadicalIcon,
   Square,
+  Table as TableIcon,
+  Video,
 } from 'lucide-react';
 import { type TComboboxInputElement, KEYS } from 'platejs';
 import { PlateElement } from 'platejs/react';
+
+import {
+  insertAudioPlaceholder,
+  insertFilePlaceholder,
+  insertImagePlaceholder,
+  insertVideoPlaceholder,
+} from '@platejs/media';
 
 import {
   insertBlock,
@@ -164,11 +184,104 @@ const groups: Group[] = [
         label: 'Callout',
         value: KEYS.callout,
       },
+      {
+        icon: <ListTreeIcon />,
+        keywords: ['toc', 'table of contents', 'outline'],
+        label: 'Table of Contents',
+        value: KEYS.toc,
+      },
+      {
+        icon: <RadicalIcon />,
+        keywords: ['equation', 'math', 'formula', 'latex', 'katex'],
+        label: 'Equation',
+        value: KEYS.equation,
+      },
+      {
+        icon: <CalendarIcon />,
+        keywords: ['date', 'time', 'calendar'],
+        label: 'Date',
+        value: KEYS.date,
+      },
+      {
+        icon: <ImageIcon />,
+        keywords: ['image', 'photo', 'picture'],
+        label: 'Image',
+        value: KEYS.img,
+        onSelect: (editor: PlateEditor) => {
+          insertImagePlaceholder(editor, { select: true });
+        },
+      },
+      {
+        icon: <Video />,
+        keywords: ['video', 'movie', 'mp4'],
+        label: 'Video',
+        value: KEYS.video,
+        onSelect: (editor: PlateEditor) => {
+          insertVideoPlaceholder(editor, { select: true });
+        },
+      },
+      {
+        icon: <AudioLines />,
+        keywords: ['audio', 'sound', 'music', 'mp3'],
+        label: 'Audio',
+        value: KEYS.audio,
+        onSelect: (editor: PlateEditor) => {
+          insertAudioPlaceholder(editor, { select: true });
+        },
+      },
+      {
+        icon: <FileIcon />,
+        keywords: ['file', 'attachment', 'upload'],
+        label: 'File',
+        value: KEYS.file,
+        onSelect: (editor: PlateEditor) => {
+          insertFilePlaceholder(editor, { select: true });
+        },
+      },
+      {
+        icon: <BookmarkIcon />,
+        keywords: ['bookmark', 'link', 'preview', 'url', 'card'],
+        label: 'Bookmark',
+        value: 'bookmark',
+      },
+      {
+        icon: <GlobeIcon />,
+        keywords: ['embed', 'iframe', 'youtube', 'vimeo', 'tweet'],
+        label: 'Embed',
+        value: KEYS.mediaEmbed,
+      },
+      {
+        icon: <TableIcon />,
+        keywords: ['table', 'grid', 'spreadsheet'],
+        label: 'Table',
+        value: KEYS.table,
+      },
+      {
+        icon: <ColumnsIcon />,
+        keywords: ['column', 'columns', 'layout', 'split'],
+        label: 'Columns',
+        value: KEYS.column,
+      },
+      {
+        icon: <CopyIcon />,
+        keywords: ['synced', 'sync', 'reference', 'link', 'mirror'],
+        label: 'Synced block',
+        value: 'synced_block',
+      },
+      {
+        icon: <MousePointerClickIcon />,
+        keywords: ['template', 'button', 'insert', 'snippet'],
+        label: 'Template button',
+        value: 'template_button',
+      },
     ].map((item) => ({
       ...item,
-      onSelect: (editor: PlateEditor, value: string) => {
-        insertBlock(editor, value, { upsert: true });
-      },
+      onSelect:
+        'onSelect' in item && typeof item.onSelect === 'function'
+          ? (item.onSelect as (editor: PlateEditor, value: string) => void)
+          : (editor: PlateEditor, value: string) => {
+              insertBlock(editor, value, { upsert: true });
+            },
     })),
   },
 ];

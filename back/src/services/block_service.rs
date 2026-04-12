@@ -72,12 +72,8 @@ pub async fn list_page_blocks(pool: &PgPool, page_id: Uuid) -> Result<Vec<BlockR
 }
 
 pub async fn delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> {
-    let block = blocks::get_block(pool, id).await?;
-    if block.block_type == "page" {
-        return Err(AppError::ValidationError(
-            "Cannot delete a page via this endpoint".into(),
-        ));
-    }
+    // Soft-delete works for both pages (move to trash) and content blocks
+    let _block = blocks::get_block(pool, id).await?;
     blocks::soft_delete_block(pool, id).await
 }
 
@@ -91,7 +87,8 @@ pub async fn update_block_properties(
     if let Some(obj) = properties.as_object() {
         for key in obj.keys() {
             match key.as_str() {
-                "title" | "rich_text" | "level" | "language" | "icon" | "content" => {}
+                "title" | "rich_text" | "level" | "language" | "icon" | "content"
+                | "favoritedAt" | "cover" => {}
                 _ => {
                     return Err(AppError::ValidationError(format!(
                         "Unknown property: {key}"
@@ -157,6 +154,47 @@ pub async fn list_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
 
 pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     blocks::list_page_tree(pool).await
+}
+
+pub async fn list_trashed_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
+    blocks::list_trashed_pages(pool).await
+}
+
+pub async fn restore_page(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
+    blocks::restore_block(pool, id).await
+}
+
+pub async fn permanent_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> {
+    blocks::permanent_delete_block(pool, id).await
+}
+
+pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, AppError> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    if trimmed.len() > 256 {
+        return Err(AppError::ValidationError(
+            "Search query too long (max 256 chars)".into(),
+        ));
+    }
+    blocks::search_pages(pool, trimmed).await
+}
+
+pub async fn duplicate_page(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
+    let original = blocks::get_block(pool, id).await?;
+    if original.block_type != "page" {
+        return Err(AppError::ValidationError("Can only duplicate page blocks".into()));
+    }
+    let mut new_props = original.properties.clone();
+    if let Some(obj) = new_props.as_object_mut() {
+        let new_title = match obj.get("title").and_then(|t| t.as_str()) {
+            Some(title) => format!("{title} (Copy)"),
+            None => "Untitled (Copy)".to_string(),
+        };
+        obj.insert("title".to_string(), serde_json::Value::String(new_title));
+    }
+    blocks::create_block(pool, "page", original.parent_id, new_props, original.encryption_tier).await
 }
 
 pub async fn move_page(

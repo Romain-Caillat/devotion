@@ -1,3 +1,5 @@
 export { Sidebar, SidebarToggle } from './Sidebar'
 export { PageTree } from './PageTree'
+export { PageTreeSkeleton } from './PageTreeSkeleton'
+export { SidebarSection } from './SidebarSection'
 export { Breadcrumbs } from './Breadcrumbs'

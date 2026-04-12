@@ -2,9 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import { createPage, getPage, updateBlock } from '@/lib/api'
 import type { Block } from '@/lib/types'
-import { PlateEditor } from './PlateEditor'
+import { PlateEditor, type PlateEditorHandle } from './PlateEditor'
 import { PagePicker } from './PagePicker'
+import { PageSkeleton } from './PageSkeleton'
+import { PageIcon } from './PageIcon'
+import { PageCover } from './PageCover'
+import { PageMenu } from './PageMenu'
 import { Breadcrumbs } from '@/features/sidebar/Breadcrumbs'
+import { toast } from 'sonner'
 import type { Value } from 'platejs'
 
 const AUTOSAVE_DELAY = 500
@@ -62,6 +67,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
   const titleRef = useRef<HTMLInputElement>(null)
   const isNewPage = useRef(false)
   const lastSavedTitle = useRef('')
+  const editorRef = useRef<PlateEditorHandle>(null)
 
   useEffect(() => {
     if (!id) return
@@ -89,6 +95,48 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
     }
   }, [loading])
 
+  // Listen for external requests to focus the title input (inline rename)
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent).detail
+      if (detail?.pageId === id && titleRef.current) {
+        titleRef.current.focus()
+        titleRef.current.select()
+      }
+    }
+    window.addEventListener('devotion:focus-title', handler)
+    return () => window.removeEventListener('devotion:focus-title', handler)
+  }, [id])
+
+  // After the page loads, if the URL has a block anchor hash, scroll to it and highlight briefly
+  useEffect(() => {
+    if (loading || !page) return
+    const hash = window.location.hash
+    if (!hash.startsWith('#block-')) return
+    // Wait a tick for the editor to render, then find the block by path
+    const timer = setTimeout(() => {
+      const pathStr = hash.slice('#block-'.length)
+      const pathParts = pathStr.split('-').map(Number)
+      // Plate renders blocks with data-slate-node="element" in order; use nth-child walk
+      const editorEl = document.querySelector('[data-slate-editor]')
+      if (!editorEl) return
+      // Walk to the nth child at root level
+      const firstIndex = pathParts[0]
+      if (Number.isNaN(firstIndex)) return
+      const blocks = editorEl.querySelectorAll(':scope > [data-slate-node="element"]')
+      const target = blocks[firstIndex] as HTMLElement | undefined
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        target.style.transition = 'background-color 0.3s'
+        target.style.backgroundColor = 'var(--muted)'
+        setTimeout(() => {
+          target.style.backgroundColor = ''
+        }, 1500)
+      }
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [loading, page])
+
   const handleTitleChange = useCallback(
     (newTitle: string) => {
       setTitle(newTitle)
@@ -108,7 +156,9 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
           setPage(updated)
           onPageUpdated?.(updated)
         })
-        .catch(() => {})
+        .catch(() => {
+          toast.error('Failed to save', { duration: Infinity })
+        })
     }, AUTOSAVE_DELAY)
 
     return () => clearTimeout(timer)
@@ -174,12 +224,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
   }, [onSelectPage])
 
   if (loading) {
-    return (
-      <div className="flex-1 p-12">
-        <div className="h-10 w-64 animate-pulse rounded bg-muted" />
-        <div className="mt-4 h-4 w-96 animate-pulse rounded bg-muted" />
-      </div>
-    )
+    return <PageSkeleton />
   }
 
   if (error) {
@@ -212,6 +257,45 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
         {id && onSelectPage && (
           <Breadcrumbs pageId={id} pages={pages} onSelectPage={onSelectPage} />
         )}
+        <PageCover
+          cover={(page.properties.cover as string) || null}
+          onChange={(newCover) => {
+            if (!id) return
+            updateBlock(id, { cover: newCover ?? '' })
+              .then((updated) => {
+                setPage(updated)
+                onPageUpdated?.(updated)
+              })
+              .catch(() => {
+                toast.error('Failed to update cover', { duration: Infinity })
+              })
+          }}
+        />
+        <div className="mb-2 mt-4 flex items-center justify-between">
+          <PageIcon
+            icon={(page.properties.icon as string) || null}
+            size="lg"
+            ariaLabel="Set page icon"
+            onChange={(newIcon) => {
+              if (!id) return
+              updateBlock(id, { icon: newIcon ?? '' })
+                .then((updated) => {
+                  setPage(updated)
+                  onPageUpdated?.(updated)
+                })
+                .catch(() => {
+                  toast.error('Failed to update icon', { duration: Infinity })
+                })
+            }}
+          />
+          <PageMenu
+            title={title || 'Untitled'}
+            onExportMarkdown={() => editorRef.current?.serializeMarkdown() ?? ''}
+            onExportHtml={() => editorRef.current?.serializeHtml() ?? ''}
+            onImportMarkdown={(md) => editorRef.current?.replaceWithMarkdown(md)}
+            onImportHtml={(html) => editorRef.current?.replaceWithHtml(html)}
+          />
+        </div>
         <input
           ref={titleRef}
           type="text"
@@ -224,6 +308,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
         <div className="mt-6 min-h-[200px]">
           <PlateEditor
             key={id}
+            ref={editorRef}
             pageId={id!}
             initialContent={buildInitialContent(
               Array.isArray(page.properties.content) ? page.properties.content as Value : undefined,

@@ -2,14 +2,21 @@ import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 
 import { cn } from "@/lib/utils"
 
+// Base UI uses `delay` while Radix uses `delayDuration`. Accept both for
+// compatibility with Plate components that pass delayDuration.
+type TooltipProviderProps = TooltipPrimitive.Provider.Props & {
+  delayDuration?: number
+}
+
 function TooltipProvider({
   delay = 0,
+  delayDuration,
   ...props
-}: TooltipPrimitive.Provider.Props) {
+}: TooltipProviderProps) {
   return (
     <TooltipPrimitive.Provider
       data-slot="tooltip-provider"
-      delay={delay}
+      delay={delayDuration ?? delay}
       {...props}
     />
   )

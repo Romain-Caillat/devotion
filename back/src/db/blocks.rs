@@ -164,6 +164,117 @@ pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     Ok(rows)
 }
 
+/// Fetch a block and all its descendants in a single query using PostgreSQL
+/// `WITH RECURSIVE`. Returns a flat list ordered by depth ascending then
+/// `sort_order` ascending, so children always appear after their parent.
+///
+/// `max_depth` is clamped to `0..=20` to prevent pathological requests:
+/// `depth = 0` returns only the root block, `depth = 1` adds its direct
+/// children, etc. An `alive = false` block anywhere in the subtree is
+/// skipped (so is the whole branch beneath it).
+pub async fn list_subtree(
+    pool: &PgPool,
+    root_id: Uuid,
+    max_depth: i32,
+) -> Result<Vec<BlockRow>, AppError> {
+    let max_depth = max_depth.clamp(0, 20);
+    let rows = sqlx::query_as::<_, BlockRow>(
+        r#"
+        WITH RECURSIVE tree AS (
+            SELECT
+                id, type, parent_id, sort_order, version, properties,
+                encryption_tier, alive, created_by, updated_by,
+                created_at, updated_at,
+                0 AS depth
+            FROM blocks
+            WHERE id = $1 AND alive = true
+
+            UNION ALL
+
+            SELECT
+                b.id, b.type, b.parent_id, b.sort_order, b.version, b.properties,
+                b.encryption_tier, b.alive, b.created_by, b.updated_by,
+                b.created_at, b.updated_at,
+                t.depth + 1 AS depth
+            FROM blocks b
+            INNER JOIN tree t ON b.parent_id = t.id
+            WHERE b.alive = true AND t.depth < $2
+        )
+        SELECT
+            id, type, parent_id, sort_order, version, properties,
+            encryption_tier, alive, created_by, updated_by,
+            created_at, updated_at
+        FROM tree
+        ORDER BY depth ASC, sort_order ASC
+        "#,
+    )
+    .bind(root_id)
+    .bind(max_depth)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn list_trashed_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
+    let rows = sqlx::query_as::<_, BlockRow>(
+        "SELECT * FROM blocks WHERE type = 'page' AND alive = false ORDER BY updated_at DESC",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn restore_block(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
+    let row = sqlx::query_as::<_, BlockRow>(
+        r#"
+        UPDATE blocks
+        SET alive = true, version = version + 1
+        WHERE id = $1 AND alive = false
+        RETURNING *
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Block {id} not found in trash")))?;
+    Ok(row)
+}
+
+pub async fn permanent_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> {
+    let result = sqlx::query("DELETE FROM blocks WHERE id = $1 AND alive = false")
+        .bind(id)
+        .execute(pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::NotFound(format!(
+            "Block {id} not found in trash"
+        )));
+    }
+    Ok(())
+}
+
+pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, AppError> {
+    // Search page titles using trigram similarity, falling back to ILIKE
+    let pattern = format!("%{query}%");
+    let rows = sqlx::query_as::<_, BlockRow>(
+        r#"
+        SELECT * FROM blocks
+        WHERE type = 'page'
+          AND alive = true
+          AND (properties->>'title') ILIKE $1
+        ORDER BY
+          CASE WHEN (properties->>'title') ILIKE $2 THEN 0 ELSE 1 END,
+          updated_at DESC
+        LIMIT 50
+        "#,
+    )
+    .bind(&pattern)
+    .bind(format!("{query}%"))
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 pub async fn move_block(
     pool: &PgPool,
     id: Uuid,
