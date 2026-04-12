@@ -51,84 +51,63 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
       lastSavedRef.current = JSON.stringify(initialContent ?? []);
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Initialize YjsPlugin when pageId is ready. This wires the editor to
-    // the y-websocket provider pointing at our backend's /api/collab/{pageId}
-    // room. The first client to connect seeds the Y.Doc with `initialContent`
-    // (loaded via REST getPage); subsequent clients receive the state via
-    // standard y-sync protocol handshake.
+    // Serialized init/destroy chain for YjsPlugin — avoids races in
+    // StrictMode (which double-invokes effects in dev) and on page
+    // navigation. Each effect enqueues its init or destroy after any
+    // pending operation so they run in strict order, never concurrently.
     //
-    // StrictMode note: React 18/19 intentionally double-invokes effects in
-    // dev to catch non-idempotent cleanup. We handle this by:
-    //   1. Always calling destroy() before init() in case the editor is
-    //      already in a connected state from a previous invocation
-    //   2. Tracking `active` so that if cleanup fires while init() is still
-    //      in-flight, we defer the final destroy() until init() resolves
+    // Without serialization, React would:
+    //   1. run mount1 effect → init1() starts (async, pending)
+    //   2. run mount1 cleanup → destroy() fires while init1 is still
+    //      attaching observers → yjs warns about missing listeners
+    //   3. run mount2 effect → init2() fires on a half-connected editor
+    //      → "Doc already connected" error
+    //
+    // The chain ensures init1 fully completes before destroy1 starts,
+    // and destroy1 fully completes before init2 starts.
+    const opChainRef = useRef<Promise<void>>(Promise.resolve())
+
     useEffect(() => {
       if (!pageId) return
       if (!collabEnabled) return
-      let active = true
-      let initDone = false
 
-      // Defensive pre-cleanup: if the editor is already connected from a
-      // previous StrictMode invocation, destroy() clears the state. Silently
-      // swallow errors because the editor may not yet be initialized.
-      try {
-        editor.getApi(YjsPlugin).yjs.destroy()
-      } catch {
-        // not yet initialized — fine
-      }
+      // Chain the init after any pending operation on this editor.
+      opChainRef.current = opChainRef.current.then(async () => {
+        // Configure the provider for THIS specific page. We cast because
+        // our custom 'websocket' provider type isn't in Plate's narrow
+        // DefaultYjsProviderType union.
+        editor.setOption(
+          YjsPlugin,
+          'providers',
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          [buildProviderConfig(pageId) as any],
+        )
 
-      // Configure the provider for THIS specific page before init.
-      // We cast because our custom 'websocket' provider type isn't in
-      // Plate's narrow DefaultYjsProviderType union.
-      editor.setOption(
-        YjsPlugin,
-        'providers',
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [buildProviderConfig(pageId) as any],
-      )
-
-      editor
-        .getApi(YjsPlugin)
-        .yjs.init({
-          id: pageId,
-          value:
-            initialContent && initialContent.length > 0
-              ? initialContent
-              : EMPTY_VALUE,
-          autoSelect: 'end',
-        })
-        .then(() => {
-          initDone = true
-          // If the effect was already cleaned up while init() was
-          // running, the final cleanup didn't destroy (because initDone
-          // was false). Destroy now that init has settled.
-          if (!active) {
-            try {
-              editor.getApi(YjsPlugin).yjs.destroy()
-            } catch {
-              // ignore
-            }
-          }
-        })
-        .catch((err: unknown) => {
-          if (active) {
-            // eslint-disable-next-line no-console
-            console.error('[collab] YjsPlugin init failed:', err)
-          }
-        })
+        try {
+          await editor.getApi(YjsPlugin).yjs.init({
+            id: pageId,
+            value:
+              initialContent && initialContent.length > 0
+                ? initialContent
+                : EMPTY_VALUE,
+            autoSelect: 'end',
+          })
+        } catch (err) {
+          // eslint-disable-next-line no-console
+          console.error('[collab] YjsPlugin init failed:', err)
+        }
+      })
 
       return () => {
-        active = false
-        // Only destroy immediately if init() has already resolved. If it's
-        // still in-flight, the .then above will destroy once it settles.
-        if (initDone) {
+        // Chain the destroy after any pending init so it never fires on
+        // a half-initialized editor.
+        opChainRef.current = opChainRef.current.then(async () => {
           try {
             editor.getApi(YjsPlugin).yjs.destroy()
           } catch {
-            // ignore
+            // editor may already be destroyed
           }
-        }
+        })
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [pageId])
