@@ -5,6 +5,7 @@ import type { Block } from '@/lib/types'
 import { PlateEditor } from './PlateEditor'
 import { PagePicker } from './PagePicker'
 import { PageSkeleton } from './PageSkeleton'
+import { PageIcon } from './PageIcon'
 import { Breadcrumbs } from '@/features/sidebar/Breadcrumbs'
 import { toast } from 'sonner'
 import type { Value } from 'platejs'
@@ -90,6 +91,19 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
       isNewPage.current = false
     }
   }, [loading])
+
+  // Listen for external requests to focus the title input (inline rename)
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent).detail
+      if (detail?.pageId === id && titleRef.current) {
+        titleRef.current.focus()
+        titleRef.current.select()
+      }
+    }
+    window.addEventListener('devotion:focus-title', handler)
+    return () => window.removeEventListener('devotion:focus-title', handler)
+  }, [id])
 
   const handleTitleChange = useCallback(
     (newTitle: string) => {
@@ -211,6 +225,24 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
         {id && onSelectPage && (
           <Breadcrumbs pageId={id} pages={pages} onSelectPage={onSelectPage} />
         )}
+        <div className="mb-2">
+          <PageIcon
+            icon={(page.properties.icon as string) || null}
+            size="lg"
+            ariaLabel="Set page icon"
+            onChange={(newIcon) => {
+              if (!id) return
+              updateBlock(id, { icon: newIcon ?? '' })
+                .then((updated) => {
+                  setPage(updated)
+                  onPageUpdated?.(updated)
+                })
+                .catch(() => {
+                  toast.error('Failed to update icon', { duration: Infinity })
+                })
+            }}
+          />
+        </div>
         <input
           ref={titleRef}
           type="text"

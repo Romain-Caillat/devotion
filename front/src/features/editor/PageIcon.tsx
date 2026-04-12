@@ -1,0 +1,130 @@
+import { useState } from 'react'
+import { FileText, Smile } from 'lucide-react'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
+
+// Common emoji presets for quick selection — similar to Notion's default set
+const EMOJI_PRESETS = [
+  '📄', '📝', '📚', '📖', '📓', '📔', '📕', '📗', '📘', '📙',
+  '📒', '📰', '📃', '📑', '🗂️', '📁', '📂', '🗃️', '🗄️', '📇',
+  '🏠', '🏢', '🏡', '🏛️', '🏭', '🏗️', '🏪', '🏫', '🏨', '⛺',
+  '💼', '📊', '📈', '📉', '💰', '💳', '🏦', '💸', '💵', '💴',
+  '💡', '🔋', '🔌', '💻', '🖥️', '📱', '☎️', '📞', '🖨️', '⌨️',
+  '🎯', '🎨', '🎭', '🎪', '🎬', '🎤', '🎧', '🎼', '🎵', '🎶',
+  '⚡', '🔥', '⭐', '🌟', '✨', '🎉', '🎊', '🎁', '🏆', '🏅',
+  '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💖',
+  '🌍', '🌎', '🌏', '🗺️', '🧭', '🏔️', '🌋', '🏕️', '🏖️', '🏜️',
+  '🌱', '🌲', '🌳', '🌴', '🌵', '🌷', '🌸', '🌹', '🌺', '🌻',
+]
+
+interface PageIconProps {
+  icon: string | null
+  onChange: (icon: string | null) => void
+  size?: 'sm' | 'md' | 'lg'
+  ariaLabel?: string
+}
+
+/**
+ * A clickable page icon that opens a picker popover.
+ * Shows the current emoji (or a default FileText icon) and lets the user
+ * pick from a preset grid, type a custom emoji, or remove the icon.
+ */
+export function PageIcon({ icon, onChange, size = 'md', ariaLabel = 'Page icon' }: PageIconProps) {
+  const [open, setOpen] = useState(false)
+  const [customInput, setCustomInput] = useState('')
+
+  const sizeClass = size === 'sm' ? 'text-sm' : size === 'lg' ? 'text-5xl' : 'text-2xl'
+  const iconSize = size === 'sm' ? 14 : size === 'lg' ? 40 : 20
+
+  const handlePick = (emoji: string) => {
+    onChange(emoji)
+    setOpen(false)
+  }
+
+  const handleCustomSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = customInput.trim()
+    if (trimmed) {
+      onChange(trimmed)
+      setCustomInput('')
+      setOpen(false)
+    }
+  }
+
+  const handleRemove = () => {
+    onChange(null)
+    setOpen(false)
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            className="inline-flex shrink-0 items-center justify-center rounded-md p-1 hover:bg-muted"
+            aria-label={ariaLabel}
+          />
+        }
+      >
+        {icon ? (
+          <span className={`${sizeClass} leading-none`} aria-hidden="true">
+            {icon}
+          </span>
+        ) : (
+          <FileText size={iconSize} className="text-muted-foreground" />
+        )}
+      </PopoverTrigger>
+      <PopoverContent className="w-80 p-3" align="start">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Pick an icon
+          </span>
+          {icon && (
+            <button
+              type="button"
+              onClick={handleRemove}
+              className="text-xs text-muted-foreground hover:text-foreground"
+            >
+              Remove
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-10 gap-0.5">
+          {EMOJI_PRESETS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              onClick={() => handlePick(emoji)}
+              className="flex h-7 w-7 items-center justify-center rounded text-base hover:bg-muted"
+              aria-label={`Pick ${emoji}`}
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+        <form onSubmit={handleCustomSubmit} className="mt-3 flex items-center gap-1.5">
+          <Smile size={14} className="shrink-0 text-muted-foreground" />
+          <input
+            type="text"
+            value={customInput}
+            onChange={(e) => setCustomInput(e.target.value)}
+            placeholder="Or type any emoji…"
+            maxLength={8}
+            className="flex-1 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-ring"
+          />
+          <button
+            type="submit"
+            disabled={!customInput.trim()}
+            className="rounded border border-border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
+          >
+            Set
+          </button>
+        </form>
+      </PopoverContent>
+    </Popover>
+  )
+}
