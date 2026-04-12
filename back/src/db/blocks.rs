@@ -45,12 +45,11 @@ pub async fn create_block(
 }
 
 pub async fn get_block(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
-    let row =
-        sqlx::query_as::<_, BlockRow>("SELECT * FROM blocks WHERE id = $1 AND alive = true")
-            .bind(id)
-            .fetch_optional(pool)
-            .await?
-            .ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))?;
+    let row = sqlx::query_as::<_, BlockRow>("SELECT * FROM blocks WHERE id = $1 AND alive = true")
+        .bind(id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))?;
     Ok(row)
 }
 
@@ -122,12 +121,11 @@ pub async fn list_children(pool: &PgPool, parent_id: Uuid) -> Result<Vec<BlockRo
 }
 
 pub async fn max_child_sort_order(pool: &PgPool, parent_id: Uuid) -> Result<f64, AppError> {
-    let row: (Option<f64>,) = sqlx::query_as(
-        "SELECT MAX(sort_order) FROM blocks WHERE parent_id = $1 AND alive = true",
-    )
-    .bind(parent_id)
-    .fetch_one(pool)
-    .await?;
+    let row: (Option<f64>,) =
+        sqlx::query_as("SELECT MAX(sort_order) FROM blocks WHERE parent_id = $1 AND alive = true")
+            .bind(parent_id)
+            .fetch_one(pool)
+            .await?;
     Ok(row.0.unwrap_or(0.0))
 }
 
@@ -246,9 +244,7 @@ pub async fn permanent_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppEr
         .execute(pool)
         .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!(
-            "Block {id} not found in trash"
-        )));
+        return Err(AppError::NotFound(format!("Block {id} not found in trash")));
     }
     Ok(())
 }

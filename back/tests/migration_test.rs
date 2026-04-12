@@ -43,8 +43,18 @@ async fn blocks_table_exists_after_migration() {
 
     let column_names: Vec<&str> = columns.iter().map(|c| c.0.as_str()).collect();
     let expected = [
-        "id", "type", "parent_id", "sort_order", "version", "properties",
-        "encryption_tier", "alive", "created_by", "updated_by", "created_at", "updated_at",
+        "id",
+        "type",
+        "parent_id",
+        "sort_order",
+        "version",
+        "properties",
+        "encryption_tier",
+        "alive",
+        "created_by",
+        "updated_by",
+        "created_at",
+        "updated_at",
     ];
     for col in &expected {
         assert!(

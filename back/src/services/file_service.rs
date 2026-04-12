@@ -37,14 +37,14 @@ const ALLOWED_MIME_EXACT: &[&str] = &[
     "application/zip",
     "application/x-zip-compressed",
     // Office documents
-    "application/msword", // .doc
-    "application/vnd.ms-excel", // .xls
+    "application/msword",            // .doc
+    "application/vnd.ms-excel",      // .xls
     "application/vnd.ms-powerpoint", // .ppt
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document", // .docx
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",       // .xlsx
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", // .xlsx
     "application/vnd.openxmlformats-officedocument.presentationml.presentation", // .pptx
-    "application/vnd.oasis.opendocument.text",         // .odt
-    "application/vnd.oasis.opendocument.spreadsheet",  // .ods
+    "application/vnd.oasis.opendocument.text", // .odt
+    "application/vnd.oasis.opendocument.spreadsheet", // .ods
     "application/vnd.oasis.opendocument.presentation", // .odp
     // Plain-text files
     "text/plain",
@@ -178,7 +178,14 @@ pub async fn store_file(
     // Store the storage filename (not full path) so we can relocate the root.
     // Note: we store the *effective* (detected or declared) MIME, not the raw
     // client-declared one — prevents serving a binary blob as image/png later.
-    files::create_file(pool, filename, &effective_mime, bytes.len() as i64, &storage_filename).await
+    files::create_file(
+        pool,
+        filename,
+        &effective_mime,
+        bytes.len() as i64,
+        &storage_filename,
+    )
+    .await
 }
 
 /// Load file bytes from disk given a FileRow.

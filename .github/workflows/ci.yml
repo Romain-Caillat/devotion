@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  # Cancel older runs on the same ref — the most recent push is the only
+  # one we care about.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  backend:
+    name: Backend (cargo)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: devotion
+          POSTGRES_PASSWORD: devotion
+          POSTGRES_DB: devotion_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://devotion:devotion@localhost:5432/devotion_test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache cargo registry and build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            back
+            shared
+            src-tauri
+
+      - name: cargo fmt
+        working-directory: back
+        run: cargo fmt --check
+
+      - name: cargo clippy
+        working-directory: back
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: cargo test
+        working-directory: back
+        run: cargo test --all-targets
+
+  frontend:
+    name: Frontend (bun + vitest)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        working-directory: front
+        run: bun install --frozen-lockfile
+
+      - name: Type check + build
+        working-directory: front
+        run: bun run build
+
+      - name: Unit tests
+        working-directory: front
+        run: bun run test

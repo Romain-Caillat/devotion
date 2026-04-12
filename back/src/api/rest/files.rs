@@ -1,7 +1,7 @@
-use axum::extract::{Multipart, Path, State};
-use axum::http::{header, StatusCode};
-use axum::response::IntoResponse;
 use axum::Json;
+use axum::extract::{Multipart, Path, State};
+use axum::http::{StatusCode, header};
+use axum::response::IntoResponse;
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -57,9 +57,8 @@ pub async fn get_file(
     let safe_filename = sanitize_filename_for_header(&row.filename);
     // RFC 5987 encoded variant for non-ASCII characters
     let encoded = percent_encode_for_header(&row.filename);
-    let disposition = format!(
-        "{disposition_type}; filename=\"{safe_filename}\"; filename*=UTF-8''{encoded}"
-    );
+    let disposition =
+        format!("{disposition_type}; filename=\"{safe_filename}\"; filename*=UTF-8''{encoded}");
     Ok((
         StatusCode::OK,
         [

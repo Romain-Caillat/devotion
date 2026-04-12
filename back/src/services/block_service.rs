@@ -114,12 +114,12 @@ pub async fn update_block_properties(
             }
         }
         // Validate rich_text is an array if present
-        if let Some(rt) = obj.get("rich_text") {
-            if !rt.is_array() {
-                return Err(AppError::ValidationError(
-                    "rich_text must be an array".into(),
-                ));
-            }
+        if let Some(rt) = obj.get("rich_text")
+            && !rt.is_array()
+        {
+            return Err(AppError::ValidationError(
+                "rich_text must be an array".into(),
+            ));
         }
         // Cross-validate: content only allowed on page blocks
         if obj.contains_key("content") && block.block_type != "page" {
@@ -129,12 +129,10 @@ pub async fn update_block_properties(
             )));
         }
         // Validate content is an array if present
-        if let Some(content) = obj.get("content") {
-            if !content.is_array() {
-                return Err(AppError::ValidationError(
-                    "content must be an array".into(),
-                ));
-            }
+        if let Some(content) = obj.get("content")
+            && !content.is_array()
+        {
+            return Err(AppError::ValidationError("content must be an array".into()));
         }
     }
     blocks::merge_block_properties(pool, id, properties).await
@@ -176,7 +174,9 @@ pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, A
 pub async fn duplicate_page(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
     let original = blocks::get_block(pool, id).await?;
     if original.block_type != "page" {
-        return Err(AppError::ValidationError("Can only duplicate page blocks".into()));
+        return Err(AppError::ValidationError(
+            "Can only duplicate page blocks".into(),
+        ));
     }
     let mut new_props = original.properties.clone();
     if let Some(obj) = new_props.as_object_mut() {
@@ -186,7 +186,14 @@ pub async fn duplicate_page(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppErro
         };
         obj.insert("title".to_string(), serde_json::Value::String(new_title));
     }
-    blocks::create_block(pool, "page", original.parent_id, new_props, original.encryption_tier).await
+    blocks::create_block(
+        pool,
+        "page",
+        original.parent_id,
+        new_props,
+        original.encryption_tier,
+    )
+    .await
 }
 
 pub async fn move_page(
@@ -197,7 +204,9 @@ pub async fn move_page(
 ) -> Result<BlockRow, AppError> {
     let page = blocks::get_block(pool, page_id).await?;
     if page.block_type != "page" {
-        return Err(AppError::ValidationError("Can only move page blocks".into()));
+        return Err(AppError::ValidationError(
+            "Can only move page blocks".into(),
+        ));
     }
     if let Some(parent_id) = new_parent_id {
         if parent_id == page_id {

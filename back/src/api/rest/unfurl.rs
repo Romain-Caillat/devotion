@@ -1,5 +1,5 @@
-use axum::response::IntoResponse;
 use axum::Json;
+use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
@@ -57,8 +57,7 @@ pub async fn unfurl_url(
         .ok_or_else(|| AppError::ValidationError("URL must have a host".into()))?;
 
     // SSRF guard: resolve DNS and reject private/reserved IPs unless explicitly opted in
-    let allow_private =
-        std::env::var("DEVOTION_UNFURL_ALLOW_PRIVATE").as_deref() == Ok("true");
+    let allow_private = std::env::var("DEVOTION_UNFURL_ALLOW_PRIVATE").as_deref() == Ok("true");
     if !allow_private {
         validate_public_host(host, parsed.port_or_known_default().unwrap_or(80))?;
     }
@@ -91,13 +90,8 @@ pub async fn unfurl_url(
     // Re-validate the final URL after redirects — a malicious server could
     // redirect to an internal IP and we would happily fetch it otherwise.
     let final_url = response.url().clone();
-    if !allow_private {
-        if let Some(final_host) = final_url.host_str() {
-            validate_public_host(
-                final_host,
-                final_url.port_or_known_default().unwrap_or(80),
-            )?;
-        }
+    if !allow_private && let Some(final_host) = final_url.host_str() {
+        validate_public_host(final_host, final_url.port_or_known_default().unwrap_or(80))?;
     }
 
     // Cap the body size to prevent OOM on huge pages. Internal failure
@@ -306,8 +300,7 @@ fn extract_meta_tags(html: &str) -> std::collections::HashMap<String, String> {
         if let Some(end) = html[abs..].find('>') {
             let tag = &html[abs..abs + end + 1];
 
-            let name = find_attr(tag, "name")
-                .or_else(|| find_attr(tag, "property"));
+            let name = find_attr(tag, "name").or_else(|| find_attr(tag, "property"));
             let content = find_attr(tag, "content");
 
             if let (Some(n), Some(c)) = (name, content) {
@@ -327,14 +320,13 @@ fn extract_meta_tags(html: &str) -> std::collections::HashMap<String, String> {
         if let Some(end) = html[abs..].find('>') {
             let tag = &html[abs..abs + end + 1];
             let rel = find_attr(tag, "rel").map(|s| s.to_lowercase());
-            if rel.as_deref() == Some("icon")
+            if (rel.as_deref() == Some("icon")
                 || rel.as_deref() == Some("shortcut icon")
-                || rel.as_deref() == Some("apple-touch-icon")
+                || rel.as_deref() == Some("apple-touch-icon"))
+                && let Some(href) = find_attr(tag, "href")
             {
-                if let Some(href) = find_attr(tag, "href") {
-                    out.entry("link:icon".to_string())
-                        .or_insert_with(|| decode_html_entities(&href));
-                }
+                out.entry("link:icon".to_string())
+                    .or_insert_with(|| decode_html_entities(&href));
             }
             cursor = abs + end + 1;
         } else {
@@ -475,8 +467,14 @@ mod tests {
         let meta = extract_meta_tags(html);
         assert_eq!(meta.get("title"), Some(&"Page Title".to_string()));
         assert_eq!(meta.get("og:title"), Some(&"OG Title".to_string()));
-        assert_eq!(meta.get("og:description"), Some(&"OG Description".to_string()));
-        assert_eq!(meta.get("og:image"), Some(&"https://example.com/img.png".to_string()));
+        assert_eq!(
+            meta.get("og:description"),
+            Some(&"OG Description".to_string())
+        );
+        assert_eq!(
+            meta.get("og:image"),
+            Some(&"https://example.com/img.png".to_string())
+        );
         assert_eq!(meta.get("og:site_name"), Some(&"Example".to_string()));
         assert_eq!(meta.get("link:icon"), Some(&"/favicon.ico".to_string()));
     }

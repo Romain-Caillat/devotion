@@ -303,10 +303,51 @@ PostgreSQL (block written)
 - `async-graphql` — GraphQL queries and subscriptions
 - `sqlx` — PostgreSQL access (compile-time checked)
 - `tokio` — async runtime
+- `yrs` + `yrs-axum` — Yjs CRDT for collaborative editing (Epic 10 persistence, wired in Epic 1 for transport)
 
 **Frontend libraries:**
 - `urql` — GraphQL client with subscriptions and normalized cache
 - `graphql-ws` — WebSocket transport for subscriptions
+- `@platejs/yjs` + `y-websocket` — Plate integration with the yrs backend
+
+**Hybrid REST/GraphQL rationale (intentional, not dead code):**
+
+Devotion deliberately uses **both** REST and GraphQL side-by-side. This is a
+conscious architectural choice, not tech debt:
+
+1. **REST for mutations and simple CRUD.** Each REST endpoint maps 1:1 to a
+   service function, is trivial to reason about with `curl`, and integrates
+   cleanly with the `{data, error}` envelope. Write paths (create, update,
+   delete, move, duplicate, restore, upload, unfurl) all live under
+   `/api/blocks/*`, `/api/files/*`, `/api/comments/*`, `/api/unfurl`.
+
+2. **GraphQL for structural queries and subscriptions.** Reading a tree
+   (`blockTree`), a paginated list of cross-database rows, or a realtime
+   stream (`blockChanged`) benefits from GraphQL's selection sets, batching,
+   and subscription protocol. The `blockTree` query uses PostgreSQL
+   `WITH RECURSIVE` under the hood — a REST equivalent would need either
+   N+1 round trips or a bespoke JSON shape per endpoint.
+
+3. **Yjs WebSocket as a third channel.** Collaborative editing has its own
+   binary y-sync protocol over `/api/collab/:page_id`, independent of REST
+   and GraphQL. Mixing it into GraphQL would force us to either serialize
+   CRDT updates as JSON (losing compactness) or build a custom GraphQL
+   transport layer.
+
+**Guidelines for future stories:**
+- **New write endpoints** → REST, matching the existing `/api/*` convention.
+- **New read endpoints** with a tree, join, or aggregation → GraphQL query.
+- **New realtime feeds** → GraphQL subscription, unless it's CRDT-shaped
+  (then a dedicated WebSocket route like `/api/collab/*`).
+- **The frontend accesses both via `front/src/lib/api.ts::request<T>()`**
+  for REST and `front/src/lib/graphql.ts` for GraphQL. Never mix inline
+  `fetch()` calls in feature code.
+
+Duplication between REST (`GET /api/blocks/pages/tree`) and GraphQL
+(`pages` query) is acceptable during Epic 1 because the frontend still
+uses both paths in different places. Future migrations toward GraphQL
+queries can deprecate the REST equivalents one endpoint at a time without
+blocking features.
 
 ### Infrastructure & Deployment
 

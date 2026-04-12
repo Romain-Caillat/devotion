@@ -1,5 +1,5 @@
 use async_graphql::{
-    Context, EmptyMutation, ErrorExtensions, Object, Schema, SimpleObject, Subscription, ID,
+    Context, EmptyMutation, ErrorExtensions, ID, Object, Schema, SimpleObject, Subscription,
 };
 use futures_util::stream::{Stream, StreamExt};
 use sqlx::PgPool;
@@ -77,7 +77,9 @@ impl QueryRoot {
         let uuid = id
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid block ID"))?;
-        let row = blocks::get_block(pool, uuid).await.map_err(app_error_to_gql)?;
+        let row = blocks::get_block(pool, uuid)
+            .await
+            .map_err(app_error_to_gql)?;
         Ok(row.into())
     }
 
@@ -105,9 +107,9 @@ impl QueryRoot {
             .map_err(app_error_to_gql)?;
 
         if rows.is_empty() {
-            return Err(app_error_to_gql(crate::error::AppError::NotFound(
-                format!("Block {uuid} not found"),
-            )));
+            return Err(app_error_to_gql(crate::error::AppError::NotFound(format!(
+                "Block {uuid} not found"
+            ))));
         }
 
         assemble_tree(rows, uuid)
@@ -117,7 +119,9 @@ impl QueryRoot {
     /// Fetch all pages as a flat list (for sidebar tree building)
     async fn pages(&self, ctx: &Context<'_>) -> async_graphql::Result<Vec<BlockObject>> {
         let pool = ctx.data::<PgPool>()?;
-        let rows = blocks::list_page_tree(pool).await.map_err(app_error_to_gql)?;
+        let rows = blocks::list_page_tree(pool)
+            .await
+            .map_err(app_error_to_gql)?;
         Ok(rows.into_iter().map(Into::into).collect())
     }
 }
@@ -223,22 +227,23 @@ impl SubscriptionRoot {
     ) -> async_graphql::Result<impl Stream<Item = BlockChangeEventObject>> {
         let tx = ctx.data::<broadcast::Sender<BlockChangeEvent>>()?;
         let rx = tx.subscribe();
-        Ok(BroadcastStream::new(rx).filter_map(|res| async move {
-            res.ok().map(BlockChangeEventObject::from)
-        }))
+        Ok(BroadcastStream::new(rx)
+            .filter_map(|res| async move { res.ok().map(BlockChangeEventObject::from) }))
     }
 }
 
 fn app_error_to_gql(err: crate::error::AppError) -> async_graphql::Error {
     match err {
-        crate::error::AppError::NotFound(msg) => {
-            async_graphql::Error::new(msg).extend_with(|_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "NOT_FOUND"))
-        }
-        crate::error::AppError::ValidationError(msg) => {
-            async_graphql::Error::new(msg).extend_with(|_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "VALIDATION_ERROR"))
-        }
+        crate::error::AppError::NotFound(msg) => async_graphql::Error::new(msg).extend_with(
+            |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "NOT_FOUND"),
+        ),
+        crate::error::AppError::ValidationError(msg) => async_graphql::Error::new(msg).extend_with(
+            |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "VALIDATION_ERROR"),
+        ),
         crate::error::AppError::InternalError(_) => {
-            async_graphql::Error::new("An internal error occurred").extend_with(|_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "INTERNAL_ERROR"))
+            async_graphql::Error::new("An internal error occurred").extend_with(
+                |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "INTERNAL_ERROR"),
+            )
         }
     }
 }
@@ -339,10 +344,7 @@ mod tests {
         let root = Uuid::new_v4();
         let orphan = Uuid::new_v4();
         let missing_parent = Uuid::new_v4();
-        let rows = vec![
-            row(root, None, 0.0),
-            row(orphan, Some(missing_parent), 1.0),
-        ];
+        let rows = vec![row(root, None, 0.0), row(orphan, Some(missing_parent), 1.0)];
         let tree = assemble_tree(rows, root).expect("tree");
         assert_eq!(tree.children.len(), 0);
     }

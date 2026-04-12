@@ -79,10 +79,7 @@ pub fn spawn_block_change_listener(pool: PgPool) -> broadcast::Sender<BlockChang
                     }
                 }
                 Err(e) => {
-                    tracing::error!(
-                        "Failed to connect PgListener: {e} (retry in {:?})",
-                        backoff
-                    );
+                    tracing::error!("Failed to connect PgListener: {e} (retry in {:?})", backoff);
                 }
             }
             tokio::time::sleep(backoff).await;

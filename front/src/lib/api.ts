@@ -4,16 +4,64 @@ import { BLOCK_QUERY, PAGES_QUERY } from './queries'
 
 const API_BASE = '/api'
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}${url}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  })
-  const json = await response.json()
-  if (!response.ok) {
-    throw new Error(json.error?.message ?? 'Request failed')
+interface RequestOptions extends Omit<RequestInit, 'body'> {
+  /**
+   * Body to send. Plain objects / arrays are JSON.stringified automatically
+   * and `Content-Type: application/json` is added. Pass a `FormData` or
+   * `Blob` instance to send a multipart / binary body (the browser sets
+   * the appropriate Content-Type with boundary).
+   */
+  body?: BodyInit | Record<string, unknown> | unknown[] | null
+}
+
+/**
+ * Canonical wrapper around fetch for the Devotion REST API.
+ *
+ * Behaviors:
+ *   - Prepends `/api` to the url
+ *   - Adds `Content-Type: application/json` ONLY when the body is a plain
+ *     object/array (so FormData uploads work correctly)
+ *   - Unwraps the `{data: ...}` envelope on success and returns `data` typed
+ *     as `T`
+ *   - Throws an `Error` with the server's `error.message` on non-2xx
+ *   - Returns `undefined as T` for 204 No Content responses
+ */
+async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
+  const { body: rawBody, headers: rawHeaders, ...rest } = options
+  const headers = new Headers(rawHeaders)
+  let body: BodyInit | null | undefined
+
+  if (rawBody == null) {
+    body = rawBody as null | undefined
+  } else if (
+    rawBody instanceof FormData ||
+    rawBody instanceof Blob ||
+    rawBody instanceof ArrayBuffer ||
+    rawBody instanceof URLSearchParams ||
+    typeof rawBody === 'string'
+  ) {
+    body = rawBody as BodyInit
+  } else {
+    body = JSON.stringify(rawBody)
+    if (!headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json')
+    }
   }
-  return json.data as T
+
+  const response = await fetch(`${API_BASE}${url}`, { ...rest, headers, body })
+
+  if (response.status === 204) {
+    return undefined as T
+  }
+
+  // Try to parse JSON. Error responses always have a JSON body; success
+  // responses have one too except for 204 handled above.
+  const json = await response.json().catch(() => null)
+  if (!response.ok) {
+    const message = json?.error?.message ?? `Request failed (${response.status})`
+    throw new Error(message)
+  }
+  return (json?.data ?? (json as unknown)) as T
 }
 
 export function createPage(): Promise<Block> {
@@ -30,7 +78,7 @@ export function updateBlock(
 ): Promise<Block> {
   return request<Block>(`/blocks/${id}`, {
     method: 'PATCH',
-    body: JSON.stringify({ properties }),
+    body: { properties },
   })
 }
 
@@ -38,12 +86,8 @@ export function listPages(): Promise<Block[]> {
   return request<Block[]>('/blocks/pages')
 }
 
-export async function deleteBlock(id: string): Promise<void> {
-  const response = await fetch(`${API_BASE}/blocks/${id}`, { method: 'DELETE' })
-  if (!response.ok) {
-    const json = await response.json()
-    throw new Error(json.error?.message ?? 'Delete failed')
-  }
+export function deleteBlock(id: string): Promise<void> {
+  return request<void>(`/blocks/${id}`, { method: 'DELETE' })
 }
 
 export function createChildBlock(
@@ -53,10 +97,9 @@ export function createChildBlock(
 ): Promise<Block> {
   const query =
     afterSortOrder != null ? `?after_sort_order=${afterSortOrder}` : ''
-  const body = blockType ? JSON.stringify({ type: blockType }) : undefined
   return request<Block>(`/blocks/${pageId}/children${query}`, {
     method: 'POST',
-    body,
+    body: blockType ? { type: blockType } : null,
   })
 }
 
@@ -89,7 +132,7 @@ export function movePage(
 ): Promise<Block> {
   return request<Block>(`/blocks/${id}/move`, {
     method: 'PATCH',
-    body: JSON.stringify({ parentId, sortOrder }),
+    body: { parentId, sortOrder },
   })
 }
 
@@ -114,12 +157,8 @@ export function restorePage(id: string): Promise<Block> {
   return request<Block>(`/blocks/${id}/restore`, { method: 'POST' })
 }
 
-export async function permanentDeleteBlock(id: string): Promise<void> {
-  const response = await fetch(`${API_BASE}/blocks/${id}/permanent`, { method: 'DELETE' })
-  if (!response.ok) {
-    const json = await response.json()
-    throw new Error(json.error?.message ?? 'Permanent delete failed')
-  }
+export function permanentDeleteBlock(id: string): Promise<void> {
+  return request<void>(`/blocks/${id}/permanent`, { method: 'DELETE' })
 }
 
 export interface UnfurlResult {
@@ -145,18 +184,13 @@ export interface FileMetadata {
   createdAt: string
 }
 
-export async function uploadFile(file: File): Promise<FileMetadata> {
+export function uploadFile(file: File): Promise<FileMetadata> {
   const formData = new FormData()
   formData.append('file', file)
-  const response = await fetch(`${API_BASE}/files/upload`, {
+  return request<FileMetadata>('/files/upload', {
     method: 'POST',
     body: formData,
   })
-  const json = await response.json()
-  if (!response.ok) {
-    throw new Error(json.error?.message ?? 'Upload failed')
-  }
-  return json.data as FileMetadata
 }
 
 export function fileUrl(id: string): string {
@@ -184,7 +218,7 @@ export function createComment(body: {
 }): Promise<Comment> {
   return request<Comment>('/comments', {
     method: 'POST',
-    body: JSON.stringify(body),
+    body,
   })
 }
 
@@ -195,21 +229,23 @@ export function listBlockComments(blockId: string): Promise<Comment[]> {
 export function updateComment(id: string, content: unknown): Promise<Comment> {
   return request<Comment>(`/comments/${id}`, {
     method: 'PATCH',
-    body: JSON.stringify({ content }),
+    body: { content },
   })
 }
 
-export function resolveDiscussion(discussionId: string, resolved: boolean): Promise<{ updated: number }> {
-  return request<{ updated: number }>(`/comments/discussion/${discussionId}/resolve`, {
-    method: 'PATCH',
-    body: JSON.stringify({ resolved }),
-  })
+export function resolveDiscussion(
+  discussionId: string,
+  resolved: boolean,
+): Promise<{ updated: number }> {
+  return request<{ updated: number }>(
+    `/comments/discussion/${discussionId}/resolve`,
+    {
+      method: 'PATCH',
+      body: { resolved },
+    },
+  )
 }
 
-export async function deleteComment(id: string): Promise<void> {
-  const response = await fetch(`${API_BASE}/comments/${id}`, { method: 'DELETE' })
-  if (!response.ok) {
-    const json = await response.json()
-    throw new Error(json.error?.message ?? 'Delete comment failed')
-  }
+export function deleteComment(id: string): Promise<void> {
+  return request<void>(`/comments/${id}`, { method: 'DELETE' })
 }

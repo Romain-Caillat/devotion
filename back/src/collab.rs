@@ -67,10 +67,7 @@ impl CollabHub {
         let bcast = Arc::new(BroadcastGroup::new(awareness, 256).await);
 
         // Insert or pick up whatever another task inserted in the meantime.
-        self.rooms
-            .entry(page_id)
-            .or_insert_with(|| bcast)
-            .clone()
+        self.rooms.entry(page_id).or_insert_with(|| bcast).clone()
     }
 }
 

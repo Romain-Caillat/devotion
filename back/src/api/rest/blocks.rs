@@ -1,7 +1,7 @@
+use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::PgPool;
@@ -61,9 +61,13 @@ pub async fn create_child_block(
     let block_type = body
         .map(|b| b.0.block_type)
         .unwrap_or_else(|| "text".to_string());
-    let block =
-        block_service::create_typed_child_block(&pool, page_id, &block_type, query.after_sort_order)
-            .await?;
+    let block = block_service::create_typed_child_block(
+        &pool,
+        page_id,
+        &block_type,
+        query.after_sort_order,
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(json!({ "data": block }))))
 }
 
@@ -114,9 +118,7 @@ pub async fn search_pages(
     Ok(Json(json!({ "data": pages })))
 }
 
-pub async fn list_trashed_pages(
-    State(pool): State<PgPool>,
-) -> Result<impl IntoResponse, AppError> {
+pub async fn list_trashed_pages(State(pool): State<PgPool>) -> Result<impl IntoResponse, AppError> {
     let pages = block_service::list_trashed_pages(&pool).await?;
     Ok(Json(json!({ "data": pages })))
 }

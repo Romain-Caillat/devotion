@@ -1,6 +1,6 @@
+use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use serde_json::json;
 
 #[derive(Debug)]
@@ -62,9 +62,7 @@ impl IntoResponse for AppError {
 impl From<sqlx::Error> for AppError {
     fn from(err: sqlx::Error) -> Self {
         match &err {
-            sqlx::Error::RowNotFound => {
-                AppError::NotFound("Resource not found".to_string())
-            }
+            sqlx::Error::RowNotFound => AppError::NotFound("Resource not found".to_string()),
             sqlx::Error::Database(db_err) => {
                 // Recognized constraint violations → map to user-facing
                 // VALIDATION_ERROR with a safe generic message. The raw
@@ -72,9 +70,7 @@ impl From<sqlx::Error> for AppError {
                 // is logged but never sent to the client.
                 if db_err.is_unique_violation() {
                     tracing::warn!("Unique constraint violation: {err}");
-                    return AppError::ValidationError(
-                        "Resource already exists".to_string(),
-                    );
+                    return AppError::ValidationError("Resource already exists".to_string());
                 }
                 if db_err.is_foreign_key_violation() {
                     tracing::warn!("Foreign key violation: {err}");
@@ -130,8 +126,7 @@ mod tests {
 
     #[tokio::test]
     async fn internal_error_returns_500_with_generic_message() {
-        let (status, json) =
-            error_to_json(AppError::InternalError("secret db error".into())).await;
+        let (status, json) = error_to_json(AppError::InternalError("secret db error".into())).await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(json["error"]["code"], "INTERNAL_ERROR");
         assert_eq!(json["error"]["message"], "An internal error occurred");

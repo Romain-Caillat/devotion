@@ -1,7 +1,7 @@
+use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::routing::{get, post};
-use axum::Router;
 use sqlx::PgPool;
 use tower::ServiceExt;
 
@@ -63,7 +63,9 @@ async fn setup_pool() -> Option<PgPool> {
 
 #[tokio::test]
 async fn create_page_returns_201() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let app = app(pool);
 
     let response = app
@@ -89,7 +91,9 @@ async fn create_page_returns_201() {
 
 #[tokio::test]
 async fn get_block_returns_created_page() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
 
     // Create a page first
     let block = devotion_back::services::block_service::create_page(&pool)
@@ -100,7 +104,7 @@ async fn get_block_returns_created_page() {
     let response = app
         .oneshot(
             Request::builder()
-                .uri(&format!("/api/blocks/{}", block.id))
+                .uri(format!("/api/blocks/{}", block.id))
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -117,7 +121,9 @@ async fn get_block_returns_created_page() {
 
 #[tokio::test]
 async fn update_block_changes_title_and_bumps_version() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
 
     let block = devotion_back::services::block_service::create_page(&pool)
         .await
@@ -129,7 +135,7 @@ async fn update_block_changes_title_and_bumps_version() {
         .oneshot(
             Request::builder()
                 .method("PATCH")
-                .uri(&format!("/api/blocks/{}", block.id))
+                .uri(format!("/api/blocks/{}", block.id))
                 .header("content-type", "application/json")
                 .body(Body::from(
                     serde_json::json!({ "properties": { "title": "My Page" } }).to_string(),
@@ -150,7 +156,9 @@ async fn update_block_changes_title_and_bumps_version() {
 
 #[tokio::test]
 async fn list_pages_includes_created_page() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
 
     let block = devotion_back::services::block_service::create_page(&pool)
         .await
@@ -178,7 +186,9 @@ async fn list_pages_includes_created_page() {
 
 #[tokio::test]
 async fn create_child_block_returns_201() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let page = create_test_page(&pool).await;
 
     let app = app(pool);
@@ -186,7 +196,7 @@ async fn create_child_block_returns_201() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri(&format!("/api/blocks/{}/children", page.id))
+                .uri(format!("/api/blocks/{}/children", page.id))
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -200,12 +210,17 @@ async fn create_child_block_returns_201() {
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["data"]["type"], "text");
     assert_eq!(json["data"]["parentId"], page.id.to_string());
-    assert_eq!(json["data"]["properties"]["rich_text"], serde_json::json!([]));
+    assert_eq!(
+        json["data"]["properties"]["rich_text"],
+        serde_json::json!([])
+    );
 }
 
 #[tokio::test]
 async fn list_children_returns_ordered_blocks() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let page = create_test_page(&pool).await;
 
     // Create two child blocks
@@ -220,7 +235,7 @@ async fn list_children_returns_ordered_blocks() {
     let response = app
         .oneshot(
             Request::builder()
-                .uri(&format!("/api/blocks/{}/children", page.id))
+                .uri(format!("/api/blocks/{}/children", page.id))
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -242,13 +257,17 @@ async fn list_children_returns_ordered_blocks() {
 
 #[tokio::test]
 async fn create_child_under_non_page_returns_400() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let page = create_test_page(&pool).await;
 
     // Create a text child first
-    let text_block = devotion_back::services::block_service::create_typed_child_block(&pool, page.id, "text", None)
-        .await
-        .unwrap();
+    let text_block = devotion_back::services::block_service::create_typed_child_block(
+        &pool, page.id, "text", None,
+    )
+    .await
+    .unwrap();
 
     // Try to create child under a text block (not a page)
     let app = app(pool);
@@ -256,7 +275,7 @@ async fn create_child_under_non_page_returns_400() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri(&format!("/api/blocks/{}/children", text_block.id))
+                .uri(format!("/api/blocks/{}/children", text_block.id))
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -268,11 +287,15 @@ async fn create_child_under_non_page_returns_400() {
 
 #[tokio::test]
 async fn update_block_with_rich_text_persists() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let page = create_test_page(&pool).await;
-    let text_block = devotion_back::services::block_service::create_typed_child_block(&pool, page.id, "text", None)
-        .await
-        .unwrap();
+    let text_block = devotion_back::services::block_service::create_typed_child_block(
+        &pool, page.id, "text", None,
+    )
+    .await
+    .unwrap();
 
     let rich_text = serde_json::json!({
         "properties": {
@@ -287,7 +310,7 @@ async fn update_block_with_rich_text_persists() {
         .oneshot(
             Request::builder()
                 .method("PATCH")
-                .uri(&format!("/api/blocks/{}", text_block.id))
+                .uri(format!("/api/blocks/{}", text_block.id))
                 .header("content-type", "application/json")
                 .body(Body::from(rich_text.to_string()))
                 .unwrap(),
@@ -308,7 +331,9 @@ async fn update_block_with_rich_text_persists() {
 
 #[tokio::test]
 async fn create_child_with_type_heading_returns_201() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let page = create_test_page(&pool).await;
 
     let app = app(pool);
@@ -316,7 +341,7 @@ async fn create_child_with_type_heading_returns_201() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri(&format!("/api/blocks/{}/children", page.id))
+                .uri(format!("/api/blocks/{}/children", page.id))
                 .header("content-type", "application/json")
                 .body(Body::from(
                     serde_json::json!({ "type": "heading" }).to_string(),
@@ -333,12 +358,17 @@ async fn create_child_with_type_heading_returns_201() {
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["data"]["type"], "heading");
     assert_eq!(json["data"]["properties"]["level"], 1);
-    assert_eq!(json["data"]["properties"]["rich_text"], serde_json::json!([]));
+    assert_eq!(
+        json["data"]["properties"]["rich_text"],
+        serde_json::json!([])
+    );
 }
 
 #[tokio::test]
 async fn create_child_with_invalid_type_returns_400() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let page = create_test_page(&pool).await;
 
     let app = app(pool);
@@ -346,7 +376,7 @@ async fn create_child_with_invalid_type_returns_400() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri(&format!("/api/blocks/{}/children", page.id))
+                .uri(format!("/api/blocks/{}/children", page.id))
                 .header("content-type", "application/json")
                 .body(Body::from(
                     serde_json::json!({ "type": "invalid-type" }).to_string(),
@@ -361,7 +391,9 @@ async fn create_child_with_invalid_type_returns_400() {
 
 #[tokio::test]
 async fn create_child_without_type_defaults_to_text() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let page = create_test_page(&pool).await;
 
     let app = app(pool);
@@ -369,7 +401,7 @@ async fn create_child_without_type_defaults_to_text() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri(&format!("/api/blocks/{}/children", page.id))
+                .uri(format!("/api/blocks/{}/children", page.id))
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -386,7 +418,9 @@ async fn create_child_without_type_defaults_to_text() {
 
 #[tokio::test]
 async fn create_child_with_type_page_returns_400() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let page = create_test_page(&pool).await;
 
     let app = app(pool);
@@ -394,7 +428,7 @@ async fn create_child_with_type_page_returns_400() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri(&format!("/api/blocks/{}/children", page.id))
+                .uri(format!("/api/blocks/{}/children", page.id))
                 .header("content-type", "application/json")
                 .body(Body::from(
                     serde_json::json!({ "type": "page" }).to_string(),

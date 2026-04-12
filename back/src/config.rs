@@ -14,7 +14,9 @@ impl Config {
             .parse()
             .map_err(|_| format!("Invalid PORT value: '{port_str}' — must be a valid u16"))?;
         let allowed_origins = env::var("ALLOWED_ORIGINS")
-            .unwrap_or_else(|_| "http://localhost:5173,http://127.0.0.1:5173,tauri://localhost".to_string())
+            .unwrap_or_else(|_| {
+                "http://localhost:5173,http://127.0.0.1:5173,tauri://localhost".to_string()
+            })
             .split(',')
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
