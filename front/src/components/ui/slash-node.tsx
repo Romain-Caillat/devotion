@@ -10,6 +10,7 @@ import {
   CalendarIcon,
   ChevronRightIcon,
   Code2,
+  ColumnsIcon,
   FileIcon,
   FileTextIcon,
   Heading1Icon,
@@ -26,6 +27,7 @@ import {
   Quote,
   RadicalIcon,
   Square,
+  Table as TableIcon,
   Video,
 } from 'lucide-react';
 import { type TComboboxInputElement, KEYS } from 'platejs';
@@ -219,6 +221,18 @@ const groups: Group[] = [
         keywords: ['bookmark', 'embed', 'link', 'preview'],
         label: 'Embed',
         value: KEYS.mediaEmbed,
+      },
+      {
+        icon: <TableIcon />,
+        keywords: ['table', 'grid', 'spreadsheet'],
+        label: 'Table',
+        value: KEYS.table,
+      },
+      {
+        icon: <ColumnsIcon />,
+        keywords: ['column', 'columns', 'layout', 'split'],
+        label: 'Columns',
+        value: KEYS.column,
       },
     ].map((item) => ({
       ...item,
