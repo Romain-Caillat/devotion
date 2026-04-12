@@ -6,6 +6,7 @@ import { createPage, listPageTree, movePage } from '@/lib/api'
 import type { Block } from '@/lib/types'
 import { FileText, Plus } from 'lucide-react'
 import { toast } from 'sonner'
+import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 
 function EmptyState({ onCreatePage }: { onCreatePage: () => void }) {
   return (
@@ -109,6 +110,18 @@ function Layout() {
   const handleToggleCollapse = useCallback(() => {
     setSidebarCollapsed((prev) => !prev)
   }, [])
+
+  // Subscribe to real-time block changes via GraphQL subscription.
+  // When any page block changes, refresh the page tree so the sidebar stays in sync.
+  const handleBlockChange = useCallback(
+    (event: { eventType: string; blockType: string }) => {
+      if (event.blockType === 'page') {
+        refreshPages()
+      }
+    },
+    [refreshPages],
+  )
+  useBlockChangeSubscription(handleBlockChange)
 
   return (
     <div className="flex h-screen bg-background text-foreground">

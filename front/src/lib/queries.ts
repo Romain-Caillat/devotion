@@ -58,6 +58,16 @@ export const BLOCK_TREE_QUERY = gql`
   }
 `
 
+export const BLOCK_CHANGED_SUBSCRIPTION = gql`
+  subscription BlockChanged {
+    blockChanged {
+      id
+      eventType
+      blockType
+    }
+  }
+`
+
 export const PAGES_QUERY = gql`
   query Pages {
     pages {
