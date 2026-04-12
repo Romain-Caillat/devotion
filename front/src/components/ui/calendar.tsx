@@ -9,12 +9,6 @@ import {
 
 import { cn } from "@/lib/utils"
 import { Button, buttonVariants } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon } from "lucide-react"
 
 // Default year range for the year dropdown: 100 years back to 10 years forward.
@@ -26,12 +20,19 @@ const DEFAULT_END_MONTH = new Date(CURRENT_YEAR + 10, 11)
 /**
  * Custom replacement for react-day-picker's native <select> dropdown.
  *
- * The upstream Dropdown component renders a hidden <select> overlaid on
- * the month/year label to piggyback on native OS pickers. That pattern
- * breaks inside our base-ui Popover (click events captured by the
- * popover positioner), so we replace it with a DropdownMenu that shows
- * the currently-selected option's label on a button and renders the
- * options in a portaled menu.
+ * react-day-picker normally renders a hidden <select> overlaid on the
+ * month/year label to piggyback on native OS pickers. That pattern is
+ * broken in our base-ui stack — even shadcn's own reference calendar
+ * has the same issue.
+ *
+ * We can't use a portal-based dropdown (base-ui Select, DropdownMenu)
+ * either: the outer base-ui Popover that hosts the Calendar treats the
+ * portaled menu as "outside" and dismisses itself on click, taking the
+ * menu down with it.
+ *
+ * So we render a plain, non-portaled <div> dropdown directly inside
+ * the Calendar's DOM tree. stopPropagation on click prevents the outer
+ * Popover from treating the interaction as an outside click.
  */
 function CustomDropdown({
   options,
@@ -39,6 +40,10 @@ function CustomDropdown({
   onChange,
   "aria-label": ariaLabel,
 }: DropdownProps) {
+  const [open, setOpen] = React.useState(false)
+  const containerRef = React.useRef<HTMLDivElement>(null)
+  const listRef = React.useRef<HTMLDivElement>(null)
+
   const currentLabel = React.useMemo(() => {
     const selected = options?.find(
       (opt) => opt.value.toString() === value?.toString(),
@@ -46,50 +51,101 @@ function CustomDropdown({
     return selected?.label ?? ""
   }, [options, value])
 
+  // Close on outside click. We use mousedown so the close fires before
+  // the outer Popover's click handler runs.
+  React.useEffect(() => {
+    if (!open) return
+    const handler = (event: MouseEvent) => {
+      const target = event.target as Node | null
+      if (containerRef.current && target && !containerRef.current.contains(target)) {
+        setOpen(false)
+      }
+    }
+    document.addEventListener("mousedown", handler)
+    return () => document.removeEventListener("mousedown", handler)
+  }, [open])
+
+  // Close on Escape
+  React.useEffect(() => {
+    if (!open) return
+    const handler = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault()
+        setOpen(false)
+      }
+    }
+    document.addEventListener("keydown", handler)
+    return () => document.removeEventListener("keydown", handler)
+  }, [open])
+
+  // Scroll the current option into view when the menu opens.
+  React.useEffect(() => {
+    if (!open) return
+    const list = listRef.current
+    if (!list) return
+    const active = list.querySelector<HTMLElement>('[data-active="true"]')
+    active?.scrollIntoView({ block: "center" })
+  }, [open])
+
   const emitChange = (nextValue: number) => {
-    // react-day-picker's Dropdown handler expects a ChangeEvent-shaped
-    // object. We synthesize a minimal one containing the new value.
     onChange?.({
       target: { value: nextValue.toString() },
       currentTarget: { value: nextValue.toString() },
     } as unknown as React.ChangeEvent<HTMLSelectElement>)
+    setOpen(false)
   }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <button
-            type="button"
-            aria-label={ariaLabel}
-            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-        }
+    <div ref={containerRef} className="relative inline-block">
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setOpen((o) => !o)
+        }}
+        className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span>{currentLabel}</span>
         <ChevronDownIcon className="size-3.5 text-muted-foreground" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        sideOffset={4}
-        className="max-h-60 w-40 overflow-y-auto"
-      >
-        {options?.map((option) => (
-          <DropdownMenuItem
-            key={option.value}
-            disabled={option.disabled}
-            onClick={() => emitChange(option.value)}
-            className={cn(
-              option.value.toString() === value?.toString()
-                ? "bg-accent/50 font-medium"
-                : undefined,
-            )}
-          >
-            {option.label}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </button>
+      {open && (
+        <div
+          ref={listRef}
+          role="listbox"
+          onMouseDown={(e) => e.stopPropagation()}
+          className="absolute left-0 top-full z-50 mt-1 max-h-60 w-40 overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"
+        >
+          {options?.map((option) => {
+            const isActive = option.value.toString() === value?.toString()
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="option"
+                aria-selected={isActive}
+                data-active={isActive}
+                disabled={option.disabled}
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  emitChange(option.value)
+                }}
+                className={cn(
+                  "flex w-full cursor-pointer items-center rounded-sm px-2 py-1 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50",
+                  isActive && "bg-accent/50 font-medium",
+                )}
+              >
+                {option.label}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
   )
 }
 
