@@ -10,12 +10,11 @@ import {
 import { cn } from "@/lib/utils"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon } from "lucide-react"
 
 // Default year range for the year dropdown: 100 years back to 10 years forward.
@@ -28,43 +27,69 @@ const DEFAULT_END_MONTH = new Date(CURRENT_YEAR + 10, 11)
  * Custom replacement for react-day-picker's native <select> dropdown.
  *
  * The upstream Dropdown component renders a hidden <select> overlaid on
- * the month/year label to piggyback on native OS pickers. That breaks
- * inside our base-ui Popover (click events are captured by the popover
- * positioner), so we replace it with our shadcn Select which uses the
- * same base-ui stack.
+ * the month/year label to piggyback on native OS pickers. That pattern
+ * breaks inside our base-ui Popover (click events captured by the
+ * popover positioner), so we replace it with a DropdownMenu that shows
+ * the currently-selected option's label on a button and renders the
+ * options in a portaled menu.
  */
-function CustomDropdown({ options, value, onChange, "aria-label": ariaLabel }: DropdownProps) {
-  const selected = value?.toString() ?? ""
+function CustomDropdown({
+  options,
+  value,
+  onChange,
+  "aria-label": ariaLabel,
+}: DropdownProps) {
+  const currentLabel = React.useMemo(() => {
+    const selected = options?.find(
+      (opt) => opt.value.toString() === value?.toString(),
+    )
+    return selected?.label ?? ""
+  }, [options, value])
 
-  const handleValueChange = (next: string | null) => {
-    if (next == null) return
+  const emitChange = (nextValue: number) => {
+    // react-day-picker's Dropdown handler expects a ChangeEvent-shaped
+    // object. We synthesize a minimal one containing the new value.
     onChange?.({
-      target: { value: next },
-      currentTarget: { value: next },
+      target: { value: nextValue.toString() },
+      currentTarget: { value: nextValue.toString() },
     } as unknown as React.ChangeEvent<HTMLSelectElement>)
   }
 
   return (
-    <Select value={selected} onValueChange={handleValueChange}>
-      <SelectTrigger
-        size="sm"
-        className="h-7 border-0 px-2 focus-visible:ring-0 focus-visible:ring-offset-0"
-        aria-label={ariaLabel}
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <button
+            type="button"
+            aria-label={ariaLabel}
+            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        }
       >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent className="max-h-60">
+        <span>{currentLabel}</span>
+        <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        sideOffset={4}
+        className="max-h-60 w-40 overflow-y-auto"
+      >
         {options?.map((option) => (
-          <SelectItem
+          <DropdownMenuItem
             key={option.value}
-            value={option.value.toString()}
             disabled={option.disabled}
+            onClick={() => emitChange(option.value)}
+            className={cn(
+              option.value.toString() === value?.toString()
+                ? "bg-accent/50 font-medium"
+                : undefined,
+            )}
           >
             {option.label}
-          </SelectItem>
+          </DropdownMenuItem>
         ))}
-      </SelectContent>
-    </Select>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
