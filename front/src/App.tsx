@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { BrowserRouter, Route, Routes, useNavigate, useParams } from 'react-router'
 import { Sidebar, SidebarToggle } from '@/features/sidebar'
 import { PageView } from '@/features/editor'
-import { createPage, listPageTree, movePage } from '@/lib/api'
+import { createPage, deleteBlock, duplicatePage, listPageTree, movePage } from '@/lib/api'
 import type { Block } from '@/lib/types'
 import { FileText, Plus } from 'lucide-react'
 import { toast } from 'sonner'
@@ -107,6 +107,35 @@ function Layout() {
     [refreshPages],
   )
 
+  const handleDeletePage = useCallback(
+    async (id: string) => {
+      try {
+        await deleteBlock(id)
+        setPages((prev) => prev.filter((p) => p.id !== id))
+        if (activePageId === id) {
+          navigate('/')
+        }
+        toast.success('Page moved to trash')
+      } catch {
+        toast.error('Failed to delete page', { duration: Infinity })
+      }
+    },
+    [activePageId, navigate],
+  )
+
+  const handleDuplicatePage = useCallback(
+    async (id: string) => {
+      try {
+        const copy = await duplicatePage(id)
+        setPages((prev) => [...prev, copy])
+        toast.success('Page duplicated')
+      } catch {
+        toast.error('Failed to duplicate page', { duration: Infinity })
+      }
+    },
+    [],
+  )
+
   const handleToggleCollapse = useCallback(() => {
     setSidebarCollapsed((prev) => !prev)
   }, [])
@@ -133,6 +162,8 @@ function Layout() {
         onCreatePage={handleCreatePage}
         onSelectPage={handleSelectPage}
         onMovePage={handleMovePage}
+        onDeletePage={handleDeletePage}
+        onDuplicatePage={handleDuplicatePage}
         onToggleCollapse={handleToggleCollapse}
       />
       {sidebarCollapsed && <SidebarToggle onClick={handleToggleCollapse} />}

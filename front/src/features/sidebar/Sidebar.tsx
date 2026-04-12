@@ -11,6 +11,8 @@ interface SidebarProps {
   onCreatePage: () => void
   onSelectPage: (id: string) => void
   onMovePage?: (id: string, parentId: string | null, sortOrder: number) => void
+  onDeletePage?: (id: string) => void
+  onDuplicatePage?: (id: string) => void
   onToggleCollapse: () => void
 }
 
@@ -22,6 +24,8 @@ export function Sidebar({
   onCreatePage,
   onSelectPage,
   onMovePage,
+  onDeletePage,
+  onDuplicatePage,
   onToggleCollapse,
 }: SidebarProps) {
   return (
@@ -53,7 +57,14 @@ export function Sidebar({
         {loading ? (
           <PageTreeSkeleton />
         ) : (
-          <PageTree pages={pages} activePage={activePage} onSelectPage={onSelectPage} onMovePage={onMovePage} />
+          <PageTree
+            pages={pages}
+            activePage={activePage}
+            onSelectPage={onSelectPage}
+            onMovePage={onMovePage}
+            onDeletePage={onDeletePage}
+            onDuplicatePage={onDuplicatePage}
+          />
         )}
       </nav>
     </aside>
