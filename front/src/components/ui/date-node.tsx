@@ -13,53 +13,62 @@ import {
 } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
+function formatDateLabel(rawDate: unknown): string {
+  if (!rawDate) return 'Pick a date';
+  const elementDate = new Date(rawDate as string);
+  if (Number.isNaN(elementDate.getTime())) return 'Pick a date';
+
+  const today = new Date();
+  const isToday =
+    elementDate.getDate() === today.getDate() &&
+    elementDate.getMonth() === today.getMonth() &&
+    elementDate.getFullYear() === today.getFullYear();
+
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  const isYesterday = yesterday.toDateString() === elementDate.toDateString();
+
+  const tomorrow = new Date(today);
+  tomorrow.setDate(today.getDate() + 1);
+  const isTomorrow = tomorrow.toDateString() === elementDate.toDateString();
+
+  if (isToday) return 'Today';
+  if (isYesterday) return 'Yesterday';
+  if (isTomorrow) return 'Tomorrow';
+
+  return elementDate.toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
 export function DateElement(props: PlateElementProps<TDateElement>) {
   const { editor, element } = props;
-
   const readOnly = useReadOnly();
+  const label = formatDateLabel(element.date);
 
-  const trigger = (
-    <span
-      className={cn(
-        'w-fit cursor-pointer rounded-sm bg-muted px-1 text-muted-foreground'
-      )}
-      contentEditable={false}
-      draggable
-    >
-      {element.date ? (
-        (() => {
-          const today = new Date();
-          const elementDate = new Date(element.date);
-          const isToday =
-            elementDate.getDate() === today.getDate() &&
-            elementDate.getMonth() === today.getMonth() &&
-            elementDate.getFullYear() === today.getFullYear();
-
-          const isYesterday =
-            new Date(today.setDate(today.getDate() - 1)).toDateString() ===
-            elementDate.toDateString();
-          const isTomorrow =
-            new Date(today.setDate(today.getDate() + 2)).toDateString() ===
-            elementDate.toDateString();
-
-          if (isToday) return 'Today';
-          if (isYesterday) return 'Yesterday';
-          if (isTomorrow) return 'Tomorrow';
-
-          return elementDate.toLocaleDateString(undefined, {
-            day: 'numeric',
-            month: 'long',
-            year: 'numeric',
-          });
-        })()
-      ) : (
-        <span>Pick a date</span>
-      )}
-    </span>
-  );
-
+  // Read-only short-circuit: just render the span with no popover.
   if (readOnly) {
-    return trigger;
+    return (
+      <PlateElement
+        {...props}
+        className="inline-block"
+        attributes={{
+          ...props.attributes,
+          contentEditable: false,
+        }}
+      >
+        <span
+          className={cn(
+            'rounded-sm bg-muted px-1 text-muted-foreground'
+          )}
+        >
+          {label}
+        </span>
+        {props.children}
+      </PlateElement>
+    );
   }
 
   return (
@@ -72,17 +81,25 @@ export function DateElement(props: PlateElementProps<TDateElement>) {
       }}
     >
       <Popover>
-        <PopoverTrigger>{trigger}</PopoverTrigger>
+        <PopoverTrigger
+          render={
+            <button
+              type="button"
+              className={cn(
+                'cursor-pointer rounded-sm bg-muted px-1 text-muted-foreground hover:bg-muted-foreground/15'
+              )}
+              aria-label="Pick a date"
+            />
+          }
+        >
+          {label}
+        </PopoverTrigger>
         <PopoverContent className="w-auto p-0">
           <Calendar
-            selected={new Date(element.date as string)}
+            selected={element.date ? new Date(element.date as string) : undefined}
             onSelect={(date) => {
               if (!date) return;
-
-              editor.tf.setNodes(
-                { date: date.toDateString() },
-                { at: element }
-              );
+              editor.tf.setNodes({ date: date.toDateString() }, { at: element });
             }}
             mode="single"
             initialFocus

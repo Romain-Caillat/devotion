@@ -34,6 +34,7 @@ import {
 import { type TComboboxInputElement, KEYS } from 'platejs';
 import { PlateElement } from 'platejs/react';
 
+import { insertDate } from '@platejs/date';
 import {
   insertAudioPlaceholder,
   insertFilePlaceholder,
@@ -199,6 +200,12 @@ const groups: Group[] = [
         keywords: ['date', 'time', 'calendar'],
         label: 'Date',
         value: KEYS.date,
+        onSelect: (editor: PlateEditor) => {
+          // `date` is an inline void element, not a block. Use Plate's
+          // dedicated insertDate helper to insert it correctly along with
+          // a trailing space so the caret moves past the inline node.
+          insertDate(editor)
+        },
       },
       {
         icon: <ImageIcon />,
