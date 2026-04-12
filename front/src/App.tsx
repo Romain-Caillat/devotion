@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { BrowserRouter, Route, Routes, useNavigate, useParams } from 'react-router'
 import { Sidebar, SidebarToggle } from '@/features/sidebar'
 import { PageView } from '@/features/editor'
@@ -54,12 +54,19 @@ function Layout() {
     }
   }, [activePageId, trackRecent])
 
+  // Track whether we've ever successfully loaded pages. The sidebar skeleton
+  // should only appear on the very first load — subsequent refreshes (triggered
+  // by realtime events, navigation, etc.) should leave the existing tree
+  // visible while we refetch in the background. Otherwise the skeleton swap
+  // unmounts PageTree and loses its local expanded state.
+  const hasLoadedOnceRef = useRef(false)
   const refreshPages = useCallback(() => {
-    setPagesLoading(true)
+    if (!hasLoadedOnceRef.current) setPagesLoading(true)
     listPageTree()
       .then((p) => {
         setPages(p)
         setLoadError(null)
+        hasLoadedOnceRef.current = true
       })
       .catch((e) => setLoadError(e.message ?? 'Failed to load pages'))
       .finally(() => setPagesLoading(false))
@@ -179,10 +186,19 @@ function Layout() {
   }, [])
 
   // Subscribe to real-time block changes via GraphQL subscription.
-  // When any page block changes, refresh the page tree so the sidebar stays in sync.
+  // We only refresh the sidebar on structural changes (INSERT = new page,
+  // DELETE = soft-delete to trash). Content UPDATEs fire on every keystroke
+  // autosave and don't affect the page tree — refreshing on them would
+  // cause constant sidebar re-renders and skeleton flicker.
+  //
+  // Title updates (the only UPDATE that does affect the sidebar) are handled
+  // locally via handlePageUpdated when the current tab is the editor, and
+  // by eventual consistency otherwise. A follow-up could add a dedicated
+  // "structural change" NOTIFY event to cover that case cleanly.
   const handleBlockChange = useCallback(
     (event: { eventType: string; blockType: string }) => {
-      if (event.blockType === 'page') {
+      if (event.blockType !== 'page') return
+      if (event.eventType === 'INSERT' || event.eventType === 'DELETE') {
         refreshPages()
       }
     },
