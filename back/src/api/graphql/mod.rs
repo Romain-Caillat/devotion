@@ -159,7 +159,27 @@ pub struct SubscriptionRoot;
 
 #[Subscription]
 impl SubscriptionRoot {
-    /// Stream of block change events (INSERT, UPDATE, DELETE)
+    /// Stream of block change events (INSERT, UPDATE, DELETE).
+    ///
+    /// SECURITY TODO (Epic 4 — Permissions, Sharing & Device Management):
+    /// Story 1.12 AC #2 specifies "only clients with permission receive
+    /// updates". Today every subscriber receives every event because the
+    /// authentication/permission system doesn't exist yet. Once Epic 4
+    /// lands auth + Zanzibar-style permissions, this resolver MUST:
+    ///
+    ///   1. Read the current user from `ctx` (e.g. via an auth extension
+    ///      that injects a `User` into the GraphQL context data)
+    ///   2. Fetch the block referenced by `event.id` and consult the
+    ///      permission graph: `permissions.can_read(user, block_id)`
+    ///   3. `filter_map` out events the user cannot read BEFORE they
+    ///      reach the client, so clients can't infer existence of
+    ///      inaccessible blocks by their IDs appearing in the stream
+    ///   4. On permission revocation, existing subscriptions should be
+    ///      torn down (refresh-auth check on each event is acceptable
+    ///      for v1; a dedicated revocation channel is the long-term fix)
+    ///
+    /// Until Epic 4, the broadcast fan-out in `events.rs` sends the same
+    /// stream to every subscriber without filtering.
     async fn block_changed(
         &self,
         ctx: &Context<'_>,
