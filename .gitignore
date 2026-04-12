@@ -27,6 +27,9 @@ Thumbs.db
 # Docker
 pgdata/
 
+# User-uploaded files (local storage for file_service)
+uploads/
+
 # Tauri
 src-tauri/target/
 
