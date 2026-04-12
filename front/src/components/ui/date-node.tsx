@@ -4,6 +4,15 @@ import type { TDateElement } from 'platejs';
 import type { PlateElementProps } from 'platejs/react';
 
 import { PlateElement, useReadOnly } from 'platejs/react';
+import {
+  format,
+  isToday,
+  isTomorrow,
+  isValid,
+  isYesterday,
+  parseISO,
+} from 'date-fns';
+import { fr } from 'date-fns/locale';
 
 import { Calendar } from '@/components/ui/calendar';
 import {
@@ -13,40 +22,48 @@ import {
 } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
-function formatDateLabel(rawDate: unknown): string {
-  if (!rawDate) return 'Pick a date';
-  const elementDate = new Date(rawDate as string);
-  if (Number.isNaN(elementDate.getTime())) return 'Pick a date';
+/**
+ * Parse whatever string the element happens to carry into a Date.
+ *
+ * We prefer ISO format (YYYY-MM-DD) going forward — it's unambiguous,
+ * locale-independent, and round-trips cleanly. Older content written with
+ * toDateString() (e.g. "Mon Apr 12 2026") is still accepted via the Date
+ * constructor fallback so we don't break existing documents.
+ */
+function parseStoredDate(raw: unknown): Date | null {
+  if (typeof raw !== 'string' || raw.length === 0) return null;
+  const iso = parseISO(raw);
+  if (isValid(iso)) return iso;
+  const fallback = new Date(raw);
+  return isValid(fallback) ? fallback : null;
+}
 
-  const today = new Date();
-  const isToday =
-    elementDate.getDate() === today.getDate() &&
-    elementDate.getMonth() === today.getMonth() &&
-    elementDate.getFullYear() === today.getFullYear();
+/** Serialize a Date back to the canonical YYYY-MM-DD string we store. */
+function serializeDate(date: Date): string {
+  return format(date, 'yyyy-MM-dd');
+}
 
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  const isYesterday = yesterday.toDateString() === elementDate.toDateString();
+/**
+ * Format a stored date for display in the page.
+ * Uses French locale with friendly relative labels for today/yesterday/tomorrow
+ * and a compact "12 avr. 2026" format otherwise.
+ */
+function formatDateLabel(raw: unknown): string {
+  const date = parseStoredDate(raw);
+  if (!date) return 'Choisir une date';
 
-  const tomorrow = new Date(today);
-  tomorrow.setDate(today.getDate() + 1);
-  const isTomorrow = tomorrow.toDateString() === elementDate.toDateString();
+  if (isToday(date)) return "Aujourd'hui";
+  if (isYesterday(date)) return 'Hier';
+  if (isTomorrow(date)) return 'Demain';
 
-  if (isToday) return 'Today';
-  if (isYesterday) return 'Yesterday';
-  if (isTomorrow) return 'Tomorrow';
-
-  return elementDate.toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
+  return format(date, 'd MMM yyyy', { locale: fr });
 }
 
 export function DateElement(props: PlateElementProps<TDateElement>) {
   const { editor, element } = props;
   const readOnly = useReadOnly();
   const label = formatDateLabel(element.date);
+  const selected = parseStoredDate(element.date) ?? undefined;
 
   // Read-only short-circuit: just render the span with no popover.
   if (readOnly) {
@@ -59,11 +76,7 @@ export function DateElement(props: PlateElementProps<TDateElement>) {
           contentEditable: false,
         }}
       >
-        <span
-          className={cn(
-            'rounded-sm bg-muted px-1 text-muted-foreground'
-          )}
-        >
+        <span className={cn('rounded-sm bg-muted px-1 text-muted-foreground')}>
           {label}
         </span>
         {props.children}
@@ -86,9 +99,9 @@ export function DateElement(props: PlateElementProps<TDateElement>) {
             <button
               type="button"
               className={cn(
-                'cursor-pointer rounded-sm bg-muted px-1 text-muted-foreground hover:bg-muted-foreground/15'
+                'cursor-pointer rounded-sm bg-muted px-1 text-muted-foreground hover:bg-muted-foreground/15',
               )}
-              aria-label="Pick a date"
+              aria-label="Choisir une date"
             />
           }
         >
@@ -96,12 +109,16 @@ export function DateElement(props: PlateElementProps<TDateElement>) {
         </PopoverTrigger>
         <PopoverContent className="w-auto p-0">
           <Calendar
-            selected={element.date ? new Date(element.date as string) : undefined}
+            selected={selected}
             onSelect={(date) => {
               if (!date) return;
-              editor.tf.setNodes({ date: date.toDateString() }, { at: element });
+              editor.tf.setNodes(
+                { date: serializeDate(date) },
+                { at: element },
+              );
             }}
             mode="single"
+            locale={fr}
             initialFocus
           />
         </PopoverContent>

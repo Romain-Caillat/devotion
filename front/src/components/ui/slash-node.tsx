@@ -204,7 +204,11 @@ const groups: Group[] = [
           // `date` is an inline void element, not a block. Use Plate's
           // dedicated insertDate helper to insert it correctly along with
           // a trailing space so the caret moves past the inline node.
-          insertDate(editor)
+          // Seed with today's date in ISO format (YYYY-MM-DD) — matches
+          // the canonical storage format used in date-node.tsx.
+          const today = new Date()
+          const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+          insertDate(editor, { date: iso })
         },
       },
       {
