@@ -40,7 +40,8 @@ pub async fn unfurl_url(
         return Err(AppError::ValidationError("URL too long".into()));
     }
 
-    // Parse and validate scheme
+    // Parse and validate scheme. `url::ParseError` messages are safe to
+    // expose — they describe URL syntax issues, not system state.
     let parsed = url::Url::parse(raw_url)
         .map_err(|e| AppError::ValidationError(format!("Invalid URL: {e}")))?;
     let scheme = parsed.scheme();
@@ -62,19 +63,23 @@ pub async fn unfurl_url(
         validate_public_host(host, parsed.port_or_known_default().unwrap_or(80))?;
     }
 
-    // Fetch with timeout and size limit
+    // Fetch with timeout and size limit. The reqwest builder error is
+    // internal and should never reach the client (would leak TLS/DNS config).
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .user_agent("Devotion/1.0 URL unfurler")
         .redirect(reqwest::redirect::Policy::limited(5))
         .build()
-        .map_err(|e| AppError::InternalError(format!("HTTP client error: {e}")))?;
+        .map_err(|e| AppError::internal("Failed to build HTTP client", e))?;
 
+    // reqwest errors on send can expose resolved IPs, TLS chain failures,
+    // and DNS internals. Hide those — the user only needs to know the
+    // fetch failed. Details land in the server log.
     let response = client
         .get(parsed.clone())
         .send()
         .await
-        .map_err(|e| AppError::ValidationError(format!("Failed to fetch URL: {e}")))?;
+        .map_err(|e| AppError::bad_request_hidden("Failed to fetch URL", e))?;
 
     if !response.status().is_success() {
         return Err(AppError::ValidationError(format!(
@@ -95,11 +100,12 @@ pub async fn unfurl_url(
         }
     }
 
-    // Cap the body size to prevent OOM on huge pages
+    // Cap the body size to prevent OOM on huge pages. Internal failure
+    // from reqwest is hidden from the client.
     let bytes = response
         .bytes()
         .await
-        .map_err(|e| AppError::InternalError(format!("Failed to read body: {e}")))?;
+        .map_err(|e| AppError::internal("Failed to read response body", e))?;
     let limited = if bytes.len() > MAX_BODY_BYTES {
         &bytes[..MAX_BODY_BYTES]
     } else {
@@ -167,10 +173,12 @@ fn validate_public_host(host: &str, port: u16) -> Result<(), AppError> {
         ));
     }
 
-    // DNS resolve and check every returned IP
+    // DNS resolve and check every returned IP. OS-level DNS errors can
+    // contain internal hostnames and errno numbers — hide them from the
+    // client and log server-side instead.
     let addrs = (host, port)
         .to_socket_addrs()
-        .map_err(|e| AppError::ValidationError(format!("DNS resolution failed: {e}")))?;
+        .map_err(|e| AppError::bad_request_hidden("DNS resolution failed", e))?;
 
     let mut saw_any = false;
     for addr in addrs {

@@ -10,6 +10,33 @@ pub enum AppError {
     InternalError(String),
 }
 
+impl AppError {
+    /// Log a system/internal error with context and return a generic
+    /// `InternalError` suitable for an API response. The raw error never
+    /// reaches the client — only the `context` string does (after the
+    /// `IntoResponse` impl replaces it with a generic message), while the
+    /// full details are captured by `tracing::error!`.
+    ///
+    /// Use this for errors that represent unexpected system failures:
+    /// I/O errors, HTTP client errors, broken invariants, etc.
+    pub fn internal<E: std::fmt::Display>(context: &str, err: E) -> Self {
+        tracing::error!("{context}: {err}");
+        AppError::InternalError(context.to_string())
+    }
+
+    /// Log a user-triggered error whose underlying details should NOT be
+    /// exposed (network errors, DNS failures, reqwest errors, etc.) and
+    /// return a `ValidationError` carrying only the provided user message.
+    ///
+    /// Use this when the user gave invalid input that caused a downstream
+    /// failure with potentially sensitive details (e.g., the resolved IP
+    /// of a host, the exact reqwest error chain, a system errno).
+    pub fn bad_request_hidden<E: std::fmt::Display>(user_message: &str, err: E) -> Self {
+        tracing::warn!("{user_message}: {err}");
+        AppError::ValidationError(user_message.to_string())
+    }
+}
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, code, message) = match self {
@@ -34,9 +61,41 @@ impl IntoResponse for AppError {
 
 impl From<sqlx::Error> for AppError {
     fn from(err: sqlx::Error) -> Self {
-        match err {
-            sqlx::Error::RowNotFound => AppError::NotFound("Resource not found".to_string()),
-            _ => AppError::InternalError(err.to_string()),
+        match &err {
+            sqlx::Error::RowNotFound => {
+                AppError::NotFound("Resource not found".to_string())
+            }
+            sqlx::Error::Database(db_err) => {
+                // Recognized constraint violations → map to user-facing
+                // VALIDATION_ERROR with a safe generic message. The raw
+                // error (including constraint name, column name, etc.)
+                // is logged but never sent to the client.
+                if db_err.is_unique_violation() {
+                    tracing::warn!("Unique constraint violation: {err}");
+                    return AppError::ValidationError(
+                        "Resource already exists".to_string(),
+                    );
+                }
+                if db_err.is_foreign_key_violation() {
+                    tracing::warn!("Foreign key violation: {err}");
+                    return AppError::ValidationError(
+                        "Referenced resource does not exist".to_string(),
+                    );
+                }
+                if db_err.is_check_violation() {
+                    tracing::warn!("Check constraint violation: {err}");
+                    return AppError::ValidationError(
+                        "Input fails validation constraint".to_string(),
+                    );
+                }
+                tracing::error!("Database error: {err}");
+                AppError::InternalError("Database error".to_string())
+            }
+            // Connection errors, pool timeouts, protocol errors, etc.
+            _ => {
+                tracing::error!("sqlx error: {err}");
+                AppError::InternalError("Database error".to_string())
+            }
         }
     }
 }
@@ -71,9 +130,37 @@ mod tests {
 
     #[tokio::test]
     async fn internal_error_returns_500_with_generic_message() {
-        let (status, json) = error_to_json(AppError::InternalError("secret db error".into())).await;
+        let (status, json) =
+            error_to_json(AppError::InternalError("secret db error".into())).await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(json["error"]["code"], "INTERNAL_ERROR");
         assert_eq!(json["error"]["message"], "An internal error occurred");
+    }
+
+    #[tokio::test]
+    async fn internal_helper_hides_raw_error() {
+        // Simulate a "sensitive" error that must not reach the client.
+        let sensitive = "Connection refused (os error 111) tcp://10.0.0.5:5432";
+        let app_err = AppError::internal("Database unavailable", sensitive);
+        let (status, json) = error_to_json(app_err).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(json["error"]["message"], "An internal error occurred");
+        // The raw error must NOT appear in the serialized response
+        let body_str = serde_json::to_string(&json).unwrap();
+        assert!(!body_str.contains("10.0.0.5"));
+        assert!(!body_str.contains("os error"));
+    }
+
+    #[tokio::test]
+    async fn bad_request_hidden_hides_raw_error() {
+        let sensitive = "dns error: failed to lookup address info for 'internal-svc.local': Name or service not known";
+        let app_err = AppError::bad_request_hidden("Invalid URL", sensitive);
+        let (status, json) = error_to_json(app_err).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+        assert_eq!(json["error"]["message"], "Invalid URL");
+        let body_str = serde_json::to_string(&json).unwrap();
+        assert!(!body_str.contains("internal-svc"));
+        assert!(!body_str.contains("dns error"));
     }
 }

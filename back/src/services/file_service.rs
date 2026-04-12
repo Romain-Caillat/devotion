@@ -19,7 +19,7 @@ pub async fn ensure_storage_dir() -> Result<(), AppError> {
     let root = storage_root();
     fs::create_dir_all(&root)
         .await
-        .map_err(|e| AppError::InternalError(format!("Failed to create storage dir: {e}")))?;
+        .map_err(|e| AppError::internal("Failed to create storage dir", e))?;
     Ok(())
 }
 
@@ -163,16 +163,17 @@ pub async fn store_file(
     let storage_filename = format!("{id}.{ext}");
     let storage_path = storage_root().join(&storage_filename);
 
-    // Write bytes to disk
+    // Write bytes to disk. Any filesystem error is internal — the user
+    // doesn't need to know the exact errno or path.
     let mut file = fs::File::create(&storage_path)
         .await
-        .map_err(|e| AppError::InternalError(format!("Failed to create file: {e}")))?;
+        .map_err(|e| AppError::internal("Failed to create upload file", e))?;
     file.write_all(bytes)
         .await
-        .map_err(|e| AppError::InternalError(format!("Failed to write file: {e}")))?;
+        .map_err(|e| AppError::internal("Failed to write upload file", e))?;
     file.flush()
         .await
-        .map_err(|e| AppError::InternalError(format!("Failed to flush file: {e}")))?;
+        .map_err(|e| AppError::internal("Failed to flush upload file", e))?;
 
     // Store the storage filename (not full path) so we can relocate the root.
     // Note: we store the *effective* (detected or declared) MIME, not the raw
@@ -185,7 +186,7 @@ pub async fn load_file(row: &FileRow) -> Result<Vec<u8>, AppError> {
     let path = storage_root().join(&row.storage_path);
     fs::read(&path)
         .await
-        .map_err(|e| AppError::InternalError(format!("Failed to read file: {e}")))
+        .map_err(|e| AppError::internal("Failed to read stored file", e))
 }
 
 pub async fn get_file_metadata(pool: &PgPool, id: Uuid) -> Result<FileRow, AppError> {
