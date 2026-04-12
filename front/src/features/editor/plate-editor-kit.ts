@@ -11,6 +11,7 @@ import { BlockPlaceholderKit } from '@/components/editor/plugins/block-placehold
 import { BlockSelectionKit } from '@/components/editor/plugins/block-selection-kit';
 import { CalloutKit } from '@/components/editor/plugins/callout-kit';
 import { CodeBlockKit } from '@/components/editor/plugins/code-block-kit';
+import { ColumnKit } from '@/components/editor/plugins/column-kit';
 import { CursorOverlayKit } from '@/components/editor/plugins/cursor-overlay-kit';
 import { DateKit } from '@/components/editor/plugins/date-kit';
 import { DndKit } from '@/components/editor/plugins/dnd-kit';
@@ -26,6 +27,7 @@ import { MathKit } from '@/components/editor/plugins/math-kit';
 import { MediaKit } from '@/components/editor/plugins/media-kit';
 import { MentionKit } from '@/components/editor/plugins/mention-kit';
 import { SlashKit } from '@/components/editor/plugins/slash-kit';
+import { TableKit } from '@/components/editor/plugins/table-kit';
 import { TocKit } from '@/components/editor/plugins/toc-kit';
 import { ToggleKit } from '@/components/editor/plugins/toggle-kit';
 import { PageLinkKit } from '@/components/editor/plugins/page-link-kit';
@@ -42,6 +44,8 @@ export const DevotionEditorKit = [
   ...TocKit,
   ...MathKit,
   ...MediaKit,
+  ...TableKit,
+  ...ColumnKit,
   ...PageLinkKit,
   ...LinkKit,
 
