@@ -12,14 +12,20 @@ import { BlockSelectionKit } from '@/components/editor/plugins/block-selection-k
 import { CalloutKit } from '@/components/editor/plugins/callout-kit';
 import { CodeBlockKit } from '@/components/editor/plugins/code-block-kit';
 import { CursorOverlayKit } from '@/components/editor/plugins/cursor-overlay-kit';
+import { DateKit } from '@/components/editor/plugins/date-kit';
 import { DndKit } from '@/components/editor/plugins/dnd-kit';
+import { EmojiKit } from '@/components/editor/plugins/emoji-kit';
 import { ExitBreakKit } from '@/components/editor/plugins/exit-break-kit';
 import { FloatingToolbarKit } from '@/components/editor/plugins/floating-toolbar-kit';
+import { FontKit } from '@/components/editor/plugins/font-kit';
 import { IndentKit } from '@/components/editor/plugins/indent-kit';
 import { LinkKit } from '@/components/editor/plugins/link-kit';
 import { ListKit } from '@/components/editor/plugins/list-kit';
 import { MarkdownKit } from '@/components/editor/plugins/markdown-kit';
+import { MathKit } from '@/components/editor/plugins/math-kit';
+import { MentionKit } from '@/components/editor/plugins/mention-kit';
 import { SlashKit } from '@/components/editor/plugins/slash-kit';
+import { TocKit } from '@/components/editor/plugins/toc-kit';
 import { ToggleKit } from '@/components/editor/plugins/toggle-kit';
 import { PageLinkKit } from '@/components/editor/plugins/page-link-kit';
 
@@ -32,11 +38,19 @@ export const DevotionEditorKit = [
   ...CodeBlockKit,
   ...ToggleKit,
   ...CalloutKit,
+  ...TocKit,
+  ...MathKit,
   ...PageLinkKit,
   ...LinkKit,
 
+  // Inline elements
+  ...DateKit,
+  ...EmojiKit,
+  ...MentionKit,
+
   // Marks
   ...BasicMarksKit,
+  ...FontKit,
 
   // Block style
   ...ListKit,

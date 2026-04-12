@@ -5,6 +5,7 @@ import * as React from 'react';
 import type { PlateEditor, PlateElementProps } from 'platejs/react';
 
 import {
+  CalendarIcon,
   ChevronRightIcon,
   Code2,
   FileTextIcon,
@@ -15,9 +16,11 @@ import {
   LightbulbIcon,
   ListIcon,
   ListOrdered,
+  ListTreeIcon,
   MinusIcon,
   PilcrowIcon,
   Quote,
+  RadicalIcon,
   Square,
 } from 'lucide-react';
 import { type TComboboxInputElement, KEYS } from 'platejs';
@@ -163,6 +166,24 @@ const groups: Group[] = [
         keywords: ['note', 'info', 'warning'],
         label: 'Callout',
         value: KEYS.callout,
+      },
+      {
+        icon: <ListTreeIcon />,
+        keywords: ['toc', 'table of contents', 'outline'],
+        label: 'Table of Contents',
+        value: KEYS.toc,
+      },
+      {
+        icon: <RadicalIcon />,
+        keywords: ['equation', 'math', 'formula', 'latex', 'katex'],
+        label: 'Equation',
+        value: KEYS.equation,
+      },
+      {
+        icon: <CalendarIcon />,
+        keywords: ['date', 'time', 'calendar'],
+        label: 'Date',
+        value: KEYS.date,
       },
     ].map((item) => ({
       ...item,
