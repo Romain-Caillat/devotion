@@ -8,6 +8,7 @@ import { PageSkeleton } from './PageSkeleton'
 import { PageIcon } from './PageIcon'
 import { PageCover } from './PageCover'
 import { PageMenu } from './PageMenu'
+import type { DevotionEditor } from './plate-editor-kit'
 import { Breadcrumbs } from '@/features/sidebar/Breadcrumbs'
 import { toast } from 'sonner'
 import type { Value } from 'platejs'
@@ -144,6 +145,14 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
     [],
   )
 
+  // Keep the latest onPageUpdated in a ref so the autosave effect doesn't
+  // need it in its dependency array — including the callback directly
+  // would restart the 500ms timer on every parent re-render.
+  const onPageUpdatedRef = useRef(onPageUpdated)
+  useEffect(() => {
+    onPageUpdatedRef.current = onPageUpdated
+  }, [onPageUpdated])
+
   useEffect(() => {
     if (!id || !page) return
     const currentTitle = title
@@ -154,7 +163,10 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
         .then((updated) => {
           lastSavedTitle.current = currentTitle
           setPage(updated)
-          onPageUpdated?.(updated)
+          // Read the latest callback through the ref — avoids stale
+          // closure on `onPageUpdated` without forcing the effect to
+          // restart when the parent re-renders.
+          onPageUpdatedRef.current?.(updated)
         })
         .catch(() => {
           toast.error('Failed to save', { duration: Infinity })
@@ -162,7 +174,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
     }, AUTOSAVE_DELAY)
 
     return () => clearTimeout(timer)
-  }, [id, title]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, title, page])
 
   // Listen for sub-page creation from slash menu
   useEffect(() => {
@@ -192,12 +204,18 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
   }, [id, onPageCreated])
 
   // Listen for "Link to page" from slash menu
-  const [pagePicker, setPagePicker] = useState<{ editor: any; position: { top: number; left: number } } | null>(null)
+  const [pagePicker, setPagePicker] = useState<{
+    editor: DevotionEditor
+    position: { top: number; left: number }
+  } | null>(null)
 
   useEffect(() => {
     const handler = (e: Event) => {
-      const { editor, position } = (e as CustomEvent).detail
-      setPagePicker({ editor, position })
+      const detail = (e as CustomEvent<{
+        editor: DevotionEditor
+        position: { top: number; left: number }
+      }>).detail
+      setPagePicker({ editor: detail.editor, position: detail.position })
     }
     window.addEventListener('devotion:link-to-page', handler)
     return () => window.removeEventListener('devotion:link-to-page', handler)

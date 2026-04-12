@@ -1,5 +1,5 @@
 import { Command } from 'cmdk'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FileText, Search } from 'lucide-react'
 import { searchPages } from '@/lib/api'
 import type { Block } from '@/lib/types'
@@ -45,18 +45,26 @@ export function SearchPalette({ open, onClose, onSelectPage, recentPages = [] }:
     }
   }, [open])
 
+  // Keep onClose in a ref so the Escape listener effect depends only on
+  // `open` — otherwise a parent re-render producing a new onClose identity
+  // would re-attach the window listener each time, stacking handlers.
+  const onCloseRef = useRef(onClose)
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
   // Close on Escape
   useEffect(() => {
     if (!open) return
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
-        onClose()
+        onCloseRef.current()
       }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [open, onClose])
+  }, [open])
 
   if (!open) return null
 
