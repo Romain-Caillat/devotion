@@ -12,7 +12,9 @@ import { BlockSelectionKit } from '@/components/editor/plugins/block-selection-k
 import { CalloutKit } from '@/components/editor/plugins/callout-kit';
 import { CodeBlockKit } from '@/components/editor/plugins/code-block-kit';
 import { ColumnKit } from '@/components/editor/plugins/column-kit';
+import { CommentKit } from '@/components/editor/plugins/comment-kit';
 import { CursorOverlayKit } from '@/components/editor/plugins/cursor-overlay-kit';
+import { DiscussionKit } from '@/components/editor/plugins/discussion-kit';
 import { DateKit } from '@/components/editor/plugins/date-kit';
 import { DndKit } from '@/components/editor/plugins/dnd-kit';
 import { EmojiKit } from '@/components/editor/plugins/emoji-kit';
@@ -27,6 +29,7 @@ import { MathKit } from '@/components/editor/plugins/math-kit';
 import { MediaKit } from '@/components/editor/plugins/media-kit';
 import { MentionKit } from '@/components/editor/plugins/mention-kit';
 import { SlashKit } from '@/components/editor/plugins/slash-kit';
+import { SuggestionKit } from '@/components/editor/plugins/suggestion-kit';
 import { TableKit } from '@/components/editor/plugins/table-kit';
 import { TocKit } from '@/components/editor/plugins/toc-kit';
 import { ToggleKit } from '@/components/editor/plugins/toggle-kit';
@@ -57,6 +60,11 @@ export const DevotionEditorKit = [
   // Marks
   ...BasicMarksKit,
   ...FontKit,
+
+  // Annotations (suggestions must come before discussion which depends on it)
+  ...SuggestionKit,
+  ...CommentKit,
+  ...DiscussionKit,
 
   // Block style
   ...ListKit,
