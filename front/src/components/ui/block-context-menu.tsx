@@ -26,6 +26,8 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import { useIsTouchDevice } from '@/hooks/use-is-touch-device';
+import { toast } from 'sonner';
+import { useParams } from 'react-router';
 
 type Value = 'askAI' | null;
 
@@ -36,6 +38,23 @@ export function BlockContextMenu({ children }: { children: React.ReactNode }) {
   const readOnly = useEditorReadOnly();
   const openId = usePluginOption(BlockMenuPlugin, 'openId');
   const isOpen = openId === BLOCK_CONTEXT_MENU_ID;
+  const { id: pageId } = useParams<{ id: string }>();
+
+  const handleCopyBlockLink = React.useCallback(() => {
+    const nodes = editor
+      .getApi(BlockSelectionPlugin)
+      .blockSelection.getNodes();
+    if (nodes.length === 0 || !pageId) return;
+    // Use the path of the first selected block as a stable anchor reference.
+    // Format: /page/:pageId#block-{path-as-hyphens}
+    const [, path] = nodes[0];
+    const anchor = `block-${path.join('-')}`;
+    const url = `${window.location.origin}/page/${pageId}#${anchor}`;
+    navigator.clipboard
+      ?.writeText(url)
+      .then(() => toast.success('Block link copied to clipboard'))
+      .catch(() => toast.error('Failed to copy link', { duration: Infinity }));
+  }, [editor, pageId]);
 
   const handleTurnInto = React.useCallback(
     (type: string) => {
@@ -134,6 +153,9 @@ export function BlockContextMenu({ children }: { children: React.ReactNode }) {
             >
               Duplicate
               {/* <ContextMenuShortcut>⌘ + D</ContextMenuShortcut> */}
+            </ContextMenuItem>
+            <ContextMenuItem onClick={handleCopyBlockLink}>
+              Copy link to block
             </ContextMenuItem>
             <ContextMenuSub>
               <ContextMenuSubTrigger>Turn into</ContextMenuSubTrigger>
