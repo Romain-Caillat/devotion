@@ -2,7 +2,7 @@ import { PageTree } from './PageTree'
 import { PageTreeSkeleton } from './PageTreeSkeleton'
 import { SidebarSection } from './SidebarSection'
 import type { Block } from '@/lib/types'
-import { PanelLeftClose, PanelLeft, Plus } from 'lucide-react'
+import { PanelLeftClose, PanelLeft, Plus, Trash2 } from 'lucide-react'
 
 interface SidebarProps {
   pages: Block[]
@@ -19,6 +19,7 @@ interface SidebarProps {
   onToggleFavorite?: (id: string) => void
   isFavorite?: (id: string) => boolean
   onRenamePage?: (id: string) => void
+  onOpenTrash?: () => void
   onToggleCollapse: () => void
 }
 
@@ -37,6 +38,7 @@ export function Sidebar({
   onToggleFavorite,
   isFavorite,
   onRenamePage,
+  onOpenTrash,
   onToggleCollapse,
 }: SidebarProps) {
   return (
@@ -64,7 +66,7 @@ export function Sidebar({
           </button>
         </div>
       </div>
-      <nav className="flex-1 overflow-y-auto px-2 pb-2" aria-label="Page navigation">
+      <nav className="flex flex-1 flex-col overflow-y-auto px-2 pb-2" aria-label="Page navigation">
         {loading ? (
           <PageTreeSkeleton />
         ) : (
@@ -89,17 +91,29 @@ export function Sidebar({
                 onSelectPage={onSelectPage}
               />
             )}
-            <PageTree
-              pages={pages}
-              activePage={activePage}
-              onSelectPage={onSelectPage}
-              onMovePage={onMovePage}
-              onDeletePage={onDeletePage}
-              onDuplicatePage={onDuplicatePage}
-              onToggleFavorite={onToggleFavorite}
-              isFavorite={isFavorite}
-              onRenamePage={onRenamePage}
-            />
+            <div className="flex-1">
+              <PageTree
+                pages={pages}
+                activePage={activePage}
+                onSelectPage={onSelectPage}
+                onMovePage={onMovePage}
+                onDeletePage={onDeletePage}
+                onDuplicatePage={onDuplicatePage}
+                onToggleFavorite={onToggleFavorite}
+                isFavorite={isFavorite}
+                onRenamePage={onRenamePage}
+              />
+            </div>
+            {onOpenTrash && (
+              <button
+                type="button"
+                onClick={onOpenTrash}
+                className="mt-2 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-sidebar-accent/50"
+              >
+                <Trash2 size={14} />
+                Trash
+              </button>
+            )}
           </>
         )}
       </nav>

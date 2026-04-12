@@ -9,6 +9,8 @@ import { toast } from 'sonner'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useFavorites } from '@/lib/useFavorites'
 import { useRecentPages } from '@/lib/useRecentPages'
+import { SearchPalette } from '@/features/search'
+import { TrashView } from '@/features/trash'
 
 function EmptyState({ onCreatePage }: { onCreatePage: () => void }) {
   return (
@@ -37,6 +39,7 @@ function Layout() {
   const [creating, setCreating] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [searchOpen, setSearchOpen] = useState(false)
   const navigate = useNavigate()
   const params = useParams()
   const activePageId = params['*']?.replace('page/', '')
@@ -65,12 +68,16 @@ function Layout() {
     refreshPages()
   }, [refreshPages])
 
-  // Cmd+/ or Ctrl+/ to toggle sidebar
+  // Cmd+/ or Ctrl+/ to toggle sidebar; Cmd+K or Ctrl+K to open search
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === '/') {
+      const mod = e.metaKey || e.ctrlKey
+      if (mod && e.key === '/') {
         e.preventDefault()
         setSidebarCollapsed((prev) => !prev)
+      } else if (mod && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault()
+        setSearchOpen((prev) => !prev)
       }
     }
     window.addEventListener('keydown', handler)
@@ -180,6 +187,7 @@ function Layout() {
         onDuplicatePage={handleDuplicatePage}
         onToggleFavorite={toggleFavorite}
         isFavorite={isFavorite}
+        onOpenTrash={() => navigate('/trash')}
         onToggleCollapse={handleToggleCollapse}
       />
       {sidebarCollapsed && <SidebarToggle onClick={handleToggleCollapse} />}
@@ -204,8 +212,28 @@ function Layout() {
               />
             }
           />
+          <Route
+            path="trash"
+            element={
+              <TrashView
+                onRestored={(page) => {
+                  setPages((prev) => [page, ...prev.filter((p) => p.id !== page.id)])
+                }}
+              />
+            }
+          />
         </Routes>
       )}
+      <SearchPalette
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onSelectPage={handleSelectPage}
+        recentPages={
+          recent
+            .map((id) => pages.find((p) => p.id === id))
+            .filter((p): p is Block => p !== undefined)
+        }
+      />
     </div>
   )
 }
