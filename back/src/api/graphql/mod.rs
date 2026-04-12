@@ -1,16 +1,24 @@
 use async_graphql::{
-    Context, EmptyMutation, EmptySubscription, ErrorExtensions, Object, Schema, SimpleObject, ID,
+    Context, EmptyMutation, ErrorExtensions, Object, Schema, SimpleObject, Subscription, ID,
 };
+use futures_util::stream::{Stream, StreamExt};
 use sqlx::PgPool;
+use tokio::sync::broadcast;
+use tokio_stream::wrappers::BroadcastStream;
 use uuid::Uuid;
 
 use crate::db::blocks;
+use crate::events::BlockChangeEvent;
 
-pub type DevotionSchema = Schema<QueryRoot, EmptyMutation, EmptySubscription>;
+pub type DevotionSchema = Schema<QueryRoot, EmptyMutation, SubscriptionRoot>;
 
-pub fn build_schema(pool: PgPool) -> DevotionSchema {
-    Schema::build(QueryRoot, EmptyMutation, EmptySubscription)
+pub fn build_schema(
+    pool: PgPool,
+    event_sender: broadcast::Sender<BlockChangeEvent>,
+) -> DevotionSchema {
+    Schema::build(QueryRoot, EmptyMutation, SubscriptionRoot)
         .data(pool)
+        .data(event_sender)
         .finish()
 }
 
@@ -127,6 +135,41 @@ fn fetch_children_recursive(
         }
         Ok(nodes)
     })
+}
+
+#[derive(SimpleObject, Clone)]
+#[graphql(rename_fields = "camelCase")]
+pub struct BlockChangeEventObject {
+    pub id: ID,
+    pub event_type: String,
+    pub block_type: String,
+}
+
+impl From<BlockChangeEvent> for BlockChangeEventObject {
+    fn from(event: BlockChangeEvent) -> Self {
+        Self {
+            id: ID(event.id),
+            event_type: event.event_type,
+            block_type: event.block_type,
+        }
+    }
+}
+
+pub struct SubscriptionRoot;
+
+#[Subscription]
+impl SubscriptionRoot {
+    /// Stream of block change events (INSERT, UPDATE, DELETE)
+    async fn block_changed(
+        &self,
+        ctx: &Context<'_>,
+    ) -> async_graphql::Result<impl Stream<Item = BlockChangeEventObject>> {
+        let tx = ctx.data::<broadcast::Sender<BlockChangeEvent>>()?;
+        let rx = tx.subscribe();
+        Ok(BroadcastStream::new(rx).filter_map(|res| async move {
+            res.ok().map(BlockChangeEventObject::from)
+        }))
+    }
 }
 
 fn app_error_to_gql(err: crate::error::AppError) -> async_graphql::Error {

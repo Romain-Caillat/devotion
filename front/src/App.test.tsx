@@ -1,7 +1,22 @@
 import { render, screen } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import axe from 'axe-core'
+import { Provider as UrqlProvider, Client, fetchExchange } from 'urql'
 import App from './App'
+
+// Minimal urql client for tests — subscriptions return empty by default
+const testClient = new Client({
+  url: '/api/graphql',
+  exchanges: [fetchExchange],
+})
+
+function renderApp() {
+  return render(
+    <UrqlProvider value={testClient}>
+      <App />
+    </UrqlProvider>,
+  )
+}
 
 // Mock the API module
 vi.mock('@/lib/api', () => ({
@@ -57,27 +72,27 @@ describe('App', () => {
   })
 
   it('renders empty state when no pages', async () => {
-    render(<App />)
+    renderApp()
     expect(await screen.findByText('No pages yet')).toBeInTheDocument()
   })
 
   it('shows create first page button in empty state', async () => {
-    render(<App />)
+    renderApp()
     expect(await screen.findByText('Create your first page')).toBeInTheDocument()
   })
 
   it('renders sidebar with Pages heading', async () => {
-    render(<App />)
+    renderApp()
     expect(await screen.findByText('Pages')).toBeInTheDocument()
   })
 
   it('has new page button in sidebar', async () => {
-    render(<App />)
+    renderApp()
     expect(await screen.findByRole('button', { name: 'New Page' })).toBeInTheDocument()
   })
 
   it('passes axe-core accessibility check', async () => {
-    const { container } = render(<App />)
+    const { container } = renderApp()
     // Wait for async state to settle
     await screen.findByText('Pages')
     const results = await axe.run(container)

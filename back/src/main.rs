@@ -2,6 +2,7 @@ mod api;
 mod config;
 mod db;
 mod error;
+mod events;
 mod services;
 
 use axum::Router;
@@ -26,8 +27,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::migrate!("./migrations").run(&pool).await?;
     tracing::info!("Database migrations applied successfully");
 
-    // Build GraphQL schema
-    let schema = api::graphql::build_schema(pool.clone());
+    // Spawn PostgreSQL LISTEN background task and get the broadcast sender
+    let event_sender = events::spawn_block_change_listener(pool.clone());
+
+    // Build GraphQL schema with both pool and event sender as context data
+    let schema = api::graphql::build_schema(pool.clone(), event_sender);
 
     let origins: Vec<_> = config
         .allowed_origins
@@ -51,6 +55,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/graphql",
             post(graphql_handler).get(graphql_playground),
+        )
+        .route_service(
+            "/api/graphql/ws",
+            async_graphql_axum::GraphQLSubscription::new(schema.clone()),
         )
         .route(
             "/api/blocks/pages",
