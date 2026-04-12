@@ -64,9 +64,22 @@ interface PageTreeProps {
   onMovePage?: (id: string, parentId: string | null, sortOrder: number) => void
   onDeletePage?: (id: string) => void
   onDuplicatePage?: (id: string) => void
+  onToggleFavorite?: (id: string) => void
+  isFavorite?: (id: string) => boolean
+  onRenamePage?: (id: string) => void
 }
 
-export function PageTree({ pages, activePage, onSelectPage, onMovePage, onDeletePage, onDuplicatePage }: PageTreeProps) {
+export function PageTree({
+  pages,
+  activePage,
+  onSelectPage,
+  onMovePage,
+  onDeletePage,
+  onDuplicatePage,
+  onToggleFavorite,
+  isFavorite,
+  onRenamePage,
+}: PageTreeProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [activeId, setActiveId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<{ id: string; intent: DropIntent } | null>(null)
@@ -194,6 +207,9 @@ export function PageTree({ pages, activePage, onSelectPage, onMovePage, onDelete
             onToggleExpanded={toggleExpanded}
             onDeletePage={onDeletePage}
             onDuplicatePage={onDuplicatePage}
+            onToggleFavorite={onToggleFavorite}
+            isFavorite={isFavorite}
+            onRenamePage={onRenamePage}
           />
         ))}
       </ul>
@@ -220,6 +236,9 @@ interface DraggableTreeItemProps {
   onToggleExpanded: (id: string) => void
   onDeletePage?: (id: string) => void
   onDuplicatePage?: (id: string) => void
+  onToggleFavorite?: (id: string) => void
+  isFavorite?: (id: string) => boolean
+  onRenamePage?: (id: string) => void
 }
 
 function DraggableTreeItem({
@@ -233,6 +252,9 @@ function DraggableTreeItem({
   onToggleExpanded,
   onDeletePage,
   onDuplicatePage,
+  onToggleFavorite,
+  isFavorite,
+  onRenamePage,
 }: DraggableTreeItemProps) {
   const { page, children } = node
   const hasChildren = children.length > 0
@@ -319,11 +341,29 @@ function DraggableTreeItem({
           </button>
         </ContextMenuTrigger>
         <ContextMenuContent>
+          {onRenamePage && (
+            <ContextMenuItem onClick={() => onRenamePage(page.id)}>
+              Rename
+            </ContextMenuItem>
+          )}
           {onDuplicatePage && (
             <ContextMenuItem onClick={() => onDuplicatePage(page.id)}>
               Duplicate
             </ContextMenuItem>
           )}
+          {onToggleFavorite && (
+            <ContextMenuItem onClick={() => onToggleFavorite(page.id)}>
+              {isFavorite?.(page.id) ? 'Remove from favorites' : 'Add to favorites'}
+            </ContextMenuItem>
+          )}
+          <ContextMenuItem
+            onClick={() => {
+              const url = `${window.location.origin}/page/${page.id}`
+              navigator.clipboard?.writeText(url)
+            }}
+          >
+            Copy link
+          </ContextMenuItem>
           {onDeletePage && (
             <ContextMenuItem
               onClick={() => onDeletePage(page.id)}
@@ -352,6 +392,9 @@ function DraggableTreeItem({
               onToggleExpanded={onToggleExpanded}
               onDeletePage={onDeletePage}
               onDuplicatePage={onDuplicatePage}
+              onToggleFavorite={onToggleFavorite}
+              isFavorite={isFavorite}
+              onRenamePage={onRenamePage}
             />
           ))}
         </ul>

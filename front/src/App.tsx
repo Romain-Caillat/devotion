@@ -7,6 +7,8 @@ import type { Block } from '@/lib/types'
 import { FileText, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
+import { useFavorites } from '@/lib/useFavorites'
+import { useRecentPages } from '@/lib/useRecentPages'
 
 function EmptyState({ onCreatePage }: { onCreatePage: () => void }) {
   return (
@@ -38,6 +40,15 @@ function Layout() {
   const navigate = useNavigate()
   const params = useParams()
   const activePageId = params['*']?.replace('page/', '')
+  const { favorites, toggleFavorite, isFavorite, removeFavorite } = useFavorites()
+  const { recent, track: trackRecent } = useRecentPages()
+
+  // Track recent on active page change
+  useEffect(() => {
+    if (activePageId) {
+      trackRecent(activePageId)
+    }
+  }, [activePageId, trackRecent])
 
   const refreshPages = useCallback(() => {
     setPagesLoading(true)
@@ -112,6 +123,7 @@ function Layout() {
       try {
         await deleteBlock(id)
         setPages((prev) => prev.filter((p) => p.id !== id))
+        removeFavorite(id)
         if (activePageId === id) {
           navigate('/')
         }
@@ -120,7 +132,7 @@ function Layout() {
         toast.error('Failed to delete page', { duration: Infinity })
       }
     },
-    [activePageId, navigate],
+    [activePageId, navigate, removeFavorite],
   )
 
   const handleDuplicatePage = useCallback(
@@ -159,11 +171,15 @@ function Layout() {
         activePage={activePageId}
         collapsed={sidebarCollapsed}
         loading={pagesLoading}
+        favorites={favorites}
+        recent={recent}
         onCreatePage={handleCreatePage}
         onSelectPage={handleSelectPage}
         onMovePage={handleMovePage}
         onDeletePage={handleDeletePage}
         onDuplicatePage={handleDuplicatePage}
+        onToggleFavorite={toggleFavorite}
+        isFavorite={isFavorite}
         onToggleCollapse={handleToggleCollapse}
       />
       {sidebarCollapsed && <SidebarToggle onClick={handleToggleCollapse} />}
