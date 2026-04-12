@@ -1,5 +1,6 @@
 'use client';
 
+import * as React from 'react';
 import LiteYouTubeEmbed from 'react-lite-youtube-embed';
 import { Tweet } from 'react-tweet';
 
@@ -9,7 +10,8 @@ import type { PlateElementProps } from 'platejs/react';
 import { parseTwitterUrl, parseVideoUrl } from '@platejs/media';
 import { MediaEmbedPlugin, useMediaState } from '@platejs/media/react';
 import { ResizableProvider, useResizableValue } from '@platejs/resizable';
-import { PlateElement, withHOC } from 'platejs/react';
+import { PlateElement, useEditorRef, withHOC } from 'platejs/react';
+import { Globe } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 
@@ -24,6 +26,9 @@ import {
 export const MediaEmbedElement = withHOC(
   ResizableProvider,
   function MediaEmbedElement(props: PlateElementProps<TMediaEmbedElement>) {
+    const editor = useEditorRef();
+    const element = props.element;
+    const [inputValue, setInputValue] = React.useState('');
     const {
       align = 'center',
       embed,
@@ -38,6 +43,57 @@ export const MediaEmbedElement = withHOC(
     });
     const width = useResizableValue('width');
     const provider = embed?.provider;
+
+    // Empty state — no URL yet, prompt the user with an inline URL input.
+    // We bypass Plate's default floating popover flow because the underlying
+    // PopoverAnchor primitive isn't supported by our base-ui compat shim.
+    const hasUrl = !!element.url;
+    if (!readOnly && !hasUrl) {
+      const handleSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        const trimmed = inputValue.trim();
+        if (!trimmed) return;
+        const withScheme =
+          trimmed.startsWith('http://') || trimmed.startsWith('https://')
+            ? trimmed
+            : `https://${trimmed}`;
+        const path = editor.api.findPath(element);
+        if (path) {
+          editor.tf.setNodes({ url: withScheme }, { at: path });
+        }
+      };
+
+      return (
+        <PlateElement
+          {...props}
+          className="my-2"
+          attributes={{ ...props.attributes, contentEditable: false }}
+        >
+          <form
+            onSubmit={handleSubmit}
+            className="flex items-center gap-2 rounded-md border border-dashed border-border bg-muted/30 px-3 py-2"
+          >
+            <Globe size={16} className="shrink-0 text-muted-foreground" />
+            <input
+              type="url"
+              value={inputValue}
+              onChange={(ev) => setInputValue(ev.target.value)}
+              placeholder="Paste a YouTube, Vimeo, Tweet, or other embed URL..."
+              autoFocus
+              className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            />
+            <button
+              type="submit"
+              disabled={!inputValue.trim()}
+              className="rounded border border-border bg-background px-2 py-0.5 text-xs hover:bg-muted disabled:opacity-50"
+            >
+              Embed
+            </button>
+          </form>
+          {props.children}
+        </PlateElement>
+      );
+    }
 
     return (
       <MediaToolbar plugin={MediaEmbedPlugin}>
@@ -115,6 +171,23 @@ export const MediaEmbedElement = withHOC(
                   )}
                 >
                   <Tweet id={embed!.id!} />
+                </div>
+              )}
+
+              {!isVideo && !isTweet && (
+                <div className="flex items-center gap-2 rounded-md border border-border bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
+                  <Globe size={14} className="shrink-0" />
+                  <span className="truncate">
+                    Unsupported embed provider:{' '}
+                    <a
+                      href={element.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline"
+                    >
+                      {element.url}
+                    </a>
+                  </span>
                 </div>
               )}
 
