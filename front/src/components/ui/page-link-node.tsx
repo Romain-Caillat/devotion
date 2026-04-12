@@ -1,15 +1,15 @@
 'use client';
 
 import type { PlateElementProps } from 'platejs/react';
+import type { TElement } from 'platejs';
 
 import { FileText } from 'lucide-react';
 import { PlateElement } from 'platejs/react';
 
-interface PageLinkElement {
+interface PageLinkElement extends TElement {
   type: 'page_link';
   pageId: string;
   title: string;
-  children: [{ text: '' }];
 }
 
 export function PageLinkElement(props: PlateElementProps<PageLinkElement>) {

@@ -1,6 +1,5 @@
 'use client';
 
-import * as React from 'react';
 import { createPlatePlugin } from 'platejs/react';
 import { PlateElement, type PlateElementProps, useEditorRef } from 'platejs/react';
 import type { TElement } from 'platejs';
