@@ -1,0 +1,153 @@
+import { MoreHorizontal, Download, Upload } from 'lucide-react'
+import { useRef } from 'react'
+import { toast } from 'sonner'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  DropdownMenuSeparator,
+  DropdownMenuLabel,
+} from '@/components/ui/dropdown-menu'
+
+interface PageMenuProps {
+  title: string
+  onExportMarkdown: () => string
+  onExportHtml: () => string
+  onImportMarkdown: (markdown: string) => void
+  onImportHtml: (html: string) => void
+}
+
+/**
+ * Three-dot menu in the page header exposing import/export actions.
+ * - Export: serializes current page content to markdown, html, or triggers print for PDF
+ * - Import: reads a .md or .html file and replaces the editor content
+ */
+export function PageMenu({
+  title,
+  onExportMarkdown,
+  onExportHtml,
+  onImportMarkdown,
+  onImportHtml,
+}: PageMenuProps) {
+  const importInputRef = useRef<HTMLInputElement>(null)
+
+  const downloadFile = (filename: string, content: string, mimeType: string) => {
+    const blob = new Blob([content], { type: mimeType })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const sanitizedTitle = title.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'untitled'
+
+  const handleExportMarkdown = () => {
+    try {
+      const markdown = onExportMarkdown()
+      downloadFile(`${sanitizedTitle}.md`, markdown, 'text/markdown')
+      toast.success('Exported as Markdown')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Export failed')
+    }
+  }
+
+  const handleExportHtml = () => {
+    try {
+      const html = onExportHtml()
+      const fullHtml = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>${title}</title>
+</head>
+<body>
+<h1>${title}</h1>
+${html}
+</body>
+</html>`
+      downloadFile(`${sanitizedTitle}.html`, fullHtml, 'text/html')
+      toast.success('Exported as HTML')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Export failed')
+    }
+  }
+
+  const handleExportPdf = () => {
+    // Browser print dialog lets the user save as PDF
+    window.print()
+  }
+
+  const handleImportClick = () => {
+    importInputRef.current?.click()
+  }
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    try {
+      const text = await file.text()
+      if (file.name.endsWith('.md') || file.name.endsWith('.markdown')) {
+        onImportMarkdown(text)
+        toast.success('Imported Markdown')
+      } else if (file.name.endsWith('.html') || file.name.endsWith('.htm')) {
+        onImportHtml(text)
+        toast.success('Imported HTML')
+      } else {
+        toast.error('Unsupported file type. Use .md or .html')
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Import failed')
+    } finally {
+      if (importInputRef.current) importInputRef.current.value = ''
+    }
+  }
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <button
+              type="button"
+              className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              aria-label="Page menu"
+            />
+          }
+        >
+          <MoreHorizontal size={18} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel>Export</DropdownMenuLabel>
+          <DropdownMenuItem onClick={handleExportMarkdown}>
+            <Download size={14} className="mr-2" />
+            Markdown (.md)
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={handleExportHtml}>
+            <Download size={14} className="mr-2" />
+            HTML (.html)
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={handleExportPdf}>
+            <Download size={14} className="mr-2" />
+            PDF (print)
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>Import</DropdownMenuLabel>
+          <DropdownMenuItem onClick={handleImportClick}>
+            <Upload size={14} className="mr-2" />
+            Import .md or .html
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".md,.markdown,.html,.htm"
+        onChange={handleImportFile}
+        className="hidden"
+      />
+    </>
+  )
+}

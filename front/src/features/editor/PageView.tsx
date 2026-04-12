@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import { createPage, getPage, updateBlock } from '@/lib/api'
 import type { Block } from '@/lib/types'
-import { PlateEditor } from './PlateEditor'
+import { PlateEditor, type PlateEditorHandle } from './PlateEditor'
 import { PagePicker } from './PagePicker'
 import { PageSkeleton } from './PageSkeleton'
 import { PageIcon } from './PageIcon'
 import { PageCover } from './PageCover'
+import { PageMenu } from './PageMenu'
 import { Breadcrumbs } from '@/features/sidebar/Breadcrumbs'
 import { toast } from 'sonner'
 import type { Value } from 'platejs'
@@ -66,6 +67,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
   const titleRef = useRef<HTMLInputElement>(null)
   const isNewPage = useRef(false)
   const lastSavedTitle = useRef('')
+  const editorRef = useRef<PlateEditorHandle>(null)
 
   useEffect(() => {
     if (!id) return
@@ -269,7 +271,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
               })
           }}
         />
-        <div className="mb-2 mt-4">
+        <div className="mb-2 mt-4 flex items-center justify-between">
           <PageIcon
             icon={(page.properties.icon as string) || null}
             size="lg"
@@ -286,6 +288,13 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
                 })
             }}
           />
+          <PageMenu
+            title={title || 'Untitled'}
+            onExportMarkdown={() => editorRef.current?.serializeMarkdown() ?? ''}
+            onExportHtml={() => editorRef.current?.serializeHtml() ?? ''}
+            onImportMarkdown={(md) => editorRef.current?.replaceWithMarkdown(md)}
+            onImportHtml={(html) => editorRef.current?.replaceWithHtml(html)}
+          />
         </div>
         <input
           ref={titleRef}
@@ -299,6 +308,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
         <div className="mt-6 min-h-[200px]">
           <PlateEditor
             key={id}
+            ref={editorRef}
             pageId={id!}
             initialContent={buildInitialContent(
               Array.isArray(page.properties.content) ? page.properties.content as Value : undefined,
