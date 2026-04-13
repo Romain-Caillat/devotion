@@ -220,16 +220,14 @@ pub async fn move_page(
                 "Target parent must be a page".into(),
             ));
         }
-        // Check for circular reference: walk up parent chain
-        let mut current_parent = parent.parent_id;
-        while let Some(pid) = current_parent {
-            if pid == page_id {
-                return Err(AppError::ValidationError(
-                    "Cannot create circular page hierarchy".into(),
-                ));
-            }
-            let ancestor = blocks::get_block(pool, pid).await?;
-            current_parent = ancestor.parent_id;
+        // Detect circular reference in a single recursive CTE query instead
+        // of walking the parent chain with N get_block() round-trips. If
+        // `parent_id` is a descendant of `page_id`, moving `page_id` under
+        // `parent_id` would create a cycle.
+        if blocks::is_descendant(pool, page_id, parent_id).await? {
+            return Err(AppError::ValidationError(
+                "Cannot create circular page hierarchy".into(),
+            ));
         }
     }
     blocks::move_block(pool, page_id, new_parent_id, new_sort_order).await

@@ -85,7 +85,10 @@ impl BlockType {
 
     /// Block types that can be created as children of a page via the slash command.
     pub fn is_child_block_type(&self) -> bool {
-        !matches!(self, BlockType::Page | BlockType::Collection | BlockType::CollectionView)
+        !matches!(
+            self,
+            BlockType::Page | BlockType::Collection | BlockType::CollectionView
+        )
     }
 }
 
@@ -112,14 +115,35 @@ mod tests {
         };
 
         let json = serde_json::to_value(&block).unwrap();
-        assert!(json.get("parentId").is_some(), "expected camelCase 'parentId'");
-        assert!(json.get("sortOrder").is_some(), "expected camelCase 'sortOrder'");
-        assert!(json.get("encryptionTier").is_some(), "expected camelCase 'encryptionTier'");
-        assert!(json.get("createdAt").is_some(), "expected camelCase 'createdAt'");
-        assert!(json.get("updatedAt").is_some(), "expected camelCase 'updatedAt'");
-        assert!(json.get("createdBy").is_some(), "expected camelCase 'createdBy'");
+        assert!(
+            json.get("parentId").is_some(),
+            "expected camelCase 'parentId'"
+        );
+        assert!(
+            json.get("sortOrder").is_some(),
+            "expected camelCase 'sortOrder'"
+        );
+        assert!(
+            json.get("encryptionTier").is_some(),
+            "expected camelCase 'encryptionTier'"
+        );
+        assert!(
+            json.get("createdAt").is_some(),
+            "expected camelCase 'createdAt'"
+        );
+        assert!(
+            json.get("updatedAt").is_some(),
+            "expected camelCase 'updatedAt'"
+        );
+        assert!(
+            json.get("createdBy").is_some(),
+            "expected camelCase 'createdBy'"
+        );
         assert!(json.get("type").is_some(), "expected 'type' field");
-        assert!(json.get("block_type").is_none(), "should not have 'block_type'");
+        assert!(
+            json.get("block_type").is_none(),
+            "should not have 'block_type'"
+        );
     }
 
     #[test]

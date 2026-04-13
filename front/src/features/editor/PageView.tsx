@@ -109,7 +109,17 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
     return () => window.removeEventListener('devotion:focus-title', handler)
   }, [id])
 
-  // After the page loads, if the URL has a block anchor hash, scroll to it and highlight briefly
+  // After the page loads, if the URL has a block anchor hash, scroll to
+  // it and highlight briefly.
+  //
+  // KNOWN LIMITATION: this uses a DOM walk by index rather than a stable
+  // block ID, so it only targets top-level blocks (#block-0, #block-3,
+  // etc.). Anchors to nested blocks (#block-1-2) work only if the first
+  // path segment exists at root level. A future story should either:
+  //   - stamp every rendered block with data-devotion-block-id and look
+  //     up by id, or
+  //   - resolve the path via editor.api.node(path) and call
+  //     ReactEditor.toDOMNode(editor, node) to get a stable element.
   useEffect(() => {
     if (loading || !page) return
     const hash = window.location.hash
@@ -118,25 +128,34 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
     const timer = setTimeout(() => {
       const pathStr = hash.slice('#block-'.length)
       const pathParts = pathStr.split('-').map(Number)
-      // Plate renders blocks with data-slate-node="element" in order; use nth-child walk
       const editorEl = document.querySelector('[data-slate-editor]')
-      if (!editorEl) return
-      // Walk to the nth child at root level
+      if (!editorEl) {
+        console.warn('[block-anchor] editor not mounted yet')
+        return
+      }
       const firstIndex = pathParts[0]
-      if (Number.isNaN(firstIndex)) return
+      if (Number.isNaN(firstIndex)) {
+        console.warn('[block-anchor] invalid hash format:', hash)
+        return
+      }
       const blocks = editorEl.querySelectorAll(':scope > [data-slate-node="element"]')
       const target = blocks[firstIndex] as HTMLElement | undefined
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' })
-        target.style.transition = 'background-color 0.3s'
-        target.style.backgroundColor = 'var(--muted)'
-        setTimeout(() => {
-          target.style.backgroundColor = ''
-        }, 1500)
+      if (!target) {
+        console.warn(
+          `[block-anchor] could not find block at index ${firstIndex} in page ${id}`,
+          { blockCount: blocks.length, pathParts },
+        )
+        return
       }
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      target.style.transition = 'background-color 0.3s'
+      target.style.backgroundColor = 'var(--muted)'
+      setTimeout(() => {
+        target.style.backgroundColor = ''
+      }, 1500)
     }, 300)
     return () => clearTimeout(timer)
-  }, [loading, page])
+  }, [loading, page, id])
 
   const handleTitleChange = useCallback(
     (newTitle: string) => {

@@ -110,6 +110,12 @@ pub async fn soft_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> 
     Ok(())
 }
 
+// PAGINATION TODO (Epic 2 — Structured Databases & Views):
+// This endpoint returns an unbounded list. Safe in single-user MVP
+// because content blocks live in `page.properties.content` (JSONB)
+// and `parent_id` is rarely used at scale. Epic 2's table/kanban
+// views will introduce cursor-based pagination that we should apply
+// here uniformly.
 pub async fn list_children(pool: &PgPool, parent_id: Uuid) -> Result<Vec<BlockRow>, AppError> {
     let rows = sqlx::query_as::<_, BlockRow>(
         "SELECT * FROM blocks WHERE parent_id = $1 AND alive = true ORDER BY sort_order ASC",
@@ -144,6 +150,11 @@ pub async fn next_sort_order_after(
     Ok(row.0)
 }
 
+// PAGINATION TODO (Epic 2): unbounded list — see list_children note.
+// The sidebar page tree needs every page to render hierarchy, so a
+// plain cursor won't work directly. Epic 2 will introduce lazy
+// expansion (load children on chevron open) for the sidebar and a
+// separate paginated endpoint for table/list views of pages.
 pub async fn list_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     let rows = sqlx::query_as::<_, BlockRow>(
         "SELECT * FROM blocks WHERE type = 'page' AND alive = true ORDER BY created_at DESC",
@@ -153,6 +164,7 @@ pub async fn list_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     Ok(rows)
 }
 
+// PAGINATION TODO (Epic 2): same — lazy-expand the sidebar instead.
 pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     let rows = sqlx::query_as::<_, BlockRow>(
         "SELECT * FROM blocks WHERE type = 'page' AND alive = true ORDER BY parent_id NULLS FIRST, sort_order ASC",
@@ -160,6 +172,39 @@ pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     .fetch_all(pool)
     .await?;
     Ok(rows)
+}
+
+/// Check whether `descendant_id` is reachable from `ancestor_id` by walking
+/// the `parent_id` chain downwards. Runs in a single query via `WITH
+/// RECURSIVE` instead of issuing one `SELECT` per depth level.
+///
+/// Used by `move_page` to detect circular references before a reparent:
+/// a page cannot be moved under one of its own descendants.
+pub async fn is_descendant(
+    pool: &PgPool,
+    ancestor_id: Uuid,
+    descendant_id: Uuid,
+) -> Result<bool, AppError> {
+    let row: (bool,) = sqlx::query_as(
+        r#"
+        WITH RECURSIVE descendants AS (
+            SELECT id, parent_id FROM blocks
+            WHERE parent_id = $1 AND alive = true
+
+            UNION ALL
+
+            SELECT b.id, b.parent_id FROM blocks b
+            INNER JOIN descendants d ON b.parent_id = d.id
+            WHERE b.alive = true
+        )
+        SELECT EXISTS (SELECT 1 FROM descendants WHERE id = $2)
+        "#,
+    )
+    .bind(ancestor_id)
+    .bind(descendant_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(row.0)
 }
 
 /// Fetch a block and all its descendants in a single query using PostgreSQL
@@ -213,6 +258,9 @@ pub async fn list_subtree(
     Ok(rows)
 }
 
+// PAGINATION TODO (Epic 2): unbounded trash list. Acceptable for MVP
+// because trash accumulates slowly in single-user usage. Epic 2's
+// generic paginated list component will replace this.
 pub async fn list_trashed_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     let rows = sqlx::query_as::<_, BlockRow>(
         "SELECT * FROM blocks WHERE type = 'page' AND alive = false ORDER BY updated_at DESC",

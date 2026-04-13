@@ -176,6 +176,29 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
 );
 
 // Minimal HTML serialization — handles paragraphs, headings, lists, code, quotes
+//
+// KNOWN LIMITATIONS (hand-rolled, intentionally simple):
+//
+//   Supported:
+//     - h1 / h2 / h3 / p / blockquote / hr
+//     - ul / ol / li (but not nested lists or custom list styles)
+//     - code blocks (plain <pre><code>, no language hint)
+//     - text marks: bold, italic, code
+//
+//   NOT supported (will silently lose content on export → import round-trip):
+//     - underline, strikethrough, highlight, font color, font size
+//     - links (rendered as plain text)
+//     - images / videos / audio / files (entire blocks dropped)
+//     - tables, columns, toggles, callouts
+//     - equations, ToC, date pickers, mentions, page links
+//     - synced blocks, template buttons, bookmark cards
+//     - any custom Plate plugin that introduces a new node type
+//
+// This serializer is good enough for basic "export my notes as HTML"
+// but should be replaced with Plate's official html serializer when
+// someone needs high-fidelity export. The Markdown export path uses
+// @platejs/markdown and does not suffer from this limitation —
+// prefer it when you need lossless round-tripping.
 function valueToHtml(value: Value): string {
   return value
     .map((node) => nodeToHtml(node as { type?: string; children?: { text?: string }[] }))
@@ -230,7 +253,16 @@ function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;')
 }
 
-// Minimal HTML → Slate nodes (paragraph-only fallback)
+// Minimal HTML → Slate nodes (symmetric with valueToHtml above).
+//
+// KNOWN LIMITATIONS:
+//   - Only top-level tags are parsed: h1-h3, p, blockquote, pre.
+//   - Lists (ul/ol/li), tables, images, links, and any custom markup
+//     are flattened to a <p> with their concatenated text content.
+//   - All text marks (bold, italic, etc.) are lost.
+//
+// This is a best-effort fallback for the PageMenu's "Import HTML"
+// feature. Use the Markdown import path instead whenever possible.
 function htmlToValue(html: string): Value {
   const doc = new DOMParser().parseFromString(html, 'text/html')
   const body = doc.body

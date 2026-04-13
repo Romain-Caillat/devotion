@@ -40,6 +40,10 @@ pub async fn create_comment(
     .map_err(Into::into)
 }
 
+// PAGINATION TODO (Epic 2): unbounded list. Comments are rarely more
+// than a few dozen per block in realistic usage, so this is safe for
+// the MVP. A threaded paginated endpoint should be added when we
+// implement the comment UI properly in a follow-up story.
 pub async fn list_comments_for_block(
     pool: &PgPool,
     block_id: Uuid,

@@ -1,8 +1,49 @@
+# Deferred work — items intentionally postponed to a later epic
+
+This file tracks findings from the Epic 1 code review that are
+intentionally deferred rather than patched in place. Each section lists
+the target epic and the items that should be revisited when that epic
+starts.
+
+## Epic 2 — Structured Databases & Views
+
+### Pagination on list endpoints
+
+**Issue ID from review**: Bloc 3.5
+
+**Where**:
+- `back/src/db/blocks.rs::list_children`
+- `back/src/db/blocks.rs::list_pages`
+- `back/src/db/blocks.rs::list_page_tree`
+- `back/src/db/blocks.rs::list_trashed_pages`
+- `back/src/db/comments.rs::list_comments_for_block`
+
+**Problem**: these endpoints return unbounded lists. In single-user
+self-hosted usage each is capped by real-world constraints (< 500 pages,
+< 100 trashed, < 50 comments per block), so the MVP is safe. But at
+multi-user scale or for power users with thousands of pages, full
+serialization of every row becomes expensive.
+
+**Required fix (Epic 2)**:
+1. Epic 2's table / kanban / list views need cursor-based pagination
+   anyway — introduce a common `Pagination { cursor, limit }` shape
+   once and apply it to every list endpoint uniformly.
+2. The sidebar page tree can't paginate naively (it needs the full
+   hierarchy). Switch to lazy expansion: load root pages at boot, load
+   children on chevron open.
+3. `search_pages` already has `LIMIT 50` — generalize to the same
+   pagination shape so the frontend handles one model.
+
+Each affected function has an inline `PAGINATION TODO (Epic 2):` note
+pointing back to this section.
+
+---
+
 # Deferred to Epic 4 — Permissions, Sharing & Device Management
 
-This file tracks security and permission-related findings from the Epic 1
-review that are intentionally deferred until Epic 4 lands authentication,
-permissions, and device management.
+This section tracks security and permission-related findings from the
+Epic 1 review that are intentionally deferred until Epic 4 lands
+authentication, permissions, and device management.
 
 Epic 4 covers:
 - **FRs**: FR36-FR40, FR42, FR43, FR76-FR78
