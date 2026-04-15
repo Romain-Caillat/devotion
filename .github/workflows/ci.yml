@@ -63,6 +63,9 @@ jobs:
         working-directory: back
         run: cargo clippy --all-targets -- -D warnings
 
+      - name: cargo-machete (unused deps)
+        uses: bnjbvr/cargo-machete@main
+
       - name: cargo test
         working-directory: back
         run: cargo test --all-targets
@@ -83,6 +86,17 @@ jobs:
         working-directory: front
         run: bun install --frozen-lockfile
 
+      - name: Lint (eslint)
+        working-directory: front
+        run: bun run lint
+
+      - name: Dead code (knip)
+        working-directory: front
+        # Warn-only bootstrap: we want the signal in CI logs but not
+        # block merges until we've driven the baseline to zero. Flip
+        # to hard-fail once the report is clean.
+        run: bunx knip --no-exit-code
+
       - name: Type check + build
         working-directory: front
         run: bun run build
@@ -90,3 +104,15 @@ jobs:
       - name: Unit tests
         working-directory: front
         run: bun run test
+
+  security:
+    name: Security (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan for secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

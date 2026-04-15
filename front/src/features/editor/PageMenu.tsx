@@ -1,6 +1,8 @@
 import { MoreHorizontal, Download, Upload } from 'lucide-react'
 import { useRef } from 'react'
 import { toast } from 'sonner'
+import { errorMessage } from '@/lib/utils'
+import { escapeHtml } from './PlateEditor'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -50,28 +52,29 @@ export function PageMenu({
       downloadFile(`${sanitizedTitle}.md`, markdown, 'text/markdown')
       toast.success('Exported as Markdown')
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Export failed')
+      toast.error(errorMessage(e, 'Export failed'))
     }
   }
 
   const handleExportHtml = () => {
     try {
       const html = onExportHtml()
+      const safeTitle = escapeHtml(title)
       const fullHtml = `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>${title}</title>
+<title>${safeTitle}</title>
 </head>
 <body>
-<h1>${title}</h1>
+<h1>${safeTitle}</h1>
 ${html}
 </body>
 </html>`
       downloadFile(`${sanitizedTitle}.html`, fullHtml, 'text/html')
       toast.success('Exported as HTML')
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Export failed')
+      toast.error(errorMessage(e, 'Export failed'))
     }
   }
 
@@ -99,7 +102,7 @@ ${html}
         toast.error('Unsupported file type. Use .md or .html')
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Import failed')
+      toast.error(errorMessage(err, 'Import failed'))
     } finally {
       if (importInputRef.current) importInputRef.current.value = ''
     }

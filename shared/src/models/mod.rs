@@ -1,3 +1,5 @@
 pub mod block;
+pub mod property;
 
-pub use block::{Block, BlockType};
+pub use block::BlockType;
+pub use property::{Property, PropertyType};

@@ -1,24 +1,7 @@
 import { render, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { Breadcrumbs } from './Breadcrumbs'
-import type { Block } from '@/lib/types'
-
-function makePage(id: string, title: string, parentId: string | null = null): Block {
-  return {
-    id,
-    type: 'page',
-    parentId,
-    sortOrder: 1,
-    version: 1,
-    properties: { title },
-    encryptionTier: 4,
-    alive: true,
-    createdBy: null,
-    updatedBy: null,
-    createdAt: '2026-01-01T00:00:00Z',
-    updatedAt: '2026-01-01T00:00:00Z',
-  }
-}
+import { makePage } from '@/test-fixtures'
 
 describe('Breadcrumbs', () => {
   it('renders nothing for root-level pages', () => {

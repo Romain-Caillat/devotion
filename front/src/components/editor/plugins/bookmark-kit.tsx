@@ -7,6 +7,7 @@ import type { TElement } from 'platejs';
 import { BookmarkIcon, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { unfurlUrl, type UnfurlResult } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 interface TBookmarkElement extends TElement {
   type: 'bookmark';
@@ -68,7 +69,7 @@ export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
           errorMessage: undefined,
         });
       } catch (e) {
-        const message = e instanceof Error ? e.message : 'Failed to load preview';
+        const message = errorMessage(e, 'Failed to load preview');
         updateElement({
           url,
           title: undefined,

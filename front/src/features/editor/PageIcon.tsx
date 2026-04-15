@@ -20,10 +20,24 @@ const EMOJI_PRESETS = [
   '🌱', '🌲', '🌳', '🌴', '🌵', '🌷', '🌸', '🌹', '🌺', '🌻',
 ]
 
+type PageIconSize = 'sm' | 'md' | 'lg'
+
+const EMOJI_CLASSES: Record<PageIconSize, string> = {
+  sm: 'text-sm',
+  md: 'text-2xl',
+  lg: 'text-5xl',
+}
+
+const LUCIDE_SIZES: Record<PageIconSize, number> = {
+  sm: 14,
+  md: 20,
+  lg: 40,
+}
+
 interface PageIconProps {
   icon: string | null
   onChange: (icon: string | null) => void
-  size?: 'sm' | 'md' | 'lg'
+  size?: PageIconSize
   ariaLabel?: string
 }
 
@@ -36,8 +50,8 @@ export function PageIcon({ icon, onChange, size = 'md', ariaLabel = 'Page icon' 
   const [open, setOpen] = useState(false)
   const [customInput, setCustomInput] = useState('')
 
-  const sizeClass = size === 'sm' ? 'text-sm' : size === 'lg' ? 'text-5xl' : 'text-2xl'
-  const iconSize = size === 'sm' ? 14 : size === 'lg' ? 40 : 20
+  const sizeClass = EMOJI_CLASSES[size]
+  const iconSize = LUCIDE_SIZES[size]
 
   const handlePick = (emoji: string) => {
     onChange(emoji)

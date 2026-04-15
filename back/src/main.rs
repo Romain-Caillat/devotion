@@ -10,6 +10,7 @@ use axum::Router;
 use axum::routing::{get, post};
 use sqlx::postgres::PgPoolOptions;
 use tower_http::cors::CorsLayer;
+use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -20,8 +21,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = config::Config::from_env()?;
 
+    // Bound query duration server-side so a client that disconnects in
+    // the middle of `with_schema_locked` (or any other transactional
+    // helper holding a `SELECT ... FOR UPDATE` row lock) doesn't keep
+    // the lock alive until the connection is reclaimed by the pool.
+    // 30s is far above any honest read-modify-write we issue today
+    // (the worst case is the schema_full integration test) and well
+    // below a human noticing a stuck UI.
     let pool = PgPoolOptions::new()
         .max_connections(10)
+        .after_connect(|conn, _meta| {
+            Box::pin(async move {
+                use sqlx::Executor;
+                conn.execute("SET statement_timeout = '30s'").await?;
+                Ok(())
+            })
+        })
         .connect(&config.database_url)
         .await?;
 
@@ -62,21 +77,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = Router::new()
         .route("/api/health", get(api::rest::health::health))
-        .route(
-            "/api/graphql",
-            post(graphql_handler).get(graphql_playground),
-        )
+        .route("/api/ready", get(api::rest::health::ready))
+        .route("/api/graphql", {
+            // Only expose the GraphiQL playground in debug builds. Release
+            // builds serve a 404 on GET /api/graphql so the playground
+            // never ships to prod as a UI endpoint.
+            #[cfg(debug_assertions)]
+            {
+                post(graphql_handler).get(graphql_playground)
+            }
+            #[cfg(not(debug_assertions))]
+            {
+                post(graphql_handler)
+            }
+        })
         .route_service(
             "/api/graphql/ws",
             async_graphql_axum::GraphQLSubscription::new(schema.clone()),
         )
-        .route(
-            "/api/blocks/pages",
-            post(api::rest::blocks::create_page).get(api::rest::blocks::list_pages),
-        )
+        .route("/api/blocks/pages", post(api::rest::blocks::create_page))
         .route(
             "/api/blocks/pages/tree",
             get(api::rest::blocks::list_page_tree),
+        )
+        .route(
+            "/api/blocks/collections",
+            post(api::rest::collections::create_database),
         )
         .route(
             "/api/blocks/{id}",
@@ -109,8 +135,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::routing::delete(api::rest::blocks::permanent_delete_block),
         )
         .route(
-            "/api/blocks/{page_id}/children",
-            post(api::rest::blocks::create_child_block).get(api::rest::blocks::list_children),
+            "/api/blocks/{id}/properties",
+            post(api::rest::collections::add_property),
         )
         .route(
             // Keep this limit aligned with MAX_SIZE in file_service::store_file
@@ -121,29 +147,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .layer(axum::extract::DefaultBodyLimit::max(50 * 1024 * 1024)),
         )
         .route("/api/files/{id}", get(api::rest::files::get_file))
-        .route(
-            "/api/files/{id}/metadata",
-            get(api::rest::files::get_file_metadata),
-        )
-        .route("/api/comments", post(api::rest::comments::create_comment))
-        .route(
-            "/api/comments/block/{block_id}",
-            get(api::rest::comments::list_block_comments),
-        )
-        .route(
-            "/api/comments/{id}",
-            axum::routing::patch(api::rest::comments::update_comment)
-                .delete(api::rest::comments::delete_comment),
-        )
-        .route(
-            "/api/comments/discussion/{discussion_id}/resolve",
-            axum::routing::patch(api::rest::comments::resolve_discussion),
-        )
         .route("/api/unfurl", get(api::rest::unfurl::unfurl_url))
         .with_state(pool)
         .merge(collab_router)
         .layer(axum::Extension(schema))
-        .layer(cors);
+        .layer(cors)
+        // Root HTTP span per request with method, uri, status, latency.
+        // Child spans emitted by handlers automatically hang off this
+        // parent so a 3am investigation can walk the full request tree
+        // from a single trace id.
+        .layer(TraceLayer::new_for_http());
 
     let addr = format!("0.0.0.0:{}", config.port);
     tracing::info!("Server listening on {addr}");
@@ -160,6 +173,7 @@ async fn graphql_handler(
     schema.execute(req.into_inner()).await.into()
 }
 
+#[cfg(debug_assertions)]
 async fn graphql_playground() -> impl axum::response::IntoResponse {
     axum::response::Html(
         async_graphql::http::GraphiQLSource::build()

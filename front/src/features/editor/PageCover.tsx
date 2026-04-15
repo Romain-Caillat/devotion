@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { ImagePlus, Upload, X } from 'lucide-react'
 import { uploadFile, fileUrl } from '@/lib/api'
+import { errorMessage } from '@/lib/utils'
 import { toast } from 'sonner'
 
 interface PageCoverProps {
@@ -34,7 +35,7 @@ export function PageCover({ cover, onChange }: PageCoverProps) {
       onChange(fileUrl(metadata.id))
       toast.success('Cover uploaded')
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Upload failed', { duration: Infinity })
+      toast.error(errorMessage(err, 'Upload failed'), { duration: Infinity })
     } finally {
       setUploading(false)
       if (fileInputRef.current) fileInputRef.current.value = ''

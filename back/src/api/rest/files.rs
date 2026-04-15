@@ -1,11 +1,10 @@
-use axum::Json;
 use axum::extract::{Multipart, Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
-use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::response::created;
 use crate::error::AppError;
 use crate::services::file_service;
 
@@ -34,7 +33,7 @@ pub async fn upload_file(
             .await
             .map_err(|e| AppError::bad_request_hidden("Failed to read upload body", e))?;
         let row = file_service::store_file(&pool, &filename, &mime_type, &bytes).await?;
-        return Ok((StatusCode::CREATED, Json(json!({ "data": row }))));
+        return Ok(created(row).into_response());
     }
     Err(AppError::ValidationError("No file field in upload".into()))
 }
@@ -106,10 +105,3 @@ fn percent_encode_for_header(name: &str) -> String {
     out
 }
 
-pub async fn get_file_metadata(
-    State(pool): State<PgPool>,
-    Path(id): Path<Uuid>,
-) -> Result<impl IntoResponse, AppError> {
-    let row = file_service::get_file_metadata(&pool, id).await?;
-    Ok(Json(json!({ "data": row })))
-}

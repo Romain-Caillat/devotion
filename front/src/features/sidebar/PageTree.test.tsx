@@ -1,24 +1,7 @@
 import { render, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { PageTree } from './PageTree'
-import type { Block } from '@/lib/types'
-
-function makePage(id: string, title: string, parentId: string | null = null, sortOrder = 1): Block {
-  return {
-    id,
-    type: 'page',
-    parentId,
-    sortOrder,
-    version: 1,
-    properties: { title },
-    encryptionTier: 4,
-    alive: true,
-    createdBy: null,
-    updatedBy: null,
-    createdAt: '2026-01-01T00:00:00Z',
-    updatedAt: '2026-01-01T00:00:00Z',
-  }
-}
+import { makePage } from '@/test-fixtures'
 
 describe('PageTree', () => {
   it('renders flat pages', () => {
@@ -70,17 +53,17 @@ describe('PageTree', () => {
     expect(activeItem?.textContent).toContain('Page A')
   })
 
-  it('calls onSelectPage when clicking a page', () => {
+  it('calls onSelectPage with the full block when clicking a page', () => {
     const onSelectPage = vi.fn()
-    const pages = [makePage('a', 'Page A')]
+    const pageA = makePage('a', 'Page A')
     const { getByText } = render(
-      <PageTree pages={pages} activePage={undefined} onSelectPage={onSelectPage} />,
+      <PageTree pages={[pageA]} activePage={undefined} onSelectPage={onSelectPage} />,
     )
     fireEvent.click(getByText('Page A'))
-    expect(onSelectPage).toHaveBeenCalledWith('a')
+    expect(onSelectPage).toHaveBeenCalledWith(pageA)
   })
 
-  it('uses tree accessibility roles', () => {
+  it('renders a nested list with aria-expanded on collapsible items', () => {
     const pages = [
       makePage('parent', 'Parent'),
       makePage('child', 'Child', 'parent'),
@@ -88,8 +71,12 @@ describe('PageTree', () => {
     const { container } = render(
       <PageTree pages={pages} activePage={undefined} onSelectPage={vi.fn()} />,
     )
-    expect(container.querySelector('[role="tree"]')).toBeTruthy()
-    expect(container.querySelector('[role="treeitem"]')).toBeTruthy()
+    // Semantic <ul><li> tree — we dropped the ARIA tree roles because
+    // full tree semantics (roving tabindex, arrow keyboard nav) are
+    // more than the sidebar supports today, and a half-implemented
+    // role="tree" is worse than none.
+    expect(container.querySelectorAll('ul').length).toBeGreaterThan(0)
+    expect(container.querySelectorAll('li').length).toBeGreaterThan(0)
     expect(container.querySelector('[aria-expanded]')).toBeTruthy()
   })
 

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router'
-import { createPage, getPage, updateBlock } from '@/lib/api'
-import type { Block } from '@/lib/types'
+import { useLocation, useParams } from 'react-router'
+import { createPage, getPage, movePage, updateBlock } from '@/lib/api'
+import { blockContent, blockCover, blockIcon, type Block } from '@/lib/types'
+import { blockTitle } from '@/lib/utils'
 import { PlateEditor, type PlateEditorHandle } from './PlateEditor'
 import { PagePicker } from './PagePicker'
 import { PageSkeleton } from './PageSkeleton'
@@ -43,13 +44,61 @@ function buildInitialContent(
       nodes.push({
         type: 'page_link',
         pageId: child.id,
-        title: (child.properties.title as string) || 'Untitled',
+        title: blockTitle(child),
         children: [{ text: '' }],
       } as unknown as Value[number])
     }
   }
 
   return nodes.length > 0 ? nodes : undefined
+}
+
+/**
+ * Scroll to a block anchored by its `#block-N` URL hash and highlight
+ * it briefly. Extracted from the mount-side effect so the effect reads
+ * as "after load, if there's a block hash, scroll to it" without the
+ * DOM-walk body inline.
+ *
+ * KNOWN LIMITATION: this uses a DOM walk by index rather than a stable
+ * block ID, so it only targets top-level blocks (#block-0, #block-3,
+ * etc.). Anchors to nested blocks (#block-1-2) work only if the first
+ * path segment exists at root level. A future story should either:
+ *   - stamp every rendered block with data-devotion-block-id and look
+ *     up by id, or
+ *   - resolve the path via editor.api.node(path) and call
+ *     ReactEditor.toDOMNode(editor, node) to get a stable element.
+ */
+function scrollToBlockAnchor(hash: string, pageId: string | undefined): void {
+  const pathParts = hash.slice('#block-'.length).split('-').map(Number)
+  const firstIndex = pathParts[0]
+  if (Number.isNaN(firstIndex)) {
+    console.warn('[block-anchor] invalid hash format:', hash)
+    return
+  }
+  const editorEl = document.querySelector('[data-slate-editor]')
+  if (!editorEl) {
+    console.warn('[block-anchor] editor not mounted yet')
+    return
+  }
+  const blocks = editorEl.querySelectorAll(':scope > [data-slate-node="element"]')
+  const target = blocks[firstIndex] as HTMLElement | undefined
+  if (!target) {
+    console.warn(
+      `[block-anchor] could not find block at index ${firstIndex} in page ${pageId}`,
+      { blockCount: blocks.length, pathParts },
+    )
+    return
+  }
+  const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  target.scrollIntoView({
+    behavior: prefersReducedMotion ? 'auto' : 'smooth',
+    block: 'center',
+  })
+  target.style.transition = 'background-color 0.3s'
+  target.style.backgroundColor = 'var(--muted)'
+  setTimeout(() => {
+    target.style.backgroundColor = ''
+  }, 1500)
 }
 
 interface PageViewProps {
@@ -61,6 +110,10 @@ interface PageViewProps {
 
 export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPage }: PageViewProps) {
   const { id } = useParams<{ id: string }>()
+  // `location.state.focusTitle` is set by `App.handleRenamePage` so we
+  // can focus the title input deterministically on first render —
+  // replaces the old `setTimeout(100) + window event` race.
+  const location = useLocation() as { state?: { focusTitle?: boolean } | null }
   const [page, setPage] = useState<Block | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -77,7 +130,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
     getPage(id)
       .then((p) => {
         setPage(p)
-        const t = (p.properties.title as string) || ''
+        const t = blockTitle(p, '')
         setTitle(t)
         lastSavedTitle.current = t
         if (t === 'Untitled' || t === '') {
@@ -89,80 +142,29 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
   }, [id])
 
   useEffect(() => {
-    if (isNewPage.current && titleRef.current) {
+    if (loading) return
+    // Either: this is a freshly created page (auto-focus title for the
+    // user to type a name), OR the rename action navigated here with
+    // `state.focusTitle = true`. Both code paths land in the same
+    // focus call so PageView only owns one behavior.
+    const shouldFocus = isNewPage.current || location.state?.focusTitle === true
+    if (shouldFocus && titleRef.current) {
       titleRef.current.focus()
       titleRef.current.select()
       isNewPage.current = false
     }
-  }, [loading])
-
-  // Listen for external requests to focus the title input (inline rename)
-  useEffect(() => {
-    const handler = (e: Event) => {
-      const detail = (e as CustomEvent).detail
-      if (detail?.pageId === id && titleRef.current) {
-        titleRef.current.focus()
-        titleRef.current.select()
-      }
-    }
-    window.addEventListener('devotion:focus-title', handler)
-    return () => window.removeEventListener('devotion:focus-title', handler)
-  }, [id])
+  }, [loading, location.state])
 
   // After the page loads, if the URL has a block anchor hash, scroll to
-  // it and highlight briefly.
-  //
-  // KNOWN LIMITATION: this uses a DOM walk by index rather than a stable
-  // block ID, so it only targets top-level blocks (#block-0, #block-3,
-  // etc.). Anchors to nested blocks (#block-1-2) work only if the first
-  // path segment exists at root level. A future story should either:
-  //   - stamp every rendered block with data-devotion-block-id and look
-  //     up by id, or
-  //   - resolve the path via editor.api.node(path) and call
-  //     ReactEditor.toDOMNode(editor, node) to get a stable element.
+  // it and highlight briefly. See `scrollToBlockAnchor` for the known
+  // DOM-walk limitation.
   useEffect(() => {
     if (loading || !page) return
     const hash = window.location.hash
     if (!hash.startsWith('#block-')) return
-    // Wait a tick for the editor to render, then find the block by path
-    const timer = setTimeout(() => {
-      const pathStr = hash.slice('#block-'.length)
-      const pathParts = pathStr.split('-').map(Number)
-      const editorEl = document.querySelector('[data-slate-editor]')
-      if (!editorEl) {
-        console.warn('[block-anchor] editor not mounted yet')
-        return
-      }
-      const firstIndex = pathParts[0]
-      if (Number.isNaN(firstIndex)) {
-        console.warn('[block-anchor] invalid hash format:', hash)
-        return
-      }
-      const blocks = editorEl.querySelectorAll(':scope > [data-slate-node="element"]')
-      const target = blocks[firstIndex] as HTMLElement | undefined
-      if (!target) {
-        console.warn(
-          `[block-anchor] could not find block at index ${firstIndex} in page ${id}`,
-          { blockCount: blocks.length, pathParts },
-        )
-        return
-      }
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      target.style.transition = 'background-color 0.3s'
-      target.style.backgroundColor = 'var(--muted)'
-      setTimeout(() => {
-        target.style.backgroundColor = ''
-      }, 1500)
-    }, 300)
+    const timer = setTimeout(() => scrollToBlockAnchor(hash, id), 300)
     return () => clearTimeout(timer)
   }, [loading, page, id])
-
-  const handleTitleChange = useCallback(
-    (newTitle: string) => {
-      setTitle(newTitle)
-    },
-    [],
-  )
 
   // Keep the latest onPageUpdated in a ref so the autosave effect doesn't
   // need it in its dependency array — including the callback directly
@@ -195,27 +197,27 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
     return () => clearTimeout(timer)
   }, [id, title, page])
 
-  // Listen for sub-page creation from slash menu
+  // Listen for sub-page creation from slash menu. `movePage` is now a
+  // static import at the top of this file rather than a dynamic
+  // `import('@/lib/api')` — the old dynamic form was a leftover from a
+  // code-split that never got implemented, and it hid the dependency
+  // from the bundler for no benefit.
   useEffect(() => {
+    if (!id) return
     const handler = async (e: Event) => {
-      if (!id) return
       const detail = (e as CustomEvent).detail
       try {
         const subPage = await createPage()
-        const { movePage } = await import('@/lib/api')
         const moved = await movePage(subPage.id, id, Date.now())
         onPageCreated?.(moved)
-
-        // Insert a page_link block in the editor content
         if (detail?.editor) {
-          const editor = detail.editor
-          editor.tf.insertNodes(
+          detail.editor.tf.insertNodes(
             { type: 'page_link', pageId: moved.id, title: 'Untitled', children: [{ text: '' }] },
             { select: true },
           )
         }
       } catch {
-        // Sub-page creation failed
+        // Sub-page creation failed — best-effort, no toast yet
       }
     }
     window.addEventListener('devotion:create-subpage', handler)
@@ -243,7 +245,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
   const handlePagePicked = useCallback((pickedPage: Block) => {
     if (pagePicker?.editor) {
       pagePicker.editor.tf.insertNodes(
-        { type: 'page_link', pageId: pickedPage.id, title: (pickedPage.properties.title as string) || 'Untitled', children: [{ text: '' }] },
+        { type: 'page_link', pageId: pickedPage.id, title: blockTitle(pickedPage), children: [{ text: '' }] },
         { select: true },
       )
     }
@@ -295,7 +297,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
           <Breadcrumbs pageId={id} pages={pages} onSelectPage={onSelectPage} />
         )}
         <PageCover
-          cover={(page.properties.cover as string) || null}
+          cover={blockCover(page)}
           onChange={(newCover) => {
             if (!id) return
             updateBlock(id, { cover: newCover ?? '' })
@@ -310,7 +312,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
         />
         <div className="mb-2 mt-4 flex items-center justify-between">
           <PageIcon
-            icon={(page.properties.icon as string) || null}
+            icon={blockIcon(page)}
             size="lg"
             ariaLabel="Set page icon"
             onChange={(newIcon) => {
@@ -337,7 +339,9 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
           ref={titleRef}
           type="text"
           value={title}
-          onChange={(e) => handleTitleChange(e.target.value)}
+          // setState setters are stable across renders, so we can pass
+          // the update inline — no useCallback wrapper needed.
+          onChange={(e) => setTitle(e.target.value)}
           placeholder="Untitled"
           className="w-full border-none bg-transparent text-4xl font-bold tracking-tight text-foreground outline-none placeholder:text-muted-foreground"
           aria-label="Page title"
@@ -348,7 +352,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
             ref={editorRef}
             pageId={id!}
             initialContent={buildInitialContent(
-              Array.isArray(page.properties.content) ? page.properties.content as Value : undefined,
+              blockContent<Value[number]>(page) as Value | undefined,
               id!,
               pages,
             )}

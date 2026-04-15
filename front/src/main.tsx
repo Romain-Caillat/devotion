@@ -5,6 +5,7 @@ import './index.css'
 import App from './App.tsx'
 import { Toaster } from '@/components/ui/sonner'
 import { graphqlClient } from '@/lib/graphql'
+import { ErrorBoundary } from '@/components/ErrorBoundary'
 
 // Apply dark mode based on OS preference
 function applyTheme() {
@@ -18,14 +19,26 @@ function applyTheme() {
 applyTheme()
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme)
 
+// Global handlers for uncaught synchronous errors and unhandled promise
+// rejections — anything that bypasses React's boundary still lands in
+// the browser console instead of failing silently.
+window.addEventListener('error', (event) => {
+  console.error('window.onerror', event.error ?? event.message)
+})
+window.addEventListener('unhandledrejection', (event) => {
+  console.error('unhandledrejection', event.reason)
+})
+
 const rootEl = document.getElementById('root')
 if (!rootEl) throw new Error('Root element #root not found in DOM')
 
 createRoot(rootEl).render(
   <StrictMode>
-    <UrqlProvider value={graphqlClient}>
-      <App />
-      <Toaster position="bottom-right" richColors toastOptions={{ duration: 3000 }} />
-    </UrqlProvider>
+    <ErrorBoundary>
+      <UrqlProvider value={graphqlClient}>
+        <App />
+        <Toaster position="bottom-right" richColors toastOptions={{ duration: 3000 }} />
+      </UrqlProvider>
+    </ErrorBoundary>
   </StrictMode>,
 )

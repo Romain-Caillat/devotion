@@ -1,24 +1,11 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Block {
-    pub id: Uuid,
-    #[serde(rename = "type")]
-    pub block_type: String,
-    pub parent_id: Option<Uuid>,
-    pub sort_order: f64,
-    pub version: i64,
-    pub properties: serde_json::Value,
-    pub encryption_tier: i16,
-    pub alive: bool,
-    pub created_by: Option<Uuid>,
-    pub updated_by: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
+/// Default encryption tier for newly created blocks. Tier 4 is
+/// "at-rest only" — the lowest of the four tiers in the security model
+/// (see `docs/security-model.md`). Pages, collections, child blocks all
+/// start at this tier today; Epic 4 will introduce per-block tier
+/// selection at creation time and may flip the default to tier 3.
+pub const DEFAULT_ENCRYPTION_TIER: i16 = 4;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "kebab-case")]
@@ -60,6 +47,17 @@ impl std::str::FromStr for BlockType {
     }
 }
 
+/// Infallible-to-fallible bridge so `BlockRow` can use the sqlx attribute
+/// `#[sqlx(try_from = "String")]` to decode a Postgres `text` column
+/// directly into a `BlockType` — no string comparisons leaking into
+/// service code, and the compiler forces every match to stay exhaustive.
+impl TryFrom<String> for BlockType {
+    type Error = String;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
 impl BlockType {
     /// Returns the default JSONB properties for a new block of this type.
     pub fn default_properties(&self) -> serde_json::Value {
@@ -78,7 +76,9 @@ impl BlockType {
             BlockType::Divider => serde_json::json!({}),
             BlockType::Table => serde_json::json!({ "rows": [] }),
             BlockType::Callout => serde_json::json!({ "rich_text": [], "icon": "💡" }),
-            BlockType::Collection => serde_json::json!({ "schema": {} }),
+            BlockType::Collection => {
+                serde_json::json!({ "schema": [{ "name": "Title", "type": "text" }] })
+            }
             BlockType::CollectionView => serde_json::json!({ "view_type": "table" }),
         }
     }
@@ -95,62 +95,26 @@ impl BlockType {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
-
-    #[test]
-    fn block_serializes_to_camel_case() {
-        let block = Block {
-            id: Uuid::nil(),
-            block_type: "page".to_string(),
-            parent_id: None,
-            sort_order: 0.0,
-            version: 1,
-            properties: serde_json::json!({}),
-            encryption_tier: 4,
-            alive: true,
-            created_by: None,
-            updated_by: None,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-        };
-
-        let json = serde_json::to_value(&block).unwrap();
-        assert!(
-            json.get("parentId").is_some(),
-            "expected camelCase 'parentId'"
-        );
-        assert!(
-            json.get("sortOrder").is_some(),
-            "expected camelCase 'sortOrder'"
-        );
-        assert!(
-            json.get("encryptionTier").is_some(),
-            "expected camelCase 'encryptionTier'"
-        );
-        assert!(
-            json.get("createdAt").is_some(),
-            "expected camelCase 'createdAt'"
-        );
-        assert!(
-            json.get("updatedAt").is_some(),
-            "expected camelCase 'updatedAt'"
-        );
-        assert!(
-            json.get("createdBy").is_some(),
-            "expected camelCase 'createdBy'"
-        );
-        assert!(json.get("type").is_some(), "expected 'type' field");
-        assert!(
-            json.get("block_type").is_none(),
-            "should not have 'block_type'"
-        );
-    }
 
     #[test]
     fn block_type_serializes_to_kebab_case() {
         let bt = BlockType::BulletList;
         let json = serde_json::to_value(&bt).unwrap();
         assert_eq!(json, serde_json::json!("bullet-list"));
+    }
+
+    #[test]
+    fn collection_default_properties_contains_title_schema() {
+        let props = BlockType::Collection.default_properties();
+        let schema = props
+            .get("schema")
+            .and_then(|s| s.as_array())
+            .expect("schema should be an array");
+        assert_eq!(schema.len(), 1);
+        assert_eq!(
+            schema[0],
+            serde_json::json!({ "name": "Title", "type": "text" })
+        );
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import axe from 'axe-core'
 import { Provider as UrqlProvider, Client, fetchExchange } from 'urql'
@@ -21,7 +21,6 @@ function renderApp() {
 // Mock the API module
 vi.mock('@/lib/api', () => ({
   listPageTree: vi.fn().mockResolvedValue([]),
-  listPages: vi.fn().mockResolvedValue([]),
   createPage: vi.fn().mockResolvedValue({
     id: 'test-uuid-1',
     type: 'page',
@@ -36,6 +35,21 @@ vi.mock('@/lib/api', () => ({
     createdAt: '2026-04-11T00:00:00Z',
     updatedAt: '2026-04-11T00:00:00Z',
   }),
+  createDatabase: vi.fn().mockResolvedValue({
+    id: 'test-collection-1',
+    type: 'collection',
+    parentId: null,
+    sortOrder: 0,
+    version: 1,
+    properties: { schema: [{ name: 'Title', type: 'text' }] },
+    encryptionTier: 4,
+    alive: true,
+    createdBy: null,
+    updatedBy: null,
+    createdAt: '2026-04-13T00:00:00Z',
+    updatedAt: '2026-04-13T00:00:00Z',
+  }),
+  addProperty: vi.fn(),
   getPage: vi.fn().mockResolvedValue({
     id: 'test-uuid-1',
     type: 'page',
@@ -73,12 +87,13 @@ describe('App', () => {
 
   it('renders empty state when no pages', async () => {
     renderApp()
-    expect(await screen.findByText('No pages yet')).toBeInTheDocument()
+    expect(await screen.findByText('Nothing here yet')).toBeInTheDocument()
   })
 
-  it('shows create first page button in empty state', async () => {
+  it('shows both create page and create database CTAs in empty state', async () => {
     renderApp()
     expect(await screen.findByText('Create your first page')).toBeInTheDocument()
+    expect(screen.getByText('Create your first database')).toBeInTheDocument()
   })
 
   it('renders sidebar with Pages heading', async () => {
@@ -86,9 +101,19 @@ describe('App', () => {
     expect(await screen.findByText('Pages')).toBeInTheDocument()
   })
 
-  it('has new page button in sidebar', async () => {
+  it('has create-new dropdown trigger in sidebar', async () => {
     renderApp()
-    expect(await screen.findByRole('button', { name: 'New Page' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: 'Create new' }),
+    ).toBeInTheDocument()
+  })
+
+  it('opens dropdown with both new page and new database options', async () => {
+    renderApp()
+    const trigger = await screen.findByRole('button', { name: 'Create new' })
+    fireEvent.click(trigger)
+    expect(await screen.findByText('New page')).toBeInTheDocument()
+    expect(screen.getByText('New database')).toBeInTheDocument()
   })
 
   it('passes axe-core accessibility check', async () => {

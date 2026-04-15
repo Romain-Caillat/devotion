@@ -14,7 +14,7 @@ import {
   useSelected,
 } from 'platejs/react';
 
-import { cn } from '@/lib/utils';
+import { blockTitle, cn } from '@/lib/utils';
 import { useMounted } from '@/hooks/use-mounted';
 import { getMentionablePages } from '@/lib/mentionablePages';
 
@@ -108,7 +108,7 @@ export function MentionInputElement(
   const pages = getMentionablePages();
   const items = pages.slice(0, 100).map((p) => ({
     key: p.id,
-    text: (p.properties.title as string) || 'Untitled',
+    text: blockTitle(p),
     pageId: p.id,
     icon: (p.properties.icon as string) || null,
   }));

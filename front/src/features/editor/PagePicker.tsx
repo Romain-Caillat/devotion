@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileText } from 'lucide-react'
 import type { Block } from '@/lib/types'
+import { blockTitle } from '@/lib/utils'
 
 interface PagePickerProps {
   pages: Block[]
@@ -16,7 +17,7 @@ export function PagePicker({ pages, position, onSelect, onClose }: PagePickerPro
   const containerRef = useRef<HTMLDivElement>(null)
 
   const filtered = pages.filter((p) => {
-    const title = ((p.properties.title as string) || 'Untitled').toLowerCase()
+    const title = blockTitle(p).toLowerCase()
     return title.includes(query.toLowerCase())
   })
 
@@ -80,7 +81,7 @@ export function PagePicker({ pages, position, onSelect, onClose }: PagePickerPro
           <p className="px-2 py-3 text-center text-sm text-muted-foreground">No pages found</p>
         ) : (
           filtered.map((page, i) => {
-            const title = (page.properties.title as string) || 'Untitled'
+            const title = blockTitle(page)
             return (
               <button
                 key={page.id}

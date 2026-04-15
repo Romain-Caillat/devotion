@@ -1,6 +1,8 @@
-import { FileText, Star, Clock, ChevronDown, ChevronRight } from 'lucide-react'
+import { Star, Clock, ChevronDown, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import type { Block } from '@/lib/types'
+import { blockTitle } from '@/lib/utils'
+import { BlockIcon } from '@/components/BlockIcon'
 
 interface SidebarSectionProps {
   title: string
@@ -8,8 +10,8 @@ interface SidebarSectionProps {
   pages: Block[]
   pageIds: string[]
   activePage: string | undefined
-  onSelectPage: (id: string) => void
-  emptyMessage?: string
+  /** Receives the full Block so the parent can branch on `block.type`. */
+  onSelectPage: (target: Block) => void
 }
 
 /**
@@ -23,7 +25,6 @@ export function SidebarSection({
   pageIds,
   activePage,
   onSelectPage,
-  emptyMessage,
 }: SidebarSectionProps) {
   const [expanded, setExpanded] = useState(true)
 
@@ -31,7 +32,7 @@ export function SidebarSection({
   const byId = new Map(pages.map((p) => [p.id, p]))
   const items = pageIds.map((id) => byId.get(id)).filter((p): p is Block => p !== undefined)
 
-  if (items.length === 0 && !emptyMessage) return null
+  if (items.length === 0) return null
 
   const Icon = icon === 'star' ? Star : Clock
 
@@ -49,30 +50,21 @@ export function SidebarSection({
       </button>
       {expanded && (
         <ul className="mt-0.5 space-y-0.5">
-          {items.length === 0 && emptyMessage && (
-            <li className="px-2 py-1 text-xs text-muted-foreground">{emptyMessage}</li>
-          )}
           {items.map((page) => {
-            const title = (page.properties.title as string) || 'Untitled'
-            const pageIcon = (page.properties.icon as string) || null
             const isActive = page.id === activePage
             return (
               <li key={page.id}>
                 <button
                   type="button"
-                  onClick={() => onSelectPage(page.id)}
+                  onClick={() => onSelectPage(page)}
                   className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm ${
                     isActive
                       ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                       : 'text-sidebar-foreground hover:bg-sidebar-accent/50'
                   }`}
                 >
-                  {pageIcon ? (
-                    <span className="shrink-0 text-base leading-none" aria-hidden="true">{pageIcon}</span>
-                  ) : (
-                    <FileText size={14} className="shrink-0 text-muted-foreground" />
-                  )}
-                  <span className="min-w-0 flex-1 truncate text-left">{title}</span>
+                  <BlockIcon block={page} />
+                  <span className="min-w-0 flex-1 truncate text-left">{blockTitle(page)}</span>
                 </button>
               </li>
             )

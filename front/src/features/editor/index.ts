@@ -1,6 +1,0 @@
-export { PageView } from './PageView'
-export { PlateEditor } from './PlateEditor'
-export { DevotionEditorKit, useDevotionEditor } from './plate-editor-kit'
-export type { DevotionEditor } from './plate-editor-kit'
-export { BLOCK_TYPES, filterBlockTypes, groupBlockTypes } from './blockTypes'
-export type { BlockTypeDefinition } from './blockTypes'

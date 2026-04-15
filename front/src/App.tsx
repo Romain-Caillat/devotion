@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BrowserRouter, Route, Routes, useNavigate, useParams } from 'react-router'
 import { Sidebar, SidebarToggle } from '@/features/sidebar'
-import { PageView } from '@/features/editor'
-import { createPage, deleteBlock, duplicatePage, listPageTree, movePage } from '@/lib/api'
-import type { Block } from '@/lib/types'
-import { FileText, Plus } from 'lucide-react'
+import { EmptyState } from '@/features/editor/EmptyState'
+import { PageView } from '@/features/editor/PageView'
+import { DatabaseView } from '@/features/database'
+import {
+  createDatabase,
+  createPage,
+  deleteBlock,
+  duplicatePage,
+  listPageTree,
+  movePage,
+} from '@/lib/api'
+import { blockRoutePath, type Block } from '@/lib/types'
 import { toast } from 'sonner'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useFavorites } from '@/lib/useFavorites'
@@ -12,27 +20,6 @@ import { useRecentPages } from '@/lib/useRecentPages'
 import { SearchPalette } from '@/features/search'
 import { TrashView } from '@/features/trash'
 import { setMentionablePages } from '@/lib/mentionablePages'
-
-function EmptyState({ onCreatePage }: { onCreatePage: () => void }) {
-  return (
-    <div className="flex flex-1 items-center justify-center">
-      <div className="flex flex-col items-center gap-4 text-center">
-        <FileText size={48} className="text-muted-foreground" />
-        <div>
-          <h2 className="text-xl font-semibold text-foreground">No pages yet</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Create your first page to get started</p>
-        </div>
-        <button
-          onClick={onCreatePage}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-        >
-          <Plus size={16} />
-          Create your first page
-        </button>
-      </div>
-    </div>
-  )
-}
 
 function Layout() {
   const [pages, setPages] = useState<Block[]>([])
@@ -43,7 +30,11 @@ function Layout() {
   const [searchOpen, setSearchOpen] = useState(false)
   const navigate = useNavigate()
   const params = useParams()
-  const activePageId = params['*']?.replace('page/', '')
+  // The catch-all `/*` route exposes the trailing path as `params['*']`.
+  // Strip the `page/` or `database/` prefix only at the START of the
+  // string (anchored regex) so a stray "page/" or "database/" segment
+  // mid-path can never accidentally be removed.
+  const activePageId = params['*']?.replace(/^(page|database)\//, '')
   const { favorites, toggleFavorite, isFavorite, removeFavorite } = useFavorites()
   const { recent, track: trackRecent } = useRecentPages()
 
@@ -112,11 +103,39 @@ function Layout() {
     }
   }, [creating, navigate])
 
+  const handleCreateDatabase = useCallback(async () => {
+    if (creating) return
+    setCreating(true)
+    try {
+      const collection = await createDatabase()
+      setPages((prev) => [collection, ...prev])
+      navigate(`/database/${collection.id}`)
+      toast.success('Database created')
+    } catch {
+      toast.error('Failed to create database', { duration: Infinity })
+    } finally {
+      setCreating(false)
+    }
+  }, [creating, navigate])
+
+  // Branch on block type so collections route to /database/:id and pages
+  // route to /page/:id. The sidebar / search palette pass the full block
+  // when they have it (so the type is always known at navigation time),
+  // and fall back to a string id when the caller only has the id (in
+  // which case we look it up in the in-memory `pages` list).
   const handleSelectPage = useCallback(
-    (id: string) => {
-      navigate(`/page/${id}`)
+    (target: string | Block) => {
+      if (typeof target !== 'string') {
+        navigate(blockRoutePath(target))
+        return
+      }
+      // ID-only callers get a lookup in the in-memory `pages` list;
+      // fall back to page routing when the lookup misses (page view
+      // handles "not found" more gracefully than database view does).
+      const block = pages.find((p) => p.id === target)
+      navigate(block ? blockRoutePath(block) : `/page/${target}`)
     },
-    [navigate],
+    [navigate, pages],
   )
 
   const handlePageUpdated = useCallback((updated: Block) => {
@@ -125,6 +144,17 @@ function Layout() {
 
   const handleMovePage = useCallback(
     async (id: string, parentId: string | null, sortOrder: number) => {
+      // Collections cannot be re-parented / re-ordered via drag today —
+      // the backend PATCH /api/blocks/{id} rejects type changes and the
+      // move semantics for a database entry belong to Story 2.3+. Bail
+      // early with a typed noun so the toast is accurate, and skip the
+      // pointless round-trip.
+      const block = pages.find((p) => p.id === id)
+      if (block?.type === 'collection') {
+        toast.error('Databases cannot be moved yet', { duration: 4000 })
+        refreshPages()
+        return
+      }
       try {
         const updated = await movePage(id, parentId, sortOrder)
         setPages((prev) =>
@@ -135,11 +165,14 @@ function Layout() {
         refreshPages()
       }
     },
-    [refreshPages],
+    [pages, refreshPages],
   )
 
   const handleDeletePage = useCallback(
     async (id: string) => {
+      const block = pages.find((p) => p.id === id)
+      const isCollection = block?.type === 'collection'
+      const noun = isCollection ? 'Database' : 'Page'
       try {
         await deleteBlock(id)
         setPages((prev) => prev.filter((p) => p.id !== id))
@@ -147,12 +180,12 @@ function Layout() {
         if (activePageId === id) {
           navigate('/')
         }
-        toast.success('Page moved to trash')
+        toast.success(`${noun} moved to trash`)
       } catch {
-        toast.error('Failed to delete page', { duration: Infinity })
+        toast.error(`Failed to delete ${noun.toLowerCase()}`, { duration: Infinity })
       }
     },
-    [activePageId, navigate, removeFavorite],
+    [activePageId, navigate, pages, removeFavorite],
   )
 
   const handleDuplicatePage = useCallback(
@@ -170,13 +203,12 @@ function Layout() {
 
   const handleRenamePage = useCallback(
     (id: string) => {
-      navigate(`/page/${id}`)
-      // Dispatch after navigation so PageView can pick it up
-      setTimeout(() => {
-        window.dispatchEvent(
-          new CustomEvent('devotion:focus-title', { detail: { pageId: id } }),
-        )
-      }, 100)
+      // Pass `focusTitle` as router state instead of firing a window
+      // event after a `setTimeout(100)` race. PageView reads
+      // `location.state.focusTitle` on the next render — no timing
+      // assumption, no chance of the event arriving before the title
+      // input is mounted.
+      navigate(`/page/${id}`, { state: { focusTitle: true } })
     },
     [navigate],
   )
@@ -197,7 +229,9 @@ function Layout() {
   // "structural change" NOTIFY event to cover that case cleanly.
   const handleBlockChange = useCallback(
     (event: { eventType: string; blockType: string }) => {
-      if (event.blockType !== 'page') return
+      // The sidebar tree shows pages AND collections, so both block types
+      // count as structural changes for refresh purposes.
+      if (event.blockType !== 'page' && event.blockType !== 'collection') return
       if (event.eventType === 'INSERT' || event.eventType === 'DELETE') {
         refreshPages()
       }
@@ -216,6 +250,7 @@ function Layout() {
         favorites={favorites}
         recent={recent}
         onCreatePage={handleCreatePage}
+        onCreateDatabase={handleCreateDatabase}
         onSelectPage={handleSelectPage}
         onMovePage={handleMovePage}
         onDeletePage={handleDeletePage}
@@ -234,7 +269,15 @@ function Layout() {
       )}
       {!loadError && (
         <Routes>
-          <Route index element={<EmptyState onCreatePage={handleCreatePage} />} />
+          <Route
+            index
+            element={
+              <EmptyState
+                onCreatePage={handleCreatePage}
+                onCreateDatabase={handleCreateDatabase}
+              />
+            }
+          />
           <Route
             path="page/:id"
             element={
@@ -248,6 +291,7 @@ function Layout() {
               />
             }
           />
+          <Route path="database/:id" element={<DatabaseView />} />
           <Route
             path="trash"
             element={
@@ -264,6 +308,8 @@ function Layout() {
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
         onSelectPage={handleSelectPage}
+        onCreatePage={handleCreatePage}
+        onCreateDatabase={handleCreateDatabase}
         recentPages={
           recent
             .map((id) => pages.find((p) => p.id === id))

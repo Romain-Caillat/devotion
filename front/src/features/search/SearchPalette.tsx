@@ -1,13 +1,21 @@
 import { Command } from 'cmdk'
 import { useEffect, useRef, useState } from 'react'
-import { FileText, Search } from 'lucide-react'
+import { Database, FileText, Plus, Search } from 'lucide-react'
 import { searchPages } from '@/lib/api'
 import type { Block } from '@/lib/types'
+import { blockTitle } from '@/lib/utils'
+import { BlockIcon } from '@/components/BlockIcon'
 
 interface SearchPaletteProps {
   open: boolean
   onClose: () => void
-  onSelectPage: (id: string) => void
+  // Pass the full Block (not just the id) so callers can branch on
+  // `block.type` without a second lookup. Search results can surface
+  // pages/collections that aren't in the currently-loaded sidebar tree,
+  // so resolving by id against an in-memory list is unreliable.
+  onSelectPage: (target: Block) => void
+  onCreatePage?: () => void
+  onCreateDatabase?: () => void
   recentPages?: Block[]
 }
 
@@ -15,7 +23,14 @@ interface SearchPaletteProps {
  * Cmd+K search palette for quickly finding pages by title.
  * Shows recent pages when query is empty, falls back to backend search otherwise.
  */
-export function SearchPalette({ open, onClose, onSelectPage, recentPages = [] }: SearchPaletteProps) {
+export function SearchPalette({
+  open,
+  onClose,
+  onSelectPage,
+  onCreatePage,
+  onCreateDatabase,
+  recentPages = [],
+}: SearchPaletteProps) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Block[]>([])
   const [loading, setLoading] = useState(false)
@@ -72,10 +87,22 @@ export function SearchPalette({ open, onClose, onSelectPage, recentPages = [] }:
   const showResults = query.trim() !== '' && results.length > 0
   const showEmpty = query.trim() !== '' && !loading && results.length === 0
 
-  const handleSelect = (pageId: string) => {
-    onSelectPage(pageId)
+  const handleSelect = (page: Block) => {
+    onSelectPage(page)
     onClose()
   }
+
+  const handleCreateAction = (action: () => void) => {
+    action()
+    onClose()
+  }
+
+  // Show creation actions when:
+  // - the palette is open with no query (alongside Recent), OR
+  // - the user typed "new" / "create" (intent-based filter)
+  const showCreateActions =
+    (onCreatePage != null || onCreateDatabase != null) &&
+    (query.trim() === '' || /^(new|create)/i.test(query.trim()))
 
   return (
     <div
@@ -112,10 +139,36 @@ export function SearchPalette({ open, onClose, onSelectPage, recentPages = [] }:
                 No pages match "{query}"
               </div>
             )}
-            {!loading && query.trim() === '' && recentPages.length === 0 && (
+            {!loading && query.trim() === '' && recentPages.length === 0 && !showCreateActions && (
               <div className="px-3 py-6 text-center text-sm text-muted-foreground">
                 Start typing to search pages…
               </div>
+            )}
+            {showCreateActions && (
+              <Command.Group heading="Create">
+                {onCreatePage && (
+                  <Command.Item
+                    value="new-page"
+                    onSelect={() => handleCreateAction(onCreatePage)}
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm aria-selected:bg-accent aria-selected:text-accent-foreground"
+                  >
+                    <Plus size={14} className="shrink-0 text-muted-foreground" />
+                    <FileText size={14} className="shrink-0 text-muted-foreground" />
+                    <span>New page</span>
+                  </Command.Item>
+                )}
+                {onCreateDatabase && (
+                  <Command.Item
+                    value="new-database"
+                    onSelect={() => handleCreateAction(onCreateDatabase)}
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm aria-selected:bg-accent aria-selected:text-accent-foreground"
+                  >
+                    <Plus size={14} className="shrink-0 text-muted-foreground" />
+                    <Database size={14} className="shrink-0 text-muted-foreground" />
+                    <span>New database</span>
+                  </Command.Item>
+                )}
+              </Command.Group>
             )}
             {showRecent && (
               <Command.Group heading="Recent">
@@ -138,21 +191,15 @@ export function SearchPalette({ open, onClose, onSelectPage, recentPages = [] }:
   )
 }
 
-function ResultItem({ page, onSelect }: { page: Block; onSelect: (id: string) => void }) {
-  const title = (page.properties.title as string) || 'Untitled'
-  const icon = (page.properties.icon as string) || null
+function ResultItem({ page, onSelect }: { page: Block; onSelect: (page: Block) => void }) {
   return (
     <Command.Item
       value={page.id}
-      onSelect={() => onSelect(page.id)}
+      onSelect={() => onSelect(page)}
       className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm aria-selected:bg-accent aria-selected:text-accent-foreground"
     >
-      {icon ? (
-        <span className="shrink-0 text-base leading-none" aria-hidden="true">{icon}</span>
-      ) : (
-        <FileText size={14} className="shrink-0 text-muted-foreground" />
-      )}
-      <span className="truncate">{title}</span>
+      <BlockIcon block={page} />
+      <span className="truncate">{blockTitle(page)}</span>
     </Command.Item>
   )
 }

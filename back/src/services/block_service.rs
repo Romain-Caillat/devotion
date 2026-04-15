@@ -1,66 +1,24 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
+use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 pub async fn create_page(pool: &PgPool) -> Result<BlockRow, AppError> {
-    let properties = serde_json::json!({ "title": "Untitled" });
-    blocks::create_block(pool, "page", None, properties, 4).await
+    let properties = BlockType::Page.default_properties();
+    blocks::create_block(pool, "page", None, properties, DEFAULT_ENCRYPTION_TIER).await
 }
 
-pub async fn get_page(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
-    let block = blocks::get_block(pool, id).await?;
-    if block.block_type != "page" {
-        return Err(AppError::NotFound(format!("Page {id} not found")));
-    }
-    Ok(block)
-}
-
-pub async fn create_typed_child_block(
-    pool: &PgPool,
-    page_id: Uuid,
-    block_type_str: &str,
-    after_sort_order: Option<f64>,
-) -> Result<BlockRow, AppError> {
-    let block_type: BlockType = block_type_str
-        .parse()
-        .map_err(|e: String| AppError::ValidationError(e))?;
-
-    if !block_type.is_child_block_type() {
-        return Err(AppError::ValidationError(format!(
-            "Cannot create {block_type_str} as a child block"
-        )));
-    }
-
-    let parent = blocks::get_block(pool, page_id).await?;
-    if parent.block_type != "page" {
-        return Err(AppError::ValidationError(format!(
-            "Parent {page_id} is not a page"
-        )));
-    }
-    let sort_order = match after_sort_order {
-        Some(after) => {
-            let next = blocks::next_sort_order_after(pool, page_id, after).await?;
-            match next {
-                Some(next_so) => (after + next_so) / 2.0,
-                None => after + 1.0,
-            }
-        }
-        None => blocks::max_child_sort_order(pool, page_id).await? + 1.0,
-    };
-    let properties = block_type.default_properties();
-    blocks::create_child_block(pool, page_id, block_type_str, properties, sort_order).await
-}
-
-pub async fn list_page_blocks(pool: &PgPool, page_id: Uuid) -> Result<Vec<BlockRow>, AppError> {
-    let parent = blocks::get_block(pool, page_id).await?;
-    if parent.block_type != "page" {
-        return Err(AppError::ValidationError(format!(
-            "Block {page_id} is not a page"
-        )));
-    }
-    blocks::list_children(pool, page_id).await
+/// Fetch any alive block by ID, regardless of its type.
+///
+/// Used by the generic `GET /api/blocks/{id}` REST handler so the same
+/// endpoint can serve pages, collections, and any other top-level block
+/// type. Type-specific endpoints (e.g. `get_page`) still apply their own
+/// type check on top of this for the cases where the caller insists on a
+/// particular block kind.
+pub async fn get_block(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
+    blocks::get_block(pool, id).await
 }
 
 pub async fn delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> {
@@ -75,71 +33,86 @@ pub async fn update_block_properties(
     properties: serde_json::Value,
 ) -> Result<BlockRow, AppError> {
     let block = blocks::get_block(pool, id).await?;
-    // Validate: only allow known property keys
     if let Some(obj) = properties.as_object() {
-        for key in obj.keys() {
-            match key.as_str() {
-                "title" | "rich_text" | "level" | "language" | "icon" | "content"
-                | "favoritedAt" | "cover" => {}
-                _ => {
-                    return Err(AppError::ValidationError(format!(
-                        "Unknown property: {key}"
-                    )));
-                }
-            }
-        }
-        // Cross-validate: level only allowed on heading blocks
-        if obj.contains_key("level") && block.block_type != "heading" {
-            return Err(AppError::ValidationError(format!(
-                "Property 'level' is not valid for block type '{}'",
-                block.block_type
-            )));
-        }
-        // Cross-validate: language only allowed on code blocks
-        if obj.contains_key("language") && block.block_type != "code" {
-            return Err(AppError::ValidationError(format!(
-                "Property 'language' is not valid for block type '{}'",
-                block.block_type
-            )));
-        }
-        // Validate title if present
-        if let Some(title) = obj.get("title") {
-            let title_str = title
-                .as_str()
-                .ok_or_else(|| AppError::ValidationError("title must be a string".into()))?;
-            if title_str.chars().count() > 512 {
-                return Err(AppError::ValidationError(
-                    "Title exceeds 512 characters".into(),
-                ));
-            }
-        }
-        // Validate rich_text is an array if present
-        if let Some(rt) = obj.get("rich_text")
-            && !rt.is_array()
-        {
-            return Err(AppError::ValidationError(
-                "rich_text must be an array".into(),
-            ));
-        }
-        // Cross-validate: content only allowed on page blocks
-        if obj.contains_key("content") && block.block_type != "page" {
-            return Err(AppError::ValidationError(format!(
-                "Property 'content' is not valid for block type '{}'",
-                block.block_type
-            )));
-        }
-        // Validate content is an array if present
-        if let Some(content) = obj.get("content")
-            && !content.is_array()
-        {
-            return Err(AppError::ValidationError("content must be an array".into()));
-        }
+        validate_property_keys(obj)?;
+        validate_type_constraints(obj, &block)?;
+        validate_field_values(obj)?;
     }
     blocks::merge_block_properties(pool, id, properties).await
 }
 
-pub async fn list_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
-    blocks::list_pages(pool).await
+type PropMap = serde_json::Map<String, serde_json::Value>;
+
+/// Reject unknown keys and block any attempt to PATCH `schema` through
+/// the generic properties endpoint. `schema` is restricted to
+/// `collection_service::add_property`, which wraps read + validate +
+/// write in a `SELECT FOR UPDATE` transaction; a generic PATCH would
+/// bypass that lock and re-expose the lost-update race.
+fn validate_property_keys(obj: &PropMap) -> Result<(), AppError> {
+    for key in obj.keys() {
+        match key.as_str() {
+            "title" | "rich_text" | "level" | "language" | "icon" | "content"
+            | "favoritedAt" | "cover" => {}
+            "schema" => {
+                return Err(AppError::ValidationError(
+                    "Schema cannot be updated through PATCH /api/blocks/{id}; use POST /api/blocks/{id}/properties".into(),
+                ));
+            }
+            _ => {
+                return Err(AppError::ValidationError(format!("Unknown property: {key}")));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Cross-validate that type-scoped keys only appear on the right block
+/// type (e.g. `level` on headings, `language` on code, `content` on
+/// pages). Keeps the per-key logic flat instead of nesting inside the
+/// top-level validator.
+fn validate_type_constraints(obj: &PropMap, block: &BlockRow) -> Result<(), AppError> {
+    let check = |key: &str, expected: BlockType| -> Result<(), AppError> {
+        if obj.contains_key(key) && block.block_type != expected {
+            return Err(AppError::ValidationError(format!(
+                "Property '{key}' is not valid for block type '{}'",
+                block.block_type
+            )));
+        }
+        Ok(())
+    };
+    check("level", BlockType::Heading)?;
+    check("language", BlockType::Code)?;
+    check("content", BlockType::Page)?;
+    Ok(())
+}
+
+/// Shape/length checks for individual field values. The title length
+/// cap is our only "hard" rule here; array shape checks guard against
+/// accidentally persisting a scalar where the renderer expects a list.
+fn validate_field_values(obj: &PropMap) -> Result<(), AppError> {
+    if let Some(title) = obj.get("title") {
+        let title_str = title
+            .as_str()
+            .ok_or_else(|| AppError::ValidationError("title must be a string".into()))?;
+        if title_str.chars().count() > 512 {
+            return Err(AppError::ValidationError(
+                "Title exceeds 512 characters".into(),
+            ));
+        }
+    }
+    if let Some(rt) = obj.get("rich_text")
+        && !rt.is_array()
+    {
+        return Err(AppError::ValidationError(
+            "rich_text must be an array".into(),
+        ));
+    }
+    if let Some(content) = obj.get("content")
+        && !content.is_array()
+    {
+        return Err(AppError::ValidationError("content must be an array".into()));
+    }
+    Ok(())
 }
 
 pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
@@ -173,7 +146,7 @@ pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, A
 
 pub async fn duplicate_page(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
     let original = blocks::get_block(pool, id).await?;
-    if original.block_type != "page" {
+    if original.block_type != BlockType::Page {
         return Err(AppError::ValidationError(
             "Can only duplicate page blocks".into(),
         ));
@@ -203,7 +176,7 @@ pub async fn move_page(
     new_sort_order: f64,
 ) -> Result<BlockRow, AppError> {
     let page = blocks::get_block(pool, page_id).await?;
-    if page.block_type != "page" {
+    if page.block_type != BlockType::Page {
         return Err(AppError::ValidationError(
             "Can only move page blocks".into(),
         ));
@@ -215,7 +188,7 @@ pub async fn move_page(
             ));
         }
         let parent = blocks::get_block(pool, parent_id).await?;
-        if parent.block_type != "page" {
+        if parent.block_type != BlockType::Page {
             return Err(AppError::ValidationError(
                 "Target parent must be a page".into(),
             ));

@@ -43,6 +43,34 @@ Unified block architecture — everything is a block (pages, text, databases, en
 Single `blocks` table with JSONB `properties`. Derived semantic index for cross-database queries.
 See `_bmad-output/planning-artifacts/architecture.md` for full details.
 
+### Layering rule (and the one documented exception)
+
+The backend is organized by layer: `api/` → `services/` → `db/`. Business
+rules (type checks, validation, permission checks, cross-record
+constraints) live in `services/`. The `db/` layer is supposed to be a
+thin SQL adapter that knows nothing about block kinds.
+
+**Documented exception — `db::blocks::with_schema_locked`.** This
+helper performs a `block_type == BlockType::Collection` check inside
+the `db/` layer, after a `SELECT ... FOR UPDATE` row lock. The check
+*has* to live there because:
+
+  1. Collection schema mutations need a transactional read-modify-write
+     under `FOR UPDATE` to close the lost-update race.
+  2. Pulling the type check up to `services/` would require a separate
+     read before the transaction, re-introducing a TOCTOU window where
+     a concurrent block-type change (or a soft-delete + re-insert as a
+     different type — hypothetical, but exactly the sort of thing the
+     lock is supposed to prevent) could let a non-collection slip past.
+  3. The Story 2.1 review (3 reviewers, unanimous) confirmed: keep the
+     check inside the locked transaction; do not refactor.
+
+If you're tempted to "clean up" this exception by hoisting the type
+check into `collection_service`, **don't**. Read the rationale in
+`back/src/db/blocks.rs::with_schema_locked` first. Any new locked
+read-modify-write helpers should follow the same pattern (locked check
+co-located with the lock) and document the rationale inline.
+
 ## Security Model
 
 4-tier encryption (Vault/YubiKey → Zero-knowledge/biometrics → Server-encrypted → At-rest).

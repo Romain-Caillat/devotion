@@ -19,6 +19,12 @@ pub fn build_schema(
     Schema::build(QueryRoot, EmptyMutation, SubscriptionRoot)
         .data(pool)
         .data(event_sender)
+        // DoS guards: bound query depth and field-count complexity so a
+        // single pathological request cannot walk an unbounded recursive
+        // structure or request millions of fields. Both limits are
+        // enforced before any resolver runs.
+        .limit_depth(10)
+        .limit_complexity(500)
         .finish()
 }
 
@@ -44,7 +50,11 @@ impl From<blocks::BlockRow> for BlockObject {
     fn from(row: blocks::BlockRow) -> Self {
         Self {
             id: ID(row.id.to_string()),
-            block_type: row.block_type,
+            // BlockObject's GraphQL wire type is still `String` — the
+            // schema exposes the kebab-case name to clients. Convert
+            // here via `Display` so the strongly-typed `BlockRow` field
+            // round-trips to the same serde representation as before.
+            block_type: row.block_type.to_string(),
             parent_id: row.parent_id.map(|id| ID(id.to_string())),
             sort_order: row.sort_order,
             version: row.version,
@@ -57,14 +67,6 @@ impl From<blocks::BlockRow> for BlockObject {
             updated_at: row.updated_at.to_rfc3339(),
         }
     }
-}
-
-#[derive(SimpleObject, Clone)]
-#[graphql(rename_fields = "camelCase")]
-pub struct BlockTreeNode {
-    #[graphql(flatten)]
-    pub block: BlockObject,
-    pub children: Vec<BlockTreeNode>,
 }
 
 pub struct QueryRoot;
@@ -83,39 +85,6 @@ impl QueryRoot {
         Ok(row.into())
     }
 
-    /// Fetch a block and its descendants up to a given depth.
-    ///
-    /// Uses a single `WITH RECURSIVE` PostgreSQL query to avoid N+1 round
-    /// trips, then assembles the flat result into a tree in Rust. Depth is
-    /// clamped to 0..=20 — clients requesting deeper trees are truncated.
-    async fn block_tree(
-        &self,
-        ctx: &Context<'_>,
-        id: ID,
-        #[graphql(default = 1)] depth: i32,
-    ) -> async_graphql::Result<BlockTreeNode> {
-        let pool = ctx.data::<PgPool>()?;
-        let uuid = id
-            .parse::<Uuid>()
-            .map_err(|_| async_graphql::Error::new("Invalid block ID"))?;
-
-        // Hard cap the depth to protect the DB and our memory.
-        let depth = depth.clamp(0, 20);
-
-        let rows = blocks::list_subtree(pool, uuid, depth)
-            .await
-            .map_err(app_error_to_gql)?;
-
-        if rows.is_empty() {
-            return Err(app_error_to_gql(crate::error::AppError::NotFound(format!(
-                "Block {uuid} not found"
-            ))));
-        }
-
-        assemble_tree(rows, uuid)
-            .ok_or_else(|| async_graphql::Error::new("Failed to assemble block tree"))
-    }
-
     /// Fetch all pages as a flat list (for sidebar tree building)
     async fn pages(&self, ctx: &Context<'_>) -> async_graphql::Result<Vec<BlockObject>> {
         let pool = ctx.data::<PgPool>()?;
@@ -124,58 +93,6 @@ impl QueryRoot {
             .map_err(app_error_to_gql)?;
         Ok(rows.into_iter().map(Into::into).collect())
     }
-}
-
-/// Assemble a flat list of blocks (as returned by `list_subtree`) into a
-/// `BlockTreeNode` rooted at `root_id`. Time complexity: O(n) where n is
-/// the number of rows.
-///
-/// The algorithm:
-///   1. Group rows by `parent_id` once (single pass, HashMap).
-///   2. Walk from the root, taking each node from a lookup map and
-///      recursively attaching its children by id.
-///
-/// Returns `None` if the root isn't in the rows (e.g., block not found).
-fn assemble_tree(rows: Vec<blocks::BlockRow>, root_id: Uuid) -> Option<BlockTreeNode> {
-    use std::collections::HashMap;
-
-    // Single-pass: build (id → BlockTreeNode stub) and (parent_id → [child ids])
-    let mut nodes: HashMap<Uuid, BlockTreeNode> = HashMap::with_capacity(rows.len());
-    let mut children_by_parent: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
-
-    for row in rows {
-        let id = row.id;
-        if let Some(parent_id) = row.parent_id {
-            children_by_parent.entry(parent_id).or_default().push(id);
-        }
-        nodes.insert(
-            id,
-            BlockTreeNode {
-                block: row.into(),
-                children: Vec::new(),
-            },
-        );
-    }
-
-    attach_children(root_id, &mut nodes, &children_by_parent)
-}
-
-fn attach_children(
-    id: Uuid,
-    nodes: &mut std::collections::HashMap<Uuid, BlockTreeNode>,
-    children_by_parent: &std::collections::HashMap<Uuid, Vec<Uuid>>,
-) -> Option<BlockTreeNode> {
-    let mut node = nodes.remove(&id)?;
-    if let Some(child_ids) = children_by_parent.get(&id) {
-        // Children are already in the right order because `list_subtree`
-        // returns them ordered by (depth ASC, sort_order ASC).
-        for child_id in child_ids {
-            if let Some(child) = attach_children(*child_id, nodes, children_by_parent) {
-                node.children.push(child);
-            }
-        }
-    }
-    Some(node)
 }
 
 #[derive(SimpleObject, Clone)]
@@ -248,112 +165,3 @@ fn app_error_to_gql(err: crate::error::AppError) -> async_graphql::Error {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use chrono::Utc;
-
-    fn row(id: Uuid, parent: Option<Uuid>, sort: f64) -> blocks::BlockRow {
-        blocks::BlockRow {
-            id,
-            block_type: "text".to_string(),
-            parent_id: parent,
-            sort_order: sort,
-            version: 1,
-            properties: serde_json::json!({}),
-            encryption_tier: 4,
-            alive: true,
-            created_by: None,
-            updated_by: None,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-        }
-    }
-
-    #[test]
-    fn assemble_tree_root_only() {
-        let root = Uuid::new_v4();
-        let rows = vec![row(root, None, 0.0)];
-        let tree = assemble_tree(rows, root).expect("tree");
-        assert_eq!(tree.block.id.0, root.to_string());
-        assert!(tree.children.is_empty());
-    }
-
-    #[test]
-    fn assemble_tree_flat_children() {
-        let root = Uuid::new_v4();
-        let c1 = Uuid::new_v4();
-        let c2 = Uuid::new_v4();
-        let rows = vec![
-            row(root, None, 0.0),
-            row(c1, Some(root), 1.0),
-            row(c2, Some(root), 2.0),
-        ];
-        let tree = assemble_tree(rows, root).expect("tree");
-        assert_eq!(tree.children.len(), 2);
-        assert_eq!(tree.children[0].block.id.0, c1.to_string());
-        assert_eq!(tree.children[1].block.id.0, c2.to_string());
-        assert!(tree.children[0].children.is_empty());
-        assert!(tree.children[1].children.is_empty());
-    }
-
-    #[test]
-    fn assemble_tree_nested() {
-        let root = Uuid::new_v4();
-        let c1 = Uuid::new_v4();
-        let gc1 = Uuid::new_v4();
-        let gc2 = Uuid::new_v4();
-        let rows = vec![
-            row(root, None, 0.0),
-            row(c1, Some(root), 1.0),
-            row(gc1, Some(c1), 1.0),
-            row(gc2, Some(c1), 2.0),
-        ];
-        let tree = assemble_tree(rows, root).expect("tree");
-        assert_eq!(tree.children.len(), 1);
-        assert_eq!(tree.children[0].children.len(), 2);
-        assert_eq!(tree.children[0].children[0].block.id.0, gc1.to_string());
-        assert_eq!(tree.children[0].children[1].block.id.0, gc2.to_string());
-    }
-
-    #[test]
-    fn assemble_tree_respects_sort_order() {
-        // Children should come out in the order given — `list_subtree` already
-        // orders by sort_order ASC, so we trust the input order here.
-        let root = Uuid::new_v4();
-        let a = Uuid::new_v4();
-        let b = Uuid::new_v4();
-        let c = Uuid::new_v4();
-        let rows = vec![
-            row(root, None, 0.0),
-            // Order in the Vec matches the SQL ORDER BY, so insertion order
-            // is what assemble_tree will preserve.
-            row(a, Some(root), 10.0),
-            row(b, Some(root), 20.0),
-            row(c, Some(root), 30.0),
-        ];
-        let tree = assemble_tree(rows, root).expect("tree");
-        let ids: Vec<_> = tree.children.iter().map(|c| c.block.id.0.clone()).collect();
-        assert_eq!(ids, vec![a.to_string(), b.to_string(), c.to_string()]);
-    }
-
-    #[test]
-    fn assemble_tree_ignores_orphans() {
-        // An orphan row (parent_id not in the set) should simply not appear
-        // in the resulting tree, not crash.
-        let root = Uuid::new_v4();
-        let orphan = Uuid::new_v4();
-        let missing_parent = Uuid::new_v4();
-        let rows = vec![row(root, None, 0.0), row(orphan, Some(missing_parent), 1.0)];
-        let tree = assemble_tree(rows, root).expect("tree");
-        assert_eq!(tree.children.len(), 0);
-    }
-
-    #[test]
-    fn assemble_tree_returns_none_for_missing_root() {
-        let root = Uuid::new_v4();
-        let other = Uuid::new_v4();
-        let rows = vec![row(other, None, 0.0)];
-        assert!(assemble_tree(rows, root).is_none());
-    }
-}

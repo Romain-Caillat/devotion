@@ -1,6 +1,6 @@
 import type { Block } from './types'
 import { graphqlClient } from './graphql'
-import { BLOCK_QUERY, PAGES_QUERY } from './queries'
+import { BLOCK_QUERY } from './queries'
 
 const API_BASE = '/api'
 
@@ -26,6 +26,22 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
  *   - Throws an `Error` with the server's `error.message` on non-2xx
  *   - Returns `undefined as T` for 204 No Content responses
  */
+/**
+ * True for any value `fetch` can accept directly as a body — the browser
+ * will set its own Content-Type (with multipart boundary, binary
+ * encoding, etc.). Anything else is treated as a plain JSON payload and
+ * gets `JSON.stringify` + `application/json` applied.
+ */
+function isNativeFetchBody(body: unknown): body is BodyInit {
+  return (
+    body instanceof FormData ||
+    body instanceof Blob ||
+    body instanceof ArrayBuffer ||
+    body instanceof URLSearchParams ||
+    typeof body === 'string'
+  )
+}
+
 async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
   const { body: rawBody, headers: rawHeaders, ...rest } = options
   const headers = new Headers(rawHeaders)
@@ -33,14 +49,8 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
 
   if (rawBody == null) {
     body = rawBody as null | undefined
-  } else if (
-    rawBody instanceof FormData ||
-    rawBody instanceof Blob ||
-    rawBody instanceof ArrayBuffer ||
-    rawBody instanceof URLSearchParams ||
-    typeof rawBody === 'string'
-  ) {
-    body = rawBody as BodyInit
+  } else if (isNativeFetchBody(rawBody)) {
+    body = rawBody
   } else {
     body = JSON.stringify(rawBody)
     if (!headers.has('Content-Type')) {
@@ -54,8 +64,25 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
     return undefined as T
   }
 
-  // Try to parse JSON. Error responses always have a JSON body; success
-  // responses have one too except for 204 handled above.
+  // Validate Content-Type before parsing: if the server returned HTML
+  // (proxy error page, captive portal, reverse-proxy 502) we want to
+  // surface the raw body in the thrown error rather than silently turn
+  // `json` into null and claim the request "succeeded with no data".
+  // Reproduces the urql v5 bug pattern where a non-JSON 200 was treated
+  // as an empty success.
+  const contentType = response.headers.get('content-type') ?? ''
+  const isJson = contentType.includes('application/json')
+
+  if (!isJson) {
+    const text = await response.text().catch(() => '')
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})${text ? `: ${text.slice(0, 200)}` : ''}`)
+    }
+    throw new Error(
+      `Unexpected non-JSON response (${response.status}, ${contentType || 'no content-type'})`,
+    )
+  }
+
   const json = await response.json().catch(() => null)
   if (!response.ok) {
     const message = json?.error?.message ?? `Request failed (${response.status})`
@@ -66,6 +93,21 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
 
 export function createPage(): Promise<Block> {
   return request<Block>('/blocks/pages', { method: 'POST' })
+}
+
+export function createDatabase(): Promise<Block> {
+  return request<Block>('/blocks/collections', { method: 'POST' })
+}
+
+export function addProperty(
+  collectionId: string,
+  name: string,
+  type: string,
+): Promise<Block> {
+  return request<Block>(`/blocks/${collectionId}/properties`, {
+    method: 'POST',
+    body: { name, type },
+  })
 }
 
 export function getPage(id: string): Promise<Block> {
@@ -82,29 +124,8 @@ export function updateBlock(
   })
 }
 
-export function listPages(): Promise<Block[]> {
-  return request<Block[]>('/blocks/pages')
-}
-
 export function deleteBlock(id: string): Promise<void> {
   return request<void>(`/blocks/${id}`, { method: 'DELETE' })
-}
-
-export function createChildBlock(
-  pageId: string,
-  afterSortOrder?: number,
-  blockType?: string,
-): Promise<Block> {
-  const query =
-    afterSortOrder != null ? `?after_sort_order=${afterSortOrder}` : ''
-  return request<Block>(`/blocks/${pageId}/children${query}`, {
-    method: 'POST',
-    body: blockType ? { type: blockType } : null,
-  })
-}
-
-export function listChildBlocks(pageId: string): Promise<Block[]> {
-  return request<Block[]>(`/blocks/${pageId}/children`)
 }
 
 export function listPageTree(): Promise<Block[]> {
@@ -117,12 +138,6 @@ export async function getBlockGql(id: string): Promise<Block> {
   if (result.error) throw new Error(result.error.message)
   if (!result.data?.block) throw new Error('Block not found')
   return result.data.block as Block
-}
-
-export async function getPageTreeGql(): Promise<Block[]> {
-  const result = await graphqlClient.query(PAGES_QUERY, {}).toPromise()
-  if (result.error) throw new Error(result.error.message)
-  return (result.data?.pages ?? []) as Block[]
 }
 
 export function movePage(
@@ -138,10 +153,6 @@ export function movePage(
 
 export function duplicatePage(id: string): Promise<Block> {
   return request<Block>(`/blocks/${id}/duplicate`, { method: 'POST' })
-}
-
-export function deletePage(id: string): Promise<void> {
-  return deleteBlock(id)
 }
 
 export function searchPages(query: string): Promise<Block[]> {
@@ -195,57 +206,4 @@ export function uploadFile(file: File): Promise<FileMetadata> {
 
 export function fileUrl(id: string): string {
   return `${API_BASE}/files/${id}`
-}
-
-export interface Comment {
-  id: string
-  blockId: string
-  discussionId: string
-  parentId: string | null
-  content: unknown
-  authorId: string | null
-  isResolved: boolean
-  isEdited: boolean
-  createdAt: string
-  updatedAt: string
-}
-
-export function createComment(body: {
-  blockId: string
-  discussionId: string
-  parentId?: string | null
-  content: unknown
-}): Promise<Comment> {
-  return request<Comment>('/comments', {
-    method: 'POST',
-    body,
-  })
-}
-
-export function listBlockComments(blockId: string): Promise<Comment[]> {
-  return request<Comment[]>(`/comments/block/${blockId}`)
-}
-
-export function updateComment(id: string, content: unknown): Promise<Comment> {
-  return request<Comment>(`/comments/${id}`, {
-    method: 'PATCH',
-    body: { content },
-  })
-}
-
-export function resolveDiscussion(
-  discussionId: string,
-  resolved: boolean,
-): Promise<{ updated: number }> {
-  return request<{ updated: number }>(
-    `/comments/discussion/${discussionId}/resolve`,
-    {
-      method: 'PATCH',
-      body: { resolved },
-    },
-  )
-}
-
-export function deleteComment(id: string): Promise<void> {
-  return request<void>(`/comments/${id}`, { method: 'DELETE' })
 }

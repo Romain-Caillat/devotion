@@ -1,4 +1,5 @@
 use crate::error::AppError;
+use devotion_shared::models::block::BlockType;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -6,9 +7,14 @@ use uuid::Uuid;
 #[serde(rename_all = "camelCase")]
 pub struct BlockRow {
     pub id: Uuid,
+    // Decoded from the Postgres `text` column via `TryFrom<String>` so
+    // downstream code (block_service, graphql) matches on the enum
+    // instead of doing `== "page"` string comparisons. The JSON wire
+    // format is unchanged — BlockType's serde implementation emits the
+    // same kebab-case strings as before.
     #[serde(rename = "type")]
-    #[sqlx(rename = "type")]
-    pub block_type: String,
+    #[sqlx(rename = "type", try_from = "String")]
+    pub block_type: BlockType,
     pub parent_id: Option<Uuid>,
     pub sort_order: f64,
     pub version: i64,
@@ -74,29 +80,6 @@ pub async fn merge_block_properties(
     Ok(row)
 }
 
-pub async fn create_child_block(
-    pool: &PgPool,
-    parent_id: Uuid,
-    block_type: &str,
-    properties: serde_json::Value,
-    sort_order: f64,
-) -> Result<BlockRow, AppError> {
-    let row = sqlx::query_as::<_, BlockRow>(
-        r#"
-        INSERT INTO blocks (type, parent_id, properties, sort_order, encryption_tier)
-        VALUES ($1, $2, $3, $4, 4)
-        RETURNING *
-        "#,
-    )
-    .bind(block_type)
-    .bind(parent_id)
-    .bind(properties)
-    .bind(sort_order)
-    .fetch_one(pool)
-    .await?;
-    Ok(row)
-}
-
 pub async fn soft_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> {
     let result = sqlx::query(
         "UPDATE blocks SET alive = false, version = version + 1 WHERE id = $1 AND alive = true",
@@ -110,64 +93,18 @@ pub async fn soft_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> 
     Ok(())
 }
 
-// PAGINATION TODO (Epic 2 — Structured Databases & Views):
-// This endpoint returns an unbounded list. Safe in single-user MVP
-// because content blocks live in `page.properties.content` (JSONB)
-// and `parent_id` is rarely used at scale. Epic 2's table/kanban
-// views will introduce cursor-based pagination that we should apply
-// here uniformly.
-pub async fn list_children(pool: &PgPool, parent_id: Uuid) -> Result<Vec<BlockRow>, AppError> {
-    let rows = sqlx::query_as::<_, BlockRow>(
-        "SELECT * FROM blocks WHERE parent_id = $1 AND alive = true ORDER BY sort_order ASC",
-    )
-    .bind(parent_id)
-    .fetch_all(pool)
-    .await?;
-    Ok(rows)
-}
-
-pub async fn max_child_sort_order(pool: &PgPool, parent_id: Uuid) -> Result<f64, AppError> {
-    let row: (Option<f64>,) =
-        sqlx::query_as("SELECT MAX(sort_order) FROM blocks WHERE parent_id = $1 AND alive = true")
-            .bind(parent_id)
-            .fetch_one(pool)
-            .await?;
-    Ok(row.0.unwrap_or(0.0))
-}
-
-pub async fn next_sort_order_after(
-    pool: &PgPool,
-    parent_id: Uuid,
-    after: f64,
-) -> Result<Option<f64>, AppError> {
-    let row: (Option<f64>,) = sqlx::query_as(
-        "SELECT MIN(sort_order) FROM blocks WHERE parent_id = $1 AND alive = true AND sort_order > $2",
-    )
-    .bind(parent_id)
-    .bind(after)
-    .fetch_one(pool)
-    .await?;
-    Ok(row.0)
-}
-
-// PAGINATION TODO (Epic 2): unbounded list — see list_children note.
-// The sidebar page tree needs every page to render hierarchy, so a
-// plain cursor won't work directly. Epic 2 will introduce lazy
-// expansion (load children on chevron open) for the sidebar and a
-// separate paginated endpoint for table/list views of pages.
-pub async fn list_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
-    let rows = sqlx::query_as::<_, BlockRow>(
-        "SELECT * FROM blocks WHERE type = 'page' AND alive = true ORDER BY created_at DESC",
-    )
-    .fetch_all(pool)
-    .await?;
-    Ok(rows)
-}
-
-// PAGINATION TODO (Epic 2): same — lazy-expand the sidebar instead.
+// PAGINATION TODO (Epic 2): lazy-expand the sidebar instead of loading every
+// top-level navigable block up-front.
+//
+// Despite the name "list_page_tree", this returns ALL top-level navigable
+// blocks the sidebar needs to render — pages AND collections (databases).
+// Collections appear in the sidebar alongside pages so users can navigate
+// to them after a refresh. The name is historical; renaming would touch
+// the REST handler, the GraphQL resolver, the frontend client, and a
+// handful of tests, which is out of scope for Story 2.1.
 pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     let rows = sqlx::query_as::<_, BlockRow>(
-        "SELECT * FROM blocks WHERE type = 'page' AND alive = true ORDER BY parent_id NULLS FIRST, sort_order ASC",
+        "SELECT * FROM blocks WHERE type IN ('page', 'collection') AND alive = true ORDER BY parent_id NULLS FIRST, sort_order ASC",
     )
     .fetch_all(pool)
     .await?;
@@ -205,57 +142,6 @@ pub async fn is_descendant(
     .fetch_one(pool)
     .await?;
     Ok(row.0)
-}
-
-/// Fetch a block and all its descendants in a single query using PostgreSQL
-/// `WITH RECURSIVE`. Returns a flat list ordered by depth ascending then
-/// `sort_order` ascending, so children always appear after their parent.
-///
-/// `max_depth` is clamped to `0..=20` to prevent pathological requests:
-/// `depth = 0` returns only the root block, `depth = 1` adds its direct
-/// children, etc. An `alive = false` block anywhere in the subtree is
-/// skipped (so is the whole branch beneath it).
-pub async fn list_subtree(
-    pool: &PgPool,
-    root_id: Uuid,
-    max_depth: i32,
-) -> Result<Vec<BlockRow>, AppError> {
-    let max_depth = max_depth.clamp(0, 20);
-    let rows = sqlx::query_as::<_, BlockRow>(
-        r#"
-        WITH RECURSIVE tree AS (
-            SELECT
-                id, type, parent_id, sort_order, version, properties,
-                encryption_tier, alive, created_by, updated_by,
-                created_at, updated_at,
-                0 AS depth
-            FROM blocks
-            WHERE id = $1 AND alive = true
-
-            UNION ALL
-
-            SELECT
-                b.id, b.type, b.parent_id, b.sort_order, b.version, b.properties,
-                b.encryption_tier, b.alive, b.created_by, b.updated_by,
-                b.created_at, b.updated_at,
-                t.depth + 1 AS depth
-            FROM blocks b
-            INNER JOIN tree t ON b.parent_id = t.id
-            WHERE b.alive = true AND t.depth < $2
-        )
-        SELECT
-            id, type, parent_id, sort_order, version, properties,
-            encryption_tier, alive, created_by, updated_by,
-            created_at, updated_at
-        FROM tree
-        ORDER BY depth ASC, sort_order ASC
-        "#,
-    )
-    .bind(root_id)
-    .bind(max_depth)
-    .fetch_all(pool)
-    .await?;
-    Ok(rows)
 }
 
 // PAGINATION TODO (Epic 2): unbounded trash list. Acceptable for MVP
@@ -298,25 +184,111 @@ pub async fn permanent_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppEr
 }
 
 pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, AppError> {
-    // Search page titles using trigram similarity, falling back to ILIKE
-    let pattern = format!("%{query}%");
+    // LIKE metacharacters in the user-supplied `query` are escaped before
+    // being wrapped in `%...%` so a caller typing `100%` or `foo_bar`
+    // matches literal `%` / `_` instead of turning into a wildcard that
+    // widens the result set. The `\\` escape char is declared via
+    // `ESCAPE '\'` in the SQL so Postgres knows to unescape our pairs.
+    let escaped = query
+        .replace('\\', r"\\")
+        .replace('%', r"\%")
+        .replace('_', r"\_");
+    let pattern = format!("%{escaped}%");
+    let prefix_pattern = format!("{escaped}%");
     let rows = sqlx::query_as::<_, BlockRow>(
         r#"
         SELECT * FROM blocks
         WHERE type = 'page'
           AND alive = true
-          AND (properties->>'title') ILIKE $1
+          AND (properties->>'title') ILIKE $1 ESCAPE '\'
         ORDER BY
-          CASE WHEN (properties->>'title') ILIKE $2 THEN 0 ELSE 1 END,
+          CASE WHEN (properties->>'title') ILIKE $2 ESCAPE '\' THEN 0 ELSE 1 END,
           updated_at DESC
         LIMIT 50
         "#,
     )
     .bind(&pattern)
-    .bind(format!("{query}%"))
+    .bind(&prefix_pattern)
     .fetch_all(pool)
     .await?;
     Ok(rows)
+}
+
+/// Atomically read a collection block, run `mutate` on its current schema,
+/// and persist the result — all inside a single transaction that holds a
+/// row-level lock on the target block via `SELECT … FOR UPDATE`.
+///
+/// This closes the lost-update race that a plain read-modify-write would
+/// expose: without `FOR UPDATE`, two concurrent `add_property` calls each
+/// read schema `[A]`, each append independently to `[A,B]` and `[A,C]`,
+/// and the second `jsonb_set` silently overwrites the first. With this
+/// helper, the second transaction blocks until the first commits, then
+/// reads the updated schema and validates against the post-update state.
+///
+/// `mutate` receives the current schema as a `serde_json::Value` (so it
+/// can be parsed by the caller's typed deserializer) and must return the
+/// new schema as a `serde_json::Value`. Validation errors raised inside
+/// the closure propagate out and abort the transaction (rollback).
+///
+/// Returns `NotFound` if the block doesn't exist, is soft-deleted, or is
+/// not of type `"collection"`. Type-checking lives here (not in the
+/// caller) because the lock must be held when we read the type — checking
+/// before opening the transaction would be a TOCTOU.
+pub async fn with_schema_locked<F>(
+    pool: &PgPool,
+    id: Uuid,
+    mutate: F,
+) -> Result<BlockRow, AppError>
+where
+    F: FnOnce(serde_json::Value) -> Result<serde_json::Value, AppError>,
+{
+    let mut tx = pool.begin().await?;
+
+    // Lock the row and read its current state. `FOR UPDATE` blocks any
+    // concurrent transaction trying to do the same, so we serialize the
+    // entire read-validate-write region per-row.
+    let row = sqlx::query_as::<_, BlockRow>(
+        r#"
+        SELECT * FROM blocks
+        WHERE id = $1 AND alive = true
+        FOR UPDATE
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Collection {id} not found")))?;
+
+    if row.block_type != BlockType::Collection {
+        return Err(AppError::NotFound(format!("Collection {id} not found")));
+    }
+
+    // Extract the current schema, hand it to the caller for mutation, and
+    // get the new one back. Any validation error aborts the transaction.
+    let current_schema = row
+        .properties
+        .get("schema")
+        .cloned()
+        .unwrap_or_else(|| serde_json::Value::Array(Vec::new()));
+    let new_schema = mutate(current_schema)?;
+
+    // Persist the new schema in the SAME transaction.
+    let updated = sqlx::query_as::<_, BlockRow>(
+        r#"
+        UPDATE blocks
+        SET properties = jsonb_set(properties, '{schema}', $2, true),
+            version = version + 1
+        WHERE id = $1 AND alive = true
+        RETURNING *
+        "#,
+    )
+    .bind(id)
+    .bind(new_schema)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok(updated)
 }
 
 pub async fn move_block(

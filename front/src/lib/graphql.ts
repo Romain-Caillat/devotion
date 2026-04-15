@@ -16,6 +16,14 @@ const wsClient = createWSClient({
 
 export const graphqlClient = new Client({
   url: '/api/graphql',
+  // Force POST for every query. `@urql/core` v5 changed the default from
+  // `false` to `"within-url-limit"`, which means small queries are sent
+  // as `GET /api/graphql?query=...`. Our backend serves the GraphiQL
+  // playground on `GET /api/graphql` (see main.rs), so a GET query comes
+  // back as an HTML page that urql then surfaces as a network error whose
+  // message is the raw GraphiQL HTML. Pinning `preferGetMethod: false`
+  // keeps every query on the POST path where `graphql_handler` lives.
+  preferGetMethod: false,
   exchanges: [
     cacheExchange,
     fetchExchange,

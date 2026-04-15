@@ -2,8 +2,22 @@ import { PageTree } from './PageTree'
 import { PageTreeSkeleton } from './PageTreeSkeleton'
 import { SidebarSection } from './SidebarSection'
 import type { Block } from '@/lib/types'
-import { FileText, PanelLeftClose, PanelLeft, Plus, Trash2 } from 'lucide-react'
+import {
+  Database,
+  FileText,
+  PanelLeftClose,
+  PanelLeft,
+  Plus,
+  Trash2,
+} from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 
+// Re-exported indirectly via Block import — kept here for clarity.
 interface SidebarProps {
   pages: Block[]
   activePage: string | undefined
@@ -12,7 +26,13 @@ interface SidebarProps {
   favorites?: string[]
   recent?: string[]
   onCreatePage: () => void
-  onSelectPage: (id: string) => void
+  onCreateDatabase: () => void
+  /**
+   * Called when the user picks a page or collection in the sidebar.
+   * Receives the full `Block` so the parent can branch on `block.type`
+   * without doing a stale lookup against an in-memory list.
+   */
+  onSelectPage: (target: Block) => void
   onMovePage?: (id: string, parentId: string | null, sortOrder: number) => void
   onDeletePage?: (id: string) => void
   onDuplicatePage?: (id: string) => void
@@ -31,6 +51,7 @@ export function Sidebar({
   favorites = [],
   recent = [],
   onCreatePage,
+  onCreateDatabase,
   onSelectPage,
   onMovePage,
   onDeletePage,
@@ -50,13 +71,24 @@ export function Sidebar({
       <div className="flex items-center justify-between p-3">
         <span className="text-sm font-semibold">Pages</span>
         <div className="flex items-center gap-0.5">
-          <button
-            onClick={onCreatePage}
-            className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label="New Page"
-          >
-            <Plus size={16} />
-          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+              aria-label="Create new"
+            >
+              <Plus size={16} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={onCreatePage}>
+                <FileText size={14} className="mr-2" />
+                New page
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={onCreateDatabase}>
+                <Database size={14} className="mr-2" />
+                New database
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <button
             onClick={onToggleCollapse}
             className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"

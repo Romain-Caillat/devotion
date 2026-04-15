@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { ChevronRight, FileText, GripVertical } from 'lucide-react'
+import { BlockIcon } from '@/components/BlockIcon'
 import {
   DndContext,
   DragOverlay,
@@ -12,55 +13,40 @@ import {
   type DragEndEvent,
   type DragMoveEvent,
 } from '@dnd-kit/core'
-import type { Block } from '@/lib/types'
+import { blockRoutePath, type Block } from '@/lib/types'
+import { blockTitle } from '@/lib/utils'
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
+import {
+  buildTree,
+  isDescendantOf,
+  type DropIntent,
+  type TreeNode,
+} from './pageTreeUtils'
 
-interface TreeNode {
-  page: Block
-  children: TreeNode[]
+/**
+ * Pick the row styling class based on drop/active state. Hoisted out of
+ * the JSX template so the ternary tower stays in one place.
+ */
+function rowStateClass(isDropInside: boolean, isActive: boolean): string {
+  if (isDropInside) return 'bg-primary/15 ring-1 ring-primary/40'
+  if (isActive) return 'bg-sidebar-accent text-sidebar-accent-foreground'
+  return 'text-sidebar-foreground hover:bg-sidebar-accent/50'
 }
-
-function buildTree(pages: Block[]): TreeNode[] {
-  const map = new Map<string, TreeNode>()
-  const roots: TreeNode[] = []
-
-  for (const page of pages) {
-    map.set(page.id, { page, children: [] })
-  }
-
-  for (const page of pages) {
-    const node = map.get(page.id)!
-    if (page.parentId && map.has(page.parentId)) {
-      map.get(page.parentId)!.children.push(node)
-    } else {
-      roots.push(node)
-    }
-  }
-
-  return roots
-}
-
-function isDescendantOf(pageId: string, potentialAncestorId: string, pages: Block[]): boolean {
-  const byId = new Map(pages.map((p) => [p.id, p]))
-  let current = byId.get(pageId)
-  while (current?.parentId) {
-    if (current.parentId === potentialAncestorId) return true
-    current = byId.get(current.parentId)
-  }
-  return false
-}
-
-type DropIntent = 'before' | 'inside' | 'after'
 
 interface PageTreeProps {
   pages: Block[]
   activePage: string | undefined
-  onSelectPage: (id: string) => void
+  /**
+   * Called with the full `Block` so the parent (App.tsx) can branch on
+   * `block.type` to route pages to `/page/:id` and collections to
+   * `/database/:id` without a stale lookup.
+   */
+  onSelectPage: (target: Block) => void
   onMovePage?: (id: string, parentId: string | null, sortOrder: number) => void
   onDeletePage?: (id: string) => void
   onDuplicatePage?: (id: string) => void
@@ -119,17 +105,10 @@ export function PageTree({
       const rect = overEl.getBoundingClientRect()
       const pointerEvent = activatorEvent as PointerEvent
       const currentY = pointerEvent.clientY + (event.delta?.y ?? 0)
-      const relativeY = currentY - rect.top
-      const ratio = relativeY / rect.height
+      const ratio = (currentY - rect.top) / rect.height
 
-      let intent: DropIntent
-      if (ratio < 0.25) {
-        intent = 'before'
-      } else if (ratio > 0.75) {
-        intent = 'after'
-      } else {
-        intent = 'inside'
-      }
+      const intent: DropIntent =
+        ratio < 0.25 ? 'before' : ratio > 0.75 ? 'after' : 'inside'
 
       setDropTarget({ id: overId, intent })
     },
@@ -192,7 +171,7 @@ export function PageTree({
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
     >
-      <ul role="tree" className="space-y-0.5">
+      <ul className="space-y-0.5">
         {tree.map((node) => (
           <DraggableTreeItem
             key={node.page.id}
@@ -216,7 +195,7 @@ export function PageTree({
         {activeDragPage && (
           <div className="flex items-center gap-1.5 rounded-md bg-sidebar-accent px-3 py-1.5 text-sm shadow-lg">
             <FileText size={14} className="text-muted-foreground" />
-            {(activeDragPage.properties.title as string) || 'Untitled'}
+            {blockTitle(activeDragPage)}
           </div>
         )}
       </DragOverlay>
@@ -231,7 +210,7 @@ interface DraggableTreeItemProps {
   activeId: string | null
   dropTarget: { id: string; intent: DropIntent } | null
   expanded: Set<string>
-  onSelectPage: (id: string) => void
+  onSelectPage: (target: Block) => void
   onToggleExpanded: (id: string) => void
   onDeletePage?: (id: string) => void
   onDuplicatePage?: (id: string) => void
@@ -260,8 +239,7 @@ function DraggableTreeItem({
   const isExpanded = expanded.has(page.id)
   const isActive = page.id === activePage
   const isDragging = page.id === activeId
-  const title = (page.properties.title as string) || 'Untitled'
-  const icon = (page.properties.icon as string) || null
+  const title = blockTitle(page)
 
   const isDropTarget = dropTarget?.id === page.id && !isDragging
   const dropIntent = isDropTarget ? dropTarget.intent : null
@@ -278,7 +256,6 @@ function DraggableTreeItem({
   return (
     <li
       ref={setDropRef}
-      role="treeitem"
       aria-expanded={hasChildren ? isExpanded : undefined}
       className={isDragging ? 'opacity-30' : ''}
     >
@@ -290,13 +267,10 @@ function DraggableTreeItem({
           render={
             <div
               data-tree-id={page.id}
-              className={`group flex items-center rounded-md py-1 pr-2 text-sm transition-colors ${
-                isDropTarget && dropIntent === 'inside'
-                  ? 'bg-primary/15 ring-1 ring-primary/40'
-                  : isActive
-                    ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-                    : 'text-sidebar-foreground hover:bg-sidebar-accent/50'
-              }`}
+              className={`group flex items-center rounded-md py-1 pr-2 text-sm transition-colors ${rowStateClass(
+                isDropTarget && dropIntent === 'inside',
+                isActive,
+              )}`}
               style={{ paddingLeft: `${depth * 16 + 4}px` }}
             />
           }
@@ -326,15 +300,11 @@ function DraggableTreeItem({
               className={`transition-transform duration-150 ${isExpanded ? 'rotate-90' : ''}`}
             />
           </button>
-          {icon ? (
-            <span className="mr-1.5 shrink-0 text-base leading-none" aria-hidden="true">{icon}</span>
-          ) : (
-            <FileText size={14} className="mr-1.5 shrink-0 text-muted-foreground" />
-          )}
+          <BlockIcon block={page} className="mr-1.5" />
           <button
             type="button"
             className="min-w-0 flex-1 truncate text-left"
-            onClick={() => onSelectPage(page.id)}
+            onClick={() => onSelectPage(page)}
           >
             {title}
           </button>
@@ -357,7 +327,7 @@ function DraggableTreeItem({
           )}
           <ContextMenuItem
             onClick={() => {
-              const url = `${window.location.origin}/page/${page.id}`
+              const url = `${window.location.origin}${blockRoutePath(page)}`
               navigator.clipboard?.writeText(url)
             }}
           >
@@ -377,7 +347,7 @@ function DraggableTreeItem({
         <div className="mx-2 h-0.5 rounded-full bg-primary" style={{ marginLeft: `${depth * 16 + 4}px` }} />
       )}
       {hasChildren && isExpanded && (
-        <ul role="group" className="space-y-0.5">
+        <ul className="space-y-0.5">
           {children.map((child) => (
             <DraggableTreeItem
               key={child.page.id}
@@ -401,6 +371,3 @@ function DraggableTreeItem({
     </li>
   )
 }
-
-export { buildTree }
-export type { TreeNode }

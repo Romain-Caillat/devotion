@@ -51,10 +51,5 @@ export function useRecentPages() {
     })
   }, [])
 
-  const clear = useCallback(() => {
-    setRecent([])
-    writeRecent([])
-  }, [])
-
-  return { recent, track, clear }
+  return { recent, track }
 }

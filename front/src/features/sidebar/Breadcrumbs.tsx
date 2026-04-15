@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react'
 import type { Block } from '@/lib/types'
+import { blockTitle } from '@/lib/utils'
 
 interface BreadcrumbsProps {
   pageId: string
@@ -29,7 +30,7 @@ export function Breadcrumbs({ pageId, pages, onSelectPage }: BreadcrumbsProps) {
     <nav aria-label="Breadcrumbs" className="mb-2 flex items-center gap-1 text-sm text-muted-foreground">
       {path.map((page, i) => {
         const isLast = i === path.length - 1
-        const title = (page.properties.title as string) || 'Untitled'
+        const title = blockTitle(page)
 
         return (
           <span key={page.id} className="flex items-center gap-1">

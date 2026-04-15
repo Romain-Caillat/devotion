@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 
 import { Plate, usePlateEditor } from 'platejs/react';
 import { MarkdownPlugin } from '@platejs/markdown';
 import type { Value } from 'platejs';
+import { toast } from 'sonner';
 
 import { Editor, EditorContainer } from '@/components/ui/editor';
 import { updateBlock } from '@/lib/api';
@@ -93,7 +94,6 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
             autoSelect: 'end',
           })
         } catch (err) {
-          // eslint-disable-next-line no-console
           console.error('[collab] YjsPlugin init failed:', err)
         }
       })
@@ -152,7 +152,12 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
             .then(() => {
               lastSavedRef.current = serialized;
             })
-            .catch(() => {});
+            .catch(() => {
+              // Match the title autosave contract: a sticky toast the
+              // user has to dismiss, so silent drops of editor content
+              // cannot go unnoticed.
+              toast.error('Failed to save', { duration: Infinity });
+            });
         }, AUTOSAVE_DELAY);
       },
       [pageId],
@@ -244,7 +249,7 @@ function nodeToHtml(node: { type?: string; children?: unknown[] }): string {
   }
 }
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

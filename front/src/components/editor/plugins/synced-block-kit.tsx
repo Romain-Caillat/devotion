@@ -6,6 +6,7 @@ import { PlateElement, type PlateElementProps } from 'platejs/react';
 import type { TElement } from 'platejs';
 import { Link2, RefreshCw } from 'lucide-react';
 import { getPage } from '@/lib/api';
+import { blockTitle } from '@/lib/utils';
 
 interface TSyncedBlockElement extends TElement {
   type: 'synced_block';
@@ -33,7 +34,7 @@ export function SyncedBlockElement(props: PlateElementProps<TSyncedBlockElement>
     setError(null);
     getPage(element.sourcePageId)
       .then((page) => {
-        setSourceTitle((page.properties.title as string) || 'Untitled');
+        setSourceTitle(blockTitle(page));
         setSourceIcon((page.properties.icon as string) || null);
       })
       .catch((e) => setError(e.message ?? 'Failed to load source'))
