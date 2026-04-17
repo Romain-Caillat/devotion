@@ -2,6 +2,17 @@
 
 Items identified during Epic 1 gap analysis (2026-04-11) that are deferred to later milestones.
 
+## Deferred from: code review of story-2-2-semantic-tags-decorators-behavioral-tags (2026-04-16)
+
+- **All REST endpoints (pages, blocks, collections, files, properties) are unauthenticated — IDOR risk** — no auth infrastructure exists. Creating properties/tags requires no session/token. Applies to ALL routes, not just Story 2.2. Requires a dedicated auth epic (JWT/session extractor + middleware + user model). [back/src/main.rs, all REST handlers]
+- **Controlled `<details>` race + `onToggle` stray events on popover unmount** — React 19 controlled `<details>` is fragile; the current `advancedOpen` state + `onToggle` workaround is acknowledged in Dev Notes. No concrete reproduction yet; revisit if test flakes appear. [front/src/features/database/PropertyEditor.tsx:243-250, 1536-1543]
+- **`TagChipField` `onChange(next)` cannot use functional updater — stale closure on rapid back-to-back chip toggles** — speculative under React 19 batching; convert `onChange` to accept `(prev) => next` if a real-world drop-tag bug surfaces. [front/src/features/database/TagChipField.tsx:35-41]
+- **Mid-air collision: another tab deletes/renames a property while `editingProperty` is open → 404 with no UI affordance to recover** — multi-tab concurrency outside MVP scope; today the popover stays open and Save 404s repeatedly. Belongs with the broader optimistic-concurrency story. [front/src/features/database/PropertyEditor.tsx:148-156, TableView.tsx]
+- **No optimistic-concurrency token (ETag/version) on schema mutations** — cross-cutting concern broader than this story; the same gap exists for Story 2.1's POST. Add when sharing/multi-tab editing arrives. [back/src/api/rest/collections.rs]
+- **Removing `tabIndex={0}` from `<th>` regresses Story 2.1's "header reachable for read-only screen-reader scan"** — every column header now promises an Edit action via the new `<button>`; users wanting to just read the column name still have to tab through the action button. Needs UX/a11y design discussion. [front/src/features/database/TableView.tsx]
+- **`<legend>` inside `border-0` fieldset may be inconsistently announced by some AT despite axe-core passing** — speculative; revisit if VoiceOver QA surfaces it. [front/src/features/database/TagChipField.tsx:44]
+- **No `max-h` / overflow on the chip flex container — overflows the popover when FR74 plugin tags arrive** — paired with FR74 (plugin-contributed tags), itself deferred. Add when the plugin-tag epic lands. [front/src/features/database/TagChipField.tsx:46]
+
 ## Deferred from: code review of story-2-1-create-database-with-schema (2026-04-13)
 
 - **Rename `db::list_page_tree` to reflect that it returns pages AND collections** — the function name is acknowledged-wrong in its own doc comment. Renaming touches the REST handler, GraphQL resolver, frontend client, and several tests. File when the next refactor sweep on the sidebar tree happens.

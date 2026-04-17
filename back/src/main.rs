@@ -136,7 +136,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route(
             "/api/blocks/{id}/properties",
-            post(api::rest::collections::add_property),
+            post(api::rest::collections::add_property)
+                .patch(api::rest::collections::update_property_tags),
         )
         .route(
             // Keep this limit aligned with MAX_SIZE in file_service::store_file

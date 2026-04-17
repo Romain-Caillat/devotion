@@ -103,11 +103,6 @@ const PROPERTY_TYPE_DEFS = [
 
 export type PropertyType = (typeof PROPERTY_TYPE_DEFS)[number]['id']
 
-export interface Property {
-  name: string
-  type: PropertyType
-}
-
 export const ALL_PROPERTY_TYPES: readonly PropertyType[] = PROPERTY_TYPE_DEFS.map(
   (d) => d.id,
 )
@@ -119,3 +114,172 @@ export const DISABLED_PROPERTY_TYPES: ReadonlySet<PropertyType> = new Set(
 export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = Object.fromEntries(
   PROPERTY_TYPE_DEFS.map((d) => [d.id, d.label]),
 ) as Record<PropertyType, string>
+
+/**
+ * Semantic tags mirror `devotion_shared::models::property::SemanticTag`.
+ * Story 2.2 surfaces these in the PropertyEditor's Advanced section so
+ * the user can annotate which column drives which cross-database query
+ * (global calendar, transversal views, LLM retrieval).
+ *
+ * Single source of truth: the `*_DEFS` array below. Adding a new tag is
+ * a one-line change — the union type, the ordered list, the label map,
+ * and the description map all regenerate automatically.
+ */
+const SEMANTIC_TAG_DEFS = [
+  {
+    id: 'is-deadline',
+    label: 'Deadline',
+    description: 'Date properties that appear in the global calendar',
+  },
+  {
+    id: 'is-event',
+    label: 'Event',
+    description: 'Calendar events aggregated in transversal views',
+  },
+  {
+    id: 'is-location',
+    label: 'Location',
+    description: 'Addresses and places for geospatial queries',
+  },
+  {
+    id: 'is-amount',
+    label: 'Amount',
+    description: 'Monetary values — aggregated across databases',
+  },
+  {
+    id: 'is-person',
+    label: 'Person',
+    description: 'People / relation targets for CRM-style queries',
+  },
+  {
+    id: 'is-status',
+    label: 'Status',
+    description: 'Workflow status values (paid, overdue, pending...)',
+  },
+] as const
+
+export type SemanticTag = (typeof SEMANTIC_TAG_DEFS)[number]['id']
+
+export const ALL_SEMANTIC_TAGS: readonly SemanticTag[] = SEMANTIC_TAG_DEFS.map(
+  (d) => d.id,
+)
+
+export const SEMANTIC_TAG_LABELS: Record<SemanticTag, string> = Object.fromEntries(
+  SEMANTIC_TAG_DEFS.map((d) => [d.id, d.label]),
+) as Record<SemanticTag, string>
+
+export const SEMANTIC_TAG_DESCRIPTIONS: Record<SemanticTag, string> = Object.fromEntries(
+  SEMANTIC_TAG_DEFS.map((d) => [d.id, d.description]),
+) as Record<SemanticTag, string>
+
+/**
+ * Decorators mirror `devotion_shared::models::property::Decorator`.
+ *
+ * Story 2.2 persists the labels but does NOT yet enforce them at
+ * runtime — the encryption pipeline (zero-knowledge / encrypted-*) is
+ * Epic 4, workflow is Epic 8, auto-captured is Epic 7.
+ */
+const DECORATOR_DEFS = [
+  {
+    id: 'zero-knowledge',
+    label: 'Zero-knowledge',
+    description: 'Client-side encrypted — the server cannot read this column',
+  },
+  {
+    id: 'encrypted-server',
+    label: 'Server-encrypted',
+    description: 'Encrypted on the server with an audit log on every access',
+  },
+  {
+    id: 'encrypted-rest',
+    label: 'Encrypted at rest',
+    description: 'Encrypted by the database storage layer',
+  },
+  {
+    id: 'workflow',
+    label: 'Workflow',
+    description: 'Changes trigger automation workflows',
+  },
+  {
+    id: 'auto-captured',
+    label: 'Auto-captured',
+    description: 'Filled automatically by the capture pipeline',
+  },
+] as const
+
+export type Decorator = (typeof DECORATOR_DEFS)[number]['id']
+
+export const ALL_DECORATORS: readonly Decorator[] = DECORATOR_DEFS.map((d) => d.id)
+
+export const DECORATOR_LABELS: Record<Decorator, string> = Object.fromEntries(
+  DECORATOR_DEFS.map((d) => [d.id, d.label]),
+) as Record<Decorator, string>
+
+export const DECORATOR_DESCRIPTIONS: Record<Decorator, string> = Object.fromEntries(
+  DECORATOR_DEFS.map((d) => [d.id, d.description]),
+) as Record<Decorator, string>
+
+/**
+ * Behavioral tags mirror `devotion_shared::models::property::BehavioralTag`.
+ * The architecture doc calls these `tags`; we rename to `behavioralTags`
+ * at the implementation layer to disambiguate from semantic tags.
+ *
+ * Story 2.2 persists the labels; runtime enforcement is deferred:
+ *   - `required` blocks empty entries only once Story 2.3 lands entry values
+ *   - `indexed` drives the Epic 5 semantic index
+ *   - `shared` drives the Epic 4 Zanzibar grants
+ *   - `deprecated` is a display hint for a future polish story
+ */
+const BEHAVIORAL_TAG_DEFS = [
+  {
+    id: 'required',
+    label: 'Required',
+    description: 'Cannot be empty on an entry',
+  },
+  {
+    id: 'indexed',
+    label: 'Indexed',
+    description: 'Fast to search and filter',
+  },
+  {
+    id: 'shared',
+    label: 'Shared',
+    description: 'Visible to the household group by default',
+  },
+  {
+    id: 'deprecated',
+    label: 'Deprecated',
+    description: 'Legacy — hidden from new entries',
+  },
+] as const
+
+export type BehavioralTag = (typeof BEHAVIORAL_TAG_DEFS)[number]['id']
+
+export const ALL_BEHAVIORAL_TAGS: readonly BehavioralTag[] = BEHAVIORAL_TAG_DEFS.map(
+  (d) => d.id,
+)
+
+export const BEHAVIORAL_TAG_LABELS: Record<BehavioralTag, string> = Object.fromEntries(
+  BEHAVIORAL_TAG_DEFS.map((d) => [d.id, d.label]),
+) as Record<BehavioralTag, string>
+
+export const BEHAVIORAL_TAG_DESCRIPTIONS: Record<BehavioralTag, string> =
+  Object.fromEntries(
+    BEHAVIORAL_TAG_DEFS.map((d) => [d.id, d.description]),
+  ) as Record<BehavioralTag, string>
+
+/**
+ * Database property column. The three tag fields are optional on the
+ * TypeScript side because the backend omits empty arrays from the wire
+ * format (Rust-side `skip_serializing_if = "Vec::is_empty"`), so a
+ * property stored without tags arrives with those keys simply absent.
+ * Runtime-validate via `parseSchema` in TableView before trusting the
+ * shape.
+ */
+export interface Property {
+  name: string
+  type: PropertyType
+  semanticTags?: SemanticTag[]
+  decorators?: Decorator[]
+  behavioralTags?: BehavioralTag[]
+}

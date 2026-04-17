@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import axe from 'axe-core'
 import { TableView } from './TableView'
@@ -6,6 +6,7 @@ import type { Block } from '@/lib/types'
 
 vi.mock('@/lib/api', () => ({
   addProperty: vi.fn(),
+  updatePropertyTags: vi.fn(),
 }))
 
 function makeCollection(schema: { name: string; type: string }[]): Block {
@@ -78,6 +79,96 @@ describe('TableView', () => {
       { name: 'Title', type: 'text' },
       { name: 'Amount', type: 'number' },
     ])
+    const { container } = render(
+      <TableView collection={collection} onCollectionUpdated={vi.fn()} />,
+    )
+    const results = await axe.run(container)
+    expect(results.violations).toEqual([])
+  })
+
+  // ---------------------------------------------------------------------
+  // Story 2.2 — column-header edit affordance + semantic-tag indicator
+  // ---------------------------------------------------------------------
+
+  it('untagged column header has a bare "Edit property X" accessible name', () => {
+    const collection = makeCollection([{ name: 'Title', type: 'text' }])
+    render(<TableView collection={collection} onCollectionUpdated={vi.fn()} />)
+    // AC8 negative: when no tags are present, the indicator must be absent
+    // and the accessible name carries NO "marked as" suffix.
+    const button = screen.getByRole('button', { name: 'Edit property Title' })
+    expect(button).toBeInTheDocument()
+  })
+
+  it('tagged column header surfaces the semantic tags in the accessible name', () => {
+    const collection: Block = {
+      ...makeCollection([]),
+      properties: {
+        schema: [
+          { name: 'Title', type: 'text' },
+          {
+            name: 'Due Date',
+            type: 'date',
+            semanticTags: ['is-deadline'],
+          },
+        ],
+      },
+    }
+    render(<TableView collection={collection} onCollectionUpdated={vi.fn()} />)
+    // The button's accessible name includes the human-readable label,
+    // NOT the raw `is-deadline` identifier.
+    expect(
+      screen.getByRole('button', {
+        name: 'Edit property Due Date - marked as Deadline',
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('opens the edit-mode PropertyEditor when a column header button is clicked', async () => {
+    const collection: Block = {
+      ...makeCollection([]),
+      properties: {
+        schema: [
+          { name: 'Title', type: 'text' },
+          {
+            name: 'Due Date',
+            type: 'date',
+            semanticTags: ['is-deadline'],
+          },
+        ],
+      },
+    }
+    render(<TableView collection={collection} onCollectionUpdated={vi.fn()} />)
+    const button = screen.getByRole('button', {
+      name: 'Edit property Due Date - marked as Deadline',
+    })
+    fireEvent.click(button)
+
+    // The edit-mode editor is rendered inside the popover portal.
+    // Verify the name input is pre-filled with "Due Date" — which is a
+    // stronger signal than just "popover opened" because it also proves
+    // `editingProperty` was threaded through correctly.
+    const nameInput = (await screen.findByPlaceholderText(
+      'Property name',
+    )) as HTMLInputElement
+    expect(nameInput.value).toBe('Due Date')
+    expect(nameInput.readOnly).toBe(true)
+  })
+
+  it('mixed tagged/untagged schema passes axe-core', async () => {
+    const collection: Block = {
+      ...makeCollection([]),
+      properties: {
+        schema: [
+          { name: 'Title', type: 'text' },
+          {
+            name: 'Amount',
+            type: 'number',
+            semanticTags: ['is-amount'],
+            behavioralTags: ['required'],
+          },
+        ],
+      },
+    }
     const { container } = render(
       <TableView collection={collection} onCollectionUpdated={vi.fn()} />,
     )

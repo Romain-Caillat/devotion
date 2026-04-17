@@ -6,9 +6,10 @@ import type { Block, Property } from '@/lib/types'
 
 vi.mock('@/lib/api', () => ({
   addProperty: vi.fn(),
+  updatePropertyTags: vi.fn(),
 }))
 
-import { addProperty } from '@/lib/api'
+import { addProperty, updatePropertyTags } from '@/lib/api'
 
 const collectionId = 'collection-uuid-1'
 const baseSchema: Property[] = [{ name: 'Title', type: 'text' }]
@@ -99,7 +100,11 @@ describe('PropertyEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
 
     await waitFor(() => {
-      expect(addProperty).toHaveBeenCalledWith(collectionId, 'Amount', 'number')
+      expect(addProperty).toHaveBeenCalledWith(collectionId, 'Amount', 'number', {
+        semanticTags: [],
+        decorators: [],
+        behavioralTags: [],
+      })
     })
     await waitFor(() => {
       expect(onPropertyAdded).toHaveBeenCalledWith(updatedBlock)
@@ -215,6 +220,169 @@ describe('PropertyEditor', () => {
         'button-name': { enabled: true },
       },
     })
+    const realViolations = results.violations.filter(
+      (v) =>
+        !v.nodes.every((n) =>
+          n.html.includes('data-base-ui-focus-guard'),
+        ),
+    )
+    expect(realViolations).toEqual([])
+  })
+
+  // ---------------------------------------------------------------------
+  // Story 2.2 — Advanced section (Semantic Tags / Decorators / Behavioral)
+  // ---------------------------------------------------------------------
+
+  it('renders an Advanced section collapsed by default in create mode', async () => {
+    renderEditor()
+    fireEvent.click(screen.getByRole('button', { name: 'Add property' }))
+    await screen.findByPlaceholderText('Property name')
+    const details = document.querySelector('details') as HTMLDetailsElement | null
+    expect(details).not.toBeNull()
+    expect(details!.open).toBe(false)
+  })
+
+  it('reveals three fieldset groups when the Advanced section is expanded', async () => {
+    renderEditor()
+    fireEvent.click(screen.getByRole('button', { name: 'Add property' }))
+    await screen.findByPlaceholderText('Property name')
+    const summary = document.querySelector('summary') as HTMLElement
+    fireEvent.click(summary)
+    // <fieldset> has implicit role "group"; its accessible name comes
+    // from the <legend>.
+    expect(screen.getByRole('group', { name: 'Semantic Tags' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Decorators' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('group', { name: 'Behavioral Tags' }),
+    ).toBeInTheDocument()
+  })
+
+  it('submits tags from three different Advanced groups with the property', async () => {
+    vi.mocked(addProperty).mockResolvedValueOnce(updatedBlock)
+    renderEditor()
+    fireEvent.click(screen.getByRole('button', { name: 'Add property' }))
+    const nameInput = await screen.findByPlaceholderText('Property name')
+    fireEvent.change(nameInput, { target: { value: 'Due Date' } })
+    fireEvent.change(screen.getByLabelText('Property type'), {
+      target: { value: 'date' },
+    })
+
+    // Expand Advanced.
+    fireEvent.click(document.querySelector('summary') as HTMLElement)
+
+    // Toggle one chip from each group.
+    fireEvent.click(screen.getByRole('checkbox', { name: /Deadline/i }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /Encrypted at rest/i }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /Required/i }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+
+    await waitFor(() => {
+      expect(addProperty).toHaveBeenCalledWith(collectionId, 'Due Date', 'date', {
+        semanticTags: ['is-deadline'],
+        decorators: ['encrypted-rest'],
+        behavioralTags: ['required'],
+      })
+    })
+  })
+
+  it('clicking a chip twice returns it to unselected (UI-level dedup)', async () => {
+    vi.mocked(addProperty).mockResolvedValueOnce(updatedBlock)
+    renderEditor()
+    fireEvent.click(screen.getByRole('button', { name: 'Add property' }))
+    const nameInput = await screen.findByPlaceholderText('Property name')
+    fireEvent.change(nameInput, { target: { value: 'Amount' } })
+    fireEvent.change(screen.getByLabelText('Property type'), {
+      target: { value: 'number' },
+    })
+    fireEvent.click(document.querySelector('summary') as HTMLElement)
+
+    const amountChip = screen.getByRole('checkbox', { name: /Amount/i })
+    fireEvent.click(amountChip)
+    fireEvent.click(amountChip) // toggle off
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+
+    await waitFor(() => {
+      expect(addProperty).toHaveBeenCalledWith(collectionId, 'Amount', 'number', {
+        semanticTags: [],
+        decorators: [],
+        behavioralTags: [],
+      })
+    })
+  })
+
+  it('edit mode: pre-fills name/type as read-only and chip state', async () => {
+    vi.mocked(updatePropertyTags).mockResolvedValueOnce(updatedBlock)
+    const onPropertyAdded = vi.fn()
+    render(
+      <PropertyEditor
+        collectionId={collectionId}
+        existingSchema={baseSchema}
+        onPropertyAdded={onPropertyAdded}
+        editingProperty={{
+          name: 'Due Date',
+          type: 'date',
+          semanticTags: ['is-deadline'],
+        }}
+      />,
+    )
+
+    // The edit-mode trigger is a header-style button — click it to open.
+    fireEvent.click(screen.getByRole('button', { name: /Edit property Due Date/ }))
+
+    // Name and type fields are rendered pre-filled and read-only / disabled.
+    const nameInput = (await screen.findByPlaceholderText(
+      'Property name',
+    )) as HTMLInputElement
+    expect(nameInput.value).toBe('Due Date')
+    expect(nameInput.readOnly).toBe(true)
+    const typeSelect = screen.getByLabelText('Property type') as HTMLSelectElement
+    expect(typeSelect.value).toBe('date')
+    expect(typeSelect.disabled).toBe(true)
+
+    // Advanced is expanded by default in edit mode.
+    const details = document.querySelector('details') as HTMLDetailsElement
+    expect(details.open).toBe(true)
+
+    // Pre-checked chip reflects the editingProperty.semanticTags.
+    const deadlineChip = screen.getByRole('checkbox', {
+      name: /Deadline/i,
+    }) as HTMLInputElement
+    expect(deadlineChip.checked).toBe(true)
+
+    // Toggle an additional chip and click Save.
+    fireEvent.click(screen.getByRole('checkbox', { name: /Indexed/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(updatePropertyTags).toHaveBeenCalledWith(collectionId, 'Due Date', {
+        semanticTags: ['is-deadline'],
+        decorators: [],
+        behavioralTags: ['indexed'],
+      })
+    })
+    await waitFor(() => {
+      expect(onPropertyAdded).toHaveBeenCalledWith(updatedBlock)
+    })
+    // addProperty must NOT be called in edit mode.
+    expect(addProperty).not.toHaveBeenCalled()
+  })
+
+  it('passes axe-core on the fully expanded Advanced section with chips selected', async () => {
+    renderEditor()
+    fireEvent.click(screen.getByRole('button', { name: 'Add property' }))
+    await screen.findByPlaceholderText('Property name')
+    fireEvent.click(document.querySelector('summary') as HTMLElement)
+    // Select a chip from each group.
+    fireEvent.click(screen.getByRole('checkbox', { name: /Deadline/i }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /Workflow/i }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /Indexed/i }))
+
+    const popoverContent = document.querySelector(
+      '[data-slot="popover-content"]',
+    ) as HTMLElement | null
+    expect(popoverContent).not.toBeNull()
+    const results = await axe.run(popoverContent!)
     const realViolations = results.violations.filter(
       (v) =>
         !v.nodes.every((n) =>

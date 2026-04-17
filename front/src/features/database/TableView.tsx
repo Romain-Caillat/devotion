@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { PropertyEditor } from './PropertyEditor'
-import type { Block, Property } from '@/lib/types'
+import { type Block, type Property } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 
 interface TableViewProps {
@@ -43,12 +43,6 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
           <h1 className="text-2xl font-semibold text-foreground">
             {blockTitle(collection, 'Untitled database')}
           </h1>
-          {/*
-            "+ Add property" lives in a toolbar above the table, not
-            inside a <th> — interactive controls inside header cells are
-            an a11y anti-pattern (screen readers double-announce them as
-            both column headers and buttons).
-          */}
           <PropertyEditor
             collectionId={collection.id}
             existingSchema={schema}
@@ -67,14 +61,14 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
                   <th
                     key={property.name}
                     scope="col"
-                    // tabIndex={0} so column headers are reachable via
-                    // sequential keyboard navigation (AC7 "table is
-                    // keyboard-navigable"). Native <th> elements are not
-                    // focusable by default.
-                    tabIndex={0}
-                    className="px-3 py-2 text-left text-xs font-medium text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                    className="p-0 text-left text-xs font-medium text-muted-foreground"
                   >
-                    {property.name}
+                    <PropertyEditor
+                      collectionId={collection.id}
+                      existingSchema={schema}
+                      onPropertyAdded={onCollectionUpdated}
+                      editingProperty={property}
+                    />
                   </th>
                 ))}
               </tr>
@@ -122,11 +116,35 @@ function parseSchema(properties: Record<string, unknown>): SchemaParseResult {
   }
   const badIndex = schema.findIndex((entry) => {
     if (typeof entry !== 'object' || entry === null) return true
-    const { name, type } = entry as { name?: unknown; type?: unknown }
-    return typeof name !== 'string' || typeof type !== 'string'
+    const { name, type, semanticTags, decorators, behavioralTags } = entry as Record<
+      string,
+      unknown
+    >
+    if (typeof name !== 'string' || typeof type !== 'string') return true
+    return (
+      isBadTagField(semanticTags) ||
+      isBadTagField(decorators) ||
+      isBadTagField(behavioralTags)
+    )
   })
   if (badIndex !== -1) {
-    return { kind: 'error', message: `entry ${badIndex} is not a {name, type} object` }
+    const entry = schema[badIndex] as Record<string, unknown> | null
+    const field = entry
+      ? isBadTagField(entry.semanticTags)
+        ? 'semanticTags'
+        : isBadTagField(entry.decorators)
+          ? 'decorators'
+          : isBadTagField(entry.behavioralTags)
+            ? 'behavioralTags'
+            : 'name or type'
+      : 'entry'
+    return { kind: 'error', message: `entry ${badIndex}: invalid ${field}` }
   }
   return { kind: 'ok', value: schema as Property[] }
+}
+
+function isBadTagField(value: unknown): boolean {
+  if (value === undefined) return false
+  if (!Array.isArray(value)) return true
+  return value.some((item) => typeof item !== 'string')
 }

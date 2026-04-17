@@ -1,4 +1,10 @@
-import type { Block } from './types'
+import type {
+  BehavioralTag,
+  Block,
+  Decorator,
+  PropertyType,
+  SemanticTag,
+} from './types'
 import { graphqlClient } from './graphql'
 import { BLOCK_QUERY } from './queries'
 
@@ -99,14 +105,44 @@ export function createDatabase(): Promise<Block> {
   return request<Block>('/blocks/collections', { method: 'POST' })
 }
 
+export interface PropertyTagOptions {
+  semanticTags?: SemanticTag[]
+  decorators?: Decorator[]
+  behavioralTags?: BehavioralTag[]
+}
+
 export function addProperty(
   collectionId: string,
   name: string,
-  type: string,
+  type: PropertyType,
+  options?: PropertyTagOptions,
 ): Promise<Block> {
+  // Omit empty tag arrays so the wire payload stays bit-identical to
+  // Story 2.1 when no tags are provided — backend `skip_serializing_if`
+  // mirrors this behavior, and existing tests assert the minimal shape.
+  const body: Record<string, unknown> = { name, type }
+  if (options?.semanticTags?.length) body.semanticTags = options.semanticTags
+  if (options?.decorators?.length) body.decorators = options.decorators
+  if (options?.behavioralTags?.length) body.behavioralTags = options.behavioralTags
+
   return request<Block>(`/blocks/${collectionId}/properties`, {
     method: 'POST',
-    body: { name, type },
+    body,
+  })
+}
+
+export function updatePropertyTags(
+  collectionId: string,
+  name: string,
+  tags: {
+    semanticTags: SemanticTag[]
+    decorators: Decorator[]
+    behavioralTags: BehavioralTag[]
+  },
+): Promise<Block> {
+  return request<Block>(`/blocks/${collectionId}/properties`, {
+    method: 'PATCH',
+    body: { name, ...tags },
   })
 }
 

@@ -1,56 +1,120 @@
 import { useEffect, useRef, useState } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { addProperty } from '@/lib/api'
+import { addProperty, updatePropertyTags } from '@/lib/api'
 import { errorMessage } from '@/lib/utils'
 import {
+  ALL_BEHAVIORAL_TAGS,
+  ALL_DECORATORS,
   ALL_PROPERTY_TYPES,
+  ALL_SEMANTIC_TAGS,
+  BEHAVIORAL_TAG_DESCRIPTIONS,
+  BEHAVIORAL_TAG_LABELS,
+  DECORATOR_DESCRIPTIONS,
+  DECORATOR_LABELS,
   DISABLED_PROPERTY_TYPES,
   PROPERTY_TYPE_LABELS,
+  SEMANTIC_TAG_DESCRIPTIONS,
+  SEMANTIC_TAG_LABELS,
+  type BehavioralTag,
   type Block,
+  type Decorator,
   type Property,
   type PropertyType,
+  type SemanticTag,
 } from '@/lib/types'
-import { Plus } from 'lucide-react'
+import { Plus, Tag } from 'lucide-react'
+import { TagChipField } from './TagChipField'
 
 interface PropertyEditorProps {
   collectionId: string
   existingSchema: Property[]
   onPropertyAdded: (updated: Block) => void
+  /**
+   * When set, the editor opens in EDIT mode for the given property and
+   * the trigger is rendered as a column-header button. Otherwise it
+   * opens in CREATE mode with the "+ Add property" trigger.
+   */
+  editingProperty?: Property | null
+}
+
+function hasSemanticTags(property: Property): boolean {
+  return (property.semanticTags?.length ?? 0) > 0
+}
+
+function buildHeaderAccessibleName(property: Property): string {
+  const base = `Edit property ${property.name}`
+  const tags = property.semanticTags ?? []
+  if (tags.length === 0) return base
+  const labels = tags.map((t) => SEMANTIC_TAG_LABELS[t] ?? t).join(', ')
+  return `${base} - marked as ${labels}`
 }
 
 /**
- * Popover for adding a new property to a collection's schema.
+ * Popover for adding a new property to a collection's schema (create
+ * mode) or editing an existing property's semantic tags, decorators, and
+ * behavioral tags (edit mode — Story 2.2).
  *
- * Inline validation (non-empty name + case-insensitive duplicate check) is
- * for UX snappiness; the backend remains the authority for both rules.
+ * Inline validation (non-empty name + case-insensitive duplicate check)
+ * is for UX snappiness; the backend remains the authority for both rules.
  * Disabled property types (Formula, Rollup, ApiEmbed) are visible in the
- * picker but cannot be selected — the option carries an explanatory tooltip.
+ * picker but cannot be selected.
+ *
+ * The Advanced section is implemented as a controlled `<details>` pair
+ * so React 19's rerender cycle does not snap the section back open after
+ * the user collapses it.
  */
 export function PropertyEditor({
   collectionId,
   existingSchema,
   onPropertyAdded,
+  editingProperty,
 }: PropertyEditorProps) {
+  const isEditMode = editingProperty != null
+
   const [open, setOpen] = useState(false)
+
   const [name, setName] = useState('')
   const [type, setType] = useState<PropertyType>('text')
+  const [semanticTags, setSemanticTags] = useState<SemanticTag[]>([])
+  const [decorators, setDecorators] = useState<Decorator[]>([])
+  const [behavioralTags, setBehavioralTags] = useState<BehavioralTag[]>([])
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const submittingRef = useRef(false)
   const nameInputRef = useRef<HTMLInputElement>(null)
+  const prevOpenRef = useRef(false)
 
-  // Reset form whenever the popover opens.
+  // Hydrate / reset state whenever the popover opens (or editingProperty
+  // changes while the popover is open).
   useEffect(() => {
-    if (open) {
+    const justOpened = open && !prevOpenRef.current
+    prevOpenRef.current = open
+    if (!open) return
+    if (editingProperty) {
+      setName(editingProperty.name)
+      setType(editingProperty.type)
+      setSemanticTags(editingProperty.semanticTags ?? [])
+      setDecorators(editingProperty.decorators ?? [])
+      setBehavioralTags(editingProperty.behavioralTags ?? [])
+      setAdvancedOpen(true)
+    } else {
       setName('')
       setType('text')
-      setError(null)
-      // The popover is portaled — focus the input on the next tick so the
-      // popup is mounted before we try to focus.
+      setSemanticTags([])
+      setDecorators([])
+      setBehavioralTags([])
+      setAdvancedOpen(false)
+    }
+    setError(null)
+    // Only steal focus on a genuine open transition (false → true).
+    if (justOpened) {
       requestAnimationFrame(() => nameInputRef.current?.focus())
     }
-  }, [open])
+  }, [open, editingProperty])
 
   const validateLocal = (value: string): string | null => {
+    if (isEditMode) return null
     const trimmed = value.trim()
     if (!trimmed) return 'Name is required'
     const duplicate = existingSchema.some(
@@ -63,36 +127,68 @@ export function PropertyEditor({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (submittingRef.current) return
     const validationError = validateLocal(name)
     if (validationError) {
       setError(validationError)
       return
     }
+    submittingRef.current = true
     setSubmitting(true)
     setError(null)
     try {
-      const updated = await addProperty(collectionId, name.trim(), type)
+      const updated = isEditMode
+        ? await updatePropertyTags(collectionId, editingProperty.name, {
+            semanticTags,
+            decorators,
+            behavioralTags,
+          })
+        : await addProperty(collectionId, name.trim(), type, {
+            semanticTags,
+            decorators,
+            behavioralTags,
+          })
       onPropertyAdded(updated)
       setOpen(false)
     } catch (e) {
-      const message = errorMessage(e, 'Failed to add property')
+      const message = errorMessage(
+        e,
+        isEditMode ? 'Failed to update property' : 'Failed to add property',
+      )
       setError(message)
     } finally {
+      submittingRef.current = false
       setSubmitting(false)
     }
   }
 
+  const submitLabel = isEditMode ? 'Save' : 'Add'
+  const triggerLabel = isEditMode ? 'Edit property' : 'Add property'
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        type="button"
-        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-        aria-label="Add property"
-      >
-        <Plus size={12} aria-hidden="true" />
-        Add property
-      </PopoverTrigger>
-      <PopoverContent className="w-72" align="start" aria-label="Add property">
+      {isEditMode ? (
+        <PopoverTrigger
+          type="button"
+          className="inline-flex w-full items-center gap-1 px-3 py-2 text-left text-xs font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+          aria-label={buildHeaderAccessibleName(editingProperty)}
+        >
+          <span>{editingProperty.name}</span>
+          {hasSemanticTags(editingProperty) && (
+            <Tag size={11} aria-hidden="true" className="text-muted-foreground" />
+          )}
+        </PopoverTrigger>
+      ) : (
+        <PopoverTrigger
+          type="button"
+          className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+          aria-label="Add property"
+        >
+          <Plus size={12} aria-hidden="true" />
+          Add property
+        </PopoverTrigger>
+      )}
+      <PopoverContent className="w-80" align="start" aria-label={triggerLabel}>
         <form onSubmit={handleSubmit} className="flex flex-col gap-2.5">
           <label className="flex flex-col gap-1 text-xs">
             <span className="font-medium text-foreground">Name</span>
@@ -106,7 +202,8 @@ export function PropertyEditor({
               }}
               placeholder="Property name"
               maxLength={128}
-              className="rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+              readOnly={isEditMode}
+              className="rounded border border-input bg-background px-2 py-1 text-sm read-only:bg-muted/40 read-only:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
               aria-invalid={error != null}
               aria-describedby={error ? 'property-editor-error' : undefined}
             />
@@ -116,7 +213,8 @@ export function PropertyEditor({
             <select
               value={type}
               onChange={(e) => setType(e.target.value as PropertyType)}
-              className="rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+              disabled={isEditMode}
+              className="rounded border border-input bg-background px-2 py-1 text-sm disabled:bg-muted/40 disabled:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
               aria-label="Property type"
             >
               {ALL_PROPERTY_TYPES.map((t) => {
@@ -144,13 +242,49 @@ export function PropertyEditor({
           {/*
             Persistent note — tells sighted users that certain types are
             disabled and why, since browsers do not render <option title>
-            tooltips. Visible at all times (not gated on type selection),
-            so the constraint is discoverable before someone tries to
-            pick a disabled type.
+            tooltips. Visible at all times in create mode; hidden in edit
+            mode because the type picker is disabled there anyway.
           */}
-          <p className="text-[11px] text-muted-foreground">
-            Formula, Rollup, and API/Embed types are coming in a later story.
-          </p>
+          {!isEditMode && (
+            <p className="text-[11px] text-muted-foreground">
+              Formula, Rollup, and API/Embed types are coming in a later story.
+            </p>
+          )}
+          <details
+            open={advancedOpen}
+            onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}
+            className="border-t border-border pt-2"
+          >
+            <summary className="cursor-pointer list-none text-xs font-medium text-muted-foreground marker:hidden [&::-webkit-details-marker]:hidden">
+              {advancedOpen ? '▼ Advanced' : '▶ Advanced'}
+            </summary>
+            <div className="mt-2 flex flex-col gap-3">
+              <TagChipField
+                legend="Semantic Tags"
+                options={ALL_SEMANTIC_TAGS}
+                labels={SEMANTIC_TAG_LABELS}
+                descriptions={SEMANTIC_TAG_DESCRIPTIONS}
+                selected={semanticTags}
+                onChange={setSemanticTags}
+              />
+              <TagChipField
+                legend="Decorators"
+                options={ALL_DECORATORS}
+                labels={DECORATOR_LABELS}
+                descriptions={DECORATOR_DESCRIPTIONS}
+                selected={decorators}
+                onChange={setDecorators}
+              />
+              <TagChipField
+                legend="Behavioral Tags"
+                options={ALL_BEHAVIORAL_TAGS}
+                labels={BEHAVIORAL_TAG_LABELS}
+                descriptions={BEHAVIORAL_TAG_DESCRIPTIONS}
+                selected={behavioralTags}
+                onChange={setBehavioralTags}
+              />
+            </div>
+          </details>
           {error && (
             <p
               id="property-editor-error"
@@ -173,7 +307,7 @@ export function PropertyEditor({
               disabled={submitting}
               className="rounded bg-primary px-2 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
-              {submitting ? 'Adding...' : 'Add'}
+              {submitting ? `${submitLabel}...` : submitLabel}
             </button>
           </div>
         </form>
