@@ -1,7 +1,17 @@
-import { useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
+import {
+  createEntry,
+  listCollectionEntries,
+  updateEntryValues,
+} from '@/lib/api'
+import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
+import { type Block, type EntryValues, type Property } from '@/lib/types'
+import { blockTitle, errorMessage } from '@/lib/utils'
 import { PropertyEditor } from './PropertyEditor'
-import { type Block, type Property } from '@/lib/types'
-import { blockTitle } from '@/lib/utils'
+import { CellRenderer } from './cells'
+import { InlineNewRow } from './InlineNewRow'
+import { TitleCell } from './TitleCell'
 
 interface TableViewProps {
   collection: Block
@@ -9,19 +19,66 @@ interface TableViewProps {
 }
 
 /**
- * Initial Table view shell for Story 2.1.
+ * Table view — Story 2.3 brings it to life.
  *
- * Renders the collection schema as columns plus a single placeholder
- * "+ New" row. Inline entry creation arrives in Story 2.3 — clicking the
- * placeholder is intentionally a no-op for now.
+ * Fetches the collection's entries via the `collectionEntries` GraphQL
+ * query, renders one row per entry with a `CellRenderer` per cell, and
+ * hosts the inline new-row editor at the bottom.
  *
- * Schema parsing is runtime-validated: a collection block whose
- * `properties.schema` is missing or not an array surfaces an error UI
- * rather than silently rendering an empty table (which would mask a real
- * backend regression).
+ * Realtime: subscribes to `blockChanged` and refetches the entry list
+ * when any `page`-typed event fires (false positives are cheap; the
+ * filter lives client-side until a parameterized subscription is
+ * warranted — see Story 2.3 Task 9.3 and Latest Tech Notes).
+ *
+ * Title is read-only in the Table (clicking navigates to the full page)
+ * — see §Data Model for the two-sources-of-truth rule.
  */
 export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
-  const schemaResult = useMemo(() => parseSchema(collection.properties), [collection.properties])
+  const schemaResult = useMemo(
+    () => parseSchema(collection.properties),
+    [collection.properties],
+  )
+
+  const [entries, setEntries] = useState<Block[]>([])
+  const [loadingEntries, setLoadingEntries] = useState(true)
+  const [entriesError, setEntriesError] = useState<string | null>(null)
+  const [inlineRowOpen, setInlineRowOpen] = useState(false)
+  const [inlineRowError, setInlineRowError] = useState<string | null>(null)
+  const [inlineRowKey, setInlineRowKey] = useState(0)
+
+  const refetchEntries = useCallback(async () => {
+    try {
+      const list = await listCollectionEntries(collection.id)
+      setEntries(list)
+      setEntriesError(null)
+    } catch (err) {
+      setEntriesError(errorMessage(err, 'Failed to load entries'))
+    } finally {
+      setLoadingEntries(false)
+    }
+  }, [collection.id])
+
+  useEffect(() => {
+    void refetchEntries()
+  }, [refetchEntries])
+
+  // Realtime: any page-typed change (our entries are pages) triggers a
+  // refetch. Filtering by parent would require an extra lookup per event
+  // — cheap enough to just refetch on every hit (the urql cache also
+  // mutes duplicate queries).
+  useBlockChangeSubscription(
+    useCallback(
+      (event) => {
+        if (event.blockType === 'page') {
+          void refetchEntries()
+        } else if (event.blockType === 'collection' && event.id === collection.id) {
+          // Schema changes come via the parent's own re-fetch path
+          // (DatabaseView owns the collection state). Nothing to do here.
+        }
+      },
+      [collection.id, refetchEntries],
+    ),
+  )
 
   if (schemaResult.kind === 'error') {
     return (
@@ -35,6 +92,37 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
   }
 
   const schema = schemaResult.value
+
+  const handleCellCommit = async (
+    entry: Block,
+    propertyName: string,
+    value: unknown,
+  ) => {
+    try {
+      const updated = await updateEntryValues(entry.id, {
+        [propertyName]: value,
+      } satisfies EntryValues)
+      setEntries((prev) => prev.map((e) => (e.id === entry.id ? updated : e)))
+    } catch (err) {
+      toast.error(errorMessage(err, 'Failed to update cell'))
+    }
+  }
+
+
+  const handleInlineCommit = async (draft: {
+    title?: string
+    values?: Record<string, unknown>
+  }) => {
+    try {
+      setInlineRowError(null)
+      const created = await createEntry(collection.id, draft)
+      setEntries((prev) => [...prev, created])
+      // Re-open a fresh inline row (AC2 — support sequential entry creation).
+      setInlineRowKey((k) => k + 1)
+    } catch (err) {
+      setInlineRowError(errorMessage(err, 'Failed to create entry'))
+    }
+  }
 
   return (
     <div className="flex flex-1 flex-col overflow-auto px-4 py-6 md:px-12 md:py-12">
@@ -74,29 +162,92 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td
-                  colSpan={schema.length}
-                  className="px-3 py-2 text-left text-xs text-muted-foreground"
-                >
-                  <button
-                    type="button"
-                    className="rounded px-1 py-0.5 hover:bg-muted hover:text-foreground"
-                    title="Coming in Story 2.3"
-                    onClick={() => {
-                      /* Story 2.3 will wire up inline entry creation */
-                    }}
+              {loadingEntries && entries.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={schema.length}
+                    className="px-3 py-2 text-xs text-muted-foreground"
                   >
-                    + New
-                  </button>
-                </td>
-              </tr>
+                    Loading entries…
+                  </td>
+                </tr>
+              )}
+              {entriesError && (
+                <tr>
+                  <td
+                    colSpan={schema.length}
+                    className="px-3 py-2 text-xs text-destructive"
+                  >
+                    {entriesError}
+                  </td>
+                </tr>
+              )}
+              {entries.map((entry) => (
+                <tr key={entry.id} className="border-t border-border">
+                  {schema.map((property, idx) => (
+                    <td key={property.name} className="p-0 align-middle">
+                      {idx === 0 ? (
+                        <TitleCell entry={entry} />
+                      ) : (
+                        <CellRenderer
+                          property={property}
+                          value={readEntryValue(entry, property.name)}
+                          onCommit={(v) =>
+                            void handleCellCommit(entry, property.name, v)
+                          }
+                          ariaLabel={`${property.name} for entry ${blockTitle(
+                            entry,
+                            'Untitled',
+                          )}`}
+                        />
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+              {inlineRowOpen ? (
+                <InlineNewRow
+                  key={inlineRowKey}
+                  schema={schema}
+                  onCommit={handleInlineCommit}
+                  onCancel={() => {
+                    setInlineRowOpen(false)
+                    setInlineRowError(null)
+                  }}
+                  error={inlineRowError}
+                />
+              ) : (
+                <tr>
+                  <td
+                    colSpan={schema.length}
+                    className="px-3 py-2 text-left text-xs text-muted-foreground"
+                  >
+                    <button
+                      type="button"
+                      className="rounded px-1 py-0.5 hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                      aria-label="Create new entry"
+                      onClick={() => {
+                        setInlineRowOpen(true)
+                        setInlineRowError(null)
+                      }}
+                    >
+                      + New
+                    </button>
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
       </div>
     </div>
   )
+}
+
+function readEntryValue(entry: Block, propertyName: string): unknown {
+  const values = entry.properties.values
+  if (typeof values !== 'object' || values === null) return undefined
+  return (values as Record<string, unknown>)[propertyName]
 }
 
 type SchemaParseResult =

@@ -170,3 +170,74 @@ pub async fn update_property_tags(
     .await?;
     Ok(ok(block))
 }
+
+// ============================================================
+// Story 2.3: Database entries (create + update-values).
+//
+// Entries are `page`-typed blocks whose `parent_id` points at a
+// collection. The two endpoints below are write paths; the read path
+// is GraphQL (`collectionEntries` resolver) per architecture.md §API
+// Patterns (writes = REST, reads = GraphQL).
+// ============================================================
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateEntryBody {
+    /// Optional title. `None` / empty / whitespace-only collapses to
+    /// "Untitled" on the server — matches the default for plain pages.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Optional per-property values keyed by property name (case-
+    /// insensitive against the parent schema). Values are type-checked
+    /// against their declared `PropertyType`. Omitted or empty → an
+    /// entry with only a title is created, and the `values` key is
+    /// absent from the persisted JSONB.
+    #[serde(default)]
+    pub values: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateEntryValuesBody {
+    /// Partial update. Keys present in this map are validated and merged
+    /// into the entry's stored `values`. Keys with a `null` value are
+    /// deleted from the stored map. Keys absent from this map are
+    /// preserved. Unknown property names are rejected.
+    pub values: serde_json::Map<String, serde_json::Value>,
+}
+
+/// `POST /api/blocks/{id}/entries`
+/// Create a new database entry (a `page`-typed block) under the target
+/// collection. Returns 201 Created with the created entry block.
+///
+/// The `{id}` path segment is the **collection id**. Validation errors
+/// (unknown property, type mismatch, Title-in-values) come back as
+/// VALIDATION_ERROR (400) with every bad cell enumerated.
+pub async fn create_entry(
+    State(pool): State<PgPool>,
+    Path(collection_id): Path<Uuid>,
+    body: Result<Json<CreateEntryBody>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(body) = body.map_err(rejection_to_app_error)?;
+    let block =
+        collection_service::create_entry(&pool, collection_id, body.title, body.values).await?;
+    Ok(created(block))
+}
+
+/// `PATCH /api/blocks/{id}/values`
+/// Partial-update the `values` map of an entry. Returns 200 OK with the
+/// updated entry block.
+///
+/// The `{id}` path segment is the **entry id**. Hitting this endpoint
+/// with a collection id or a plain (non-entry) page id returns 404 (the
+/// service layer rejects both with the same shape to avoid leaking the
+/// distinction).
+pub async fn update_entry_values(
+    State(pool): State<PgPool>,
+    Path(entry_id): Path<Uuid>,
+    body: Result<Json<UpdateEntryValuesBody>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(body) = body.map_err(rejection_to_app_error)?;
+    let block = collection_service::update_entry_values(&pool, entry_id, body.values).await?;
+    Ok(ok(block))
+}

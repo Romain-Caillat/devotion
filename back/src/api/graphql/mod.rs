@@ -93,6 +93,30 @@ impl QueryRoot {
             .map_err(app_error_to_gql)?;
         Ok(rows.into_iter().map(Into::into).collect())
     }
+
+    /// Story 2.3: list the direct page-typed children of a collection —
+    /// the rows of a database. Ordered by `sort_order ASC, created_at ASC`.
+    ///
+    /// Returns NOT_FOUND if the target block doesn't exist, is soft-
+    /// deleted, or is not of type `collection`. Errors surface with the
+    /// standard extensions envelope the frontend already parses.
+    ///
+    /// Read path per architecture.md §API Patterns — writes go through
+    /// the REST `/entries` + `/values` routes.
+    async fn collection_entries(
+        &self,
+        ctx: &Context<'_>,
+        collection_id: ID,
+    ) -> async_graphql::Result<Vec<BlockObject>> {
+        let pool = ctx.data::<PgPool>()?;
+        let uuid = collection_id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        let rows = crate::services::collection_service::list_entries(pool, uuid)
+            .await
+            .map_err(app_error_to_gql)?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
 }
 
 #[derive(SimpleObject, Clone)]

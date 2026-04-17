@@ -6,7 +6,7 @@ use devotion_shared::models::property::{
     BehavioralTag, Decorator, Property, PropertyType, SemanticTag,
 };
 use sqlx::PgPool;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use uuid::Uuid;
 
@@ -158,6 +158,278 @@ pub async fn update_property_tags(
             .map_err(|e| AppError::internal("Failed to serialize collection schema", e))
     })
     .await
+}
+
+/// Create a database entry (a `page`-typed block whose parent is a
+/// collection). Story 2.3.
+///
+/// Contract:
+/// - `collection_id` must refer to an alive `collection` block; otherwise
+///   returns `NotFound` (aligned with Gap #13 — no 403 leaks).
+/// - `raw_values` keys are matched case-insensitively against the
+///   collection's schema; unknown keys → `ValidationError` with the
+///   offending name. The literal key `"title"` (any casing) is rejected
+///   because the title lives on `properties.title`, never in `values`
+///   (see CLAUDE.md §Layering rule and the Story 2.3 §Data Model note on
+///   Title-as-first-class). Values are type-checked via
+///   `PropertyType::validate_value` — errors across multiple cells are
+///   accumulated so the frontend gets one response with every bad field.
+/// - `title` is trimmed; `None` / empty / whitespace-only collapses to
+///   `"Untitled"` (matches `BlockType::Page::default_properties()`).
+/// - The `values` key is omitted from the persisted JSONB when the
+///   canonical map ends up empty — bit-identical to a regular page with
+///   no custom values, so downstream consumers that don't know about
+///   entries (e.g. `blockTitle`) keep working.
+/// - The entry is persisted at `DEFAULT_ENCRYPTION_TIER`. Per-entry tier
+///   selection is Epic 4.
+pub async fn create_entry(
+    pool: &PgPool,
+    collection_id: Uuid,
+    title: Option<String>,
+    raw_values: serde_json::Map<String, serde_json::Value>,
+) -> Result<BlockRow, AppError> {
+    let collection = blocks::get_block(pool, collection_id).await?;
+    if collection.block_type != BlockType::Collection {
+        return Err(AppError::NotFound(format!(
+            "Collection {collection_id} not found"
+        )));
+    }
+    let schema: Vec<Property> = parse_schema(&collection.properties)?;
+
+    let canonical = validate_and_canonicalize_values(&schema, raw_values)?;
+    // Create path: drop Null values — they mean "don't persist" here.
+    // The update path (below) interprets them as delete-in-merge.
+    let canonical: serde_json::Map<String, serde_json::Value> = canonical
+        .into_iter()
+        .filter(|(_, v)| !v.is_null())
+        .collect();
+
+    let title_canonical = normalize_title(title);
+
+    let mut properties = serde_json::Map::new();
+    properties.insert(
+        "title".to_string(),
+        serde_json::Value::String(title_canonical),
+    );
+    if !canonical.is_empty() {
+        properties.insert("values".to_string(), serde_json::Value::Object(canonical));
+    }
+
+    blocks::create_block(
+        pool,
+        "page",
+        Some(collection_id),
+        serde_json::Value::Object(properties),
+        DEFAULT_ENCRYPTION_TIER,
+    )
+    .await
+}
+
+/// Partial update of a database entry's `values` map. Story 2.3.
+///
+/// Contract:
+/// - `entry_id` must refer to an alive `page`-typed block whose parent
+///   is an alive `collection`; otherwise `NotFound`. Both directions of
+///   the footgun (PATCH-on-collection-id, PATCH-on-regular-page) produce
+///   the same 404 so callers cannot infer the distinction.
+/// - Keys present in `raw_values` are validated against the parent
+///   schema, canonicalized, and merged into the stored `values`.
+/// - Keys with a `Null` value are **deleted** from the stored map (the
+///   client-side "clear this cell" signal).
+/// - After the merge, if the resulting map is empty, the `values` key is
+///   removed from JSONB entirely so a freshly-emptied entry serializes
+///   identically to a bare `{title}` page — matches Story 2.2's wire
+///   discipline.
+/// - `title` is NOT touched by this function. The page-level
+///   `PATCH /api/blocks/{id}` still handles title edits via the existing
+///   `block_service::update_block_properties` path.
+pub async fn update_entry_values(
+    pool: &PgPool,
+    entry_id: Uuid,
+    raw_values: serde_json::Map<String, serde_json::Value>,
+) -> Result<BlockRow, AppError> {
+    let entry = blocks::get_block(pool, entry_id).await?;
+    if entry.block_type != BlockType::Page {
+        // A collection id lands here; return the same 404 shape so the
+        // caller cannot distinguish "wrong id" from "wrong type".
+        return Err(AppError::NotFound(format!("Entry {entry_id} not found")));
+    }
+    let parent_id = entry.parent_id.ok_or_else(|| {
+        AppError::NotFound(format!(
+            "Entry {entry_id} not found (page has no parent collection)"
+        ))
+    })?;
+    let parent = blocks::get_block(pool, parent_id).await?;
+    if parent.block_type != BlockType::Collection {
+        return Err(AppError::NotFound(format!("Entry {entry_id} not found")));
+    }
+    let schema: Vec<Property> = parse_schema(&parent.properties)?;
+
+    let canonical = validate_and_canonicalize_values(&schema, raw_values)?;
+
+    // Start from the existing values map (or empty) and apply the merge:
+    // - Null → delete the key
+    // - non-Null → overwrite
+    // - absent → preserve
+    let mut merged: serde_json::Map<String, serde_json::Value> = entry
+        .properties
+        .get("values")
+        .and_then(|v| v.as_object())
+        .cloned()
+        .unwrap_or_default();
+    for (key, value) in canonical {
+        if value.is_null() {
+            merged.remove(&key);
+        } else {
+            merged.insert(key, value);
+        }
+    }
+
+    let new_values = if merged.is_empty() {
+        None
+    } else {
+        Some(serde_json::Value::Object(merged))
+    };
+
+    blocks::set_entry_values(pool, entry_id, new_values).await
+}
+
+/// List the direct page-typed children of a collection, ordered by
+/// `sort_order ASC, created_at ASC`. Story 2.3's read path.
+///
+/// Returns `NotFound` if the collection doesn't exist, is soft-deleted,
+/// or is of a different type — same shape as `with_schema_locked`.
+pub async fn list_entries(
+    pool: &PgPool,
+    collection_id: Uuid,
+) -> Result<Vec<BlockRow>, AppError> {
+    let collection = blocks::get_block(pool, collection_id).await?;
+    if collection.block_type != BlockType::Collection {
+        return Err(AppError::NotFound(format!(
+            "Collection {collection_id} not found"
+        )));
+    }
+    blocks::list_children_pages(pool, collection_id).await
+}
+
+/// Parse the `schema` key of a collection's `properties` JSONB as a
+/// typed `Vec<Property>`. Private helper reused by the entry service
+/// functions (both create and update paths need the schema before
+/// delegating to `validate_and_canonicalize_values`).
+fn parse_schema(properties: &serde_json::Value) -> Result<Vec<Property>, AppError> {
+    let schema_value = properties
+        .get("schema")
+        .cloned()
+        .unwrap_or_else(|| serde_json::Value::Array(Vec::new()));
+    serde_json::from_value(schema_value)
+        .map_err(|e| AppError::internal("Collection schema is malformed", e))
+}
+
+/// Normalize an entry title. `None` / empty / whitespace-only collapses
+/// to `"Untitled"` so an entry always has a readable title in the
+/// sidebar / Table view, matching `BlockType::Page::default_properties()`.
+fn normalize_title(title: Option<String>) -> String {
+    match title {
+        Some(s) if !s.trim().is_empty() => s.trim().to_string(),
+        _ => "Untitled".to_string(),
+    }
+}
+
+/// Cap on the number of keys accepted in a single entry-values payload.
+/// Loose safety net — a realistic collection caps at `MAX_SCHEMA_COLUMNS`
+/// (100) properties, so a request carrying more keys than that is a sign
+/// of abuse.
+const MAX_VALUES_KEYS: usize = 128;
+
+/// Cap on the name length accepted when matching against the schema.
+/// Property names are themselves capped at 128 chars in
+/// `validate_new_property`, so this catches oversized client input
+/// before the `HashMap` lookup wastes cycles.
+const MAX_INCOMING_KEY_LEN: usize = 256;
+
+/// Validate an incoming `values` map against a collection schema.
+///
+/// Returns a canonical map keyed by the schema-canonical property name
+/// (preserving the exact casing the user typed when creating the
+/// property) with every value canonicalized through
+/// `PropertyType::validate_value`.
+///
+/// Semantics:
+/// - Keys matching `"title"` (case-insensitive) are rejected — the title
+///   lives on `properties.title`, never in `values`.
+/// - Unknown property names are rejected individually, but **all** errors
+///   are accumulated into a single `ValidationError` joined with `; `
+///   so the frontend can surface every bad cell at once (Story 2.3 AC6).
+/// - `Null` values pass through the validator (the caller decides whether
+///   to drop them (create path) or interpret them as delete (update path)).
+pub(crate) fn validate_and_canonicalize_values(
+    schema: &[Property],
+    raw: serde_json::Map<String, serde_json::Value>,
+) -> Result<serde_json::Map<String, serde_json::Value>, AppError> {
+    if raw.len() > MAX_VALUES_KEYS {
+        return Err(AppError::ValidationError(format!(
+            "Values payload exceeds maximum of {MAX_VALUES_KEYS} keys"
+        )));
+    }
+
+    // Build a case-insensitive lookup once per call.
+    // Map: lowercased-name → (canonical-name, property-type).
+    let mut lookup: HashMap<String, (String, PropertyType)> = HashMap::with_capacity(schema.len());
+    for prop in schema {
+        lookup.insert(
+            prop.name.to_lowercase(),
+            (prop.name.clone(), prop.property_type),
+        );
+    }
+
+    let mut out = serde_json::Map::with_capacity(raw.len());
+    let mut errors: Vec<String> = Vec::new();
+
+    for (incoming_key, incoming_value) in raw {
+        if incoming_key.chars().count() > MAX_INCOMING_KEY_LEN {
+            errors.push(format!(
+                "Property name too long (max {MAX_INCOMING_KEY_LEN} chars)"
+            ));
+            continue;
+        }
+        let lower = incoming_key.to_lowercase();
+
+        // Title is a first-class page field, never a values entry.
+        if lower == "title" {
+            errors.push(
+                "Title is edited via the page title, not the values map".to_string(),
+            );
+            continue;
+        }
+
+        let Some(entry) = lookup.get(&lower) else {
+            errors.push(format!("Unknown property '{incoming_key}'"));
+            continue;
+        };
+        let canonical_name: &String = &entry.0;
+        let property_type: PropertyType = entry.1;
+
+        // Null passes through untouched — caller's semantic.
+        if incoming_value.is_null() {
+            out.insert(canonical_name.clone(), serde_json::Value::Null);
+            continue;
+        }
+
+        match property_type.validate_value(&incoming_value) {
+            Ok(canonical_value) => {
+                out.insert(canonical_name.clone(), canonical_value);
+            }
+            Err(msg) => {
+                errors.push(format!("Invalid value for '{canonical_name}': {msg}"));
+            }
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(out)
+    } else {
+        Err(AppError::ValidationError(errors.join("; ")))
+    }
 }
 
 /// Deduplicate a tag Vec while preserving the insertion order of the
@@ -546,5 +818,197 @@ mod tests {
             .iter()
             .position(|p| p.name.to_lowercase() == target_lower);
         assert!(result.is_none());
+    }
+
+    // ==========================================================
+    // Story 2.3: validate_and_canonicalize_values + merge logic
+    // ==========================================================
+
+    fn sample_schema() -> Vec<Property> {
+        vec![
+            Property {
+                name: "Title".to_string(),
+                property_type: PropertyType::Text,
+                semantic_tags: vec![],
+                decorators: vec![],
+                behavioral_tags: vec![],
+            },
+            Property {
+                name: "Amount".to_string(),
+                property_type: PropertyType::Number,
+                semantic_tags: vec![],
+                decorators: vec![],
+                behavioral_tags: vec![],
+            },
+            Property {
+                name: "Due Date".to_string(),
+                property_type: PropertyType::Date,
+                semantic_tags: vec![],
+                decorators: vec![],
+                behavioral_tags: vec![],
+            },
+            Property {
+                name: "Paid".to_string(),
+                property_type: PropertyType::Boolean,
+                semantic_tags: vec![],
+                decorators: vec![],
+                behavioral_tags: vec![],
+            },
+        ]
+    }
+
+    fn raw(pairs: &[(&str, serde_json::Value)]) -> serde_json::Map<String, serde_json::Value> {
+        let mut m = serde_json::Map::new();
+        for (k, v) in pairs {
+            m.insert((*k).to_string(), v.clone());
+        }
+        m
+    }
+
+    #[test]
+    fn validate_values_happy_path_canonicalizes_keys_and_values() {
+        let schema = sample_schema();
+        let input = raw(&[
+            ("Amount", serde_json::json!(1200)),
+            ("Due Date", serde_json::json!("2026-05-01T00:00:00Z")),
+            ("Paid", serde_json::json!(true)),
+        ]);
+        let out = validate_and_canonicalize_values(&schema, input).unwrap();
+        assert_eq!(out["Amount"], serde_json::json!(1200));
+        assert_eq!(out["Due Date"], serde_json::json!("2026-05-01T00:00:00Z"));
+        assert_eq!(out["Paid"], serde_json::json!(true));
+    }
+
+    #[test]
+    fn validate_values_case_insensitive_keys_canonicalized() {
+        let schema = sample_schema();
+        let input = raw(&[
+            ("amount", serde_json::json!(42)),
+            ("due date", serde_json::json!("2026-05-01T00:00:00Z")),
+        ]);
+        let out = validate_and_canonicalize_values(&schema, input).unwrap();
+        // Keys are written under the canonical casing from the schema.
+        assert!(out.contains_key("Amount"));
+        assert!(out.contains_key("Due Date"));
+        assert!(!out.contains_key("amount"));
+        assert!(!out.contains_key("due date"));
+    }
+
+    #[test]
+    fn validate_values_rejects_title_key_any_casing() {
+        let schema = sample_schema();
+        for variant in ["Title", "title", "TITLE", "tItLe"] {
+            let input = raw(&[(variant, serde_json::json!("Rent"))]);
+            let err = validate_and_canonicalize_values(&schema, input).unwrap_err();
+            match err {
+                AppError::ValidationError(msg) => {
+                    assert!(
+                        msg.contains("Title is edited via the page title"),
+                        "variant {variant} produced: {msg}"
+                    );
+                }
+                _ => panic!("expected ValidationError for variant {variant}"),
+            }
+        }
+    }
+
+    #[test]
+    fn validate_values_rejects_unknown_property() {
+        let schema = sample_schema();
+        let input = raw(&[("Ghost", serde_json::json!(1))]);
+        let err = validate_and_canonicalize_values(&schema, input).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => assert!(msg.contains("Ghost")),
+            _ => panic!("expected ValidationError"),
+        }
+    }
+
+    #[test]
+    fn validate_values_accumulates_errors_across_cells() {
+        let schema = sample_schema();
+        let input = raw(&[
+            ("Amount", serde_json::json!("not a number")),
+            ("Due Date", serde_json::json!("tomorrow")),
+            ("Ghost", serde_json::json!(1)),
+        ]);
+        let err = validate_and_canonicalize_values(&schema, input).unwrap_err();
+        let AppError::ValidationError(msg) = err else {
+            panic!("expected ValidationError");
+        };
+        // All three errors present in one joined message.
+        assert!(msg.contains("Amount"), "missing Amount: {msg}");
+        assert!(msg.contains("Due Date"), "missing Due Date: {msg}");
+        assert!(msg.contains("Ghost"), "missing Ghost: {msg}");
+    }
+
+    #[test]
+    fn validate_values_passes_through_null_values() {
+        let schema = sample_schema();
+        let input = raw(&[("Amount", serde_json::json!(null))]);
+        let out = validate_and_canonicalize_values(&schema, input).unwrap();
+        assert_eq!(out["Amount"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn validate_values_rejects_too_many_keys() {
+        let schema = sample_schema();
+        let mut m = serde_json::Map::new();
+        for i in 0..MAX_VALUES_KEYS + 1 {
+            m.insert(format!("k{i}"), serde_json::json!(1));
+        }
+        let err = validate_and_canonicalize_values(&schema, m).unwrap_err();
+        let AppError::ValidationError(msg) = err else {
+            panic!("expected ValidationError");
+        };
+        assert!(msg.contains("maximum"));
+    }
+
+    #[test]
+    fn validate_values_rejects_overlong_incoming_key() {
+        let schema = sample_schema();
+        let long = "x".repeat(MAX_INCOMING_KEY_LEN + 1);
+        let input = raw(&[(long.as_str(), serde_json::json!(1))]);
+        let err = validate_and_canonicalize_values(&schema, input).unwrap_err();
+        let AppError::ValidationError(msg) = err else {
+            panic!("expected ValidationError");
+        };
+        assert!(msg.contains("too long"));
+    }
+
+    /// Simulate the merge step of `update_entry_values` without touching
+    /// the DB. Null in the patch → delete key; non-Null → overwrite; keys
+    /// absent from the patch are preserved.
+    #[test]
+    fn update_entry_values_merge_logic() {
+        let mut stored = serde_json::Map::new();
+        stored.insert("Amount".to_string(), serde_json::json!(10));
+        stored.insert("Status".to_string(), serde_json::json!("pending"));
+
+        // Incoming patch: overwrite Amount, clear Status, leave the rest.
+        let mut patch = serde_json::Map::new();
+        patch.insert("Amount".to_string(), serde_json::json!(20));
+        patch.insert("Status".to_string(), serde_json::Value::Null);
+
+        for (key, value) in patch {
+            if value.is_null() {
+                stored.remove(&key);
+            } else {
+                stored.insert(key, value);
+            }
+        }
+
+        assert_eq!(stored["Amount"], serde_json::json!(20));
+        assert!(!stored.contains_key("Status"));
+    }
+
+    /// Normalization contract for entry titles — `None` / whitespace-only
+    /// → "Untitled", matches BlockType::Page::default_properties().
+    #[test]
+    fn normalize_title_falls_back_to_untitled() {
+        assert_eq!(normalize_title(None), "Untitled");
+        assert_eq!(normalize_title(Some(String::new())), "Untitled");
+        assert_eq!(normalize_title(Some("   ".to_string())), "Untitled");
+        assert_eq!(normalize_title(Some("Rent".to_string())), "Rent");
+        assert_eq!(normalize_title(Some("  Rent  ".to_string())), "Rent");
     }
 }

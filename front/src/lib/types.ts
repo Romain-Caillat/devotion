@@ -283,3 +283,24 @@ export interface Property {
   decorators?: Decorator[]
   behavioralTags?: BehavioralTag[]
 }
+
+/**
+ * Story 2.3: per-property entry values. Keys are canonical property
+ * names (the exact casing the user created the property with); values
+ * are shaped per the property's declared `PropertyType`.
+ *
+ * Typed as `Record<string, unknown>` rather than a discriminated union
+ * so reads don't force a cast per cell — the per-cell shape is enforced
+ * at the `CellRenderer` dispatch site, not here.
+ */
+export type EntryValues = Record<string, unknown>
+
+/**
+ * Story 2.3: shape of a database entry's `properties` JSONB.
+ * `values` is optional because the backend omits the key when empty
+ * (bit-identical to a regular page with only a title).
+ */
+export interface EntryProperties {
+  title: string
+  values?: EntryValues
+}

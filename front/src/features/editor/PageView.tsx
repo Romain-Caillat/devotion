@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router'
-import { createPage, getPage, movePage, updateBlock } from '@/lib/api'
+import { createPage, getBlockGql, getPage, movePage, updateBlock } from '@/lib/api'
 import { blockContent, blockCover, blockIcon, type Block } from '@/lib/types'
+import { EntryPropertiesHeader } from '@/features/database/EntryPropertiesHeader'
 import { blockTitle } from '@/lib/utils'
 import { PlateEditor, type PlateEditorHandle } from './PlateEditor'
 import { PagePicker } from './PagePicker'
@@ -123,10 +124,18 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
   const lastSavedTitle = useRef('')
   const editorRef = useRef<PlateEditorHandle>(null)
 
+  // Story 2.3: when the loaded page is a database entry (parent is a
+  // collection), we fetch the parent once and render the Properties
+  // Header between the title and the editor. Kept as a separate fetch
+  // (not plumbed through the main GraphQL query) because ordinary pages
+  // never need this data and urql caches the parent across reloads.
+  const [parentCollection, setParentCollection] = useState<Block | null>(null)
+
   useEffect(() => {
     if (!id) return
     setLoading(true)
     setError(null)
+    setParentCollection(null)
     getPage(id)
       .then((p) => {
         setPage(p)
@@ -135,6 +144,18 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
         lastSavedTitle.current = t
         if (t === 'Untitled' || t === '') {
           isNewPage.current = true
+        }
+        // Detect entry-vs-plain-page by fetching the parent block if any.
+        if (p.parentId) {
+          getBlockGql(p.parentId)
+            .then((parent) => {
+              if (parent.type === 'collection') setParentCollection(parent)
+            })
+            .catch(() => {
+              // Silent — plain pages have no properties header, and a
+              // transient parent-fetch failure shouldn't block the main
+              // page render.
+            })
         }
       })
       .catch((e) => setError(e.message ?? 'Failed to load page'))
@@ -346,6 +367,16 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
           className="w-full border-none bg-transparent text-4xl font-bold tracking-tight text-foreground outline-none placeholder:text-muted-foreground"
           aria-label="Page title"
         />
+        {parentCollection && page && (
+          <EntryPropertiesHeader
+            entry={page}
+            parent={parentCollection}
+            onEntryUpdated={(updated) => {
+              setPage(updated)
+              onPageUpdated?.(updated)
+            }}
+          />
+        )}
         <div className="mt-6 min-h-[200px]">
           <PlateEditor
             key={id}

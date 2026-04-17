@@ -1,0 +1,58 @@
+import type { PropertyType } from '@/lib/types'
+
+interface PlaceholderCellProps {
+  propertyType: PropertyType
+  value: unknown
+  ariaLabel: string
+}
+
+/**
+ * Read-only cell for property types whose full editor is deferred to a
+ * later story. Shows the raw value as plain text with a tooltip
+ * explaining where the editor will ship.
+ *
+ * Scope boundaries (Story 2.3 §Scope Boundaries):
+ *   - Select → Story 2.5 (Kanban introduces the option list UI)
+ *   - Multi-select → follow-up polish
+ *   - Relation → Story 2.10
+ *   - File → follow-up polish (layered on files.ts upload pipeline)
+ */
+const FUTURE_EDITOR: Record<PropertyType, string | null> = {
+  text: null,
+  number: null,
+  date: null,
+  boolean: null,
+  select: 'Story 2.5',
+  'multi-select': 'a follow-up story',
+  relation: 'Story 2.10',
+  file: 'a follow-up story',
+  formula: 'a later story',
+  rollup: 'a later story',
+  'api-embed': 'a later story',
+}
+
+export function PlaceholderCell({
+  propertyType,
+  value,
+  ariaLabel,
+}: PlaceholderCellProps) {
+  const target = FUTURE_EDITOR[propertyType] ?? 'a later story'
+  const display = formatValue(value)
+  return (
+    <div
+      className="w-full truncate px-2 py-1 text-sm text-muted-foreground"
+      aria-label={ariaLabel}
+      title={`Full ${propertyType} editor coming in ${target}`}
+    >
+      {display}
+    </div>
+  )
+}
+
+function formatValue(value: unknown): React.ReactNode {
+  if (value == null) return <span>—</span>
+  if (typeof value === 'string') return value
+  if (Array.isArray(value)) return value.join(', ')
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}

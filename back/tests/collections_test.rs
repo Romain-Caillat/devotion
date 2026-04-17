@@ -25,6 +25,16 @@ fn app(pool: PgPool) -> Router {
                 .patch(devotion_back::api::rest::collections::update_property_tags),
         )
         .route(
+            // Story 2.3: create entry under a collection.
+            "/api/blocks/{id}/entries",
+            post(devotion_back::api::rest::collections::create_entry),
+        )
+        .route(
+            // Story 2.3: partial update of an entry's values map.
+            "/api/blocks/{id}/values",
+            axum::routing::patch(devotion_back::api::rest::collections::update_entry_values),
+        )
+        .route(
             "/api/blocks/{id}",
             get(devotion_back::api::rest::blocks::get_block),
         )
@@ -1143,4 +1153,558 @@ async fn update_property_tags_rejects_unknown_field() {
     );
     let json = read_json(response).await;
     assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+}
+
+// ================================================================
+// Story 2.3: database entries (create + update-values) integration
+// ================================================================
+
+/// Helper: build a POST /api/blocks/{id}/entries request with a JSON body.
+fn post_entry(id: &str, body: serde_json::Value) -> Request<Body> {
+    Request::builder()
+        .method("POST")
+        .uri(format!("/api/blocks/{id}/entries"))
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+/// Helper: build a PATCH /api/blocks/{id}/values request with a JSON body.
+fn patch_entry_values(id: &str, body: serde_json::Value) -> Request<Body> {
+    Request::builder()
+        .method("PATCH")
+        .uri(format!("/api/blocks/{id}/values"))
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+/// Provision a collection with Title (default) + Amount (number) +
+/// Due Date (date) + Paid (boolean). Returns the collection id.
+async fn setup_collection_with_schema(pool: &PgPool) -> uuid::Uuid {
+    let collection = devotion_back::services::collection_service::create_database(pool)
+        .await
+        .unwrap();
+    for (name, ptype) in [
+        ("Amount", "number"),
+        ("Due Date", "date"),
+        ("Paid", "boolean"),
+    ] {
+        devotion_back::services::collection_service::add_property(
+            pool,
+            collection.id,
+            name,
+            ptype,
+            vec![],
+            vec![],
+            vec![],
+        )
+        .await
+        .unwrap();
+    }
+    collection.id
+}
+
+#[tokio::test]
+async fn create_entry_round_trip() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+    let app = app(pool);
+
+    let response = app
+        .clone()
+        .oneshot(post_entry(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "title": "Rent",
+                "values": {
+                    "Amount": 1200,
+                    "Due Date": "2026-05-01T00:00:00Z",
+                    "Paid": false,
+                },
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let json = read_json(response).await;
+    assert_eq!(json["data"]["type"], "page");
+    assert_eq!(json["data"]["parentId"], collection_id.to_string());
+    assert_eq!(json["data"]["properties"]["title"], "Rent");
+    assert_eq!(json["data"]["properties"]["values"]["Amount"], 1200);
+    assert_eq!(
+        json["data"]["properties"]["values"]["Due Date"],
+        "2026-05-01T00:00:00Z"
+    );
+    assert_eq!(json["data"]["properties"]["values"]["Paid"], false);
+
+    let entry_id = json["data"]["id"].as_str().unwrap().to_string();
+
+    // GET round-trip
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/blocks/{entry_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let json = read_json(response).await;
+    assert_eq!(json["data"]["properties"]["title"], "Rent");
+    assert_eq!(json["data"]["properties"]["values"]["Amount"], 1200);
+}
+
+#[tokio::test]
+async fn create_entry_default_title_when_empty() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+    let app = app(pool);
+
+    for body in [
+        serde_json::json!({ "title": "  " }),
+        serde_json::json!({}),
+        serde_json::json!({ "title": null }),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(post_entry(&collection_id.to_string(), body))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let json = read_json(response).await;
+        assert_eq!(json["data"]["properties"]["title"], "Untitled");
+    }
+}
+
+#[tokio::test]
+async fn create_entry_rejects_unknown_property() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+    let app = app(pool);
+
+    let response = app
+        .oneshot(post_entry(
+            &collection_id.to_string(),
+            serde_json::json!({ "values": { "Ghost": 1 } }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+    assert!(
+        json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Ghost"),
+        "error must mention the unknown property name"
+    );
+}
+
+#[tokio::test]
+async fn create_entry_rejects_title_in_values() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+    let app = app(pool);
+
+    for key in ["Title", "title", "TITLE"] {
+        let response = app
+            .clone()
+            .oneshot(post_entry(
+                &collection_id.to_string(),
+                serde_json::json!({ "values": { key: "Rent" } }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::BAD_REQUEST,
+            "variant {key} should be rejected"
+        );
+        let json = read_json(response).await;
+        assert!(
+            json["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("Title is edited via the page title"),
+            "variant {key} produced: {json}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn create_entry_rejects_type_mismatches_and_accumulates_errors() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+    let app = app(pool);
+
+    let response = app
+        .oneshot(post_entry(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "values": {
+                    "Amount": "not a number",
+                    "Due Date": "tomorrow",
+                    "Paid": "yes",
+                },
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    let msg = json["error"]["message"].as_str().unwrap();
+    // All three cells report errors in one response (AC6 accumulation).
+    assert!(msg.contains("Amount"), "missing Amount in {msg}");
+    assert!(msg.contains("Due Date"), "missing Due Date in {msg}");
+    assert!(msg.contains("Paid"), "missing Paid in {msg}");
+}
+
+#[tokio::test]
+async fn create_entry_canonicalizes_case_insensitive_keys() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+    let app = app(pool);
+
+    let response = app
+        .oneshot(post_entry(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "values": { "due date": "2026-05-01T00:00:00Z", "amount": 500 },
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let json = read_json(response).await;
+    // Keys come back under the canonical casing from the schema.
+    assert!(
+        json["data"]["properties"]["values"]["Due Date"].is_string(),
+        "canonical 'Due Date' key missing: {json}"
+    );
+    assert!(
+        json["data"]["properties"]["values"]["Amount"].is_i64(),
+        "canonical 'Amount' key missing: {json}"
+    );
+}
+
+#[tokio::test]
+async fn create_entry_omits_empty_values_map() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+    let app = app(pool);
+
+    let response = app
+        .oneshot(post_entry(
+            &collection_id.to_string(),
+            serde_json::json!({ "title": "Foo" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let json = read_json(response).await;
+    // Raw JSON assertion: `values` key is absent, not `{}` nor `null`.
+    assert!(
+        json["data"]["properties"].get("values").is_none(),
+        "empty values map should be omitted from wire format: {json}"
+    );
+}
+
+#[tokio::test]
+async fn create_entry_rejects_unknown_body_field() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+    let app = app(pool);
+
+    let response = app
+        .oneshot(post_entry(
+            &collection_id.to_string(),
+            serde_json::json!({ "title": "Foo", "mysteryField": 1 }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+}
+
+#[tokio::test]
+async fn create_entry_on_soft_deleted_collection_is_404() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+
+    // Soft-delete the collection.
+    devotion_back::db::blocks::soft_delete_block(&pool, collection_id)
+        .await
+        .unwrap();
+
+    let app = app(pool);
+    let response = app
+        .oneshot(post_entry(
+            &collection_id.to_string(),
+            serde_json::json!({ "title": "Too late" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn update_entry_values_merges_preserving_other_keys() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+    let app = app(pool);
+
+    // Create an entry with two filled cells.
+    let response = app
+        .clone()
+        .oneshot(post_entry(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "title": "Rent",
+                "values": { "Amount": 1000, "Paid": false },
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let json = read_json(response).await;
+    let entry_id = json["data"]["id"].as_str().unwrap().to_string();
+
+    // PATCH only the Amount; Paid must stay untouched.
+    let response = app
+        .oneshot(patch_entry_values(
+            &entry_id,
+            serde_json::json!({ "values": { "Amount": 1500 } }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let json = read_json(response).await;
+    assert_eq!(json["data"]["properties"]["values"]["Amount"], 1500);
+    assert_eq!(json["data"]["properties"]["values"]["Paid"], false);
+    assert_eq!(json["data"]["properties"]["title"], "Rent");
+}
+
+#[tokio::test]
+async fn update_entry_values_null_deletes_key() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+    let app = app(pool);
+
+    let response = app
+        .clone()
+        .oneshot(post_entry(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "values": { "Amount": 10, "Paid": true },
+            }),
+        ))
+        .await
+        .unwrap();
+    let entry_id = read_json(response).await["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Clear Paid via null.
+    let response = app
+        .oneshot(patch_entry_values(
+            &entry_id,
+            serde_json::json!({ "values": { "Paid": null } }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let json = read_json(response).await;
+    assert_eq!(json["data"]["properties"]["values"]["Amount"], 10);
+    assert!(
+        json["data"]["properties"]["values"].get("Paid").is_none(),
+        "Paid should be removed after null-patch: {json}"
+    );
+}
+
+#[tokio::test]
+async fn update_entry_values_empty_merge_removes_values_key() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+    let app = app(pool);
+
+    let response = app
+        .clone()
+        .oneshot(post_entry(
+            &collection_id.to_string(),
+            serde_json::json!({ "values": { "Amount": 10 } }),
+        ))
+        .await
+        .unwrap();
+    let entry_id = read_json(response).await["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Null-patch the only remaining key → values map becomes empty.
+    let response = app
+        .oneshot(patch_entry_values(
+            &entry_id,
+            serde_json::json!({ "values": { "Amount": null } }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let json = read_json(response).await;
+    assert!(
+        json["data"]["properties"].get("values").is_none(),
+        "values key must be absent after emptying: {json}"
+    );
+}
+
+#[tokio::test]
+async fn update_entry_values_rejects_target_is_non_entry_page() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let app = app(pool.clone());
+
+    // Regular page (no parent → not an entry).
+    let page = devotion_back::services::block_service::create_page(&pool)
+        .await
+        .unwrap();
+
+    let response = app
+        .oneshot(patch_entry_values(
+            &page.id.to_string(),
+            serde_json::json!({ "values": { "Amount": 1 } }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn update_entry_values_rejects_collection_id() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+    let app = app(pool);
+
+    let response = app
+        .oneshot(patch_entry_values(
+            &collection_id.to_string(),
+            serde_json::json!({ "values": { "Amount": 1 } }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn list_entries_returns_direct_children_only() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+
+    // Create 3 entries in sequence.
+    let mut entry_ids = Vec::new();
+    for title in ["A", "B", "C"] {
+        let entry = devotion_back::services::collection_service::create_entry(
+            &pool,
+            collection_id,
+            Some(title.to_string()),
+            serde_json::Map::new(),
+        )
+        .await
+        .unwrap();
+        entry_ids.push(entry.id);
+    }
+
+    // Create a nested page under the first entry — must NOT leak into the list.
+    let first_entry_id = entry_ids[0];
+    let nested_props = serde_json::json!({ "title": "Nested" });
+    devotion_back::db::blocks::create_block(
+        &pool,
+        "page",
+        Some(first_entry_id),
+        nested_props,
+        4,
+    )
+    .await
+    .unwrap();
+
+    let entries =
+        devotion_back::services::collection_service::list_entries(&pool, collection_id)
+            .await
+            .unwrap();
+    assert_eq!(
+        entries.len(),
+        3,
+        "list_entries must return direct children only, not nested pages"
+    );
+    let returned_ids: Vec<_> = entries.iter().map(|e| e.id).collect();
+    for id in &entry_ids {
+        assert!(returned_ids.contains(id), "missing entry {id}");
+    }
+}
+
+#[tokio::test]
+async fn update_entry_values_rejects_unknown_body_field() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+    let app = app(pool);
+
+    let response = app
+        .clone()
+        .oneshot(post_entry(
+            &collection_id.to_string(),
+            serde_json::json!({ "title": "X" }),
+        ))
+        .await
+        .unwrap();
+    let entry_id = read_json(response).await["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let response = app
+        .oneshot(patch_entry_values(
+            &entry_id,
+            serde_json::json!({ "values": {}, "mystery": 1 }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        response.status(),
+        StatusCode::BAD_REQUEST,
+        "deny_unknown_fields must reject stray body keys"
+    );
 }

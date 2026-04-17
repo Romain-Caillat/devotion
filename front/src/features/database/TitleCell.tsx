@@ -1,0 +1,101 @@
+import { useEffect, useRef } from 'react'
+import { Link } from 'react-router'
+import { updateBlock } from '@/lib/api'
+import type { Block } from '@/lib/types'
+import { blockTitle } from '@/lib/utils'
+
+interface TitleCellProps {
+  entry: Block
+}
+
+/**
+ * Title cell — special-cased because the title lives on
+ * `properties.title` (NOT in `values`). See Story 2.3 §Data Model for
+ * the full rationale.
+ *
+ * Read mode: a router `<Link>` to `/page/{entryId}` (AC5 — clicking the
+ * title opens the full page view).
+ *
+ * Renaming happens from the full-page view (the title H1 there edits via
+ * `updateBlock`). Inline rename inside the Table is deferred to a
+ * follow-up polish — AC4 scopes the Table's click-to-edit to data cells
+ * only.
+ */
+export function TitleCell({ entry }: TitleCellProps) {
+  const title = blockTitle(entry, 'Untitled')
+  return (
+    <Link
+      to={`/page/${entry.id}`}
+      className="inline-block max-w-full truncate px-2 py-1 text-sm text-foreground underline-offset-4 hover:bg-muted hover:underline focus:outline-none focus:ring-2 focus:ring-ring"
+      aria-label={`Open entry ${title}`}
+    >
+      {title}
+    </Link>
+  )
+}
+
+interface InlineTitleInputProps {
+  value: string
+  onChange: (v: string) => void
+  onEnter: () => void
+  onEscape: () => void
+  ariaLabel: string
+  autoFocus?: boolean
+}
+
+/**
+ * Title input used inside InlineNewRow. Raw text input — the commit is
+ * orchestrated at the row level (one `createEntry` call covers title +
+ * values in a single round-trip).
+ */
+export function InlineTitleInput({
+  value,
+  onChange,
+  onEnter,
+  onEscape,
+  ariaLabel,
+  autoFocus,
+}: InlineTitleInputProps) {
+  const ref = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (autoFocus) {
+      requestAnimationFrame(() => ref.current?.focus())
+    }
+  }, [autoFocus])
+
+  return (
+    <input
+      ref={ref}
+      type="text"
+      className="w-full rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+      value={value}
+      maxLength={512}
+      placeholder="Untitled"
+      aria-label={ariaLabel}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          onEnter()
+        } else if (e.key === 'Escape') {
+          e.preventDefault()
+          onEscape()
+        }
+      }}
+    />
+  )
+}
+
+/**
+ * Edit an entry's title from elsewhere in the app. Helper exported for
+ * the full-page view to keep the update-block call site consistent with
+ * the rest of the database feature.
+ */
+export async function commitEntryTitle(
+  entryId: string,
+  title: string,
+): Promise<Block> {
+  const trimmed = title.trim() || 'Untitled'
+  return updateBlock(entryId, { title: trimmed })
+}

@@ -6,7 +6,7 @@ import type {
   SemanticTag,
 } from './types'
 import { graphqlClient } from './graphql'
-import { BLOCK_QUERY } from './queries'
+import { BLOCK_QUERY, COLLECTION_ENTRIES_QUERY } from './queries'
 
 const API_BASE = '/api'
 
@@ -174,6 +174,65 @@ export async function getBlockGql(id: string): Promise<Block> {
   if (result.error) throw new Error(result.error.message)
   if (!result.data?.block) throw new Error('Block not found')
   return result.data.block as Block
+}
+
+/**
+ * Story 2.3 entry values, keyed by property name (canonical casing from
+ * the parent collection's schema). Matches the backend `properties.values`
+ * JSONB shape. The key is absent on the wire when empty.
+ */
+export type EntryValues = Record<string, unknown>
+
+/**
+ * Story 2.3: create a new database entry (`page`-typed block) under a
+ * collection. Omit `title` when undefined to let the backend fall back to
+ * "Untitled"; the empty `values` map is dropped on the wire so the
+ * request is bit-identical to a plain page creation when no cells are
+ * filled.
+ */
+export function createEntry(
+  collectionId: string,
+  body: { title?: string; values?: EntryValues } = {},
+): Promise<Block> {
+  const payload: Record<string, unknown> = {}
+  if (body.title !== undefined) payload.title = body.title
+  if (body.values && Object.keys(body.values).length > 0) {
+    payload.values = body.values
+  }
+  return request<Block>(`/blocks/${collectionId}/entries`, {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+/**
+ * Story 2.3: partial update of an entry's values map. Keys with a `null`
+ * value delete the cell; keys absent from the map are preserved on the
+ * server side.
+ */
+export function updateEntryValues(
+  entryId: string,
+  values: EntryValues,
+): Promise<Block> {
+  return request<Block>(`/blocks/${entryId}/values`, {
+    method: 'PATCH',
+    body: { values },
+  })
+}
+
+/**
+ * Story 2.3: fetch the direct page-typed children (entries) of a
+ * collection via the GraphQL `collectionEntries` resolver. Ordered by
+ * `sort_order ASC, created_at ASC` on the server.
+ */
+export async function listCollectionEntries(collectionId: string): Promise<Block[]> {
+  const result = await graphqlClient
+    .query(COLLECTION_ENTRIES_QUERY, { collectionId })
+    .toPromise()
+  if (result.error) throw new Error(result.error.message)
+  const entries = result.data?.collectionEntries
+  if (!Array.isArray(entries)) throw new Error('collectionEntries: unexpected shape')
+  return entries as Block[]
 }
 
 export function movePage(

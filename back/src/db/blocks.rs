@@ -291,6 +291,88 @@ where
     Ok(updated)
 }
 
+/// Replace (or delete) the `values` key of a block's `properties` JSONB.
+///
+/// Story 2.3's entry-value write path. `new_values = Some(map)` replaces
+/// the entire `values` key via `jsonb_set`; `new_values = None` removes
+/// the `values` key entirely (used when a merge empties the map so the
+/// entry re-serializes bit-identically to a just-created entry with no
+/// values — matches the Story 2.2 `skip_serializing_if = "Vec::is_empty"`
+/// discipline at the JSONB layer).
+///
+/// Does NOT gate on `block_type = 'page'` inside the SQL — the service
+/// layer already checks and surfaces a clearer error. Keeping this helper
+/// kind-agnostic matches the existing `merge_block_properties` /
+/// `update_schema` style in this file.
+///
+/// Concurrency: each call is a single `UPDATE ... RETURNING` statement
+/// which Postgres executes atomically per row — no transaction or
+/// `FOR UPDATE` wrapper is needed. See CLAUDE.md §Layering rule for why
+/// the `with_schema_locked` pattern is reserved for schema mutations
+/// (read-modify-write on the collection's `schema` array), not per-row
+/// value updates.
+pub async fn set_entry_values(
+    pool: &PgPool,
+    id: Uuid,
+    new_values: Option<serde_json::Value>,
+) -> Result<BlockRow, AppError> {
+    let row = match new_values {
+        Some(map) => sqlx::query_as::<_, BlockRow>(
+            r#"
+            UPDATE blocks
+            SET properties = jsonb_set(properties, '{values}', $2, true),
+                version = version + 1
+            WHERE id = $1 AND alive = true
+            RETURNING *
+            "#,
+        )
+        .bind(id)
+        .bind(map)
+        .fetch_optional(pool)
+        .await?,
+        None => sqlx::query_as::<_, BlockRow>(
+            r#"
+            UPDATE blocks
+            SET properties = properties - 'values',
+                version = version + 1
+            WHERE id = $1 AND alive = true
+            RETURNING *
+            "#,
+        )
+        .bind(id)
+        .fetch_optional(pool)
+        .await?,
+    };
+    row.ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))
+}
+
+/// List all alive `page`-typed blocks whose `parent_id` matches. Used by
+/// Story 2.3's `list_entries` to surface the rows of a database. Ordered
+/// by `sort_order ASC, created_at ASC` so the Table view renders rows in
+/// insertion order by default (sort_order ties are broken by creation
+/// time, which is stable for sequential inserts).
+///
+/// Enforces `type = 'page'` so any future block types nested under a
+/// collection (e.g. embedded view blocks) don't leak into the entry list.
+pub async fn list_children_pages(
+    pool: &PgPool,
+    parent_id: Uuid,
+) -> Result<Vec<BlockRow>, AppError> {
+    let rows = sqlx::query_as::<_, BlockRow>(
+        r#"
+        SELECT * FROM blocks
+        WHERE parent_id = $1
+          AND type = 'page'
+          AND alive = true
+        ORDER BY sort_order ASC, created_at ASC
+        "#,
+    )
+    .bind(parent_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 pub async fn move_block(
     pool: &PgPool,
     id: Uuid,

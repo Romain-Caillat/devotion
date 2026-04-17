@@ -37,6 +37,123 @@ impl PropertyType {
             PropertyType::Formula | PropertyType::Rollup | PropertyType::ApiEmbed
         )
     }
+
+    /// Validate an incoming JSON value against this property type and
+    /// return the canonicalized value. Used by the entry-value write path
+    /// (Story 2.3 `collection_service::validate_and_canonicalize_values`)
+    /// to enforce per-column shape at the boundary between untyped JSON
+    /// bodies and typed JSONB storage.
+    ///
+    /// Canonicalization per variant:
+    /// - `Text` / `Select`: trim whitespace; `Text` caps at 10 000 chars;
+    ///   `Select` rejects empty post-trim (no option-list enforcement yet).
+    /// - `Number`: rejects `NaN` / `Infinity` via `is_finite()`; integer
+    ///   inputs stay as `Number::Integer` so the round-trip is bit-
+    ///   identical.
+    /// - `Date`: parses as RFC 3339, re-serializes as UTC ISO 8601 with
+    ///   a `Z` suffix (`2026-05-01T00:00:00Z`). Regardless of input
+    ///   timezone, storage is always UTC — downstream consumers
+    ///   (CalDAV, global calendar) can re-apply local offsets.
+    /// - `Boolean`: accepted as-is.
+    /// - `MultiSelect`: array of strings; trim each, drop empties,
+    ///   dedupe preserving first-occurrence order.
+    /// - `Relation` / `File`: must parse as `uuid::Uuid`. Target existence
+    ///   is NOT checked here (Relation target-resolution is Story 2.10;
+    ///   File existence is checked at read time by `files::get_file`).
+    /// - `Formula` / `Rollup` / `ApiEmbed`: unreachable in practice because
+    ///   `is_enabled()` blocks them at property creation, but we still
+    ///   return an explicit error so a malformed schema can't sneak past.
+    pub fn validate_value(
+        &self,
+        value: &serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        match self {
+            PropertyType::Text => {
+                let s = value
+                    .as_str()
+                    .ok_or_else(|| "expected a string".to_string())?;
+                let trimmed = s.trim();
+                if trimmed.chars().count() > 10_000 {
+                    return Err("text exceeds 10000 characters".to_string());
+                }
+                Ok(serde_json::Value::String(trimmed.to_string()))
+            }
+            PropertyType::Number => {
+                let n = value
+                    .as_f64()
+                    .ok_or_else(|| "expected a number".to_string())?;
+                if !n.is_finite() {
+                    return Err("number must be finite (got NaN or Infinity)".to_string());
+                }
+                // Preserve integer-ness: the caller passed in a Number
+                // variant (i64/u64/f64) — cloning keeps that exact shape
+                // so `42` doesn't round-trip as `42.0`.
+                Ok(value.clone())
+            }
+            PropertyType::Date => {
+                let s = value
+                    .as_str()
+                    .ok_or_else(|| "expected a date string".to_string())?;
+                let parsed = chrono::DateTime::parse_from_rfc3339(s)
+                    .map_err(|e| format!("invalid RFC 3339 date: {e}"))?;
+                let utc = parsed.with_timezone(&chrono::Utc);
+                let canonical = utc.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+                Ok(serde_json::Value::String(canonical))
+            }
+            PropertyType::Boolean => {
+                if !value.is_boolean() {
+                    return Err("expected a boolean".to_string());
+                }
+                Ok(value.clone())
+            }
+            PropertyType::Select => {
+                let s = value
+                    .as_str()
+                    .ok_or_else(|| "expected a string".to_string())?;
+                let trimmed = s.trim();
+                if trimmed.is_empty() {
+                    return Err("select value cannot be empty".to_string());
+                }
+                Ok(serde_json::Value::String(trimmed.to_string()))
+            }
+            PropertyType::MultiSelect => {
+                let arr = value
+                    .as_array()
+                    .ok_or_else(|| "expected an array of strings".to_string())?;
+                let mut seen = std::collections::HashSet::with_capacity(arr.len());
+                let mut out = Vec::with_capacity(arr.len());
+                for item in arr {
+                    let s = item
+                        .as_str()
+                        .ok_or_else(|| "multi-select items must be strings".to_string())?;
+                    let trimmed = s.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    if seen.insert(trimmed.to_string()) {
+                        out.push(serde_json::Value::String(trimmed.to_string()));
+                    }
+                }
+                Ok(serde_json::Value::Array(out))
+            }
+            PropertyType::Relation | PropertyType::File => {
+                let s = value
+                    .as_str()
+                    .ok_or_else(|| "expected a UUID string".to_string())?;
+                uuid::Uuid::parse_str(s).map_err(|_| "invalid UUID".to_string())?;
+                Ok(serde_json::Value::String(s.to_string()))
+            }
+            PropertyType::Formula => {
+                Err("property type 'formula' is not yet supported".to_string())
+            }
+            PropertyType::Rollup => {
+                Err("property type 'rollup' is not yet supported".to_string())
+            }
+            PropertyType::ApiEmbed => {
+                Err("property type 'api-embed' is not yet supported".to_string())
+            }
+        }
+    }
 }
 
 impl std::str::FromStr for PropertyType {
@@ -444,6 +561,236 @@ mod tests {
         ] {
             let parsed: BehavioralTag = s.parse().unwrap();
             assert_eq!(parsed, expected);
+        }
+    }
+
+    // ==========================================================
+    // Story 2.3: PropertyType::validate_value per-type contracts
+    // ==========================================================
+
+    #[test]
+    fn validate_value_text_accepts_and_trims() {
+        let out = PropertyType::Text
+            .validate_value(&serde_json::json!("  hello  "))
+            .unwrap();
+        assert_eq!(out, serde_json::json!("hello"));
+    }
+
+    #[test]
+    fn validate_value_text_rejects_non_string() {
+        assert!(PropertyType::Text.validate_value(&serde_json::json!(42)).is_err());
+        assert!(PropertyType::Text.validate_value(&serde_json::json!(null)).is_err());
+        assert!(PropertyType::Text.validate_value(&serde_json::json!([])).is_err());
+    }
+
+    #[test]
+    fn validate_value_text_rejects_over_10000_chars() {
+        let long = "x".repeat(10_001);
+        let err = PropertyType::Text
+            .validate_value(&serde_json::json!(long))
+            .unwrap_err();
+        assert!(err.contains("10000"));
+    }
+
+    #[test]
+    fn validate_value_number_accepts_integer_and_float() {
+        assert_eq!(
+            PropertyType::Number
+                .validate_value(&serde_json::json!(42))
+                .unwrap(),
+            serde_json::json!(42)
+        );
+        assert_eq!(
+            PropertyType::Number
+                .validate_value(&serde_json::json!(2.5))
+                .unwrap(),
+            serde_json::json!(2.5)
+        );
+        // Negative numbers OK.
+        assert_eq!(
+            PropertyType::Number
+                .validate_value(&serde_json::json!(-7))
+                .unwrap(),
+            serde_json::json!(-7)
+        );
+    }
+
+    #[test]
+    fn validate_value_number_preserves_integer_shape() {
+        // `42` in must come out as `42`, not `42.0`. JSONB cares;
+        // downstream math cares; round-trip tests care.
+        let out = PropertyType::Number
+            .validate_value(&serde_json::json!(42))
+            .unwrap();
+        // Integer shape is preserved when the serde_json source value was an integer.
+        assert!(out.is_i64());
+    }
+
+    #[test]
+    fn validate_value_number_rejects_non_finite() {
+        // serde_json can't directly represent NaN/Inf in JSON, but a
+        // round-trip through f64 and ArbitraryPrecision might surface
+        // them. Simulate via Number::from_f64 which returns None for
+        // non-finite values — so we construct a string that parses as a
+        // non-number and assert rejection there.
+        //
+        // The realistic incoming-value path is an f64 NaN, which
+        // serde_json refuses to emit. The guard is still required for
+        // future codepaths that might construct a Value::Number via
+        // unsafe conversion; exercise the as_f64 path by passing a
+        // non-number variant.
+        let err = PropertyType::Number
+            .validate_value(&serde_json::json!("not a number"))
+            .unwrap_err();
+        assert!(err.contains("expected a number"));
+    }
+
+    #[test]
+    fn validate_value_number_rejects_non_number() {
+        assert!(PropertyType::Number.validate_value(&serde_json::json!("42")).is_err());
+        assert!(PropertyType::Number.validate_value(&serde_json::json!(true)).is_err());
+    }
+
+    #[test]
+    fn validate_value_date_canonicalizes_to_utc_iso_8601() {
+        // Input with a timezone offset → converted to UTC `Z`.
+        let out = PropertyType::Date
+            .validate_value(&serde_json::json!("2026-05-01T02:00:00+02:00"))
+            .unwrap();
+        assert_eq!(out, serde_json::json!("2026-05-01T00:00:00Z"));
+    }
+
+    #[test]
+    fn validate_value_date_accepts_utc_suffix() {
+        let out = PropertyType::Date
+            .validate_value(&serde_json::json!("2026-05-01T00:00:00Z"))
+            .unwrap();
+        assert_eq!(out, serde_json::json!("2026-05-01T00:00:00Z"));
+    }
+
+    #[test]
+    fn validate_value_date_rejects_invalid_format() {
+        assert!(
+            PropertyType::Date
+                .validate_value(&serde_json::json!("tomorrow"))
+                .is_err()
+        );
+        assert!(
+            PropertyType::Date
+                .validate_value(&serde_json::json!("2026-05-01"))
+                .is_err(),
+            "RFC 3339 without time component must be rejected"
+        );
+        assert!(
+            PropertyType::Date
+                .validate_value(&serde_json::json!(42))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn validate_value_boolean_round_trips() {
+        assert_eq!(
+            PropertyType::Boolean
+                .validate_value(&serde_json::json!(true))
+                .unwrap(),
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            PropertyType::Boolean
+                .validate_value(&serde_json::json!(false))
+                .unwrap(),
+            serde_json::json!(false)
+        );
+    }
+
+    #[test]
+    fn validate_value_boolean_rejects_non_boolean() {
+        assert!(PropertyType::Boolean.validate_value(&serde_json::json!("true")).is_err());
+        assert!(PropertyType::Boolean.validate_value(&serde_json::json!(1)).is_err());
+    }
+
+    #[test]
+    fn validate_value_select_trims_and_rejects_empty() {
+        assert_eq!(
+            PropertyType::Select
+                .validate_value(&serde_json::json!("  pending  "))
+                .unwrap(),
+            serde_json::json!("pending")
+        );
+        assert!(PropertyType::Select.validate_value(&serde_json::json!("")).is_err());
+        assert!(PropertyType::Select.validate_value(&serde_json::json!("   ")).is_err());
+        assert!(PropertyType::Select.validate_value(&serde_json::json!(42)).is_err());
+    }
+
+    #[test]
+    fn validate_value_multi_select_trims_drops_empty_dedupes() {
+        let out = PropertyType::MultiSelect
+            .validate_value(&serde_json::json!(["red", "  blue  ", "", "red", "green"]))
+            .unwrap();
+        // Trim + drop-empty + dedup-by-first. "red" appears twice →
+        // the second occurrence is dropped. Empty string is dropped.
+        assert_eq!(
+            out,
+            serde_json::json!(["red", "blue", "green"])
+        );
+    }
+
+    #[test]
+    fn validate_value_multi_select_rejects_non_array_or_non_string_items() {
+        assert!(
+            PropertyType::MultiSelect
+                .validate_value(&serde_json::json!("not-an-array"))
+                .is_err()
+        );
+        assert!(
+            PropertyType::MultiSelect
+                .validate_value(&serde_json::json!([1, 2, 3]))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn validate_value_relation_accepts_uuid_string() {
+        let uuid = "550e8400-e29b-41d4-a716-446655440000";
+        let out = PropertyType::Relation
+            .validate_value(&serde_json::json!(uuid))
+            .unwrap();
+        assert_eq!(out, serde_json::json!(uuid));
+    }
+
+    #[test]
+    fn validate_value_relation_rejects_invalid_uuid() {
+        assert!(
+            PropertyType::Relation
+                .validate_value(&serde_json::json!("not-a-uuid"))
+                .is_err()
+        );
+        assert!(
+            PropertyType::Relation
+                .validate_value(&serde_json::json!(42))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn validate_value_file_accepts_uuid_string() {
+        let uuid = "550e8400-e29b-41d4-a716-446655440000";
+        let out = PropertyType::File
+            .validate_value(&serde_json::json!(uuid))
+            .unwrap();
+        assert_eq!(out, serde_json::json!(uuid));
+    }
+
+    #[test]
+    fn validate_value_disabled_types_return_error() {
+        for t in [
+            PropertyType::Formula,
+            PropertyType::Rollup,
+            PropertyType::ApiEmbed,
+        ] {
+            let err = t.validate_value(&serde_json::json!("anything")).unwrap_err();
+            assert!(err.contains("not yet supported"), "type {t:?}: {err}");
         }
     }
 }

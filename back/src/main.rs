@@ -140,6 +140,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .patch(api::rest::collections::update_property_tags),
         )
         .route(
+            // Story 2.3: create a database entry under this collection.
+            // Body cap at 256 KiB so a runaway client cannot TOAST the
+            // `properties` JSONB row with an oversized values payload
+            // (see Story 2.2 MAX_TAG_ARRAY_LEN for the equivalent cap on
+            // tag arrays).
+            "/api/blocks/{id}/entries",
+            post(api::rest::collections::create_entry)
+                .layer(axum::extract::DefaultBodyLimit::max(256 * 1024)),
+        )
+        .route(
+            // Story 2.3: partial update of an entry's values map. Same
+            // 256 KiB body cap as the create path.
+            "/api/blocks/{id}/values",
+            axum::routing::patch(api::rest::collections::update_entry_values)
+                .layer(axum::extract::DefaultBodyLimit::max(256 * 1024)),
+        )
+        .route(
             // Keep this limit aligned with MAX_SIZE in file_service::store_file
             // (50 MB). The Axum layer has to match or the upload aborts with
             // a misleading error message half-way through the stream.
