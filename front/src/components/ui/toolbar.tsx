@@ -3,17 +3,20 @@
 import * as React from 'react';
 
 import * as ToolbarPrimitive from '@radix-ui/react-toolbar';
-import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { type VariantProps, cva } from 'class-variance-authority';
 import { ChevronDown } from 'lucide-react';
 
 import {
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
 import { Separator } from '@/components/ui/separator';
-import { Tooltip, TooltipTrigger } from '@/components/ui/tooltip';
+// Use the base-ui-backed tooltip primitives — the project's unified
+// tooltip stack. Importing from `@radix-ui/react-tooltip` here would
+// render a Radix Portal inside a base-ui Tooltip root, which throws
+// "TooltipPortal must be used within Tooltip" the moment anything
+// (e.g. the table toolbar) mounts a tooltip.
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 export function Toolbar({
@@ -328,31 +331,11 @@ function withTooltip<T extends React.ElementType>(Component: T) {
   };
 }
 
-function TooltipContent({
-  children,
-  className,
-  // CHANGE
-  sideOffset = 4,
-  ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Content>) {
-  return (
-    <TooltipPrimitive.Portal>
-      <TooltipPrimitive.Content
-        className={cn(
-          'z-50 w-fit origin-(--radix-tooltip-content-transform-origin) text-balance rounded-md bg-primary px-3 py-1.5 text-primary-foreground text-xs',
-          className
-        )}
-        data-slot="tooltip-content"
-        sideOffset={sideOffset}
-        {...props}
-      >
-        {children}
-        {/* CHANGE */}
-        {/* <TooltipPrimitive.Arrow className="z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] bg-primary fill-primary" /> */}
-      </TooltipPrimitive.Content>
-    </TooltipPrimitive.Portal>
-  );
-}
+// Local `TooltipContent` removed — the imported base-ui `TooltipContent`
+// from `@/components/ui/tooltip` is used via the shared primitive. This
+// prevents the "TooltipPortal must be used within Tooltip" crash that
+// happened when a Radix portal was rendered inside a base-ui tooltip
+// (e.g. when the table toolbar mounted).
 
 export function ToolbarMenuGroup({
   children,
@@ -377,10 +360,19 @@ export function ToolbarMenuGroup({
           className
         )}
       >
+        {/*
+          Base UI's `MenuPrimitive.GroupLabel` (aliased as
+          `DropdownMenuLabel`) MUST be nested in a `<Menu.Group>`, not a
+          `<Menu.RadioGroup>` — it reads `MenuGroupRootContext` and
+          crashes with "MenuGroupRootContext is missing" otherwise. This
+          section historically used `DropdownMenuLabel` for styling
+          only (the radio group already carries the semantic grouping),
+          so a plain decorative `<div>` is the right drop-in.
+        */}
         {label && (
-          <DropdownMenuLabel className="select-none font-semibold text-muted-foreground text-xs">
+          <div className="px-1.5 py-1 select-none font-semibold text-muted-foreground text-xs">
             {label}
-          </DropdownMenuLabel>
+          </div>
         )}
         {children}
       </DropdownMenuRadioGroup>

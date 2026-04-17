@@ -5,6 +5,7 @@ import type { PlateEditor } from 'platejs/react';
 import { insertCallout } from '@platejs/callout';
 import { insertCodeBlock, toggleCodeBlock } from '@platejs/code-block';
 import { triggerFloatingLink } from '@platejs/link/react';
+import { insertTable } from '@platejs/table';
 import {
   type NodeEntry,
   type Path,
@@ -32,6 +33,10 @@ const insertBlockMap: Record<
   [KEYS.ul]: insertList,
   [KEYS.callout]: (editor) => insertCallout(editor, { select: true }),
   [KEYS.codeBlock]: (editor) => insertCodeBlock(editor, { select: true }),
+  // Table needs a proper grid structure (rows + cells) to render; a bare
+  // `{type: "table"}` block has no children and silently disappears.
+  // Plate's dedicated helper builds a 3×3 grid by default.
+  [KEYS.table]: (editor) => insertTable(editor, {}, { select: true }),
 };
 
 const insertInlineMap: Record<

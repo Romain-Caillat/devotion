@@ -80,11 +80,7 @@ import {
   DropdownMenuPortal,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import {
-  Popover,
-  PopoverAnchor,
-  PopoverContent,
-} from '@/components/ui/popover';
+import { PopoverContent } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
 import { blockSelectionVariants } from './block-selection';
@@ -796,19 +792,29 @@ function TableFloatingToolbar({
 
   const shouldRenderExpandedSelectionToolbar =
     isExpandedSelectionToolbarReady && isExpandedSelectionPending;
-  const isToolbarOpen =
-    isCollapsedToolbarOpen || shouldRenderExpandedSelectionToolbar;
 
+  // Upstream this toolbar was implemented with `@radix-ui/react-popover`
+  // (Popover + PopoverAnchor) which our base-ui popover wrapper doesn't
+  // fully emulate — Plate's `<PopoverAnchor>` pattern never produced a
+  // DOM element base-ui could anchor against, so the popup silently
+  // refused to render. Drop the Popover layer entirely and render the
+  // toolbar as an inline sibling positioned above the table via plain
+  // CSS. No portal, no anchor ref dance — just visible UI when the
+  // conditions fire.
   return (
-    <Popover open={isToolbarOpen} modal={false}>
-      <PopoverAnchor>{children}</PopoverAnchor>
+    <div className="relative">
+      {children}
       {isCollapsedToolbarOpen && (
-        <CollapsedTableFloatingToolbarContent {...props} />
+        <div className="pointer-events-auto absolute -top-11 left-0 z-50 print:hidden" contentEditable={false}>
+          <CollapsedTableFloatingToolbarContent {...props} />
+        </div>
       )}
       {shouldRenderExpandedSelectionToolbar && (
-        <ExpandedSelectionTableFloatingToolbarContent {...props} />
+        <div className="pointer-events-auto absolute -top-11 left-0 z-50 print:hidden" contentEditable={false}>
+          <ExpandedSelectionTableFloatingToolbarContent {...props} />
+        </div>
       )}
-    </Popover>
+    </div>
   );
 }
 
@@ -881,8 +887,7 @@ function TableFloatingToolbarContent({
   onInsertRowBefore,
   onMerge,
   onSplit,
-  ...props
-}: React.ComponentProps<typeof PopoverContent> & {
+}: {
   buttonProps?: React.ComponentProps<typeof ToolbarButton>;
   canMerge?: boolean;
   canSplit?: boolean;
@@ -897,7 +902,11 @@ function TableFloatingToolbarContent({
   onSplit?: () => void;
 }) {
   return (
-    <PopoverContent onOpenAutoFocus={(e) => e.preventDefault()} contentEditable={false} {...props} render={<Toolbar className="scrollbar-hide flex w-auto max-w-[80vw] flex-row overflow-x-auto rounded-md border bg-popover p-1 shadow-md print:hidden" contentEditable={false} />}><ToolbarGroup>
+    <Toolbar
+      className="scrollbar-hide flex w-auto max-w-[80vw] flex-row overflow-x-auto rounded-md border bg-popover p-1 shadow-md print:hidden"
+      contentEditable={false}
+      onMouseDown={(e) => e.preventDefault()}
+    ><ToolbarGroup>
                 <ColorDropdownMenu tooltip="Background color">
                   <PaintBucketIcon />
                 </ColorDropdownMenu>
@@ -983,7 +992,7 @@ function TableFloatingToolbarContent({
                     <XIcon />
                   </ToolbarButton>
                 </ToolbarGroup>
-              )}</PopoverContent>
+              )}</Toolbar>
   );
 }
 

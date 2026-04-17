@@ -5,28 +5,64 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 
 import { cn } from "@/lib/utils"
 
-function Popover({ ...props }: PopoverPrimitive.Root.Props) {
-  return <PopoverPrimitive.Root data-slot="popover" {...props} />
+// Context used to wire `PopoverAnchor` to `Popover` — base-ui's
+// `Popover.Root` accepts an `anchor` prop, but we don't have direct
+// access to that root from a nested `PopoverAnchor`. The context lets
+// the anchor register its DOM element with the nearest ancestor root,
+// which then forwards it to base-ui as the positioning anchor.
+const PopoverAnchorContext = React.createContext<
+  ((el: HTMLElement | null) => void) | null
+>(null)
+
+function Popover({ children, ...props }: PopoverPrimitive.Root.Props) {
+  const [anchorEl, setAnchorEl] = React.useState<HTMLElement | null>(null)
+  return (
+    <PopoverAnchorContext.Provider value={setAnchorEl}>
+      <PopoverPrimitive.Root
+        data-slot="popover"
+        {...(anchorEl ? { anchor: anchorEl } : {})}
+        {...props}
+      >
+        {children}
+      </PopoverPrimitive.Root>
+    </PopoverAnchorContext.Provider>
+  )
 }
 
 function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {
   return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />
 }
 
-// Base UI does not have a separate Anchor concept — the Trigger acts as the
-// anchor. For compatibility with Plate components that expect a Radix-style
-// `PopoverAnchor` wrapper, render its children inline. This loses the ability
-// to anchor a popover to a different element than its trigger, which is only
-// used by a few Plate block types (column, table, media toolbar).
+// Base UI positions the popover using either the Trigger's DOM element
+// (default) or an explicit `anchor` prop on `Popover.Root`. Plate
+// components pass their anchor element via `PopoverAnchor`, expecting a
+// Radix-style wrapper that declares the anchor. We wrap the children in
+// a transparent `<span>` whose element is registered with the nearest
+// Popover via context — base-ui then positions against that element
+// instead of the Trigger (which the table / column floating toolbars
+// don't render at all).
 function PopoverAnchor({
   children,
+  virtualRef,
 }: {
   children?: React.ReactNode
   asChild?: boolean
   className?: string
   virtualRef?: { current: HTMLElement | null }
 }) {
-  return <>{children}</>
+  const setAnchor = React.useContext(PopoverAnchorContext)
+  const handleRef = React.useCallback(
+    (el: HTMLElement | null) => {
+      if (virtualRef) virtualRef.current = el
+      setAnchor?.(el)
+    },
+    [setAnchor, virtualRef],
+  )
+  return (
+    <span data-slot="popover-anchor" ref={handleRef} style={{ display: 'contents' }}>
+      {children}
+    </span>
+  )
 }
 
 // Base UI doesn't support Radix's onOpenAutoFocus/onCloseAutoFocus/onEscapeKeyDown

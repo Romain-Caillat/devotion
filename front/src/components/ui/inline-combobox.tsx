@@ -322,7 +322,14 @@ const comboboxItemVariants = cva(
     variants: {
       interactive: {
         false: '',
-        true: 'cursor-pointer transition-colors hover:bg-accent hover:text-accent-foreground data-[active-item=true]:bg-accent data-[active-item=true]:text-accent-foreground',
+        // Only one visual state for keyboard-and-mouse selection: the
+        // ariakit `data-active-item` attribute. Mouse hover moves the
+        // active-item via `setActiveIdOnHover` on the item itself, so a
+        // standalone `hover:` style would produce TWO simultaneously
+        // highlighted rows (mouse-hover vs keyboard-active). Standard
+        // combobox UX: one item highlighted at a time, whichever the
+        // latest pointer is.
+        true: 'cursor-pointer transition-colors data-[active-item=true]:bg-accent data-[active-item=true]:text-accent-foreground',
       },
     },
   }
@@ -366,6 +373,17 @@ const InlineComboboxItem = ({
       onClick={(event) => {
         removeInput(focusEditor);
         onClick?.(event);
+      }}
+      // Sync mouse hover with keyboard active-item so only ONE row is
+      // ever highlighted at a time (matches Notion / Linear / Raycast
+      // combobox UX). Without this, ariakit keeps the keyboard cursor
+      // static while the user's mouse wanders, producing two
+      // simultaneously-blue rows.
+      onMouseMove={(event) => {
+        const target = event.currentTarget as HTMLElement
+        if (target.id && store.getState().activeId !== target.id) {
+          store.setActiveId(target.id)
+        }
       }}
       {...props}
     />
