@@ -1,6 +1,8 @@
 use async_graphql::{
-    Context, EmptyMutation, ErrorExtensions, ID, Object, Schema, SimpleObject, Subscription,
+    Context, EmptyMutation, Enum, ErrorExtensions, ID, InputObject, Object, Schema, SimpleObject,
+    Subscription,
 };
+use devotion_shared::models::view::{Filter, FilterOperator, Sort, SortDirection, ViewConfig};
 use futures_util::stream::{Stream, StreamExt};
 use sqlx::PgPool;
 use tokio::sync::broadcast;
@@ -8,6 +10,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use uuid::Uuid;
 
 use crate::db::blocks;
+use crate::error::{ErrorDetails, classify_validation};
 use crate::events::BlockChangeEvent;
 
 pub type DevotionSchema = Schema<QueryRoot, EmptyMutation, SubscriptionRoot>;
@@ -94,28 +97,173 @@ impl QueryRoot {
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
-    /// Story 2.3: list the direct page-typed children of a collection —
-    /// the rows of a database. Ordered by `sort_order ASC, created_at ASC`.
+    /// Story 2.3 + 2.4: list the direct page-typed children of a
+    /// collection. Filter / sort / group-by are applied server-side
+    /// via `view_service::list_filtered_entries`, which itself
+    /// short-circuits to Story 2.3's `list_children_pages` when the
+    /// config is default (empty filters / sorts / no group-by) —
+    /// callers don't need to branch here.
     ///
     /// Returns NOT_FOUND if the target block doesn't exist, is soft-
-    /// deleted, or is not of type `collection`. Errors surface with the
-    /// standard extensions envelope the frontend already parses.
-    ///
-    /// Read path per architecture.md §API Patterns — writes go through
-    /// the REST `/entries` + `/values` routes.
+    /// deleted, or is not of type `collection`.
     async fn collection_entries(
         &self,
         ctx: &Context<'_>,
         collection_id: ID,
+        #[graphql(default)] filters: Vec<FilterInputGql>,
+        #[graphql(default)] sorts: Vec<SortInputGql>,
+        group_by: Option<String>,
     ) -> async_graphql::Result<Vec<BlockObject>> {
         let pool = ctx.data::<PgPool>()?;
         let uuid = collection_id
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
-        let rows = crate::services::collection_service::list_entries(pool, uuid)
+
+        let config = to_view_config(filters, sorts, group_by);
+        let rows = crate::services::view_service::list_filtered_entries(pool, uuid, &config)
             .await
             .map_err(app_error_to_gql)?;
         Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// Story 2.4: get-or-create the default `collection-view` for a
+    /// collection. Lazy-creation is serialized by a row-level lock
+    /// on the parent collection so concurrent first-loads converge
+    /// to a single view.
+    async fn default_collection_view(
+        &self,
+        ctx: &Context<'_>,
+        collection_id: ID,
+    ) -> async_graphql::Result<BlockObject> {
+        let pool = ctx.data::<PgPool>()?;
+        let uuid = collection_id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        let row = crate::services::view_service::get_or_create_default_view(pool, uuid)
+            .await
+            .map_err(app_error_to_gql)?;
+        Ok(row.into())
+    }
+}
+
+/// GraphQL-facing mirror of the shared `FilterOperator` enum.
+/// Mapped 1:1 below so the shared crate stays decoupled from
+/// async-graphql. Variants serialize as UPPER_SNAKE_CASE on the
+/// wire (GraphQL convention) — clients pass `GT` / `IS_EMPTY` etc.
+#[derive(Enum, Copy, Clone, Eq, PartialEq)]
+#[graphql(name = "FilterOperator")]
+pub enum FilterOperatorGql {
+    Equals,
+    NotEquals,
+    Contains,
+    NotContains,
+    StartsWith,
+    EndsWith,
+    Gt,
+    Gte,
+    Lt,
+    Lte,
+    Before,
+    After,
+    OnOrBefore,
+    OnOrAfter,
+    IsEmpty,
+    IsNotEmpty,
+    ContainsAny,
+    ContainsAll,
+}
+
+impl From<FilterOperatorGql> for FilterOperator {
+    fn from(op: FilterOperatorGql) -> Self {
+        match op {
+            FilterOperatorGql::Equals => FilterOperator::Equals,
+            FilterOperatorGql::NotEquals => FilterOperator::NotEquals,
+            FilterOperatorGql::Contains => FilterOperator::Contains,
+            FilterOperatorGql::NotContains => FilterOperator::NotContains,
+            FilterOperatorGql::StartsWith => FilterOperator::StartsWith,
+            FilterOperatorGql::EndsWith => FilterOperator::EndsWith,
+            FilterOperatorGql::Gt => FilterOperator::Gt,
+            FilterOperatorGql::Gte => FilterOperator::Gte,
+            FilterOperatorGql::Lt => FilterOperator::Lt,
+            FilterOperatorGql::Lte => FilterOperator::Lte,
+            FilterOperatorGql::Before => FilterOperator::Before,
+            FilterOperatorGql::After => FilterOperator::After,
+            FilterOperatorGql::OnOrBefore => FilterOperator::OnOrBefore,
+            FilterOperatorGql::OnOrAfter => FilterOperator::OnOrAfter,
+            FilterOperatorGql::IsEmpty => FilterOperator::IsEmpty,
+            FilterOperatorGql::IsNotEmpty => FilterOperator::IsNotEmpty,
+            FilterOperatorGql::ContainsAny => FilterOperator::ContainsAny,
+            FilterOperatorGql::ContainsAll => FilterOperator::ContainsAll,
+        }
+    }
+}
+
+#[derive(Enum, Copy, Clone, Eq, PartialEq)]
+#[graphql(name = "SortDirection")]
+pub enum SortDirectionGql {
+    Asc,
+    Desc,
+}
+
+impl From<SortDirectionGql> for SortDirection {
+    fn from(d: SortDirectionGql) -> Self {
+        match d {
+            SortDirectionGql::Asc => SortDirection::Asc,
+            SortDirectionGql::Desc => SortDirection::Desc,
+        }
+    }
+}
+
+/// GraphQL input type for one filter row. `operator` is a GraphQL
+/// enum (see `FilterOperatorGql`) so clients get schema-level
+/// validation; `value` is an opaque JSON scalar whose shape depends
+/// on the property's type.
+#[derive(InputObject)]
+#[graphql(name = "FilterInput", rename_fields = "camelCase")]
+pub struct FilterInputGql {
+    pub property: String,
+    pub operator: FilterOperatorGql,
+    pub value: Option<async_graphql::Json<serde_json::Value>>,
+}
+
+/// GraphQL input type for one sort row.
+#[derive(InputObject)]
+#[graphql(name = "SortInput", rename_fields = "camelCase")]
+pub struct SortInputGql {
+    pub property: String,
+    pub direction: SortDirectionGql,
+}
+
+/// Convert GraphQL input arrays into a typed `ViewConfig`.
+/// Operator / direction enums are validated at the GraphQL layer so
+/// only property-resolution and value-coercion errors remain for
+/// `view_service::list_filtered_entries` to raise.
+fn to_view_config(
+    filters: Vec<FilterInputGql>,
+    sorts: Vec<SortInputGql>,
+    group_by: Option<String>,
+) -> ViewConfig {
+    let out_filters = filters
+        .into_iter()
+        .map(|f| Filter {
+            property: f.property,
+            operator: f.operator.into(),
+            value: f.value.map(|async_graphql::Json(v)| v),
+        })
+        .collect();
+
+    let out_sorts = sorts
+        .into_iter()
+        .map(|s| Sort {
+            property: s.property,
+            direction: s.direction.into(),
+        })
+        .collect();
+
+    ViewConfig {
+        filters: out_filters,
+        sorts: out_sorts,
+        group_by,
     }
 }
 
@@ -178,9 +326,17 @@ fn app_error_to_gql(err: crate::error::AppError) -> async_graphql::Error {
         crate::error::AppError::NotFound(msg) => async_graphql::Error::new(msg).extend_with(
             |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "NOT_FOUND"),
         ),
-        crate::error::AppError::ValidationError(msg) => async_graphql::Error::new(msg).extend_with(
-            |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "VALIDATION_ERROR"),
-        ),
+        crate::error::AppError::ValidationError(msg) => {
+            let ErrorDetails { code, orphan_property } = classify_validation(&msg);
+            async_graphql::Error::new(msg).extend_with(
+                move |_, e: &mut async_graphql::ErrorExtensionValues| {
+                    e.set("code", code);
+                    if let Some(name) = &orphan_property {
+                        e.set("orphanProperty", name.as_str());
+                    }
+                },
+            )
+        }
         crate::error::AppError::InternalError(_) => {
             async_graphql::Error::new("An internal error occurred").extend_with(
                 |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "INTERNAL_ERROR"),

@@ -304,3 +304,148 @@ export interface EntryProperties {
   title: string
   values?: EntryValues
 }
+
+/**
+ * Story 2.4: filter operators, mirror of the Rust
+ * `devotion_shared::models::view::FilterOperator` enum. Wire format is
+ * snake_case to match the serde rename.
+ *
+ * Single source of truth — everything below (the union type, the
+ * labels map, the takes-value predicate) derives from
+ * `FILTER_OPERATOR_DEFS`.
+ */
+export const FILTER_OPERATOR_DEFS = [
+  { id: 'equals', label: 'Equals', takesValue: true },
+  { id: 'not_equals', label: 'Does not equal', takesValue: true },
+  { id: 'contains', label: 'Contains', takesValue: true },
+  { id: 'not_contains', label: 'Does not contain', takesValue: true },
+  { id: 'starts_with', label: 'Starts with', takesValue: true },
+  { id: 'ends_with', label: 'Ends with', takesValue: true },
+  { id: 'gt', label: 'Greater than', takesValue: true },
+  { id: 'gte', label: '≥', takesValue: true },
+  { id: 'lt', label: 'Less than', takesValue: true },
+  { id: 'lte', label: '≤', takesValue: true },
+  { id: 'before', label: 'Before', takesValue: true },
+  { id: 'after', label: 'After', takesValue: true },
+  { id: 'on_or_before', label: 'On or before', takesValue: true },
+  { id: 'on_or_after', label: 'On or after', takesValue: true },
+  { id: 'is_empty', label: 'Is empty', takesValue: false },
+  { id: 'is_not_empty', label: 'Is not empty', takesValue: false },
+  { id: 'contains_any', label: 'Contains any of', takesValue: true },
+  { id: 'contains_all', label: 'Contains all of', takesValue: true },
+] as const
+
+export type FilterOperator = (typeof FILTER_OPERATOR_DEFS)[number]['id']
+
+export const FILTER_OPERATOR_LABELS: Record<FilterOperator, string> = Object.fromEntries(
+  FILTER_OPERATOR_DEFS.map((d) => [d.id, d.label]),
+) as Record<FilterOperator, string>
+
+export function operatorTakesValue(op: FilterOperator): boolean {
+  return FILTER_OPERATOR_DEFS.find((d) => d.id === op)?.takesValue ?? true
+}
+
+/**
+ * Per-type operator allow-list — mirrors the Rust
+ * `OPERATOR_TYPE_MATRIX`. Keep in sync manually; a future codegen
+ * story can derive both from one source.
+ */
+export const OPERATORS_BY_TYPE: Record<PropertyType, readonly FilterOperator[]> = {
+  text: [
+    'equals',
+    'not_equals',
+    'contains',
+    'not_contains',
+    'starts_with',
+    'ends_with',
+    'is_empty',
+    'is_not_empty',
+  ],
+  number: ['equals', 'not_equals', 'gt', 'gte', 'lt', 'lte', 'is_empty', 'is_not_empty'],
+  date: [
+    'equals',
+    'not_equals',
+    'before',
+    'after',
+    'on_or_before',
+    'on_or_after',
+    'is_empty',
+    'is_not_empty',
+  ],
+  boolean: ['equals', 'not_equals', 'is_empty', 'is_not_empty'],
+  select: ['equals', 'not_equals', 'is_empty', 'is_not_empty'],
+  'multi-select': ['contains_any', 'contains_all', 'is_empty', 'is_not_empty'],
+  relation: ['equals', 'not_equals', 'is_empty', 'is_not_empty'],
+  file: ['equals', 'not_equals', 'is_empty', 'is_not_empty'],
+  // Disabled types — never filterable (schema creation blocks them).
+  formula: [],
+  rollup: [],
+  'api-embed': [],
+}
+
+/** True when a property type supports at least one filter operator. */
+export function isFilterableType(t: PropertyType): boolean {
+  return OPERATORS_BY_TYPE[t].length > 0
+}
+
+export interface Filter {
+  property: string
+  operator: FilterOperator
+  value?: unknown
+}
+
+export type SortDirection = 'asc' | 'desc'
+
+export interface Sort {
+  property: string
+  direction: SortDirection
+}
+
+/**
+ * Story 2.4: complete view configuration. `filters`/`sorts` are
+ * always arrays on the TS side (never `undefined`); the wire format
+ * still omits them when empty — `listFilteredCollectionEntries` /
+ * `updateViewConfig` handle the serialization.
+ */
+export interface ViewConfig {
+  filters: Filter[]
+  sorts: Sort[]
+  groupBy: string | null
+}
+
+export function emptyViewConfig(): ViewConfig {
+  return { filters: [], sorts: [], groupBy: null }
+}
+
+/**
+ * Parse a view block's `properties` JSONB into a typed `ViewConfig`.
+ * Missing keys → empty defaults. Malformed shapes are coerced to
+ * safe empty defaults so the UI never crashes on stale data.
+ */
+export function parseViewConfig(properties: Record<string, unknown>): ViewConfig {
+  const filtersRaw = properties.filters
+  const sortsRaw = properties.sorts
+  const groupByRaw = properties.groupBy
+
+  const filters: Filter[] = Array.isArray(filtersRaw)
+    ? filtersRaw.filter(
+        (f): f is Filter =>
+          typeof f === 'object' &&
+          f !== null &&
+          typeof (f as Filter).property === 'string' &&
+          typeof (f as Filter).operator === 'string',
+      )
+    : []
+  const sorts: Sort[] = Array.isArray(sortsRaw)
+    ? sortsRaw.filter(
+        (s): s is Sort =>
+          typeof s === 'object' &&
+          s !== null &&
+          typeof (s as Sort).property === 'string' &&
+          ((s as Sort).direction === 'asc' || (s as Sort).direction === 'desc'),
+      )
+    : []
+  const groupBy = typeof groupByRaw === 'string' && groupByRaw ? groupByRaw : null
+
+  return { filters, sorts, groupBy }
+}

@@ -35,6 +35,11 @@ fn app(pool: PgPool) -> Router {
             axum::routing::patch(devotion_back::api::rest::collections::update_entry_values),
         )
         .route(
+            // Story 2.4: replace a view block's filter/sort/groupBy.
+            "/api/blocks/{id}/view-config",
+            axum::routing::patch(devotion_back::api::rest::collections::update_view_config),
+        )
+        .route(
             "/api/blocks/{id}",
             get(devotion_back::api::rest::blocks::get_block),
         )
@@ -1707,4 +1712,1057 @@ async fn update_entry_values_rejects_unknown_body_field() {
         StatusCode::BAD_REQUEST,
         "deny_unknown_fields must reject stray body keys"
     );
+}
+
+// ============================================================
+// Story 2.4: Table view with filter, sort, group
+// ============================================================
+
+/// Helper: build a PATCH /api/blocks/{id}/view-config request.
+fn patch_view_config(id: &str, body: serde_json::Value) -> Request<Body> {
+    Request::builder()
+        .method("PATCH")
+        .uri(format!("/api/blocks/{id}/view-config"))
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+/// Provision a collection with a richer schema: Title, Amount (Number),
+/// Due (Date), Paid (Boolean), Status (Select), Tags (MultiSelect).
+async fn setup_rich_collection(pool: &PgPool) -> uuid::Uuid {
+    let collection = devotion_back::services::collection_service::create_database(pool)
+        .await
+        .unwrap();
+    for (name, ptype) in [
+        ("Amount", "number"),
+        ("Due", "date"),
+        ("Paid", "boolean"),
+        ("Status", "select"),
+        ("Tags", "multi-select"),
+    ] {
+        devotion_back::services::collection_service::add_property(
+            pool,
+            collection.id,
+            name,
+            ptype,
+            vec![],
+            vec![],
+            vec![],
+        )
+        .await
+        .unwrap();
+    }
+    collection.id
+}
+
+async fn seed_entry(
+    pool: &PgPool,
+    collection_id: uuid::Uuid,
+    title: &str,
+    values: serde_json::Value,
+) -> uuid::Uuid {
+    let map = values.as_object().cloned().unwrap_or_default();
+    let entry = devotion_back::services::collection_service::create_entry(
+        pool,
+        collection_id,
+        Some(title.to_string()),
+        map,
+    )
+    .await
+    .unwrap();
+    entry.id
+}
+
+#[tokio::test]
+async fn default_view_lazy_creates_one_per_collection() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+
+    let view1 = devotion_back::services::view_service::get_or_create_default_view(
+        &pool,
+        collection_id,
+    )
+    .await
+    .unwrap();
+    assert_eq!(view1.block_type.to_string(), "collection-view");
+    assert_eq!(view1.parent_id, Some(collection_id));
+
+    // Second call returns the SAME view.
+    let view2 = devotion_back::services::view_service::get_or_create_default_view(
+        &pool,
+        collection_id,
+    )
+    .await
+    .unwrap();
+    assert_eq!(view1.id, view2.id);
+}
+
+#[tokio::test]
+async fn default_view_concurrent_creates_only_once() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+
+    // Spawn 5 parallel get-or-create calls.
+    let mut handles = Vec::new();
+    for _ in 0..5 {
+        let p = pool.clone();
+        handles.push(tokio::spawn(async move {
+            devotion_back::services::view_service::get_or_create_default_view(&p, collection_id)
+                .await
+                .unwrap()
+        }));
+    }
+    let mut ids = std::collections::HashSet::new();
+    for h in handles {
+        ids.insert(h.await.unwrap().id);
+    }
+    assert_eq!(
+        ids.len(),
+        1,
+        "Concurrent first-loads must converge to a single view (lock race)"
+    );
+}
+
+#[tokio::test]
+async fn default_view_rejects_non_collection_parent() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let page = devotion_back::services::block_service::create_page(&pool)
+        .await
+        .unwrap();
+    let err = devotion_back::services::view_service::get_or_create_default_view(
+        &pool, page.id,
+    )
+    .await
+    .err()
+    .unwrap();
+    let msg = format!("{err:?}");
+    assert!(msg.contains("NotFound"), "{msg}");
+}
+
+#[tokio::test]
+async fn update_view_config_persists_filters() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    let view = devotion_back::services::view_service::get_or_create_default_view(
+        &pool,
+        collection_id,
+    )
+    .await
+    .unwrap();
+
+    let app = app(pool);
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "filters": [
+                    { "property": "Amount", "operator": "gt", "value": 100 }
+                ],
+                "sorts": [],
+                "groupBy": null
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let json = read_json(response).await;
+    let filters = json["data"]["properties"]["filters"].as_array().unwrap();
+    assert_eq!(filters.len(), 1);
+    assert_eq!(filters[0]["property"], "Amount");
+    assert_eq!(filters[0]["operator"], "gt");
+    assert_eq!(filters[0]["value"], 100);
+}
+
+#[tokio::test]
+async fn update_view_config_rejects_orphan_property() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    let view = devotion_back::services::view_service::get_or_create_default_view(
+        &pool,
+        collection_id,
+    )
+    .await
+    .unwrap();
+
+    let app = app(pool);
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "filters": [
+                    { "property": "Ghost", "operator": "equals", "value": "x" }
+                ]
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    let msg = json["error"]["message"].as_str().unwrap();
+    assert!(msg.contains("Ghost"), "message: {msg}");
+}
+
+#[tokio::test]
+async fn update_view_config_rejects_incompatible_operator() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    let view = devotion_back::services::view_service::get_or_create_default_view(
+        &pool,
+        collection_id,
+    )
+    .await
+    .unwrap();
+
+    let app = app(pool);
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            // Title is Text — `gt` is a Number operator.
+            serde_json::json!({
+                "filters": [
+                    { "property": "Title", "operator": "gt", "value": "x" }
+                ]
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    let msg = json["error"]["message"].as_str().unwrap();
+    assert!(msg.contains("not compatible"), "message: {msg}");
+}
+
+#[tokio::test]
+async fn update_view_config_rejects_groupby_on_non_select() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    let view = devotion_back::services::view_service::get_or_create_default_view(
+        &pool,
+        collection_id,
+    )
+    .await
+    .unwrap();
+
+    let app = app(pool);
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({ "groupBy": "Amount" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    let msg = json["error"]["message"].as_str().unwrap();
+    assert!(msg.contains("select"), "message: {msg}");
+    assert!(msg.contains("Amount"), "message: {msg}");
+}
+
+#[tokio::test]
+async fn update_view_config_accumulates_errors() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    let view = devotion_back::services::view_service::get_or_create_default_view(
+        &pool,
+        collection_id,
+    )
+    .await
+    .unwrap();
+
+    let app = app(pool);
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "filters": [
+                    { "property": "GhostA", "operator": "equals", "value": "x" },
+                    { "property": "Title", "operator": "gt", "value": "x" }
+                ],
+                "sorts": [
+                    { "property": "GhostB", "direction": "asc" }
+                ]
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    let msg = json["error"]["message"].as_str().unwrap();
+    assert!(msg.contains("GhostA"), "message: {msg}");
+    assert!(msg.contains("GhostB"), "message: {msg}");
+    assert!(msg.contains(';'), "errors must be joined: {msg}");
+}
+
+#[tokio::test]
+async fn update_view_config_empty_clears_prior_state() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    let view = devotion_back::services::view_service::get_or_create_default_view(
+        &pool,
+        collection_id,
+    )
+    .await
+    .unwrap();
+
+    let app = app(pool);
+    // First — populate.
+    app.clone()
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "filters": [{ "property": "Amount", "operator": "gt", "value": 100 }],
+                "sorts": [{ "property": "Amount", "direction": "desc" }],
+                "groupBy": "Status"
+            }),
+        ))
+        .await
+        .unwrap();
+
+    // Then — clear.
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({ "filters": [], "sorts": [], "groupBy": null }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let json = read_json(response).await;
+    let props = &json["data"]["properties"];
+    assert!(props.get("filters").is_none(), "filters must be absent: {props}");
+    assert!(props.get("sorts").is_none(), "sorts must be absent: {props}");
+    assert!(props.get("groupBy").is_none(), "groupBy must be absent: {props}");
+    // viewType is preserved untouched.
+    assert_eq!(props["viewType"], "table");
+}
+
+#[tokio::test]
+async fn filtered_entries_text_operators() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    seed_entry(&pool, collection_id, "paid1", serde_json::json!({ "Status": "paid" })).await;
+    seed_entry(&pool, collection_id, "paid2", serde_json::json!({ "Status": "paid" })).await;
+    seed_entry(
+        &pool,
+        collection_id,
+        "pending1",
+        serde_json::json!({ "Status": "pending" }),
+    )
+    .await;
+    seed_entry(
+        &pool,
+        collection_id,
+        "overdue",
+        serde_json::json!({ "Status": "overdue" }),
+    )
+    .await;
+    seed_entry(&pool, collection_id, "empty", serde_json::json!({})).await;
+
+    // equals
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![devotion_shared::models::view::Filter {
+            property: "Status".to_string(),
+            operator: devotion_shared::models::view::FilterOperator::Equals,
+            value: Some(serde_json::json!("paid")),
+        }],
+        sorts: vec![],
+        group_by: None,
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2, "equals paid → 2 entries");
+
+    // contains "pa" on Title (Text) — Title is "paid1"/"paid2"/"pending1"/"overdue"/"empty".
+    // ILIKE "%pa%" matches "paid1" and "paid2" (2 entries); "pending1"
+    // has no "pa" substring, "overdue" and "empty" neither.
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![devotion_shared::models::view::Filter {
+            property: "Title".to_string(),
+            operator: devotion_shared::models::view::FilterOperator::Contains,
+            value: Some(serde_json::json!("pa")),
+        }],
+        sorts: vec![],
+        group_by: None,
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2, "contains 'pa' on Title → 2 paid entries");
+
+    // starts_with "pe" on Title — only pending1
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![devotion_shared::models::view::Filter {
+            property: "Title".to_string(),
+            operator: devotion_shared::models::view::FilterOperator::StartsWith,
+            value: Some(serde_json::json!("pe")),
+        }],
+        sorts: vec![],
+        group_by: None,
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 1, "starts_with 'pe' → pending1");
+
+    // is_empty → Status missing
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![devotion_shared::models::view::Filter {
+            property: "Status".to_string(),
+            operator: devotion_shared::models::view::FilterOperator::IsEmpty,
+            value: None,
+        }],
+        sorts: vec![],
+        group_by: None,
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 1, "is_empty → only 'empty' entry");
+}
+
+#[tokio::test]
+async fn filtered_entries_number_operators() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    for (title, amount) in [("a", 10), ("b", 20), ("c", 30), ("d", 40), ("e", 50)] {
+        seed_entry(
+            &pool,
+            collection_id,
+            title,
+            serde_json::json!({ "Amount": amount }),
+        )
+        .await;
+    }
+
+    // gt 25 → c, d, e (3 entries)
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![devotion_shared::models::view::Filter {
+            property: "Amount".to_string(),
+            operator: devotion_shared::models::view::FilterOperator::Gt,
+            value: Some(serde_json::json!(25)),
+        }],
+        sorts: vec![],
+        group_by: None,
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 3);
+
+    // gte 30 → c, d, e
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![devotion_shared::models::view::Filter {
+            property: "Amount".to_string(),
+            operator: devotion_shared::models::view::FilterOperator::Gte,
+            value: Some(serde_json::json!(30)),
+        }],
+        sorts: vec![],
+        group_by: None,
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 3);
+
+    // lte 20 → a, b
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![devotion_shared::models::view::Filter {
+            property: "Amount".to_string(),
+            operator: devotion_shared::models::view::FilterOperator::Lte,
+            value: Some(serde_json::json!(20)),
+        }],
+        sorts: vec![],
+        group_by: None,
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2);
+}
+
+#[tokio::test]
+async fn filtered_entries_date_operators() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    for (title, date) in [
+        ("jan", "2026-01-15T00:00:00Z"),
+        ("jun", "2026-06-15T00:00:00Z"),
+        ("dec", "2026-12-15T00:00:00Z"),
+    ] {
+        seed_entry(
+            &pool,
+            collection_id,
+            title,
+            serde_json::json!({ "Due": date }),
+        )
+        .await;
+    }
+
+    // after 2026-06-01 → jun, dec
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![devotion_shared::models::view::Filter {
+            property: "Due".to_string(),
+            operator: devotion_shared::models::view::FilterOperator::After,
+            value: Some(serde_json::json!("2026-06-01T00:00:00Z")),
+        }],
+        sorts: vec![],
+        group_by: None,
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2);
+}
+
+#[tokio::test]
+async fn filtered_entries_boolean_operators() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    seed_entry(
+        &pool,
+        collection_id,
+        "paid",
+        serde_json::json!({ "Paid": true }),
+    )
+    .await;
+    seed_entry(
+        &pool,
+        collection_id,
+        "unpaid",
+        serde_json::json!({ "Paid": false }),
+    )
+    .await;
+    seed_entry(&pool, collection_id, "missing", serde_json::json!({})).await;
+
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![devotion_shared::models::view::Filter {
+            property: "Paid".to_string(),
+            operator: devotion_shared::models::view::FilterOperator::Equals,
+            value: Some(serde_json::json!(true)),
+        }],
+        sorts: vec![],
+        group_by: None,
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+}
+
+#[tokio::test]
+async fn filtered_entries_multi_select_operators() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    seed_entry(
+        &pool,
+        collection_id,
+        "red_blue",
+        serde_json::json!({ "Tags": ["red", "blue"] }),
+    )
+    .await;
+    seed_entry(
+        &pool,
+        collection_id,
+        "blue_green",
+        serde_json::json!({ "Tags": ["blue", "green"] }),
+    )
+    .await;
+    seed_entry(
+        &pool,
+        collection_id,
+        "yellow",
+        serde_json::json!({ "Tags": ["yellow"] }),
+    )
+    .await;
+
+    // contains_any ["red"] → red_blue
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![devotion_shared::models::view::Filter {
+            property: "Tags".to_string(),
+            operator: devotion_shared::models::view::FilterOperator::ContainsAny,
+            value: Some(serde_json::json!(["red"])),
+        }],
+        sorts: vec![],
+        group_by: None,
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+
+    // contains_all ["red", "blue"] → red_blue only
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![devotion_shared::models::view::Filter {
+            property: "Tags".to_string(),
+            operator: devotion_shared::models::view::FilterOperator::ContainsAll,
+            value: Some(serde_json::json!(["red", "blue"])),
+        }],
+        sorts: vec![],
+        group_by: None,
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+
+    // contains_any ["blue", "yellow"] → red_blue, blue_green, yellow
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![devotion_shared::models::view::Filter {
+            property: "Tags".to_string(),
+            operator: devotion_shared::models::view::FilterOperator::ContainsAny,
+            value: Some(serde_json::json!(["blue", "yellow"])),
+        }],
+        sorts: vec![],
+        group_by: None,
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 3);
+}
+
+#[tokio::test]
+async fn filtered_entries_combines_multiple_filters_with_and() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    seed_entry(
+        &pool,
+        collection_id,
+        "paid_big",
+        serde_json::json!({ "Status": "paid", "Amount": 200 }),
+    )
+    .await;
+    seed_entry(
+        &pool,
+        collection_id,
+        "paid_small",
+        serde_json::json!({ "Status": "paid", "Amount": 50 }),
+    )
+    .await;
+    seed_entry(
+        &pool,
+        collection_id,
+        "pending_big",
+        serde_json::json!({ "Status": "pending", "Amount": 300 }),
+    )
+    .await;
+
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![
+            devotion_shared::models::view::Filter {
+                property: "Status".to_string(),
+                operator: devotion_shared::models::view::FilterOperator::Equals,
+                value: Some(serde_json::json!("paid")),
+            },
+            devotion_shared::models::view::Filter {
+                property: "Amount".to_string(),
+                operator: devotion_shared::models::view::FilterOperator::Gt,
+                value: Some(serde_json::json!(100)),
+            },
+        ],
+        sorts: vec![],
+        group_by: None,
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 1, "only paid_big satisfies BOTH filters");
+    assert_eq!(rows[0].properties["title"], "paid_big");
+}
+
+#[tokio::test]
+async fn sorted_entries_single_sort_desc() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    for (title, amount) in [("low", 10), ("high", 100), ("mid", 50)] {
+        seed_entry(
+            &pool,
+            collection_id,
+            title,
+            serde_json::json!({ "Amount": amount }),
+        )
+        .await;
+    }
+
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![],
+        sorts: vec![devotion_shared::models::view::Sort {
+            property: "Amount".to_string(),
+            direction: devotion_shared::models::view::SortDirection::Desc,
+        }],
+        group_by: None,
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    let titles: Vec<_> = rows
+        .iter()
+        .map(|r| r.properties["title"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(titles, vec!["high", "mid", "low"]);
+}
+
+#[tokio::test]
+async fn sorted_entries_multi_sort() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    for (title, status, amount) in [
+        ("paid_high", "paid", 200),
+        ("paid_low", "paid", 50),
+        ("pending_mid", "pending", 100),
+    ] {
+        seed_entry(
+            &pool,
+            collection_id,
+            title,
+            serde_json::json!({ "Status": status, "Amount": amount }),
+        )
+        .await;
+    }
+
+    // Primary: Status asc, Secondary: Amount desc.
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![],
+        sorts: vec![
+            devotion_shared::models::view::Sort {
+                property: "Status".to_string(),
+                direction: devotion_shared::models::view::SortDirection::Asc,
+            },
+            devotion_shared::models::view::Sort {
+                property: "Amount".to_string(),
+                direction: devotion_shared::models::view::SortDirection::Desc,
+            },
+        ],
+        group_by: None,
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    let titles: Vec<_> = rows
+        .iter()
+        .map(|r| r.properties["title"].as_str().unwrap().to_string())
+        .collect();
+    // Status "paid" < "pending" (ASCII). Within paid: high=200 first (desc).
+    assert_eq!(titles, vec!["paid_high", "paid_low", "pending_mid"]);
+}
+
+#[tokio::test]
+async fn sorted_entries_empty_config_matches_story_23() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    for title in ["a", "b", "c"] {
+        seed_entry(&pool, collection_id, title, serde_json::json!({})).await;
+    }
+
+    // Empty config via list_filtered_entries.
+    let config = devotion_shared::models::view::ViewConfig::default();
+    let filtered = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+
+    // Compare with Story 2.3 list_entries.
+    let entries = devotion_back::services::collection_service::list_entries(&pool, collection_id)
+        .await
+        .unwrap();
+
+    let f_ids: Vec<_> = filtered.iter().map(|r| r.id).collect();
+    let e_ids: Vec<_> = entries.iter().map(|r| r.id).collect();
+    assert_eq!(f_ids, e_ids, "empty-config order must match Story 2.3");
+}
+
+#[tokio::test]
+async fn grouped_entries_orders_by_group_first() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    seed_entry(
+        &pool,
+        collection_id,
+        "a",
+        serde_json::json!({ "Status": "pending" }),
+    )
+    .await;
+    seed_entry(
+        &pool,
+        collection_id,
+        "b",
+        serde_json::json!({ "Status": "active" }),
+    )
+    .await;
+    seed_entry(&pool, collection_id, "c", serde_json::json!({})).await; // (no value)
+
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![],
+        sorts: vec![],
+        group_by: Some("Status".to_string()),
+    };
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    let statuses: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            r.properties["values"]
+                .get("Status")
+                .and_then(|v| v.as_str())
+                .unwrap_or("(no value)")
+                .to_string()
+        })
+        .collect();
+    // Groups ordered alphabetically; (no value) last (NULLS LAST).
+    assert_eq!(statuses, vec!["active", "pending", "(no value)"]);
+}
+
+#[tokio::test]
+async fn update_view_config_rejects_collection_id() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    let app = app(pool);
+    let response = app
+        .oneshot(patch_view_config(
+            &collection_id.to_string(),
+            serde_json::json!({}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn update_view_config_rejects_page_id() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let page = devotion_back::services::block_service::create_page(&pool)
+        .await
+        .unwrap();
+    let app = app(pool);
+    let response = app
+        .oneshot(patch_view_config(
+            &page.id.to_string(),
+            serde_json::json!({}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn update_view_config_rejects_unknown_body_field() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+    let view = devotion_back::services::view_service::get_or_create_default_view(
+        &pool,
+        collection_id,
+    )
+    .await
+    .unwrap();
+
+    let app = app(pool);
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({ "filters": [], "mystery": 1 }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+/// Opt-in performance gate (AC9 + NFR3): 10 000 entries, one filter,
+/// wall time < 1 second at the resolver boundary.
+///
+/// Skipped by default. Run with:
+///   cargo test -p devotion_back --test collections_test -- --ignored perf_filter_10k
+#[tokio::test]
+#[ignore]
+async fn perf_filter_10k_entries() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_rich_collection(&pool).await;
+
+    // Bulk-insert 10 000 entries via raw SQL — one multi-row INSERT.
+    // Using generate_series keeps wire size constant and avoids 10K
+    // round-trips that would be dominated by network latency.
+    sqlx::query(
+        r#"
+        INSERT INTO blocks (type, parent_id, properties, encryption_tier)
+        SELECT 'page', $1, jsonb_build_object(
+                   'title', concat('Entry ', n),
+                   'values', jsonb_build_object('Amount', n)
+               ), 4
+        FROM generate_series(1, 10000) AS n
+        "#,
+    )
+    .bind(collection_id)
+    .execute(&pool)
+    .await
+    .expect("seed 10K entries");
+
+    // Refresh planner stats before the bench. Without this, a fresh
+    // seed leaves stale stats and the planner may pick a seq-scan
+    // that accidentally passes (or fails) the gate regardless of
+    // whether the intended index would have been used.
+    sqlx::query("ANALYZE blocks")
+        .execute(&pool)
+        .await
+        .expect("ANALYZE blocks");
+
+    let config = devotion_shared::models::view::ViewConfig {
+        filters: vec![devotion_shared::models::view::Filter {
+            property: "Amount".to_string(),
+            operator: devotion_shared::models::view::FilterOperator::Gt,
+            value: Some(serde_json::json!(5000)),
+        }],
+        sorts: vec![],
+        group_by: None,
+    };
+
+    let start = std::time::Instant::now();
+    let rows = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        collection_id,
+        &config,
+    )
+    .await
+    .unwrap();
+    let elapsed = start.elapsed();
+
+    assert_eq!(rows.len(), 5000, "filter gt 5000 over 10K entries → 5000 rows");
+    assert!(
+        elapsed.as_millis() < 1000,
+        "10K filter must run in < 1s (NFR3). Took {}ms",
+        elapsed.as_millis()
+    );
+
+    // Record the plan for post-mortem visibility. We deliberately do
+    // NOT assert on a specific scan type — Story 2.4 explicitly
+    // deferred the GIN index until the gate proves one is needed.
+    // Printing the plan makes the "seq scan still passes?" question
+    // answerable at a glance when the gate goes red in the future.
+    let plan: (serde_json::Value,) = sqlx::query_as(
+        r#"
+        EXPLAIN (FORMAT JSON)
+        SELECT id FROM blocks
+        WHERE type = 'page' AND alive = true AND parent_id = $1
+          AND ((properties->'values'->>'Amount')::numeric) > 5000
+        "#,
+    )
+    .bind(collection_id)
+    .fetch_one(&pool)
+    .await
+    .expect("EXPLAIN");
+    eprintln!("perf_filter_10k plan: {}", plan.0);
 }

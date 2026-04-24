@@ -11,7 +11,7 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5173,
+    port: 3334,
     strictPort: true,
     proxy: {
       // HTTP + WebSocket proxy — ws: true forwards upgrade requests to the

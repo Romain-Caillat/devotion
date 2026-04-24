@@ -1,15 +1,29 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import {
+  ApiError,
   createEntry,
-  listCollectionEntries,
+  getDefaultCollectionView,
+  listFilteredCollectionEntries,
   updateEntryValues,
+  updateViewConfig,
 } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
-import { type Block, type EntryValues, type Property } from '@/lib/types'
+import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
+import {
+  emptyViewConfig,
+  parseViewConfig,
+  type Block,
+  type EntryValues,
+  type Property,
+  type ViewConfig,
+} from '@/lib/types'
 import { blockTitle, errorMessage } from '@/lib/utils'
 import { PropertyEditor } from './PropertyEditor'
 import { CellRenderer } from './cells'
+import { DatabaseToolbar } from './DatabaseToolbar'
+import { ActiveFilterChips } from './ActiveFilterChips'
 import { InlineNewRow } from './InlineNewRow'
 import { TitleCell } from './TitleCell'
 
@@ -19,19 +33,18 @@ interface TableViewProps {
 }
 
 /**
- * Table view — Story 2.3 brings it to life.
+ * Table view — Story 2.4 adds Filter / Sort / Group on top of
+ * Story 2.3's inline entry creation.
  *
- * Fetches the collection's entries via the `collectionEntries` GraphQL
- * query, renders one row per entry with a `CellRenderer` per cell, and
- * hosts the inline new-row editor at the bottom.
+ * Load order (AC5 — no flash of unfiltered content):
+ *   1. Fetch the default `collection-view` (lazy-created by the backend).
+ *   2. Parse the view's persisted ViewConfig.
+ *   3. Fetch the filtered entry list using that config.
+ *   4. Render.
  *
- * Realtime: subscribes to `blockChanged` and refetches the entry list
- * when any `page`-typed event fires (false positives are cheap; the
- * filter lives client-side until a parameterized subscription is
- * warranted — see Story 2.3 Task 9.3 and Latest Tech Notes).
- *
- * Title is read-only in the Table (clicking navigates to the full page)
- * — see §Data Model for the two-sources-of-truth rule.
+ * Persistence: view-config edits PATCH the view block debounced at
+ * 400ms (AC2). Cross-tab updates arrive via the `blockChanged`
+ * subscription on the view block id (AC6).
  */
 export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
   const schemaResult = useMemo(
@@ -39,46 +52,210 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
     [collection.properties],
   )
 
+  const [viewBlock, setViewBlock] = useState<Block | null>(null)
+  const [viewConfig, setViewConfig] = useState<ViewConfig>(() => emptyViewConfig())
+  const [viewLoadError, setViewLoadError] = useState<string | null>(null)
+
   const [entries, setEntries] = useState<Block[]>([])
   const [loadingEntries, setLoadingEntries] = useState(true)
   const [entriesError, setEntriesError] = useState<string | null>(null)
   const [inlineRowOpen, setInlineRowOpen] = useState(false)
   const [inlineRowError, setInlineRowError] = useState<string | null>(null)
   const [inlineRowKey, setInlineRowKey] = useState(0)
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
 
+  // --- Concurrency (Story 2.4 review 2c "dirty-flag") ---
+  // Distinguishes "user typed this" from "server / subscription pushed
+  // this". The debounced PATCH fires only when localDirty is true (so
+  // initial load + subscription sync are silent); the subscription
+  // handler skips the remote-config refetch while localDirty is true
+  // (so our in-flight edit isn't overwritten by an async `blockChanged`
+  // event that arrived after the user started typing). Cleared on a
+  // successful PATCH.
+  const localDirty = useRef(false)
+
+  // Pending orphan-removal timer — `setTimeout` handle that persists
+  // the cleaned config after the 5 s undo toast auto-dismisses. `null`
+  // means no orphan recovery is in flight; Undo cancels it.
+  const orphanDismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cancelPendingOrphanPersist = useCallback(() => {
+    if (orphanDismissTimer.current != null) {
+      clearTimeout(orphanDismissTimer.current)
+      orphanDismissTimer.current = null
+    }
+  }, [])
+
+  /** Entry point for user-initiated config edits (toolbar popovers,
+   *  chip removal). Marks the config as dirty so the debounced PATCH
+   *  can fire. */
+  const userChangeViewConfig = useCallback((next: ViewConfig) => {
+    localDirty.current = true
+    setViewConfig(next)
+  }, [])
+
+  // --- Load the default view + parse config ---
+  useEffect(() => {
+    let cancelled = false
+    getDefaultCollectionView(collection.id)
+      .then((view) => {
+        if (cancelled) return
+        setViewBlock(view)
+        // Remote-sourced — leave localDirty false so no PATCH fires.
+        setViewConfig(parseViewConfig(view.properties))
+        setViewLoadError(null)
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setViewLoadError(errorMessage(err, 'Failed to load view'))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [collection.id])
+
+  // --- Fetch entries with the current view config ---
   const refetchEntries = useCallback(async () => {
     try {
-      const list = await listCollectionEntries(collection.id)
+      const list = await listFilteredCollectionEntries(collection.id, viewConfig)
       setEntries(list)
       setEntriesError(null)
     } catch (err) {
+      // AC7 orphan recovery (Story 2.4, decision 1a — spec-literal):
+      // drop every stale filter / sort / groupBy reference locally,
+      // show a 5s Undo toast, persist ONLY on dismiss, NOT on Undo.
+      const orphanNames = extractOrphanPropertyNames(err)
+      if (orphanNames.length > 0) {
+        applyOrphanRecovery(orphanNames)
+        return
+      }
       setEntriesError(errorMessage(err, 'Failed to load entries'))
     } finally {
       setLoadingEntries(false)
     }
-  }, [collection.id])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collection.id, viewConfig])
 
   useEffect(() => {
     void refetchEntries()
   }, [refetchEntries])
 
-  // Realtime: any page-typed change (our entries are pages) triggers a
-  // refetch. Filtering by parent would require an extra lookup per event
-  // — cheap enough to just refetch on every hit (the urql cache also
-  // mutes duplicate queries).
+  // Realtime: any page-typed change refetches the entry list; a
+  // change on the view block itself re-syncs the config — but only
+  // when the local state is clean, so a pending local edit isn't
+  // silently overwritten.
   useBlockChangeSubscription(
     useCallback(
       (event) => {
         if (event.blockType === 'page') {
           void refetchEntries()
-        } else if (event.blockType === 'collection' && event.id === collection.id) {
-          // Schema changes come via the parent's own re-fetch path
-          // (DatabaseView owns the collection state). Nothing to do here.
+        } else if (viewBlock && event.id === viewBlock.id) {
+          if (localDirty.current) return
+          getDefaultCollectionView(collection.id)
+            .then((v) => {
+              if (localDirty.current) return
+              setViewBlock(v)
+              setViewConfig(parseViewConfig(v.properties))
+            })
+            .catch(() => {
+              /* ignore — user sees stale config until next refresh */
+            })
         }
       },
-      [collection.id, refetchEntries],
+      [collection.id, refetchEntries, viewBlock],
     ),
   )
+
+  // Reset collapsed-group state when the group-by property changes.
+  // Labels are per-dimension; carrying them across dimensions would
+  // re-apply a collapse to a coincidentally-named group on the new
+  // axis, which is never the user's intent.
+  useEffect(() => {
+    setCollapsedGroups(new Set())
+  }, [viewConfig.groupBy])
+
+  // --- Debounced persistence of view-config edits ---
+  // Only fires when the user has edited locally (localDirty). Initial
+  // load and subscription-driven sync both leave localDirty false.
+  useDebouncedEffect(
+    () => {
+      if (!localDirty.current) return
+      if (!viewBlock) return
+      updateViewConfig(viewBlock.id, viewConfig)
+        .then((updated) => {
+          setViewBlock(updated)
+          localDirty.current = false
+        })
+        .catch((err) => {
+          toast.error(errorMessage(err, 'Failed to save view config'))
+        })
+    },
+    [viewConfig, viewBlock],
+    400,
+  )
+
+  /** AC7 spec-literal orphan recovery. Removes every filter/sort
+   *  whose property is in `orphanNames`, clears groupBy if it
+   *  matches, shows a single 5 s Undo toast. The cleaned config is
+   *  persisted only on auto-dismiss; Undo cancels the timer and
+   *  re-validates against the current schema before restoring. */
+  function applyOrphanRecovery(orphanNames: string[]) {
+    const orphans = new Set(orphanNames.map((n) => n.toLowerCase()))
+    const snapshot = viewConfig
+    const cleaned: ViewConfig = {
+      filters: snapshot.filters.filter((f) => !orphans.has(f.property.toLowerCase())),
+      sorts: snapshot.sorts.filter((s) => !orphans.has(s.property.toLowerCase())),
+      groupBy:
+        snapshot.groupBy && orphans.has(snapshot.groupBy.toLowerCase())
+          ? null
+          : snapshot.groupBy,
+    }
+    // Local-only update — NO localDirty flag, NO debounced PATCH.
+    setViewConfig(cleaned)
+    cancelPendingOrphanPersist()
+    orphanDismissTimer.current = setTimeout(() => {
+      orphanDismissTimer.current = null
+      if (!viewBlock) return
+      updateViewConfig(viewBlock.id, cleaned)
+        .then((updated) => setViewBlock(updated))
+        .catch((err) =>
+          toast.error(errorMessage(err, 'Failed to save view config')),
+        )
+    }, 5000)
+    const removedLabel = orphanNames.length === 1 ? orphanNames[0] : `${orphanNames.length} properties`
+    toast(
+      `Removed stale filter/sort/group referring to '${removedLabel}' (property no longer exists).`,
+      {
+        duration: 5000,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            cancelPendingOrphanPersist()
+            const stillOrphan = orphanNames.some(
+              (name) =>
+                !schemaNames.has(name.toLowerCase()),
+            )
+            if (stillOrphan) {
+              toast.error(
+                `Cannot restore: property '${orphanNames[0]}' is still missing from the schema.`,
+              )
+              return
+            }
+            setViewConfig(snapshot)
+          },
+        },
+      },
+    )
+  }
+
+  // Pre-compute a lowercased set of current schema names for Undo
+  // validation (handleCellCommit doesn't need it but Undo does).
+  const schemaNames = useMemo(() => {
+    const s = new Set<string>()
+    if (schemaResult.kind === 'ok') {
+      for (const p of schemaResult.value) s.add(p.name.toLowerCase())
+    }
+    return s
+  }, [schemaResult])
 
   if (schemaResult.kind === 'error') {
     return (
@@ -108,7 +285,6 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
     }
   }
 
-
   const handleInlineCommit = async (draft: {
     title?: string
     values?: Record<string, unknown>
@@ -117,12 +293,44 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
       setInlineRowError(null)
       const created = await createEntry(collection.id, draft)
       setEntries((prev) => [...prev, created])
-      // Re-open a fresh inline row (AC2 — support sequential entry creation).
       setInlineRowKey((k) => k + 1)
     } catch (err) {
       setInlineRowError(errorMessage(err, 'Failed to create entry'))
     }
   }
+
+  const toggleGroup = (value: string) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(value)) next.delete(value)
+      else next.add(value)
+      return next
+    })
+  }
+
+  // Group entries by the group-by value when active. Server returns
+  // rows already ordered (group key first, then sorts) so a single
+  // forward-walk suffices to emit headers.
+  const groups = useMemo(() => {
+    if (!viewConfig.groupBy) return null
+    const key = viewConfig.groupBy
+    const result: { value: string; entries: Block[] }[] = []
+    for (const entry of entries) {
+      const values = entry.properties.values
+      const raw =
+        typeof values === 'object' && values !== null
+          ? (values as Record<string, unknown>)[key]
+          : undefined
+      const label = typeof raw === 'string' && raw ? raw : '(no value)'
+      const last = result[result.length - 1]
+      if (last && last.value === label) {
+        last.entries.push(entry)
+      } else {
+        result.push({ value: label, entries: [entry] })
+      }
+    }
+    return result
+  }, [entries, viewConfig.groupBy])
 
   return (
     <div className="flex flex-1 flex-col overflow-auto px-4 py-6 md:px-12 md:py-12">
@@ -131,12 +339,41 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
           <h1 className="text-2xl font-semibold text-foreground">
             {blockTitle(collection, 'Untitled database')}
           </h1>
-          <PropertyEditor
-            collectionId={collection.id}
-            existingSchema={schema}
-            onPropertyAdded={onCollectionUpdated}
-          />
+          <div className="flex items-center gap-2">
+            <DatabaseToolbar
+              schema={schema}
+              config={viewConfig}
+              onConfigChange={userChangeViewConfig}
+              disabled={!viewBlock}
+              disabledReason={
+                viewLoadError ?? 'View is still loading…'
+              }
+            />
+            <PropertyEditor
+              collectionId={collection.id}
+              existingSchema={schema}
+              onPropertyAdded={onCollectionUpdated}
+            />
+          </div>
         </div>
+        {viewLoadError && (
+          <div
+            role="alert"
+            className="mb-3 rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            <strong>Changes won't be saved — </strong>
+            {viewLoadError}
+          </div>
+        )}
+        <ActiveFilterChips
+          filters={viewConfig.filters}
+          onRemove={(idx) =>
+            userChangeViewConfig({
+              ...viewConfig,
+              filters: viewConfig.filters.filter((_, i) => i !== idx),
+            })
+          }
+        />
         <div className="overflow-x-auto rounded-lg border border-border">
           <table
             className="w-full border-collapse text-sm"
@@ -182,29 +419,47 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
                   </td>
                 </tr>
               )}
-              {entries.map((entry) => (
-                <tr key={entry.id} className="border-t border-border">
-                  {schema.map((property, idx) => (
-                    <td key={property.name} className="p-0 align-middle">
-                      {idx === 0 ? (
-                        <TitleCell entry={entry} />
-                      ) : (
-                        <CellRenderer
-                          property={property}
-                          value={readEntryValue(entry, property.name)}
-                          onCommit={(v) =>
-                            void handleCellCommit(entry, property.name, v)
-                          }
-                          ariaLabel={`${property.name} for entry ${blockTitle(
-                            entry,
-                            'Untitled',
-                          )}`}
-                        />
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              ))}
+              {groups === null
+                ? entries.map((entry) => renderRow(entry, schema, handleCellCommit))
+                : groups.map((group, groupIdx) => {
+                    const expanded = !collapsedGroups.has(group.value)
+                    return (
+                      <Fragment key={`group-${groupIdx}`}>
+                        <tr
+                          role="rowheader"
+                          aria-expanded={expanded}
+                          className="border-t border-border bg-muted/20"
+                        >
+                          <th
+                            colSpan={schema.length}
+                            className="px-3 py-1.5 text-left text-xs font-medium text-foreground"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => toggleGroup(group.value)}
+                              className="inline-flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
+                              aria-label={`Toggle group ${group.value}`}
+                              aria-expanded={expanded}
+                            >
+                              {expanded ? (
+                                <ChevronDown size={14} aria-hidden />
+                              ) : (
+                                <ChevronRight size={14} aria-hidden />
+                              )}
+                              <span>{group.value}</span>
+                              <span className="text-muted-foreground">
+                                · {group.entries.length}
+                              </span>
+                            </button>
+                          </th>
+                        </tr>
+                        {expanded &&
+                          group.entries.map((entry) =>
+                            renderRow(entry, schema, handleCellCommit),
+                          )}
+                      </Fragment>
+                    )
+                  })}
               {inlineRowOpen ? (
                 <InlineNewRow
                   key={inlineRowKey}
@@ -244,22 +499,60 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
   )
 }
 
+function renderRow(
+  entry: Block,
+  schema: Property[],
+  onCellCommit: (entry: Block, name: string, value: unknown) => Promise<void>,
+) {
+  return (
+    <tr key={entry.id} className="border-t border-border">
+      {schema.map((property, idx) => (
+        <td key={property.name} className="p-0 align-middle">
+          {idx === 0 ? (
+            <TitleCell entry={entry} />
+          ) : (
+            <CellRenderer
+              property={property}
+              value={readEntryValue(entry, property.name)}
+              onCommit={(v) => void onCellCommit(entry, property.name, v)}
+              ariaLabel={`${property.name} for entry ${blockTitle(entry, 'Untitled')}`}
+            />
+          )}
+        </td>
+      ))}
+    </tr>
+  )
+}
+
 function readEntryValue(entry: Block, propertyName: string): unknown {
   const values = entry.properties.values
   if (typeof values !== 'object' || values === null) return undefined
   return (values as Record<string, unknown>)[propertyName]
 }
 
+/**
+ * Extract every orphan-property name referenced by a backend
+ * `VALIDATION_ERROR_ORPHAN_PROPERTY`. Prefers the structured error
+ * (ApiError.code + ApiError.orphanProperty) and falls back to regex
+ * matching across the message so accumulator errors like
+ * `"Unknown property 'A' ...; Unknown property 'B' ..."` yield both
+ * names in one pass. Non-orphan errors return `[]`.
+ */
+function extractOrphanPropertyNames(err: unknown): string[] {
+  if (!(err instanceof ApiError)) return []
+  if (err.code !== 'VALIDATION_ERROR_ORPHAN_PROPERTY') return []
+  const names = new Set<string>()
+  if (err.orphanProperty) names.add(err.orphanProperty)
+  for (const m of err.message.matchAll(/Unknown property '([^']+)'/g)) {
+    names.add(m[1])
+  }
+  return Array.from(names)
+}
+
 type SchemaParseResult =
   | { kind: 'ok'; value: Property[] }
   | { kind: 'error'; message: string }
 
-/**
- * Runtime-validate a collection block's `properties.schema` field. Returns
- * a typed `Property[]` on success or an error result describing the
- * specific problem. Avoids the `as unknown as` escape hatch that would
- * silently swallow malformed payloads.
- */
 function parseSchema(properties: Record<string, unknown>): SchemaParseResult {
   const schema = properties.schema
   if (!Array.isArray(schema)) {
@@ -299,3 +592,4 @@ function isBadTagField(value: unknown): boolean {
   if (!Array.isArray(value)) return true
   return value.some((item) => typeof item !== 'string')
 }
+

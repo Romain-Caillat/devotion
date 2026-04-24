@@ -71,6 +71,21 @@ check into `collection_service`, **don't**. Read the rationale in
 read-modify-write helpers should follow the same pattern (locked check
 co-located with the lock) and document the rationale inline.
 
+**Story 2.4 addendum — explicit-transaction primitives
+(`lock_block_in_tx`, `create_block_in_tx`,
+`find_first_collection_view_in_tx`).** The `get_or_create_default_view`
+race is covered by three small primitives in `db/blocks.rs` that each
+take `&mut Transaction<'_, Postgres>` — the caller
+(`view_service::get_or_create_default_view`) owns the transaction and
+commits once the compose-and-check is done. Same safety guarantees as
+`with_schema_locked` (type check is inside the locked tx, TOCTOU window
+closed), but no closure wrapper. The closure form
+`with_block_locked(pool, id, expected_type, mutate)` was attempted
+first and abandoned because binding the mutate closure to
+`sqlx::Transaction<'_, Postgres>` required `unsafe { mem::transmute }`
+on the tx lifetime. Prefer the explicit-tx primitives for any new
+locked read-modify-write that is not a schema mutation.
+
 ## Security Model
 
 4-tier encryption (Vault/YubiKey → Zero-knowledge/biometrics → Server-encrypted → At-rest).
@@ -80,7 +95,7 @@ See `docs/security-model.md`, `docs/permission-gaps.md`, `docs/request-flow.md`.
 ## Project Structure
 
 ```
-front/          # React frontend (Vite dev server on :5173)
+front/          # React frontend (Vite dev server on :3334)
 back/           # Rust/Axum backend (server on :3333)
 src-tauri/      # Tauri 2.x shell (desktop/mobile app)
 shared/         # Shared Rust crate (models, crypto, events)
@@ -96,7 +111,7 @@ All commands run from the project root via `bun run`.
 ### Dev (launches services)
 
 ```bash
-bun run dev              # PostgreSQL + backend + frontend (browser on :5173)
+bun run dev              # PostgreSQL + backend + frontend (browser on :3334)
 bun run dev:tauri        # PostgreSQL + backend + Tauri desktop window
 bun run dev:ios          # PostgreSQL + backend + Tauri iOS simulator
 bun run dev:android      # PostgreSQL + backend + Tauri Android emulator

@@ -1,3 +1,4 @@
 pub mod block_service;
 pub mod collection_service;
 pub mod file_service;
+pub mod view_service;

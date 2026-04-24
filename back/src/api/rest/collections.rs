@@ -3,6 +3,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::response::IntoResponse;
 use devotion_shared::models::property::{BehavioralTag, Decorator, SemanticTag};
+use devotion_shared::models::view::{Filter, Sort, ViewConfig};
 use serde::Deserialize;
 use sqlx::PgPool;
 use std::str::FromStr;
@@ -10,7 +11,7 @@ use uuid::Uuid;
 
 use super::response::{created, ok};
 use crate::error::AppError;
-use crate::services::collection_service;
+use crate::services::{collection_service, view_service};
 
 const MAX_TAG_ARRAY_LEN: usize = 32;
 
@@ -239,5 +240,53 @@ pub async fn update_entry_values(
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
     let block = collection_service::update_entry_values(&pool, entry_id, body.values).await?;
+    Ok(ok(block))
+}
+
+// ============================================================
+// Story 2.4: Collection view config (filter / sort / group).
+//
+// Writes stay REST per architecture.md §API Patterns. Reads go
+// through the GraphQL `defaultCollectionView` and extended
+// `collectionEntries(filters, sorts, groupBy)` resolvers.
+// ============================================================
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateViewConfigBody {
+    /// Complete filter list. Missing / `[]` clears any prior filters.
+    #[serde(default)]
+    pub filters: Vec<Filter>,
+    /// Complete sort list (primary first). Missing / `[]` clears any
+    /// prior sorts.
+    #[serde(default)]
+    pub sorts: Vec<Sort>,
+    /// Canonical property name when grouping is active, `null` /
+    /// absent when off.
+    #[serde(default)]
+    pub group_by: Option<String>,
+}
+
+/// `PATCH /api/blocks/{id}/view-config`
+/// Replace the filter / sort / group-by configuration on a
+/// `collection-view` block. Returns 200 OK with the updated block.
+///
+/// The `{id}` path segment is the **view block id** (obtained from
+/// the GraphQL `defaultCollectionView` resolver). Hitting this
+/// endpoint with a collection id or a plain page id returns 404 —
+/// the service layer rejects both with the same shape to avoid
+/// leaking the distinction (Gap #13).
+pub async fn update_view_config(
+    State(pool): State<PgPool>,
+    Path(view_id): Path<Uuid>,
+    body: Result<Json<UpdateViewConfigBody>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(body) = body.map_err(rejection_to_app_error)?;
+    let config = ViewConfig {
+        filters: body.filters,
+        sorts: body.sorts,
+        group_by: body.group_by,
+    };
+    let block = view_service::update_view_config(&pool, view_id, config).await?;
     Ok(ok(block))
 }

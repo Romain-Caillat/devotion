@@ -316,7 +316,7 @@ pub async fn list_entries(
 /// typed `Vec<Property>`. Private helper reused by the entry service
 /// functions (both create and update paths need the schema before
 /// delegating to `validate_and_canonicalize_values`).
-fn parse_schema(properties: &serde_json::Value) -> Result<Vec<Property>, AppError> {
+pub(crate) fn parse_schema(properties: &serde_json::Value) -> Result<Vec<Property>, AppError> {
     let schema_value = properties
         .get("schema")
         .cloned()

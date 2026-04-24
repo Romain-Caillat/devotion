@@ -157,6 +157,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .layer(axum::extract::DefaultBodyLimit::max(256 * 1024)),
         )
         .route(
+            // Story 2.4: replace a collection view's filter / sort /
+            // groupBy configuration. Same 256 KiB body cap as the
+            // Story 2.3 entry routes.
+            "/api/blocks/{id}/view-config",
+            axum::routing::patch(api::rest::collections::update_view_config)
+                .layer(axum::extract::DefaultBodyLimit::max(256 * 1024)),
+        )
+        .route(
             // Keep this limit aligned with MAX_SIZE in file_service::store_file
             // (50 MB). The Axum layer has to match or the upload aborts with
             // a misleading error message half-way through the stream.

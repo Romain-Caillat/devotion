@@ -25,7 +25,7 @@ import { registerProviderType } from '@platejs/yjs'
 // ----- Custom y-websocket provider wrapper (implements UnifiedProvider) -----
 
 interface WebsocketProviderOptions {
-  /** Base WebSocket origin, e.g. ws://localhost:5173 */
+  /** Base WebSocket origin, e.g. ws://localhost:3334 */
   url: string
   /** Room name / path, e.g. `api/collab/{pageId}` */
   room: string
@@ -99,7 +99,7 @@ function ensureRegistered(): void {
 
 /** Build the ws:// URL for our backend based on the current browser origin. */
 export function buildCollabUrl(): string {
-  if (typeof window === 'undefined') return 'ws://localhost:5173'
+  if (typeof window === 'undefined') return 'ws://localhost:3334'
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   // Vite dev server proxies /api/* to the Axum backend on :3333.
   return `${protocol}//${window.location.host}`

@@ -10,6 +10,39 @@ pub enum AppError {
     InternalError(String),
 }
 
+/// Parsed details extracted from a validation-error message. The
+/// REST and GraphQL paths use this to surface a more specific `code`
+/// (and optional `orphanProperty` field) so the frontend's orphan-
+/// recovery path does not depend on pattern-matching English prose.
+pub struct ErrorDetails {
+    pub code: &'static str,
+    pub orphan_property: Option<String>,
+}
+
+/// Detect orphan-property messages (any of the three shapes emitted
+/// by `view_service::validate_view_config`: filter / sort / groupBy)
+/// and extract the single-quoted property name. Falls back to the
+/// generic `VALIDATION_ERROR` code when the pattern doesn't match.
+pub fn classify_validation(message: &str) -> ErrorDetails {
+    // `"Unknown property 'X' in filter #0"` | `... in sort #0"` |
+    // `... in groupBy"`. The message may be a `;`-joined accumulator
+    // of several errors; we only need the first orphan's name.
+    let needle = "Unknown property '";
+    if let Some(start) = message.find(needle)
+        && let Some(end_rel) = message[start + needle.len()..].find('\'')
+    {
+        let name = &message[start + needle.len()..start + needle.len() + end_rel];
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_ORPHAN_PROPERTY",
+            orphan_property: Some(name.to_string()),
+        };
+    }
+    ErrorDetails {
+        code: "VALIDATION_ERROR",
+        orphan_property: None,
+    }
+}
+
 impl AppError {
     /// Log a system/internal error with context and return a generic
     /// `InternalError` suitable for an API response. The raw error never
@@ -39,23 +72,28 @@ impl AppError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        let (status, code, message) = match self {
-            AppError::NotFound(msg) => (StatusCode::NOT_FOUND, "NOT_FOUND", msg),
-            AppError::ValidationError(msg) => (StatusCode::BAD_REQUEST, "VALIDATION_ERROR", msg),
+        let (status, body) = match self {
+            AppError::NotFound(msg) => (
+                StatusCode::NOT_FOUND,
+                json!({ "error": { "code": "NOT_FOUND", "message": msg } }),
+            ),
+            AppError::ValidationError(msg) => {
+                let details = classify_validation(&msg);
+                let mut err = json!({ "error": { "code": details.code, "message": msg } });
+                if let Some(name) = details.orphan_property {
+                    err["error"]["details"] = json!({ "orphanProperty": name });
+                }
+                (StatusCode::BAD_REQUEST, err)
+            }
             AppError::InternalError(msg) => {
                 tracing::error!("Internal error: {msg}");
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    "INTERNAL_ERROR",
-                    "An internal error occurred".to_string(),
+                    json!({ "error": { "code": "INTERNAL_ERROR", "message": "An internal error occurred" } }),
                 )
             }
         };
-        (
-            status,
-            Json(json!({ "error": { "code": code, "message": message } })),
-        )
-            .into_response()
+        (status, Json(body)).into_response()
     }
 }
 
@@ -144,6 +182,33 @@ mod tests {
         let body_str = serde_json::to_string(&json).unwrap();
         assert!(!body_str.contains("10.0.0.5"));
         assert!(!body_str.contains("os error"));
+    }
+
+    #[tokio::test]
+    async fn orphan_validation_error_carries_code_and_details() {
+        let msg = "Unknown property 'Ghost' in filter #0";
+        let (status, json) = error_to_json(AppError::ValidationError(msg.into())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json["error"]["code"], "VALIDATION_ERROR_ORPHAN_PROPERTY");
+        assert_eq!(json["error"]["details"]["orphanProperty"], "Ghost");
+        assert_eq!(json["error"]["message"], msg);
+    }
+
+    #[tokio::test]
+    async fn non_orphan_validation_error_keeps_generic_code() {
+        let msg = "Operator 'gt' not compatible with type 'text'";
+        let (status, json) = error_to_json(AppError::ValidationError(msg.into())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+        assert!(json["error"].get("details").is_none());
+    }
+
+    #[test]
+    fn classify_validation_finds_first_orphan_in_accumulated_message() {
+        let msg = "Unknown property 'Ghost1' in filter #0; Unknown property 'Ghost2' in sort #1";
+        let d = classify_validation(msg);
+        assert_eq!(d.code, "VALIDATION_ERROR_ORPHAN_PROPERTY");
+        assert_eq!(d.orphan_property.as_deref(), Some("Ghost1"));
     }
 
     #[tokio::test]

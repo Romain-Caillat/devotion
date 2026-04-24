@@ -4,11 +4,55 @@ import type {
   Decorator,
   PropertyType,
   SemanticTag,
+  ViewConfig,
 } from './types'
 import { graphqlClient } from './graphql'
-import { BLOCK_QUERY, COLLECTION_ENTRIES_QUERY } from './queries'
+import {
+  BLOCK_QUERY,
+  COLLECTION_ENTRIES_QUERY,
+  DEFAULT_COLLECTION_VIEW_QUERY,
+  FILTERED_COLLECTION_ENTRIES_QUERY,
+} from './queries'
 
 const API_BASE = '/api'
+
+/**
+ * Structured error thrown by every REST + GraphQL client call.
+ * Carries the backend's error `code` (and optional `orphanProperty`
+ * extracted by `error.rs::classify_validation`) so consumers can
+ * pattern-match on the code instead of fragile substring-on-message.
+ */
+export class ApiError extends Error {
+  readonly code: string
+  readonly orphanProperty?: string
+
+  constructor(message: string, code = 'UNKNOWN_ERROR', orphanProperty?: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.code = code
+    this.orphanProperty = orphanProperty
+  }
+}
+
+/**
+ * Extract the `{ code, orphanProperty }` extension pair from a urql
+ * error. urql v5 exposes the GraphQL error list as `graphQLErrors`.
+ */
+function graphqlErrorDetails(err: {
+  graphQLErrors?: ReadonlyArray<{
+    extensions?: Record<string, unknown>
+    message: string
+  }>
+  message: string
+}): { code: string; message: string; orphanProperty?: string } {
+  const first = err.graphQLErrors?.[0]
+  const ext = first?.extensions ?? {}
+  const code = typeof ext.code === 'string' ? ext.code : 'UNKNOWN_ERROR'
+  const orphanProperty =
+    typeof ext.orphanProperty === 'string' ? ext.orphanProperty : undefined
+  const message = first?.message ?? err.message
+  return { code, message, orphanProperty }
+}
 
 interface RequestOptions extends Omit<RequestInit, 'body'> {
   /**
@@ -82,17 +126,26 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
   if (!isJson) {
     const text = await response.text().catch(() => '')
     if (!response.ok) {
-      throw new Error(`Request failed (${response.status})${text ? `: ${text.slice(0, 200)}` : ''}`)
+      throw new ApiError(
+        `Request failed (${response.status})${text ? `: ${text.slice(0, 200)}` : ''}`,
+        'HTTP_ERROR',
+      )
     }
-    throw new Error(
+    throw new ApiError(
       `Unexpected non-JSON response (${response.status}, ${contentType || 'no content-type'})`,
+      'HTTP_ERROR',
     )
   }
 
   const json = await response.json().catch(() => null)
   if (!response.ok) {
     const message = json?.error?.message ?? `Request failed (${response.status})`
-    throw new Error(message)
+    const code = typeof json?.error?.code === 'string' ? json.error.code : 'UNKNOWN_ERROR'
+    const orphan =
+      typeof json?.error?.details?.orphanProperty === 'string'
+        ? json.error.details.orphanProperty
+        : undefined
+    throw new ApiError(message, code, orphan)
   }
   return (json?.data ?? (json as unknown)) as T
 }
@@ -171,8 +224,11 @@ export function listPageTree(): Promise<Block[]> {
 // GraphQL query functions
 export async function getBlockGql(id: string): Promise<Block> {
   const result = await graphqlClient.query(BLOCK_QUERY, { id }).toPromise()
-  if (result.error) throw new Error(result.error.message)
-  if (!result.data?.block) throw new Error('Block not found')
+  if (result.error) {
+    const d = graphqlErrorDetails(result.error)
+    throw new ApiError(d.message, d.code, d.orphanProperty)
+  }
+  if (!result.data?.block) throw new ApiError('Block not found', 'NOT_FOUND')
   return result.data.block as Block
 }
 
@@ -229,10 +285,92 @@ export async function listCollectionEntries(collectionId: string): Promise<Block
   const result = await graphqlClient
     .query(COLLECTION_ENTRIES_QUERY, { collectionId })
     .toPromise()
-  if (result.error) throw new Error(result.error.message)
+  if (result.error) {
+    const d = graphqlErrorDetails(result.error)
+    throw new ApiError(d.message, d.code, d.orphanProperty)
+  }
   const entries = result.data?.collectionEntries
-  if (!Array.isArray(entries)) throw new Error('collectionEntries: unexpected shape')
+  if (!Array.isArray(entries)) {
+    throw new ApiError('collectionEntries: unexpected shape', 'UNEXPECTED_RESPONSE')
+  }
   return entries as Block[]
+}
+
+/**
+ * Story 2.4: fetch (or lazy-create) the default `collection-view`
+ * block for a collection. Persistent filter/sort/groupBy lives on
+ * this block's `properties`.
+ */
+export async function getDefaultCollectionView(collectionId: string): Promise<Block> {
+  const result = await graphqlClient
+    .query(DEFAULT_COLLECTION_VIEW_QUERY, { collectionId })
+    .toPromise()
+  if (result.error) {
+    const d = graphqlErrorDetails(result.error)
+    throw new ApiError(d.message, d.code, d.orphanProperty)
+  }
+  const view = result.data?.defaultCollectionView
+  if (!view) throw new ApiError('defaultCollectionView: unexpected shape', 'UNEXPECTED_RESPONSE')
+  return view as Block
+}
+
+/**
+ * Story 2.4: fetch entries with filter / sort / group-by applied
+ * server-side. Always sends `filters` and `sorts` as arrays (empty
+ * when no config is active) so the GraphQL operation's `$filters: [
+ * FilterInput!]` variable never receives a literal `null` — urql
+ * rejects that against the non-null inner type. The server fast-path
+ * branches on `filters.is_empty() && sorts.is_empty() && group_by.is_none()`
+ * so empty arrays still trigger the Story 2.3 codepath.
+ */
+export async function listFilteredCollectionEntries(
+  collectionId: string,
+  config: ViewConfig,
+): Promise<Block[]> {
+  // GraphQL enum wire format is SHOUTY_SNAKE_CASE (async-graphql
+  // default). Our canonical frontend representation is snake_case to
+  // match the REST PATCH serde shape; uppercase only on the wire.
+  const variables = {
+    collectionId,
+    filters: config.filters.map((f) => ({
+      property: f.property,
+      operator: f.operator.toUpperCase(),
+      value: f.value === undefined ? null : f.value,
+    })),
+    sorts: config.sorts.map((s) => ({
+      property: s.property,
+      direction: s.direction.toUpperCase(),
+    })),
+    groupBy: config.groupBy,
+  }
+
+  const result = await graphqlClient
+    .query(FILTERED_COLLECTION_ENTRIES_QUERY, variables)
+    .toPromise()
+  if (result.error) {
+    const d = graphqlErrorDetails(result.error)
+    throw new ApiError(d.message, d.code, d.orphanProperty)
+  }
+  const entries = result.data?.collectionEntries
+  if (!Array.isArray(entries)) {
+    throw new ApiError('collectionEntries: unexpected shape', 'UNEXPECTED_RESPONSE')
+  }
+  return entries as Block[]
+}
+
+/**
+ * Story 2.4: persist a view block's filter / sort / group-by
+ * configuration. Empty arrays / null groupBy clear any prior state.
+ */
+export function updateViewConfig(viewId: string, config: ViewConfig): Promise<Block> {
+  return request<Block>(`/blocks/${viewId}/view-config`, {
+    method: 'PATCH',
+    body: {
+      filters: config.filters,
+      sorts: config.sorts,
+      groupBy: config.groupBy,
+    },
+  })
 }
 
 export function movePage(

@@ -1,16 +1,37 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import axe from 'axe-core'
 import { MemoryRouter } from 'react-router'
+import { Toaster } from 'sonner'
 import { TableView } from './TableView'
 import type { Block } from '@/lib/types'
 
+// Inline `ApiError` class (hoisted via `vi.hoisted`) so `instanceof`
+// inside TableView matches the class exported by the mocked
+// `@/lib/api` module.
+const { ApiError } = vi.hoisted(() => {
+  class ApiError extends Error {
+    readonly code: string
+    readonly orphanProperty?: string
+    constructor(message: string, code = 'UNKNOWN_ERROR', orphanProperty?: string) {
+      super(message)
+      this.name = 'ApiError'
+      this.code = code
+      this.orphanProperty = orphanProperty
+    }
+  }
+  return { ApiError }
+})
+
 vi.mock('@/lib/api', () => ({
+  ApiError,
   addProperty: vi.fn(),
   updatePropertyTags: vi.fn(),
   createEntry: vi.fn(),
   updateEntryValues: vi.fn(),
-  listCollectionEntries: vi.fn(async () => []),
+  listFilteredCollectionEntries: vi.fn(async () => []),
+  getDefaultCollectionView: vi.fn(),
+  updateViewConfig: vi.fn(),
   updateBlock: vi.fn(),
 }))
 
@@ -22,12 +43,36 @@ vi.mock('@/lib/useBlockChangeSubscription', () => ({
 
 import {
   createEntry,
-  listCollectionEntries,
+  getDefaultCollectionView,
+  listFilteredCollectionEntries,
   updateEntryValues,
+  updateViewConfig,
 } from '@/lib/api'
 
+function makeView(id = 'view-uuid-1', properties: Record<string, unknown> = {}): Block {
+  return {
+    id,
+    type: 'collection-view',
+    parentId: 'collection-uuid-1',
+    sortOrder: 0,
+    version: 1,
+    properties: { viewType: 'table', ...properties },
+    encryptionTier: 4,
+    alive: true,
+    createdBy: null,
+    updatedBy: null,
+    createdAt: '2026-04-13T00:00:00Z',
+    updatedAt: '2026-04-13T00:00:00Z',
+  }
+}
+
 function withRouter(ui: React.ReactElement) {
-  return <MemoryRouter>{ui}</MemoryRouter>
+  return (
+    <MemoryRouter>
+      <main>{ui}</main>
+      <Toaster />
+    </MemoryRouter>
+  )
 }
 
 function makeCollection(schema: { name: string; type: string; [k: string]: unknown }[]): Block {
@@ -65,7 +110,9 @@ function makeEntry(id: string, title: string, values: Record<string, unknown> = 
 }
 
 beforeEach(() => {
-  vi.mocked(listCollectionEntries).mockResolvedValue([])
+  vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
+  vi.mocked(getDefaultCollectionView).mockResolvedValue(makeView())
+  vi.mocked(updateViewConfig).mockResolvedValue(makeView())
   vi.mocked(createEntry).mockReset()
   vi.mocked(updateEntryValues).mockReset()
 })
@@ -106,7 +153,7 @@ describe('TableView', () => {
     const collection = makeCollection([{ name: 'Title', type: 'text' }])
     render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
     // Wait for entries fetch to settle.
-    await waitFor(() => expect(listCollectionEntries).toHaveBeenCalled())
+    await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
     const newRow = screen.getByRole('button', { name: 'Create new entry' })
     expect(newRow).toBeInTheDocument()
     expect(newRow).toHaveTextContent('+ New')
@@ -128,7 +175,7 @@ describe('TableView', () => {
     const { container } = render(
       withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />),
     )
-    await waitFor(() => expect(listCollectionEntries).toHaveBeenCalled())
+    await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
     const results = await axe.run(container)
     expect(results.violations).toEqual([])
   })
@@ -210,7 +257,7 @@ describe('TableView', () => {
     const { container } = render(
       withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />),
     )
-    await waitFor(() => expect(listCollectionEntries).toHaveBeenCalled())
+    await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
     const results = await axe.run(container)
     expect(results.violations).toEqual([])
   })
@@ -219,12 +266,12 @@ describe('TableView', () => {
   // Story 2.3 — entries rendering + inline new row + cell editing
   // ---------------------------------------------------------------------
 
-  it('renders one row per entry returned by listCollectionEntries', async () => {
+  it('renders one row per entry returned by listFilteredCollectionEntries', async () => {
     const collection = makeCollection([
       { name: 'Title', type: 'text' },
       { name: 'Amount', type: 'number' },
     ])
-    vi.mocked(listCollectionEntries).mockResolvedValue([
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
       makeEntry('e1', 'Rent', { Amount: 1200 }),
       makeEntry('e2', 'Internet', { Amount: 40 }),
     ])
@@ -245,7 +292,7 @@ describe('TableView', () => {
     ])
     render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
 
-    await waitFor(() => expect(listCollectionEntries).toHaveBeenCalled())
+    await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('button', { name: 'Create new entry' }))
 
     const titleInput = await screen.findByLabelText('Title for new entry')
@@ -262,7 +309,7 @@ describe('TableView', () => {
     vi.mocked(createEntry).mockResolvedValue(newEntry)
     render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
 
-    await waitFor(() => expect(listCollectionEntries).toHaveBeenCalled())
+    await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('button', { name: 'Create new entry' }))
 
     const titleInput = await screen.findByLabelText('Title for new entry')
@@ -288,7 +335,7 @@ describe('TableView', () => {
       { name: 'Amount', type: 'number' },
     ])
     const entry = makeEntry('e1', 'Rent', { Amount: 1200 })
-    vi.mocked(listCollectionEntries).mockResolvedValue([entry])
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([entry])
     vi.mocked(updateEntryValues).mockResolvedValue({
       ...entry,
       properties: { title: 'Rent', values: { Amount: 1500 } },
@@ -317,7 +364,7 @@ describe('TableView', () => {
     vi.mocked(createEntry).mockRejectedValue(new Error("Invalid value for 'Amount': not finite"))
     render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
 
-    await waitFor(() => expect(listCollectionEntries).toHaveBeenCalled())
+    await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('button', { name: 'Create new entry' }))
     const titleInput = await screen.findByLabelText('Title for new entry')
     fireEvent.change(titleInput, { target: { value: 'Bad' } })
@@ -328,5 +375,232 @@ describe('TableView', () => {
         screen.getByText(/Invalid value for 'Amount': not finite/),
       ).toBeInTheDocument(),
     )
+  })
+
+  // ---------------------------------------------------------------------
+  // Story 2.4 Task 11.5 — filter / sort / groupBy / debounce / orphan
+  // ---------------------------------------------------------------------
+
+  it('passes the active filter through to listFilteredCollectionEntries', async () => {
+    const collection = makeCollection([
+      { name: 'Title', type: 'text' },
+      { name: 'Status', type: 'text' },
+    ])
+    vi.mocked(getDefaultCollectionView).mockResolvedValue(
+      makeView('view-uuid-1', {
+        filters: [{ property: 'Status', operator: 'equals', value: 'paid' }],
+      }),
+    )
+    const match = makeEntry('e1', 'Rent', { Status: 'paid' })
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([match])
+    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+
+    await waitFor(() => {
+      expect(listFilteredCollectionEntries).toHaveBeenCalledWith(
+        collection.id,
+        expect.objectContaining({
+          filters: [{ property: 'Status', operator: 'equals', value: 'paid' }],
+        }),
+      )
+    })
+    expect(
+      await screen.findByRole('link', { name: 'Open entry Rent' }),
+    ).toBeInTheDocument()
+  })
+
+  it('renders rows in the server-returned sort order', async () => {
+    const collection = makeCollection([
+      { name: 'Title', type: 'text' },
+      { name: 'Amount', type: 'number' },
+    ])
+    vi.mocked(getDefaultCollectionView).mockResolvedValue(
+      makeView('view-uuid-1', {
+        sorts: [{ property: 'Amount', direction: 'desc' }],
+      }),
+    )
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeEntry('e1', 'Rent', { Amount: 1200 }),
+      makeEntry('e2', 'Gas', { Amount: 80 }),
+      makeEntry('e3', 'Internet', { Amount: 40 }),
+    ])
+    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+
+    await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
+    const links = screen
+      .getAllByRole('link')
+      .filter((l) => l.getAttribute('aria-label')?.startsWith('Open entry'))
+    expect(links.map((l) => l.textContent)).toEqual(['Rent', 'Gas', 'Internet'])
+  })
+
+  it('renders group headers with aria-expanded when groupBy is active', async () => {
+    const collection = makeCollection([
+      { name: 'Title', type: 'text' },
+      { name: 'Status', type: 'select' },
+    ])
+    vi.mocked(getDefaultCollectionView).mockResolvedValue(
+      makeView('view-uuid-1', { groupBy: 'Status' }),
+    )
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeEntry('e1', 'Rent', { Status: 'paid' }),
+      makeEntry('e2', 'Gas', { Status: 'paid' }),
+      makeEntry('e3', 'Internet', { Status: 'pending' }),
+    ])
+    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+
+    await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
+    const paidToggle = await screen.findByRole('button', { name: 'Toggle group paid' })
+    expect(paidToggle).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(paidToggle)
+    expect(paidToggle).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('debounces view-config edits and PATCHes once after 400ms (Task 11.5)', async () => {
+    const collection = makeCollection([
+      { name: 'Title', type: 'text' },
+      { name: 'Status', type: 'text' },
+    ])
+    // Start with a filter already in the view so we can trigger a
+    // user edit via the chip × button, bypassing popover interaction
+    // (which is slow/flaky under jsdom's portal + timers).
+    vi.mocked(getDefaultCollectionView).mockResolvedValue(
+      makeView('view-uuid-1', {
+        filters: [{ property: 'Status', operator: 'equals', value: 'paid' }],
+      }),
+    )
+    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+
+    // Wait for the initial load + chip render.
+    const chip = await screen.findByRole('button', {
+      name: /Remove filter: Status equals/,
+    })
+
+    // Switch to fake timers AFTER the initial load resolves so we
+    // can observe the 400 ms debounce deterministically.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      fireEvent.click(chip)
+
+      // Before 400ms: no PATCH.
+      await act(async () => {
+        vi.advanceTimersByTime(399)
+      })
+      expect(updateViewConfig).not.toHaveBeenCalled()
+
+      // Crossing 400ms: exactly one PATCH with the empty filter list.
+      await act(async () => {
+        vi.advanceTimersByTime(2)
+      })
+      await vi.waitFor(() =>
+        expect(updateViewConfig).toHaveBeenCalledTimes(1),
+      )
+      expect(updateViewConfig).toHaveBeenCalledWith(
+        'view-uuid-1',
+        expect.objectContaining({ filters: [] }),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('orphan filter → toast + local removal; Undo refuses when property still absent (AC7)', async () => {
+    const collection = makeCollection([
+      { name: 'Title', type: 'text' },
+      { name: 'Status', type: 'text' },
+    ])
+    // Initial load: view already has a stale filter on `Ghost` (which
+    // no longer exists in the schema). The GraphQL resolver rejects
+    // with VALIDATION_ERROR_ORPHAN_PROPERTY.
+    vi.mocked(getDefaultCollectionView).mockResolvedValue(
+      makeView('view-uuid-1', {
+        filters: [{ property: 'Ghost', operator: 'equals', value: 'x' }],
+      }),
+    )
+    // First call rejects (orphan), second call (post-cleanup) succeeds.
+    vi.mocked(listFilteredCollectionEntries)
+      .mockRejectedValueOnce(
+        new ApiError(
+          "Unknown property 'Ghost' in filter #0",
+          'VALIDATION_ERROR_ORPHAN_PROPERTY',
+          'Ghost',
+        ),
+      )
+      .mockResolvedValue([])
+    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+
+    // The orphan toast appears.
+    await screen.findByText(/Removed stale filter\/sort\/group referring to 'Ghost'/)
+
+    // Ghost chip is no longer in the DOM (removed locally).
+    expect(
+      screen.queryByRole('button', { name: /Remove filter: Ghost equals/ }),
+    ).toBeNull()
+
+    // Undo validates against the current schema — 'Ghost' is still
+    // missing, so it does NOT restore; instead an error toast
+    // explains why. This breaks the pre-fix infinite Undo loop.
+    const undoButton = await screen.findByRole('button', { name: 'Undo' })
+    fireEvent.click(undoButton)
+    await screen.findByText(/Cannot restore: property 'Ghost' is still missing/)
+    expect(
+      screen.queryByRole('button', { name: /Remove filter: Ghost equals/ }),
+    ).toBeNull()
+  })
+
+  it('axe-core passes with filter / sort / group popovers opened in sequence (Task 11.6)', async () => {
+    const collection = makeCollection([
+      { name: 'Title', type: 'text' },
+      { name: 'Amount', type: 'number' },
+      { name: 'Status', type: 'select' },
+    ])
+    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    // Wait for the view block to load so the toolbar leaves its
+    // disabled fallback rendering (which uses inert spans instead of
+    // the interactive popover triggers).
+    await screen.findByRole('toolbar', { name: 'Database view controls' })
+
+    // base-ui renders invisible focus-guard `<span role="button">`
+    // sentinels around the trigger + inside the open popover for its
+    // focus-trap. Axe flags them as "button without accessible name",
+    // but they're neither visible nor keyboard-reachable in a way
+    // that matters for users; excluding them reflects real a11y
+    // without false positives.
+    const runAxe = () =>
+      axe.run({
+        include: [['body']],
+        exclude: [['[data-base-ui-focus-guard]']],
+      } as unknown as string)
+
+    // Open each popover in sequence; the DatabaseToolbar guarantees
+    // only one is open at a time. We probe for a unique in-popover
+    // element to confirm the portal mounted before axe runs.
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    await screen.findByRole('button', { name: /\+ Add filter/ })
+    let results = await runAxe()
+    expect(results.violations).toEqual([])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sort' }))
+    await screen.findByRole('button', { name: /\+ Add sort/ })
+    results = await runAxe()
+    expect(results.violations).toEqual([])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Group by' }))
+    await screen.findByRole('combobox', { name: 'Group by property' })
+    results = await runAxe()
+    expect(results.violations).toEqual([])
+  })
+
+  it('renders a saving-disabled banner when getDefaultCollectionView fails', async () => {
+    const collection = makeCollection([{ name: 'Title', type: 'text' }])
+    vi.mocked(getDefaultCollectionView).mockRejectedValue(
+      new Error('Network request failed'),
+    )
+    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/Changes won't be saved/)
+    })
+    // Toolbar buttons are replaced by inert spans in the disabled render.
+    expect(screen.queryByRole('button', { name: 'Filter' })).toBeNull()
+    expect(screen.getByRole('toolbar', { name: /disabled/i })).toBeInTheDocument()
   })
 })

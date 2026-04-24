@@ -4,7 +4,7 @@
   "identifier": "dev.devotion.app",
   "build": {
     "frontendDist": "../front/dist",
-    "devUrl": "http://localhost:5173",
+    "devUrl": "http://localhost:3334",
     "beforeDevCommand": "cd ../front && bun run dev",
     "beforeBuildCommand": "cd ../front && bun run build"
   },
