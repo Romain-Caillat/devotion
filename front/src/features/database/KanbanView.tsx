@@ -29,6 +29,7 @@ import {
   type EntryValues,
   type Property,
   type ViewConfig,
+  type ViewType,
 } from '@/lib/types'
 import { blockTitle, errorMessage } from '@/lib/utils'
 import { parseSchema } from './schema'
@@ -45,7 +46,7 @@ interface KanbanViewProps {
   onCollectionUpdated: (block: Block) => void
   /** Story 2.5: notifies the parent DatabaseView immediately when the
    *  user toggles the view type via the toolbar. */
-  onViewTypeChange?: (next: 'table' | 'kanban') => void
+  onViewTypeChange?: (next: ViewType) => void
 }
 
 // Tagged variant for the inline-new-card slot. Replaces the previous

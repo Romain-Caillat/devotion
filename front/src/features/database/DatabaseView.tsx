@@ -7,6 +7,7 @@ import { errorMessage } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TableView } from './TableView'
 import { KanbanView } from './KanbanView'
+import { CalendarView } from './CalendarView'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 
 /**
@@ -28,7 +29,7 @@ export function DatabaseView() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [collection, setCollection] = useState<Block | null>(null)
-  const [viewType, setViewType] = useState<'table' | 'kanban' | null>(null)
+  const [viewType, setViewType] = useState<ViewType | null>(null)
   // Tracked so the realtime subscription only refetches when THIS
   // collection's view block changes (review M10 — the previous code
   // refetched on any collection-view event in any database, an N+1
@@ -128,6 +129,14 @@ export function DatabaseView() {
   // Persist the viewType immediately. The child TableView/KanbanView
   // unmounts on flip, so a debounced PATCH inside the child never
   // reaches the server. Owning the PATCH here closes that race.
+  //
+  // Story 2.6 review: `groupBy` semantics differ across view types
+  // (Kanban → Select, Calendar → Date, Table → Select). Carrying a
+  // Kanban-shaped `groupBy: "Status"` into a Calendar PATCH makes the
+  // backend `validate_group_by` reject the whole config. Clear
+  // `groupBy` on every flip so the destination view's auto-pick
+  // resolves cleanly; the user can re-pick if multiple compatible
+  // properties exist.
   const handleViewTypeChange = useCallback(
     (next: ViewType) => {
       viewTypeDirty.current = true
@@ -142,7 +151,12 @@ export function DatabaseView() {
         sorts: [],
         groupBy: null,
       }
-      const fullConfig = { ...baseConfig, viewType: next }
+      const flippingViewType = baseConfig.viewType !== next
+      const fullConfig = {
+        ...baseConfig,
+        viewType: next,
+        groupBy: flippingViewType ? null : baseConfig.groupBy,
+      }
       persistedConfigRef.current = fullConfig
       updateViewConfig(viewBlockId, fullConfig)
         .then(() => {
@@ -203,13 +217,25 @@ export function DatabaseView() {
     )
   }
 
-  return viewType === 'kanban' ? (
-    <KanbanView
-      collection={collection}
-      onCollectionUpdated={handleCollectionUpdated}
-      onViewTypeChange={handleViewTypeChange}
-    />
-  ) : (
+  if (viewType === 'kanban') {
+    return (
+      <KanbanView
+        collection={collection}
+        onCollectionUpdated={handleCollectionUpdated}
+        onViewTypeChange={handleViewTypeChange}
+      />
+    )
+  }
+  if (viewType === 'calendar') {
+    return (
+      <CalendarView
+        collection={collection}
+        onCollectionUpdated={handleCollectionUpdated}
+        onViewTypeChange={handleViewTypeChange}
+      />
+    )
+  }
+  return (
     <TableView
       collection={collection}
       onCollectionUpdated={handleCollectionUpdated}

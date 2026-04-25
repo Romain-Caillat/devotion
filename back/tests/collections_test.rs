@@ -2840,6 +2840,27 @@ async fn setup_collection_with_select(pool: &PgPool) -> uuid::Uuid {
     collection.id
 }
 
+/// Story 2.6 — collection with a single Date property "Due", used by
+/// the Calendar viewType integration tests.
+async fn setup_collection_with_date(pool: &PgPool) -> uuid::Uuid {
+    let collection = devotion_back::services::collection_service::create_database(pool)
+        .await
+        .unwrap();
+    devotion_back::services::collection_service::add_property(
+        pool,
+        collection.id,
+        "Due",
+        "date",
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+    )
+    .await
+    .unwrap();
+    collection.id
+}
+
 #[tokio::test]
 async fn update_property_options_round_trip() {
     let Some(pool) = setup_pool().await else {
@@ -3113,11 +3134,14 @@ async fn update_view_config_rejects_unknown_view_type() {
             .unwrap();
     let app = app(pool);
 
+    // `gallery` and `timeline` ship in Stories 2.7-2.8 — until then
+    // they MUST be rejected so a stale wire string never silently
+    // resolves to a wrong variant.
     let response = app
         .oneshot(patch_view_config(
             &view.id.to_string(),
             serde_json::json!({
-                "viewType": "calendar",
+                "viewType": "gallery",
                 "filters": [],
                 "sorts": [],
                 "groupBy": null,
@@ -3126,6 +3150,69 @@ async fn update_view_config_rejects_unknown_view_type() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn update_view_config_sets_calendar_view_type() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_date(&pool).await;
+    let view =
+        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+            .await
+            .unwrap();
+    let app = app(pool);
+
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "viewType": "calendar",
+                "filters": [],
+                "sorts": [],
+                "groupBy": "Due",
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let json = read_json(response).await;
+    assert_eq!(json["data"]["properties"]["viewType"], "calendar");
+    assert_eq!(json["data"]["properties"]["groupBy"], "Due");
+}
+
+#[tokio::test]
+async fn update_view_config_calendar_rejects_select_group_by() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // setup_collection_with_select gives a Status (Select) property;
+    // pointing Calendar's groupBy at it must fail because Calendar
+    // requires a Date property.
+    let collection_id = setup_collection_with_select(&pool).await;
+    let view =
+        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+            .await
+            .unwrap();
+    let app = app(pool);
+
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "viewType": "calendar",
+                "filters": [],
+                "sorts": [],
+                "groupBy": "Status",
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    let msg = json["error"]["message"].as_str().unwrap();
+    assert!(msg.contains("date"), "msg: {msg}");
 }
 
 #[tokio::test]

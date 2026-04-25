@@ -18,6 +18,7 @@ import {
   type EntryValues,
   type Property,
   type ViewConfig,
+  type ViewType,
 } from '@/lib/types'
 import { blockTitle, errorMessage } from '@/lib/utils'
 import { PropertyEditor } from './PropertyEditor'
@@ -34,7 +35,7 @@ interface TableViewProps {
   /** Story 2.5: notifies the parent DatabaseView immediately when the
    *  user toggles the view type via the toolbar, so the dispatch flips
    *  before the debounced PATCH + subscription roundtrip lands. */
-  onViewTypeChange?: (next: 'table' | 'kanban') => void
+  onViewTypeChange?: (next: ViewType) => void
 }
 
 /**

@@ -32,4 +32,21 @@ describe('parseViewConfig (Story 2.5 review M5)', () => {
       groupBy: null,
     })
   })
+
+  // Story 2.6 — `'calendar'` is now a recognized variant; explicit
+  // regression gate on the parser's accept-list and clamp behaviour.
+  it('parses canonical viewType=calendar', () => {
+    const out = parseViewConfig({ viewType: 'calendar' })
+    expect(out.viewType).toBe('calendar')
+  })
+
+  it('falls back to legacy snake_case view_type=calendar', () => {
+    const out = parseViewConfig({ view_type: 'calendar' })
+    expect(out.viewType).toBe('calendar')
+  })
+
+  it('clamps a future variant (e.g. gallery) to table until 2.7 ships', () => {
+    expect(parseViewConfig({ viewType: 'gallery' }).viewType).toBe('table')
+    expect(parseViewConfig({ viewType: 'timeline' }).viewType).toBe('table')
+  })
 })

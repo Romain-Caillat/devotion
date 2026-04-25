@@ -436,11 +436,11 @@ export interface Sort {
 }
 
 /**
- * Story 2.5 — Table / Kanban dispatcher stored on the view block's
- * `properties.viewType`. Future variants (calendar / gallery /
- * timeline) will extend the union in Stories 2.6-2.8.
+ * Dispatcher stored on the view block's `properties.viewType`.
+ * Story 2.5 introduced `kanban`; Story 2.6 added `calendar`.
+ * Remaining variants (gallery / timeline) ship in Stories 2.7-2.8.
  */
-export const ALL_VIEW_TYPES = ['table', 'kanban'] as const
+export const ALL_VIEW_TYPES = ['table', 'kanban', 'calendar'] as const
 export type ViewType = (typeof ALL_VIEW_TYPES)[number]
 
 /**

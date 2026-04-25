@@ -59,10 +59,9 @@ impl ViewConfig {
     }
 }
 
-/// Story 2.5 — frontend rendering dispatcher stored on the
-/// `collection-view` block's `properties.viewType`. Closed at compile
-/// time; new variants (`calendar`, `gallery`, `timeline`) ship in
-/// Stories 2.6–2.8.
+/// Frontend rendering dispatcher stored on the `collection-view`
+/// block's `properties.viewType`. Closed at compile time; remaining
+/// variants (`gallery`, `timeline`) ship in Stories 2.7–2.8.
 ///
 /// `Default = Table` so a freshly-created view block is consistent
 /// with `BlockType::CollectionView::default_properties()`.
@@ -72,6 +71,7 @@ pub enum ViewType {
     #[default]
     Table,
     Kanban,
+    Calendar,
 }
 
 impl ViewType {
@@ -89,6 +89,7 @@ impl std::str::FromStr for ViewType {
         match s {
             "table" => Ok(ViewType::Table),
             "kanban" => Ok(ViewType::Kanban),
+            "calendar" => Ok(ViewType::Calendar),
             _ => Err(format!("Invalid view type: {s}")),
         }
     }
@@ -791,12 +792,29 @@ mod tests {
             serde_json::to_value(ViewType::Kanban).unwrap(),
             json!("kanban")
         );
+        assert_eq!(
+            serde_json::to_value(ViewType::Calendar).unwrap(),
+            json!("calendar")
+        );
     }
 
     #[test]
     fn view_type_rejects_unknown_string() {
-        let err: Result<ViewType, _> = serde_json::from_value(json!("calendar"));
-        assert!(err.is_err(), "future variant must fail on the 2.5 enum");
+        // `gallery` / `timeline` ship in Stories 2.7–2.8; until then the
+        // enum must reject them so a stale wire string never silently
+        // resolves to a wrong variant.
+        let err: Result<ViewType, _> = serde_json::from_value(json!("gallery"));
+        assert!(err.is_err(), "future variant must fail on the current enum");
+        let err: Result<ViewType, _> = serde_json::from_value(json!("timeline"));
+        assert!(err.is_err(), "future variant must fail on the current enum");
+    }
+
+    #[test]
+    fn view_type_accepts_calendar() {
+        let parsed: ViewType = serde_json::from_value(json!("calendar")).unwrap();
+        assert_eq!(parsed, ViewType::Calendar);
+        let parsed: ViewType = "calendar".parse().unwrap();
+        assert_eq!(parsed, ViewType::Calendar);
     }
 
     #[test]
@@ -822,9 +840,35 @@ mod tests {
     }
 
     #[test]
+    fn serde_round_trip_calendar_explicitly_serializes_view_type() {
+        let config = ViewConfig {
+            view_type: ViewType::Calendar,
+            filters: vec![],
+            sorts: vec![],
+            group_by: Some("Due".to_string()),
+        };
+        let serialized = serde_json::to_value(&config).unwrap();
+        assert_eq!(
+            serialized,
+            json!({ "viewType": "calendar", "groupBy": "Due" })
+        );
+        let back: ViewConfig = serde_json::from_value(serialized).unwrap();
+        assert_eq!(back, config);
+    }
+
+    #[test]
     fn is_default_returns_false_for_kanban() {
         let config = ViewConfig {
             view_type: ViewType::Kanban,
+            ..Default::default()
+        };
+        assert!(!config.is_default());
+    }
+
+    #[test]
+    fn is_default_returns_false_for_calendar() {
+        let config = ViewConfig {
+            view_type: ViewType::Calendar,
             ..Default::default()
         };
         assert!(!config.is_default());

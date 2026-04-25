@@ -2,6 +2,19 @@
 
 Items identified during Epic 1 gap analysis (2026-04-11) that are deferred to later milestones.
 
+## Deferred from: code review of story-2-6-calendar-view (2026-04-25)
+
+- **Calendar viewType + `groupBy: null` passes backend validation** — intentional carve-out: the frontend's auto-pick or empty-state UI handles the no-Date case; the backend can't know if a Date property exists yet. Document in `validate_group_by` service-layer comment, not a fix. [back/src/services/view_service.rs::validate_group_by]
+- **`groupBy` stored by canonical property NAME is fragile to rename** — pre-existing pattern called out in Story 2.5's deferred work; Calendar inherits the same exposure. Revisit with the property-id system.
+- **Optimistic insert phantom on view-type switch during in-flight `createEntry`** — if the user clicks an empty cell, the request is sent, the user switches to Table view before the response, the server creates the entry but the user is never navigated to it; the optimistic UI never lands. Out of scope for v1; revisit with the sharing/concurrency epic. [front/src/features/database/CalendarView.tsx::handleCellClick]
+- **`currentMonth` derived from UTC, not user local time** — users in negative-UTC offsets (or just past midnight in positive zones) see "today" highlighted on the wrong-side-of-midnight day relative to their wall clock. Intentional per Dev Notes "UTC-vs-local matching"; per-user timezone setting is deferred to architecture J3+.
+- **`parseISO` accepts truncated / malformed ISO fragments and silently mis-buckets** — e.g., `'2026-04-15'` (no `Z`, no time) is treated as local-midnight by `parseISO`, then `getUTCDate()` shifts by the local offset sign. `DateCell.tsx` always emits canonical `Z`-terminated form, so no live data triggers this. Theoretical risk; tighten parsing only when shown to fail. [front/src/features/database/CalendarGrid.tsx::entriesByDay]
+- **`viewType` missing on the wire defaults serde to `Table`** — a Calendar PATCH that omits `viewType` would be validated as Table semantics, rejecting valid Date `groupBy`. Frontend always sends `viewType` (Story 2.5 wire-discipline gate); document the contract. [back/src/services/view_service.rs, front/src/lib/api.ts::updateViewConfig]
+- **6-row CalendarGrid renders 2 fully-muted rows when the visible month is short** — e.g., February 2026 starts Sunday → cells 28-41 are next month → 2 grey rows. UX polish; consider dynamic 5/6-row layout (Notion does this).
+- **`title=` hint on Calendar / Kanban radios invisible to keyboard + screen-reader users** — pre-existing pattern from Story 2.5; needs proper `aria-disabled` + `aria-describedby` overhaul. Inherited.
+- **`DatabaseToolbar` disabled fallback renders 6 sibling spans (no nested radiogroup) — ARIA tree mismatch with the live toolbar** — pre-existing Story 2.5 pattern.
+- **No backend integration test for Calendar auto-pick path (Calendar viewType + single Date property + `groupBy: null`)** — acknowledged in Story 2.6 Completion Notes; current unit tests cover the validation contract by construction.
+
 ## Deferred from: code review of story-2-5-kanban-view (2026-04-25)
 
 - **PATCH `/property-options` has no auth check** — pre-existing cross-cutting auth gap (Epic 4). Same pattern as every other REST mutation in the project.

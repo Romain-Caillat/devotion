@@ -21,7 +21,7 @@ use crate::services::collection_service;
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
 use devotion_shared::models::property::{Property, PropertyType};
-use devotion_shared::models::view::{Filter, Sort, ViewConfig, property_type_label};
+use devotion_shared::models::view::{Filter, Sort, ViewConfig, ViewType, property_type_label};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -123,6 +123,7 @@ pub async fn update_view_config(
         let view_type_str = match new_config.view_type {
             devotion_shared::models::view::ViewType::Table => "table",
             devotion_shared::models::view::ViewType::Kanban => "kanban",
+            devotion_shared::models::view::ViewType::Calendar => "calendar",
         };
         obj.insert(
             "viewType".to_string(),
@@ -179,7 +180,7 @@ pub(crate) fn validate_view_config(
         validate_sort(schema, sort, idx, &mut errors);
     }
     if let Some(group_by) = &config.group_by {
-        validate_group_by(schema, group_by, &mut errors);
+        validate_group_by(schema, group_by, config.view_type, &mut errors);
     }
 
     if errors.is_empty() {
@@ -215,16 +216,30 @@ fn validate_sort(schema: &[Property], sort: &Sort, idx: usize, errors: &mut Vec<
     }
 }
 
-fn validate_group_by(schema: &[Property], group_by: &str, errors: &mut Vec<String>) {
+fn validate_group_by(
+    schema: &[Property],
+    group_by: &str,
+    view_type: ViewType,
+    errors: &mut Vec<String>,
+) {
     let lower = group_by.to_lowercase();
     let Some(property) = schema.iter().find(|p| p.name.to_lowercase() == lower) else {
         errors.push(format!("Unknown property '{}' in groupBy", group_by));
         return;
     };
-    if property.property_type != PropertyType::Select {
+    // Story 2.6 — `groupBy` doubles as the date-axis selector for
+    // Calendar. Calendar requires a Date property; every other view
+    // (Table, Kanban) keeps the Story 2.4/2.5 rule of requiring a
+    // Select property.
+    let (expected, expected_label) = match view_type {
+        ViewType::Calendar => (PropertyType::Date, "date"),
+        _ => (PropertyType::Select, "select"),
+    };
+    if property.property_type != expected {
         errors.push(format!(
-            "groupBy: property '{}' must be of type 'select' (got '{}')",
+            "groupBy: property '{}' must be of type '{}' (got '{}')",
             property.name,
+            expected_label,
             property_type_label(property.property_type)
         ));
     }
@@ -488,6 +503,98 @@ mod tests {
         let err = validate_view_config(&schema, &config).unwrap_err();
         match err {
             AppError::ValidationError(msg) => assert!(msg.contains("takes no value")),
+            _ => panic!("expected ValidationError"),
+        }
+    }
+
+    // ============================================================
+    // Story 2.6 — Calendar viewType groupBy validation
+    // ============================================================
+
+    fn schema_with_date() -> Vec<Property> {
+        vec![
+            Property {
+                name: "Title".to_string(),
+                property_type: PropertyType::Text,
+                semantic_tags: vec![],
+                decorators: vec![],
+                behavioral_tags: vec![],
+                options: vec![],
+            },
+            Property {
+                name: "Status".to_string(),
+                property_type: PropertyType::Select,
+                semantic_tags: vec![],
+                decorators: vec![],
+                behavioral_tags: vec![],
+                options: vec![],
+            },
+            Property {
+                name: "Due".to_string(),
+                property_type: PropertyType::Date,
+                semantic_tags: vec![],
+                decorators: vec![],
+                behavioral_tags: vec![],
+                options: vec![],
+            },
+        ]
+    }
+
+    #[test]
+    fn validate_view_config_calendar_accepts_date_group_by() {
+        let schema = schema_with_date();
+        let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Calendar,
+            filters: vec![],
+            sorts: vec![],
+            group_by: Some("Due".to_string()),
+        };
+        validate_view_config(&schema, &config).unwrap();
+    }
+
+    #[test]
+    fn validate_view_config_calendar_rejects_select_group_by() {
+        let schema = schema_with_date();
+        let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Calendar,
+            filters: vec![],
+            sorts: vec![],
+            // Status is Select; Calendar wants Date.
+            group_by: Some("Status".to_string()),
+        };
+        let err = validate_view_config(&schema, &config).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => {
+                assert!(msg.contains("date"), "msg: {msg}");
+                assert!(msg.contains("Status"), "msg: {msg}");
+            }
+            _ => panic!("expected ValidationError"),
+        }
+    }
+
+    #[test]
+    fn validate_view_config_table_still_rejects_date_group_by() {
+        // Regression gate — Table/Kanban must continue to reject
+        // non-Select groupBy even after the Calendar carve-out.
+        let schema = schema_with_date();
+        let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Table,
+            filters: vec![],
+            sorts: vec![],
+            group_by: Some("Due".to_string()),
+        };
+        let err = validate_view_config(&schema, &config).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => {
+                // Both halves of the message must be correct: the
+                // expected type ("select") AND the actual offending
+                // type ("date") — otherwise a regression in the
+                // expected-arm could pass with a generic "select"
+                // hit anywhere in the string.
+                assert!(msg.contains("select"), "msg: {msg}");
+                assert!(msg.contains("date"), "msg: {msg}");
+                assert!(msg.contains("Due"), "msg: {msg}");
+            }
             _ => panic!("expected ValidationError"),
         }
     }

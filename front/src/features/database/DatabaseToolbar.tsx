@@ -46,6 +46,23 @@ export function DatabaseToolbar({
     ? undefined
     : 'Add a Select column to enable Kanban.'
 
+  const hasDateProperty = schema.some((p) => p.type === 'date')
+  const calendarHint = hasDateProperty
+    ? undefined
+    : 'Add a Date column to enable Calendar.'
+
+  // Story 2.6: Calendar reuses `groupBy` for the date axis, same way
+  // Kanban reuses it for the Select column. Keep the GroupPopover
+  // disabled in both views and surface the relevant tooltip.
+  const groupDisabled =
+    config.viewType === 'kanban' || config.viewType === 'calendar'
+  const groupDisabledReason =
+    config.viewType === 'kanban'
+      ? 'Kanban groups by its Select column'
+      : config.viewType === 'calendar'
+        ? 'Calendar groups by its Date column'
+        : undefined
+
   if (disabled) {
     // Render inert buttons so the layout doesn't shift, but keep the
     // popovers themselves detached so the user can't interact.
@@ -59,6 +76,7 @@ export function DatabaseToolbar({
       >
         <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Table</span>
         <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Kanban</span>
+        <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Calendar</span>
         <span className="mx-1 h-4 w-px bg-border" aria-hidden />
         <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Filter</span>
         <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Sort</span>
@@ -73,7 +91,7 @@ export function DatabaseToolbar({
       aria-label="Database view controls"
       className="flex items-center gap-1"
     >
-      {/* Story 2.5: View Type switch */}
+      {/* Story 2.5/2.6: View Type switch */}
       <div role="radiogroup" aria-label="View type" className="flex items-center gap-1">
         <button
           type="button"
@@ -98,6 +116,18 @@ export function DatabaseToolbar({
         >
           Kanban
         </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={config.viewType === 'calendar'}
+          title={calendarHint}
+          className={`rounded px-2 py-1 text-xs hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring ${
+            config.viewType === 'calendar' ? 'bg-muted text-foreground' : 'text-muted-foreground'
+          }`}
+          onClick={() => setViewType('calendar')}
+        >
+          Calendar
+        </button>
       </div>
       <span className="mx-1 h-4 w-px bg-border" aria-hidden />
       <FilterPopover
@@ -120,8 +150,8 @@ export function DatabaseToolbar({
         onChange={(groupBy) => onConfigChange({ ...config, groupBy })}
         open={openPopover === 'group'}
         onOpenChange={toggle('group')}
-        disabled={config.viewType === 'kanban'}
-        disabledReason="Kanban groups by its Select column"
+        disabled={groupDisabled}
+        disabledReason={groupDisabledReason}
       />
     </div>
   )

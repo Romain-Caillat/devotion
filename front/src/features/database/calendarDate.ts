@@ -1,0 +1,88 @@
+import { format } from 'date-fns'
+import { fr } from 'date-fns/locale'
+
+/**
+ * UTC helpers shared by `<CalendarView>` and `<CalendarGrid>`.
+ *
+ * Entries are stored as canonical UTC midnight ISO strings (see
+ * `DateCell.tsx`). The grid bucketing, the today highlight, and the
+ * month navigation must all agree on UTC semantics — locales east of
+ * UTC would otherwise shift "today" / month-start by a day. These
+ * helpers do the math; `formatUtcDate` synthesises a local-time Date
+ * with the same Y/M/D so `date-fns` (local-time) prints the right
+ * calendar day in any timezone.
+ */
+
+export function utcStartOfMonth(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1, 0, 0, 0))
+}
+
+export function utcStartOfCurrentMonth(): Date {
+  const now = new Date()
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0),
+  )
+}
+
+export function utcAddDays(d: Date, days: number): Date {
+  return new Date(
+    Date.UTC(
+      d.getUTCFullYear(),
+      d.getUTCMonth(),
+      d.getUTCDate() + days,
+      0,
+      0,
+      0,
+    ),
+  )
+}
+
+export function utcAddMonths(d: Date, months: number): Date {
+  return new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, 1, 0, 0, 0),
+  )
+}
+
+/**
+ * Return the Monday at or before `d` (Monday-first week).
+ * `getUTCDay()` returns 0=Sunday, 1=Monday, ..., 6=Saturday.
+ */
+export function utcStartOfWeekMonday(d: Date): Date {
+  const day = d.getUTCDay()
+  const offset = day === 0 ? 6 : day - 1
+  return utcAddDays(d, -offset)
+}
+
+/**
+ * Format a Date as `yyyy-MM-dd` using its UTC components.
+ */
+export function formatUtcDayKey(d: Date): string {
+  const y = d.getUTCFullYear()
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(d.getUTCDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+export function isSameUtcMonth(a: Date, b: Date): boolean {
+  return (
+    a.getUTCFullYear() === b.getUTCFullYear() &&
+    a.getUTCMonth() === b.getUTCMonth()
+  )
+}
+
+/**
+ * Format a UTC-anchored Date with `date-fns` (which is local-time).
+ * Synthesises a local-time Date with the same Y/M/D so the formatted
+ * string reflects the UTC calendar day, not the local interpretation.
+ */
+export function formatUtcDate(d: Date, pattern: string): string {
+  const local = new Date(
+    d.getUTCFullYear(),
+    d.getUTCMonth(),
+    d.getUTCDate(),
+    12,
+    0,
+    0,
+  )
+  return format(local, pattern, { locale: fr })
+}
