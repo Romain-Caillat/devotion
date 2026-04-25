@@ -428,7 +428,7 @@ pub async fn set_view_config(
     let row = sqlx::query_as::<_, BlockRow>(
         r#"
         UPDATE blocks
-        SET properties = (properties - 'filters' - 'sorts' - 'groupBy') || $2,
+        SET properties = (properties - 'filters' - 'sorts' - 'groupBy' - 'viewType') || $2,
             version = version + 1
         WHERE id = $1 AND alive = true
         RETURNING *
@@ -1066,6 +1066,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
             Property {
                 name: "Name".to_string(),
@@ -1073,6 +1074,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
             Property {
                 name: "Amount".to_string(),
@@ -1080,6 +1082,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
             Property {
                 name: "Due".to_string(),
@@ -1087,6 +1090,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
             Property {
                 name: "Paid".to_string(),
@@ -1094,6 +1098,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
             Property {
                 name: "Status".to_string(),
@@ -1101,6 +1106,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
             Property {
                 name: "Tags".to_string(),
@@ -1108,6 +1114,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
         ]
     }
@@ -1338,6 +1345,7 @@ mod tests {
     fn builder_sort_casts_per_property_type() {
         let schema = schema_fixture();
         let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Table,
             filters: vec![],
             sorts: vec![
                 Sort {
@@ -1364,6 +1372,7 @@ mod tests {
     fn builder_groupby_prepends_asc_nulls_last() {
         let schema = schema_fixture();
         let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Table,
             filters: vec![],
             sorts: vec![],
             group_by: Some("Status".to_string()),
@@ -1379,6 +1388,7 @@ mod tests {
         // builder shouldn't panic if a stale filter slips through.
         let schema = schema_fixture();
         let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Table,
             filters: vec![],
             sorts: vec![Sort {
                 property: "Ghost".to_string(),

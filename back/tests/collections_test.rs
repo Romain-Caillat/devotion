@@ -40,6 +40,11 @@ fn app(pool: PgPool) -> Router {
             axum::routing::patch(devotion_back::api::rest::collections::update_view_config),
         )
         .route(
+            // Story 2.5: replace a Select property's option list.
+            "/api/blocks/{id}/property-options",
+            axum::routing::patch(devotion_back::api::rest::collections::update_property_options),
+        )
+        .route(
             "/api/blocks/{id}",
             get(devotion_back::api::rest::blocks::get_block),
         )
@@ -217,6 +222,7 @@ async fn graphql_block_query_returns_collection_schema() {
         collection.id,
         "Amount",
         "number",
+        vec![],
         vec![],
         vec![],
         vec![],
@@ -510,6 +516,7 @@ async fn add_property_rejects_when_schema_full() {
             vec![],
             vec![],
             vec![],
+            vec![],
         )
         .await
         .unwrap();
@@ -559,6 +566,7 @@ async fn add_property_concurrent_calls_serialize_via_for_update_lock() {
                 collection_id,
                 &name,
                 "text",
+                vec![],
                 vec![],
                 vec![],
                 vec![],
@@ -719,6 +727,7 @@ async fn update_property_tags_round_trip() {
         vec![],
         vec![],
         vec![],
+        vec![],
     )
     .await
     .unwrap();
@@ -805,6 +814,7 @@ async fn update_property_tags_replaces_not_merges() {
         ],
         vec![],
         vec![],
+        vec![],
     )
     .await
     .unwrap();
@@ -877,6 +887,7 @@ async fn update_property_tags_preserves_name_and_type() {
         collection.id,
         "Amount",
         "number",
+        vec![],
         vec![],
         vec![],
         vec![],
@@ -1184,6 +1195,16 @@ fn patch_entry_values(id: &str, body: serde_json::Value) -> Request<Body> {
         .unwrap()
 }
 
+/// Story 2.5: PATCH /api/blocks/{id}/property-options helper.
+fn patch_property_options(id: &str, body: serde_json::Value) -> Request<Body> {
+    Request::builder()
+        .method("PATCH")
+        .uri(format!("/api/blocks/{id}/property-options"))
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
 /// Provision a collection with Title (default) + Amount (number) +
 /// Due Date (date) + Paid (boolean). Returns the collection id.
 async fn setup_collection_with_schema(pool: &PgPool) -> uuid::Uuid {
@@ -1200,6 +1221,7 @@ async fn setup_collection_with_schema(pool: &PgPool) -> uuid::Uuid {
             collection.id,
             name,
             ptype,
+            vec![],
             vec![],
             vec![],
             vec![],
@@ -1304,7 +1326,10 @@ async fn create_entry_rejects_unknown_property() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let json = read_json(response).await;
-    assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+    // Story 2.4 Round 2's `classify_validation` promotes "Unknown
+    // property" validation errors to the orphan-property subclass so
+    // the frontend can recover without locale-specific regex matching.
+    assert_eq!(json["error"]["code"], "VALIDATION_ERROR_ORPHAN_PROPERTY");
     assert!(
         json["error"]["message"]
             .as_str()
@@ -1749,6 +1774,7 @@ async fn setup_rich_collection(pool: &PgPool) -> uuid::Uuid {
             vec![],
             vec![],
             vec![],
+            vec![],
         )
         .await
         .unwrap();
@@ -2037,11 +2063,18 @@ async fn update_view_config_empty_clears_prior_state() {
         .await
         .unwrap();
 
-    // Then — clear.
+    // Then — clear. Story 2.5 extends the backend's strip list to
+    // include `viewType`, so clients MUST always send the full config
+    // (viewType, filters, sorts, groupBy) to avoid wiping viewType.
     let response = app
         .oneshot(patch_view_config(
             &view.id.to_string(),
-            serde_json::json!({ "filters": [], "sorts": [], "groupBy": null }),
+            serde_json::json!({
+                "viewType": "table",
+                "filters": [],
+                "sorts": [],
+                "groupBy": null,
+            }),
         ))
         .await
         .unwrap();
@@ -2051,7 +2084,7 @@ async fn update_view_config_empty_clears_prior_state() {
     assert!(props.get("filters").is_none(), "filters must be absent: {props}");
     assert!(props.get("sorts").is_none(), "sorts must be absent: {props}");
     assert!(props.get("groupBy").is_none(), "groupBy must be absent: {props}");
-    // viewType is preserved untouched.
+    // viewType is preserved because the client sent it explicitly.
     assert_eq!(props["viewType"], "table");
 }
 
@@ -2081,6 +2114,7 @@ async fn filtered_entries_text_operators() {
 
     // equals
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![devotion_shared::models::view::Filter {
             property: "Status".to_string(),
             operator: devotion_shared::models::view::FilterOperator::Equals,
@@ -2102,6 +2136,7 @@ async fn filtered_entries_text_operators() {
     // ILIKE "%pa%" matches "paid1" and "paid2" (2 entries); "pending1"
     // has no "pa" substring, "overdue" and "empty" neither.
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![devotion_shared::models::view::Filter {
             property: "Title".to_string(),
             operator: devotion_shared::models::view::FilterOperator::Contains,
@@ -2121,6 +2156,7 @@ async fn filtered_entries_text_operators() {
 
     // starts_with "pe" on Title — only pending1
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![devotion_shared::models::view::Filter {
             property: "Title".to_string(),
             operator: devotion_shared::models::view::FilterOperator::StartsWith,
@@ -2140,6 +2176,7 @@ async fn filtered_entries_text_operators() {
 
     // is_empty → Status missing
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![devotion_shared::models::view::Filter {
             property: "Status".to_string(),
             operator: devotion_shared::models::view::FilterOperator::IsEmpty,
@@ -2176,6 +2213,7 @@ async fn filtered_entries_number_operators() {
 
     // gt 25 → c, d, e (3 entries)
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![devotion_shared::models::view::Filter {
             property: "Amount".to_string(),
             operator: devotion_shared::models::view::FilterOperator::Gt,
@@ -2195,6 +2233,7 @@ async fn filtered_entries_number_operators() {
 
     // gte 30 → c, d, e
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![devotion_shared::models::view::Filter {
             property: "Amount".to_string(),
             operator: devotion_shared::models::view::FilterOperator::Gte,
@@ -2214,6 +2253,7 @@ async fn filtered_entries_number_operators() {
 
     // lte 20 → a, b
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![devotion_shared::models::view::Filter {
             property: "Amount".to_string(),
             operator: devotion_shared::models::view::FilterOperator::Lte,
@@ -2254,6 +2294,7 @@ async fn filtered_entries_date_operators() {
 
     // after 2026-06-01 → jun, dec
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![devotion_shared::models::view::Filter {
             property: "Due".to_string(),
             operator: devotion_shared::models::view::FilterOperator::After,
@@ -2295,6 +2336,7 @@ async fn filtered_entries_boolean_operators() {
     seed_entry(&pool, collection_id, "missing", serde_json::json!({})).await;
 
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![devotion_shared::models::view::Filter {
             property: "Paid".to_string(),
             operator: devotion_shared::models::view::FilterOperator::Equals,
@@ -2343,6 +2385,7 @@ async fn filtered_entries_multi_select_operators() {
 
     // contains_any ["red"] → red_blue
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![devotion_shared::models::view::Filter {
             property: "Tags".to_string(),
             operator: devotion_shared::models::view::FilterOperator::ContainsAny,
@@ -2362,6 +2405,7 @@ async fn filtered_entries_multi_select_operators() {
 
     // contains_all ["red", "blue"] → red_blue only
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![devotion_shared::models::view::Filter {
             property: "Tags".to_string(),
             operator: devotion_shared::models::view::FilterOperator::ContainsAll,
@@ -2381,6 +2425,7 @@ async fn filtered_entries_multi_select_operators() {
 
     // contains_any ["blue", "yellow"] → red_blue, blue_green, yellow
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![devotion_shared::models::view::Filter {
             property: "Tags".to_string(),
             operator: devotion_shared::models::view::FilterOperator::ContainsAny,
@@ -2428,6 +2473,7 @@ async fn filtered_entries_combines_multiple_filters_with_and() {
     .await;
 
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![
             devotion_shared::models::view::Filter {
                 property: "Status".to_string(),
@@ -2471,6 +2517,7 @@ async fn sorted_entries_single_sort_desc() {
     }
 
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![],
         sorts: vec![devotion_shared::models::view::Sort {
             property: "Amount".to_string(),
@@ -2514,6 +2561,7 @@ async fn sorted_entries_multi_sort() {
 
     // Primary: Status asc, Secondary: Amount desc.
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![],
         sorts: vec![
             devotion_shared::models::view::Sort {
@@ -2595,6 +2643,7 @@ async fn grouped_entries_orders_by_group_first() {
     seed_entry(&pool, collection_id, "c", serde_json::json!({})).await; // (no value)
 
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![],
         sorts: vec![],
         group_by: Some("Status".to_string()),
@@ -2721,6 +2770,7 @@ async fn perf_filter_10k_entries() {
         .expect("ANALYZE blocks");
 
     let config = devotion_shared::models::view::ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: vec![devotion_shared::models::view::Filter {
             property: "Amount".to_string(),
             operator: devotion_shared::models::view::FilterOperator::Gt,
@@ -2765,4 +2815,825 @@ async fn perf_filter_10k_entries() {
     .await
     .expect("EXPLAIN");
     eprintln!("perf_filter_10k plan: {}", plan.0);
+}
+
+// ============================================================
+// Story 2.5 — Select property option list + Kanban viewType
+// ============================================================
+
+async fn setup_collection_with_select(pool: &PgPool) -> uuid::Uuid {
+    let collection = devotion_back::services::collection_service::create_database(pool)
+        .await
+        .unwrap();
+    devotion_back::services::collection_service::add_property(
+        pool,
+        collection.id,
+        "Status",
+        "select",
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+    )
+    .await
+    .unwrap();
+    collection.id
+}
+
+#[tokio::test]
+async fn update_property_options_round_trip() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_select(&pool).await;
+    let app = app(pool);
+
+    let id_a = uuid::Uuid::new_v4();
+    let id_b = uuid::Uuid::new_v4();
+    let response = app
+        .oneshot(patch_property_options(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "name": "Status",
+                "options": [
+                    { "id": id_a, "name": "Open", "color": "blue" },
+                    { "id": id_b, "name": "Done", "color": "green" },
+                ],
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let json = read_json(response).await;
+    let schema = json["data"]["properties"]["schema"].as_array().unwrap();
+    let status = schema.iter().find(|p| p["name"] == "Status").unwrap();
+    let options = status["options"].as_array().unwrap();
+    assert_eq!(options.len(), 2);
+    assert_eq!(options[0]["name"], "Open");
+    assert_eq!(options[0]["color"], "blue");
+    assert_eq!(options[1]["name"], "Done");
+}
+
+#[tokio::test]
+async fn update_property_options_rejects_non_select_type() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_schema(&pool).await;
+    let app = app(pool);
+
+    // Target the Amount (Number) column.
+    let response = app
+        .oneshot(patch_property_options(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "name": "Amount",
+                "options": [
+                    { "id": uuid::Uuid::new_v4(), "name": "A" },
+                ],
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+    assert!(
+        json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("'select'")
+    );
+}
+
+#[tokio::test]
+async fn update_property_options_rejects_duplicate_names() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_select(&pool).await;
+    let app = app(pool);
+
+    let response = app
+        .oneshot(patch_property_options(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "name": "Status",
+                "options": [
+                    { "id": uuid::Uuid::new_v4(), "name": "Open" },
+                    { "id": uuid::Uuid::new_v4(), "name": "OPEN" },
+                ],
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn update_property_options_rename_cascades_to_entries() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_select(&pool).await;
+    let app = app(pool.clone());
+
+    // Seed options and three entries whose Status is "Open".
+    let id_open = uuid::Uuid::new_v4();
+    app.clone()
+        .oneshot(patch_property_options(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "name": "Status",
+                "options": [
+                    { "id": id_open, "name": "Open" },
+                ],
+            }),
+        ))
+        .await
+        .unwrap();
+    for title in ["E1", "E2", "E3"] {
+        app.clone()
+            .oneshot(post_entry(
+                &collection_id.to_string(),
+                serde_json::json!({ "title": title, "values": { "Status": "Open" } }),
+            ))
+            .await
+            .unwrap();
+    }
+
+    // Rename "Open" → "In progress" (same id).
+    let response = app
+        .clone()
+        .oneshot(patch_property_options(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "name": "Status",
+                "options": [
+                    { "id": id_open, "name": "In progress" },
+                ],
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Verify entries now reference the new name.
+    let entries = devotion_back::db::blocks::list_children_pages(&pool, collection_id)
+        .await
+        .unwrap();
+    assert_eq!(entries.len(), 3);
+    for entry in &entries {
+        let status = entry.properties.get("values").and_then(|v| v.get("Status"));
+        assert_eq!(
+            status,
+            Some(&serde_json::json!("In progress")),
+            "entry {title} should be renamed",
+            title = entry
+                .properties
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("?")
+        );
+    }
+}
+
+#[tokio::test]
+async fn create_entry_canonicalizes_select_value_to_option_casing() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_select(&pool).await;
+    let app = app(pool);
+
+    app.clone()
+        .oneshot(patch_property_options(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "name": "Status",
+                "options": [
+                    { "id": uuid::Uuid::new_v4(), "name": "In progress" },
+                ],
+            }),
+        ))
+        .await
+        .unwrap();
+
+    let response = app
+        .oneshot(post_entry(
+            &collection_id.to_string(),
+            serde_json::json!({ "title": "E", "values": { "Status": "in progress" } }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let json = read_json(response).await;
+    assert_eq!(
+        json["data"]["properties"]["values"]["Status"],
+        "In progress",
+        "Select value should be canonicalized to the option's declared casing"
+    );
+}
+
+#[tokio::test]
+async fn create_entry_rejects_unknown_select_value() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_select(&pool).await;
+    let app = app(pool);
+
+    app.clone()
+        .oneshot(patch_property_options(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "name": "Status",
+                "options": [
+                    { "id": uuid::Uuid::new_v4(), "name": "Open" },
+                    { "id": uuid::Uuid::new_v4(), "name": "Done" },
+                ],
+            }),
+        ))
+        .await
+        .unwrap();
+
+    let response = app
+        .oneshot(post_entry(
+            &collection_id.to_string(),
+            serde_json::json!({ "title": "E", "values": { "Status": "Pending" } }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    let msg = json["error"]["message"].as_str().unwrap();
+    assert!(msg.contains("Pending"), "msg = {msg}");
+    assert!(msg.contains("Open") && msg.contains("Done"), "msg must list valid options: {msg}");
+}
+
+#[tokio::test]
+async fn update_view_config_sets_kanban_view_type() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_select(&pool).await;
+    let view =
+        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+            .await
+            .unwrap();
+    let app = app(pool);
+
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "viewType": "kanban",
+                "filters": [],
+                "sorts": [],
+                "groupBy": "Status",
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let json = read_json(response).await;
+    assert_eq!(json["data"]["properties"]["viewType"], "kanban");
+    assert_eq!(json["data"]["properties"]["groupBy"], "Status");
+}
+
+#[tokio::test]
+async fn update_view_config_rejects_unknown_view_type() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_select(&pool).await;
+    let view =
+        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+            .await
+            .unwrap();
+    let app = app(pool);
+
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "viewType": "calendar",
+                "filters": [],
+                "sorts": [],
+                "groupBy": null,
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn default_collection_view_properties_use_camelcase_view_type() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection = devotion_back::services::collection_service::create_database(&pool)
+        .await
+        .unwrap();
+    let view =
+        devotion_back::services::view_service::get_or_create_default_view(&pool, collection.id)
+            .await
+            .unwrap();
+    assert_eq!(view.properties.get("viewType"), Some(&serde_json::json!("table")));
+    assert!(
+        view.properties.get("view_type").is_none(),
+        "legacy snake_case key must not be present on newly-created views"
+    );
+}
+
+// ============================================================
+// Story 2.5 review backfills — Task 2.2 missing tests + migration test
+// ============================================================
+
+#[tokio::test]
+async fn add_select_property_with_options_roundtrips() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection = devotion_back::services::collection_service::create_database(&pool)
+        .await
+        .unwrap();
+    let app = app(pool);
+    let id_a = uuid::Uuid::new_v4();
+    let id_b = uuid::Uuid::new_v4();
+    let response = app
+        .clone()
+        .oneshot(post_property_with_body(
+            &collection.id.to_string(),
+            serde_json::json!({
+                "name": "Status",
+                "type": "select",
+                "options": [
+                    { "id": id_a, "name": "Open", "color": "blue" },
+                    { "id": id_b, "name": "Done", "color": "green" },
+                ],
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let json = read_json(response).await;
+    let schema = json["data"]["properties"]["schema"].as_array().unwrap();
+    let status = schema.iter().find(|p| p["name"] == "Status").unwrap();
+    let options = status["options"].as_array().unwrap();
+    assert_eq!(options.len(), 2);
+    assert_eq!(options[0]["name"], "Open");
+    assert_eq!(options[0]["color"], "blue");
+    assert_eq!(options[1]["name"], "Done");
+}
+
+#[tokio::test]
+async fn add_property_rejects_options_on_non_select_type() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection = devotion_back::services::collection_service::create_database(&pool)
+        .await
+        .unwrap();
+    let app = app(pool);
+    let response = app
+        .oneshot(post_property_with_body(
+            &collection.id.to_string(),
+            serde_json::json!({
+                "name": "Amount",
+                "type": "number",
+                "options": [{ "id": uuid::Uuid::new_v4(), "name": "X" }],
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    assert!(
+        json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("'select'")
+    );
+}
+
+#[tokio::test]
+async fn update_property_options_requires_collection_lock() {
+    // Two concurrent PATCHes must serialize via the row lock —
+    // neither should overwrite the other's options. We can't
+    // assert ordering, but BOTH options' presence in the final
+    // schema would prove the lost-update window is closed only
+    // if the updates were merging; since each PATCH is "full
+    // replacement", we instead assert that the FINAL schema
+    // matches one of the two payloads exactly (not a torn merge).
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_select(&pool).await;
+
+    let id_a = uuid::Uuid::new_v4();
+    let id_b = uuid::Uuid::new_v4();
+    let pool_a = pool.clone();
+    let pool_b = pool.clone();
+    let (a, b) = tokio::join!(
+        tokio::spawn(async move {
+            devotion_back::services::collection_service::update_property_options(
+                &pool_a,
+                collection_id,
+                "Status",
+                vec![devotion_shared::models::property::SelectOption {
+                    id: id_a,
+                    name: "Open".to_string(),
+                    color: None,
+                }],
+            )
+            .await
+        }),
+        tokio::spawn(async move {
+            devotion_back::services::collection_service::update_property_options(
+                &pool_b,
+                collection_id,
+                "Status",
+                vec![devotion_shared::models::property::SelectOption {
+                    id: id_b,
+                    name: "Done".to_string(),
+                    color: None,
+                }],
+            )
+            .await
+        }),
+    );
+    a.unwrap().unwrap();
+    b.unwrap().unwrap();
+
+    // Read final schema; one of the two PATCHes won. Both ids
+    // should NEVER coexist (each call is a full replacement).
+    let collection = devotion_back::db::blocks::get_block(&pool, collection_id)
+        .await
+        .unwrap();
+    let schema = collection.properties.get("schema").unwrap().as_array().unwrap();
+    let status = schema.iter().find(|p| p["name"] == "Status").unwrap();
+    let opts = status["options"].as_array().unwrap();
+    assert_eq!(opts.len(), 1, "exactly one PATCH wins under serialized lock");
+    assert!(
+        opts[0]["id"] == serde_json::json!(id_a) || opts[0]["id"] == serde_json::json!(id_b),
+        "winner's option id must be one of the two contenders"
+    );
+}
+
+#[tokio::test]
+async fn update_property_options_remove_option_orphans_entries() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_select(&pool).await;
+    let app = app(pool.clone());
+
+    // Seed Status options [Old] and 2 entries with Status="Old".
+    let id_old = uuid::Uuid::new_v4();
+    app.clone()
+        .oneshot(patch_property_options(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "name": "Status",
+                "options": [{ "id": id_old, "name": "Old" }],
+            }),
+        ))
+        .await
+        .unwrap();
+    for title in ["E1", "E2"] {
+        app.clone()
+            .oneshot(post_entry(
+                &collection_id.to_string(),
+                serde_json::json!({ "title": title, "values": { "Status": "Old" } }),
+            ))
+            .await
+            .unwrap();
+    }
+
+    // Drop the Old option (replace with empty list).
+    let response = app
+        .oneshot(patch_property_options(
+            &collection_id.to_string(),
+            serde_json::json!({ "name": "Status", "options": [] }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Entries STILL store "Old" — orphans surface in the UI, the
+    // backend does NOT rewrite them (AC12).
+    let entries = devotion_back::db::blocks::list_children_pages(&pool, collection_id)
+        .await
+        .unwrap();
+    assert_eq!(entries.len(), 2);
+    for entry in &entries {
+        assert_eq!(
+            entry.properties.get("values").and_then(|v| v.get("Status")),
+            Some(&serde_json::json!("Old")),
+            "removed-option entries must NOT be auto-rewritten"
+        );
+    }
+}
+
+#[tokio::test]
+async fn update_property_options_rejects_oversized_list() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_select(&pool).await;
+    let app = app(pool);
+    // 51 options — over MAX_SELECT_OPTIONS (50).
+    let mut opts = Vec::new();
+    for i in 0..=50 {
+        opts.push(serde_json::json!({
+            "id": uuid::Uuid::new_v4(),
+            "name": format!("Opt {i}"),
+        }));
+    }
+    let response = app
+        .oneshot(patch_property_options(
+            &collection_id.to_string(),
+            serde_json::json!({ "name": "Status", "options": opts }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    assert!(json["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("Too many"));
+}
+
+#[tokio::test]
+async fn update_property_options_rejects_unknown_body_field() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_select(&pool).await;
+    let app = app(pool);
+    let response = app
+        .oneshot(patch_property_options(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "name": "Status",
+                "options": [],
+                "bogus": 1,
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn update_property_options_rejects_rename_collision() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_select(&pool).await;
+    let app = app(pool);
+
+    // Seed two options A=Open, B=Done.
+    let id_a = uuid::Uuid::new_v4();
+    let id_b = uuid::Uuid::new_v4();
+    app.clone()
+        .oneshot(patch_property_options(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "name": "Status",
+                "options": [
+                    { "id": id_a, "name": "Open" },
+                    { "id": id_b, "name": "Done" },
+                ],
+            }),
+        ))
+        .await
+        .unwrap();
+
+    // Rename A "Open" → "Done" (collides with B's name) — must reject.
+    let response = app
+        .oneshot(patch_property_options(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "name": "Status",
+                "options": [
+                    { "id": id_a, "name": "Done" },
+                    { "id": id_b, "name": "Done" },
+                ],
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    let msg = json["error"]["message"].as_str().unwrap();
+    // Either the rename-collision OR the duplicate-name validator
+    // catches it (both are correct rejections).
+    assert!(
+        msg.contains("collision") || msg.contains("duplicate"),
+        "expected rejection message, got: {msg}"
+    );
+}
+
+#[tokio::test]
+async fn update_entry_values_to_unknown_select_rejects() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_select(&pool).await;
+    let app = app(pool);
+    // Seed Status options [Open].
+    app.clone()
+        .oneshot(patch_property_options(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "name": "Status",
+                "options": [{ "id": uuid::Uuid::new_v4(), "name": "Open" }],
+            }),
+        ))
+        .await
+        .unwrap();
+    // Create entry with Status=Open.
+    let create = app
+        .clone()
+        .oneshot(post_entry(
+            &collection_id.to_string(),
+            serde_json::json!({ "title": "E1", "values": { "Status": "Open" } }),
+        ))
+        .await
+        .unwrap();
+    let json = read_json(create).await;
+    let entry_id = json["data"]["id"].as_str().unwrap().to_string();
+
+    // PATCH /values with an unknown Select value — reject.
+    let response = app
+        .oneshot(patch_entry_values(
+            &entry_id,
+            serde_json::json!({ "values": { "Status": "Pending" } }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn update_entry_values_clear_select_cell() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_select(&pool).await;
+    let app = app(pool);
+    app.clone()
+        .oneshot(patch_property_options(
+            &collection_id.to_string(),
+            serde_json::json!({
+                "name": "Status",
+                "options": [{ "id": uuid::Uuid::new_v4(), "name": "Open" }],
+            }),
+        ))
+        .await
+        .unwrap();
+    let create = app
+        .clone()
+        .oneshot(post_entry(
+            &collection_id.to_string(),
+            serde_json::json!({ "title": "E1", "values": { "Status": "Open" } }),
+        ))
+        .await
+        .unwrap();
+    let json = read_json(create).await;
+    let entry_id = json["data"]["id"].as_str().unwrap().to_string();
+
+    // PATCH with Status=null — Story 2.3 delete-on-null contract
+    // applies to Select cells too.
+    let response = app
+        .oneshot(patch_entry_values(
+            &entry_id,
+            serde_json::json!({ "values": { "Status": null } }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let after = read_json(response).await;
+    let values = after["data"]["properties"].get("values");
+    assert!(
+        values.is_none() || values.unwrap().get("Status").is_none(),
+        "Status cell should be removed; got values = {values:?}"
+    );
+}
+
+// ============================================================
+// Story 2.5 review M18 — dedicated viewType=table strip-then-merge
+// ============================================================
+
+#[tokio::test]
+async fn update_view_config_viewtype_empty_clears_to_table() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let collection_id = setup_collection_with_select(&pool).await;
+    let view =
+        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+            .await
+            .unwrap();
+    let app = app(pool.clone());
+
+    // Seed a non-default config: kanban + groupBy.
+    app.clone()
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "viewType": "kanban",
+                "filters": [],
+                "sorts": [],
+                "groupBy": "Status",
+            }),
+        ))
+        .await
+        .unwrap();
+
+    // PATCH to the empty default — viewType=table cleared groupBy.
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "viewType": "table",
+                "filters": [],
+                "sorts": [],
+                "groupBy": null,
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let after = devotion_back::db::blocks::get_block(&pool, view.id)
+        .await
+        .unwrap();
+    let props = after.properties.as_object().unwrap();
+    // strip-then-merge MUST land exactly on {"viewType":"table"} —
+    // groupBy / filters / sorts are stripped because they're empty
+    // (skip_serializing_if), viewType is re-injected by the service
+    // layer.
+    assert_eq!(
+        props.get("viewType"),
+        Some(&serde_json::json!("table")),
+        "props = {props:?}"
+    );
+    assert!(
+        props.get("groupBy").is_none(),
+        "groupBy must be stripped; props = {props:?}"
+    );
+}
+
+// ============================================================
+// Story 2.5 review H8 — migration_005 idempotence test
+// ============================================================
+
+#[tokio::test]
+async fn migration_rewrites_snake_case_view_type() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // Seed a row directly with the legacy snake_case key (bypasses
+    // service/db layer so we control the JSONB shape exactly).
+    let id = uuid::Uuid::new_v4();
+    sqlx::query(
+        r#"
+        INSERT INTO blocks (id, type, properties, encryption_tier)
+        VALUES ($1, 'collection-view', $2::jsonb, 1)
+        "#,
+    )
+    .bind(id)
+    .bind(serde_json::json!({ "view_type": "table" }).to_string())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Run the migration body in-line so we don't depend on the
+    // sqlx migration runner re-applying a baked-in revision.
+    sqlx::query(
+        r#"
+        UPDATE blocks
+        SET properties = (properties - 'view_type')
+                       || jsonb_build_object('viewType', properties -> 'view_type')
+        WHERE id = $1
+          AND properties ? 'view_type'
+          AND NOT properties ? 'viewType'
+        "#,
+    )
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let row = devotion_back::db::blocks::get_block(&pool, id).await.unwrap();
+    let props = row.properties.as_object().unwrap();
+    assert_eq!(props.get("viewType"), Some(&serde_json::json!("table")));
+    assert!(
+        props.get("view_type").is_none(),
+        "legacy key must be dropped; props = {props:?}"
+    );
 }

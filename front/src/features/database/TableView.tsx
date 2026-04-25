@@ -26,10 +26,15 @@ import { DatabaseToolbar } from './DatabaseToolbar'
 import { ActiveFilterChips } from './ActiveFilterChips'
 import { InlineNewRow } from './InlineNewRow'
 import { TitleCell } from './TitleCell'
+import { parseSchema } from './schema'
 
 interface TableViewProps {
   collection: Block
   onCollectionUpdated: (block: Block) => void
+  /** Story 2.5: notifies the parent DatabaseView immediately when the
+   *  user toggles the view type via the toolbar, so the dispatch flips
+   *  before the debounced PATCH + subscription roundtrip lands. */
+  onViewTypeChange?: (next: 'table' | 'kanban') => void
 }
 
 /**
@@ -46,7 +51,7 @@ interface TableViewProps {
  * 400ms (AC2). Cross-tab updates arrive via the `blockChanged`
  * subscription on the view block id (AC6).
  */
-export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
+export function TableView({ collection, onCollectionUpdated, onViewTypeChange }: TableViewProps) {
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
     [collection.properties],
@@ -87,11 +92,25 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
 
   /** Entry point for user-initiated config edits (toolbar popovers,
    *  chip removal). Marks the config as dirty so the debounced PATCH
-   *  can fire. */
-  const userChangeViewConfig = useCallback((next: ViewConfig) => {
-    localDirty.current = true
-    setViewConfig(next)
-  }, [])
+   *  can fire. Also notifies the parent DatabaseView when the user
+   *  flipped the view type so the dispatch can swap immediately
+   *  rather than wait for the debounced PATCH + subscription cycle. */
+  const prevViewTypeRef = useRef<ViewConfig['viewType']>('table')
+  const userChangeViewConfig = useCallback(
+    (next: ViewConfig) => {
+      localDirty.current = true
+      // Notify parent OUTSIDE the setState updater — calling a parent
+      // setter from inside the updater triggers React's "Cannot update
+      // a component while rendering a different component" warning AND
+      // silently drops the parent state update under StrictMode.
+      if (next.viewType !== prevViewTypeRef.current) {
+        prevViewTypeRef.current = next.viewType
+        onViewTypeChange?.(next.viewType)
+      }
+      setViewConfig(next)
+    },
+    [onViewTypeChange],
+  )
 
   // --- Load the default view + parse config ---
   useEffect(() => {
@@ -101,7 +120,12 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
         if (cancelled) return
         setViewBlock(view)
         // Remote-sourced — leave localDirty false so no PATCH fires.
-        setViewConfig(parseViewConfig(view.properties))
+        // Force viewType to 'table' since we're rendering TableView —
+        // matches the parent's dispatch decision so the toolbar reflects
+        // the actual rendered view even before the immediate PATCH
+        // landed by the parent has roundtripped.
+        const parsed = parseViewConfig(view.properties)
+        setViewConfig({ ...parsed, viewType: 'table' })
         setViewLoadError(null)
       })
       .catch((err) => {
@@ -113,13 +137,23 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
     }
   }, [collection.id])
 
+  // Bug D guard — concurrent in-flight refetches: the latest call's
+  // sequence wins. Without this, a slow refetch from a prior subscription
+  // event resolves AFTER an optimistic create + faster refetch, and
+  // setEntries(staleList) erases entries the user just created.
+  const refetchSeq = useRef(0)
+
   // --- Fetch entries with the current view config ---
   const refetchEntries = useCallback(async () => {
+    const seq = ++refetchSeq.current
     try {
       const list = await listFilteredCollectionEntries(collection.id, viewConfig)
+      // Stale response — a newer refetch / mutation already won.
+      if (seq !== refetchSeq.current) return
       setEntries(list)
       setEntriesError(null)
     } catch (err) {
+      if (seq !== refetchSeq.current) return
       // AC7 orphan recovery (Story 2.4, decision 1a — spec-literal):
       // drop every stale filter / sort / groupBy reference locally,
       // show a 5s Undo toast, persist ONLY on dismiss, NOT on Undo.
@@ -130,7 +164,7 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
       }
       setEntriesError(errorMessage(err, 'Failed to load entries'))
     } finally {
-      setLoadingEntries(false)
+      if (seq === refetchSeq.current) setLoadingEntries(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collection.id, viewConfig])
@@ -154,7 +188,8 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
             .then((v) => {
               if (localDirty.current) return
               setViewBlock(v)
-              setViewConfig(parseViewConfig(v.properties))
+              const parsed = parseViewConfig(v.properties)
+              setViewConfig({ ...parsed, viewType: 'table' })
             })
             .catch(() => {
               /* ignore — user sees stale config until next refresh */
@@ -202,6 +237,7 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
     const orphans = new Set(orphanNames.map((n) => n.toLowerCase()))
     const snapshot = viewConfig
     const cleaned: ViewConfig = {
+      viewType: snapshot.viewType,
       filters: snapshot.filters.filter((f) => !orphans.has(f.property.toLowerCase())),
       sorts: snapshot.sorts.filter((s) => !orphans.has(s.property.toLowerCase())),
       groupBy:
@@ -275,10 +311,14 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
     propertyName: string,
     value: unknown,
   ) => {
+    // Invalidate any in-flight refetch BEFORE awaiting so its stale
+    // list cannot overwrite our optimistic per-row replace (Bug D).
+    refetchSeq.current++
     try {
       const updated = await updateEntryValues(entry.id, {
         [propertyName]: value,
       } satisfies EntryValues)
+      refetchSeq.current++
       setEntries((prev) => prev.map((e) => (e.id === entry.id ? updated : e)))
     } catch (err) {
       toast.error(errorMessage(err, 'Failed to update cell'))
@@ -289,9 +329,11 @@ export function TableView({ collection, onCollectionUpdated }: TableViewProps) {
     title?: string
     values?: Record<string, unknown>
   }) => {
+    refetchSeq.current++
     try {
       setInlineRowError(null)
       const created = await createEntry(collection.id, draft)
+      refetchSeq.current++
       setEntries((prev) => [...prev, created])
       setInlineRowKey((k) => k + 1)
     } catch (err) {
@@ -549,47 +591,4 @@ function extractOrphanPropertyNames(err: unknown): string[] {
   return Array.from(names)
 }
 
-type SchemaParseResult =
-  | { kind: 'ok'; value: Property[] }
-  | { kind: 'error'; message: string }
-
-function parseSchema(properties: Record<string, unknown>): SchemaParseResult {
-  const schema = properties.schema
-  if (!Array.isArray(schema)) {
-    return { kind: 'error', message: 'schema is not an array' }
-  }
-  const badIndex = schema.findIndex((entry) => {
-    if (typeof entry !== 'object' || entry === null) return true
-    const { name, type, semanticTags, decorators, behavioralTags } = entry as Record<
-      string,
-      unknown
-    >
-    if (typeof name !== 'string' || typeof type !== 'string') return true
-    return (
-      isBadTagField(semanticTags) ||
-      isBadTagField(decorators) ||
-      isBadTagField(behavioralTags)
-    )
-  })
-  if (badIndex !== -1) {
-    const entry = schema[badIndex] as Record<string, unknown> | null
-    const field = entry
-      ? isBadTagField(entry.semanticTags)
-        ? 'semanticTags'
-        : isBadTagField(entry.decorators)
-          ? 'decorators'
-          : isBadTagField(entry.behavioralTags)
-            ? 'behavioralTags'
-            : 'name or type'
-      : 'entry'
-    return { kind: 'error', message: `entry ${badIndex}: invalid ${field}` }
-  }
-  return { kind: 'ok', value: schema as Property[] }
-}
-
-function isBadTagField(value: unknown): boolean {
-  if (value === undefined) return false
-  if (!Array.isArray(value)) return true
-  return value.some((item) => typeof item !== 'string')
-}
 

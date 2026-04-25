@@ -31,6 +31,7 @@ describe('DatabaseToolbar', () => {
       <DatabaseToolbar
         schema={schema()}
         config={{
+          viewType: 'table',
           filters: [{ property: 'Amount', operator: 'gt', value: 100 }],
           sorts: [
             { property: 'Amount', direction: 'asc' },
@@ -77,5 +78,84 @@ describe('DatabaseToolbar', () => {
     )
     const results = await axe.run(container)
     expect(results.violations).toEqual([])
+  })
+
+  // ==========================================================
+  // Story 2.5 — View Type radiogroup
+  // ==========================================================
+
+  it('renders a View Type radiogroup with Table and Kanban', () => {
+    render(
+      <DatabaseToolbar
+        schema={schema()}
+        config={emptyViewConfig()}
+        onConfigChange={vi.fn()}
+      />,
+    )
+    const radiogroup = screen.getByRole('radiogroup', { name: 'View type' })
+    expect(radiogroup).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Table' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Kanban' })).toBeInTheDocument()
+  })
+
+  it('marks the current viewType as checked', () => {
+    render(
+      <DatabaseToolbar
+        schema={schema()}
+        config={{ ...emptyViewConfig(), viewType: 'kanban' }}
+        onConfigChange={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('radio', { name: 'Kanban' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(screen.getByRole('radio', { name: 'Table' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    )
+  })
+
+  it('emits onConfigChange with the new viewType on radio click', () => {
+    const onConfigChange = vi.fn()
+    render(
+      <DatabaseToolbar
+        schema={schema()}
+        config={emptyViewConfig()}
+        onConfigChange={onConfigChange}
+      />,
+    )
+    fireEvent.click(screen.getByRole('radio', { name: 'Kanban' }))
+    expect(onConfigChange).toHaveBeenCalledWith(
+      expect.objectContaining({ viewType: 'kanban' }),
+    )
+  })
+
+  it('no-ops when clicking the already-active viewType', () => {
+    const onConfigChange = vi.fn()
+    render(
+      <DatabaseToolbar
+        schema={schema()}
+        config={emptyViewConfig()}
+        onConfigChange={onConfigChange}
+      />,
+    )
+    fireEvent.click(screen.getByRole('radio', { name: 'Table' }))
+    expect(onConfigChange).not.toHaveBeenCalled()
+  })
+
+  it('disables the Group popover when the view is Kanban', () => {
+    render(
+      <DatabaseToolbar
+        schema={schema()}
+        config={{ ...emptyViewConfig(), viewType: 'kanban' }}
+        onConfigChange={vi.fn()}
+      />,
+    )
+    // The trigger button is replaced by an inert <span> with
+    // aria-disabled="true".
+    expect(screen.queryByRole('button', { name: 'Group by' })).toBeNull()
+    const group = screen.getByText(/Group/i, { selector: 'span' })
+    expect(group).toBeInTheDocument()
   })
 })

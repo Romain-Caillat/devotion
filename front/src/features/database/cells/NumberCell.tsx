@@ -20,13 +20,19 @@ export function NumberCell({ value, onCommit, ariaLabel, alwaysEditing }: Number
   const [editing, setEditing] = useState(alwaysEditing ?? false)
   const [draft, setDraft] = useState<string>(displayValue != null ? String(displayValue) : '')
   const inputRef = useRef<HTMLInputElement>(null)
+  const userInitiatedEdit = useRef(false)
 
   useEffect(() => {
-    if (editing) {
+    if (editing && !alwaysEditing) {
       setDraft(displayValue != null ? String(displayValue) : '')
+    }
+  }, [editing, displayValue, alwaysEditing])
+
+  useEffect(() => {
+    if (editing && userInitiatedEdit.current) {
       requestAnimationFrame(() => inputRef.current?.focus())
     }
-  }, [editing, displayValue])
+  }, [editing])
 
   const commit = () => {
     const trimmed = draft.trim()
@@ -53,9 +59,12 @@ export function NumberCell({ value, onCommit, ariaLabel, alwaysEditing }: Number
     return (
       <button
         type="button"
-        className="w-full truncate px-2 py-1 text-right text-sm tabular-nums hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
+        className="w-full truncate px-3 py-1.5 text-right text-sm tabular-nums hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring focus:ring-inset"
         aria-label={ariaLabel}
-        onClick={() => setEditing(true)}
+        onClick={() => {
+          userInitiatedEdit.current = true
+          setEditing(true)
+        }}
       >
         {displayValue != null ? (
           displayValue.toLocaleString()
@@ -71,7 +80,8 @@ export function NumberCell({ value, onCommit, ariaLabel, alwaysEditing }: Number
       ref={inputRef}
       type="number"
       inputMode="decimal"
-      className="w-full rounded border border-input bg-background px-2 py-1 text-right text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
+      placeholder={alwaysEditing ? '—' : undefined}
+      className="w-full bg-transparent px-3 py-1.5 text-right text-sm tabular-nums placeholder:text-muted-foreground/60 hover:bg-muted/40 focus:outline-none focus:bg-background focus:ring-2 focus:ring-ring focus:ring-inset"
       value={draft}
       aria-label={ariaLabel}
       onChange={(e) => setDraft(e.target.value)}

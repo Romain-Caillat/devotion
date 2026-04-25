@@ -275,6 +275,10 @@ export const BEHAVIORAL_TAG_DESCRIPTIONS: Record<BehavioralTag, string> =
  * property stored without tags arrives with those keys simply absent.
  * Runtime-validate via `parseSchema` in TableView before trusting the
  * shape.
+ *
+ * Story 2.5: `options` carries the option list for Select properties.
+ * Omitted on non-Select properties and on Select properties without
+ * declared options.
  */
 export interface Property {
   name: string
@@ -282,6 +286,36 @@ export interface Property {
   semanticTags?: SemanticTag[]
   decorators?: Decorator[]
   behavioralTags?: BehavioralTag[]
+  options?: SelectOption[]
+}
+
+/**
+ * Story 2.5 — closed colour palette token for Select options. Mirrors
+ * the Rust `OptionColor` enum. Adding a new colour is a one-line change
+ * here + a matching Rust addition.
+ */
+export const OPTION_COLORS = [
+  'gray',
+  'red',
+  'orange',
+  'yellow',
+  'green',
+  'blue',
+  'purple',
+  'pink',
+] as const
+export type OptionColor = (typeof OPTION_COLORS)[number]
+
+/**
+ * Story 2.5 — one entry in a Select property's option list. The `id`
+ * is a client-minted UUID v4, stable across renames. Cell values are
+ * stored by `name`, so renaming cascades across every entry that
+ * stores the old name.
+ */
+export interface SelectOption {
+  id: string
+  name: string
+  color?: OptionColor
 }
 
 /**
@@ -402,30 +436,47 @@ export interface Sort {
 }
 
 /**
+ * Story 2.5 — Table / Kanban dispatcher stored on the view block's
+ * `properties.viewType`. Future variants (calendar / gallery /
+ * timeline) will extend the union in Stories 2.6-2.8.
+ */
+export const ALL_VIEW_TYPES = ['table', 'kanban'] as const
+export type ViewType = (typeof ALL_VIEW_TYPES)[number]
+
+/**
  * Story 2.4: complete view configuration. `filters`/`sorts` are
  * always arrays on the TS side (never `undefined`); the wire format
  * still omits them when empty — `listFilteredCollectionEntries` /
  * `updateViewConfig` handle the serialization.
+ *
+ * Story 2.5: `viewType` extends the config; `emptyViewConfig()`
+ * defaults to `'table'` for backward-compat.
  */
 export interface ViewConfig {
+  viewType: ViewType
   filters: Filter[]
   sorts: Sort[]
   groupBy: string | null
 }
 
 export function emptyViewConfig(): ViewConfig {
-  return { filters: [], sorts: [], groupBy: null }
+  return { viewType: 'table', filters: [], sorts: [], groupBy: null }
 }
 
 /**
  * Parse a view block's `properties` JSONB into a typed `ViewConfig`.
  * Missing keys → empty defaults. Malformed shapes are coerced to
  * safe empty defaults so the UI never crashes on stale data.
+ *
+ * Story 2.5: reads `viewType` (camelCase, canonical) with a legacy
+ * fallback on `view_type` (snake_case, pre-migration). Unknown values
+ * clamp to `'table'` so a stale row never breaks the dispatch layer.
  */
 export function parseViewConfig(properties: Record<string, unknown>): ViewConfig {
   const filtersRaw = properties.filters
   const sortsRaw = properties.sorts
   const groupByRaw = properties.groupBy
+  const viewTypeRaw = properties.viewType ?? properties.view_type
 
   const filters: Filter[] = Array.isArray(filtersRaw)
     ? filtersRaw.filter(
@@ -446,6 +497,10 @@ export function parseViewConfig(properties: Record<string, unknown>): ViewConfig
       )
     : []
   const groupBy = typeof groupByRaw === 'string' && groupByRaw ? groupByRaw : null
+  const viewType: ViewType =
+    typeof viewTypeRaw === 'string' && (ALL_VIEW_TYPES as readonly string[]).includes(viewTypeRaw)
+      ? (viewTypeRaw as ViewType)
+      : 'table'
 
-  return { filters, sorts, groupBy }
+  return { viewType, filters, sorts, groupBy }
 }

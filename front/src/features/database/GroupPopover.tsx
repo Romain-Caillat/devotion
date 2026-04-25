@@ -8,6 +8,11 @@ interface GroupPopoverProps {
   onChange: (groupBy: string | null) => void
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Story 2.5: disable the popover when the view is Kanban — Kanban
+   *  owns its own column axis via groupBy and exposing a second
+   *  picker here would confuse the user. */
+  disabled?: boolean
+  disabledReason?: string
 }
 
 /**
@@ -21,8 +26,23 @@ export function GroupPopover({
   onChange,
   open,
   onOpenChange,
+  disabled,
+  disabledReason,
 }: GroupPopoverProps) {
   const selectProperties = schema.filter((p) => p.type === 'select')
+
+  if (disabled) {
+    return (
+      <span
+        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground opacity-50"
+        aria-disabled="true"
+        title={disabledReason}
+      >
+        <GroupIcon size={14} aria-hidden />
+        <span>Group{groupBy ? `: ${groupBy}` : ''}</span>
+      </span>
+    )
+  }
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>

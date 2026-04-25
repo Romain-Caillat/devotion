@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Property, ViewConfig } from '@/lib/types'
+import type { Property, ViewConfig, ViewType } from '@/lib/types'
 import { FilterPopover } from './FilterPopover'
 import { SortPopover } from './SortPopover'
 import { GroupPopover } from './GroupPopover'
@@ -35,6 +35,17 @@ export function DatabaseToolbar({
     setOpenPopover(isOpen ? which : null)
   }
 
+  const setViewType = (viewType: ViewType) => {
+    if (disabled) return
+    if (viewType === config.viewType) return
+    onConfigChange({ ...config, viewType })
+  }
+
+  const hasSelectProperty = schema.some((p) => p.type === 'select')
+  const kanbanHint = hasSelectProperty
+    ? undefined
+    : 'Add a Select column to enable Kanban.'
+
   if (disabled) {
     // Render inert buttons so the layout doesn't shift, but keep the
     // popovers themselves detached so the user can't interact.
@@ -46,6 +57,9 @@ export function DatabaseToolbar({
         title={disabledReason}
         className="flex items-center gap-1 opacity-50 pointer-events-none"
       >
+        <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Table</span>
+        <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Kanban</span>
+        <span className="mx-1 h-4 w-px bg-border" aria-hidden />
         <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Filter</span>
         <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Sort</span>
         <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Group by</span>
@@ -59,6 +73,33 @@ export function DatabaseToolbar({
       aria-label="Database view controls"
       className="flex items-center gap-1"
     >
+      {/* Story 2.5: View Type switch */}
+      <div role="radiogroup" aria-label="View type" className="flex items-center gap-1">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={config.viewType === 'table'}
+          className={`rounded px-2 py-1 text-xs hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring ${
+            config.viewType === 'table' ? 'bg-muted text-foreground' : 'text-muted-foreground'
+          }`}
+          onClick={() => setViewType('table')}
+        >
+          Table
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={config.viewType === 'kanban'}
+          title={kanbanHint}
+          className={`rounded px-2 py-1 text-xs hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring ${
+            config.viewType === 'kanban' ? 'bg-muted text-foreground' : 'text-muted-foreground'
+          }`}
+          onClick={() => setViewType('kanban')}
+        >
+          Kanban
+        </button>
+      </div>
+      <span className="mx-1 h-4 w-px bg-border" aria-hidden />
       <FilterPopover
         schema={schema}
         filters={config.filters}
@@ -79,6 +120,8 @@ export function DatabaseToolbar({
         onChange={(groupBy) => onConfigChange({ ...config, groupBy })}
         open={openPopover === 'group'}
         onOpenChange={toggle('group')}
+        disabled={config.viewType === 'kanban'}
+        disabledReason="Kanban groups by its Select column"
       />
     </div>
   )

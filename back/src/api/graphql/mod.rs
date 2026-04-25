@@ -260,7 +260,20 @@ fn to_view_config(
         })
         .collect();
 
+    // Story 2.5: viewType is a UI dispatcher; the GraphQL surface
+    // intentionally does NOT accept it as an input (spec §Scope:
+    // "No GraphQL schema change"). It defaults to Table here.
+    //
+    // SQL parity: `list_filtered_entries`'s `is_default()` short-circuit
+    // requires view_type == Table, so this default is the
+    // performance-conservative choice — a fresh GraphQL query with no
+    // filters / sorts / group_by hits the legacy fast path. Kanban
+    // configs always carry a group_by (Kanban is grouped by definition),
+    // so they bypass the fast path through the group_by check, not
+    // through view_type. Any future caller that reads view_type back
+    // from this constructed config gets Table — be aware.
     ViewConfig {
+        view_type: devotion_shared::models::view::ViewType::Table,
         filters: out_filters,
         sorts: out_sorts,
         group_by,

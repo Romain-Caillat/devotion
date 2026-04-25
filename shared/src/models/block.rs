@@ -79,7 +79,11 @@ impl BlockType {
             BlockType::Collection => {
                 serde_json::json!({ "schema": [{ "name": "Title", "type": "text" }] })
             }
-            BlockType::CollectionView => serde_json::json!({ "view_type": "table" }),
+            // Story 2.5: camelCase `viewType` aligns with the wire shape
+            // produced by `ViewConfig` serialization (snake_case values,
+            // camelCase keys). The one-shot 2026-04 migration rewrites
+            // legacy `view_type` rows in the DB.
+            BlockType::CollectionView => serde_json::json!({ "viewType": "table" }),
         }
     }
 
@@ -123,5 +127,15 @@ mod tests {
         let json = serde_json::to_string(&bt).unwrap();
         let back: BlockType = serde_json::from_str(&json).unwrap();
         assert_eq!(bt, back);
+    }
+
+    #[test]
+    fn collection_view_default_properties_uses_camelcase_view_type() {
+        // Story 2.5 regression gate: the default view shape MUST use
+        // camelCase `viewType` so freshly-created views match the
+        // wire shape of `ViewConfig` after the Story 2.4 round-trip.
+        let props = BlockType::CollectionView.default_properties();
+        assert_eq!(props, serde_json::json!({ "viewType": "table" }));
+        assert!(props.get("view_type").is_none());
     }
 }

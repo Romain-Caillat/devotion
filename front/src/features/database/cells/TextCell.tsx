@@ -22,15 +22,23 @@ export function TextCell({ value, onCommit, ariaLabel, alwaysEditing }: TextCell
   const [editing, setEditing] = useState(alwaysEditing ?? false)
   const [draft, setDraft] = useState(displayValue)
   const inputRef = useRef<HTMLInputElement>(null)
+  // Track whether the user toggled edit mode interactively (vs. the
+  // cell mounting in `alwaysEditing`). Only auto-focus on the user
+  // gesture — InlineNewRow has many alwaysEditing cells and the last
+  // to mount would otherwise steal focus from the Title input.
+  const userInitiatedEdit = useRef(false)
 
   useEffect(() => {
-    if (editing) {
+    if (editing && !alwaysEditing) {
       setDraft(displayValue)
-      // Focus on edit-mode entry; `autoFocus` would race under React 19
-      // StrictMode double-invoke.
+    }
+  }, [editing, displayValue, alwaysEditing])
+
+  useEffect(() => {
+    if (editing && userInitiatedEdit.current) {
       requestAnimationFrame(() => inputRef.current?.focus())
     }
-  }, [editing, displayValue])
+  }, [editing])
 
   const commit = () => {
     const trimmed = draft.trim()
@@ -51,9 +59,12 @@ export function TextCell({ value, onCommit, ariaLabel, alwaysEditing }: TextCell
     return (
       <button
         type="button"
-        className="w-full truncate px-2 py-1 text-left text-sm hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
+        className="w-full truncate px-3 py-1.5 text-left text-sm hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring focus:ring-inset"
         aria-label={ariaLabel}
-        onClick={() => setEditing(true)}
+        onClick={() => {
+          userInitiatedEdit.current = true
+          setEditing(true)
+        }}
       >
         {displayValue || <span className="text-muted-foreground">—</span>}
       </button>
@@ -64,7 +75,8 @@ export function TextCell({ value, onCommit, ariaLabel, alwaysEditing }: TextCell
     <input
       ref={inputRef}
       type="text"
-      className="w-full rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+      placeholder={alwaysEditing ? '—' : undefined}
+      className="w-full bg-transparent px-3 py-1.5 text-sm placeholder:text-muted-foreground/60 hover:bg-muted/40 focus:outline-none focus:bg-background focus:ring-2 focus:ring-ring focus:ring-inset"
       value={draft}
       maxLength={10_000}
       aria-label={ariaLabel}

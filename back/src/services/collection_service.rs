@@ -3,7 +3,7 @@ use crate::error::AppError;
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
 use devotion_shared::models::property::{
-    BehavioralTag, Decorator, Property, PropertyType, SemanticTag,
+    BehavioralTag, Decorator, Property, PropertyType, SelectOption, SemanticTag,
 };
 use sqlx::PgPool;
 use std::collections::{HashMap, HashSet};
@@ -16,6 +16,11 @@ const MAX_PROPERTY_NAME_LEN: usize = 128;
 /// pressure on the `properties` JSONB row. Matches Notion's practical
 /// per-database property cap.
 const MAX_SCHEMA_COLUMNS: usize = 100;
+/// Story 2.5 — Maximum number of options per Select property. A Select
+/// that would benefit from more belongs in a Relation table.
+const MAX_SELECT_OPTIONS: usize = 50;
+/// Story 2.5 — Maximum option-name length in chars.
+const MAX_OPTION_NAME_LEN: usize = 60;
 
 /// Create a new top-level `collection` block (aka database).
 ///
@@ -59,6 +64,7 @@ pub async fn create_database(pool: &PgPool) -> Result<BlockRow, AppError> {
 /// `add_property` calls on the same collection serialize naturally — the
 /// second blocks until the first commits, then runs its validation against
 /// the post-update schema.
+#[allow(clippy::too_many_arguments)] // 2.2 tags + 2.5 options grew the signature; refactor into AddPropertyInput would be churn
 pub async fn add_property(
     pool: &PgPool,
     collection_id: Uuid,
@@ -67,6 +73,7 @@ pub async fn add_property(
     semantic_tags: Vec<SemanticTag>,
     decorators: Vec<Decorator>,
     behavioral_tags: Vec<BehavioralTag>,
+    options: Vec<SelectOption>,
 ) -> Result<BlockRow, AppError> {
     // Parse and validate the new property definition BEFORE opening the
     // transaction — invalid input never needs to lock anything.
@@ -76,6 +83,7 @@ pub async fn add_property(
         semantic_tags,
         decorators,
         behavioral_tags,
+        options,
     )?;
 
     blocks::with_schema_locked(pool, collection_id, move |current_schema| {
@@ -158,6 +166,242 @@ pub async fn update_property_tags(
             .map_err(|e| AppError::internal("Failed to serialize collection schema", e))
     })
     .await
+}
+
+/// Story 2.5 — Replace the `options` list on a Select property.
+///
+/// Contract:
+/// - Target property must exist and be of type `Select`. Other types →
+///   `ValidationError`.
+/// - Each option is validated: name trimmed non-empty, ≤
+///   `MAX_OPTION_NAME_LEN` chars, unique case-insensitively within the
+///   new list, ids unique. Errors accumulate.
+/// - Total options capped at `MAX_SELECT_OPTIONS`.
+/// - Rename cascade: any option whose `id` stays the same but whose
+///   `name` changed triggers a bulk UPDATE on every entry in the
+///   collection that still stores the old name as its Select value. The
+///   cascade runs inside the same transaction as the schema update so
+///   schema + values stay consistent.
+/// - Legacy cells referencing removed options are NOT rewritten — they
+///   become orphan (neutral chip + "(orphan: X)" column in Kanban). AC12.
+pub async fn update_property_options(
+    pool: &PgPool,
+    collection_id: Uuid,
+    property_name: &str,
+    new_options: Vec<SelectOption>,
+) -> Result<BlockRow, AppError> {
+    let mut tx = pool.begin().await?;
+
+    // Lock the parent collection for the full read-validate-write span.
+    // The type-check + lock co-location is the CLAUDE.md §Layering
+    // exception; `lock_block_in_tx` (Story 2.4 explicit-tx primitive)
+    // encapsulates it so we don't open-code the `SELECT FOR UPDATE`.
+    let row = blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
+
+    let schema_value = row
+        .properties
+        .get("schema")
+        .cloned()
+        .unwrap_or_else(|| serde_json::Value::Array(Vec::new()));
+    let mut schema: Vec<Property> = serde_json::from_value(schema_value)
+        .map_err(|e| AppError::internal("Collection schema is malformed", e))?;
+
+    // Locate target property (case-insensitive Unicode compare).
+    let target_lower = property_name.to_lowercase();
+    let target_index = schema
+        .iter()
+        .position(|p| p.name.to_lowercase() == target_lower)
+        .ok_or_else(|| {
+            AppError::NotFound(format!(
+                "Property '{property_name}' not found in collection {collection_id}"
+            ))
+        })?;
+
+    if schema[target_index].property_type != PropertyType::Select {
+        return Err(AppError::ValidationError(format!(
+            "Property '{property_name}' is not of type 'select' (got '{:?}')",
+            schema[target_index].property_type
+        )));
+    }
+
+    // Validate the incoming options list. Accumulate every issue.
+    let validated = validate_option_list(&new_options)?;
+
+    // Compute rename cascade: old options whose id still exists in the
+    // new list but with a different name. Pre-existing removed options
+    // are not rewritten (AC12 orphan path).
+    let old_options = schema[target_index].options.clone();
+    let canonical_name = schema[target_index].name.clone();
+    let mut renames: Vec<(String, String)> = Vec::new();
+    for old_opt in &old_options {
+        if let Some(new_opt) = validated.iter().find(|o| o.id == old_opt.id)
+            && old_opt.name != new_opt.name
+        {
+            renames.push((old_opt.name.clone(), new_opt.name.clone()));
+        }
+    }
+
+    // Reject rename targets that collide with another option's name.
+    // Without this, renaming option A from "Open" to "Done" when option B
+    // already exists with name "Done" would silently merge two distinct
+    // option histories — every entry tagged "Open" gets rewritten to
+    // "Done" and binds to option B on read, losing the A/B distinction.
+    let new_names_lower: HashMap<Uuid, String> = validated
+        .iter()
+        .map(|o| (o.id, o.name.to_lowercase()))
+        .collect();
+    for (idx, (old_name, new_name)) in renames.iter().enumerate() {
+        // Find the option being renamed (its id is in `validated`).
+        let renaming_id = validated
+            .iter()
+            .find(|o| &o.name == new_name)
+            .map(|o| o.id)
+            .expect("renamed option present in validated list");
+        let new_lower = new_name.to_lowercase();
+        // Conflict if any OTHER option's new name lowercases the same.
+        let conflicts_with_peer = new_names_lower
+            .iter()
+            .any(|(id, lower)| *id != renaming_id && lower == &new_lower);
+        if conflicts_with_peer {
+            return Err(AppError::ValidationError(format!(
+                "Option rename collision (#{}): renaming '{old_name}' to '{new_name}' \
+                 would conflict with another option of the same name",
+                idx + 1
+            )));
+        }
+    }
+
+    // Write the new options into the schema.
+    schema[target_index].options = validated;
+
+    let new_schema_value = serde_json::to_value(&schema)
+        .map_err(|e| AppError::internal("Failed to serialize collection schema", e))?;
+
+    // Persist the schema update inside the same tx.
+    sqlx::query(
+        r#"
+        UPDATE blocks
+        SET properties = jsonb_set(properties, '{schema}', $2, true),
+            version = version + 1
+        WHERE id = $1 AND alive = true
+        "#,
+    )
+    .bind(collection_id)
+    .bind(&new_schema_value)
+    .execute(&mut *tx)
+    .await?;
+
+    // Rename cascade — same tx so atomic with the schema write.
+    for (old_name, new_name) in renames {
+        sqlx::query(
+            r#"
+            UPDATE blocks
+            SET properties = jsonb_set(properties, $4::text[], to_jsonb($3::text), false),
+                version = version + 1
+            WHERE parent_id = $1
+              AND type = 'page'
+              AND alive = true
+              AND properties -> 'values' ->> $2 = $5
+            "#,
+        )
+        .bind(collection_id)
+        .bind(&canonical_name)
+        .bind(&new_name)
+        .bind(vec!["values".to_string(), canonical_name.clone()])
+        .bind(&old_name)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    // Return the updated collection block.
+    let updated = sqlx::query_as::<_, BlockRow>(
+        r#"
+        SELECT * FROM blocks
+        WHERE id = $1 AND alive = true
+        "#,
+    )
+    .bind(collection_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok(updated)
+}
+
+/// Validate an incoming Select option list. Pure logic; no DB access.
+///
+/// Checks:
+/// - Total count ≤ MAX_SELECT_OPTIONS.
+/// - Each name trimmed non-empty, ≤ MAX_OPTION_NAME_LEN chars, no NUL
+///   bytes or ASCII control chars (except tab/newline like
+///   `validate_new_property`).
+/// - Names unique case-insensitively.
+/// - Ids unique.
+///
+/// Returns the trimmed, normalized option list on success; accumulated
+/// error string on failure.
+fn validate_option_list(
+    new_options: &[SelectOption],
+) -> Result<Vec<SelectOption>, AppError> {
+    if new_options.len() > MAX_SELECT_OPTIONS {
+        return Err(AppError::ValidationError(format!(
+            "Too many options (max {MAX_SELECT_OPTIONS})"
+        )));
+    }
+
+    let mut errors: Vec<String> = Vec::new();
+    let mut seen_names: HashSet<String> = HashSet::with_capacity(new_options.len());
+    let mut seen_ids: HashSet<Uuid> = HashSet::with_capacity(new_options.len());
+    let mut out: Vec<SelectOption> = Vec::with_capacity(new_options.len());
+
+    for (idx, opt) in new_options.iter().enumerate() {
+        let trimmed = opt.name.trim();
+        if trimmed.is_empty() {
+            errors.push(format!("Option #{}: name cannot be empty", idx + 1));
+            continue;
+        }
+        if trimmed.chars().count() > MAX_OPTION_NAME_LEN {
+            errors.push(format!(
+                "Option #{}: name exceeds {MAX_OPTION_NAME_LEN} characters",
+                idx + 1
+            ));
+            continue;
+        }
+        if trimmed
+            .bytes()
+            .any(|b| b == 0 || (b < 0x20 && b != b'\t' && b != b'\n'))
+        {
+            errors.push(format!(
+                "Option #{}: name contains invalid control characters",
+                idx + 1
+            ));
+            continue;
+        }
+        let lower = trimmed.to_lowercase();
+        if !seen_names.insert(lower) {
+            errors.push(format!(
+                "Option #{}: duplicate name '{trimmed}'",
+                idx + 1
+            ));
+            continue;
+        }
+        if !seen_ids.insert(opt.id) {
+            errors.push(format!("Option #{}: duplicate id '{}'", idx + 1, opt.id));
+            continue;
+        }
+
+        out.push(SelectOption {
+            id: opt.id,
+            name: trimmed.to_string(),
+            color: opt.color,
+        });
+    }
+
+    if errors.is_empty() {
+        Ok(out)
+    } else {
+        Err(AppError::ValidationError(errors.join("; ")))
+    }
 }
 
 /// Create a database entry (a `page`-typed block whose parent is a
@@ -373,13 +617,12 @@ pub(crate) fn validate_and_canonicalize_values(
     }
 
     // Build a case-insensitive lookup once per call.
-    // Map: lowercased-name → (canonical-name, property-type).
-    let mut lookup: HashMap<String, (String, PropertyType)> = HashMap::with_capacity(schema.len());
-    for prop in schema {
-        lookup.insert(
-            prop.name.to_lowercase(),
-            (prop.name.clone(), prop.property_type),
-        );
+    // Map: lowercased-name → index into the schema slice. Storing the
+    // index instead of a clone lets the Select-canonicalization branch
+    // access the property's `options` list without duplicating it.
+    let mut lookup: HashMap<String, usize> = HashMap::with_capacity(schema.len());
+    for (idx, prop) in schema.iter().enumerate() {
+        lookup.insert(prop.name.to_lowercase(), idx);
     }
 
     let mut out = serde_json::Map::with_capacity(raw.len());
@@ -402,12 +645,13 @@ pub(crate) fn validate_and_canonicalize_values(
             continue;
         }
 
-        let Some(entry) = lookup.get(&lower) else {
+        let Some(&idx) = lookup.get(&lower) else {
             errors.push(format!("Unknown property '{incoming_key}'"));
             continue;
         };
-        let canonical_name: &String = &entry.0;
-        let property_type: PropertyType = entry.1;
+        let prop = &schema[idx];
+        let canonical_name = &prop.name;
+        let property_type = prop.property_type;
 
         // Null passes through untouched — caller's semantic.
         if incoming_value.is_null() {
@@ -417,7 +661,42 @@ pub(crate) fn validate_and_canonicalize_values(
 
         match property_type.validate_value(&incoming_value) {
             Ok(canonical_value) => {
-                out.insert(canonical_name.clone(), canonical_value);
+                // Story 2.5: Select option canonicalization. When the
+                // property declares an option list, resolve the incoming
+                // string to the option's canonical casing (case-
+                // insensitive Unicode match). An unknown value with
+                // options declared is rejected — unlike the legacy
+                // free-form path which accepts any non-empty string.
+                if property_type == PropertyType::Select && !prop.options.is_empty() {
+                    let Some(s) = canonical_value.as_str() else {
+                        errors.push(format!(
+                            "Invalid value for '{canonical_name}': expected a string"
+                        ));
+                        continue;
+                    };
+                    match prop.options.iter().find(|o| o.canonical_name_equals(s)) {
+                        Some(matching) => {
+                            out.insert(
+                                canonical_name.clone(),
+                                serde_json::Value::String(matching.name.clone()),
+                            );
+                        }
+                        None => {
+                            let valid: Vec<String> = prop
+                                .options
+                                .iter()
+                                .map(|o| o.name.clone())
+                                .collect();
+                            errors.push(format!(
+                                "Invalid value for '{canonical_name}': '{s}' is not a valid \
+                                 option; expected one of: {}",
+                                valid.join(", ")
+                            ));
+                        }
+                    }
+                } else {
+                    out.insert(canonical_name.clone(), canonical_value);
+                }
             }
             Err(msg) => {
                 errors.push(format!("Invalid value for '{canonical_name}': {msg}"));
@@ -457,12 +736,14 @@ fn normalize_tags<T: Eq + Hash + Clone>(tags: Vec<T>) -> Vec<T> {
 /// it private prevents a future handler from accidentally bypassing the
 /// `with_schema_locked` SELECT FOR UPDATE wrapper that closes the lost-
 /// update race.
+#[allow(clippy::too_many_arguments)] // mirror of `add_property` shape
 fn validate_new_property(
     name: &str,
     property_type: &str,
     semantic_tags: Vec<SemanticTag>,
     decorators: Vec<Decorator>,
     behavioral_tags: Vec<BehavioralTag>,
+    options: Vec<SelectOption>,
 ) -> Result<Property, AppError> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -497,12 +778,26 @@ fn validate_new_property(
         )));
     }
 
+    // Story 2.5: options are only valid for Select properties. Reject
+    // loudly rather than silently dropping — a typo where the client
+    // sent options under the wrong type would otherwise be invisible.
+    let validated_options = if options.is_empty() {
+        vec![]
+    } else if parsed != PropertyType::Select {
+        return Err(AppError::ValidationError(
+            "options are only valid for property type 'select'".to_string(),
+        ));
+    } else {
+        validate_option_list(&options)?
+    };
+
     Ok(Property {
         name: trimmed.to_string(),
         property_type: parsed,
         semantic_tags: normalize_tags(semantic_tags),
         decorators: normalize_tags(decorators),
         behavioral_tags: normalize_tags(behavioral_tags),
+        options: validated_options,
     })
 }
 
@@ -512,7 +807,7 @@ mod tests {
     use super::*;
 
     fn validate(name: &str, property_type: &str) -> Result<Property, AppError> {
-        validate_new_property(name, property_type, vec![], vec![], vec![])
+        validate_new_property(name, property_type, vec![], vec![], vec![], vec![])
     }
 
     #[test]
@@ -617,11 +912,48 @@ mod tests {
             vec![SemanticTag::IsDeadline],
             vec![Decorator::EncryptedRest],
             vec![BehavioralTag::Indexed],
+            vec![],
         )
         .unwrap();
         assert_eq!(prop.semantic_tags, vec![SemanticTag::IsDeadline]);
         assert_eq!(prop.decorators, vec![Decorator::EncryptedRest]);
         assert_eq!(prop.behavioral_tags, vec![BehavioralTag::Indexed]);
+    }
+
+    #[test]
+    fn validate_select_with_initial_options_persists_them() {
+        let prop = validate_new_property(
+            "Status",
+            "select",
+            vec![],
+            vec![],
+            vec![],
+            vec![
+                SelectOption::new("To do", None),
+                SelectOption::new("Done", None),
+            ],
+        )
+        .unwrap();
+        assert_eq!(prop.options.len(), 2);
+        assert_eq!(prop.options[0].name, "To do");
+        assert_eq!(prop.options[1].name, "Done");
+    }
+
+    #[test]
+    fn validate_rejects_options_on_non_select_type() {
+        let err = validate_new_property(
+            "Amount",
+            "number",
+            vec![],
+            vec![],
+            vec![],
+            vec![SelectOption::new("X", None)],
+        )
+        .unwrap_err();
+        let AppError::ValidationError(msg) = err else {
+            panic!("expected ValidationError");
+        };
+        assert!(msg.contains("'select'"), "msg = {msg}");
     }
 
     #[test]
@@ -642,6 +974,7 @@ mod tests {
                 Decorator::Workflow,
             ],
             vec![BehavioralTag::Required, BehavioralTag::Required],
+            vec![],
         )
         .unwrap();
         assert_eq!(
@@ -760,6 +1093,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
             Property {
                 name: "Due Date".to_string(),
@@ -767,6 +1101,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
             Property {
                 name: "Amount".to_string(),
@@ -774,6 +1109,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
         ];
 
@@ -803,6 +1139,228 @@ mod tests {
         assert!(schema[2].semantic_tags.is_empty());
     }
 
+    // ==========================================================
+    // Story 2.5 — Select option list validator
+    // ==========================================================
+
+    #[test]
+    fn validate_option_list_accepts_empty() {
+        let out = validate_option_list(&[]).unwrap();
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn validate_option_list_trims_names() {
+        let opts = vec![SelectOption {
+            id: Uuid::new_v4(),
+            name: "  Open  ".to_string(),
+            color: None,
+        }];
+        let out = validate_option_list(&opts).unwrap();
+        assert_eq!(out[0].name, "Open");
+    }
+
+    #[test]
+    fn validate_option_list_rejects_empty_name() {
+        let opts = vec![SelectOption {
+            id: Uuid::new_v4(),
+            name: "   ".to_string(),
+            color: None,
+        }];
+        let err = validate_option_list(&opts).unwrap_err();
+        let msg = format!("{err:?}");
+        assert!(msg.contains("empty"), "unexpected: {msg}");
+    }
+
+    #[test]
+    fn validate_option_list_rejects_duplicate_names_case_insensitive() {
+        let opts = vec![
+            SelectOption {
+                id: Uuid::new_v4(),
+                name: "Open".to_string(),
+                color: None,
+            },
+            SelectOption {
+                id: Uuid::new_v4(),
+                name: "OPEN".to_string(),
+                color: None,
+            },
+        ];
+        let err = validate_option_list(&opts).unwrap_err();
+        let msg = format!("{err:?}");
+        assert!(msg.contains("duplicate"), "unexpected: {msg}");
+    }
+
+    #[test]
+    fn validate_option_list_rejects_duplicate_ids() {
+        let same_id = Uuid::new_v4();
+        let opts = vec![
+            SelectOption {
+                id: same_id,
+                name: "Open".to_string(),
+                color: None,
+            },
+            SelectOption {
+                id: same_id,
+                name: "Done".to_string(),
+                color: None,
+            },
+        ];
+        let err = validate_option_list(&opts).unwrap_err();
+        assert!(format!("{err:?}").contains("duplicate id"));
+    }
+
+    #[test]
+    fn validate_option_list_rejects_overlong_name() {
+        let long = "x".repeat(MAX_OPTION_NAME_LEN + 1);
+        let opts = vec![SelectOption {
+            id: Uuid::new_v4(),
+            name: long,
+            color: None,
+        }];
+        let err = validate_option_list(&opts).unwrap_err();
+        assert!(format!("{err:?}").contains("exceeds"));
+    }
+
+    #[test]
+    fn validate_option_list_rejects_control_chars() {
+        let opts = vec![SelectOption {
+            id: Uuid::new_v4(),
+            name: "Bad\0Name".to_string(),
+            color: None,
+        }];
+        let err = validate_option_list(&opts).unwrap_err();
+        assert!(format!("{err:?}").contains("control"));
+    }
+
+    #[test]
+    fn validate_option_list_rejects_oversized_list() {
+        let mut opts = Vec::with_capacity(MAX_SELECT_OPTIONS + 1);
+        for i in 0..=MAX_SELECT_OPTIONS {
+            opts.push(SelectOption {
+                id: Uuid::new_v4(),
+                name: format!("Opt {i}"),
+                color: None,
+            });
+        }
+        let err = validate_option_list(&opts).unwrap_err();
+        assert!(format!("{err:?}").contains("Too many"));
+    }
+
+    #[test]
+    fn validate_option_list_accumulates_multiple_errors() {
+        let opts = vec![
+            SelectOption {
+                id: Uuid::new_v4(),
+                name: "".to_string(),
+                color: None,
+            },
+            SelectOption {
+                id: Uuid::new_v4(),
+                name: "Open".to_string(),
+                color: None,
+            },
+            SelectOption {
+                id: Uuid::new_v4(),
+                name: "open".to_string(),
+                color: None,
+            },
+        ];
+        let err = validate_option_list(&opts).unwrap_err();
+        let msg = format!("{err:?}");
+        assert!(msg.contains("empty"), "msg = {msg}");
+        assert!(msg.contains("duplicate"), "msg = {msg}");
+    }
+
+    // ==========================================================
+    // Story 2.5 — Select value canonicalization
+    // ==========================================================
+
+    fn select_schema(options: Vec<SelectOption>) -> Vec<Property> {
+        vec![
+            Property {
+                name: "Title".to_string(),
+                property_type: PropertyType::Text,
+                semantic_tags: vec![],
+                decorators: vec![],
+                behavioral_tags: vec![],
+                options: vec![],
+            },
+            Property {
+                name: "Status".to_string(),
+                property_type: PropertyType::Select,
+                semantic_tags: vec![],
+                decorators: vec![],
+                behavioral_tags: vec![],
+                options,
+            },
+        ]
+    }
+
+    #[test]
+    fn validate_select_without_options_accepts_any_string() {
+        // Story 2.3 legacy behaviour — a Select column with no declared
+        // options accepts any non-empty trimmed string.
+        let schema = select_schema(vec![]);
+        let mut input = serde_json::Map::new();
+        input.insert("Status".to_string(), serde_json::json!("Pending"));
+        let out = validate_and_canonicalize_values(&schema, input).unwrap();
+        assert_eq!(out.get("Status").unwrap(), &serde_json::json!("Pending"));
+    }
+
+    #[test]
+    fn validate_select_with_options_canonicalizes_casing() {
+        let schema = select_schema(vec![
+            SelectOption::new("Open", None),
+            SelectOption::new("In progress", None),
+        ]);
+        let mut input = serde_json::Map::new();
+        input.insert("Status".to_string(), serde_json::json!("open"));
+        let out = validate_and_canonicalize_values(&schema, input).unwrap();
+        assert_eq!(
+            out.get("Status").unwrap(),
+            &serde_json::json!("Open"),
+            "should canonicalize to the option's declared casing"
+        );
+    }
+
+    #[test]
+    fn validate_select_with_options_rejects_unknown_and_lists_valid() {
+        let schema = select_schema(vec![
+            SelectOption::new("Open", None),
+            SelectOption::new("Done", None),
+        ]);
+        let mut input = serde_json::Map::new();
+        input.insert("Status".to_string(), serde_json::json!("Pending"));
+        let err = validate_and_canonicalize_values(&schema, input).unwrap_err();
+        let msg = format!("{err:?}");
+        assert!(msg.contains("not a valid option"), "msg = {msg}");
+        assert!(msg.contains("Open"), "msg = {msg}");
+        assert!(msg.contains("Done"), "msg = {msg}");
+    }
+
+    #[test]
+    fn validate_multiple_invalid_select_cells_accumulates_errors() {
+        let mut schema = select_schema(vec![SelectOption::new("Open", None)]);
+        schema.push(Property {
+            name: "Priority".to_string(),
+            property_type: PropertyType::Select,
+            semantic_tags: vec![],
+            decorators: vec![],
+            behavioral_tags: vec![],
+            options: vec![SelectOption::new("Low", None)],
+        });
+        let mut input = serde_json::Map::new();
+        input.insert("Status".to_string(), serde_json::json!("Ghost"));
+        input.insert("Priority".to_string(), serde_json::json!("High"));
+        let err = validate_and_canonicalize_values(&schema, input).unwrap_err();
+        let msg = format!("{err:?}");
+        assert!(msg.contains("Ghost"), "msg = {msg}");
+        assert!(msg.contains("High"), "msg = {msg}");
+        // Accumulator joins with `; `
+        assert!(msg.matches(';').count() >= 1, "msg = {msg}");
+    }
+
     #[test]
     fn update_property_tags_logic_missing_name_is_error() {
         let schema: Vec<Property> = vec![Property {
@@ -811,6 +1369,7 @@ mod tests {
             semantic_tags: vec![],
             decorators: vec![],
             behavioral_tags: vec![],
+            options: vec![],
         }];
 
         let target_lower = "nonexistent".to_lowercase();
@@ -832,6 +1391,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
             Property {
                 name: "Amount".to_string(),
@@ -839,6 +1399,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
             Property {
                 name: "Due Date".to_string(),
@@ -846,6 +1407,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
             Property {
                 name: "Paid".to_string(),
@@ -853,6 +1415,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
         ]
     }

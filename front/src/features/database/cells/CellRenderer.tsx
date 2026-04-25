@@ -4,6 +4,8 @@ import { NumberCell } from './NumberCell'
 import { DateCell } from './DateCell'
 import { BooleanCell } from './BooleanCell'
 import { PlaceholderCell } from './PlaceholderCell'
+import { SelectCell } from './SelectCell'
+import { OPTION_COLOR_CLASSES } from '../optionColors'
 
 interface CellRendererProps {
   property: Property
@@ -18,6 +20,12 @@ interface CellRendererProps {
   /** Start in edit mode (InlineNewRow sets this for the Title and
    *  first-focused cell). */
   alwaysEditing?: boolean
+  /** Story 2.5: compact rendering inside KanbanCard previews — terser
+   *  formatting (relative dates, smaller chips, boolean as filled
+   *  circle). When omitted (`undefined`), preserves Story 2.3 / 2.4
+   *  Table behaviour exactly. Read-only — `onCommit` is never invoked
+   *  in card mode (callers can pass a no-op). */
+  variant?: 'card'
 }
 
 /**
@@ -35,8 +43,18 @@ export function CellRenderer({
   onCommit,
   ariaLabel,
   alwaysEditing,
+  variant,
 }: CellRendererProps) {
   const t: PropertyType = property.type
+
+  // Story 2.5 — card variant renders compact, read-only previews used
+  // by KanbanCard. Per-type formatting differs (relative dates,
+  // smaller select chips, boolean circle); the default Table path is
+  // untouched.
+  if (variant === 'card') {
+    return <CardPreviewCell property={property} value={value} ariaLabel={ariaLabel} />
+  }
+
   switch (t) {
     case 'text':
       return (
@@ -69,7 +87,108 @@ export function CellRenderer({
       return (
         <BooleanCell value={value} onCommit={onCommit} ariaLabel={ariaLabel} />
       )
+    case 'select':
+      return (
+        <SelectCell
+          property={property}
+          value={value}
+          onCommit={onCommit}
+          ariaLabel={ariaLabel}
+          alwaysEditing={alwaysEditing}
+        />
+      )
     default:
       return <PlaceholderCell propertyType={t} value={value} ariaLabel={ariaLabel} />
   }
+}
+
+interface CardPreviewCellProps {
+  property: Property
+  value: unknown
+  ariaLabel: string
+}
+
+/**
+ * Compact read-only preview used inside KanbanCard previews (AC6).
+ *
+ * - Date → relative ("2 days ago", "in 3 hours") via `Intl.RelativeTimeFormat`.
+ * - Boolean → filled / empty circle (no text).
+ * - Select → small colour-tinted chip via `OPTION_COLOR_CLASSES`.
+ * - Number → right-aligned tabular figure.
+ * - Text / others → plain truncated string.
+ *
+ * Never invokes any handler; never renders an editor. JSON.stringify is
+ * never used — unknown shapes render as the empty string so a malformed
+ * cell can't leak raw JSON to the user.
+ */
+function CardPreviewCell({ property, value, ariaLabel }: CardPreviewCellProps) {
+  if (value == null || value === '') return <span aria-label={ariaLabel} />
+  const t = property.type
+  if (t === 'boolean') {
+    const checked = !!value
+    return (
+      <span
+        aria-label={`${ariaLabel}: ${checked ? 'true' : 'false'}`}
+        className={
+          checked
+            ? 'inline-block h-2.5 w-2.5 rounded-full bg-foreground'
+            : 'inline-block h-2.5 w-2.5 rounded-full border border-foreground'
+        }
+      />
+    )
+  }
+  if (t === 'date' && typeof value === 'string') {
+    const formatted = formatRelativeDate(value)
+    return <span aria-label={ariaLabel}>{formatted}</span>
+  }
+  if (t === 'number') {
+    return (
+      <span aria-label={ariaLabel} className="text-right tabular-nums">
+        {String(value)}
+      </span>
+    )
+  }
+  if (t === 'select' && typeof value === 'string') {
+    const matching = property.options?.find(
+      (o) => o.name.toLowerCase() === value.toLowerCase(),
+    )
+    const cls = matching?.color
+      ? `inline-flex items-center rounded px-1.5 py-0.5 text-[11px] ${OPTION_COLOR_CLASSES[matching.color]}`
+      : 'inline-flex items-center rounded px-1.5 py-0.5 text-[11px] bg-muted text-muted-foreground'
+    return (
+      <span aria-label={ariaLabel} className={cls}>
+        {matching?.name ?? value}
+      </span>
+    )
+  }
+  if (typeof value === 'string') return <span aria-label={ariaLabel}>{value}</span>
+  if (typeof value === 'number' || typeof value === 'boolean')
+    return <span aria-label={ariaLabel}>{String(value)}</span>
+  // Unknown shape (objects, arrays the schema doesn't expose) — render
+  // empty rather than dump JSON.
+  return <span aria-label={ariaLabel} />
+}
+
+const RELATIVE_TIME_FORMATTER = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+
+function formatRelativeDate(iso: string): string {
+  const ts = Date.parse(iso)
+  if (Number.isNaN(ts)) return iso
+  const diffMs = ts - Date.now()
+  const absMs = Math.abs(diffMs)
+  const minute = 60_000
+  const hour = 60 * minute
+  const day = 24 * hour
+  if (absMs < hour) {
+    return RELATIVE_TIME_FORMATTER.format(Math.round(diffMs / minute), 'minute')
+  }
+  if (absMs < day) {
+    return RELATIVE_TIME_FORMATTER.format(Math.round(diffMs / hour), 'hour')
+  }
+  if (absMs < 30 * day) {
+    return RELATIVE_TIME_FORMATTER.format(Math.round(diffMs / day), 'day')
+  }
+  // Fall back to ISO date for distant timestamps so months / years look
+  // unambiguous regardless of locale.
+  return iso.slice(0, 10)
 }

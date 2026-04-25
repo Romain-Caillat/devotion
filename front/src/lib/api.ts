@@ -3,6 +3,7 @@ import type {
   Block,
   Decorator,
   PropertyType,
+  SelectOption,
   SemanticTag,
   ViewConfig,
 } from './types'
@@ -361,15 +362,35 @@ export async function listFilteredCollectionEntries(
 /**
  * Story 2.4: persist a view block's filter / sort / group-by
  * configuration. Empty arrays / null groupBy clear any prior state.
+ * Story 2.5: `viewType` is included on every call — the backend's
+ * strip-then-merge helper now also includes `viewType` in the strip
+ * list, so clients MUST always send the full config shape.
  */
 export function updateViewConfig(viewId: string, config: ViewConfig): Promise<Block> {
   return request<Block>(`/blocks/${viewId}/view-config`, {
     method: 'PATCH',
     body: {
+      viewType: config.viewType,
       filters: config.filters,
       sorts: config.sorts,
       groupBy: config.groupBy,
     },
+  })
+}
+
+/**
+ * Story 2.5: replace a Select property's option list on a collection.
+ * The rename-cascade (same id, new name) runs inside the backend's
+ * locked transaction — stored cells get rewritten atomically.
+ */
+export function updatePropertyOptions(
+  collectionId: string,
+  name: string,
+  options: SelectOption[],
+): Promise<Block> {
+  return request<Block>(`/blocks/${collectionId}/property-options`, {
+    method: 'PATCH',
+    body: { name, options },
   })
 }
 

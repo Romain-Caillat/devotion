@@ -2,6 +2,23 @@
 
 Items identified during Epic 1 gap analysis (2026-04-11) that are deferred to later milestones.
 
+## Deferred from: code review of story-2-5-kanban-view (2026-04-25)
+
+- **PATCH `/property-options` has no auth check** — pre-existing cross-cutting auth gap (Epic 4). Same pattern as every other REST mutation in the project.
+- **No CSRF protection on REST mutation endpoints** — pre-existing across all REST routes; closes with the auth epic.
+- **`to_lowercase()` is locale-blind / Unicode NFC vs NFD normalization** — pre-existing pattern across `find_property`, option-name canonicalization, and entry-value matching. Revisit when user-facing i18n lands.
+- **Validator misses Unicode C1 controls (U+0080-U+009F)** in option names — spec is silent; the byte-scan only rejects ASCII control bytes. C1 chars survive but render as visually-invisible separators. Defer.
+- **`groupBy` stored by canonical property name (not id)** — fragile to property rename; spec explicitly chose name in Data Model section ("Why `groupBy` is stored by canonical property name"). Property-id system would reshape every prior story.
+- **Rename cascade is N+1 sequential UPDATEs per renamed option** — spec §Scope Boundaries: "No performance gate for Kanban." Revisit if multi-rename perf becomes a real complaint.
+- **`handleDragEnd` no version token / last-writer-wins on concurrent drag** — no version system in app yet; revisit with the auth/sharing epic.
+- **`crypto.randomUUID()` polyfill missing for older WebViews** — Tauri ships a modern WebView; defer until shown to fail in the field.
+- **`localDirty.current` permanent block on repeated PATCH failure** — pre-existing Story 2.4 pattern; would require a retry/recovery UX.
+- **`KanbanCard` — same `<button>` for drag listener + navigation; touch heuristic unreliable** — touch is out of scope per spec §Scope Boundaries.
+- **DatabaseView silently falls back to Table on `getDefaultCollectionView` failure** — pre-existing flaky-network pattern across the dispatch layer.
+- **`KanbanColumn` orphan dnd-kit id collision risk** on identical labels — extremely unlikely; the `col-orphan-static-` prefix mitigates the realistic case (and orphans are no longer droppable, so even a collision is harmless).
+- **`updatePropertyOptions` API client trusts caller (no client-side cap)** — server validates with the new deserialize-time + service-layer caps; defer the client mirror.
+- **Dual fetch of `getDefaultCollectionView` (DatabaseView preloads + KanbanView/TableView re-fetch on mount)** — fix would require restructuring data ownership and inverting the children's `localDirty` ref pattern. The N+1 subscription storm (the worse half of the issue) is closed by the M10 fix. Revisit when the multi-view + tabbed switcher (Story 2.9) reshapes the data flow.
+
 ## Deferred from: code review of story-2-4-table-view-filter-sort-group (2026-04-24)
 
 - **Groupby case-drift between schema casing and entry-value casing** — two-pass re-check (2026-04-24 Round 2 review). When entries store property values under a different casing than the schema declares (e.g. schema `Status`, rows persisted via raw SQL under `status`), the server-side ORDER BY groups them together but the frontend's forward-walk aggregation (`TableView.tsx`) emits two distinct group rows because `last.value === label` compares the raw key. Triggered only by external/raw-SQL writes outside the REST path. Revisit with i18n / case-normalization story. [front/src/features/database/TableView.tsx::group-aggregation loop]

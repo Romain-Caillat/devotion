@@ -22,7 +22,10 @@ const FUTURE_EDITOR: Record<PropertyType, string | null> = {
   number: null,
   date: null,
   boolean: null,
-  select: 'Story 2.5',
+  // Story 2.5: `select` is no longer a placeholder — SelectCell ships.
+  // Kept in the map for exhaustiveness but the CellRenderer dispatch
+  // never falls here anymore for Select properties.
+  select: null,
   'multi-select': 'a follow-up story',
   relation: 'Story 2.10',
   file: 'a follow-up story',

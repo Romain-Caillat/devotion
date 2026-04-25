@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
-import { getBlockGql } from '@/lib/api'
-import type { Block } from '@/lib/types'
+import { getBlockGql, getDefaultCollectionView, updateViewConfig } from '@/lib/api'
+import { parseViewConfig, type Block, type ViewType } from '@/lib/types'
 import { errorMessage } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TableView } from './TableView'
+import { KanbanView } from './KanbanView'
+import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 
 /**
  * Top-level route for `/database/:id`.
@@ -26,6 +28,12 @@ export function DatabaseView() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [collection, setCollection] = useState<Block | null>(null)
+  const [viewType, setViewType] = useState<'table' | 'kanban' | null>(null)
+  // Tracked so the realtime subscription only refetches when THIS
+  // collection's view block changes (review M10 — the previous code
+  // refetched on any collection-view event in any database, an N+1
+  // storm at scale).
+  const [viewBlockId, setViewBlockId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   // Bumped on every Retry click to re-trigger the fetch effect.
@@ -37,18 +45,29 @@ export function DatabaseView() {
     setLoading(true)
     setError(null)
     getBlockGql(id)
-      .then((block) => {
+      .then(async (block) => {
         if (cancelled) return
         if (block.type !== 'collection') {
-          // Block exists but is not a database — surface the same toast
-          // we'd show for an unexpected error so the user is never moved
-          // around silently.
           const message = 'This block is not a database'
           setError(message)
           toast.error(message)
           return
         }
         setCollection(block)
+        // Story 2.5: preload the default view so the initial render
+        // dispatches to TableView or KanbanView without a visible flip.
+        try {
+          const view = await getDefaultCollectionView(block.id)
+          if (cancelled) return
+          const parsed = parseViewConfig(view.properties)
+          persistedConfigRef.current = parsed
+          setViewType(parsed.viewType)
+          setViewBlockId(view.id)
+        } catch {
+          // Non-fatal: default to Table if the view load fails. The
+          // child component will surface its own error banner.
+          setViewType('table')
+        }
       })
       .catch((e) => {
         if (cancelled) return
@@ -64,9 +83,78 @@ export function DatabaseView() {
     }
   }, [id, retryCounter])
 
+  // Realtime: when the view block's viewType flips (from another tab),
+  // re-dispatch locally. The child view owns the `blockChanged`
+  // subscription for its own config; this higher-level hook only
+  // watches for the viewType key — and ONLY for our own view block,
+  // not every collection-view in the system.
+  useBlockChangeSubscription(
+    useCallback(
+      (event) => {
+        if (!collection) return
+        if (event.blockType !== 'collection-view') return
+        if (!viewBlockId || event.id !== viewBlockId) return
+        // Local intent in flight — don't override with stale server state.
+        if (viewTypeDirty.current) return
+        getDefaultCollectionView(collection.id)
+          .then((v) => {
+            if (viewTypeDirty.current) return
+            setViewType(parseViewConfig(v.properties).viewType)
+          })
+          .catch(() => {
+            /* keep current dispatch */
+          })
+      },
+      [collection, viewBlockId],
+    ),
+  )
+
   const handleCollectionUpdated = useCallback((updated: Block) => {
     setCollection(updated)
   }, [])
+
+  // Track the latest persisted view config so a viewType flip can
+  // PATCH the FULL config (filters / sorts / groupBy preserved) — the
+  // backend's strip-then-merge would otherwise wipe non-viewType keys.
+  const persistedConfigRef = useRef<ReturnType<typeof parseViewConfig> | null>(null)
+  // Bug — the subscription handler refetches the view block and would
+  // call setViewType with the SERVER's value. If the user just flipped
+  // the viewType locally and the PATCH is in flight, the server still
+  // serves the stale value and the subscription would clobber the user
+  // intent. This ref blocks the subscription from overriding while a
+  // local mutation is pending; cleared on PATCH success.
+  const viewTypeDirty = useRef(false)
+
+  // Persist the viewType immediately. The child TableView/KanbanView
+  // unmounts on flip, so a debounced PATCH inside the child never
+  // reaches the server. Owning the PATCH here closes that race.
+  const handleViewTypeChange = useCallback(
+    (next: ViewType) => {
+      viewTypeDirty.current = true
+      setViewType(next)
+      if (!viewBlockId) {
+        viewTypeDirty.current = false
+        return
+      }
+      const baseConfig = persistedConfigRef.current ?? {
+        viewType: next,
+        filters: [],
+        sorts: [],
+        groupBy: null,
+      }
+      const fullConfig = { ...baseConfig, viewType: next }
+      persistedConfigRef.current = fullConfig
+      updateViewConfig(viewBlockId, fullConfig)
+        .then(() => {
+          viewTypeDirty.current = false
+        })
+        .catch((e) => {
+          viewTypeDirty.current = false
+          toast.error(errorMessage(e, 'Failed to save view type'))
+        })
+    },
+    [viewBlockId],
+  )
 
   const handleRetry = useCallback(() => {
     setRetryCounter((n) => n + 1)
@@ -115,10 +203,17 @@ export function DatabaseView() {
     )
   }
 
-  return (
+  return viewType === 'kanban' ? (
+    <KanbanView
+      collection={collection}
+      onCollectionUpdated={handleCollectionUpdated}
+      onViewTypeChange={handleViewTypeChange}
+    />
+  ) : (
     <TableView
       collection={collection}
       onCollectionUpdated={handleCollectionUpdated}
+      onViewTypeChange={handleViewTypeChange}
     />
   )
 }

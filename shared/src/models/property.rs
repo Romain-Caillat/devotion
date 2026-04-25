@@ -318,6 +318,91 @@ pub struct Property {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub behavioral_tags: Vec<BehavioralTag>,
+    /// Story 2.5 — Select option list. Empty / absent on every non-Select
+    /// property and on Select properties without a declared option list.
+    /// `skip_serializing_if = "Vec::is_empty"` keeps every pre-2.5 stored
+    /// property bit-identical on round-trip (Story 2.1 + 2.2 regression
+    /// gates unchanged).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<SelectOption>,
+}
+
+/// Story 2.5 — one entry in a Select property's option list.
+///
+/// Identity: the client-minted UUID `id` is stable across renames. The
+/// display-facing `name` is what entry cells store — renaming an option
+/// triggers a companion bulk UPDATE on every entry that still references
+/// the old name. See Task 2.1 in the story spec.
+///
+/// Wire format: camelCase (via serde `rename_all`) so the colour token
+/// round-trips as `"color"`, not `"colour"`. `deny_unknown_fields` per
+/// the Story 2.2 invariant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelectOption {
+    pub id: uuid::Uuid,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<OptionColor>,
+}
+
+impl SelectOption {
+    /// Convenience constructor that mints a fresh UUID v4. Used by tests
+    /// and server-side code that needs to synthesize options (currently
+    /// none — the frontend always mints the id).
+    pub fn new(name: impl Into<String>, color: Option<OptionColor>) -> Self {
+        Self {
+            id: uuid::Uuid::new_v4(),
+            name: name.into(),
+            color,
+        }
+    }
+
+    /// Case-insensitive Unicode compare between this option's name and a
+    /// candidate string. Used when canonicalizing an incoming cell value
+    /// (user-typed casing → option's declared casing).
+    pub fn canonical_name_equals(&self, other: &str) -> bool {
+        self.name.to_lowercase() == other.to_lowercase()
+    }
+}
+
+/// Story 2.5 — closed colour palette for Select options.
+///
+/// Closed at compile time so theming stays deterministic and dark-mode
+/// contrast rules never drift. Extend via PR when a new semantic slot
+/// emerges; adding a free-form hex would force every consumer
+/// (SelectCell chip, Kanban column header, ActiveFilterChips) to
+/// re-compute contrast at runtime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OptionColor {
+    Gray,
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    Purple,
+    Pink,
+}
+
+impl std::str::FromStr for OptionColor {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let lower = s.to_ascii_lowercase();
+        match lower.as_str() {
+            "gray" => Ok(OptionColor::Gray),
+            "red" => Ok(OptionColor::Red),
+            "orange" => Ok(OptionColor::Orange),
+            "yellow" => Ok(OptionColor::Yellow),
+            "green" => Ok(OptionColor::Green),
+            "blue" => Ok(OptionColor::Blue),
+            "purple" => Ok(OptionColor::Purple),
+            "pink" => Ok(OptionColor::Pink),
+            _ => Err(format!("Invalid option color: {s}")),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -389,6 +474,7 @@ mod tests {
             semantic_tags: vec![],
             decorators: vec![],
             behavioral_tags: vec![],
+            options: vec![],
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(json, serde_json::json!({ "name": "Amount", "type": "number" }));
@@ -402,6 +488,7 @@ mod tests {
             semantic_tags: vec![SemanticTag::IsDeadline],
             decorators: vec![],
             behavioral_tags: vec![BehavioralTag::Indexed],
+            options: vec![],
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(
@@ -423,6 +510,7 @@ mod tests {
             semantic_tags: vec![],
             decorators: vec![],
             behavioral_tags: vec![],
+            options: vec![],
         };
         let json = serde_json::to_string(&prop).unwrap();
         let back: Property = serde_json::from_str(&json).unwrap();
@@ -437,6 +525,7 @@ mod tests {
             semantic_tags: vec![SemanticTag::IsAmount],
             decorators: vec![Decorator::EncryptedRest, Decorator::AutoCaptured],
             behavioral_tags: vec![BehavioralTag::Required, BehavioralTag::Indexed],
+            options: vec![],
         };
         let json = serde_json::to_string(&prop).unwrap();
         let back: Property = serde_json::from_str(&json).unwrap();
@@ -792,5 +881,159 @@ mod tests {
             let err = t.validate_value(&serde_json::json!("anything")).unwrap_err();
             assert!(err.contains("not yet supported"), "type {t:?}: {err}");
         }
+    }
+
+    // ==========================================================
+    // Story 2.5: SelectOption + OptionColor + Property.options
+    // ==========================================================
+
+    #[test]
+    fn property_without_options_serializes_identically_to_pre_2_5() {
+        // Regression gate: adding the `options` field must not break the
+        // pre-2.5 on-wire shape for any property. Every prior serializes-
+        // to-two-keys test still passes because `skip_serializing_if =
+        // "Vec::is_empty"` hides the default-empty vec. This test asserts
+        // the same invariant explicitly for a Select property with no
+        // options declared.
+        let prop = Property {
+            name: "Status".to_string(),
+            property_type: PropertyType::Select,
+            semantic_tags: vec![],
+            decorators: vec![],
+            behavioral_tags: vec![],
+            options: vec![],
+        };
+        let json = serde_json::to_value(&prop).unwrap();
+        assert_eq!(json, serde_json::json!({ "name": "Status", "type": "select" }));
+    }
+
+    #[test]
+    fn property_with_options_roundtrips_full_shape() {
+        let id_a = uuid::Uuid::new_v4();
+        let id_b = uuid::Uuid::new_v4();
+        let prop = Property {
+            name: "Status".to_string(),
+            property_type: PropertyType::Select,
+            semantic_tags: vec![],
+            decorators: vec![],
+            behavioral_tags: vec![],
+            options: vec![
+                SelectOption {
+                    id: id_a,
+                    name: "Open".to_string(),
+                    color: Some(OptionColor::Gray),
+                },
+                SelectOption {
+                    id: id_b,
+                    name: "Done".to_string(),
+                    color: Some(OptionColor::Green),
+                },
+            ],
+        };
+        let json = serde_json::to_value(&prop).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "name": "Status",
+                "type": "select",
+                "options": [
+                    { "id": id_a, "name": "Open", "color": "gray" },
+                    { "id": id_b, "name": "Done", "color": "green" },
+                ],
+            })
+        );
+        let back: Property = serde_json::from_value(json).unwrap();
+        assert_eq!(prop, back);
+    }
+
+    #[test]
+    fn select_option_without_color_omits_the_key() {
+        // `color: None` must serialize to an object without the `color`
+        // key — not `{"color": null}`. Skip-serializing-if gate.
+        let id = uuid::Uuid::new_v4();
+        let opt = SelectOption {
+            id,
+            name: "Neutral".to_string(),
+            color: None,
+        };
+        let json = serde_json::to_value(&opt).unwrap();
+        assert_eq!(json, serde_json::json!({ "id": id, "name": "Neutral" }));
+    }
+
+    #[test]
+    fn option_color_serializes_to_kebab_case() {
+        assert_eq!(
+            serde_json::to_value(OptionColor::Gray).unwrap(),
+            serde_json::json!("gray")
+        );
+        assert_eq!(
+            serde_json::to_value(OptionColor::Purple).unwrap(),
+            serde_json::json!("purple")
+        );
+    }
+
+    #[test]
+    fn option_color_rejects_unknown_value() {
+        let err: Result<OptionColor, _> = serde_json::from_value(serde_json::json!("teal"));
+        assert!(err.is_err());
+        let err: Result<OptionColor, _> = "teal".parse();
+        assert!(err.is_err());
+    }
+
+    #[test]
+    fn option_color_from_str_accepts_every_variant() {
+        for (s, expected) in [
+            ("gray", OptionColor::Gray),
+            ("red", OptionColor::Red),
+            ("orange", OptionColor::Orange),
+            ("yellow", OptionColor::Yellow),
+            ("green", OptionColor::Green),
+            ("blue", OptionColor::Blue),
+            ("purple", OptionColor::Purple),
+            ("pink", OptionColor::Pink),
+        ] {
+            let parsed: OptionColor = s.parse().unwrap();
+            assert_eq!(parsed, expected);
+        }
+    }
+
+    #[test]
+    fn select_option_rejects_unknown_fields() {
+        let id = uuid::Uuid::new_v4();
+        let json = serde_json::json!({
+            "id": id,
+            "name": "Open",
+            "color": "gray",
+            "bogus": 1,
+        });
+        let err = serde_json::from_value::<SelectOption>(json).unwrap_err();
+        assert!(
+            err.to_string().contains("unknown field") || err.to_string().contains("bogus"),
+            "expected unknown-field rejection, got: {err}"
+        );
+    }
+
+    #[test]
+    fn select_option_canonical_name_equals_case_insensitive() {
+        let opt = SelectOption::new("In progress", Some(OptionColor::Blue));
+        assert!(opt.canonical_name_equals("in progress"));
+        assert!(opt.canonical_name_equals("IN PROGRESS"));
+        assert!(opt.canonical_name_equals("In progress"));
+        assert!(!opt.canonical_name_equals("done"));
+    }
+
+    #[test]
+    fn property_deserializes_pre_2_5_shape_without_options_field() {
+        // A pre-2.5 schema entry has no `options` key. Must deserialize
+        // with options = empty vec. Backward-compat gate.
+        let json = serde_json::json!({
+            "name": "Status",
+            "type": "select",
+            "semanticTags": ["is-status"],
+        });
+        let prop: Property = serde_json::from_value(json).unwrap();
+        assert_eq!(prop.property_type, PropertyType::Select);
+        assert!(prop.options.is_empty());
+        assert_eq!(prop.semantic_tags, vec![SemanticTag::IsStatus]);
     }
 }

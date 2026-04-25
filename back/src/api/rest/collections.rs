@@ -2,7 +2,9 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::response::IntoResponse;
-use devotion_shared::models::property::{BehavioralTag, Decorator, SemanticTag};
+use devotion_shared::models::property::{
+    BehavioralTag, Decorator, OptionColor, SelectOption, SemanticTag,
+};
 use devotion_shared::models::view::{Filter, Sort, ViewConfig};
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -36,6 +38,13 @@ pub struct AddPropertyBody {
     pub decorators: Vec<String>,
     #[serde(default)]
     pub behavioral_tags: Vec<String>,
+    /// Story 2.5: Select-only initial option list. Empty / absent on
+    /// non-Select properties (rejected at the service layer if the
+    /// property type is not 'select'). Lets the client create a Select
+    /// property with its options in a single round-trip rather than
+    /// POST + PATCH-options.
+    #[serde(default)]
+    pub options: Vec<OptionInputBody>,
 }
 
 #[derive(Deserialize)]
@@ -51,6 +60,58 @@ pub struct UpdatePropertyTagsBody {
     pub decorators: Vec<String>,
     #[serde(default)]
     pub behavioral_tags: Vec<String>,
+}
+
+// ============================================================
+// Story 2.5: Select property option list.
+// ============================================================
+
+/// Hard cap on the option-name byte-length enforced at the deserialize
+/// layer. The service-layer validator caps at `MAX_OPTION_NAME_LEN`
+/// (60 chars), but a body can fit ~50 multi-megabyte names within the
+/// 256 KiB endpoint cap before that runs — bound here too so we don't
+/// allocate megabyte names just to reject them.
+const MAX_OPTION_NAME_BYTES: usize = 256;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OptionInputBody {
+    /// Client-minted UUID (v4). Stable across renames — changing `name`
+    /// while preserving `id` triggers a bulk cell-rewrite; dropping an
+    /// `id` marks the option removed (entries with that value become
+    /// orphan per AC12).
+    pub id: Uuid,
+    #[serde(deserialize_with = "deserialize_bounded_option_name")]
+    pub name: String,
+    #[serde(default)]
+    pub color: Option<OptionColor>,
+}
+
+fn deserialize_bounded_option_name<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::de::Error;
+    let s = String::deserialize(deserializer)?;
+    if s.len() > MAX_OPTION_NAME_BYTES {
+        return Err(D::Error::custom(format!(
+            "option name exceeds {MAX_OPTION_NAME_BYTES} bytes"
+        )));
+    }
+    Ok(s)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdatePropertyOptionsBody {
+    /// Target property name. Resolved case-insensitively against the
+    /// current schema.
+    pub name: String,
+    /// Full replacement option list. Options absent from this list are
+    /// removed; options whose `id` was already present but whose `name`
+    /// changed trigger a rename-cascade on every entry in the
+    /// collection (see `update_property_options` contract).
+    pub options: Vec<OptionInputBody>,
 }
 
 /// Parse a `Vec<String>` of tag identifiers into a `Vec<T>` of typed enum
@@ -131,6 +192,15 @@ pub async fn add_property(
     let Json(body) = body.map_err(rejection_to_app_error)?;
     let (semantic_tags, decorators, behavioral_tags) =
         parse_all_tags(&body.semantic_tags, &body.decorators, &body.behavioral_tags)?;
+    let options: Vec<SelectOption> = body
+        .options
+        .into_iter()
+        .map(|o| SelectOption {
+            id: o.id,
+            name: o.name,
+            color: o.color,
+        })
+        .collect();
 
     let block = collection_service::add_property(
         &pool,
@@ -140,6 +210,7 @@ pub async fn add_property(
         semantic_tags,
         decorators,
         behavioral_tags,
+        options,
     )
     .await?;
     Ok(created(block))
@@ -169,6 +240,36 @@ pub async fn update_property_tags(
         behavioral_tags,
     )
     .await?;
+    Ok(ok(block))
+}
+
+/// `PATCH /api/blocks/{id}/property-options`
+/// Replace the option list on a Select property. Returns 200 OK with
+/// the updated collection block. Body's `{id}` path segment is the
+/// **collection** id; target property lookup is by name.
+///
+/// Validation failures (non-Select target, duplicate option names,
+/// invalid option name, too many options) surface as `VALIDATION_ERROR`
+/// (400). A rename cascade (same `id`, new `name`) is executed in the
+/// same transaction as the schema write — stored cells matching the
+/// old name are rewritten to the new name.
+pub async fn update_property_options(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    body: Result<Json<UpdatePropertyOptionsBody>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(body) = body.map_err(rejection_to_app_error)?;
+    let options: Vec<SelectOption> = body
+        .options
+        .into_iter()
+        .map(|o| SelectOption {
+            id: o.id,
+            name: o.name,
+            color: o.color,
+        })
+        .collect();
+
+    let block = collection_service::update_property_options(&pool, id, &body.name, options).await?;
     Ok(ok(block))
 }
 
@@ -254,6 +355,10 @@ pub async fn update_entry_values(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UpdateViewConfigBody {
+    /// Story 2.5: Table / Kanban dispatcher. Missing / absent → Table.
+    /// Unknown values are rejected by the `ViewType` serde enum.
+    #[serde(default)]
+    pub view_type: devotion_shared::models::view::ViewType,
     /// Complete filter list. Missing / `[]` clears any prior filters.
     #[serde(default)]
     pub filters: Vec<Filter>,
@@ -283,6 +388,7 @@ pub async fn update_view_config(
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
     let config = ViewConfig {
+        view_type: body.view_type,
         filters: body.filters,
         sorts: body.sorts,
         group_by: body.group_by,

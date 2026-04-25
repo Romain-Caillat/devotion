@@ -29,6 +29,12 @@ use crate::models::property::PropertyType;
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ViewConfig {
+    /// Story 2.5 — Table / Kanban dispatcher. Serialized only when
+    /// non-default (Table) so pre-2.5 empty configs still round-trip
+    /// to `{}` (Task 4 regression gate). Kanban configs carry
+    /// `"viewType": "kanban"` explicitly.
+    #[serde(default, skip_serializing_if = "ViewType::is_table")]
+    pub view_type: ViewType,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub filters: Vec<Filter>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -40,13 +46,51 @@ pub struct ViewConfig {
 }
 
 impl ViewConfig {
-    /// `true` when the config has no filters, no sorts, and no group-by —
-    /// i.e. the empty-config case that must reproduce Story 2.3's
-    /// `list_entries` behaviour bit-identically (AC3). Callers use this
-    /// to route to the legacy SQL path without invoking the filter/sort
-    /// builder.
+    /// `true` when the config has no filters, no sorts, and no group-by,
+    /// AND the view type is Table. Story 2.4's original fast-path rule
+    /// extended in 2.5: Kanban configs ALWAYS traverse the filter
+    /// builder even when filters/sorts are empty, because grouping must
+    /// always apply (see Story 2.5 Dev Notes §Architecture Compliance).
     pub fn is_default(&self) -> bool {
-        self.filters.is_empty() && self.sorts.is_empty() && self.group_by.is_none()
+        matches!(self.view_type, ViewType::Table)
+            && self.filters.is_empty()
+            && self.sorts.is_empty()
+            && self.group_by.is_none()
+    }
+}
+
+/// Story 2.5 — frontend rendering dispatcher stored on the
+/// `collection-view` block's `properties.viewType`. Closed at compile
+/// time; new variants (`calendar`, `gallery`, `timeline`) ship in
+/// Stories 2.6–2.8.
+///
+/// `Default = Table` so a freshly-created view block is consistent
+/// with `BlockType::CollectionView::default_properties()`.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ViewType {
+    #[default]
+    Table,
+    Kanban,
+}
+
+impl ViewType {
+    /// Used by `ViewConfig`'s `skip_serializing_if` to keep pre-2.5 empty
+    /// configs bit-identical on the wire.
+    pub fn is_table(&self) -> bool {
+        matches!(self, ViewType::Table)
+    }
+}
+
+impl std::str::FromStr for ViewType {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "table" => Ok(ViewType::Table),
+            "kanban" => Ok(ViewType::Kanban),
+            _ => Err(format!("Invalid view type: {s}")),
+        }
     }
 }
 
@@ -466,6 +510,7 @@ mod tests {
     #[test]
     fn serde_round_trip_full_config() {
         let config = ViewConfig {
+            view_type: ViewType::Table,
             filters: vec![
                 Filter {
                     property: "Amount".to_string(),
@@ -730,5 +775,67 @@ mod tests {
         assert_eq!(SortDirection::Asc.as_sql(), "ASC");
         assert_eq!(SortDirection::Desc.as_sql(), "DESC");
         assert!("sideways".parse::<SortDirection>().is_err());
+    }
+
+    // ============================================================
+    // Story 2.5 — ViewType + ViewConfig.view_type wire discipline
+    // ============================================================
+
+    #[test]
+    fn view_type_serializes_to_snake_case() {
+        assert_eq!(
+            serde_json::to_value(ViewType::Table).unwrap(),
+            json!("table")
+        );
+        assert_eq!(
+            serde_json::to_value(ViewType::Kanban).unwrap(),
+            json!("kanban")
+        );
+    }
+
+    #[test]
+    fn view_type_rejects_unknown_string() {
+        let err: Result<ViewType, _> = serde_json::from_value(json!("calendar"));
+        assert!(err.is_err(), "future variant must fail on the 2.5 enum");
+    }
+
+    #[test]
+    fn view_type_default_is_table() {
+        assert_eq!(ViewType::default(), ViewType::Table);
+    }
+
+    #[test]
+    fn serde_round_trip_kanban_explicitly_serializes_view_type() {
+        let config = ViewConfig {
+            view_type: ViewType::Kanban,
+            filters: vec![],
+            sorts: vec![],
+            group_by: Some("Status".to_string()),
+        };
+        let serialized = serde_json::to_value(&config).unwrap();
+        assert_eq!(
+            serialized,
+            json!({ "viewType": "kanban", "groupBy": "Status" })
+        );
+        let back: ViewConfig = serde_json::from_value(serialized).unwrap();
+        assert_eq!(back, config);
+    }
+
+    #[test]
+    fn is_default_returns_false_for_kanban() {
+        let config = ViewConfig {
+            view_type: ViewType::Kanban,
+            ..Default::default()
+        };
+        assert!(!config.is_default());
+    }
+
+    #[test]
+    fn is_default_table_with_no_filters_is_true() {
+        let config = ViewConfig {
+            view_type: ViewType::Table,
+            ..Default::default()
+        };
+        assert!(config.is_default());
     }
 }

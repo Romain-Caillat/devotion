@@ -165,6 +165,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .layer(axum::extract::DefaultBodyLimit::max(256 * 1024)),
         )
         .route(
+            // Story 2.5: replace a Select property's option list. Same
+            // 256 KiB body cap; target is the **collection** id with
+            // the property name in the body.
+            "/api/blocks/{id}/property-options",
+            axum::routing::patch(api::rest::collections::update_property_options)
+                .layer(axum::extract::DefaultBodyLimit::max(256 * 1024)),
+        )
+        .route(
             // Keep this limit aligned with MAX_SIZE in file_service::store_file
             // (50 MB). The Axum layer has to match or the upload aborts with
             // a misleading error message half-way through the stream.

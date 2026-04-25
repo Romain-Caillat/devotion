@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Property } from '@/lib/types'
 import { CellRenderer } from './cells'
 import { InlineTitleInput } from './TitleCell'
@@ -37,40 +37,71 @@ export function InlineNewRow({
   const [titleDraft, setTitleDraft] = useState('')
   const [valuesDraft, setValuesDraft] = useState<Record<string, unknown>>({})
 
+  // Refs mirror state so the row-level Enter handler reads the latest
+  // values even when the cell that just committed used `preventDefault`
+  // (TextCell, NumberCell, DateCell all do — their Enter triggers
+  // their own onCommit which only updates the cell value, not the
+  // row). Without the refs, the row's commit reads stale state and
+  // sends an empty values map to the server.
+  const titleDraftRef = useRef('')
+  const valuesDraftRef = useRef<Record<string, unknown>>({})
+
   // Reset state whenever the row is re-opened (the parent keys us on
   // a counter or unmounts between sessions, but belt-and-braces).
   useEffect(() => {
     setTitleDraft('')
     setValuesDraft({})
+    titleDraftRef.current = ''
+    valuesDraftRef.current = {}
   }, [])
 
+  const handleTitleChange = (v: string) => {
+    titleDraftRef.current = v
+    setTitleDraft(v)
+  }
+
+  // Guard against double-fire when Enter triggers both a cell-level
+  // onEnter AND bubbles to the row. Reset on next tick so the inline
+  // row can be re-used after a successful commit.
+  const committingRef = useRef(false)
+
   const commit = () => {
-    const pruned = pruneEmpty(valuesDraft)
+    if (committingRef.current) return
+    committingRef.current = true
+    const pruned = pruneEmpty(valuesDraftRef.current)
     onCommit({
-      title: titleDraft.trim() || undefined,
+      title: titleDraftRef.current.trim() || undefined,
       values: Object.keys(pruned).length > 0 ? pruned : undefined,
     })
+    // Release the guard on the next macrotask so a fresh keypress can
+    // commit again (parent unmount/remount via key bump usually beats
+    // us to it, but this is the safe fallback).
+    setTimeout(() => {
+      committingRef.current = false
+    }, 0)
   }
 
   const handleCellCommit = (propName: string, value: unknown) => {
-    setValuesDraft((prev) => {
-      if (value === null || value === undefined || value === '') {
-        const { [propName]: _dropped, ...rest } = prev
-        void _dropped
-        return rest
-      }
-      return { ...prev, [propName]: value }
-    })
+    const next = { ...valuesDraftRef.current }
+    if (value === null || value === undefined || value === '') {
+      delete next[propName]
+    } else {
+      next[propName] = value
+    }
+    valuesDraftRef.current = next
+    setValuesDraft(next)
   }
 
   return (
     <tr
       className="border-t border-border bg-muted/20"
       onKeyDown={(e) => {
-        // Enter bubbles up from inputs — this catches cases where a cell
-        // did not handle Enter itself (e.g. the Date popover trigger
-        // when nothing is selected yet).
-        if (e.key === 'Enter' && !e.defaultPrevented) {
+        // Enter from a data cell bubbles here AFTER the cell's own
+        // handler has already run preventDefault + committed the cell
+        // value into our ref. We commit the row regardless of
+        // defaultPrevented — the cell's preventDefault is just
+        // "stop the form-submit default", not a signal to skip us.
+        if (e.key === 'Enter') {
           e.preventDefault()
           commit()
         } else if (e.key === 'Escape' && !e.defaultPrevented) {
@@ -84,7 +115,7 @@ export function InlineNewRow({
           {idx === 0 ? (
             <InlineTitleInput
               value={titleDraft}
-              onChange={setTitleDraft}
+              onChange={handleTitleChange}
               onEnter={commit}
               onEscape={onCancel}
               ariaLabel="Title for new entry"

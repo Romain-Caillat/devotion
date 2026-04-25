@@ -110,8 +110,25 @@ pub async fn update_view_config(
 
     // Serialize the new config — `skip_serializing_if` on the struct
     // ensures empty Vecs / None group-by are absent from the output.
-    let partial = serde_json::to_value(&new_config)
+    let mut partial = serde_json::to_value(&new_config)
         .map_err(|e| AppError::internal("Failed to serialize view config", e))?;
+
+    // Story 2.5: `viewType` is serialized OUT when it's the default
+    // (Table) to keep `ViewConfig::default()` round-trip to `{}`, but
+    // the service-layer write MUST always include it — otherwise the
+    // `set_view_config` strip list wipes it from the stored JSONB.
+    // Re-inject the canonical wire string here (snake_case via the
+    // serde rename_all on the enum).
+    if let Some(obj) = partial.as_object_mut() {
+        let view_type_str = match new_config.view_type {
+            devotion_shared::models::view::ViewType::Table => "table",
+            devotion_shared::models::view::ViewType::Kanban => "kanban",
+        };
+        obj.insert(
+            "viewType".to_string(),
+            serde_json::Value::String(view_type_str.to_string()),
+        );
+    }
 
     blocks::set_view_config(pool, view_id, partial).await
 }
@@ -227,6 +244,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
             Property {
                 name: "Amount".to_string(),
@@ -234,6 +252,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
             Property {
                 name: "Due".to_string(),
@@ -241,6 +260,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
             Property {
                 name: "Status".to_string(),
@@ -248,6 +268,7 @@ mod tests {
                 semantic_tags: vec![],
                 decorators: vec![],
                 behavioral_tags: vec![],
+                options: vec![],
             },
         ]
     }
@@ -263,6 +284,7 @@ mod tests {
     fn validate_view_config_accepts_all_good() {
         let schema = schema_fixture();
         let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Table,
             filters: vec![Filter {
                 property: "Amount".to_string(),
                 operator: FilterOperator::Gt,
@@ -281,6 +303,7 @@ mod tests {
     fn validate_view_config_case_insensitive_match() {
         let schema = schema_fixture();
         let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Table,
             filters: vec![Filter {
                 property: "amount".to_string(),
                 operator: FilterOperator::Gt,
@@ -299,6 +322,7 @@ mod tests {
     fn validate_view_config_rejects_orphan_filter_property() {
         let schema = schema_fixture();
         let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Table,
             filters: vec![Filter {
                 property: "Ghost".to_string(),
                 operator: FilterOperator::Equals,
@@ -318,6 +342,7 @@ mod tests {
     fn validate_view_config_rejects_orphan_sort_property() {
         let schema = schema_fixture();
         let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Table,
             filters: vec![],
             sorts: vec![Sort {
                 property: "Ghost".to_string(),
@@ -336,6 +361,7 @@ mod tests {
     fn validate_view_config_rejects_orphan_groupby() {
         let schema = schema_fixture();
         let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Table,
             filters: vec![],
             sorts: vec![],
             group_by: Some("Ghost".to_string()),
@@ -351,6 +377,7 @@ mod tests {
     fn validate_view_config_rejects_groupby_on_non_select() {
         let schema = schema_fixture();
         let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Table,
             filters: vec![],
             sorts: vec![],
             group_by: Some("Amount".to_string()), // Number, not Select
@@ -369,6 +396,7 @@ mod tests {
     fn validate_view_config_rejects_incompatible_operator() {
         let schema = schema_fixture();
         let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Table,
             filters: vec![Filter {
                 property: "Title".to_string(), // Text
                 operator: FilterOperator::Gt,
@@ -388,6 +416,7 @@ mod tests {
     fn validate_view_config_accumulates_multiple_errors() {
         let schema = schema_fixture();
         let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Table,
             filters: vec![
                 Filter {
                     property: "Ghost1".to_string(),
@@ -431,6 +460,7 @@ mod tests {
     fn validate_view_config_accepts_is_empty_without_value() {
         let schema = schema_fixture();
         let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Table,
             filters: vec![Filter {
                 property: "Status".to_string(),
                 operator: FilterOperator::IsEmpty,
@@ -446,6 +476,7 @@ mod tests {
     fn validate_view_config_rejects_value_on_is_empty() {
         let schema = schema_fixture();
         let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Table,
             filters: vec![Filter {
                 property: "Status".to_string(),
                 operator: FilterOperator::IsEmpty,

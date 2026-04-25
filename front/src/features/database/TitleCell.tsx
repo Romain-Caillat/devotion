@@ -26,7 +26,7 @@ export function TitleCell({ entry }: TitleCellProps) {
   return (
     <Link
       to={`/page/${entry.id}`}
-      className="inline-block max-w-full truncate px-2 py-1 text-sm text-foreground underline-offset-4 hover:bg-muted hover:underline focus:outline-none focus:ring-2 focus:ring-ring"
+      className="block max-w-full truncate px-3 py-1.5 text-sm text-foreground underline-offset-4 hover:bg-muted hover:underline focus:outline-none focus:ring-2 focus:ring-ring focus:ring-inset"
       aria-label={`Open entry ${title}`}
     >
       {title}
@@ -68,7 +68,7 @@ export function InlineTitleInput({
     <input
       ref={ref}
       type="text"
-      className="w-full rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+      className="w-full bg-transparent px-3 py-1.5 text-sm focus:outline-none focus:bg-background focus:ring-2 focus:ring-ring focus:ring-inset"
       value={value}
       maxLength={512}
       placeholder="Untitled"

@@ -1,0 +1,243 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import axe from 'axe-core'
+import { MemoryRouter } from 'react-router'
+import { Toaster } from 'sonner'
+import { KanbanView } from './KanbanView'
+import type { Block, SelectOption } from '@/lib/types'
+
+const { ApiError } = vi.hoisted(() => {
+  class ApiError extends Error {
+    readonly code: string
+    constructor(message: string, code = 'UNKNOWN_ERROR') {
+      super(message)
+      this.name = 'ApiError'
+      this.code = code
+    }
+  }
+  return { ApiError }
+})
+
+vi.mock('@/lib/api', () => ({
+  ApiError,
+  addProperty: vi.fn(),
+  updatePropertyTags: vi.fn(),
+  updatePropertyOptions: vi.fn(),
+  createEntry: vi.fn(),
+  updateEntryValues: vi.fn(),
+  listFilteredCollectionEntries: vi.fn(async () => []),
+  getDefaultCollectionView: vi.fn(),
+  updateViewConfig: vi.fn(),
+}))
+
+vi.mock('@/lib/useBlockChangeSubscription', () => ({
+  useBlockChangeSubscription: vi.fn(),
+}))
+
+import {
+  createEntry,
+  getDefaultCollectionView,
+  listFilteredCollectionEntries,
+  updateEntryValues,
+  updateViewConfig,
+} from '@/lib/api'
+
+const OPT_TODO: SelectOption = {
+  id: '00000000-0000-0000-0000-000000000001',
+  name: 'To do',
+  color: 'gray',
+}
+const OPT_DONE: SelectOption = {
+  id: '00000000-0000-0000-0000-000000000002',
+  name: 'Done',
+  color: 'green',
+}
+
+function makeCollection(options: SelectOption[] = [OPT_TODO, OPT_DONE]): Block {
+  return {
+    id: 'collection-uuid-1',
+    type: 'collection',
+    parentId: null,
+    sortOrder: 0,
+    version: 1,
+    properties: {
+      title: 'Tasks',
+      schema: [
+        { name: 'Title', type: 'text' },
+        { name: 'Status', type: 'select', options },
+      ],
+    },
+    encryptionTier: 4,
+    alive: true,
+    createdBy: null,
+    updatedBy: null,
+    createdAt: '2026-04-13T00:00:00Z',
+    updatedAt: '2026-04-13T00:00:00Z',
+  }
+}
+
+function makeView(properties: Record<string, unknown> = {}): Block {
+  return {
+    id: 'view-uuid-1',
+    type: 'collection-view',
+    parentId: 'collection-uuid-1',
+    sortOrder: 0,
+    version: 1,
+    properties: { viewType: 'kanban', ...properties },
+    encryptionTier: 4,
+    alive: true,
+    createdBy: null,
+    updatedBy: null,
+    createdAt: '2026-04-13T00:00:00Z',
+    updatedAt: '2026-04-13T00:00:00Z',
+  }
+}
+
+function makeEntry(id: string, title: string, values: Record<string, unknown>): Block {
+  return {
+    id,
+    type: 'page',
+    parentId: 'collection-uuid-1',
+    sortOrder: 0,
+    version: 1,
+    properties: { title, values },
+    encryptionTier: 4,
+    alive: true,
+    createdBy: null,
+    updatedBy: null,
+    createdAt: '2026-04-13T00:00:00Z',
+    updatedAt: '2026-04-13T00:00:00Z',
+  }
+}
+
+function withRouter(ui: React.ReactElement) {
+  return (
+    <MemoryRouter>
+      <main>{ui}</main>
+      <Toaster />
+    </MemoryRouter>
+  )
+}
+
+beforeEach(() => {
+  vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
+  vi.mocked(getDefaultCollectionView).mockResolvedValue(makeView())
+  vi.mocked(updateViewConfig).mockResolvedValue(makeView())
+  vi.mocked(createEntry).mockReset()
+  vi.mocked(updateEntryValues).mockReset()
+})
+
+describe('KanbanView', () => {
+  it('renders one column per option plus a "(no value)" column', async () => {
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
+    render(
+      withRouter(
+        <KanbanView collection={makeCollection()} onCollectionUpdated={vi.fn()} />,
+      ),
+    )
+    await waitFor(() => expect(screen.getByText('To do')).toBeInTheDocument())
+    expect(screen.getByText('Done')).toBeInTheDocument()
+    expect(screen.getByText('(no value)')).toBeInTheDocument()
+  })
+
+  it('groups entries into the matching column by Select value', async () => {
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeEntry('e1', 'Buy milk', { Status: 'To do' }),
+      makeEntry('e2', 'Ship feature', { Status: 'Done' }),
+      makeEntry('e3', 'Orphan entry', {}),
+    ])
+    render(
+      withRouter(
+        <KanbanView collection={makeCollection()} onCollectionUpdated={vi.fn()} />,
+      ),
+    )
+    await waitFor(() => expect(screen.getByText('Buy milk')).toBeInTheDocument())
+    expect(screen.getByText('Ship feature')).toBeInTheDocument()
+    expect(screen.getByText('Orphan entry')).toBeInTheDocument()
+  })
+
+  it('renders orphan bucket for a value that no longer matches any option', async () => {
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeEntry('e1', 'Legacy', { Status: 'Old' }),
+    ])
+    render(
+      withRouter(
+        <KanbanView collection={makeCollection()} onCollectionUpdated={vi.fn()} />,
+      ),
+    )
+    await waitFor(() => expect(screen.getByText('Legacy')).toBeInTheDocument())
+    expect(screen.getByText('(orphan: Old)')).toBeInTheDocument()
+  })
+
+  it('shows the empty state when the schema has no Select property', async () => {
+    const col: Block = {
+      ...makeCollection(),
+      properties: {
+        title: 'No select',
+        schema: [{ name: 'Title', type: 'text' }],
+      },
+    }
+    render(withRouter(<KanbanView collection={col} onCollectionUpdated={vi.fn()} />))
+    await waitFor(() =>
+      expect(screen.getByText(/Kanban needs a Select column/i)).toBeInTheDocument(),
+    )
+  })
+
+  it('shows the column picker when multiple Select columns exist and groupBy is unset', async () => {
+    const col: Block = {
+      ...makeCollection(),
+      properties: {
+        title: 'Multi-select',
+        schema: [
+          { name: 'Title', type: 'text' },
+          { name: 'Status', type: 'select', options: [OPT_TODO] },
+          { name: 'Priority', type: 'select', options: [OPT_DONE] },
+        ],
+      },
+    }
+    vi.mocked(getDefaultCollectionView).mockResolvedValue(makeView({ groupBy: undefined }))
+    render(withRouter(<KanbanView collection={col} onCollectionUpdated={vi.fn()} />))
+    // Story 2.5 review M2 — picker is now a Popover; the trigger
+    // button "Choose a column" is rendered inline. The popover content
+    // (with the Select-property buttons) is opened by default on
+    // mount, which surfaces a `role="region"` Popup with the choices.
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /Choose a column property/i }),
+      ).toBeInTheDocument(),
+    )
+  })
+
+  it('renders the Kanban board with a region role and live region (AC11/AC13)', async () => {
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
+    render(
+      withRouter(
+        <KanbanView collection={makeCollection()} onCollectionUpdated={vi.fn()} />,
+      ),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: /Kanban board/i })).toBeInTheDocument(),
+    )
+    // Live region: at least one polite-status node lives inside the
+    // board (we set one explicitly; @dnd-kit may add its own assertive
+    // one alongside, hence getAllByRole).
+    expect(screen.getAllByRole('status').length).toBeGreaterThan(0)
+  })
+
+  it('passes axe-core with the board rendered (AC11/AC13)', async () => {
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeEntry('e1', 'Buy milk', { Status: 'To do' }),
+    ])
+    render(
+      withRouter(
+        <KanbanView collection={makeCollection()} onCollectionUpdated={vi.fn()} />,
+      ),
+    )
+    await waitFor(() => expect(screen.getByText('Buy milk')).toBeInTheDocument())
+    const results = await axe.run({
+      include: [['body']],
+      exclude: [['[data-base-ui-focus-guard]']],
+    } as unknown as string)
+    expect(results.violations).toEqual([])
+  })
+})

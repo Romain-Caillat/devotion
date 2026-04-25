@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { addProperty, updatePropertyTags } from '@/lib/api'
+import { addProperty, updatePropertyOptions, updatePropertyTags } from '@/lib/api'
 import { errorMessage } from '@/lib/utils'
 import {
   ALL_BEHAVIORAL_TAGS,
@@ -20,10 +20,12 @@ import {
   type Decorator,
   type Property,
   type PropertyType,
+  type SelectOption,
   type SemanticTag,
 } from '@/lib/types'
 import { Plus, Tag } from 'lucide-react'
 import { TagChipField } from './TagChipField'
+import { SelectOptionsEditor } from './SelectOptionsEditor'
 
 interface PropertyEditorProps {
   collectionId: string
@@ -79,6 +81,8 @@ export function PropertyEditor({
   const [decorators, setDecorators] = useState<Decorator[]>([])
   const [behavioralTags, setBehavioralTags] = useState<BehavioralTag[]>([])
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [options, setOptions] = useState<SelectOption[]>([])
+  const [optionsHasErrors, setOptionsHasErrors] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const submittingRef = useRef(false)
@@ -97,6 +101,7 @@ export function PropertyEditor({
       setSemanticTags(editingProperty.semanticTags ?? [])
       setDecorators(editingProperty.decorators ?? [])
       setBehavioralTags(editingProperty.behavioralTags ?? [])
+      setOptions(editingProperty.options ?? [])
       setAdvancedOpen(true)
     } else {
       setName('')
@@ -104,6 +109,7 @@ export function PropertyEditor({
       setSemanticTags([])
       setDecorators([])
       setBehavioralTags([])
+      setOptions([])
       setAdvancedOpen(false)
     }
     setError(null)
@@ -133,21 +139,44 @@ export function PropertyEditor({
       setError(validationError)
       return
     }
+    if (type === 'select' && optionsHasErrors) {
+      setError('Fix the option list errors before saving')
+      return
+    }
     submittingRef.current = true
     setSubmitting(true)
     setError(null)
     try {
-      const updated = isEditMode
-        ? await updatePropertyTags(collectionId, editingProperty.name, {
-            semanticTags,
-            decorators,
-            behavioralTags,
-          })
-        : await addProperty(collectionId, name.trim(), type, {
-            semanticTags,
-            decorators,
-            behavioralTags,
-          })
+      let updated: Block
+      if (isEditMode) {
+        updated = await updatePropertyTags(collectionId, editingProperty.name, {
+          semanticTags,
+          decorators,
+          behavioralTags,
+        })
+        // Story 2.5: when editing a Select property, also patch the
+        // option list. Two round-trips keep the backend contract flat
+        // (tags endpoint vs options endpoint). The second call's
+        // response is the newer collection block — prefer it.
+        if (type === 'select') {
+          updated = await updatePropertyOptions(
+            collectionId,
+            editingProperty.name,
+            options,
+          )
+        }
+      } else {
+        updated = await addProperty(collectionId, name.trim(), type, {
+          semanticTags,
+          decorators,
+          behavioralTags,
+        })
+        // Story 2.5: pre-fill options on creation via the dedicated
+        // endpoint. Empty option list → skip the second call.
+        if (type === 'select' && options.length > 0) {
+          updated = await updatePropertyOptions(collectionId, name.trim(), options)
+        }
+      }
       onPropertyAdded(updated)
       setOpen(false)
     } catch (e) {
@@ -170,7 +199,7 @@ export function PropertyEditor({
       {isEditMode ? (
         <PopoverTrigger
           type="button"
-          className="inline-flex w-full items-center gap-1 px-3 py-2 text-left text-xs font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+          className="inline-flex w-full items-center gap-1 px-3 py-1.5 text-left text-xs font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
           aria-label={buildHeaderAccessibleName(editingProperty)}
         >
           <span>{editingProperty.name}</span>
@@ -249,6 +278,14 @@ export function PropertyEditor({
             <p className="text-[11px] text-muted-foreground">
               Formula, Rollup, and API/Embed types are coming in a later story.
             </p>
+          )}
+          {type === 'select' && (
+            <SelectOptionsEditor
+              value={options}
+              onChange={setOptions}
+              onValidityChange={setOptionsHasErrors}
+              propertyName={name}
+            />
           )}
           <details
             open={advancedOpen}
