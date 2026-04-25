@@ -44,7 +44,14 @@ export function SelectCell({
   const [editing, setEditing] = useState(alwaysEditing ?? false)
   const [search, setSearch] = useState('')
   const [highlightIdx, setHighlightIdx] = useState(0)
+  // When `alwaysEditing` is true (InlineNewRow) we cannot unmount on
+  // Escape / outside-click without breaking the parent's contract — the
+  // cell is supposed to stay editable until the row commits. Instead we
+  // hide the listbox via `dismissed` and re-show it the next time the
+  // input gains focus or value.
+  const [dismissed, setDismissed] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const listboxRef = useRef<HTMLUListElement>(null)
   // Stable id to wire the combobox's `aria-controls` to its listbox.
   const listboxId = useId()
   // Portal position — listbox is rendered in document.body to escape
@@ -62,9 +69,27 @@ export function SelectCell({
     if (editing) {
       setSearch('')
       setHighlightIdx(0)
+      setDismissed(false)
       requestAnimationFrame(() => inputRef.current?.focus())
     }
   }, [editing])
+
+  // Outside-click dismiss for the portaled listbox. The listbox lives
+  // in `document.body`, so the wrapper's onBlur cannot detect clicks on
+  // option items reliably — we listen at the document level instead.
+  useEffect(() => {
+    if (!editing || dismissed) return
+    const handler = (e: MouseEvent) => {
+      const target = e.target as Node | null
+      if (!target) return
+      if (inputRef.current?.contains(target)) return
+      if (listboxRef.current?.contains(target)) return
+      setDismissed(true)
+      if (!alwaysEditing) setEditing(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [editing, dismissed, alwaysEditing])
 
   useEffect(() => {
     if (highlightIdx >= filteredOptions.length) setHighlightIdx(0)
@@ -134,7 +159,12 @@ export function SelectCell({
         className="w-full rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
         value={search}
         placeholder={stored ?? 'Search options…'}
-        onChange={(e) => setSearch(e.target.value)}
+        onFocus={() => setDismissed(false)}
+        onChange={(e) => {
+          // Re-show the listbox if the user starts typing again.
+          if (dismissed) setDismissed(false)
+          setSearch(e.target.value)
+        }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') {
             e.preventDefault()
@@ -148,6 +178,9 @@ export function SelectCell({
             if (opt) commit(opt)
           } else if (e.key === 'Escape') {
             e.preventDefault()
+            // Always hide the listbox (even in alwaysEditing); only fully
+            // exit edit mode when the parent allows it.
+            setDismissed(true)
             if (!alwaysEditing) setEditing(false)
           } else if (e.key === 'Backspace' && search === '' && stored) {
             e.preventDefault()
@@ -156,9 +189,11 @@ export function SelectCell({
         }}
       />
       {popupPos &&
+        !dismissed &&
         options.length > 0 &&
         createPortal(
           <ul
+            ref={listboxRef}
             id={listboxId}
             role="listbox"
             aria-label={`${property.name} options`}
@@ -204,6 +239,7 @@ export function SelectCell({
           document.body,
         )}
       {popupPos &&
+        !dismissed &&
         options.length === 0 &&
         createPortal(
           <div

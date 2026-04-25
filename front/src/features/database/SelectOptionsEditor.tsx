@@ -109,7 +109,7 @@ export function SelectOptionsEditor({
                     inputRefs.current[idx] = el
                   }}
                   type="text"
-                  className={`flex-1 rounded border px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring ${
+                  className={`min-w-0 flex-1 rounded border px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring ${
                     err ? 'border-destructive' : 'border-input bg-background'
                   }`}
                   value={opt.name}
@@ -208,7 +208,8 @@ function ColorPicker({ value, onChange, optionLabel }: ColorPickerProps) {
         role="radio"
         aria-checked={value === undefined}
         aria-label="No colour"
-        className={`h-4 w-4 rounded-full border border-border bg-background focus:outline-none focus:ring-2 focus:ring-ring ${
+        title="No colour"
+        className={`h-5 w-5 rounded-full border border-border bg-background focus:outline-none focus:ring-2 focus:ring-ring ${
           value === undefined ? 'ring-2 ring-ring' : ''
         }`}
         onClick={() => onChange(undefined)}
@@ -220,7 +221,8 @@ function ColorPicker({ value, onChange, optionLabel }: ColorPickerProps) {
           role="radio"
           aria-checked={value === colour}
           aria-label={colour}
-          className={`h-4 w-4 rounded-full border border-border focus:outline-none focus:ring-2 focus:ring-ring ${
+          title={colour.charAt(0).toUpperCase() + colour.slice(1)}
+          className={`h-5 w-5 rounded-full border border-border focus:outline-none focus:ring-2 focus:ring-ring ${
             OPTION_COLOR_CLASSES[colour]
           } ${value === colour ? 'ring-2 ring-ring' : ''}`}
           onClick={() => onChange(colour)}

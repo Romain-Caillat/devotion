@@ -272,10 +272,19 @@ function Layout() {
           <Route
             index
             element={
-              <EmptyState
-                onCreatePage={handleCreatePage}
-                onCreateDatabase={handleCreateDatabase}
-              />
+              pages.length === 0 ? (
+                <EmptyState
+                  onCreatePage={handleCreatePage}
+                  onCreateDatabase={handleCreateDatabase}
+                />
+              ) : (
+                // Pages exist — don't show first-run welcome copy. A
+                // neutral "Pick a page" hint avoids the misleading
+                // "Nothing here yet" message (audit MEDIUM-3).
+                <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+                  <p>Select a page or database from the sidebar.</p>
+                </div>
+              )
             }
           />
           <Route

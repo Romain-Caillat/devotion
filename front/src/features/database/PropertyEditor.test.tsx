@@ -150,9 +150,11 @@ describe('PropertyEditor', () => {
     const select = (await screen.findByLabelText('Property type')) as HTMLSelectElement
     const formula = Array.from(select.options).find((o) => o.value === 'formula')
     expect(formula?.disabled).toBe(true)
-    // Spec-mandated wording: "Coming in a later story"
-    expect(formula?.title).toBe('Coming in a later story')
-    expect(formula?.text).toContain('Coming in a later story')
+    // Wording was "Coming in a later story" prior to the
+    // 2026-04-25 audit (MEDIUM-8: internal BMad lingo leaked into UI).
+    // The hint is now "Coming soon".
+    expect(formula?.title).toBe('Coming soon')
+    expect(formula?.text).toContain('Coming soon')
   })
 
   it('caps the name input at 128 chars via maxLength', async () => {

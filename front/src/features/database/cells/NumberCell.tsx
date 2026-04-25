@@ -81,7 +81,7 @@ export function NumberCell({ value, onCommit, ariaLabel, alwaysEditing }: Number
       type="number"
       inputMode="decimal"
       placeholder={alwaysEditing ? '—' : undefined}
-      className="w-full bg-transparent px-3 py-1.5 text-right text-sm tabular-nums placeholder:text-muted-foreground/60 hover:bg-muted/40 focus:outline-none focus:bg-background focus:ring-2 focus:ring-ring focus:ring-inset"
+      className="w-full bg-transparent px-3 py-1.5 text-right text-sm tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none placeholder:text-muted-foreground/60 hover:bg-muted/40 focus:outline-none focus:bg-background focus:ring-2 focus:ring-ring focus:ring-inset"
       value={draft}
       aria-label={ariaLabel}
       onChange={(e) => setDraft(e.target.value)}

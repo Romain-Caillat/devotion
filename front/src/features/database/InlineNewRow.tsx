@@ -122,12 +122,15 @@ export function InlineNewRow({
               autoFocus
             />
           ) : (
+            // Non-title cells render in display mode so the user is
+            // not dropped into edit mode on the LAST property when the
+            // row spawns. Title gets autoFocus; users click any other
+            // cell to fill it in. (Audit 2026-04-25, finding HIGH-3.)
             <CellRenderer
               property={property}
               value={valuesDraft[property.name]}
               onCommit={(v) => handleCellCommit(property.name, v)}
               ariaLabel={`${property.name} for new entry`}
-              alwaysEditing
             />
           )}
         </td>

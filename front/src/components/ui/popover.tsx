@@ -102,6 +102,13 @@ function PopoverContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
+        // Keep popovers within the viewport: flip the side when out of
+        // room (default), and shift along the align axis when the
+        // popup would otherwise spill off the screen edge. Audit
+        // 2026-04-25 HIGH-4 / HIGH-5 — without this, FilterPopover and
+        // PropertyEditor controls clip past the right edge.
+        collisionAvoidance={{ side: 'flip', align: 'shift' }}
+        collisionPadding={8}
         className="isolate z-50"
       >
         <PopoverPrimitive.Popup

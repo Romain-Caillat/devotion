@@ -221,7 +221,13 @@ export function TableView({ collection, onCollectionUpdated, onViewTypeChange }:
           localDirty.current = false
         })
         .catch((err) => {
-          toast.error(errorMessage(err, 'Failed to save view config'))
+          // Stable id deduplicates repeat errors during debounced
+          // edits — without it, every keystroke that re-PATCHes an
+          // invalid filter stacks a fresh toast and the visible one
+          // never auto-dismisses (audit 2026-04-25 HIGH-6).
+          toast.error(errorMessage(err, 'Failed to save view config'), {
+            id: 'view-config-error',
+          })
         })
     },
     [viewConfig, viewBlock],
@@ -254,7 +260,9 @@ export function TableView({ collection, onCollectionUpdated, onViewTypeChange }:
       updateViewConfig(viewBlock.id, cleaned)
         .then((updated) => setViewBlock(updated))
         .catch((err) =>
-          toast.error(errorMessage(err, 'Failed to save view config')),
+          toast.error(errorMessage(err, 'Failed to save view config'), {
+            id: 'view-config-error',
+          }),
         )
     }, 5000)
     const removedLabel = orphanNames.length === 1 ? orphanNames[0] : `${orphanNames.length} properties`
@@ -375,7 +383,7 @@ export function TableView({ collection, onCollectionUpdated, onViewTypeChange }:
   }, [entries, viewConfig.groupBy])
 
   return (
-    <div className="flex flex-1 flex-col overflow-auto px-4 py-6 md:px-12 md:py-12">
+    <div className="flex flex-1 flex-col overflow-auto px-4 py-6 md:px-12 md:py-8">
       <div className="mx-auto w-full max-w-[960px]">
         <div className="mb-4 flex items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold text-foreground">

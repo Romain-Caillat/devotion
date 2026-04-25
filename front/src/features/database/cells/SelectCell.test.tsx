@@ -130,16 +130,21 @@ describe('SelectCell', () => {
         />
       </main>,
     )
-    const results = await axe.run(
+    const results: { violations: unknown[] } = await (
+      axe.run as unknown as (
+        ctx: unknown,
+        opts: unknown,
+      ) => Promise<{ violations: unknown[] }>
+    )(
       {
         include: [['body']],
         exclude: [['[data-base-ui-focus-guard]']],
-      } as unknown as string,
+      },
       // Disable the `region` landmark rule because the listbox is
       // portaled into `document.body` (Bug E fix — escapes the
       // table's overflow clip), which puts it outside the test
       // harness's `<main>` landmark.
-      { rules: { region: { enabled: false } } } as never,
+      { rules: { region: { enabled: false } } },
     )
     expect(results.violations).toEqual([])
   })

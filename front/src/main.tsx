@@ -37,7 +37,12 @@ createRoot(rootEl).render(
     <ErrorBoundary>
       <UrqlProvider value={graphqlClient}>
         <App />
-        <Toaster position="bottom-right" richColors toastOptions={{ duration: 3000 }} />
+        <Toaster
+          position="bottom-right"
+          richColors
+          closeButton
+          toastOptions={{ duration: 3000 }}
+        />
       </UrqlProvider>
     </ErrorBoundary>
   </StrictMode>,

@@ -93,7 +93,11 @@ export function FilterPopover({
         <FilterIcon size={14} aria-hidden />
         <span>Filter{count > 0 ? ` · ${count}` : ''}</span>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[28rem] p-3" aria-label="Filters">
+      <PopoverContent
+        align="start"
+        className="w-[min(28rem,calc(100vw-2rem))] p-3"
+        aria-label="Filters"
+      >
         <div className="flex flex-col gap-2">
           {filters.length === 0 && (
             <p className="text-xs text-muted-foreground">No filters yet.</p>

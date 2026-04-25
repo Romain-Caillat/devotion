@@ -102,7 +102,14 @@ export function PropertyEditor({
       setDecorators(editingProperty.decorators ?? [])
       setBehavioralTags(editingProperty.behavioralTags ?? [])
       setOptions(editingProperty.options ?? [])
-      setAdvancedOpen(true)
+      // Auto-expand Advanced only when the property has at least one
+      // advanced field set; otherwise keep it folded so Edit and Add
+      // modes look consistent (audit 2026-04-25 MEDIUM-9).
+      const hasAdvanced =
+        (editingProperty.semanticTags?.length ?? 0) > 0 ||
+        (editingProperty.decorators?.length ?? 0) > 0 ||
+        (editingProperty.behavioralTags?.length ?? 0) > 0
+      setAdvancedOpen(hasAdvanced)
     } else {
       setName('')
       setType('text')
@@ -259,10 +266,10 @@ export function PropertyEditor({
                     key={t}
                     value={t}
                     disabled={disabled}
-                    title={disabled ? 'Coming in a later story' : undefined}
+                    title={disabled ? 'Coming soon' : undefined}
                   >
                     {PROPERTY_TYPE_LABELS[t]}
-                    {disabled ? ' — Coming in a later story' : ''}
+                    {disabled ? ' — Coming soon' : ''}
                   </option>
                 )
               })}
@@ -276,7 +283,7 @@ export function PropertyEditor({
           */}
           {!isEditMode && (
             <p className="text-[11px] text-muted-foreground">
-              Formula, Rollup, and API/Embed types are coming in a later story.
+              Formula, Rollup, and API/Embed types are coming soon.
             </p>
           )}
           {type === 'select' && (

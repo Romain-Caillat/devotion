@@ -302,8 +302,21 @@ const InlineComboboxContent: typeof ComboboxPopover = ({
   return (
     <Portal>
       <ComboboxPopover
+        // Default placement: below the caret. `flip` repositions to top
+        // when there isn't enough room below; `gutter` adds a 4px
+        // breathing space; `fitViewport` keeps the popover within the
+        // visible window. Without these, ariakit defaults to "above"
+        // when the anchor is mid-page and there is space above — which
+        // hides the page header behind the menu (audit HIGH-8).
+        // `fitViewport` lets the popover shrink instead of flipping to
+        // top when the available space below is tight; combined with a
+        // smaller max-h, this keeps the menu under the caret in nearly
+        // every reasonable layout. `flip` (default true) still kicks in
+        // for true overflow cases. (audit HIGH-8.)
+        fitViewport
+        gutter={4}
         className={cn(
-          'z-500 max-h-[288px] w-[300px] overflow-y-auto rounded-md bg-popover shadow-md',
+          'z-500 max-h-[240px] w-[300px] overflow-y-auto rounded-md bg-popover shadow-md',
           className
         )}
         onKeyDownCapture={handleKeyDown}

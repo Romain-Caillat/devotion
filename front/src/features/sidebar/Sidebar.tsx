@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router'
 import { PageTree } from './PageTree'
 import { PageTreeSkeleton } from './PageTreeSkeleton'
 import { SidebarSection } from './SidebarSection'
@@ -62,6 +63,8 @@ export function Sidebar({
   onOpenTrash,
   onToggleCollapse,
 }: SidebarProps) {
+  const location = useLocation()
+  const onTrashRoute = location.pathname.startsWith('/trash')
   return (
     <aside
       className={`flex h-screen flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-all duration-200 ${
@@ -78,7 +81,7 @@ export function Sidebar({
             >
               <Plus size={16} />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" className="min-w-[160px]">
               <DropdownMenuItem onClick={onCreatePage}>
                 <FileText size={14} className="mr-2" />
                 New page
@@ -147,7 +150,12 @@ export function Sidebar({
               <button
                 type="button"
                 onClick={onOpenTrash}
-                className="mt-2 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-sidebar-accent/50"
+                aria-current={onTrashRoute ? 'page' : undefined}
+                className={`mt-2 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-sidebar-accent/50 ${
+                  onTrashRoute
+                    ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                    : 'text-muted-foreground'
+                }`}
               >
                 <Trash2 size={14} />
                 Trash

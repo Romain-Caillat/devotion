@@ -88,7 +88,12 @@ export function TrashView({ onRestored }: TrashViewProps) {
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <BlockIcon block={page} size={16} />
-                      <span className="truncate text-sm">{title}</span>
+                      <div className="flex min-w-0 flex-col">
+                        <span className="truncate text-sm">{title}</span>
+                        <span className="truncate text-xs text-muted-foreground">
+                          {formatDeletedAt(page.updatedAt)}
+                        </span>
+                      </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <button
@@ -139,4 +144,42 @@ export function TrashView({ onRestored }: TrashViewProps) {
       </AlertDialog>
     </div>
   )
+}
+
+const RELATIVE_FORMAT = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+
+/**
+ * Render a "deleted X ago" hint based on the block's `updatedAt`. We
+ * don't have a dedicated `deletedAt` column — the soft-delete flips
+ * `alive=false` and bumps `updatedAt` in the same write, so the
+ * timestamp is accurate enough to disambiguate two homonym entries
+ * (audit 2026-04-25 MEDIUM-2).
+ */
+function formatDeletedAt(iso: string): string {
+  const ts = Date.parse(iso)
+  if (Number.isNaN(ts)) return ''
+  const diffMs = ts - Date.now()
+  const absSec = Math.abs(diffMs / 1000)
+  let value: number
+  let unit: Intl.RelativeTimeFormatUnit
+  if (absSec < 60) {
+    value = Math.round(diffMs / 1000)
+    unit = 'second'
+  } else if (absSec < 3600) {
+    value = Math.round(diffMs / 60000)
+    unit = 'minute'
+  } else if (absSec < 86400) {
+    value = Math.round(diffMs / 3600000)
+    unit = 'hour'
+  } else if (absSec < 86400 * 30) {
+    value = Math.round(diffMs / 86400000)
+    unit = 'day'
+  } else if (absSec < 86400 * 365) {
+    value = Math.round(diffMs / (86400000 * 30))
+    unit = 'month'
+  } else {
+    value = Math.round(diffMs / (86400000 * 365))
+    unit = 'year'
+  }
+  return `Deleted ${RELATIVE_FORMAT.format(value, unit)}`
 }

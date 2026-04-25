@@ -212,7 +212,9 @@ export function KanbanView({ collection, onCollectionUpdated, onViewTypeChange }
           localDirty.current = false
         })
         .catch((err) => {
-          toast.error(errorMessage(err, 'Failed to save view config'))
+          toast.error(errorMessage(err, 'Failed to save view config'), {
+            id: 'view-config-error',
+          })
         })
     },
     [viewConfig, viewBlock],
@@ -498,27 +500,35 @@ export function KanbanView({ collection, onCollectionUpdated, onViewTypeChange }
                     />
                   )
                 })}
-                <KanbanColumn
-                  option={null}
-                  label="(no value)"
-                  entries={groups?.noValue ?? []}
-                  schema={schema}
-                  groupProperty={groupProperty}
-                  onAddEntry={() => {
-                    setInlineNewSlot({ kind: 'no_value' })
-                    setInlineNewError(null)
-                  }}
-                  isInlineNewOpen={inlineNewSlot?.kind === 'no_value'}
-                  inlineNewSlot={
-                    inlineNewSlot?.kind === 'no_value' ? (
-                      <InlineNewCard
-                        onCommit={(title) => handleInlineCommit(inlineNewSlot, title)}
-                        onCancel={() => setInlineNewSlot(null)}
-                        error={inlineNewError}
-                      />
-                    ) : null
-                  }
-                />
+                {/* The "(no value)" column is only meaningful when at
+                    least one entry lacks a value, OR when the user is
+                    creating a new card in it (so we don't yank the
+                    column out from under them). Otherwise hide it to
+                    declutter (audit MEDIUM-14). */}
+                {(groups?.noValue.length ?? 0) > 0 ||
+                inlineNewSlot?.kind === 'no_value' ? (
+                  <KanbanColumn
+                    option={null}
+                    label="(no value)"
+                    entries={groups?.noValue ?? []}
+                    schema={schema}
+                    groupProperty={groupProperty}
+                    onAddEntry={() => {
+                      setInlineNewSlot({ kind: 'no_value' })
+                      setInlineNewError(null)
+                    }}
+                    isInlineNewOpen={inlineNewSlot?.kind === 'no_value'}
+                    inlineNewSlot={
+                      inlineNewSlot?.kind === 'no_value' ? (
+                        <InlineNewCard
+                          onCommit={(title) => handleInlineCommit(inlineNewSlot, title)}
+                          onCancel={() => setInlineNewSlot(null)}
+                          error={inlineNewError}
+                        />
+                      ) : null
+                    }
+                  />
+                ) : null}
                 {groups &&
                   Array.from(groups.byOrphan.entries()).map(([value, es]) => (
                     <KanbanColumn

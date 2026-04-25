@@ -128,7 +128,7 @@ beforeEach(() => {
 })
 
 describe('KanbanView', () => {
-  it('renders one column per option plus a "(no value)" column', async () => {
+  it('renders one column per option, hiding the empty "(no value)" column', async () => {
     vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
     render(
       withRouter(
@@ -137,7 +137,9 @@ describe('KanbanView', () => {
     )
     await waitFor(() => expect(screen.getByText('To do')).toBeInTheDocument())
     expect(screen.getByText('Done')).toBeInTheDocument()
-    expect(screen.getByText('(no value)')).toBeInTheDocument()
+    // Audit 2026-04-25 MEDIUM-14: with no orphan entries, the
+    // "(no value)" column is suppressed to declutter.
+    expect(screen.queryByText('(no value)')).not.toBeInTheDocument()
   })
 
   it('groups entries into the matching column by Select value', async () => {

@@ -364,7 +364,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
           // the update inline — no useCallback wrapper needed.
           onChange={(e) => setTitle(e.target.value)}
           placeholder="Untitled"
-          className="w-full border-none bg-transparent text-4xl font-bold tracking-tight text-foreground outline-none placeholder:text-muted-foreground"
+          className="w-full rounded-md border-none bg-transparent px-1 text-4xl font-bold tracking-tight text-foreground outline-none placeholder:text-muted-foreground focus:bg-muted/40"
           aria-label="Page title"
         />
         {parentCollection && page && (

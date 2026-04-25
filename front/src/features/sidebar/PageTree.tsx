@@ -285,7 +285,7 @@ function DraggableTreeItem({
           </span>
           <button
             type="button"
-            className={`mr-0.5 shrink-0 rounded p-0.5 text-muted-foreground ${
+            className={`mr-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground ${
               hasChildren ? 'hover:bg-muted cursor-pointer' : 'invisible'
             }`}
             onClick={(e) => {

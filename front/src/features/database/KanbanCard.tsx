@@ -40,7 +40,7 @@ export function KanbanCard({ entry, schema, groupProperty }: KanbanCardProps) {
         type="button"
         {...attributes}
         {...listeners}
-        className="flex w-full flex-col gap-1 rounded border border-border bg-background px-2 py-1.5 text-left text-sm shadow-sm hover:bg-muted/40 focus:outline-none focus:ring-2 focus:ring-ring"
+        className="flex w-full flex-col gap-1 rounded border border-border bg-background px-2 py-1.5 text-left text-sm shadow-sm transition-colors hover:bg-muted hover:border-foreground/20 focus:outline-none focus:ring-2 focus:ring-ring"
         aria-label={`${title} — drag to move column`}
         onClick={(e) => {
           // Avoid navigation when the click was actually the end of a

@@ -6,6 +6,7 @@ import { escapeHtml } from './PlateEditor'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuTrigger,
   DropdownMenuSeparator,
@@ -123,25 +124,29 @@ ${html}
           <MoreHorizontal size={18} />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuLabel>Export</DropdownMenuLabel>
-          <DropdownMenuItem onClick={handleExportMarkdown}>
-            <Download size={14} className="mr-2" />
-            Markdown (.md)
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={handleExportHtml}>
-            <Download size={14} className="mr-2" />
-            HTML (.html)
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={handleExportPdf}>
-            <Download size={14} className="mr-2" />
-            PDF (print)
-          </DropdownMenuItem>
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Export</DropdownMenuLabel>
+            <DropdownMenuItem onClick={handleExportMarkdown}>
+              <Download size={14} className="mr-2" />
+              Markdown (.md)
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={handleExportHtml}>
+              <Download size={14} className="mr-2" />
+              HTML (.html)
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={handleExportPdf}>
+              <Download size={14} className="mr-2" />
+              PDF (print)
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuLabel>Import</DropdownMenuLabel>
-          <DropdownMenuItem onClick={handleImportClick}>
-            <Upload size={14} className="mr-2" />
-            Import .md or .html
-          </DropdownMenuItem>
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Import</DropdownMenuLabel>
+            <DropdownMenuItem onClick={handleImportClick}>
+              <Upload size={14} className="mr-2" />
+              Import .md or .html
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
       <input
