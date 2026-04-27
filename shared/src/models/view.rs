@@ -60,8 +60,8 @@ impl ViewConfig {
 }
 
 /// Frontend rendering dispatcher stored on the `collection-view`
-/// block's `properties.viewType`. Closed at compile time; remaining
-/// variants (`gallery`, `timeline`) ship in Stories 2.7–2.8.
+/// block's `properties.viewType`. Closed at compile time; all five
+/// variants land by Story 2.8 (Timeline being the last one).
 ///
 /// `Default = Table` so a freshly-created view block is consistent
 /// with `BlockType::CollectionView::default_properties()`.
@@ -72,6 +72,8 @@ pub enum ViewType {
     Table,
     Kanban,
     Calendar,
+    Gallery,
+    Timeline,
 }
 
 impl ViewType {
@@ -90,6 +92,8 @@ impl std::str::FromStr for ViewType {
             "table" => Ok(ViewType::Table),
             "kanban" => Ok(ViewType::Kanban),
             "calendar" => Ok(ViewType::Calendar),
+            "gallery" => Ok(ViewType::Gallery),
+            "timeline" => Ok(ViewType::Timeline),
             _ => Err(format!("Invalid view type: {s}")),
         }
     }
@@ -796,17 +800,31 @@ mod tests {
             serde_json::to_value(ViewType::Calendar).unwrap(),
             json!("calendar")
         );
+        assert_eq!(
+            serde_json::to_value(ViewType::Gallery).unwrap(),
+            json!("gallery")
+        );
+        assert_eq!(
+            serde_json::to_value(ViewType::Timeline).unwrap(),
+            json!("timeline")
+        );
     }
 
     #[test]
     fn view_type_rejects_unknown_string() {
-        // `gallery` / `timeline` ship in Stories 2.7–2.8; until then the
-        // enum must reject them so a stale wire string never silently
-        // resolves to a wrong variant.
-        let err: Result<ViewType, _> = serde_json::from_value(json!("gallery"));
-        assert!(err.is_err(), "future variant must fail on the current enum");
-        let err: Result<ViewType, _> = serde_json::from_value(json!("timeline"));
-        assert!(err.is_err(), "future variant must fail on the current enum");
+        // Timeline (Story 2.8) is the LAST closed variant — every
+        // historical placeholder is now real. Probe several synthetic
+        // invalid names so a future author who spots `"foobar"` does
+        // not assume one example is sufficient. The variations cover:
+        // a plain unknown string, a casing mismatch (`"Gallery"` vs
+        // canonical `"gallery"`), and the empty string.
+        for probe in ["foobar", "banana", "Gallery", ""] {
+            let err: Result<ViewType, _> = serde_json::from_value(json!(probe));
+            assert!(
+                err.is_err(),
+                "unknown wire string {probe:?} must fail to deserialize",
+            );
+        }
     }
 
     #[test]
@@ -815,6 +833,22 @@ mod tests {
         assert_eq!(parsed, ViewType::Calendar);
         let parsed: ViewType = "calendar".parse().unwrap();
         assert_eq!(parsed, ViewType::Calendar);
+    }
+
+    #[test]
+    fn view_type_accepts_gallery() {
+        let parsed: ViewType = serde_json::from_value(json!("gallery")).unwrap();
+        assert_eq!(parsed, ViewType::Gallery);
+        let parsed: ViewType = "gallery".parse().unwrap();
+        assert_eq!(parsed, ViewType::Gallery);
+    }
+
+    #[test]
+    fn view_type_accepts_timeline() {
+        let parsed: ViewType = serde_json::from_value(json!("timeline")).unwrap();
+        assert_eq!(parsed, ViewType::Timeline);
+        let parsed: ViewType = "timeline".parse().unwrap();
+        assert_eq!(parsed, ViewType::Timeline);
     }
 
     #[test]
@@ -857,6 +891,44 @@ mod tests {
     }
 
     #[test]
+    fn serde_round_trip_gallery_explicitly_serializes_view_type() {
+        // Story 2.7 — Gallery has no required axis property, so the
+        // round-trip can omit `groupBy`. `viewType` MUST still appear
+        // explicitly because Gallery is not the default variant.
+        let config = ViewConfig {
+            view_type: ViewType::Gallery,
+            filters: vec![],
+            sorts: vec![],
+            group_by: None,
+        };
+        let serialized = serde_json::to_value(&config).unwrap();
+        assert_eq!(serialized, json!({ "viewType": "gallery" }));
+        let back: ViewConfig = serde_json::from_value(serialized).unwrap();
+        assert_eq!(back, config);
+    }
+
+    #[test]
+    fn serde_round_trip_timeline_explicitly_serializes_view_type() {
+        // Story 2.8 — Timeline reuses `groupBy` as the Date axis
+        // (mirror Calendar). The round-trip carries an explicit
+        // Date-typed `groupBy`; `viewType` MUST appear explicitly
+        // because Timeline is not the default variant.
+        let config = ViewConfig {
+            view_type: ViewType::Timeline,
+            filters: vec![],
+            sorts: vec![],
+            group_by: Some("Due".to_string()),
+        };
+        let serialized = serde_json::to_value(&config).unwrap();
+        assert_eq!(
+            serialized,
+            json!({ "viewType": "timeline", "groupBy": "Due" })
+        );
+        let back: ViewConfig = serde_json::from_value(serialized).unwrap();
+        assert_eq!(back, config);
+    }
+
+    #[test]
     fn is_default_returns_false_for_kanban() {
         let config = ViewConfig {
             view_type: ViewType::Kanban,
@@ -869,6 +941,24 @@ mod tests {
     fn is_default_returns_false_for_calendar() {
         let config = ViewConfig {
             view_type: ViewType::Calendar,
+            ..Default::default()
+        };
+        assert!(!config.is_default());
+    }
+
+    #[test]
+    fn is_default_returns_false_for_gallery() {
+        let config = ViewConfig {
+            view_type: ViewType::Gallery,
+            ..Default::default()
+        };
+        assert!(!config.is_default());
+    }
+
+    #[test]
+    fn is_default_returns_false_for_timeline() {
+        let config = ViewConfig {
+            view_type: ViewType::Timeline,
             ..Default::default()
         };
         assert!(!config.is_default());

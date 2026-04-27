@@ -223,8 +223,25 @@ export function listPageTree(): Promise<Block[]> {
 }
 
 // GraphQL query functions
+//
+// All read-side GraphQL queries below are pinned to `requestPolicy:
+// 'network-only'`. The default urql policy is `cache-first`, which
+// returned stale results after a back-navigation: mutations that touch
+// the same blocks are sent over REST (createEntry, updateEntryValues,
+// updateViewConfig, updatePropertyOptions, ...) and therefore never
+// invalidate urql's document cache. When DatabaseView remounts after
+// navigating to a child page and back, the cache-first read returned
+// the pre-mutation data and the user only saw the freshest schema /
+// entries / view config after a hard reload. `network-only` forces
+// every initial mount fetch to hit the server, which is the same
+// guarantee REST gives us — at the cost of one extra round-trip per
+// mount. Realtime subscriptions (`useBlockChangeSubscription`) keep
+// open views up to date during the session, so the cache buys nothing
+// here either way.
 export async function getBlockGql(id: string): Promise<Block> {
-  const result = await graphqlClient.query(BLOCK_QUERY, { id }).toPromise()
+  const result = await graphqlClient
+    .query(BLOCK_QUERY, { id }, { requestPolicy: 'network-only' })
+    .toPromise()
   if (result.error) {
     const d = graphqlErrorDetails(result.error)
     throw new ApiError(d.message, d.code, d.orphanProperty)
@@ -284,7 +301,7 @@ export function updateEntryValues(
  */
 export async function listCollectionEntries(collectionId: string): Promise<Block[]> {
   const result = await graphqlClient
-    .query(COLLECTION_ENTRIES_QUERY, { collectionId })
+    .query(COLLECTION_ENTRIES_QUERY, { collectionId }, { requestPolicy: 'network-only' })
     .toPromise()
   if (result.error) {
     const d = graphqlErrorDetails(result.error)
@@ -304,7 +321,11 @@ export async function listCollectionEntries(collectionId: string): Promise<Block
  */
 export async function getDefaultCollectionView(collectionId: string): Promise<Block> {
   const result = await graphqlClient
-    .query(DEFAULT_COLLECTION_VIEW_QUERY, { collectionId })
+    .query(
+      DEFAULT_COLLECTION_VIEW_QUERY,
+      { collectionId },
+      { requestPolicy: 'network-only' },
+    )
     .toPromise()
   if (result.error) {
     const d = graphqlErrorDetails(result.error)
@@ -346,7 +367,9 @@ export async function listFilteredCollectionEntries(
   }
 
   const result = await graphqlClient
-    .query(FILTERED_COLLECTION_ENTRIES_QUERY, variables)
+    .query(FILTERED_COLLECTION_ENTRIES_QUERY, variables, {
+      requestPolicy: 'network-only',
+    })
     .toPromise()
   if (result.error) {
     const d = graphqlErrorDetails(result.error)

@@ -1,0 +1,567 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
+import { Plus } from 'lucide-react'
+import {
+  createEntry,
+  getDefaultCollectionView,
+  listFilteredCollectionEntries,
+  updateViewConfig,
+} from '@/lib/api'
+import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
+import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
+import {
+  emptyViewConfig,
+  parseViewConfig,
+  type Block,
+  type Property,
+  type ViewConfig,
+  type ViewType,
+} from '@/lib/types'
+import { blockTitle, errorMessage } from '@/lib/utils'
+import { Skeleton } from '@/components/ui/skeleton'
+import { parseSchema } from './schema'
+import { DatabaseToolbar } from './DatabaseToolbar'
+import { ActiveFilterChips } from './ActiveFilterChips'
+import { PropertyEditor } from './PropertyEditor'
+import { GalleryCard } from './GalleryCard'
+
+interface GalleryViewProps {
+  collection: Block
+  onCollectionUpdated: (block: Block) => void
+  /** Notifies the parent DatabaseView immediately when the user
+   *  toggles the view type via the toolbar. */
+  onViewTypeChange?: (next: ViewType) => void
+  /** Pushes a freshly-created entry into App.tsx's global `pages`
+   *  state so Breadcrumbs / sidebar reflect the new block before the
+   *  realtime subscription catches up. */
+  onEntryCreated?: (entry: Block) => void
+}
+
+/** Sentinel for the "missing / null / empty" bucket key. A `Symbol`
+ *  rather than the literal `'(no value)'` so a real Select option
+ *  named "(no value)" cannot collide with the empty bucket. */
+const NO_VALUE_KEY: unique symbol = Symbol('gallery.no-value')
+
+interface GroupBucket {
+  /** Stable React key — canonical option name for known options,
+   *  raw string for orphans, `'__no_value__'` for missing values. */
+  key: string
+  /** Visible heading text. */
+  label: string
+  entries: Block[]
+}
+
+/**
+ * Story 2.7 — Gallery view. Same data flow as Calendar / Kanban
+ * (default view, filtered entries, debounced PATCH, realtime
+ * subscription); different rendering (responsive card grid with
+ * cover image + title + up to 3 property previews per card).
+ *
+ * `groupBy` is optional and Select-typed (same rule as Table).
+ * When set, cards split into sections per option value; when null,
+ * cards render in one flat grid.
+ *
+ * Cover image is read from each entry's `properties.cover` (set by
+ * the full-page editor's `PageCover`). No per-view config field.
+ */
+export function GalleryView({
+  collection,
+  onCollectionUpdated,
+  onViewTypeChange,
+  onEntryCreated,
+}: GalleryViewProps) {
+  const schemaResult = useMemo(
+    () => parseSchema(collection.properties),
+    [collection.properties],
+  )
+
+  const [viewBlock, setViewBlock] = useState<Block | null>(null)
+  const [viewConfig, setViewConfig] = useState<ViewConfig>(() => emptyViewConfig())
+  const [viewLoadError, setViewLoadError] = useState<string | null>(null)
+
+  const [entries, setEntries] = useState<Block[]>([])
+  const [loadingEntries, setLoadingEntries] = useState(true)
+  const [entriesError, setEntriesError] = useState<string | null>(null)
+
+  const [isCreating, setIsCreating] = useState(false)
+  const [announcement, setAnnouncement] = useState('')
+
+  const localDirty = useRef(false)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  const navigate = useNavigate()
+
+  // Initialised to `null` so the very first user toggle from any
+  // persisted viewType (e.g. after the load effect resolves a
+  // non-gallery default) propagates to the parent. Set to the parsed
+  // viewType once the load resolves.
+  const prevViewTypeRef = useRef<ViewConfig['viewType'] | null>(null)
+  const userChangeViewConfig = useCallback(
+    (next: ViewConfig) => {
+      localDirty.current = true
+      // Notify parent OUTSIDE the setState updater (Story 2.5 / 2.6
+      // precedent — calling the parent setter from inside the updater
+      // triggers React's "Cannot update a component while rendering"
+      // warning under StrictMode).
+      if (next.viewType !== prevViewTypeRef.current) {
+        prevViewTypeRef.current = next.viewType
+        onViewTypeChange?.(next.viewType)
+      }
+      setViewConfig(next)
+    },
+    [onViewTypeChange],
+  )
+
+  // --- Load default view ---
+  useEffect(() => {
+    let cancelled = false
+    getDefaultCollectionView(collection.id)
+      .then((view) => {
+        if (cancelled) return
+        setViewBlock(view)
+        const parsed = parseViewConfig(view.properties)
+        // Force viewType to 'gallery' since the parent dispatched
+        // here; persisted may still lag during in-flight PATCHes.
+        setViewConfig({ ...parsed, viewType: 'gallery' })
+        prevViewTypeRef.current = 'gallery'
+        setViewLoadError(null)
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setViewLoadError(errorMessage(err, 'Failed to load view'))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [collection.id])
+
+  // Bug D guard from Story 2.4 — newest refetch wins.
+  const refetchSeq = useRef(0)
+
+  const refetchEntries = useCallback(async () => {
+    const seq = ++refetchSeq.current
+    try {
+      const list = await listFilteredCollectionEntries(collection.id, viewConfig)
+      if (!mountedRef.current) return
+      if (seq !== refetchSeq.current) return
+      setEntries(list)
+      setEntriesError(null)
+      // A previous refetch may have surfaced a persistent toast — dismiss
+      // it explicitly on success so it doesn't outlive the error state.
+      toast.dismiss('gallery-entries-error')
+    } catch (err) {
+      if (!mountedRef.current) return
+      if (seq !== refetchSeq.current) return
+      const msg = errorMessage(err, 'Failed to load entries')
+      setEntriesError(msg)
+      toast.error(msg, { id: 'gallery-entries-error', duration: Infinity })
+    } finally {
+      if (mountedRef.current && seq === refetchSeq.current) setLoadingEntries(false)
+    }
+  }, [collection.id, viewConfig])
+
+  // Dismiss the persistent error toast on unmount so it does not
+  // outlive the Gallery view (e.g. when the user navigates away).
+  useEffect(() => {
+    return () => {
+      toast.dismiss('gallery-entries-error')
+    }
+  }, [])
+
+  useEffect(() => {
+    void refetchEntries()
+  }, [refetchEntries])
+
+  useBlockChangeSubscription(
+    useCallback(
+      (event) => {
+        if (event.blockType === 'page') {
+          // Pre-existing architectural limitation (`BlockChangeEvent`
+          // ships no `parent_id`): every page/entry change anywhere
+          // refetches on every open Gallery view. Tracked in
+          // `deferred-work.md`; closes when the subscription primitive
+          // grows a parent_id.
+          if (localDirty.current) return
+          void refetchEntries()
+        } else if (viewBlock && event.id === viewBlock.id) {
+          if (localDirty.current) return
+          getDefaultCollectionView(collection.id)
+            .then((v) => {
+              if (localDirty.current) return
+              setViewBlock(v)
+              const parsed = parseViewConfig(v.properties)
+              setViewConfig({ ...parsed, viewType: 'gallery' })
+            })
+            .catch(() => {
+              /* ignore — stale until next refresh */
+            })
+        }
+      },
+      [collection.id, refetchEntries, viewBlock],
+    ),
+  )
+
+  // --- Debounced persistence ---
+  useDebouncedEffect(
+    () => {
+      if (!localDirty.current) return
+      if (!viewBlock) return
+      updateViewConfig(viewBlock.id, viewConfig)
+        .then((updated) => {
+          setViewBlock(updated)
+          localDirty.current = false
+        })
+        .catch((err) => {
+          toast.error(errorMessage(err, 'Failed to save view config'), {
+            id: 'view-config-error',
+          })
+        })
+    },
+    [viewConfig, viewBlock],
+    400,
+  )
+
+  // Schema may be malformed; fall back to an empty array so the
+  // hooks below stay unconditional (rules-of-hooks). The actual
+  // "schema malformed" branch returns AFTER all hooks have run.
+  const schema: Property[] = schemaResult.kind === 'ok' ? schemaResult.value : []
+
+  // Resolve groupBy → Select property if compatible.
+  const groupProperty: Property | null = (() => {
+    if (!viewConfig.groupBy) return null
+    const found = schema.find(
+      (p) =>
+        p.name.toLowerCase() === viewConfig.groupBy!.toLowerCase() &&
+        p.type === 'select',
+    )
+    return found ?? null
+  })()
+
+  // Bucket entries by group value when groupBy is active. Memoized
+  // so unrelated state updates (announcement, isCreating) don't
+  // re-bucket the entries list on every render.
+  const groupedEntries = useMemo<GroupBucket[] | null>(() => {
+    if (!groupProperty) return null
+    // Map keyed by canonical-cased option name; missing values land
+    // under the NO_VALUE_KEY symbol so a real option literally named
+    // "(no value)" cannot collide with the empty bucket.
+    const buckets = new Map<string | typeof NO_VALUE_KEY, Block[]>()
+    // Lowercase → canonical option name for case-insensitive matching
+    // (parity with Kanban: legacy entries persisted with a different
+    // casing of the option name should consolidate into the canonical
+    // bucket, not produce orphan sections).
+    const optionByLower = new Map<string, string>()
+    for (const opt of groupProperty.options ?? []) {
+      optionByLower.set(opt.name.toLowerCase(), opt.name)
+    }
+    for (const entry of entries) {
+      const values =
+        typeof entry.properties.values === 'object' && entry.properties.values !== null
+          ? (entry.properties.values as Record<string, unknown>)
+          : {}
+      const raw = values[groupProperty.name]
+      let key: string | typeof NO_VALUE_KEY
+      if (raw == null) {
+        key = NO_VALUE_KEY
+      } else if (typeof raw === 'string') {
+        if (raw.length === 0) {
+          key = NO_VALUE_KEY
+        } else {
+          // Map back to the canonical option-name casing when
+          // possible; otherwise keep the raw string (orphan bucket).
+          key = optionByLower.get(raw.toLowerCase()) ?? raw
+        }
+      } else {
+        // Legacy / non-string values (number, boolean) — coerce so
+        // they bucket together rather than all collapsing into the
+        // empty bucket.
+        key = String(raw)
+      }
+      const arr = buckets.get(key) ?? []
+      arr.push(entry)
+      buckets.set(key, arr)
+    }
+    // Order: schema option order first, then any extra (orphan)
+    // keys, then the (no value) bucket last.
+    const result: GroupBucket[] = []
+    const seen = new Set<string | typeof NO_VALUE_KEY>()
+    for (const opt of groupProperty.options ?? []) {
+      if (buckets.has(opt.name)) {
+        result.push({ key: opt.name, label: opt.name, entries: buckets.get(opt.name)! })
+        seen.add(opt.name)
+      }
+    }
+    for (const [key, arr] of buckets.entries()) {
+      if (key === NO_VALUE_KEY) continue
+      if (!seen.has(key)) result.push({ key: key as string, label: key as string, entries: arr })
+    }
+    if (buckets.has(NO_VALUE_KEY)) {
+      result.push({
+        key: '__no_value__',
+        label: '(no value)',
+        entries: buckets.get(NO_VALUE_KEY)!,
+      })
+    }
+    return result
+  }, [entries, groupProperty])
+
+  // Announce group changes to SR users (AC12 / Task 9.4 — both
+  // "Created entry" AND "Group {name}: {N} entries" announcements).
+  useEffect(() => {
+    if (!groupedEntries || groupedEntries.length === 0) return
+    setAnnouncement(
+      groupedEntries
+        .map((g) => `Group ${g.label}: ${g.entries.length} entries`)
+        .join('. '),
+    )
+  }, [groupedEntries])
+
+  // All hooks above. Conditional returns and event handlers below.
+  if (schemaResult.kind === 'error') {
+    return (
+      <div
+        role="alert"
+        className="flex flex-1 items-center justify-center text-sm text-destructive"
+      >
+        <p>Database schema is malformed: {schemaResult.message}</p>
+      </div>
+    )
+  }
+
+  const handleCreate = async () => {
+    if (isCreating) return
+    setIsCreating(true)
+    try {
+      const created = await createEntry(collection.id)
+      if (!mountedRef.current) return
+      // Announce only AFTER the entry was actually created (Task 9.4 —
+      // "RIGHT BEFORE navigate"). A pre-await announcement would
+      // mis-announce on failure paths.
+      setAnnouncement('Created entry')
+      onEntryCreated?.(created)
+      navigate(`/page/${created.id}`)
+    } catch (err) {
+      if (!mountedRef.current) return
+      setIsCreating(false)
+      toast.error(errorMessage(err, 'Failed to create entry'))
+    }
+  }
+
+  return (
+    <div className="flex flex-1 flex-col overflow-auto px-4 py-6 md:px-12 md:py-8">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h1 className="text-2xl font-semibold text-foreground">
+            {blockTitle(collection, 'Untitled database')}
+          </h1>
+          <div className="flex items-center gap-2">
+            <DatabaseToolbar
+              schema={schema}
+              config={viewConfig}
+              onConfigChange={userChangeViewConfig}
+              disabled={!viewBlock}
+              disabledReason={viewLoadError ?? 'View is still loading…'}
+            />
+            <PropertyEditor
+              collectionId={collection.id}
+              existingSchema={schema}
+              onPropertyAdded={onCollectionUpdated}
+            />
+          </div>
+        </div>
+
+        {viewLoadError && (
+          <div
+            role="alert"
+            className="mb-3 rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            <strong>Changes won't be saved — </strong>
+            {viewLoadError}
+          </div>
+        )}
+
+        <ActiveFilterChips
+          filters={viewConfig.filters}
+          onRemove={(idx) =>
+            userChangeViewConfig({
+              ...viewConfig,
+              filters: viewConfig.filters.filter((_, i) => i !== idx),
+            })
+          }
+        />
+
+        {loadingEntries && entries.length === 0 ? (
+          <GallerySkeleton />
+        ) : groupedEntries ? (
+          <div
+            role="region"
+            aria-label={`Gallery of ${entries.length} entries`}
+            className="flex flex-col gap-6"
+          >
+            {groupedEntries.map((bucket) => (
+              <section key={bucket.key}>
+                <h2 className="mb-2 text-sm font-medium text-muted-foreground">
+                  {bucket.label}{' '}
+                  <span className="text-xs text-muted-foreground/70">
+                    ({bucket.entries.length})
+                  </span>
+                </h2>
+                <ul
+                  role="list"
+                  aria-label={`Gallery group ${bucket.label}: ${bucket.entries.length} entries`}
+                  className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]"
+                >
+                  {bucket.entries.map((entry) => (
+                    <GalleryCard key={entry.id} entry={entry} schema={schema} />
+                  ))}
+                </ul>
+              </section>
+            ))}
+            <NewEntryCardWrapper
+              isCreating={isCreating}
+              onCreate={handleCreate}
+              standaloneRow
+            />
+          </div>
+        ) : (
+          <>
+            {entries.length === 0 && !loadingEntries && (
+              <p role="status" className="mb-2 text-sm text-muted-foreground">
+                No entries yet — create your first one
+              </p>
+            )}
+            <ul
+              role="list"
+              aria-label={`Gallery of ${entries.length} entries`}
+              className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]"
+            >
+              {entries.map((entry) => (
+                <GalleryCard key={entry.id} entry={entry} schema={schema} />
+              ))}
+              <NewEntryCard isCreating={isCreating} onCreate={handleCreate} />
+            </ul>
+          </>
+        )}
+
+        <div role="status" aria-live="polite" className="sr-only">
+          {announcement}
+        </div>
+
+        {entriesError && (
+          <div
+            role="alert"
+            className="mt-3 flex items-center justify-between gap-3 rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            <span>{entriesError}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setEntriesError(null)
+                void refetchEntries()
+              }}
+              className="rounded-md border border-destructive/40 px-2 py-1 text-xs text-destructive hover:bg-destructive/20 focus:outline-none focus:ring-2 focus:ring-ring"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+interface NewEntryCardProps {
+  isCreating: boolean
+  onCreate: () => void
+}
+
+/** The "+ New" button itself, no list-item wrapper. Used both inside
+ *  a `<li>` (flat ungrouped layout) and inside a plain `<div>` grid
+ *  (grouped layout's standalone row). */
+function NewEntryButton({ isCreating, onCreate }: NewEntryCardProps) {
+  return (
+    <button
+      type="button"
+      onClick={onCreate}
+      disabled={isCreating}
+      aria-busy={isCreating}
+      aria-label="Create new entry"
+      className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-background text-sm text-muted-foreground transition-colors duration-150 hover:border-foreground/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      {isCreating ? (
+        <Skeleton className="h-6 w-6 rounded-full" />
+      ) : (
+        <Plus className="h-6 w-6" aria-hidden />
+      )}
+      <span>{isCreating ? 'Creating…' : 'New entry'}</span>
+    </button>
+  )
+}
+
+/** "+ New" rendered as a `<li>` for use inside the flat `<ul>` grid
+ *  in ungrouped layout. */
+function NewEntryCard({ isCreating, onCreate }: NewEntryCardProps) {
+  return (
+    <li role="listitem" className="list-none">
+      <NewEntryButton isCreating={isCreating} onCreate={onCreate} />
+    </li>
+  )
+}
+
+interface NewEntryCardWrapperProps extends NewEntryCardProps {
+  standaloneRow: boolean
+}
+
+/**
+ * Renders a single "+ New" card outside the per-group grids in the
+ * grouped layout. Wraps it in its own grid so the card width matches
+ * the per-group card width visually.
+ *
+ * The wrapper uses a plain `<div>` (not a `<ul role>`) because the
+ * inner button already carries `aria-label="Create new entry"`;
+ * surrounding it with a labelled list makes SR users hear "Create
+ * new entry, list, 1 item, button Create new entry". The button
+ * also drops the `<li>` wrapper to avoid an orphan list-item outside
+ * any list.
+ */
+function NewEntryCardWrapper({ isCreating, onCreate, standaloneRow }: NewEntryCardWrapperProps) {
+  if (!standaloneRow) {
+    return <NewEntryCard isCreating={isCreating} onCreate={onCreate} />
+  }
+  return (
+    <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]">
+      <NewEntryButton isCreating={isCreating} onCreate={onCreate} />
+    </div>
+  )
+}
+
+function GallerySkeleton() {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Loading gallery entries"
+      className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]"
+    >
+      {Array.from({ length: 8 }).map((_, i) => (
+        <div
+          key={`skeleton-${i}`}
+          className="flex flex-col overflow-hidden rounded-lg border border-border bg-background"
+        >
+          <Skeleton className="aspect-video w-full rounded-none" />
+          <div className="flex flex-col gap-2 p-3">
+            <Skeleton className="h-4 w-3/4" />
+            <Skeleton className="h-3 w-1/2" />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}

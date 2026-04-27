@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react'
+import { isValid, parseISO } from 'date-fns'
 import {
   createEntry,
   getDefaultCollectionView,
   listFilteredCollectionEntries,
+  updateEntryValues,
   updateViewConfig,
 } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
@@ -29,6 +31,7 @@ import { CalendarGrid } from './CalendarGrid'
 import { DatePropertyPicker } from './DatePropertyPicker'
 import {
   formatUtcDate,
+  formatUtcDayKey,
   utcAddMonths,
   utcStartOfCurrentMonth,
 } from './calendarDate'
@@ -40,6 +43,10 @@ interface CalendarViewProps {
    *  toggles the view type via the toolbar, so the dispatch flips
    *  before the debounced PATCH + subscription roundtrip lands. */
   onViewTypeChange?: (next: ViewType) => void
+  /** Pushes a freshly-created entry into App.tsx's global `pages`
+   *  state so Breadcrumbs / sidebar reflect the new block before the
+   *  realtime subscription catches up. */
+  onEntryCreated?: (entry: Block) => void
 }
 
 /**
@@ -61,6 +68,7 @@ export function CalendarView({
   collection,
   onCollectionUpdated,
   onViewTypeChange,
+  onEntryCreated,
 }: CalendarViewProps) {
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
@@ -80,6 +88,7 @@ export function CalendarView({
 
   const localDirty = useRef(false)
   const mountedRef = useRef(true)
+  const preDragEntriesRef = useRef<Map<string, Block[]>>(new Map())
   useEffect(() => {
     mountedRef.current = true
     return () => {
@@ -292,6 +301,7 @@ export function CalendarView({
       refetchSeq.current++
       setEntries((prev) => prev.map((e) => (e.id === tempId ? created : e)))
       localDirty.current = false
+      onEntryCreated?.(created)
       navigate(`/page/${created.id}`)
     } catch (err) {
       if (!mountedRef.current) {
@@ -312,6 +322,115 @@ export function CalendarView({
 
   const handleChipClick = (entryId: string) => {
     navigate(`/page/${entryId}`)
+  }
+
+  // Drag-to-reschedule. Mirrors TimelineView's handleBarDrag flow:
+  // capture the pre-drag entries snapshot, optimistically rewrite the
+  // dragged entry's date axis value, fire the PATCH, and roll back
+  // the snapshot on failure. M14 no-op gate skips entries that
+  // already sit on the destination day to avoid pointless writes.
+  //
+  // Plain arrow function (not `useCallback`) because this lives below
+  // the `schemaResult.kind === 'error'` early return — wrapping it in
+  // a hook would violate `react-hooks/rules-of-hooks`. The handler is
+  // forwarded into `<CalendarGrid>` once per render, which is fine:
+  // CalendarGrid only re-renders when its props change, and the chip
+  // drag state is local to each chip anyway.
+  //
+  // Review patches landed here:
+  //   - HIGH: rapid second drag of the same entry MUST NOT overwrite
+  //     the in-flight pre-drag snapshot (Bug-1). Guard with a
+  //     `has(entryId)` early return — the drop is silently ignored;
+  //     the user's previous drag is still committing.
+  //   - HIGH: no-op gate via raw `slice(0, 10)` mis-classifies non-UTC
+  //     timezone-bearing ISO strings (a Paris evening like
+  //     `2026-04-15T23:30:00+02:00` has UTC day-key `2026-04-16`).
+  //     Use `formatUtcDayKey(parseISO(...))` to be consistent with the
+  //     rest of the calendar's UTC bucketing.
+  //   - HIGH: rollback path was non-idempotent — if the snapshot was
+  //     deleted by an interleaved success path, the `.catch` left the
+  //     UI mutated and `localDirty.current = false`, dropping the
+  //     user's intent. The early-return guard above ensures we only
+  //     ever have one in-flight drag per entry, so the snapshot is
+  //     always present in `.catch` (we deleted it explicitly only on
+  //     success).
+  const handleChipDrop = (entryId: string, newIso: string) => {
+    if (!dateAxisProperty) return
+    // Bug-1 guard: a previous drag of this entry is still committing.
+    // Drop the new gesture silently — the user can retry once the
+    // first PATCH resolves.
+    if (preDragEntriesRef.current.has(entryId)) return
+    const target = entries.find((e) => e.id === entryId)
+    if (!target) return
+    const values = target.properties.values
+    const currentRaw =
+      typeof values === 'object' && values !== null
+        ? (values as Record<string, unknown>)[dateAxisProperty.name]
+        : undefined
+    // No-op gate via UTC day-keys (was slice(0,10)). Both sides go
+    // through `formatUtcDayKey(parseISO(...))` so timezone-bearing
+    // strings normalise consistently.
+    let currentDayKey: string | null = null
+    if (typeof currentRaw === 'string' && currentRaw.length > 0) {
+      const parsed = parseISO(currentRaw)
+      if (isValid(parsed)) currentDayKey = formatUtcDayKey(parsed)
+    }
+    const parsedNew = parseISO(newIso)
+    if (!isValid(parsedNew)) return
+    const newDayKey = formatUtcDayKey(parsedNew)
+    if (currentDayKey === newDayKey) return // M14 no-op gate
+    preDragEntriesRef.current.set(entryId, entries)
+    refetchSeq.current++
+    setEntries((prev) =>
+      prev.map((e) =>
+        e.id === entryId
+          ? {
+              ...e,
+              properties: {
+                ...e.properties,
+                values: {
+                  ...((e.properties.values as Record<string, unknown>) ?? {}),
+                  [dateAxisProperty.name]: newIso,
+                },
+              },
+            }
+          : e,
+      ),
+    )
+    localDirty.current = true
+    const title = blockTitle(target, 'Untitled')
+    const newDateLabel = formatUtcDate(parsedNew, 'd MMMM yyyy')
+    setAnnouncement(`Moved ${title} to ${newDateLabel}`)
+    updateEntryValues(entryId, {
+      [dateAxisProperty.name]: newIso,
+    } satisfies EntryValues)
+      .then((updated) => {
+        preDragEntriesRef.current.delete(entryId)
+        if (!mountedRef.current) {
+          localDirty.current = false
+          return
+        }
+        refetchSeq.current++
+        setEntries((prev) =>
+          prev.map((e) => (e.id === entryId ? updated : e)),
+        )
+        localDirty.current = false
+      })
+      .catch((err) => {
+        const snapshot = preDragEntriesRef.current.get(entryId)
+        preDragEntriesRef.current.delete(entryId)
+        if (!mountedRef.current) {
+          localDirty.current = false
+          return
+        }
+        // Always restore — the Bug-1 guard above guarantees the
+        // snapshot is still present in this branch (it is only
+        // deleted on success or on this catch path itself).
+        if (snapshot) setEntries(snapshot)
+        localDirty.current = false
+        setAnnouncement(`Move cancelled, ${title} returned`)
+        toast.error(errorMessage(err, 'Failed to reschedule entry'))
+      })
   }
 
   const monthLabel = formatUtcDate(currentMonth, 'LLLL yyyy')
@@ -374,42 +493,44 @@ export function CalendarView({
           />
         ) : (
           <section role="region" aria-label="Calendar view">
-            <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <div className="flex items-baseline gap-3">
+                <h2 className="text-lg font-semibold capitalize text-foreground">
+                  {monthLabel}
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  {entries.length === 0
+                    ? '0 entries'
+                    : entries.length === 1
+                      ? '1 entry'
+                      : `${entries.length} entries`}
+                </p>
+              </div>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => goToMonth(utcAddMonths(currentMonth, -1))}
-                  aria-label="Previous month"
-                  className="rounded border border-border bg-background p-1.5 text-muted-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
-                >
-                  <ChevronLeft className="h-4 w-4" aria-hidden />
-                </button>
-                <button
-                  type="button"
                   onClick={() => goToMonth(utcStartOfCurrentMonth())}
-                  className="rounded border border-border bg-background px-2 py-1 text-xs text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="rounded border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   Today
                 </button>
                 <button
                   type="button"
+                  onClick={() => goToMonth(utcAddMonths(currentMonth, -1))}
+                  aria-label="Previous month"
+                  className="rounded border border-border bg-background p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden />
+                </button>
+                <button
+                  type="button"
                   onClick={() => goToMonth(utcAddMonths(currentMonth, 1))}
                   aria-label="Next month"
-                  className="rounded border border-border bg-background p-1.5 text-muted-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="rounded border border-border bg-background p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <ChevronRight className="h-4 w-4" aria-hidden />
                 </button>
               </div>
-              <h2 className="text-sm font-medium capitalize text-foreground">
-                {monthLabel}
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                {entries.length === 0
-                  ? '0 entries'
-                  : entries.length === 1
-                    ? '1 entry'
-                    : `${entries.length} entries`}
-              </p>
             </div>
 
             {loadingEntries && entries.length === 0 ? (
@@ -418,9 +539,11 @@ export function CalendarView({
               <CalendarGrid
                 entries={entries}
                 dateAxisProperty={dateAxisProperty}
+                schema={schema}
                 currentMonth={currentMonth}
                 onCellClick={handleCellClick}
                 onChipClick={handleChipClick}
+                onChipDrop={handleChipDrop}
                 onMonthChange={(direction) =>
                   goToMonth(utcAddMonths(currentMonth, direction))
                 }
@@ -505,7 +628,7 @@ function CalendarSkeleton() {
           {Array.from({ length: 7 }).map((_, col) => (
             <div
               key={`cell-${row}-${col}`}
-              className="min-h-[88px] border-b border-r border-border p-1.5"
+              className="min-h-[112px] border-b border-r border-border p-1.5"
             >
               <Skeleton className="h-3 w-4" />
             </div>

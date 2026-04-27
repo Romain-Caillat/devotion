@@ -8,6 +8,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { TableView } from './TableView'
 import { KanbanView } from './KanbanView'
 import { CalendarView } from './CalendarView'
+import { GalleryView } from './GalleryView'
+import { TimelineView } from './TimelineView'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 
 /**
@@ -25,7 +27,18 @@ import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
  * surfaced as a toast and an inline error UI but still let the user
  * navigate manually via the sidebar.
  */
-export function DatabaseView() {
+interface DatabaseViewProps {
+  /**
+   * Bubbles freshly-created entries back up to App.tsx so the global
+   * `pages` state (used by Breadcrumbs, the sidebar tree, mentions)
+   * reflects the new block immediately — without waiting for the
+   * realtime subscription. Optional so existing tests that mount
+   * DatabaseView in isolation don't have to wire it up.
+   */
+  onPageCreated?: (page: Block) => void
+}
+
+export function DatabaseView({ onPageCreated }: DatabaseViewProps = {}) {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [collection, setCollection] = useState<Block | null>(null)
@@ -223,6 +236,7 @@ export function DatabaseView() {
         collection={collection}
         onCollectionUpdated={handleCollectionUpdated}
         onViewTypeChange={handleViewTypeChange}
+        onEntryCreated={onPageCreated}
       />
     )
   }
@@ -232,6 +246,27 @@ export function DatabaseView() {
         collection={collection}
         onCollectionUpdated={handleCollectionUpdated}
         onViewTypeChange={handleViewTypeChange}
+        onEntryCreated={onPageCreated}
+      />
+    )
+  }
+  if (viewType === 'gallery') {
+    return (
+      <GalleryView
+        collection={collection}
+        onCollectionUpdated={handleCollectionUpdated}
+        onViewTypeChange={handleViewTypeChange}
+        onEntryCreated={onPageCreated}
+      />
+    )
+  }
+  if (viewType === 'timeline') {
+    return (
+      <TimelineView
+        collection={collection}
+        onCollectionUpdated={handleCollectionUpdated}
+        onViewTypeChange={handleViewTypeChange}
+        onEntryCreated={onPageCreated}
       />
     )
   }
@@ -240,6 +275,7 @@ export function DatabaseView() {
       collection={collection}
       onCollectionUpdated={handleCollectionUpdated}
       onViewTypeChange={handleViewTypeChange}
+      onEntryCreated={onPageCreated}
     />
   )
 }

@@ -142,6 +142,23 @@ function Layout() {
     setPages((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
   }, [])
 
+  // Optimistically push a freshly-created page into the in-memory tree
+  // so consumers that depend on `pages` (Breadcrumbs in PageView, the
+  // sidebar tree, the @-mention picker) reflect the new block the
+  // instant the user lands on `/page/{id}` — instead of waiting for the
+  // realtime subscription round-trip. Used for entries created from a
+  // database view (Calendar / Timeline lane click, etc.) AND for
+  // sub-pages created from inside the editor.
+  //
+  // De-duplicated against the existing list so the realtime event that
+  // arrives a few ms later does not insert a second copy.
+  const handlePageCreated = useCallback((newPage: Block) => {
+    setPages((prev) => {
+      if (prev.some((p) => p.id === newPage.id)) return prev
+      return [...prev, newPage]
+    })
+  }, [])
+
   const handleMovePage = useCallback(
     async (id: string, parentId: string | null, sortOrder: number) => {
       // Collections cannot be re-parented / re-ordered via drag today —
@@ -292,15 +309,16 @@ function Layout() {
             element={
               <PageView
                 onPageUpdated={handlePageUpdated}
-                onPageCreated={(newPage) => {
-                  setPages((prev) => [...prev, newPage])
-                }}
+                onPageCreated={handlePageCreated}
                 pages={pages}
                 onSelectPage={handleSelectPage}
               />
             }
           />
-          <Route path="database/:id" element={<DatabaseView />} />
+          <Route
+            path="database/:id"
+            element={<DatabaseView onPageCreated={handlePageCreated} />}
+          />
           <Route
             path="trash"
             element={

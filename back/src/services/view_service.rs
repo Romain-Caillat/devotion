@@ -124,6 +124,8 @@ pub async fn update_view_config(
             devotion_shared::models::view::ViewType::Table => "table",
             devotion_shared::models::view::ViewType::Kanban => "kanban",
             devotion_shared::models::view::ViewType::Calendar => "calendar",
+            devotion_shared::models::view::ViewType::Gallery => "gallery",
+            devotion_shared::models::view::ViewType::Timeline => "timeline",
         };
         obj.insert(
             "viewType".to_string(),
@@ -231,8 +233,18 @@ fn validate_group_by(
     // Calendar. Calendar requires a Date property; every other view
     // (Table, Kanban) keeps the Story 2.4/2.5 rule of requiring a
     // Select property.
+    //
+    // Story 2.7 — Gallery (Story 2.7) supports optional Select-typed
+    // grouping (cards split into sections per option). It intentionally
+    // inherits the catch-all `_` arm below; setting groupBy to a
+    // non-Select property still 400s, matching Table/Kanban semantics.
+    //
+    // Story 2.8 — Timeline reuses `groupBy` as the Date axis selector,
+    // identical to Calendar. Explicit arm so a future reader doesn't
+    // mistake Timeline's Date semantics for Gallery's catch-all Select.
     let (expected, expected_label) = match view_type {
         ViewType::Calendar => (PropertyType::Date, "date"),
+        ViewType::Timeline => (PropertyType::Date, "date"),
         _ => (PropertyType::Select, "select"),
     };
     if property.property_type != expected {
@@ -597,5 +609,114 @@ mod tests {
             }
             _ => panic!("expected ValidationError"),
         }
+    }
+
+    // ============================================================
+    // Story 2.7 — Gallery viewType groupBy validation
+    // ============================================================
+
+    #[test]
+    fn validate_view_config_gallery_accepts_select_group_by() {
+        // Gallery inherits the catch-all `_ => Select` arm. groupBy
+        // pointing at a Select property is valid.
+        let schema = schema_with_date();
+        let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Gallery,
+            filters: vec![],
+            sorts: vec![],
+            group_by: Some("Status".to_string()),
+        };
+        validate_view_config(&schema, &config).unwrap();
+    }
+
+    #[test]
+    fn validate_view_config_gallery_rejects_date_group_by() {
+        // Gallery rejects Date-typed groupBy (the Calendar carve-out
+        // is the only Date-typed exception).
+        let schema = schema_with_date();
+        let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Gallery,
+            filters: vec![],
+            sorts: vec![],
+            group_by: Some("Due".to_string()),
+        };
+        let err = validate_view_config(&schema, &config).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => {
+                assert!(msg.contains("select"), "msg: {msg}");
+                assert!(msg.contains("date"), "msg: {msg}");
+                assert!(msg.contains("Due"), "msg: {msg}");
+            }
+            _ => panic!("expected ValidationError"),
+        }
+    }
+
+    #[test]
+    fn validate_view_config_gallery_with_no_group_by_passes() {
+        // Gallery has no required axis property — the ungrouped
+        // case is the common one and must pass validation.
+        let schema = schema_with_date();
+        let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Gallery,
+            filters: vec![],
+            sorts: vec![],
+            group_by: None,
+        };
+        validate_view_config(&schema, &config).unwrap();
+    }
+
+    // ============================================================
+    // Story 2.8 — Timeline viewType groupBy validation
+    // ============================================================
+
+    #[test]
+    fn validate_view_config_timeline_accepts_date_group_by() {
+        // Timeline mirrors Calendar: groupBy doubles as the Date
+        // axis selector. Date-typed groupBy is the canonical case.
+        let schema = schema_with_date();
+        let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Timeline,
+            filters: vec![],
+            sorts: vec![],
+            group_by: Some("Due".to_string()),
+        };
+        validate_view_config(&schema, &config).unwrap();
+    }
+
+    #[test]
+    fn validate_view_config_timeline_rejects_select_group_by() {
+        // Pointing Timeline's groupBy at a Select property must 400 —
+        // Timeline requires a Date property.
+        let schema = schema_with_date();
+        let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Timeline,
+            filters: vec![],
+            sorts: vec![],
+            group_by: Some("Status".to_string()),
+        };
+        let err = validate_view_config(&schema, &config).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => {
+                assert!(msg.contains("date"), "msg: {msg}");
+                assert!(msg.contains("select"), "msg: {msg}");
+                assert!(msg.contains("Status"), "msg: {msg}");
+            }
+            _ => panic!("expected ValidationError"),
+        }
+    }
+
+    #[test]
+    fn validate_view_config_timeline_with_no_group_by_passes() {
+        // Validation does not reject the missing-axis case — the
+        // frontend surfaces the empty-state UI when no Date property
+        // exists or none is selected.
+        let schema = schema_with_date();
+        let config = ViewConfig {
+            view_type: devotion_shared::models::view::ViewType::Timeline,
+            filters: vec![],
+            sorts: vec![],
+            group_by: None,
+        };
+        validate_view_config(&schema, &config).unwrap();
     }
 }

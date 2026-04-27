@@ -1,0 +1,79 @@
+import { useNavigate } from 'react-router'
+import { Image as ImageIcon } from 'lucide-react'
+import { blockCover, type Block, type Property } from '@/lib/types'
+import { blockTitle } from '@/lib/utils'
+import { CellRenderer } from './cells'
+import { pickPreviews } from './cardPreviews'
+
+interface GalleryCardProps {
+  entry: Block
+  schema: Property[]
+}
+
+/**
+ * Story 2.7 — one card in the Gallery grid. Pure-presentational.
+ *
+ * Layout: cover (16:9 aspect) → title → up to 3 property previews.
+ * Cover is read from `properties.cover` via `blockCover()` (already
+ * set by the full-page editor's `PageCover`); when null, render a
+ * neutral placeholder icon. The whole card is a `<button>` that
+ * navigates to the entry's full page on click.
+ */
+export function GalleryCard({ entry, schema }: GalleryCardProps) {
+  const navigate = useNavigate()
+  const title = blockTitle(entry, 'Untitled')
+  const cover = blockCover(entry)
+  const previews = pickPreviews(entry, schema)
+
+  return (
+    <li role="listitem" className="list-none">
+      <button
+        type="button"
+        onClick={() => navigate(`/page/${entry.id}`)}
+        aria-label={`${title} — open`}
+        className="group flex w-full flex-col overflow-hidden rounded-lg border border-border bg-background text-left shadow-sm transition-all duration-150 hover:border-foreground/20 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <div className="aspect-video w-full overflow-hidden rounded-t-lg bg-muted">
+          {cover ? (
+            // Cover is decorative — the wrapping <button> already
+            // announces the title via aria-label, so a non-empty alt
+            // would duplicate the visible title text below
+            // (axe-core `image-redundant-alt`).
+            <img
+              src={cover}
+              alt=""
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center" aria-hidden>
+              <ImageIcon className="h-8 w-8 text-muted-foreground" />
+            </div>
+          )}
+        </div>
+        <span className="block truncate px-3 pt-2 text-sm font-medium text-foreground">
+          {title}
+        </span>
+        {previews.length > 0 && (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-2 px-3 pb-3 pt-1 text-xs text-muted-foreground">
+            {previews.map(({ property, value }) => (
+              <div key={property.name} className="contents">
+                <dt className="truncate">{property.name}</dt>
+                <dd className="truncate">
+                  <CellRenderer
+                    property={property}
+                    value={value}
+                    onCommit={NOOP}
+                    ariaLabel={`${property.name}: preview`}
+                    variant="card"
+                  />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </button>
+    </li>
+  )
+}
+
+const NOOP = () => {}

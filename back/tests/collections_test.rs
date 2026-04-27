@@ -3134,14 +3134,14 @@ async fn update_view_config_rejects_unknown_view_type() {
             .unwrap();
     let app = app(pool);
 
-    // `gallery` and `timeline` ship in Stories 2.7-2.8 — until then
-    // they MUST be rejected so a stale wire string never silently
-    // resolves to a wrong variant.
+    // Story 2.8 — Timeline now ships, so the historical placeholder
+    // probe is recycled to a synthetic invalid name. The negative
+    // gate still fires for arbitrary unknown wire strings.
     let response = app
         .oneshot(patch_view_config(
             &view.id.to_string(),
             serde_json::json!({
-                "viewType": "gallery",
+                "viewType": "foobar",
                 "filters": [],
                 "sorts": [],
                 "groupBy": null,
@@ -3213,6 +3213,207 @@ async fn update_view_config_calendar_rejects_select_group_by() {
     let json = read_json(response).await;
     let msg = json["error"]["message"].as_str().unwrap();
     assert!(msg.contains("date"), "msg: {msg}");
+}
+
+// ============================================================
+// Story 2.7 — Gallery viewType integration tests
+// ============================================================
+
+#[tokio::test]
+async fn update_view_config_sets_gallery_view_type() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // Gallery accepts an optional Select-typed groupBy (cards split
+    // into per-option sections). On a collection with a Status
+    // (Select) column the PATCH must round-trip cleanly.
+    let collection_id = setup_collection_with_select(&pool).await;
+    let view =
+        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+            .await
+            .unwrap();
+    let app = app(pool);
+
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "viewType": "gallery",
+                "filters": [],
+                "sorts": [],
+                "groupBy": "Status",
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let json = read_json(response).await;
+    assert_eq!(json["data"]["properties"]["viewType"], "gallery");
+    assert_eq!(json["data"]["properties"]["groupBy"], "Status");
+}
+
+#[tokio::test]
+async fn update_view_config_gallery_with_no_group_by_passes() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // Gallery has no required axis property — the ungrouped case
+    // is the common one and must succeed.
+    let collection_id = setup_collection_with_select(&pool).await;
+    let view =
+        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+            .await
+            .unwrap();
+    let app = app(pool);
+
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "viewType": "gallery",
+                "filters": [],
+                "sorts": [],
+                "groupBy": null,
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let json = read_json(response).await;
+    assert_eq!(json["data"]["properties"]["viewType"], "gallery");
+}
+
+#[tokio::test]
+async fn update_view_config_gallery_rejects_date_group_by() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // Gallery rejects Date-typed groupBy (the Calendar carve-out is
+    // the only Date-typed exception).
+    let collection_id = setup_collection_with_date(&pool).await;
+    let view =
+        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+            .await
+            .unwrap();
+    let app = app(pool);
+
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "viewType": "gallery",
+                "filters": [],
+                "sorts": [],
+                "groupBy": "Due",
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    let msg = json["error"]["message"].as_str().unwrap();
+    assert!(msg.contains("select"), "msg: {msg}");
+    assert!(msg.contains("date"), "msg: {msg}");
+}
+
+// ============================================================
+// Story 2.8 — Timeline viewType integration tests
+// ============================================================
+
+#[tokio::test]
+async fn update_view_config_sets_timeline_view_type() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // Timeline mirrors Calendar: groupBy is the Date axis selector.
+    // PATCH must round-trip cleanly when the property is Date-typed.
+    let collection_id = setup_collection_with_date(&pool).await;
+    let view =
+        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+            .await
+            .unwrap();
+    let app = app(pool);
+
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "viewType": "timeline",
+                "filters": [],
+                "sorts": [],
+                "groupBy": "Due",
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let json = read_json(response).await;
+    assert_eq!(json["data"]["properties"]["viewType"], "timeline");
+    assert_eq!(json["data"]["properties"]["groupBy"], "Due");
+}
+
+#[tokio::test]
+async fn update_view_config_timeline_with_no_group_by_passes() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // Validation accepts Timeline + groupBy null — the frontend
+    // surfaces the empty-state UI when no Date axis is resolved.
+    let collection_id = setup_collection_with_date(&pool).await;
+    let view =
+        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+            .await
+            .unwrap();
+    let app = app(pool);
+
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "viewType": "timeline",
+                "filters": [],
+                "sorts": [],
+                "groupBy": null,
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let json = read_json(response).await;
+    assert_eq!(json["data"]["properties"]["viewType"], "timeline");
+}
+
+#[tokio::test]
+async fn update_view_config_timeline_rejects_select_group_by() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // Timeline requires a Date-typed groupBy; pointing it at a Select
+    // property must 400, mirroring Calendar's rule.
+    let collection_id = setup_collection_with_select(&pool).await;
+    let view =
+        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+            .await
+            .unwrap();
+    let app = app(pool);
+
+    let response = app
+        .oneshot(patch_view_config(
+            &view.id.to_string(),
+            serde_json::json!({
+                "viewType": "timeline",
+                "filters": [],
+                "sorts": [],
+                "groupBy": "Status",
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    let msg = json["error"]["message"].as_str().unwrap();
+    assert!(msg.contains("date"), "msg: {msg}");
+    assert!(msg.contains("Status"), "msg: {msg}");
 }
 
 #[tokio::test]

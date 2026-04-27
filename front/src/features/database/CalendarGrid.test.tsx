@@ -1,5 +1,11 @@
 import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+
+// Defensive restore — see CalendarView.test.tsx for rationale.
+const ORIGINAL_ELEMENT_FROM_POINT = document.elementFromPoint
+afterEach(() => {
+  document.elementFromPoint = ORIGINAL_ELEMENT_FROM_POINT
+})
 import axe from 'axe-core'
 import { CalendarGrid } from './CalendarGrid'
 import type { Block, Property } from '@/lib/types'
@@ -246,5 +252,264 @@ describe('CalendarGrid', () => {
     )
     const results = await axe.run(container)
     expect(results.violations).toEqual([])
+  })
+
+  // Notion-style features added on top of Story 2.6:
+  //   1. Drag-and-drop reschedule (chip → cell)
+  //   2. Colour coding from the first Select property
+  //   3. Secondary property values shown under the chip title
+  describe('Notion-style enhancements', () => {
+    const statusProp: Property = {
+      name: 'Status',
+      type: 'select',
+      options: [
+        { id: 'opt-todo', name: 'Todo', color: 'gray' },
+        { id: 'opt-doing', name: 'Doing', color: 'blue' },
+        { id: 'opt-done', name: 'Done', color: 'green' },
+      ],
+    }
+    const priorityProp: Property = { name: 'Priority', type: 'text' }
+
+    function entryWith(
+      id: string,
+      title: string,
+      due: string,
+      extra: Record<string, unknown>,
+    ): Block {
+      return {
+        ...entry(id, title, due),
+        properties: { title, values: { Due: due, ...extra } },
+      }
+    }
+
+    it('chip background uses the OptionColor of the first Select property', () => {
+      render(
+        <CalendarGrid
+          entries={[
+            entryWith('e1', 'Doing thing', '2026-04-15T00:00:00Z', {
+              Status: 'Doing',
+            }),
+          ]}
+          dateAxisProperty={dueProp}
+          schema={[
+            { name: 'Title', type: 'text' },
+            dueProp,
+            statusProp,
+          ]}
+          currentMonth={APRIL_2026}
+          today={TODAY_15_APRIL}
+          onCellClick={vi.fn()}
+          onChipClick={vi.fn()}
+        />,
+      )
+      const chip = screen.getByRole('button', { name: 'Open Doing thing' })
+      // The Select option named "Doing" has `color: 'blue'` → the chip
+      // gets the blue palette classes from optionColors.ts.
+      expect(chip.className).toMatch(/bg-blue-100/)
+      // And NOT the legacy primary tint.
+      expect(chip.className).not.toMatch(/bg-primary\/10/)
+    })
+
+    it('falls back to the legacy primary chip when no Select property exists', () => {
+      render(
+        <CalendarGrid
+          entries={[entry('e1', 'Plain', '2026-04-15T00:00:00Z')]}
+          dateAxisProperty={dueProp}
+          schema={[{ name: 'Title', type: 'text' }, dueProp]}
+          currentMonth={APRIL_2026}
+          today={TODAY_15_APRIL}
+          onCellClick={vi.fn()}
+          onChipClick={vi.fn()}
+        />,
+      )
+      const chip = screen.getByRole('button', { name: 'Open Plain' })
+      expect(chip.className).toMatch(/bg-primary\/10/)
+    })
+
+    it('renders secondary property values under the chip title', () => {
+      render(
+        <CalendarGrid
+          entries={[
+            entryWith('e1', 'Task A', '2026-04-15T00:00:00Z', {
+              Priority: 'High',
+            }),
+          ]}
+          dateAxisProperty={dueProp}
+          schema={[
+            { name: 'Title', type: 'text' },
+            dueProp,
+            priorityProp,
+          ]}
+          currentMonth={APRIL_2026}
+          today={TODAY_15_APRIL}
+          onCellClick={vi.fn()}
+          onChipClick={vi.fn()}
+        />,
+      )
+      // The chip's button has the title; the secondary value
+      // ("High") sits inside the same button as a sibling span.
+      const chip = screen.getByRole('button', { name: 'Open Task A' })
+      expect(chip).toHaveTextContent('Task A')
+      expect(chip).toHaveTextContent('High')
+    })
+
+    it('skips secondary properties whose value is empty', () => {
+      render(
+        <CalendarGrid
+          entries={[
+            entryWith('e1', 'Task A', '2026-04-15T00:00:00Z', {
+              // Priority deliberately omitted — chip should NOT show
+              // an empty placeholder.
+            }),
+          ]}
+          dateAxisProperty={dueProp}
+          schema={[
+            { name: 'Title', type: 'text' },
+            dueProp,
+            priorityProp,
+          ]}
+          currentMonth={APRIL_2026}
+          today={TODAY_15_APRIL}
+          onCellClick={vi.fn()}
+          onChipClick={vi.fn()}
+        />,
+      )
+      const chip = screen.getByRole('button', { name: 'Open Task A' })
+      expect(chip).toHaveTextContent('Task A')
+      expect(chip).not.toHaveTextContent(/Priority/)
+    })
+
+    it('drag-drops a chip onto a different cell and emits onChipDrop with snapped UTC midnight ISO', () => {
+      const onChipClick = vi.fn()
+      const onChipDrop = vi.fn()
+      render(
+        <CalendarGrid
+          entries={[entry('e1', 'Movable', '2026-04-15T00:00:00Z')]}
+          dateAxisProperty={dueProp}
+          schema={[{ name: 'Title', type: 'text' }, dueProp]}
+          currentMonth={APRIL_2026}
+          today={TODAY_15_APRIL}
+          onCellClick={vi.fn()}
+          onChipClick={onChipClick}
+          onChipDrop={onChipDrop}
+        />,
+      )
+      const chip = screen.getByRole('button', { name: 'Open Movable' })
+      // Stub elementFromPoint so the drop resolution lands on the
+      // 2026-04-22 cell. JSDOM does not implement element-point
+      // hit-testing.
+      const targetCell = document.querySelector(
+        '[data-day-key="2026-04-22"]',
+      ) as HTMLElement
+      expect(targetCell).toBeTruthy()
+      // JSDOM does not implement elementFromPoint — assign directly.
+      // Restoration handled by module-level afterEach.
+      document.elementFromPoint = vi.fn().mockReturnValue(targetCell) as unknown as typeof document.elementFromPoint
+
+      fireEvent.pointerDown(chip, { pointerId: 1, isPrimary: true, clientX: 100, clientY: 100, button: 0 })
+      fireEvent.pointerMove(chip, { pointerId: 1, clientX: 110, clientY: 110 })
+      fireEvent.pointerUp(chip, { pointerId: 1, clientX: 200, clientY: 250 })
+
+      expect(onChipDrop).toHaveBeenCalledWith('e1', '2026-04-22T00:00:00Z')
+
+      // The synthetic click that real browsers fire after a
+      // pointerdown→pointerup sequence MUST be suppressed by the
+      // production `didDragRef` guard. JSDOM does not synthesise this
+      // click on its own; we trigger it manually to exercise the
+      // guard. Without the guard the user would navigate away the
+      // moment they dropped a chip.
+      fireEvent.click(chip)
+      expect(onChipClick).not.toHaveBeenCalled()
+    })
+
+    it('drop into empty space (elementFromPoint returns null) cancels — no onChipDrop, no navigate', () => {
+      const onChipClick = vi.fn()
+      const onChipDrop = vi.fn()
+      render(
+        <CalendarGrid
+          entries={[entry('e1', 'Maybe move', '2026-04-15T00:00:00Z')]}
+          dateAxisProperty={dueProp}
+          schema={[{ name: 'Title', type: 'text' }, dueProp]}
+          currentMonth={APRIL_2026}
+          today={TODAY_15_APRIL}
+          onCellClick={vi.fn()}
+          onChipClick={onChipClick}
+          onChipDrop={onChipDrop}
+        />,
+      )
+      const chip = screen.getByRole('button', { name: 'Open Maybe move' })
+      // Pointer up past the viewport — `elementFromPoint` returns
+      // `null` and the production code MUST treat this as a
+      // cancelled drag (no PATCH, no synthetic-click navigation).
+      document.elementFromPoint = vi.fn().mockReturnValue(null) as unknown as typeof document.elementFromPoint
+      fireEvent.pointerDown(chip, { pointerId: 1, isPrimary: true, clientX: 100, clientY: 100, button: 0 })
+      fireEvent.pointerMove(chip, { pointerId: 1, clientX: 200, clientY: 200 })
+      fireEvent.pointerUp(chip, { pointerId: 1, clientX: 200, clientY: 200 })
+      fireEvent.click(chip)
+      expect(onChipDrop).not.toHaveBeenCalled()
+      expect(onChipClick).not.toHaveBeenCalled()
+    })
+
+    it('a sub-threshold pointer movement (<5px) fires onClick (navigate), NOT onChipDrop', () => {
+      const onChipClick = vi.fn()
+      const onChipDrop = vi.fn()
+      render(
+        <CalendarGrid
+          entries={[entry('e1', 'Tiny move', '2026-04-15T00:00:00Z')]}
+          dateAxisProperty={dueProp}
+          schema={[{ name: 'Title', type: 'text' }, dueProp]}
+          currentMonth={APRIL_2026}
+          today={TODAY_15_APRIL}
+          onCellClick={vi.fn()}
+          onChipClick={onChipClick}
+          onChipDrop={onChipDrop}
+        />,
+      )
+      const chip = screen.getByRole('button', { name: 'Open Tiny move' })
+      fireEvent.pointerDown(chip, { pointerId: 1, isPrimary: true, clientX: 100, clientY: 100, button: 0 })
+      // 3px movement — under the 5px activation threshold; no drag
+      // state crosses, so didDragRef stays false.
+      fireEvent.pointerMove(chip, { pointerId: 1, clientX: 102, clientY: 102 })
+      fireEvent.pointerUp(chip, { pointerId: 1, clientX: 102, clientY: 102 })
+      // JSDOM does not synthesise the click after pointerup — fire
+      // it manually to exercise the click handler. In a real browser
+      // this would happen automatically; the assertion below proves
+      // the click handler navigates only when `didDragRef` is false.
+      fireEvent.click(chip)
+      expect(onChipDrop).not.toHaveBeenCalled()
+      expect(onChipClick).toHaveBeenCalledWith('e1')
+    })
+
+    it('rejects non-primary pointers (multitouch / pen) — drag never starts', () => {
+      const onChipDrop = vi.fn()
+      render(
+        <CalendarGrid
+          entries={[entry('e1', 'Multitouch', '2026-04-15T00:00:00Z')]}
+          dateAxisProperty={dueProp}
+          schema={[{ name: 'Title', type: 'text' }, dueProp]}
+          currentMonth={APRIL_2026}
+          today={TODAY_15_APRIL}
+          onCellClick={vi.fn()}
+          onChipClick={vi.fn()}
+          onChipDrop={onChipDrop}
+        />,
+      )
+      const chip = screen.getByRole('button', { name: 'Open Multitouch' })
+      // A second-finger touch arrives with isPrimary=false. The
+      // production code must reject it so the drag for the FIRST
+      // pointer (not modeled here) is not hijacked. Without the
+      // guard, dragState.current.pointerId would be overwritten and
+      // the original drag's pointerup would be silently dropped.
+      fireEvent.pointerDown(chip, {
+        pointerId: 2,
+        isPrimary: false,
+        clientX: 100,
+        clientY: 100,
+        button: 0,
+      })
+      fireEvent.pointerMove(chip, { pointerId: 2, clientX: 200, clientY: 200 })
+      fireEvent.pointerUp(chip, { pointerId: 2, clientX: 200, clientY: 200 })
+      expect(onChipDrop).not.toHaveBeenCalled()
+    })
   })
 })

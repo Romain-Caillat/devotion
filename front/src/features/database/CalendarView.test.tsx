@@ -23,6 +23,10 @@ vi.mock('@/lib/api', () => ({
   addProperty: vi.fn(),
   createEntry: vi.fn(),
   updateEntryValues: vi.fn(),
+  // The api module re-exports updateEntryValues from a separate file in
+  // the real build; the mock above stands in for both the named import
+  // we use directly in CalendarView and any indirect re-imports the
+  // helper layer might add later.
   listFilteredCollectionEntries: vi.fn(async () => []),
   getDefaultCollectionView: vi.fn(),
   updateViewConfig: vi.fn(),
@@ -45,6 +49,7 @@ import {
   createEntry,
   getDefaultCollectionView,
   listFilteredCollectionEntries,
+  updateEntryValues,
   updateViewConfig,
 } from '@/lib/api'
 
@@ -128,11 +133,23 @@ beforeEach(() => {
   vi.mocked(getDefaultCollectionView).mockResolvedValue(makeView())
   vi.mocked(updateViewConfig).mockResolvedValue(makeView())
   vi.mocked(createEntry).mockReset()
+  vi.mocked(updateEntryValues).mockReset()
   navigateMock.mockReset()
 })
 
+// Snapshot the original `elementFromPoint` once at module load so
+// per-test stubs can be reverted cleanly even when an assertion
+// throws between the stub and the explicit restore line. JSDOM
+// returns `undefined` for this property — the assignment back to
+// `undefined` mirrors the original state.
+const ORIGINAL_ELEMENT_FROM_POINT = document.elementFromPoint
+
 afterEach(() => {
   vi.useRealTimers()
+  // Defensive restore — if a test stubbed `elementFromPoint` and
+  // bailed mid-flight (e.g., expectation throw), revert here so the
+  // next test starts clean. No-op when the test left it untouched.
+  document.elementFromPoint = ORIGINAL_ELEMENT_FROM_POINT
 })
 
 describe('CalendarView', () => {
@@ -314,5 +331,144 @@ describe('CalendarView', () => {
     await screen.findByRole('grid')
     const results = await axe.run(container)
     expect(results.violations).toEqual([])
+  })
+
+  // Notion-style: drag a chip onto a different cell → optimistic
+  // update + PATCH the date axis property + rollback on failure.
+  describe('drag-and-drop reschedule', () => {
+    it('drops a chip on a different cell and PATCHes the new date', async () => {
+      const original = makeEntry('e1', 'Movable', { Due: '2026-04-15T00:00:00Z' })
+      const updated = makeEntry('e1', 'Movable', { Due: '2026-04-22T00:00:00Z' })
+      vi.mocked(listFilteredCollectionEntries).mockResolvedValue([original])
+      vi.mocked(updateEntryValues).mockResolvedValue(updated)
+      render(
+        withRouter(
+          <CalendarView
+            collection={makeCollection()}
+            onCollectionUpdated={vi.fn()}
+          />,
+        ),
+      )
+      const chip = await screen.findByRole('button', { name: 'Open Movable' })
+      const targetCell = document.querySelector(
+        '[data-day-key="2026-04-22"]',
+      ) as HTMLElement
+      expect(targetCell).toBeTruthy()
+      // Restored by the module-level `afterEach`.
+      document.elementFromPoint = vi.fn().mockReturnValue(targetCell) as unknown as typeof document.elementFromPoint
+
+      fireEvent.pointerDown(chip, { pointerId: 1, isPrimary: true, clientX: 100, clientY: 100, button: 0 })
+      fireEvent.pointerMove(chip, { pointerId: 1, clientX: 200, clientY: 200 })
+      fireEvent.pointerUp(chip, { pointerId: 1, clientX: 200, clientY: 200 })
+
+      await waitFor(() => {
+        expect(updateEntryValues).toHaveBeenCalledWith('e1', {
+          Due: '2026-04-22T00:00:00Z',
+        })
+      })
+      // No navigate (drag, not click).
+      expect(navigateMock).not.toHaveBeenCalled()
+      // Restoration handled by module-level afterEach
+    })
+
+    it('drops a chip back on the SAME cell — no PATCH (no-op gate)', async () => {
+      const original = makeEntry('e1', 'Stays', { Due: '2026-04-15T00:00:00Z' })
+      vi.mocked(listFilteredCollectionEntries).mockResolvedValue([original])
+      render(
+        withRouter(
+          <CalendarView
+            collection={makeCollection()}
+            onCollectionUpdated={vi.fn()}
+          />,
+        ),
+      )
+      const chip = await screen.findByRole('button', { name: 'Open Stays' })
+      const sameCell = document.querySelector(
+        '[data-day-key="2026-04-15"]',
+      ) as HTMLElement
+      // Restored by the module-level `afterEach`.
+      document.elementFromPoint = vi.fn().mockReturnValue(sameCell) as unknown as typeof document.elementFromPoint
+
+      fireEvent.pointerDown(chip, { pointerId: 1, isPrimary: true, clientX: 100, clientY: 100, button: 0 })
+      fireEvent.pointerMove(chip, { pointerId: 1, clientX: 110, clientY: 110 })
+      fireEvent.pointerUp(chip, { pointerId: 1, clientX: 110, clientY: 110 })
+
+      // Give any pending microtasks time to settle.
+      await Promise.resolve()
+      expect(updateEntryValues).not.toHaveBeenCalled()
+      // Restoration handled by module-level afterEach
+    })
+
+    it('rollback restores the pre-drag state when PATCH fails (with optimistic intermediate)', async () => {
+      const original = makeEntry('e1', 'Will revert', {
+        Due: '2026-04-15T00:00:00Z',
+      })
+      vi.mocked(listFilteredCollectionEntries).mockResolvedValue([original])
+      // Hold the rejection until the test triggers it, so we can
+      // verify the optimistic intermediate state — the chip on April
+      // 22 — between pointerUp and the rollback. With
+      // `mockRejectedValue` the promise is already rejected when the
+      // production code calls it, and the rollback can land before
+      // the intermediate assertion runs.
+      let rejectPatch: ((err: Error) => void) | null = null
+      vi.mocked(updateEntryValues).mockImplementation(
+        () =>
+          new Promise((_, reject) => {
+            rejectPatch = reject
+          }),
+      )
+      render(
+        withRouter(
+          <CalendarView
+            collection={makeCollection()}
+            onCollectionUpdated={vi.fn()}
+          />,
+        ),
+      )
+      const chip = await screen.findByRole('button', { name: 'Open Will revert' })
+      const targetCell = document.querySelector(
+        '[data-day-key="2026-04-22"]',
+      ) as HTMLElement
+      // Restored by the module-level `afterEach`.
+      document.elementFromPoint = vi.fn().mockReturnValue(targetCell) as unknown as typeof document.elementFromPoint
+
+      fireEvent.pointerDown(chip, { pointerId: 1, isPrimary: true, clientX: 100, clientY: 100, button: 0 })
+      fireEvent.pointerMove(chip, { pointerId: 1, clientX: 200, clientY: 200 })
+      fireEvent.pointerUp(chip, { pointerId: 1, clientX: 200, clientY: 200 })
+
+      // Wait for the optimistic state to commit AND the PATCH call
+      // to be issued. This proves the optimistic intermediate state
+      // existed — without this assertion, a regression that silently
+      // never applies the optimistic update would still pass the
+      // post-rollback assertion below.
+      await waitFor(() => {
+        const aprilTwentyTwoIntermediate = document.querySelector(
+          '[data-day-key="2026-04-22"]',
+        ) as HTMLElement
+        expect(aprilTwentyTwoIntermediate.textContent ?? '').toMatch(
+          /Will revert/,
+        )
+      })
+      expect(updateEntryValues).toHaveBeenCalled()
+
+      // Trigger the rejection AFTER the optimistic intermediate has
+      // been verified — this is the cleanest way to assert both the
+      // forward optimistic state and the rollback in a single test.
+      rejectPatch!(new Error('Server down'))
+
+      // After the rejection settles, the chip is back on its original
+      // cell (April 15) and absent from April 22.
+      await waitFor(() => {
+        const aprilFifteen = document.querySelector(
+          '[data-day-key="2026-04-15"]',
+        ) as HTMLElement
+        expect(aprilFifteen.textContent).toMatch(/Will revert/)
+      })
+      const aprilTwentyTwo = document.querySelector(
+        '[data-day-key="2026-04-22"]',
+      ) as HTMLElement
+      expect(aprilTwentyTwo.textContent ?? '').not.toMatch(/Will revert/)
+      // Restoration handled by module-level afterEach
+    })
   })
 })

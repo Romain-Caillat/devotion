@@ -50,18 +50,27 @@ export function DatabaseToolbar({
   const calendarHint = hasDateProperty
     ? undefined
     : 'Add a Date column to enable Calendar.'
+  // Story 2.8 — Timeline shares Calendar's Date precondition.
+  const timelineHint = hasDateProperty
+    ? undefined
+    : 'Add a Date column to enable Timeline.'
 
-  // Story 2.6: Calendar reuses `groupBy` for the date axis, same way
-  // Kanban reuses it for the Select column. Keep the GroupPopover
-  // disabled in both views and surface the relevant tooltip.
+  // Story 2.6/2.8: Calendar and Timeline reuse `groupBy` for the date
+  // axis, same way Kanban reuses it for the Select column. Keep the
+  // GroupPopover disabled in all three views and surface the relevant
+  // tooltip.
   const groupDisabled =
-    config.viewType === 'kanban' || config.viewType === 'calendar'
+    config.viewType === 'kanban' ||
+    config.viewType === 'calendar' ||
+    config.viewType === 'timeline'
   const groupDisabledReason =
     config.viewType === 'kanban'
       ? 'Kanban groups by its Select column'
       : config.viewType === 'calendar'
         ? 'Calendar groups by its Date column'
-        : undefined
+        : config.viewType === 'timeline'
+          ? 'Timeline groups by its Date column'
+          : undefined
 
   if (disabled) {
     // Render inert buttons so the layout doesn't shift, but keep the
@@ -77,6 +86,8 @@ export function DatabaseToolbar({
         <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Table</span>
         <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Kanban</span>
         <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Calendar</span>
+        <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Gallery</span>
+        <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Timeline</span>
         <span className="mx-1 h-4 w-px bg-border" aria-hidden />
         <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Filter</span>
         <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Sort</span>
@@ -127,6 +138,29 @@ export function DatabaseToolbar({
           onClick={() => setViewType('calendar')}
         >
           Calendar
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={config.viewType === 'gallery'}
+          className={`rounded px-2 py-1 text-xs hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring ${
+            config.viewType === 'gallery' ? 'bg-muted text-foreground' : 'text-muted-foreground'
+          }`}
+          onClick={() => setViewType('gallery')}
+        >
+          Gallery
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={config.viewType === 'timeline'}
+          title={timelineHint}
+          className={`rounded px-2 py-1 text-xs hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring ${
+            config.viewType === 'timeline' ? 'bg-muted text-foreground' : 'text-muted-foreground'
+          }`}
+          onClick={() => setViewType('timeline')}
+        >
+          Timeline
         </button>
       </div>
       <span className="mx-1 h-4 w-px bg-border" aria-hidden />

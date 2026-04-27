@@ -36,6 +36,10 @@ interface TableViewProps {
    *  user toggles the view type via the toolbar, so the dispatch flips
    *  before the debounced PATCH + subscription roundtrip lands. */
   onViewTypeChange?: (next: ViewType) => void
+  /** Pushes a freshly-created entry into App.tsx's global `pages`
+   *  state so Breadcrumbs / sidebar reflect the new block before the
+   *  realtime subscription catches up. */
+  onEntryCreated?: (entry: Block) => void
 }
 
 /**
@@ -52,7 +56,12 @@ interface TableViewProps {
  * 400ms (AC2). Cross-tab updates arrive via the `blockChanged`
  * subscription on the view block id (AC6).
  */
-export function TableView({ collection, onCollectionUpdated, onViewTypeChange }: TableViewProps) {
+export function TableView({
+  collection,
+  onCollectionUpdated,
+  onViewTypeChange,
+  onEntryCreated,
+}: TableViewProps) {
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
     [collection.properties],
@@ -345,6 +354,7 @@ export function TableView({ collection, onCollectionUpdated, onViewTypeChange }:
       refetchSeq.current++
       setEntries((prev) => [...prev, created])
       setInlineRowKey((k) => k + 1)
+      onEntryCreated?.(created)
     } catch (err) {
       setInlineRowError(errorMessage(err, 'Failed to create entry'))
     }

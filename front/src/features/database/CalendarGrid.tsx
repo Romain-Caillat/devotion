@@ -1,13 +1,23 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react'
 import { format, isValid, parseISO } from 'date-fns'
 import { fr } from 'date-fns/locale'
+import { Plus } from 'lucide-react'
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { blockTitle } from '@/lib/utils'
-import type { Block, Property } from '@/lib/types'
+import type { Block, OptionColor, Property } from '@/lib/types'
+import { OPTION_COLOR_CLASSES, ORPHAN_CHIP_CLASSES } from './optionColors'
 import {
   formatUtcDate,
   formatUtcDayKey,
@@ -20,6 +30,10 @@ import {
 interface CalendarGridProps {
   entries: Block[]
   dateAxisProperty: Property
+  /** Full schema so chips can render extra property values (Notion-
+   *  style "Properties shown") AND so the colour-coding picks the
+   *  first Select property automatically. */
+  schema?: Property[]
   /** First day of the visible month (any time on that day). */
   currentMonth: Date
   /**
@@ -35,6 +49,14 @@ interface CalendarGridProps {
    * month, so the parent owns the state mutation.
    */
   onMonthChange?: (direction: -1 | 1) => void
+  /**
+   * Drag-to-reschedule: fires when the user drops a chip onto a
+   * different day cell. `newIso` is canonical UTC midnight
+   * (`YYYY-MM-DDT00:00:00Z`) of the destination day. The parent owns
+   * the optimistic update + PATCH + rollback (mirrors TimelineView's
+   * `handleBarDrag`).
+   */
+  onChipDrop?: (entryId: string, newIso: string) => void
 }
 
 /**
@@ -56,14 +78,43 @@ const MAX_VISIBLE_CHIPS = 3
 export function CalendarGrid({
   entries,
   dateAxisProperty,
+  schema,
   currentMonth,
   today,
   onCellClick,
   onChipClick,
   onMonthChange,
+  onChipDrop,
 }: CalendarGridProps) {
   const todayDate = today ?? new Date()
   const todayKey = formatUtcDayKey(todayDate)
+
+  // Auto-detect the colour-by Select property: the first declared
+  // Select column wins. Notion's "Color by" defaults to the same
+  // heuristic, with an explicit override later — we ship the
+  // auto-pick first; an explicit `viewConfig.colorBy` is a follow-up
+  // (no schema growth needed for v1).
+  const colorByProperty = useMemo(
+    () => schema?.find((p) => p.type === 'select'),
+    [schema],
+  )
+
+  // Auto-pick the secondary properties to display under the title:
+  // up to 2 properties that aren't the date axis and aren't the
+  // colour-by Select (already rendered as the chip's background).
+  // Order follows the schema declaration so users see consistent
+  // chips across days.
+  const visibleSecondaryProperties = useMemo(
+    () =>
+      (schema ?? [])
+        .filter(
+          (p) =>
+            p.name !== dateAxisProperty.name &&
+            p.name !== colorByProperty?.name,
+        )
+        .slice(0, 2),
+    [schema, dateAxisProperty.name, colorByProperty?.name],
+  )
 
   // Bucket entries by their day-key. Skip entries with missing or
   // unparseable date values — orphan-safe.
@@ -249,6 +300,7 @@ export function CalendarGrid({
                   key={key}
                   ref={setCellRef(key)}
                   role="gridcell"
+                  data-day-key={key}
                   tabIndex={isFocused ? 0 : -1}
                   aria-label={ariaLabel}
                   aria-current={isToday ? 'date' : undefined}
@@ -262,39 +314,64 @@ export function CalendarGrid({
                   onFocus={() => setFocusedKey(key)}
                   onKeyDown={handleCellKeyDown(date)}
                   className={[
-                    'flex min-h-[88px] flex-col items-stretch gap-1 border border-transparent border-b border-r border-border p-1.5 text-left cursor-pointer',
+                    'group relative flex min-h-[112px] flex-col items-stretch gap-1 border-b border-r border-border p-1.5 text-left cursor-pointer transition-colors',
                     'focus:outline-none focus:ring-2 focus:ring-ring focus:z-10',
-                    isCurrentMonth ? 'bg-background' : 'bg-muted/20',
-                    isToday
-                      ? 'ring-2 ring-primary ring-inset font-semibold text-primary'
-                      : '',
+                    isCurrentMonth ? 'bg-background' : 'bg-muted/15',
+                    isToday ? 'bg-primary/5' : '',
                     'hover:bg-muted/40',
                   ].join(' ')}
                 >
-                  <span
-                    className={`text-xs ${
-                      isCurrentMonth
-                        ? 'text-foreground'
-                        : 'text-muted-foreground/60'
-                    } ${isToday ? 'text-primary' : ''}`}
-                  >
-                    {date.getUTCDate()}
-                  </span>
+                  {/* Day-number row: number on the left (Notion-style),
+                      "+" affordance on the right that only appears on
+                      hover/focus of the cell. The "+" lets the user
+                      add a new entry to a day that already has chips —
+                      the empty-cell click path stops working as soon
+                      as a chip is rendered. */}
+                  <div className="flex items-center justify-between">
+                    <span
+                      className={[
+                        'inline-flex h-6 min-w-[1.5rem] items-center justify-center rounded-full px-1 text-sm font-medium tabular-nums',
+                        isToday
+                          ? 'bg-primary text-primary-foreground'
+                          : isCurrentMonth
+                            ? 'text-foreground'
+                            : 'text-muted-foreground/60',
+                      ].join(' ')}
+                    >
+                      {date.getUTCDate()}
+                    </span>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onCellClick(date)
+                      }}
+                      aria-label={`Add entry on ${formatUtcDate(date, 'd MMMM yyyy')}`}
+                      className="flex h-5 w-5 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus:opacity-100 focus:outline-none focus:ring-1 focus:ring-ring group-hover:opacity-100"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden />
+                    </button>
+                  </div>
 
                   <div
-                    className="flex flex-col gap-0.5"
+                    className="flex flex-col gap-1"
                     onClick={(e) => e.stopPropagation()}
                   >
                     {dayEntries.slice(0, MAX_VISIBLE_CHIPS).map((entry) => (
                       <EntryChip
                         key={entry.id}
                         entry={entry}
+                        colorByProperty={colorByProperty}
+                        secondaryProperties={visibleSecondaryProperties}
                         onClick={onChipClick}
+                        onDrop={onChipDrop}
                       />
                     ))}
                     {overflowCount > 0 && (
                       <OverflowPill
                         entries={dayEntries.slice(MAX_VISIBLE_CHIPS)}
+                        colorByProperty={colorByProperty}
                         onChipClick={onChipClick}
                         date={date}
                       />
@@ -311,42 +388,356 @@ export function CalendarGrid({
 
 interface EntryChipProps {
   entry: Block
+  /** Auto-detected first Select property — drives the chip background
+   *  colour from the option's declared OptionColor. Pass `undefined`
+   *  for the legacy primary-tinted chip. */
+  colorByProperty?: Property
+  /** Up to 2 properties whose values appear on a second line below
+   *  the title (Notion's "Properties shown"). */
+  secondaryProperties?: Property[]
   onClick: (entryId: string) => void
+  /** Drag-and-drop reschedule handler. Drop target is resolved via
+   *  `document.elementFromPoint` against the nearest cell with a
+   *  `data-day-key` attribute. */
+  onDrop?: (entryId: string, newIso: string) => void
 }
 
-function EntryChip({ entry, onClick }: EntryChipProps) {
+const DRAG_ACTIVATION_PX = 5
+
+function EntryChip({
+  entry,
+  colorByProperty,
+  secondaryProperties,
+  onClick,
+  onDrop,
+}: EntryChipProps) {
   const title = blockTitle(entry, 'Untitled')
+  const colorClasses = chipColorClasses(entry, colorByProperty)
+  // Drag state lives in refs so the pointerup handler reads the
+  // synchronous current value (state setters are batched and
+  // pointerup on touch-derived pointers can fire in the same
+  // microtask as pointermove — same gotcha TimelineBar fixed in
+  // patch HIGH).
+  const dragState = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    didDrag: boolean
+  } | null>(null)
+  const [translate, setTranslate] = useState<{ x: number; y: number } | null>(
+    null,
+  )
+  // Review patch — `translate` is reset to null inside `resetDrag` (so
+  // the bar snaps back) BEFORE the synthetic post-drag click bubbles
+  // up. The onClick guard `if (translate !== null)` therefore misses
+  // the click after a `pointerCancel` and the user navigates to the
+  // entry by accident. `didDragRef` survives `resetDrag` and is read
+  // (and cleared) by the click handler — same pattern as TimelineBar.
+  const didDragRef = useRef(false)
+
+  const handlePointerDown = (e: PointerEvent<HTMLButtonElement>) => {
+    // Multi-touch / pen / non-primary pointers must NOT start a drag.
+    // A second finger landing on the chip while the first is mid-drag
+    // would otherwise hijack `dragState.current.pointerId` and strand
+    // the original drag (its pointerup arrives for the wrong id).
+    if (e.button !== 0) return
+    if (!e.isPrimary) return
+    dragState.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      didDrag: false,
+    }
+    if (
+      typeof (e.currentTarget as HTMLElement).setPointerCapture === 'function'
+    ) {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId)
+      } catch {
+        /* JSDOM / browsers without pointer capture — fail open. */
+      }
+    }
+  }
+
+  const handlePointerMove = (e: PointerEvent<HTMLButtonElement>) => {
+    const s = dragState.current
+    if (!s || s.pointerId !== e.pointerId) return
+    const dx = e.clientX - s.startX
+    const dy = e.clientY - s.startY
+    if (!s.didDrag && Math.hypot(dx, dy) >= DRAG_ACTIVATION_PX) {
+      s.didDrag = true
+      // Latch a separate ref the click handler reads — see comment
+      // on `didDragRef` declaration. Cleared in the click handler.
+      didDragRef.current = true
+    }
+    if (s.didDrag) {
+      setTranslate({ x: dx, y: dy })
+    }
+  }
+
+  const resetDrag = (target: HTMLElement | null, pointerId: number) => {
+    setTranslate(null)
+    if (
+      target &&
+      typeof target.releasePointerCapture === 'function' &&
+      typeof target.hasPointerCapture === 'function'
+    ) {
+      try {
+        if (target.hasPointerCapture(pointerId)) {
+          target.releasePointerCapture(pointerId)
+        }
+      } catch {
+        /* fail open */
+      }
+    }
+  }
+
+  const handlePointerUp = (e: PointerEvent<HTMLButtonElement>) => {
+    const s = dragState.current
+    if (!s || s.pointerId !== e.pointerId) return
+    const didDrag = s.didDrag
+    dragState.current = null
+    if (didDrag) {
+      // Native click is suppressed via `didDragRef` in onClick. We
+      // resolve the drop target ourselves here. `elementFromPoint`
+      // returns null when the pointer is outside the viewport (or
+      // when the test runtime stubs return null) — treat that as a
+      // cancelled drag and reset the chip without firing onDrop.
+      const targetEl = document.elementFromPoint(e.clientX, e.clientY)
+      const cell = targetEl?.closest(
+        '[role="gridcell"][data-day-key]',
+      ) as HTMLElement | null
+      const dayKey = cell?.getAttribute('data-day-key') ?? null
+      resetDrag(e.currentTarget, e.pointerId)
+      if (dayKey && onDrop) {
+        // dayKey is `yyyy-MM-dd`; convert to canonical UTC midnight
+        // ISO. Same wire format CalendarView's handleCellClick emits.
+        onDrop(entry.id, `${dayKey}T00:00:00Z`)
+      }
+      // No-op when `dayKey` is null — the bar snaps back via
+      // `resetDrag(...)` and the user can retry. didDragRef stays
+      // true so the synthetic click that follows is suppressed.
+    } else {
+      resetDrag(e.currentTarget, e.pointerId)
+    }
+  }
+
+  const handlePointerCancel = (e: PointerEvent<HTMLButtonElement>) => {
+    const s = dragState.current
+    if (!s || s.pointerId !== e.pointerId) return
+    // Keep `didDragRef.current` set if the cancel happened past the
+    // drag activation threshold — the synthetic click that follows
+    // would otherwise navigate the user to the chip's entry. The
+    // click handler clears the ref after consuming it.
+    dragState.current = null
+    resetDrag(e.currentTarget, e.pointerId)
+  }
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    // Same stop — Enter/Space on a chip activates the chip, not the
+    // gridcell's keydown handler.
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.stopPropagation()
+    }
+    if (e.key === 'Escape' && dragState.current) {
+      e.preventDefault()
+      const s = dragState.current
+      dragState.current = null
+      resetDrag(e.currentTarget, s.pointerId)
+    }
+  }
+
   return (
     <button
       type="button"
       onClick={(e) => {
+        // Suppress click after a drag — pointerdown→drag→pointerup
+        // synthesises a click in some browsers. We use a dedicated
+        // ref (`didDragRef`) rather than the `translate` state because
+        // `resetDrag(...)` clears `translate` BEFORE the synthetic
+        // click bubbles up; the ref survives the reset and is
+        // consumed exactly once here.
+        if (didDragRef.current) {
+          didDragRef.current = false
+          e.stopPropagation()
+          return
+        }
         // The parent gridcell also handles clicks; stop propagation so
         // a chip-click never fires the cell's empty-cell-creation path.
         e.stopPropagation()
         onClick(entry.id)
       }}
-      onKeyDown={(e) => {
-        // Same stop — Enter/Space on a chip activates the chip, not
-        // the gridcell's keydown handler.
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.stopPropagation()
-        }
-      }}
-      className="truncate rounded bg-primary/10 px-1.5 py-0.5 text-left text-[11px] text-primary hover:bg-primary/20 focus:outline-none focus:ring-1 focus:ring-ring"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+      onKeyDown={handleKeyDown}
+      style={
+        translate
+          ? {
+              transform: `translate3d(${translate.x}px, ${translate.y}px, 0)`,
+              zIndex: 20,
+              position: 'relative',
+            }
+          : undefined
+      }
+      className={[
+        'flex flex-col gap-0.5 truncate rounded-md px-2 py-1 text-left transition-colors focus:outline-none focus:ring-1 focus:ring-ring',
+        colorClasses,
+        translate
+          ? 'cursor-grabbing shadow-md'
+          : 'cursor-grab hover:brightness-95 dark:hover:brightness-110',
+      ].join(' ')}
       aria-label={`Open ${title}`}
     >
-      {title}
+      <span className="truncate text-xs font-medium">{title}</span>
+      {secondaryProperties && secondaryProperties.length > 0 && (
+        <ChipSecondaryValues
+          entry={entry}
+          properties={secondaryProperties}
+        />
+      )}
     </button>
   )
+}
+
+/** Look up the chip's background classes from the colour-by Select
+ *  property + the entry's stored value. Falls back to the legacy
+ *  primary-tinted chip when no Select column exists OR the entry's
+ *  value is empty / matches no declared option (orphan-safe). */
+function chipColorClasses(
+  entry: Block,
+  colorByProperty: Property | undefined,
+): string {
+  if (!colorByProperty) {
+    return 'bg-primary/10 text-primary hover:bg-primary/20'
+  }
+  const raw = readEntryValue(entry, colorByProperty.name)
+  if (typeof raw !== 'string' || !raw) {
+    return 'bg-primary/10 text-primary hover:bg-primary/20'
+  }
+  const option = colorByProperty.options?.find((o) => o.name === raw)
+  if (!option) {
+    return ORPHAN_CHIP_CLASSES
+  }
+  return option.color ? OPTION_COLOR_CLASSES[option.color] : ORPHAN_CHIP_CLASSES
+}
+
+interface ChipSecondaryValuesProps {
+  entry: Block
+  properties: Property[]
+}
+
+/** Renders up to 2 secondary property values under the chip title.
+ *  Compact format: text/number/date as plain text; select as a tiny
+ *  dot+label; boolean as ✓/blank. Properties without a value are
+ *  skipped to avoid a wall of "—" placeholders. */
+function ChipSecondaryValues({ entry, properties }: ChipSecondaryValuesProps) {
+  const lines: { key: string; node: ReactNode }[] = []
+  for (const prop of properties) {
+    const raw = readEntryValue(entry, prop.name)
+    if (raw === undefined || raw === null || raw === '') continue
+    if (prop.type === 'select') {
+      const option = prop.options?.find((o) => o.name === raw)
+      if (option) {
+        lines.push({
+          key: prop.name,
+          node: (
+            <span className="flex items-center gap-1 truncate">
+              <span
+                className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
+                  option.color
+                    ? optionDotClass(option.color)
+                    : 'bg-muted-foreground/40'
+                }`}
+                aria-hidden
+              />
+              <span className="truncate">{String(raw)}</span>
+            </span>
+          ),
+        })
+      } else {
+        lines.push({
+          key: prop.name,
+          node: <span className="truncate italic">{String(raw)}</span>,
+        })
+      }
+    } else if (prop.type === 'date' && typeof raw === 'string') {
+      const parsed = parseISO(raw)
+      lines.push({
+        key: prop.name,
+        node: (
+          <span className="truncate">
+            {isValid(parsed) ? formatUtcDate(parsed, 'd MMM') : String(raw)}
+          </span>
+        ),
+      })
+    } else if (prop.type === 'boolean') {
+      if (raw === true) {
+        lines.push({
+          key: prop.name,
+          node: <span aria-label={`${prop.name}: yes`}>✓</span>,
+        })
+      }
+    } else {
+      lines.push({
+        key: prop.name,
+        node: <span className="truncate">{String(raw)}</span>,
+      })
+    }
+  }
+  if (lines.length === 0) return null
+  return (
+    <span className="flex flex-col gap-0.5 truncate text-[10px] opacity-75">
+      {lines.map((l) => (
+        <span key={l.key} className="truncate">
+          {l.node}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+/** Solid colour dots — paired with the lighter background classes
+ *  in `OPTION_COLOR_CLASSES` for the chip itself. Tailwind needs
+ *  literal class names at build time, so we keep this as a static
+ *  switch rather than `bg-${color}-500` interpolation. */
+function optionDotClass(color: OptionColor): string {
+  switch (color) {
+    case 'gray':
+      return 'bg-gray-400'
+    case 'red':
+      return 'bg-red-500'
+    case 'orange':
+      return 'bg-orange-500'
+    case 'yellow':
+      return 'bg-yellow-400'
+    case 'green':
+      return 'bg-green-500'
+    case 'blue':
+      return 'bg-blue-500'
+    case 'purple':
+      return 'bg-purple-500'
+    case 'pink':
+      return 'bg-pink-500'
+  }
 }
 
 interface OverflowPillProps {
   entries: Block[]
   date: Date
+  /** Used to render a tiny colour dot next to each entry in the
+   *  popover, matching the chip palette in the cell. */
+  colorByProperty?: Property
   onChipClick: (entryId: string) => void
 }
 
-function OverflowPill({ entries, date, onChipClick }: OverflowPillProps) {
+function OverflowPill({
+  entries,
+  date,
+  colorByProperty,
+  onChipClick,
+}: OverflowPillProps) {
   const [open, setOpen] = useState(false)
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -356,7 +747,7 @@ function OverflowPill({ entries, date, onChipClick }: OverflowPillProps) {
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') e.stopPropagation()
         }}
-        className="rounded bg-muted px-1.5 py-0.5 text-left text-[11px] text-muted-foreground hover:bg-muted-foreground/10 focus:outline-none focus:ring-1 focus:ring-ring"
+        className="rounded-md px-2 py-1 text-left text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
         aria-label={`Show ${entries.length} more on ${formatUtcDate(date, 'd MMM yyyy')}`}
       >
         + {entries.length} more
@@ -370,19 +761,35 @@ function OverflowPill({ entries, date, onChipClick }: OverflowPillProps) {
           {formatUtcDate(date, 'd MMMM yyyy')}
         </p>
         <div className="flex flex-col gap-1">
-          {entries.map((entry) => (
-            <button
-              key={entry.id}
-              type="button"
-              onClick={() => {
-                setOpen(false)
-                onChipClick(entry.id)
-              }}
-              className="truncate rounded px-1.5 py-1 text-left text-xs hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
-            >
-              {blockTitle(entry, 'Untitled')}
-            </button>
-          ))}
+          {entries.map((entry) => {
+            const optionForEntry = (() => {
+              if (!colorByProperty) return undefined
+              const raw = readEntryValue(entry, colorByProperty.name)
+              if (typeof raw !== 'string' || !raw) return undefined
+              return colorByProperty.options?.find((o) => o.name === raw)
+            })()
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                onClick={() => {
+                  setOpen(false)
+                  onChipClick(entry.id)
+                }}
+                className="flex items-center gap-2 truncate rounded px-1.5 py-1 text-left text-xs hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
+              >
+                {optionForEntry?.color && (
+                  <span
+                    className={`inline-block h-2 w-2 shrink-0 rounded-full ${optionDotClass(
+                      optionForEntry.color,
+                    )}`}
+                    aria-hidden
+                  />
+                )}
+                <span className="truncate">{blockTitle(entry, 'Untitled')}</span>
+              </button>
+            )
+          })}
         </div>
       </PopoverContent>
     </Popover>

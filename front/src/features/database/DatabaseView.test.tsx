@@ -36,7 +36,9 @@ vi.mock('@/lib/useBlockChangeSubscription', () => ({
 
 import { getBlockGql, getDefaultCollectionView, listFilteredCollectionEntries } from '@/lib/api'
 
-function makeCollection(): Block {
+function makeCollection(
+  schema?: Array<{ name: string; type: string; options?: unknown[] }>,
+): Block {
   return {
     id: 'collection-uuid-1',
     type: 'collection',
@@ -45,10 +47,11 @@ function makeCollection(): Block {
     version: 1,
     properties: {
       title: 'Tasks',
-      schema: [
-        { name: 'Title', type: 'text' },
-        { name: 'Status', type: 'select', options: [{ id: 'a', name: 'To do', color: 'gray' }] },
-      ],
+      schema:
+        schema ?? [
+          { name: 'Title', type: 'text' },
+          { name: 'Status', type: 'select', options: [{ id: 'a', name: 'To do', color: 'gray' }] },
+        ],
     },
     encryptionTier: 4,
     alive: true,
@@ -59,7 +62,9 @@ function makeCollection(): Block {
   }
 }
 
-function makeView(viewType: 'table' | 'kanban'): Block {
+function makeView(
+  viewType: 'table' | 'kanban' | 'gallery' | 'timeline',
+): Block {
   return {
     id: 'view-uuid-1',
     type: 'collection-view',
@@ -76,8 +81,11 @@ function makeView(viewType: 'table' | 'kanban'): Block {
   }
 }
 
-function withRouter(viewType: 'table' | 'kanban') {
-  vi.mocked(getBlockGql).mockResolvedValue(makeCollection())
+function withRouter(
+  viewType: 'table' | 'kanban' | 'gallery' | 'timeline',
+  collection: Block = makeCollection(),
+) {
+  vi.mocked(getBlockGql).mockResolvedValue(collection)
   vi.mocked(getDefaultCollectionView).mockResolvedValue(makeView(viewType))
   vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
   return (
@@ -114,6 +122,30 @@ describe('DatabaseView dispatch (Story 2.5 review M4)', () => {
     await waitFor(() =>
       expect(screen.getByRole('table', { name: /Database table view/i })).toBeInTheDocument(),
     )
+    expect(screen.queryByRole('region', { name: /Kanban board/i })).toBeNull()
+  })
+
+  it('renders GalleryView when stored viewType is gallery (Story 2.7)', async () => {
+    render(withRouter('gallery'))
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Gallery of \d+ entries/i)).toBeInTheDocument(),
+    )
+    expect(screen.queryByRole('table', { name: /Database table view/i })).toBeNull()
+    expect(screen.queryByRole('region', { name: /Kanban board/i })).toBeNull()
+  })
+
+  it('renders TimelineView when stored viewType is timeline (Story 2.8)', async () => {
+    const collectionWithDate = makeCollection([
+      { name: 'Title', type: 'text' },
+      { name: 'Due', type: 'date' },
+    ])
+    render(withRouter('timeline', collectionWithDate))
+    await waitFor(() =>
+      expect(
+        screen.getByRole('region', { name: /Timeline of/i }),
+      ).toBeInTheDocument(),
+    )
+    expect(screen.queryByRole('table', { name: /Database table view/i })).toBeNull()
     expect(screen.queryByRole('region', { name: /Kanban board/i })).toBeNull()
   })
 })

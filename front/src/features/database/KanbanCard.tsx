@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router'
 import type { Block, Property } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { CellRenderer } from './cells'
+import { pickPreviews } from './cardPreviews'
 
 interface KanbanCardProps {
   entry: Block
@@ -27,7 +28,7 @@ export function KanbanCard({ entry, schema, groupProperty }: KanbanCardProps) {
   })
 
   const title = blockTitle(entry, 'Untitled')
-  const previews = pickPreviews(entry, schema, groupProperty, 3)
+  const previews = pickPreviews(entry, schema, { excludeProperty: groupProperty })
 
   const style: React.CSSProperties = {
     transform: CSS.Translate.toString(transform),
@@ -76,37 +77,3 @@ export function KanbanCard({ entry, schema, groupProperty }: KanbanCardProps) {
 }
 
 const NOOP = () => {}
-
-interface Preview {
-  property: Property
-  value: unknown
-}
-
-function pickPreviews(
-  entry: Block,
-  schema: Property[],
-  groupProperty: Property,
-  cap: number,
-): Preview[] {
-  const values = entry.properties.values
-  const valuesMap =
-    typeof values === 'object' && values !== null
-      ? (values as Record<string, unknown>)
-      : {}
-  const out: Preview[] = []
-  for (const property of schema) {
-    if (out.length >= cap) break
-    if (property.name.toLowerCase() === 'title') continue
-    if (property.name === groupProperty.name) continue
-    if (
-      property.type === 'formula' ||
-      property.type === 'rollup' ||
-      property.type === 'api-embed'
-    )
-      continue
-    const value = valuesMap[property.name]
-    if (value == null || value === '') continue
-    out.push({ property, value })
-  }
-  return out
-}

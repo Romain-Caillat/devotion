@@ -84,7 +84,7 @@ describe('DatabaseToolbar', () => {
   // Story 2.5 — View Type radiogroup
   // ==========================================================
 
-  it('renders a View Type radiogroup with Table, Kanban, and Calendar', () => {
+  it('renders a View Type radiogroup with Table, Kanban, Calendar, Gallery, and Timeline', () => {
     render(
       <DatabaseToolbar
         schema={schema()}
@@ -97,6 +97,8 @@ describe('DatabaseToolbar', () => {
     expect(screen.getByRole('radio', { name: 'Table' })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Kanban' })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Calendar' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Gallery' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Timeline' })).toBeInTheDocument()
   })
 
   it('marks the current viewType as checked', () => {
@@ -252,5 +254,164 @@ describe('DatabaseToolbar', () => {
     })
     expect(toolbar).toBeInTheDocument()
     expect(screen.getByText('Calendar', { selector: 'span' })).toBeInTheDocument()
+  })
+
+  // ==========================================================
+  // Story 2.7 — Gallery variant
+  // ==========================================================
+
+  it('emits onConfigChange with viewType=gallery on Gallery click', () => {
+    const onConfigChange = vi.fn()
+    render(
+      <DatabaseToolbar
+        schema={schema()}
+        config={emptyViewConfig()}
+        onConfigChange={onConfigChange}
+      />,
+    )
+    fireEvent.click(screen.getByRole('radio', { name: 'Gallery' }))
+    expect(onConfigChange).toHaveBeenCalledWith(
+      expect.objectContaining({ viewType: 'gallery' }),
+    )
+  })
+
+  it('marks Gallery as checked when active', () => {
+    render(
+      <DatabaseToolbar
+        schema={schema()}
+        config={{ ...emptyViewConfig(), viewType: 'gallery' }}
+        onConfigChange={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('radio', { name: 'Gallery' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+  })
+
+  it('Gallery has no precondition hint (works on any database)', () => {
+    render(
+      <DatabaseToolbar
+        schema={schema()}
+        config={emptyViewConfig()}
+        onConfigChange={vi.fn()}
+      />,
+    )
+    const galleryButton = screen.getByRole('radio', { name: 'Gallery' })
+    expect(galleryButton).not.toHaveAttribute('title')
+  })
+
+  it('Group popover stays enabled in Gallery (Select-typed groupBy is optional)', () => {
+    render(
+      <DatabaseToolbar
+        schema={schema()}
+        config={{ ...emptyViewConfig(), viewType: 'gallery' }}
+        onConfigChange={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Group by' })).toBeInTheDocument()
+  })
+
+  it('disabled fallback renders a fourth inert Gallery span', () => {
+    render(
+      <DatabaseToolbar
+        schema={schema()}
+        config={emptyViewConfig()}
+        onConfigChange={vi.fn()}
+        disabled
+        disabledReason="Loading…"
+      />,
+    )
+    expect(screen.getByText('Gallery', { selector: 'span' })).toBeInTheDocument()
+  })
+
+  // ==========================================================
+  // Story 2.8 — Timeline variant
+  // ==========================================================
+
+  it('emits onConfigChange with viewType=timeline on Timeline click', () => {
+    const onConfigChange = vi.fn()
+    render(
+      <DatabaseToolbar
+        schema={schema()}
+        config={emptyViewConfig()}
+        onConfigChange={onConfigChange}
+      />,
+    )
+    fireEvent.click(screen.getByRole('radio', { name: 'Timeline' }))
+    expect(onConfigChange).toHaveBeenCalledWith(
+      expect.objectContaining({ viewType: 'timeline' }),
+    )
+  })
+
+  it('marks Timeline as checked when active', () => {
+    render(
+      <DatabaseToolbar
+        schema={schema()}
+        config={{ ...emptyViewConfig(), viewType: 'timeline' }}
+        onConfigChange={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('radio', { name: 'Timeline' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+  })
+
+  it('disables the Group popover when the view is Timeline', () => {
+    render(
+      <DatabaseToolbar
+        schema={schema()}
+        config={{ ...emptyViewConfig(), viewType: 'timeline' }}
+        onConfigChange={vi.fn()}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Group by' })).toBeNull()
+    const group = screen.getByText(/Group/i, { selector: 'span' })
+    expect(group).toBeInTheDocument()
+  })
+
+  it('shows a hint on Timeline button when no Date property exists', () => {
+    render(
+      <DatabaseToolbar
+        schema={schema()}
+        config={emptyViewConfig()}
+        onConfigChange={vi.fn()}
+      />,
+    )
+    const timelineButton = screen.getByRole('radio', { name: 'Timeline' })
+    expect(timelineButton).toHaveAttribute(
+      'title',
+      'Add a Date column to enable Timeline.',
+    )
+  })
+
+  it('omits the Timeline hint when a Date property exists', () => {
+    const schemaWithDate: Property[] = [
+      ...schema(),
+      { name: 'Due', type: 'date' },
+    ]
+    render(
+      <DatabaseToolbar
+        schema={schemaWithDate}
+        config={emptyViewConfig()}
+        onConfigChange={vi.fn()}
+      />,
+    )
+    const timelineButton = screen.getByRole('radio', { name: 'Timeline' })
+    expect(timelineButton).not.toHaveAttribute('title')
+  })
+
+  it('disabled fallback renders a fifth inert Timeline span', () => {
+    render(
+      <DatabaseToolbar
+        schema={schema()}
+        config={emptyViewConfig()}
+        onConfigChange={vi.fn()}
+        disabled
+        disabledReason="Loading…"
+      />,
+    )
+    expect(screen.getByText('Timeline', { selector: 'span' })).toBeInTheDocument()
   })
 })

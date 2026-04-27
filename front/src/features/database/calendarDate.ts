@@ -44,6 +44,34 @@ export function utcAddMonths(d: Date, months: number): Date {
 }
 
 /**
+ * Story 2.8 — Quarter-aligned UTC helpers used by the Timeline view's
+ * Quarter zoom level. A quarter is a 3-month block starting at month
+ * 0 (Jan), 3 (Apr), 6 (Jul), or 9 (Oct).
+ */
+export function utcStartOfQuarter(d: Date): Date {
+  const m = d.getUTCMonth()
+  const quarterStartMonth = Math.floor(m / 3) * 3
+  return new Date(
+    Date.UTC(d.getUTCFullYear(), quarterStartMonth, 1, 0, 0, 0),
+  )
+}
+
+/**
+ * Add `quarters` quarters to `d`. NOTE: the input is **snapped to its
+ * quarter-start before** the offset is applied — `utcAddQuarters('2026-02-15', 1)`
+ * returns `2026-04-01` (Q2 start), not `2026-05-15`. This matches the
+ * Timeline viewport-anchor semantics where every navigation lands on a
+ * quarter boundary; mid-quarter callers should snap explicitly first if
+ * they need pure +N-month addition.
+ */
+export function utcAddQuarters(d: Date, quarters: number): Date {
+  const start = utcStartOfQuarter(d)
+  return new Date(
+    Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + quarters * 3, 1, 0, 0, 0),
+  )
+}
+
+/**
  * Return the Monday at or before `d` (Monday-first week).
  * `getUTCDay()` returns 0=Sunday, 1=Monday, ..., 6=Saturday.
  */

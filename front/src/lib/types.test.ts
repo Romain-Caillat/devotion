@@ -45,8 +45,33 @@ describe('parseViewConfig (Story 2.5 review M5)', () => {
     expect(out.viewType).toBe('calendar')
   })
 
-  it('clamps a future variant (e.g. gallery) to table until 2.7 ships', () => {
-    expect(parseViewConfig({ viewType: 'gallery' }).viewType).toBe('table')
-    expect(parseViewConfig({ viewType: 'timeline' }).viewType).toBe('table')
+  it('clamps an arbitrary unknown variant to table', () => {
+    // Story 2.8 — Timeline now ships, so the previous "future variant"
+    // probe is recycled to a synthetic invalid name.
+    expect(parseViewConfig({ viewType: 'foobar' }).viewType).toBe('table')
+    expect(parseViewConfig({ viewType: 'banana' }).viewType).toBe('table')
+  })
+
+  // Story 2.7 — `'gallery'` is now a recognized variant; explicit
+  // regression gate on the parser's accept-list and clamp behaviour.
+  it('parses canonical viewType=gallery', () => {
+    const out = parseViewConfig({ viewType: 'gallery' })
+    expect(out.viewType).toBe('gallery')
+  })
+
+  it('falls back to legacy snake_case view_type=gallery', () => {
+    const out = parseViewConfig({ view_type: 'gallery' })
+    expect(out.viewType).toBe('gallery')
+  })
+
+  // Story 2.8 — `'timeline'` is now a recognized variant.
+  it('parses canonical viewType=timeline', () => {
+    const out = parseViewConfig({ viewType: 'timeline' })
+    expect(out.viewType).toBe('timeline')
+  })
+
+  it('falls back to legacy snake_case view_type=timeline', () => {
+    const out = parseViewConfig({ view_type: 'timeline' })
+    expect(out.viewType).toBe('timeline')
   })
 })
