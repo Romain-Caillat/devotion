@@ -681,6 +681,17 @@ devotion/
     └── request-flow.md
 ```
 
+### Database view storage model (Story 2.9)
+
+Each `collection` block can hold up to **five** `collection-view`
+children, at most one per `viewType` (Table / Kanban / Calendar /
+Gallery / Timeline). Lazy-created on first activation of each tab
+(via `view_service::get_or_create_collection_view_by_view_type`).
+The user's last-active tab is persisted as `properties.activeViewType`
+on the parent collection; `DatabaseView` reads it on mount and
+dispatches synchronously. Realtime updates filter at the source via
+`BlockChangeEvent.collectionId` (Story 2.9 closes the N×M fan-out).
+
 ### FR Category → Directory Mapping
 
 | FR Category | Backend | Frontend | Shared |

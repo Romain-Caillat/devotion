@@ -144,7 +144,7 @@ describe('GalleryView', () => {
       makeEntry('e2', 'Salade nicoise'),
     ])
     render(
-      withRouter(<GalleryView collection={makeCollection()} onCollectionUpdated={vi.fn()} />),
+      withRouter(<GalleryView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />),
     )
     await waitFor(() => {
       expect(screen.getByText('Tarte aux pommes')).toBeInTheDocument()
@@ -158,7 +158,7 @@ describe('GalleryView', () => {
       makeEntry('e1', 'Tarte aux pommes'),
     ])
     render(
-      withRouter(<GalleryView collection={makeCollection()} onCollectionUpdated={vi.fn()} />),
+      withRouter(<GalleryView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />),
     )
     const card = await screen.findByRole('button', { name: /Tarte aux pommes — open/ })
     fireEvent.click(card)
@@ -170,7 +170,7 @@ describe('GalleryView', () => {
       makeEntry('new-1', 'Untitled'),
     )
     render(
-      withRouter(<GalleryView collection={makeCollection()} onCollectionUpdated={vi.fn()} />),
+      withRouter(<GalleryView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />),
     )
     const newButton = await screen.findByLabelText('Create new entry')
     fireEvent.click(newButton)
@@ -183,7 +183,7 @@ describe('GalleryView', () => {
   it('+ New shows a toast when createEntry fails and does NOT navigate', async () => {
     vi.mocked(createEntry).mockRejectedValue(new Error('boom'))
     render(
-      withRouter(<GalleryView collection={makeCollection()} onCollectionUpdated={vi.fn()} />),
+      withRouter(<GalleryView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />),
     )
     const newButton = await screen.findByLabelText('Create new entry')
     fireEvent.click(newButton)
@@ -195,7 +195,7 @@ describe('GalleryView', () => {
 
   it('shows a no-entries caption + the + New card when fetch returns empty', async () => {
     render(
-      withRouter(<GalleryView collection={makeCollection()} onCollectionUpdated={vi.fn()} />),
+      withRouter(<GalleryView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />),
     )
     await waitFor(() => {
       expect(screen.getByText(/No entries yet/i)).toBeInTheDocument()
@@ -208,7 +208,7 @@ describe('GalleryView', () => {
       makeEntry('e1', 'No cover here'),
     ])
     render(
-      withRouter(<GalleryView collection={makeCollection()} onCollectionUpdated={vi.fn()} />),
+      withRouter(<GalleryView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />),
     )
     const card = await screen.findByRole('button', { name: /No cover here — open/ })
     // No <img> child means we rendered the placeholder
@@ -220,7 +220,7 @@ describe('GalleryView', () => {
       makeEntry('e1', 'Tarte aux pommes', { cover: 'https://example/img.jpg' }),
     ])
     const { container } = render(
-      withRouter(<GalleryView collection={makeCollection()} onCollectionUpdated={vi.fn()} />),
+      withRouter(<GalleryView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />),
     )
     await screen.findByText('Tarte aux pommes')
     const img = container.querySelector('img[src="https://example/img.jpg"]')
@@ -234,7 +234,7 @@ describe('GalleryView', () => {
       makeEntry('e2', 'B'),
     ])
     render(
-      withRouter(<GalleryView collection={makeCollection()} onCollectionUpdated={vi.fn()} />),
+      withRouter(<GalleryView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />),
     )
     await waitFor(() => {
       expect(screen.getByText('A')).toBeInTheDocument()
@@ -267,7 +267,7 @@ describe('GalleryView', () => {
       makeEntry('e1', 'A', { values: { Status: 'Open' } }),
     ])
     render(
-      withRouter(<GalleryView collection={col} onCollectionUpdated={vi.fn()} />),
+      withRouter(<GalleryView collection={col} viewBlock={makeView({ groupBy: 'Status' })} onCollectionUpdated={vi.fn()} />),
     )
     await waitFor(() => {
       expect(screen.getByText('A')).toBeInTheDocument()
@@ -301,7 +301,7 @@ describe('GalleryView', () => {
       makeEntry('e2', 'B', { values: { Status: 'open' } }),
     ])
     render(
-      withRouter(<GalleryView collection={col} onCollectionUpdated={vi.fn()} />),
+      withRouter(<GalleryView collection={col} viewBlock={makeView({ groupBy: 'Status' })} onCollectionUpdated={vi.fn()} />),
     )
     await waitFor(() => {
       expect(screen.getByText('A')).toBeInTheDocument()
@@ -332,7 +332,7 @@ describe('GalleryView', () => {
       makeEntry('e3', 'C', { values: {} }),
     ])
     const { container } = render(
-      withRouter(<GalleryView collection={col} onCollectionUpdated={vi.fn()} />),
+      withRouter(<GalleryView collection={col} viewBlock={makeView({ groupBy: 'Status' })} onCollectionUpdated={vi.fn()} />),
     )
     await screen.findByText('A')
     const results = await axe.run(container)
@@ -345,7 +345,7 @@ describe('GalleryView', () => {
       makeEntry('e2', 'No cover'),
     ])
     const { container } = render(
-      withRouter(<GalleryView collection={makeCollection()} onCollectionUpdated={vi.fn()} />),
+      withRouter(<GalleryView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />),
     )
     await screen.findByText('With cover')
     const results = await axe.run(container)

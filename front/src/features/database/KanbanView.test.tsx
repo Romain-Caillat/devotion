@@ -132,7 +132,7 @@ describe('KanbanView', () => {
     vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
     render(
       withRouter(
-        <KanbanView collection={makeCollection()} onCollectionUpdated={vi.fn()} />,
+        <KanbanView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />,
       ),
     )
     await waitFor(() => expect(screen.getByText('To do')).toBeInTheDocument())
@@ -150,7 +150,7 @@ describe('KanbanView', () => {
     ])
     render(
       withRouter(
-        <KanbanView collection={makeCollection()} onCollectionUpdated={vi.fn()} />,
+        <KanbanView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />,
       ),
     )
     await waitFor(() => expect(screen.getByText('Buy milk')).toBeInTheDocument())
@@ -164,7 +164,7 @@ describe('KanbanView', () => {
     ])
     render(
       withRouter(
-        <KanbanView collection={makeCollection()} onCollectionUpdated={vi.fn()} />,
+        <KanbanView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />,
       ),
     )
     await waitFor(() => expect(screen.getByText('Legacy')).toBeInTheDocument())
@@ -179,7 +179,7 @@ describe('KanbanView', () => {
         schema: [{ name: 'Title', type: 'text' }],
       },
     }
-    render(withRouter(<KanbanView collection={col} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<KanbanView collection={col} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
     await waitFor(() =>
       expect(screen.getByText(/Kanban needs a Select column/i)).toBeInTheDocument(),
     )
@@ -198,7 +198,7 @@ describe('KanbanView', () => {
       },
     }
     vi.mocked(getDefaultCollectionView).mockResolvedValue(makeView({ groupBy: undefined }))
-    render(withRouter(<KanbanView collection={col} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<KanbanView collection={col} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
     // Story 2.5 review M2 — picker is now a Popover; the trigger
     // button "Choose a column" is rendered inline. The popover content
     // (with the Select-property buttons) is opened by default on
@@ -214,7 +214,7 @@ describe('KanbanView', () => {
     vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
     render(
       withRouter(
-        <KanbanView collection={makeCollection()} onCollectionUpdated={vi.fn()} />,
+        <KanbanView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />,
       ),
     )
     await waitFor(() =>
@@ -232,7 +232,7 @@ describe('KanbanView', () => {
     ])
     render(
       withRouter(
-        <KanbanView collection={makeCollection()} onCollectionUpdated={vi.fn()} />,
+        <KanbanView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />,
       ),
     )
     await waitFor(() => expect(screen.getByText('Buy milk')).toBeInTheDocument())

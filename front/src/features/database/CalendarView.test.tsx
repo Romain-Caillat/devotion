@@ -158,6 +158,7 @@ describe('CalendarView', () => {
       withRouter(
         <CalendarView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -174,6 +175,7 @@ describe('CalendarView', () => {
       withRouter(
         <CalendarView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -197,6 +199,7 @@ describe('CalendarView', () => {
       withRouter(
         <CalendarView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -211,7 +214,7 @@ describe('CalendarView', () => {
     const col = makeCollection([{ name: 'Title', type: 'text' }])
     render(
       withRouter(
-        <CalendarView collection={col} onCollectionUpdated={vi.fn()} />,
+        <CalendarView collection={col} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />,
       ),
     )
     await waitFor(() => {
@@ -232,7 +235,7 @@ describe('CalendarView', () => {
     )
     render(
       withRouter(
-        <CalendarView collection={col} onCollectionUpdated={vi.fn()} />,
+        <CalendarView collection={col} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />,
       ),
     )
     await waitFor(() => {
@@ -252,6 +255,7 @@ describe('CalendarView', () => {
       withRouter(
         <CalendarView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -286,6 +290,7 @@ describe('CalendarView', () => {
       withRouter(
         <CalendarView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -300,6 +305,7 @@ describe('CalendarView', () => {
       withRouter(
         <CalendarView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -324,6 +330,7 @@ describe('CalendarView', () => {
       withRouter(
         <CalendarView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -345,6 +352,7 @@ describe('CalendarView', () => {
         withRouter(
           <CalendarView
             collection={makeCollection()}
+            viewBlock={makeView()}
             onCollectionUpdated={vi.fn()}
           />,
         ),
@@ -378,6 +386,7 @@ describe('CalendarView', () => {
         withRouter(
           <CalendarView
             collection={makeCollection()}
+            viewBlock={makeView()}
             onCollectionUpdated={vi.fn()}
           />,
         ),
@@ -421,6 +430,7 @@ describe('CalendarView', () => {
         withRouter(
           <CalendarView
             collection={makeCollection()}
+            viewBlock={makeView()}
             onCollectionUpdated={vi.fn()}
           />,
         ),

@@ -5,7 +5,7 @@ use axum::response::IntoResponse;
 use devotion_shared::models::property::{
     BehavioralTag, Decorator, OptionColor, SelectOption, SemanticTag,
 };
-use devotion_shared::models::view::{Filter, Sort, ViewConfig};
+use devotion_shared::models::view::{Filter, Sort, ViewConfig, ViewType};
 use serde::Deserialize;
 use sqlx::PgPool;
 use std::str::FromStr;
@@ -394,5 +394,41 @@ pub async fn update_view_config(
         group_by: body.group_by,
     };
     let block = view_service::update_view_config(&pool, view_id, config).await?;
+    Ok(ok(block))
+}
+
+// ============================================================
+// Story 2.9: Active-view persistence on the parent collection.
+// ============================================================
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateActiveViewBody {
+    /// Canonical snake_case wire string — `"table"` / `"kanban"` /
+    /// `"calendar"` / `"gallery"` / `"timeline"`. Validated by the
+    /// `ViewType` serde enum (rejects unknown strings with a
+    /// VALIDATION_ERROR via `JsonRejection`).
+    pub active_view_type: ViewType,
+}
+
+/// `PATCH /api/blocks/{collectionId}/active-view`
+///
+/// Update the parent collection's `properties.activeViewType` so the
+/// frontend can restore the user's last-active tab on reload. Strip-
+/// then-merge preserves every other key on the collection (schema, etc).
+///
+/// Returns 200 OK with the updated collection block, or NOT_FOUND when
+/// the path id doesn't refer to an alive `collection` block (Gap #13:
+/// same shape as a missing block — no leak between "wrong type" and
+/// "doesn't exist").
+pub async fn update_active_view(
+    State(pool): State<PgPool>,
+    Path(collection_id): Path<Uuid>,
+    body: Result<Json<UpdateActiveViewBody>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(body) = body.map_err(rejection_to_app_error)?;
+    let block =
+        view_service::set_collection_active_view_type(&pool, collection_id, body.active_view_type)
+            .await?;
     Ok(ok(block))
 }

@@ -26,6 +26,8 @@ vi.mock('@/lib/api', () => ({
   updateEntryValues: vi.fn(),
   listFilteredCollectionEntries: vi.fn(async () => []),
   getDefaultCollectionView: vi.fn(),
+  getOrCreateCollectionViewByViewType: vi.fn(),
+  setActiveViewType: vi.fn(),
   getBlockGql: vi.fn(),
   updateViewConfig: vi.fn(),
 }))
@@ -34,10 +36,16 @@ vi.mock('@/lib/useBlockChangeSubscription', () => ({
   useBlockChangeSubscription: vi.fn(),
 }))
 
-import { getBlockGql, getDefaultCollectionView, listFilteredCollectionEntries } from '@/lib/api'
+import {
+  getBlockGql,
+  getOrCreateCollectionViewByViewType,
+  listFilteredCollectionEntries,
+  setActiveViewType,
+} from '@/lib/api'
 
 function makeCollection(
   schema?: Array<{ name: string; type: string; options?: unknown[] }>,
+  activeViewType?: 'table' | 'kanban' | 'calendar' | 'gallery' | 'timeline',
 ): Block {
   return {
     id: 'collection-uuid-1',
@@ -52,6 +60,10 @@ function makeCollection(
           { name: 'Title', type: 'text' },
           { name: 'Status', type: 'select', options: [{ id: 'a', name: 'To do', color: 'gray' }] },
         ],
+      // Story 2.9 — `activeViewType` drives the parent's dispatch.
+      // Tests that don't pass this default to a missing key (which
+      // clamps to 'table' via parseActiveViewType).
+      ...(activeViewType ? { activeViewType } : {}),
     },
     encryptionTier: 4,
     alive: true,
@@ -63,7 +75,7 @@ function makeCollection(
 }
 
 function makeView(
-  viewType: 'table' | 'kanban' | 'gallery' | 'timeline',
+  viewType: 'table' | 'kanban' | 'calendar' | 'gallery' | 'timeline',
 ): Block {
   return {
     id: 'view-uuid-1',
@@ -82,11 +94,26 @@ function makeView(
 }
 
 function withRouter(
-  viewType: 'table' | 'kanban' | 'gallery' | 'timeline',
-  collection: Block = makeCollection(),
+  viewType: 'table' | 'kanban' | 'calendar' | 'gallery' | 'timeline',
+  collection?: Block,
 ) {
-  vi.mocked(getBlockGql).mockResolvedValue(collection)
-  vi.mocked(getDefaultCollectionView).mockResolvedValue(makeView(viewType))
+  // Story 2.9 — the parent dispatches off `properties.activeViewType`,
+  // not off the view block's `viewType`. Inject the active key so the
+  // test exercises the full parent → child path. If the caller passed
+  // a custom collection (e.g. a custom schema), splice the active key
+  // onto it so the dispatch still picks `viewType`.
+  const collectionForTest: Block = collection
+    ? {
+        ...collection,
+        properties: {
+          ...collection.properties,
+          activeViewType: viewType,
+        },
+      }
+    : makeCollection(undefined, viewType)
+  vi.mocked(getBlockGql).mockResolvedValue(collectionForTest)
+  vi.mocked(getOrCreateCollectionViewByViewType).mockResolvedValue(makeView(viewType))
+  vi.mocked(setActiveViewType).mockResolvedValue(collectionForTest)
   vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
   return (
     <MemoryRouter initialEntries={['/database/collection-uuid-1']}>
@@ -102,7 +129,8 @@ function withRouter(
 
 beforeEach(() => {
   vi.mocked(getBlockGql).mockReset()
-  vi.mocked(getDefaultCollectionView).mockReset()
+  vi.mocked(getOrCreateCollectionViewByViewType).mockReset()
+  vi.mocked(setActiveViewType).mockReset()
   vi.mocked(listFilteredCollectionEntries).mockReset()
 })
 

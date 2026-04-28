@@ -9,13 +9,11 @@ import {
   useSensors,
   type DragEndEvent,
   type DragStartEvent,
-  type DragCancelEvent,
 } from '@dnd-kit/core'
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { LayoutPanelTop } from 'lucide-react'
 import {
   createEntry,
-  getDefaultCollectionView,
   listFilteredCollectionEntries,
   updateEntryValues,
   updateViewConfig,
@@ -23,7 +21,6 @@ import {
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
 import {
-  emptyViewConfig,
   parseViewConfig,
   type Block,
   type EntryValues,
@@ -43,10 +40,14 @@ import { PropertyEditor } from './PropertyEditor'
 
 interface KanbanViewProps {
   collection: Block
+  /** Story 2.9: parent-owned view block for this viewType. */
+  viewBlock: Block
   onCollectionUpdated: (block: Block) => void
   /** Story 2.5: notifies the parent DatabaseView immediately when the
    *  user toggles the view type via the toolbar. */
   onViewTypeChange?: (next: ViewType) => void
+  /** Story 2.9: bubble PATCH-success blocks back to the parent's cache. */
+  onViewBlockChanged?: (updated: Block) => void
   /** Pushes a freshly-created entry into App.tsx's global `pages`
    *  state so Breadcrumbs / sidebar reflect the new block before the
    *  realtime subscription catches up. */
@@ -75,8 +76,10 @@ type InlineNewSlot =
  */
 export function KanbanView({
   collection,
+  viewBlock,
   onCollectionUpdated,
   onViewTypeChange,
+  onViewBlockChanged,
   onEntryCreated,
 }: KanbanViewProps) {
   const schemaResult = useMemo(
@@ -84,9 +87,12 @@ export function KanbanView({
     [collection.properties],
   )
 
-  const [viewBlock, setViewBlock] = useState<Block | null>(null)
-  const [viewConfig, setViewConfig] = useState<ViewConfig>(() => emptyViewConfig())
-  const [viewLoadError, setViewLoadError] = useState<string | null>(null)
+  // Story 2.9 — viewBlock is now a parent-owned prop. Seed local
+  // viewConfig from it; re-seed on prop change unless localDirty.
+  const [viewConfig, setViewConfig] = useState<ViewConfig>(() => {
+    const parsed = parseViewConfig(viewBlock.properties)
+    return { ...parsed, viewType: 'kanban' }
+  })
 
   const [entries, setEntries] = useState<Block[]>([])
   const [loadingEntries, setLoadingEntries] = useState(true)
@@ -137,29 +143,14 @@ export function KanbanView({
     [onViewTypeChange],
   )
 
-  // --- Load default view ---
+  // Story 2.9 — sync local viewConfig buffer when the parent pushes a
+  // fresh viewBlock (cross-tab realtime updates). Skip when localDirty
+  // so an in-flight user edit isn't silently overwritten.
   useEffect(() => {
-    let cancelled = false
-    getDefaultCollectionView(collection.id)
-      .then((view) => {
-        if (cancelled) return
-        setViewBlock(view)
-        // Force viewType to 'kanban' since we're rendering KanbanView —
-        // the parent dispatched here so this is authoritative. The
-        // server-stored viewType may still be 'table' if the PATCH
-        // hasn't roundtripped yet (the parent owns the immediate PATCH).
-        const parsed = parseViewConfig(view.properties)
-        setViewConfig({ ...parsed, viewType: 'kanban' })
-        setViewLoadError(null)
-      })
-      .catch((err) => {
-        if (cancelled) return
-        setViewLoadError(errorMessage(err, 'Failed to load view'))
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [collection.id])
+    if (localDirty.current) return
+    const parsed = parseViewConfig(viewBlock.properties)
+    setViewConfig({ ...parsed, viewType: 'kanban' })
+  }, [viewBlock])
 
   // Bug D guard — newest refetch wins, stale responses ignored.
   const refetchSeq = useRef(0)
@@ -182,43 +173,36 @@ export function KanbanView({
     }
   }, [collection.id, viewConfig])
 
-  useEffect(() => {
-    void refetchEntries()
-  }, [refetchEntries])
+  // Story 2.9 — debounce GET fetches at 200ms (collapse keystrokes
+  // into one round-trip). Replaces the previous synchronous useEffect.
+  useDebouncedEffect(
+    () => {
+      void refetchEntries()
+    },
+    [refetchEntries],
+    200,
+  )
 
   useBlockChangeSubscription(
     useCallback(
       (event) => {
+        // Story 2.9 — filter at the client edge.
+        if (event.collectionId && event.collectionId !== collection.id) return
         if (event.blockType === 'page') {
           void refetchEntries()
-        } else if (viewBlock && event.id === viewBlock.id) {
-          if (localDirty.current) return
-          getDefaultCollectionView(collection.id)
-            .then((v) => {
-              if (localDirty.current) return
-              setViewBlock(v)
-              // Same override as on initial load — KanbanView is
-              // authoritative on its own viewType.
-              const parsed = parseViewConfig(v.properties)
-              setViewConfig({ ...parsed, viewType: 'kanban' })
-            })
-            .catch(() => {
-              /* ignore — stale until next refresh */
-            })
         }
       },
-      [collection.id, refetchEntries, viewBlock],
+      [collection.id, refetchEntries],
     ),
   )
 
-  // --- Debounced persistence ---
+  // --- Debounced persistence of view-config edits ---
   useDebouncedEffect(
     () => {
       if (!localDirty.current) return
-      if (!viewBlock) return
       updateViewConfig(viewBlock.id, viewConfig)
         .then((updated) => {
-          setViewBlock(updated)
+          onViewBlockChanged?.(updated)
           localDirty.current = false
         })
         .catch((err) => {
@@ -227,7 +211,7 @@ export function KanbanView({
           })
         })
     },
-    [viewConfig, viewBlock],
+    [viewConfig, viewBlock, onViewBlockChanged],
     400,
   )
 
@@ -236,6 +220,51 @@ export function KanbanView({
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
+
+  // Derive the group property — resolved BEFORE the schema-error early
+  // return so the rules-of-hooks invariant holds across renders.
+  const groupProperty: Property | null = useMemo(() => {
+    if (schemaResult.kind !== 'ok') return null
+    const schema = schemaResult.value
+    const selectProperties = schema.filter((p) => p.type === 'select')
+    if (viewConfig.groupBy) {
+      const found = schema.find(
+        (p) => p.name.toLowerCase() === viewConfig.groupBy!.toLowerCase() && p.type === 'select',
+      )
+      if (found) return found
+    }
+    if (selectProperties.length === 1) return selectProperties[0]
+    return null
+  }, [schemaResult, viewConfig.groupBy])
+
+  // Group entries into columns. Entries whose group cell is empty go
+  // to a synthetic "(no value)" column; entries whose value doesn't
+  // match any declared option go to per-value "(orphan: X)" columns.
+  // Hoisted above the schema-error early return for hook stability.
+  const groups = useMemo(() => {
+    if (!groupProperty) return null
+    const options = groupProperty.options ?? []
+    const byOption = new Map<string, Block[]>()
+    const byOrphan = new Map<string, Block[]>()
+    const noValue: Block[] = []
+    for (const opt of options) byOption.set(opt.id, [])
+    for (const entry of entries) {
+      const raw = readEntryValue(entry, groupProperty.name)
+      if (typeof raw !== 'string' || !raw) {
+        noValue.push(entry)
+        continue
+      }
+      const match = options.find((o) => o.name.toLowerCase() === raw.toLowerCase())
+      if (match) {
+        byOption.get(match.id)!.push(entry)
+      } else {
+        const bucket = byOrphan.get(raw) ?? []
+        bucket.push(entry)
+        byOrphan.set(raw, bucket)
+      }
+    }
+    return { options, byOption, byOrphan, noValue }
+  }, [entries, groupProperty])
 
   if (schemaResult.kind === 'error') {
     return (
@@ -251,18 +280,6 @@ export function KanbanView({
   const schema = schemaResult.value
   const selectProperties = schema.filter((p) => p.type === 'select')
 
-  // Derive the group property.
-  const groupProperty: Property | null = (() => {
-    if (viewConfig.groupBy) {
-      const found = schema.find(
-        (p) => p.name.toLowerCase() === viewConfig.groupBy!.toLowerCase() && p.type === 'select',
-      )
-      if (found) return found
-    }
-    if (selectProperties.length === 1) return selectProperties[0]
-    return null
-  })()
-
   const handleDragStart = (event: DragStartEvent) => {
     const id = String(event.active.id)
     activeDragRef.current = id
@@ -276,7 +293,7 @@ export function KanbanView({
     }
   }
 
-  const handleDragCancel = (_event: DragCancelEvent) => {
+  const handleDragCancel = (): void => {
     const id = activeDragRef.current
     if (id) {
       const snapshot = preDragSnapshots.current.get(id)
@@ -385,34 +402,6 @@ export function KanbanView({
     }
   }
 
-  // Group entries into columns. Entries whose group cell is empty go
-  // to a synthetic "(no value)" column; entries whose value doesn't
-  // match any declared option go to per-value "(orphan: X)" columns.
-  const groups = useMemo(() => {
-    if (!groupProperty) return null
-    const options = groupProperty.options ?? []
-    const byOption = new Map<string, Block[]>()
-    const byOrphan = new Map<string, Block[]>()
-    const noValue: Block[] = []
-    for (const opt of options) byOption.set(opt.id, [])
-    for (const entry of entries) {
-      const raw = readEntryValue(entry, groupProperty.name)
-      if (typeof raw !== 'string' || !raw) {
-        noValue.push(entry)
-        continue
-      }
-      const match = options.find((o) => o.name.toLowerCase() === raw.toLowerCase())
-      if (match) {
-        byOption.get(match.id)!.push(entry)
-      } else {
-        const bucket = byOrphan.get(raw) ?? []
-        bucket.push(entry)
-        byOrphan.set(raw, bucket)
-      }
-    }
-    return { options, byOption, byOrphan, noValue }
-  }, [entries, groupProperty])
-
   const activeEntry = activeDrag ? entries.find((e) => e.id === activeDrag) ?? null : null
 
   return (
@@ -427,8 +416,6 @@ export function KanbanView({
               schema={schema}
               config={viewConfig}
               onConfigChange={userChangeViewConfig}
-              disabled={!viewBlock}
-              disabledReason={viewLoadError ?? 'View is still loading…'}
             />
             <PropertyEditor
               collectionId={collection.id}
@@ -437,16 +424,6 @@ export function KanbanView({
             />
           </div>
         </div>
-
-        {viewLoadError && (
-          <div
-            role="alert"
-            className="mb-3 rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-          >
-            <strong>Changes won't be saved — </strong>
-            {viewLoadError}
-          </div>
-        )}
 
         <ActiveFilterChips
           filters={viewConfig.filters}

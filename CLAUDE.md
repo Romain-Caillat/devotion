@@ -86,6 +86,25 @@ first and abandoned because binding the mutate closure to
 on the tx lifetime. Prefer the explicit-tx primitives for any new
 locked read-modify-write that is not a schema mutation.
 
+**Story 2.9 addendum — per-viewType lazy-create primitives
+(`find_collection_view_by_view_type_in_tx`,
+`get_or_create_collection_view_by_view_type`,
+`set_collection_active_view_type`).** Story 2.9 splits the single
+`collection-view` per collection into one per (collection × viewType).
+The lazy-create flow reuses Story 2.4's locked-tx pattern: the parent
+collection's row is `lock_block_in_tx`-locked, then the matching
+view block is searched and lazily inserted under the same lock. The
+db-layer helpers take a `view_type: &str` (canonical wire string —
+`"table"` / `"kanban"` / etc.) so the layer stays kind-agnostic; the
+`ViewType` enum to wire-string mapping lives in
+`view_service::view_type_wire_str`. **No new `db/` ↔ `services/`
+exception introduced** — the only kind-aware check is still in
+`lock_block_in_tx`, which already documents the rationale. The
+companion REST endpoint `PATCH /api/blocks/{collectionId}/active-view`
+strip-then-merges `activeViewType` on the parent collection (mirror
+of Story 2.4's `set_view_config` strip rule); preserve every other
+key on `properties` or you risk silent data loss on schema/title.
+
 ## Security Model
 
 4-tier encryption (Vault/YubiKey → Zero-knowledge/biometrics → Server-encrypted → At-rest).

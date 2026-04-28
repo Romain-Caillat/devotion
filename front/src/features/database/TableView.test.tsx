@@ -120,14 +120,14 @@ beforeEach(() => {
 describe('TableView', () => {
   it('renders the database title from properties.title', () => {
     const collection = makeCollection([{ name: 'Title', type: 'text' }])
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('My Database')
   })
 
   it('falls back to "Untitled database" when no title set', () => {
     const collection = makeCollection([{ name: 'Title', type: 'text' }])
     delete collection.properties.title
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
       'Untitled database',
     )
@@ -139,7 +139,7 @@ describe('TableView', () => {
       { name: 'Amount', type: 'number' },
       { name: 'Due Date', type: 'date' },
     ])
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
 
     expect(screen.getByRole('columnheader', { name: 'Title' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Amount' })).toBeInTheDocument()
@@ -151,7 +151,7 @@ describe('TableView', () => {
 
   it('renders a "+ New" placeholder row that opens the inline new-row editor', async () => {
     const collection = makeCollection([{ name: 'Title', type: 'text' }])
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
     // Wait for entries fetch to settle.
     await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
     const newRow = screen.getByRole('button', { name: 'Create new entry' })
@@ -163,7 +163,7 @@ describe('TableView', () => {
     const collection = makeCollection([{ name: 'Title', type: 'text' }])
     // Simulate a backend regression returning an object instead of an array.
     ;(collection.properties as Record<string, unknown>).schema = { broken: true }
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
     expect(screen.getByRole('alert')).toHaveTextContent(/malformed/i)
   })
 
@@ -173,7 +173,7 @@ describe('TableView', () => {
       { name: 'Amount', type: 'number' },
     ])
     const { container } = render(
-      withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />),
+      withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />),
     )
     await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
     const results = await axe.run(container)
@@ -186,7 +186,7 @@ describe('TableView', () => {
 
   it('untagged column header has a bare "Edit property X" accessible name', () => {
     const collection = makeCollection([{ name: 'Title', type: 'text' }])
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
     const button = screen.getByRole('button', { name: 'Edit property Title' })
     expect(button).toBeInTheDocument()
   })
@@ -205,7 +205,7 @@ describe('TableView', () => {
         ],
       },
     }
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
     expect(
       screen.getByRole('button', {
         name: 'Edit property Due Date - marked as Deadline',
@@ -227,7 +227,7 @@ describe('TableView', () => {
         ],
       },
     }
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
     const button = screen.getByRole('button', {
       name: 'Edit property Due Date - marked as Deadline',
     })
@@ -255,7 +255,7 @@ describe('TableView', () => {
       },
     }
     const { container } = render(
-      withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />),
+      withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />),
     )
     await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
     const results = await axe.run(container)
@@ -275,7 +275,7 @@ describe('TableView', () => {
       makeEntry('e1', 'Rent', { Amount: 1200 }),
       makeEntry('e2', 'Internet', { Amount: 40 }),
     ])
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
 
     expect(
       await screen.findByRole('link', { name: 'Open entry Rent' }),
@@ -290,7 +290,7 @@ describe('TableView', () => {
       { name: 'Title', type: 'text' },
       { name: 'Amount', type: 'number' },
     ])
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
 
     await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('button', { name: 'Create new entry' }))
@@ -307,7 +307,7 @@ describe('TableView', () => {
     ])
     const newEntry = makeEntry('e-new', 'Rent', { Amount: 1200 })
     vi.mocked(createEntry).mockResolvedValue(newEntry)
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
 
     await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('button', { name: 'Create new entry' }))
@@ -340,7 +340,7 @@ describe('TableView', () => {
       ...entry,
       properties: { title: 'Rent', values: { Amount: 1500 } },
     })
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
 
     const amountCell = await screen.findByRole('button', {
       name: 'Amount for entry Rent',
@@ -362,7 +362,7 @@ describe('TableView', () => {
       { name: 'Amount', type: 'number' },
     ])
     vi.mocked(createEntry).mockRejectedValue(new Error("Invalid value for 'Amount': not finite"))
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
 
     await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('button', { name: 'Create new entry' }))
@@ -386,14 +386,19 @@ describe('TableView', () => {
       { name: 'Title', type: 'text' },
       { name: 'Status', type: 'text' },
     ])
-    vi.mocked(getDefaultCollectionView).mockResolvedValue(
-      makeView('view-uuid-1', {
-        filters: [{ property: 'Status', operator: 'equals', value: 'paid' }],
-      }),
-    )
     const match = makeEntry('e1', 'Rent', { Status: 'paid' })
     vi.mocked(listFilteredCollectionEntries).mockResolvedValue([match])
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(
+      withRouter(
+        <TableView
+          collection={collection}
+          viewBlock={makeView('view-uuid-1', {
+            filters: [{ property: 'Status', operator: 'equals', value: 'paid' }],
+          })}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
 
     await waitFor(() => {
       expect(listFilteredCollectionEntries).toHaveBeenCalledWith(
@@ -413,19 +418,26 @@ describe('TableView', () => {
       { name: 'Title', type: 'text' },
       { name: 'Amount', type: 'number' },
     ])
-    vi.mocked(getDefaultCollectionView).mockResolvedValue(
-      makeView('view-uuid-1', {
-        sorts: [{ property: 'Amount', direction: 'desc' }],
-      }),
-    )
     vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
       makeEntry('e1', 'Rent', { Amount: 1200 }),
       makeEntry('e2', 'Gas', { Amount: 80 }),
       makeEntry('e3', 'Internet', { Amount: 40 }),
     ])
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(
+      withRouter(
+        <TableView
+          collection={collection}
+          viewBlock={makeView('view-uuid-1', {
+            sorts: [{ property: 'Amount', direction: 'desc' }],
+          })}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
 
-    await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
+    // Story 2.9 — entries are fetched after the 200 ms debounce, so
+    // wait for the first link to render rather than for the call.
+    await screen.findByRole('link', { name: 'Open entry Rent' })
     const links = screen
       .getAllByRole('link')
       .filter((l) => l.getAttribute('aria-label')?.startsWith('Open entry'))
@@ -437,15 +449,20 @@ describe('TableView', () => {
       { name: 'Title', type: 'text' },
       { name: 'Status', type: 'select' },
     ])
-    vi.mocked(getDefaultCollectionView).mockResolvedValue(
-      makeView('view-uuid-1', { groupBy: 'Status' }),
-    )
     vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
       makeEntry('e1', 'Rent', { Status: 'paid' }),
       makeEntry('e2', 'Gas', { Status: 'paid' }),
       makeEntry('e3', 'Internet', { Status: 'pending' }),
     ])
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(
+      withRouter(
+        <TableView
+          collection={collection}
+          viewBlock={makeView('view-uuid-1', { groupBy: 'Status' })}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
 
     await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
     const paidToggle = await screen.findByRole('button', { name: 'Toggle group paid' })
@@ -462,12 +479,17 @@ describe('TableView', () => {
     // Start with a filter already in the view so we can trigger a
     // user edit via the chip × button, bypassing popover interaction
     // (which is slow/flaky under jsdom's portal + timers).
-    vi.mocked(getDefaultCollectionView).mockResolvedValue(
-      makeView('view-uuid-1', {
-        filters: [{ property: 'Status', operator: 'equals', value: 'paid' }],
-      }),
+    render(
+      withRouter(
+        <TableView
+          collection={collection}
+          viewBlock={makeView('view-uuid-1', {
+            filters: [{ property: 'Status', operator: 'equals', value: 'paid' }],
+          })}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
     )
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
 
     // Wait for the initial load + chip render.
     const chip = await screen.findByRole('button', {
@@ -510,11 +532,6 @@ describe('TableView', () => {
     // Initial load: view already has a stale filter on `Ghost` (which
     // no longer exists in the schema). The GraphQL resolver rejects
     // with VALIDATION_ERROR_ORPHAN_PROPERTY.
-    vi.mocked(getDefaultCollectionView).mockResolvedValue(
-      makeView('view-uuid-1', {
-        filters: [{ property: 'Ghost', operator: 'equals', value: 'x' }],
-      }),
-    )
     // First call rejects (orphan), second call (post-cleanup) succeeds.
     vi.mocked(listFilteredCollectionEntries)
       .mockRejectedValueOnce(
@@ -525,7 +542,17 @@ describe('TableView', () => {
         ),
       )
       .mockResolvedValue([])
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(
+      withRouter(
+        <TableView
+          collection={collection}
+          viewBlock={makeView('view-uuid-1', {
+            filters: [{ property: 'Ghost', operator: 'equals', value: 'x' }],
+          })}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
 
     // The orphan toast appears.
     await screen.findByText(/Removed stale filter\/sort\/group referring to 'Ghost'/)
@@ -552,7 +579,7 @@ describe('TableView', () => {
       { name: 'Amount', type: 'number' },
       { name: 'Status', type: 'select' },
     ])
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
+    render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
     // Wait for the view block to load so the toolbar leaves its
     // disabled fallback rendering (which uses inert spans instead of
     // the interactive popover triggers).
@@ -589,18 +616,10 @@ describe('TableView', () => {
     expect(results.violations).toEqual([])
   })
 
-  it('renders a saving-disabled banner when getDefaultCollectionView fails', async () => {
-    const collection = makeCollection([{ name: 'Title', type: 'text' }])
-    vi.mocked(getDefaultCollectionView).mockRejectedValue(
-      new Error('Network request failed'),
-    )
-    render(withRouter(<TableView collection={collection} onCollectionUpdated={vi.fn()} />))
-
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(/Changes won't be saved/)
-    })
-    // Toolbar buttons are replaced by inert spans in the disabled render.
-    expect(screen.queryByRole('button', { name: 'Filter' })).toBeNull()
-    expect(screen.getByRole('toolbar', { name: /disabled/i })).toBeInTheDocument()
-  })
+  // Story 2.9 — the saving-disabled banner moved to the parent
+  // `DatabaseView`: when its `getOrCreateCollectionViewByViewType` call
+  // fails, the parent never renders the child (the loading skeleton +
+  // error banner stay above). The child no longer fetches, so this
+  // test belongs at the parent level (DatabaseView.test.tsx) rather
+  // than here. Removed.
 })

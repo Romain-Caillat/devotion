@@ -10,6 +10,20 @@ pub struct BlockChangeEvent {
     pub id: String,
     pub event_type: String,
     pub block_type: String,
+    /// Story 2.9 — the changed block's `parent_id`. `None` for top-level
+    /// pages (parent_id NULL). `Option` so a pre-migration NOTIFY
+    /// payload (before `006_block_notify_parent_id.sql` lands on the
+    /// live PG) still deserializes — backwards-compat under hot
+    /// migration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+    /// Story 2.9 — the enclosing collection's ID. Resolved by the
+    /// trigger function: own id when `block_type=collection`; parent_id
+    /// when the parent is itself an alive collection; `None` otherwise.
+    /// Lets clients filter `blockChanged` events at the source instead
+    /// of refetching every open view on every cross-database write.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection_id: Option<String>,
 }
 
 /// Broadcast channel capacity. Sized to comfortably absorb bursts of chatty
@@ -124,5 +138,57 @@ mod tests {
     fn backoff_saturates_at_cap() {
         let capped = next_backoff(RECONNECT_BACKOFF_MAX);
         assert_eq!(capped, RECONNECT_BACKOFF_MAX);
+    }
+
+    /// Story 2.9 — pre-migration NOTIFY payloads (before
+    /// `006_block_notify_parent_id.sql` lands on the live PG) carry
+    /// only the original three fields. They MUST still deserialize so
+    /// the listener doesn't panic during the brief window where the
+    /// trigger function is being replaced. New fields default to None
+    /// via `serde(default)`.
+    #[test]
+    fn block_change_event_deserializes_with_optional_parent_id_and_collection_id() {
+        // Old (pre-2.9) shape — no parentId / collectionId.
+        let pre_29_payload = r#"{
+            "id": "11111111-1111-1111-1111-111111111111",
+            "eventType": "INSERT",
+            "blockType": "page"
+        }"#;
+        let parsed: BlockChangeEvent = serde_json::from_str(pre_29_payload).unwrap();
+        assert_eq!(parsed.id, "11111111-1111-1111-1111-111111111111");
+        assert_eq!(parsed.event_type, "INSERT");
+        assert_eq!(parsed.block_type, "page");
+        assert!(parsed.parent_id.is_none());
+        assert!(parsed.collection_id.is_none());
+
+        // New (post-2.9) shape — includes both extras.
+        let post_29_payload = r#"{
+            "id": "22222222-2222-2222-2222-222222222222",
+            "eventType": "UPDATE",
+            "blockType": "page",
+            "parentId": "33333333-3333-3333-3333-333333333333",
+            "collectionId": "44444444-4444-4444-4444-444444444444"
+        }"#;
+        let parsed: BlockChangeEvent = serde_json::from_str(post_29_payload).unwrap();
+        assert_eq!(
+            parsed.parent_id.as_deref(),
+            Some("33333333-3333-3333-3333-333333333333")
+        );
+        assert_eq!(
+            parsed.collection_id.as_deref(),
+            Some("44444444-4444-4444-4444-444444444444")
+        );
+
+        // Null collectionId (e.g. a top-level page write) must parse as None.
+        let no_collection_payload = r#"{
+            "id": "55555555-5555-5555-5555-555555555555",
+            "eventType": "INSERT",
+            "blockType": "page",
+            "parentId": null,
+            "collectionId": null
+        }"#;
+        let parsed: BlockChangeEvent = serde_json::from_str(no_collection_payload).unwrap();
+        assert!(parsed.parent_id.is_none());
+        assert!(parsed.collection_id.is_none());
     }
 }

@@ -2,6 +2,54 @@
 
 Items identified during Epic 1 gap analysis (2026-04-11) that are deferred to later milestones.
 
+## Plate.js v53 migration analysis (added 2026-04-27)
+
+**Current**: `platejs@52.3.21`, `@platejs/yjs@52.3.10` — **Latest**: `53.0.0` (published 2026-04-23, 48 packages bumped together).
+
+### Net-new features in v53 (worth tracking)
+
+- **`@platejs/tabbable` (new plugin)** — Tab navigation into/out of void nodes. Would improve a11y for our custom inline blocks (DateCell, page-link, mention chip) where Tab currently doesn't escape cleanly.
+- **`@platejs/footnote` (new plugin)** — `FootnoteReferencePlugin` + `FootnoteDefinitionPlugin` + `FootnoteInputPlugin`, with inline `[^` combobox insertion. Out of scope today; relevant if we ship knowledge-base pages.
+- **`@platejs/code-drawing` (new plugin)** — PlantUML / Graphviz / Flowchart / Mermaid via codemirror. Could make the editor a credible spot for inline tech-note diagrams; revisit during Story 1.15 (media-and-embeds) follow-up.
+- **`@platejs/toc` active section state** — `useTocElementState` exposes the heading currently in viewport; our TOC plugin could underline the active section without custom scroll-spy code.
+- **`@platejs/core` `lift` rule action + `useNavigationHighlight(path)`** — finer-grained break/delete rules on blocks, plus a hook for navigation-feedback highlights.
+
+### Breaking changes (the actual migration cost)
+
+- **`@platejs/autoformat` deprecated.** Markdown shortcuts now live as `inputRules` on each feature plugin; `AutoformatPlugin` becomes an inert stub. **Forces a rewrite of `front/src/components/editor/plugins/autoformat-kit.tsx`** — every rule deménages vers le plugin propriétaire (basic-blocks, list, etc.). Migration is documented but non-trivial. **Single biggest cost item.**
+- **`@platejs/markdown` round-trip changes.** Blockquotes serialize as nested block children (paragraphs, lists) instead of `\n`-packed flat text; bare URL links serialize as bare URLs not `[url](url)`; image `title` derives from `node.title`; footnotes round-trip as real nodes. Will break our markdown serialization snapshots (`PlateEditor.tsx::valueToHtml` is hand-rolled and unaffected, but `MarkdownPlugin.markdown.serialize()` callers are).
+- **`@platejs/table`** — second `Cmd+A` in a table now selects the whole document (Notion-like, probably desired).
+- **`@platejs/code-block`** — Backspace at start of first code line stays in block; empty inner line merges instead of unwrapping. Trivial UX hardening.
+- **`@platejs/date`** — canonical `YYYY-MM-DD` storage with legacy text fallback. We currently store ISO-8601 with `Z` suffix; needs a round-trip test before upgrading.
+
+### What did NOT change materially
+
+- **`@platejs/yjs`** — tarball 43.66KB → 43.65KB, identical deps (`yjs`, `y-protocols`, `@slate-yjs/core`). The "Yjs (New)" badge on platejs.org documents the existing plugin, not a release. Our `CollabKit.tsx` Custom Provider remains the right architecture (Hocuspocus is Node-based and conflicts with our self-hosted Rust mono-stack core value).
+- `@platejs/ai`, `/callout`, `/dnd`, `/emoji`, `/floating`, `/indent`, `/mention`, `/selection` — version bumped, content unchanged.
+
+### Recommendation
+
+**Defer to a dedicated story `1.x: Plate v53 migration`**, scheduled when we already touch kits/UI (likely alongside Story 1.16 "Advanced Blocks" polish or whenever Plate publishes 54). Migration order:
+
+1. Bump all 48 `@platejs/*` packages + `platejs` to `53.x` in lockstep (they share a release graph; mixing majors is unsupported).
+2. Rewrite `autoformat-kit.tsx` — port each rule to its owning plugin's `inputRules`.
+3. Re-baseline markdown snapshots (`MarkdownPlugin` round-trip on fixtures).
+4. Smoke-test Yjs collab (no API change expected, but the upstream Slate bump in `@platejs/slate` is a regression vector).
+5. Add `TabbableKit` to `DevotionEditorKit` — a11y win, low risk.
+
+**Do not migrate piecemeal.** Plate releases the whole graph as one major; a partial bump leaves stale peer ranges and breaks at runtime.
+
+## Performance quick-wins (added 2026-04-27 — perf review, story-independent)
+
+These are low-cost optimisations that don't need a dedicated story; pick them up during any polish window. Larger perf items are inlined into the relevant upcoming stories (2.9 subscription parent_id, 2.10 TableView virtualisation, 3.1-3.3 code-splitting + query batching, 8.1 SSE streaming, 10.1 IndexedDB Yjs).
+
+- **`network-only` → `cache-and-network` GraphQL request policy.** Already noted in Calendar review deferrals; the current pin trades stale-after-back-navigation for an extra round-trip on every page mount. Long-term: keep `cache-first` (or `cache-and-network`) and invalidate touched typenames in a custom urql exchange after each REST mutation. [front/src/lib/api.ts:228-368]
+- **`React.memo` on per-row/per-card view children.** `KanbanCard`, `GalleryCard`, `EntryChip` (CalendarGrid), and Timeline bars all re-render whenever their parent re-renders, even when their props are reference-stable. Wrap in `React.memo` with a shallow prop check; gain is largest on Kanban with many cards visible.
+- **CSS `contain: layout paint` on view containers.** Free, supported everywhere; prevents browser-side recalc cascades when a single cell or chip mutates. Apply to `.view-container`, `.kanban-column`, `.calendar-cell`, `.editor-container`.
+- **Plate plugin lazy-loading audit.** `front/src/features/editor/plate-editor-kit.ts` imports ~30 `@platejs/*` plugins eagerly. Heavy/rare ones (math, table, toc, mention, synced-block, template-button, bookmark) can be loaded on first slash-menu open. Bundle the audit with Story 3.1 code-splitting work.
+- **Editor architecture context for Plate work.** The runtime is 100% upstream Plate (`platejs` + `@platejs/*` packages, never forked); the customisation surface is `front/src/components/editor/plugins/` (53 kit files, glue between Plate plugins and UI) and `front/src/components/ui/` (108 components, scaffolded from Plate's shadcn registry per `front/components.json`'s `@platejs` registry → `https://platejs.org/r/{name}`, then owned). When upgrading Plate, expect churn in kits/UI but not in business logic.
+
+
 ## Deferred from: code review (2026-04-26 — Calendar Notion-style + cross-cutting fixes)
 
 - **Drag-and-drop reschedule has no keyboard alternative** [front/src/features/database/CalendarGrid.tsx::EntryChip] — pointer-only path; mouse-only users get a feature their keyboard peers cannot use (WCAG 2.1.1 Keyboard, 2.5.7 Dragging Movements AAA). Add a "Move…" affordance reachable via Enter that opens a date-picker, or arrow-key day shift with `aria-grabbed` + live region announcements. Out of scope for this pass; non-trivial UX flow.

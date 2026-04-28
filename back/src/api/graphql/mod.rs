@@ -2,7 +2,7 @@ use async_graphql::{
     Context, EmptyMutation, Enum, ErrorExtensions, ID, InputObject, Object, Schema, SimpleObject,
     Subscription,
 };
-use devotion_shared::models::view::{Filter, FilterOperator, Sort, SortDirection, ViewConfig};
+use devotion_shared::models::view::{Filter, FilterOperator, Sort, SortDirection, ViewConfig, ViewType};
 use futures_util::stream::{Stream, StreamExt};
 use sqlx::PgPool;
 use tokio::sync::broadcast;
@@ -130,6 +130,11 @@ impl QueryRoot {
     /// collection. Lazy-creation is serialized by a row-level lock
     /// on the parent collection so concurrent first-loads converge
     /// to a single view.
+    ///
+    /// Story 2.9 — kept as a tiny shim for any legacy caller (App.tsx
+    /// fall-back, test mocks). The dispatch path now uses
+    /// `collectionViewByViewType`. Remove in Story 2.10's polish pass
+    /// once every caller has migrated.
     async fn default_collection_view(
         &self,
         ctx: &Context<'_>,
@@ -142,6 +147,64 @@ impl QueryRoot {
         let row = crate::services::view_service::get_or_create_default_view(pool, uuid)
             .await
             .map_err(app_error_to_gql)?;
+        Ok(row.into())
+    }
+
+    /// Story 2.9 — list every alive `collection-view` child of a
+    /// collection. Drives the `<ViewSwitcher>` tabs on the frontend so
+    /// it can render existing tabs + the lazy-create-on-first-click
+    /// affordance for absent viewTypes.
+    ///
+    /// Returns NOT_FOUND when the target id is not an alive
+    /// `collection` block (Gap #13 — same shape as a missing block;
+    /// no leak between "wrong type" and "doesn't exist").
+    async fn collection_views(
+        &self,
+        ctx: &Context<'_>,
+        collection_id: ID,
+    ) -> async_graphql::Result<Vec<BlockObject>> {
+        let pool = ctx.data::<PgPool>()?;
+        let uuid = collection_id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        // Type-check the parent first so we surface NOT_FOUND for
+        // non-collection ids instead of returning an empty list (which
+        // would silently mask the bug).
+        let parent = crate::db::blocks::get_block(pool, uuid)
+            .await
+            .map_err(app_error_to_gql)?;
+        if parent.block_type != devotion_shared::models::block::BlockType::Collection {
+            return Err(app_error_to_gql(crate::error::AppError::NotFound(
+                format!("Block {uuid} not found"),
+            )));
+        }
+        let rows = crate::db::blocks::list_collection_views(pool, uuid)
+            .await
+            .map_err(app_error_to_gql)?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// Story 2.9 — get-or-create the `collection-view` block for the
+    /// given (collection, view_type) pair. Idempotent under concurrency
+    /// (row-locked tx). Returns NOT_FOUND when the parent isn't an
+    /// alive `collection` (Gap #13).
+    async fn collection_view_by_view_type(
+        &self,
+        ctx: &Context<'_>,
+        collection_id: ID,
+        view_type: ViewTypeGql,
+    ) -> async_graphql::Result<BlockObject> {
+        let pool = ctx.data::<PgPool>()?;
+        let uuid = collection_id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        let row = crate::services::view_service::get_or_create_collection_view_by_view_type(
+            pool,
+            uuid,
+            view_type.into(),
+        )
+        .await
+        .map_err(app_error_to_gql)?;
         Ok(row.into())
     }
 }
@@ -194,6 +257,33 @@ impl From<FilterOperatorGql> for FilterOperator {
             FilterOperatorGql::IsNotEmpty => FilterOperator::IsNotEmpty,
             FilterOperatorGql::ContainsAny => FilterOperator::ContainsAny,
             FilterOperatorGql::ContainsAll => FilterOperator::ContainsAll,
+        }
+    }
+}
+
+/// Story 2.9 — GraphQL mirror of the shared `ViewType` enum.
+/// Variants serialize as UPPER_SNAKE_CASE on the wire (GraphQL
+/// convention); clients pass `TABLE` / `KANBAN` / `CALENDAR` / `GALLERY`
+/// / `TIMELINE` and the `From<ViewTypeGql>` impl maps them to the typed
+/// service-layer enum.
+#[derive(Enum, Copy, Clone, Eq, PartialEq)]
+#[graphql(name = "ViewType")]
+pub enum ViewTypeGql {
+    Table,
+    Kanban,
+    Calendar,
+    Gallery,
+    Timeline,
+}
+
+impl From<ViewTypeGql> for ViewType {
+    fn from(v: ViewTypeGql) -> Self {
+        match v {
+            ViewTypeGql::Table => ViewType::Table,
+            ViewTypeGql::Kanban => ViewType::Kanban,
+            ViewTypeGql::Calendar => ViewType::Calendar,
+            ViewTypeGql::Gallery => ViewType::Gallery,
+            ViewTypeGql::Timeline => ViewType::Timeline,
         }
     }
 }
@@ -286,6 +376,14 @@ pub struct BlockChangeEventObject {
     pub id: ID,
     pub event_type: String,
     pub block_type: String,
+    /// Story 2.9 — present when the changed block has a parent (every
+    /// page / view block does; top-level pages don't).
+    pub parent_id: Option<ID>,
+    /// Story 2.9 — present when the changed block sits in a collection
+    /// (the collection itself, its `collection-view` children, and any
+    /// `page`-typed entries the collection holds). Subscribers compare
+    /// this to their open-collection id to skip irrelevant refetches.
+    pub collection_id: Option<ID>,
 }
 
 impl From<BlockChangeEvent> for BlockChangeEventObject {
@@ -294,6 +392,8 @@ impl From<BlockChangeEvent> for BlockChangeEventObject {
             id: ID(event.id),
             event_type: event.event_type,
             block_type: event.block_type,
+            parent_id: event.parent_id.map(ID),
+            collection_id: event.collection_id.map(ID),
         }
     }
 }

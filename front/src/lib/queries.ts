@@ -25,6 +25,8 @@ export const BLOCK_CHANGED_SUBSCRIPTION = gql`
       id
       eventType
       blockType
+      parentId
+      collectionId
     }
   }
 `
@@ -54,11 +56,67 @@ export const COLLECTION_ENTRIES_QUERY = gql`
 
 /**
  * Story 2.4: fetch (or lazy-create) the default `collection-view` for
- * a collection. Single-view-per-collection in this story.
+ * a collection.
+ *
+ * Story 2.9 — kept as a tiny shim for legacy callers (App.tsx fall-back,
+ * test mocks). The dispatch path uses `COLLECTION_VIEW_BY_VIEW_TYPE_QUERY`
+ * instead. Remove in Story 2.10's polish pass.
  */
 export const DEFAULT_COLLECTION_VIEW_QUERY = gql`
   query DefaultCollectionView($collectionId: ID!) {
     defaultCollectionView(collectionId: $collectionId) {
+      id
+      type
+      parentId
+      sortOrder
+      version
+      properties
+      encryptionTier
+      alive
+      createdBy
+      updatedBy
+      createdAt
+      updatedAt
+    }
+  }
+`
+
+/**
+ * Story 2.9 — list every alive `collection-view` block under a
+ * collection. Drives the `<ViewSwitcher>` tabs.
+ */
+export const COLLECTION_VIEWS_QUERY = gql`
+  query CollectionViews($collectionId: ID!) {
+    collectionViews(collectionId: $collectionId) {
+      id
+      type
+      parentId
+      sortOrder
+      version
+      properties
+      encryptionTier
+      alive
+      createdBy
+      updatedBy
+      createdAt
+      updatedAt
+    }
+  }
+`
+
+/**
+ * Story 2.9 — get-or-create the `collection-view` block for a given
+ * (collection, viewType) pair. Idempotent under concurrency. Lazy-
+ * creates with empty filters/sorts/groupBy on first activation per
+ * viewType.
+ *
+ * `viewType` is the GraphQL enum (UPPER_SNAKE_CASE wire format). The
+ * frontend canonical representation stays snake_case to match the REST
+ * shape; uppercase only for this query argument.
+ */
+export const COLLECTION_VIEW_BY_VIEW_TYPE_QUERY = gql`
+  query CollectionViewByViewType($collectionId: ID!, $viewType: ViewType!) {
+    collectionViewByViewType(collectionId: $collectionId, viewType: $viewType) {
       id
       type
       parentId

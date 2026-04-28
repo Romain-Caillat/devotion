@@ -698,6 +698,13 @@ So that each view keeps its own configuration.
 - Frontend: ViewSwitcher tabs with ARIA roles; independent state per view
 - E2E: Filter on Table → switch to Kanban → back → filter still there → refresh → last view restored
 
+**Performance Notes (added 2026-04-27 — perf review):**
+This story restructures the per-view data flow and is the natural place to land three deferred perf items from the 2.4-2.8 reviews:
+- (a) **Subscription fan-out N×M.** `BlockChangeEvent` has no `parent_id`/`collection_id`, every page/entry change refetches every open view. Add `parent_id: Option<Uuid>` and `collection_id: Option<Uuid>` to the GraphQL event so each view filters at the source. [back/src/api/graphql/mod.rs::BlockChangeEvent, front/src/lib/api.ts::subscribeBlockChanged]
+- (b) **Dual fetch of `getDefaultCollectionView`.** DatabaseView preloads then each view child re-fetches on mount. Centralise the fetch in the dispatch parent (which 2.9 already restructures) and pass the resolved view block down as a prop.
+- (c) **`refetchEntries` re-fires un-debounced on every viewConfig keystroke.** Debounce GET fetches (200ms) inside the new dispatch parent so Bug-D's ordering guard isn't followed by a request flood.
+Rationale: doing these in 2.9 piggy-backs on the data-flow rewrite already in scope; addressing them later means re-touching the same files. Estimated load reduction on a 3-tab + 1k-entry page: ~70% fewer requests per keystroke.
+
 ### Story 2.10: Cross-Database Relations
 
 As a **user**,
@@ -714,6 +721,12 @@ So that I can connect related data.
 - Backend: Unit Relation type stores target collection_id; validates target exists; Integration resolves correctly
 - Frontend: Relation search popover; clickable chip; navigates on click; keyboard-accessible
 - E2E: Create 2 databases → add relation → select target entry → link works → click → navigates
+
+**Performance Notes (added 2026-04-27 — perf review):**
+Cross-DB relations are the first realistic path to NFR3 (< 1s render with 10k entries) — a relation popover searching a 10k-entry collection blows up the current TableView (renders the full DOM). When this story lands:
+- **Virtualise TableView rows** with `@tanstack/virtual` (or `react-window` — ~12kB gzip). Window of ~50 visible rows + intersection observer prefetch. Keep keyboard nav (PageUp/PageDown, Home/End) working over virtualised content.
+- **Paginate relation popover search** server-side (limit 50, fuzzy match on title or chosen primary property) — never load the whole target collection into the picker.
+- Do **not** virtualise Kanban/Gallery/Calendar in this pass; their realistic upper bound (~500 cards visible) doesn't justify the complexity yet. Revisit per-view if QA flags it.
 
 ## Epic 3: Dashboard & Widgets
 
@@ -734,6 +747,13 @@ So that I can see all important information at a glance.
 - Backend: Unit dashboard block stores widget layout
 - Frontend: DashboardGrid renders 12-col; responsive adapts; EmptyState with CTA
 - E2E: Open app → dashboard home → empty state → resize viewports → layout adapts
+
+**Performance Notes (added 2026-04-27 — perf review):**
+The Dashboard is the new entry point (Story 3.7 makes it the home screen) and is the right moment to introduce **route-level code-splitting** — NFR7 (< 3s SPA load) currently relies on dev caching. Concrete plan:
+- `React.lazy` + `Suspense` per route in `front/src/main.tsx`: `/` → DashboardPage, `/page/:id` → PlateEditor (the heaviest chunk by far), `/db/:id` → DatabaseView.
+- `front/src/features/editor/plate-editor-kit.ts` currently imports all ~30 `@platejs/*` plugins eagerly. Lazy-load the heavy/rare ones — math, table, toc, mention, synced-block, template-button — on first slash-menu open. Keep basic-marks, basic-blocks, list, dnd, autoformat, markdown in the initial bundle.
+- Add `contain: layout paint` to the `.widget-frame` and `.editor-container` wrappers (free, supported everywhere; prevents browser-side recalc cascades on dashboards with 10+ widgets).
+Measure with `vite-bundle-visualizer` before/after; goal: initial chunk < 250kB gzip.
 
 ### Story 3.2: Add and Configure Widgets
 
@@ -766,6 +786,12 @@ So that data displays in the right format.
 - Backend: Unit list/metrics/calendar data queries
 - Frontend: Each widget type renders correctly; QuickAddInput works; metrics centered
 - E2E: Add each widget type → verify rendering → QuickAddInput adds item
+
+**Performance Notes (added 2026-04-27 — perf review):**
+NFR5 caps widget refresh at 2s — easy to miss on a dashboard with 10+ widgets each issuing its own GraphQL query.
+- **Batch widget queries** server-side: a single `dashboardData(id)` resolver that fans out to per-widget data fetchers and merges results, instead of N independent round-trips. urql's normalised cache then reuses entries across widgets that share a source collection.
+- Memoise widget components with `React.memo` keyed on `(widgetConfig, dataVersion)` — drag/resize in 3.4 will re-render the parent grid often, no reason to re-render every widget body.
+- Metrics widget computes count/sum/avg/min/max — push the aggregation **into the SQL query** (not client-side over the entry list). Same data shape, ~100× less wire traffic on a 10k-entry source.
 
 ### Story 3.4: Widget Drag, Resize, and Layout Editing
 
@@ -1135,6 +1161,12 @@ As a **user**, I want a local LLM for questions about my data. Source-attributed
 - Frontend: LLMQueryBar; response with citations
 - E2E: Ask about overdue invoices → response with links → click → navigates
 
+**Performance Notes (added 2026-04-27 — perf review):**
+NFR6 caps LLM responses at 10s. Local LLM on consumer hardware will brush this ceiling.
+- **Stream the answer over SSE (or GraphQL subscription).** First token under 1s is perceived as instant even when the full response takes 8s. The current async-graphql stack already supports subscriptions, reuse the WS channel.
+- **Pre-build the context window** from the semantic index (Story 5.1) rather than scanning the block graph at query time. Cache the last N retrieved chunks per session — follow-up "and what about X?" queries reuse them.
+- LLMQueryBar should show partial citations as they're received, not wait for the full answer to render the source list.
+
 ### Story 8.2: Cross-Database Correlation
 
 As a **user**, I want LLM to cross-reference data for insights. Uses semantic index; multi-database answers; permission filtered.
@@ -1226,6 +1258,11 @@ Offline banner; cached data viewable; changes queued locally; sync on reconnecti
 - Backend: Unit /api/sync/push applies batch changes
 - Frontend: Offline banner; local queue; pending badge; auto-sync
 - E2E: Go offline → 3 changes → badge → go online → synced → persists
+
+**Performance Notes (added 2026-04-27 — perf review):**
+- **Persist the Yjs Doc to IndexedDB** (`y-indexeddb` provider, paired with the existing `y-websocket`). Reload-while-offline → instant local hydrate, no WebSocket wait. The CollabKit already isolates the provider config (`buildProviderConfig` in `front/src/features/editor/CollabKit.tsx`), so adding a second provider is one line.
+- **Sync queue as a Y.Map** rather than a parallel JSON queue: re-uses the same CRDT merge semantics, eliminates a second source of truth.
+- Pending-count badge reads from the queue length — keep it derived (selector), don't store it.
 
 ### Story 10.2: CRDT Conflict Resolution
 

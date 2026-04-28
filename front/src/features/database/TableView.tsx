@@ -4,7 +4,6 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import {
   ApiError,
   createEntry,
-  getDefaultCollectionView,
   listFilteredCollectionEntries,
   updateEntryValues,
   updateViewConfig,
@@ -12,7 +11,6 @@ import {
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
 import {
-  emptyViewConfig,
   parseViewConfig,
   type Block,
   type EntryValues,
@@ -31,11 +29,20 @@ import { parseSchema } from './schema'
 
 interface TableViewProps {
   collection: Block
+  /** Story 2.9: the resolved `collection-view` block for this viewType.
+   *  Owned by the parent DatabaseView (one block per viewType, cached
+   *  per-mount). The child seeds its `viewConfig` from this prop and
+   *  bubbles PATCH-success blocks back up via `onViewBlockChanged`. */
+  viewBlock: Block
   onCollectionUpdated: (block: Block) => void
   /** Story 2.5: notifies the parent DatabaseView immediately when the
    *  user toggles the view type via the toolbar, so the dispatch flips
    *  before the debounced PATCH + subscription roundtrip lands. */
   onViewTypeChange?: (next: ViewType) => void
+  /** Story 2.9: bubble the latest view block to the parent so its
+   *  per-viewType cache stays coherent. Without this, a tab flip away
+   *  and back would silently restore the pre-edit config from cache. */
+  onViewBlockChanged?: (updated: Block) => void
   /** Pushes a freshly-created entry into App.tsx's global `pages`
    *  state so Breadcrumbs / sidebar reflect the new block before the
    *  realtime subscription catches up. */
@@ -58,8 +65,10 @@ interface TableViewProps {
  */
 export function TableView({
   collection,
+  viewBlock,
   onCollectionUpdated,
   onViewTypeChange,
+  onViewBlockChanged,
   onEntryCreated,
 }: TableViewProps) {
   const schemaResult = useMemo(
@@ -67,9 +76,14 @@ export function TableView({
     [collection.properties],
   )
 
-  const [viewBlock, setViewBlock] = useState<Block | null>(null)
-  const [viewConfig, setViewConfig] = useState<ViewConfig>(() => emptyViewConfig())
-  const [viewLoadError, setViewLoadError] = useState<string | null>(null)
+  // Story 2.9 — `viewBlock` is now a required prop owned by the
+  // parent DatabaseView. Initial seed and prop-change re-seed both
+  // happen via the useEffect below; the local `setViewConfig` state
+  // is the user's in-flight edit buffer.
+  const [viewConfig, setViewConfig] = useState<ViewConfig>(() => {
+    const parsed = parseViewConfig(viewBlock.properties)
+    return { ...parsed, viewType: 'table' }
+  })
 
   const [entries, setEntries] = useState<Block[]>([])
   const [loadingEntries, setLoadingEntries] = useState(true)
@@ -122,30 +136,18 @@ export function TableView({
     [onViewTypeChange],
   )
 
-  // --- Load the default view + parse config ---
+  // Story 2.9 — sync the local `viewConfig` buffer when the parent
+  // pushes a fresh `viewBlock` prop (initial mount + cross-tab realtime
+  // updates). Skip when the user has an in-flight edit (`localDirty`)
+  // so a slow-arriving subscription event doesn't clobber what the
+  // user just typed. Force viewType to 'table' (the parent's dispatch
+  // decision wins over the persisted value during the brief window
+  // where the activeViewType PATCH is in flight).
   useEffect(() => {
-    let cancelled = false
-    getDefaultCollectionView(collection.id)
-      .then((view) => {
-        if (cancelled) return
-        setViewBlock(view)
-        // Remote-sourced — leave localDirty false so no PATCH fires.
-        // Force viewType to 'table' since we're rendering TableView —
-        // matches the parent's dispatch decision so the toolbar reflects
-        // the actual rendered view even before the immediate PATCH
-        // landed by the parent has roundtripped.
-        const parsed = parseViewConfig(view.properties)
-        setViewConfig({ ...parsed, viewType: 'table' })
-        setViewLoadError(null)
-      })
-      .catch((err) => {
-        if (cancelled) return
-        setViewLoadError(errorMessage(err, 'Failed to load view'))
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [collection.id])
+    if (localDirty.current) return
+    const parsed = parseViewConfig(viewBlock.properties)
+    setViewConfig({ ...parsed, viewType: 'table' })
+  }, [viewBlock])
 
   // Bug D guard — concurrent in-flight refetches: the latest call's
   // sequence wins. Without this, a slow refetch from a prior subscription
@@ -179,34 +181,32 @@ export function TableView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collection.id, viewConfig])
 
-  useEffect(() => {
-    void refetchEntries()
-  }, [refetchEntries])
+  // Story 2.9 — debounce GET fetches at 200 ms so a flurry of viewConfig
+  // edits (typing into a Filter) collapses into one round-trip.
+  useDebouncedEffect(
+    () => {
+      void refetchEntries()
+    },
+    [refetchEntries],
+    200,
+  )
 
-  // Realtime: any page-typed change refetches the entry list; a
-  // change on the view block itself re-syncs the config — but only
-  // when the local state is clean, so a pending local edit isn't
-  // silently overwritten.
+  // Realtime: any page-typed change refetches the entry list. The
+  // view-block change branch is gone — Story 2.9's parent DatabaseView
+  // owns the per-viewType view block fetch and pushes a fresh prop
+  // down (which the prop-sync useEffect above re-seeds).
   useBlockChangeSubscription(
     useCallback(
       (event) => {
+        // Story 2.9 — filter at the client edge. Closes the N×M
+        // fan-out where every page write in any database refetched
+        // every open view in every other database.
+        if (event.collectionId && event.collectionId !== collection.id) return
         if (event.blockType === 'page') {
           void refetchEntries()
-        } else if (viewBlock && event.id === viewBlock.id) {
-          if (localDirty.current) return
-          getDefaultCollectionView(collection.id)
-            .then((v) => {
-              if (localDirty.current) return
-              setViewBlock(v)
-              const parsed = parseViewConfig(v.properties)
-              setViewConfig({ ...parsed, viewType: 'table' })
-            })
-            .catch(() => {
-              /* ignore — user sees stale config until next refresh */
-            })
         }
       },
-      [collection.id, refetchEntries, viewBlock],
+      [collection.id, refetchEntries],
     ),
   )
 
@@ -224,10 +224,12 @@ export function TableView({
   useDebouncedEffect(
     () => {
       if (!localDirty.current) return
-      if (!viewBlock) return
       updateViewConfig(viewBlock.id, viewConfig)
         .then((updated) => {
-          setViewBlock(updated)
+          // Story 2.9 — bubble the latest block to the parent so its
+          // per-viewType cache stays coherent (otherwise a tab flip
+          // away and back would silently restore the pre-edit config).
+          onViewBlockChanged?.(updated)
           localDirty.current = false
         })
         .catch((err) => {
@@ -240,7 +242,7 @@ export function TableView({
           })
         })
     },
-    [viewConfig, viewBlock],
+    [viewConfig, viewBlock, onViewBlockChanged],
     400,
   )
 
@@ -266,9 +268,8 @@ export function TableView({
     cancelPendingOrphanPersist()
     orphanDismissTimer.current = setTimeout(() => {
       orphanDismissTimer.current = null
-      if (!viewBlock) return
       updateViewConfig(viewBlock.id, cleaned)
-        .then((updated) => setViewBlock(updated))
+        .then((updated) => onViewBlockChanged?.(updated))
         .catch((err) =>
           toast.error(errorMessage(err, 'Failed to save view config'), {
             id: 'view-config-error',
@@ -310,6 +311,32 @@ export function TableView({
     }
     return s
   }, [schemaResult])
+
+  // Group entries by the group-by value when active. Server returns
+  // rows already ordered (group key first, then sorts) so a single
+  // forward-walk suffices to emit headers.
+  // Computed BEFORE the schema-error early return so the hook order
+  // stays stable across renders (rules-of-hooks).
+  const groups = useMemo(() => {
+    if (!viewConfig.groupBy) return null
+    const key = viewConfig.groupBy
+    const result: { value: string; entries: Block[] }[] = []
+    for (const entry of entries) {
+      const values = entry.properties.values
+      const raw =
+        typeof values === 'object' && values !== null
+          ? (values as Record<string, unknown>)[key]
+          : undefined
+      const label = typeof raw === 'string' && raw ? raw : '(no value)'
+      const last = result[result.length - 1]
+      if (last && last.value === label) {
+        last.entries.push(entry)
+      } else {
+        result.push({ value: label, entries: [entry] })
+      }
+    }
+    return result
+  }, [entries, viewConfig.groupBy])
 
   if (schemaResult.kind === 'error') {
     return (
@@ -369,30 +396,6 @@ export function TableView({
     })
   }
 
-  // Group entries by the group-by value when active. Server returns
-  // rows already ordered (group key first, then sorts) so a single
-  // forward-walk suffices to emit headers.
-  const groups = useMemo(() => {
-    if (!viewConfig.groupBy) return null
-    const key = viewConfig.groupBy
-    const result: { value: string; entries: Block[] }[] = []
-    for (const entry of entries) {
-      const values = entry.properties.values
-      const raw =
-        typeof values === 'object' && values !== null
-          ? (values as Record<string, unknown>)[key]
-          : undefined
-      const label = typeof raw === 'string' && raw ? raw : '(no value)'
-      const last = result[result.length - 1]
-      if (last && last.value === label) {
-        last.entries.push(entry)
-      } else {
-        result.push({ value: label, entries: [entry] })
-      }
-    }
-    return result
-  }, [entries, viewConfig.groupBy])
-
   return (
     <div className="flex flex-1 flex-col overflow-auto px-4 py-6 md:px-12 md:py-8">
       <div className="mx-auto w-full max-w-[960px]">
@@ -405,10 +408,6 @@ export function TableView({
               schema={schema}
               config={viewConfig}
               onConfigChange={userChangeViewConfig}
-              disabled={!viewBlock}
-              disabledReason={
-                viewLoadError ?? 'View is still loading…'
-              }
             />
             <PropertyEditor
               collectionId={collection.id}
@@ -417,15 +416,6 @@ export function TableView({
             />
           </div>
         </div>
-        {viewLoadError && (
-          <div
-            role="alert"
-            className="mb-3 rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-          >
-            <strong>Changes won't be saved — </strong>
-            {viewLoadError}
-          </div>
-        )}
         <ActiveFilterChips
           filters={viewConfig.filters}
           onRemove={(idx) =>

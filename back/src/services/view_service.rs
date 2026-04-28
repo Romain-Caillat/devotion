@@ -120,20 +120,120 @@ pub async fn update_view_config(
     // Re-inject the canonical wire string here (snake_case via the
     // serde rename_all on the enum).
     if let Some(obj) = partial.as_object_mut() {
-        let view_type_str = match new_config.view_type {
-            devotion_shared::models::view::ViewType::Table => "table",
-            devotion_shared::models::view::ViewType::Kanban => "kanban",
-            devotion_shared::models::view::ViewType::Calendar => "calendar",
-            devotion_shared::models::view::ViewType::Gallery => "gallery",
-            devotion_shared::models::view::ViewType::Timeline => "timeline",
-        };
         obj.insert(
             "viewType".to_string(),
-            serde_json::Value::String(view_type_str.to_string()),
+            serde_json::Value::String(view_type_wire_str(new_config.view_type).to_string()),
         );
     }
 
     blocks::set_view_config(pool, view_id, partial).await
+}
+
+/// Map a `ViewType` enum to its canonical snake_case wire string.
+///
+/// Single source of truth shared by `update_view_config` (which re-injects
+/// `viewType` into the persisted JSONB after the strip-then-merge) and
+/// `get_or_create_collection_view_by_view_type` (which seeds a new view
+/// block's `properties` with this string).
+pub(crate) fn view_type_wire_str(t: ViewType) -> &'static str {
+    match t {
+        ViewType::Table => "table",
+        ViewType::Kanban => "kanban",
+        ViewType::Calendar => "calendar",
+        ViewType::Gallery => "gallery",
+        ViewType::Timeline => "timeline",
+    }
+}
+
+/// Story 2.9 — get or lazy-create the `collection-view` block for a
+/// given (collection, view_type) pair. Mirrors `get_or_create_default_view`'s
+/// fast-path-then-locked-slow-path pattern (see `back/src/db/blocks.rs`
+/// §locked-tx exception in CLAUDE.md).
+///
+/// Idempotent under concurrency: two parallel callers requesting the
+/// same (collection, view_type) converge on a single INSERT — the
+/// `lock_block_in_tx` row-level lock on the parent collection serializes
+/// the conditional insert.
+///
+/// The lazy-created view block carries `properties = { "viewType": "{wire}" }`
+/// (no filters / sorts / groupBy) so an empty config round-trips to `{}`
+/// per `ViewConfig::default()` (Story 2.4 §wire discipline).
+///
+/// **Uniqueness invariant**: at most one alive `collection-view` per
+/// `(parent_id, viewType)`. Enforced HERE (service-layer locked check),
+/// NOT via a partial unique index on the JSONB column — adding a
+/// functional index `(parent_id, (properties->>'viewType')) WHERE alive
+/// AND type = 'collection-view'` is feasible but adds a migration and a
+/// per-row JSONB extraction on every block write. The cost isn't
+/// justified when the locked check already closes the race.
+pub async fn get_or_create_collection_view_by_view_type(
+    pool: &PgPool,
+    collection_id: Uuid,
+    view_type: ViewType,
+) -> Result<BlockRow, AppError> {
+    let wire = view_type_wire_str(view_type);
+
+    // Fast path — a matching view already exists, no lock needed.
+    if let Some(existing) =
+        blocks::find_collection_view_by_view_type(pool, collection_id, wire).await?
+    {
+        return Ok(existing);
+    }
+
+    // Slow path — lock the parent and check again (a concurrent caller
+    // may have inserted the matching view between our check and the lock).
+    let mut tx = pool.begin().await?;
+    let parent = blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
+
+    if let Some(existing) =
+        blocks::find_collection_view_by_view_type_in_tx(&mut tx, collection_id, wire).await?
+    {
+        tx.commit().await?;
+        return Ok(existing);
+    }
+
+    // Inherit the parent's encryption tier (matches `get_or_create_default_view`).
+    let tier = if parent.encryption_tier > 0 {
+        parent.encryption_tier
+    } else {
+        DEFAULT_ENCRYPTION_TIER
+    };
+    let properties = serde_json::json!({ "viewType": wire });
+    let created = blocks::create_block_in_tx(
+        &mut tx,
+        "collection-view",
+        Some(collection_id),
+        properties,
+        tier,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// Story 2.9 — atomically update the collection's `properties.activeViewType`,
+/// preserving every other key. Mirrors `set_view_config`'s strip-then-merge
+/// idiom so a concurrent schema mutation isn't clobbered by this PATCH.
+///
+/// Returns `NotFound` (Gap #13 — same shape as a missing block, no 403
+/// leak) when the target id is absent OR not an alive `collection`.
+pub async fn set_collection_active_view_type(
+    pool: &PgPool,
+    collection_id: Uuid,
+    view_type: ViewType,
+) -> Result<BlockRow, AppError> {
+    // Type-check first — keeps the error shape consistent with Gap #13.
+    let collection = blocks::get_block(pool, collection_id).await?;
+    if collection.block_type != BlockType::Collection {
+        return Err(AppError::NotFound(format!(
+            "Block {collection_id} not found"
+        )));
+    }
+
+    let wire = view_type_wire_str(view_type);
+    let partial = serde_json::json!({ "activeViewType": wire });
+
+    blocks::set_collection_active_view_type_raw(pool, collection_id, partial).await
 }
 
 /// List the filtered entries of a collection for the given view

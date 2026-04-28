@@ -6,6 +6,14 @@ export interface BlockChangeEvent {
   id: string
   eventType: 'INSERT' | 'UPDATE' | 'DELETE'
   blockType: string
+  /** Story 2.9 — the changed block's `parent_id`. `null` for top-level
+   *  pages (parent_id NULL on the row). */
+  parentId: string | null
+  /** Story 2.9 — the enclosing collection's id. `null` outside a
+   *  collection context (regular page tree, top-level page).
+   *  Subscribers should `if (event.collectionId !== ourCollectionId) return`
+   *  to skip refetches that don't concern them. */
+  collectionId: string | null
 }
 
 interface SubscriptionData {

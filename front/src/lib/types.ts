@@ -473,6 +473,23 @@ export function emptyViewConfig(): ViewConfig {
  * fallback on `view_type` (snake_case, pre-migration). Unknown values
  * clamp to `'table'` so a stale row never breaks the dispatch layer.
  */
+/**
+ * Story 2.9 — read the active view tab from the parent collection's
+ * `properties.activeViewType`. Missing / malformed → `'table'` (the
+ * graceful-degradation default, matching `parseViewConfig`'s clamp
+ * rule and Story 2.5's wire discipline).
+ *
+ * Used by `DatabaseView` to decide which `<TableView/KanbanView/...>`
+ * to dispatch on first paint, before any user interaction with the
+ * `<ViewSwitcher>` tabs.
+ */
+export function parseActiveViewType(properties: Record<string, unknown>): ViewType {
+  const raw = properties.activeViewType
+  return typeof raw === 'string' && (ALL_VIEW_TYPES as readonly string[]).includes(raw)
+    ? (raw as ViewType)
+    : 'table'
+}
+
 export function parseViewConfig(properties: Record<string, unknown>): ViewConfig {
   const filtersRaw = properties.filters
   const sortsRaw = properties.sorts

@@ -144,6 +144,7 @@ describe('TimelineView', () => {
       withRouter(
         <TimelineView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -162,7 +163,7 @@ describe('TimelineView', () => {
   it('shows empty state when the schema has no Date property', async () => {
     const col = makeCollection([{ name: 'Title', type: 'text' }])
     render(
-      withRouter(<TimelineView collection={col} onCollectionUpdated={vi.fn()} />),
+      withRouter(<TimelineView collection={col} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />),
     )
     await waitFor(() => {
       expect(
@@ -181,7 +182,7 @@ describe('TimelineView', () => {
       makeView({ groupBy: undefined }),
     )
     render(
-      withRouter(<TimelineView collection={col} onCollectionUpdated={vi.fn()} />),
+      withRouter(<TimelineView collection={col} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />),
     )
     await waitFor(() => {
       expect(screen.getByLabelText('Choose a date property')).toBeInTheDocument()
@@ -197,6 +198,7 @@ describe('TimelineView', () => {
       withRouter(
         <TimelineView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -220,6 +222,7 @@ describe('TimelineView', () => {
       withRouter(
         <TimelineView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -245,6 +248,7 @@ describe('TimelineView', () => {
       withRouter(
         <TimelineView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -270,6 +274,7 @@ describe('TimelineView', () => {
       withRouter(
         <TimelineView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -292,6 +297,7 @@ describe('TimelineView', () => {
       withRouter(
         <TimelineView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -315,6 +321,7 @@ describe('TimelineView', () => {
       withRouter(
         <TimelineView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -345,12 +352,20 @@ describe('TimelineView', () => {
       withRouter(
         <TimelineView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
     )
     // Wait for the timeline strip to render before clicking the lane.
     await screen.findByRole('region', { name: /Timeline of/i })
+    // Story 2.9 — entries load via a 200ms debounced refetch; wait for
+    // the lane to render before asserting / clicking it.
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-lane-background="true"]'),
+      ).not.toBeNull()
+    })
     const lane = document.querySelector(
       '[data-lane-background="true"]',
     ) as HTMLElement
@@ -384,12 +399,20 @@ describe('TimelineView', () => {
       withRouter(
         <TimelineView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
           onEntryCreated={onEntryCreated}
         />,
       ),
     )
     await screen.findByRole('region', { name: /Timeline of/i })
+    // Story 2.9 — entries load via a 200ms debounced refetch; wait for
+    // the lane to render before clicking it.
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-lane-background="true"]'),
+      ).not.toBeNull()
+    })
     const lane = document.querySelector(
       '[data-lane-background="true"]',
     ) as HTMLElement
@@ -421,12 +444,20 @@ describe('TimelineView', () => {
       withRouter(
         <TimelineView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
           onEntryCreated={onEntryCreated}
         />,
       ),
     )
     await screen.findByRole('region', { name: /Timeline of/i })
+    // Story 2.9 — entries load via a 200ms debounced refetch; wait for
+    // the lane to render before clicking it.
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-lane-background="true"]'),
+      ).not.toBeNull()
+    })
     const lane = document.querySelector(
       '[data-lane-background="true"]',
     ) as HTMLElement
@@ -445,11 +476,19 @@ describe('TimelineView', () => {
       withRouter(
         <TimelineView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
     )
     await screen.findByRole('region', { name: /Timeline of/i })
+    // Story 2.9 — entries load via a 200ms debounced refetch; wait for
+    // the lane to render before clicking it.
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-lane-background="true"]'),
+      ).not.toBeNull()
+    })
     const lane = document.querySelector(
       '[data-lane-background="true"]',
     ) as HTMLElement
@@ -466,6 +505,7 @@ describe('TimelineView', () => {
       withRouter(
         <TimelineView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -495,6 +535,7 @@ describe('TimelineView', () => {
       withRouter(
         <TimelineView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -517,6 +558,7 @@ describe('TimelineView', () => {
       withRouter(
         <TimelineView
           collection={makeCollection()}
+          viewBlock={makeView()}
           onCollectionUpdated={vi.fn()}
         />,
       ),
@@ -529,7 +571,7 @@ describe('TimelineView', () => {
   it('passes axe-core on the no-Date-property empty state', async () => {
     const col = makeCollection([{ name: 'Title', type: 'text' }])
     const { container } = render(
-      withRouter(<TimelineView collection={col} onCollectionUpdated={vi.fn()} />),
+      withRouter(<TimelineView collection={col} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />),
     )
     await screen.findByText(/Timeline needs a Date column/i)
     const results = await axe.run(container)

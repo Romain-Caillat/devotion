@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
-import { getBlockGql, getDefaultCollectionView, updateViewConfig } from '@/lib/api'
-import { parseViewConfig, type Block, type ViewType } from '@/lib/types'
+import {
+  getBlockGql,
+  getOrCreateCollectionViewByViewType,
+  setActiveViewType as setActiveViewTypeApi,
+} from '@/lib/api'
+import { parseActiveViewType, type Block, type ViewType } from '@/lib/types'
 import { errorMessage } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TableView } from './TableView'
@@ -11,21 +15,26 @@ import { CalendarView } from './CalendarView'
 import { GalleryView } from './GalleryView'
 import { TimelineView } from './TimelineView'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
+import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
 
 /**
  * Top-level route for `/database/:id`.
  *
- * Fetches the collection block via the existing GraphQL `block(id)` query
- * (works for any block type) and renders the Table view. Loading state
- * uses a skeleton matching the `PageSkeleton` aesthetic.
+ * Story 2.4 — fetches the collection block and dispatches to the
+ * default view's renderer.
  *
- * Error handling keeps the user on the page with a Retry affordance and a
- * persistent error toast — we DO NOT auto-navigate home on transient
- * failures (network blips, timeouts, 500s) because that strips the user's
- * context. The only branches that nudge the user away are explicit
- * `NOT_FOUND` results and "wrong block type" mismatches, which are
- * surfaced as a toast and an inline error UI but still let the user
- * navigate manually via the sidebar.
+ * Story 2.9 — owns the per-(collection × viewType) view block fetch and
+ * caches resolved blocks by viewType so flipping back to a previously-
+ * loaded tab is instant. Each child view receives its `viewBlock` as a
+ * prop rather than re-fetching on its own — closes the dual-fetch
+ * regression deferred from Stories 2.4-2.8 (the parent preload + the
+ * child re-fetch on mount).
+ *
+ * Error handling keeps the user on the page with a Retry affordance and
+ * a persistent error toast — we DO NOT auto-navigate home on transient
+ * failures (network blips, timeouts, 500s). The only branches that
+ * nudge the user away are explicit `NOT_FOUND` results and "wrong
+ * block type" mismatches.
  */
 interface DatabaseViewProps {
   /**
@@ -42,24 +51,39 @@ export function DatabaseView({ onPageCreated }: DatabaseViewProps = {}) {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [collection, setCollection] = useState<Block | null>(null)
-  const [viewType, setViewType] = useState<ViewType | null>(null)
-  // Tracked so the realtime subscription only refetches when THIS
-  // collection's view block changes (review M10 — the previous code
-  // refetched on any collection-view event in any database, an N+1
-  // storm at scale).
-  const [viewBlockId, setViewBlockId] = useState<string | null>(null)
+  const [activeViewType, setActiveViewTypeState] = useState<ViewType>('table')
+  // Story 2.9 — cache the resolved view block per viewType so flipping
+  // back to a previously-loaded tab is instant. Per-mount (not global):
+  // a different `DatabaseView` for a different collection has its own
+  // cache, and a route navigation drops it (matches the urql
+  // network-only request policy at lib/api.ts:227-240).
+  const viewBlockCache = useRef<Map<ViewType, Block>>(new Map())
+  const [currentViewBlock, setCurrentViewBlock] = useState<Block | null>(null)
+  const [viewBlockLoadError, setViewBlockLoadError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   // Bumped on every Retry click to re-trigger the fetch effect.
   const [retryCounter, setRetryCounter] = useState(0)
 
+  // Newest-fetch-wins guard for tab flips (mirror Story 2.4's pattern).
+  const viewBlockSeq = useRef(0)
+  // In-flight `setActiveViewTypeApi` PATCH gate — blocks the realtime
+  // subscription from clobbering the user's intent before the PATCH
+  // round-trips. Same dirty-flag pattern as Story 2.5 / 2.6 / 2.7 / 2.8.
+  const activeViewDirty = useRef(false)
+
+  // --- Load the collection block ---
   useEffect(() => {
     if (!id) return
     let cancelled = false
     setLoading(true)
     setError(null)
+    // Reset the per-mount cache when the collection id changes; stale
+    // view blocks from a previous collection MUST not bleed across.
+    viewBlockCache.current.clear()
+    setCurrentViewBlock(null)
     getBlockGql(id)
-      .then(async (block) => {
+      .then((block) => {
         if (cancelled) return
         if (block.type !== 'collection') {
           const message = 'This block is not a database'
@@ -68,20 +92,7 @@ export function DatabaseView({ onPageCreated }: DatabaseViewProps = {}) {
           return
         }
         setCollection(block)
-        // Story 2.5: preload the default view so the initial render
-        // dispatches to TableView or KanbanView without a visible flip.
-        try {
-          const view = await getDefaultCollectionView(block.id)
-          if (cancelled) return
-          const parsed = parseViewConfig(view.properties)
-          persistedConfigRef.current = parsed
-          setViewType(parsed.viewType)
-          setViewBlockId(view.id)
-        } catch {
-          // Non-fatal: default to Table if the view load fails. The
-          // child component will surface its own error banner.
-          setViewType('table')
-        }
+        setActiveViewTypeState(parseActiveViewType(block.properties))
       })
       .catch((e) => {
         if (cancelled) return
@@ -97,29 +108,77 @@ export function DatabaseView({ onPageCreated }: DatabaseViewProps = {}) {
     }
   }, [id, retryCounter])
 
-  // Realtime: when the view block's viewType flips (from another tab),
-  // re-dispatch locally. The child view owns the `blockChanged`
-  // subscription for its own config; this higher-level hook only
-  // watches for the viewType key — and ONLY for our own view block,
-  // not every collection-view in the system.
+  // --- Fetch the view block for the active viewType (or hit the cache) ---
+  useEffect(() => {
+    if (!collection) return
+    const cached = viewBlockCache.current.get(activeViewType)
+    if (cached) {
+      setCurrentViewBlock(cached)
+      setViewBlockLoadError(null)
+      return
+    }
+    const seq = ++viewBlockSeq.current
+    setCurrentViewBlock(null)
+    setViewBlockLoadError(null)
+    getOrCreateCollectionViewByViewType(collection.id, activeViewType)
+      .then((block) => {
+        if (seq !== viewBlockSeq.current) return
+        viewBlockCache.current.set(activeViewType, block)
+        setCurrentViewBlock(block)
+      })
+      .catch((e) => {
+        if (seq !== viewBlockSeq.current) return
+        const msg = errorMessage(e, 'Failed to load view')
+        setViewBlockLoadError(msg)
+        toast.error(msg, { id: 'view-block-error' })
+      })
+  }, [collection, activeViewType])
+
+  // --- Realtime: scope by collectionId; refresh the cache entry when ours flips ---
   useBlockChangeSubscription(
     useCallback(
       (event) => {
         if (!collection) return
-        if (event.blockType !== 'collection-view') return
-        if (!viewBlockId || event.id !== viewBlockId) return
-        // Local intent in flight — don't override with stale server state.
-        if (viewTypeDirty.current) return
-        getDefaultCollectionView(collection.id)
-          .then((v) => {
-            if (viewTypeDirty.current) return
-            setViewType(parseViewConfig(v.properties).viewType)
-          })
-          .catch(() => {
-            /* keep current dispatch */
-          })
+        // Story 2.9 — filter at the source (closes the N×M fan-out).
+        // Events from other databases never reach a `refetchEntries` call.
+        if (event.collectionId && event.collectionId !== collection.id) return
+
+        if (event.blockType === 'collection-view') {
+          // Find which cached viewType this id maps to.
+          const matchEntry = Array.from(viewBlockCache.current.entries()).find(
+            ([, b]) => b.id === event.id,
+          )
+          if (!matchEntry) return
+          const [vt] = matchEntry
+          // Only refresh the active block; cached non-active blocks
+          // can wait until the user re-flips to them (re-fetch will
+          // happen at that point). This keeps cross-tab updates
+          // visible without burning round-trips on idle tabs.
+          if (vt !== activeViewType) return
+          if (activeViewDirty.current) return
+          getOrCreateCollectionViewByViewType(collection.id, vt)
+            .then((updated) => {
+              viewBlockCache.current.set(vt, updated)
+              setCurrentViewBlock(updated)
+            })
+            .catch(() => {
+              /* keep current dispatch */
+            })
+        } else if (event.id === collection.id && event.blockType === 'collection') {
+          // The collection itself changed (schema mutation, activeViewType
+          // PATCH from another tab). Re-pull and re-dispatch.
+          if (activeViewDirty.current) return
+          getBlockGql(collection.id)
+            .then((updated) => {
+              setCollection(updated)
+              setActiveViewTypeState(parseActiveViewType(updated.properties))
+            })
+            .catch(() => {
+              /* keep current state */
+            })
+        }
       },
-      [collection, viewBlockId],
+      [collection, activeViewType],
     ),
   )
 
@@ -127,60 +186,64 @@ export function DatabaseView({ onPageCreated }: DatabaseViewProps = {}) {
     setCollection(updated)
   }, [])
 
-  // Track the latest persisted view config so a viewType flip can
-  // PATCH the FULL config (filters / sorts / groupBy preserved) — the
-  // backend's strip-then-merge would otherwise wipe non-viewType keys.
-  const persistedConfigRef = useRef<ReturnType<typeof parseViewConfig> | null>(null)
-  // Bug — the subscription handler refetches the view block and would
-  // call setViewType with the SERVER's value. If the user just flipped
-  // the viewType locally and the PATCH is in flight, the server still
-  // serves the stale value and the subscription would clobber the user
-  // intent. This ref blocks the subscription from overriding while a
-  // local mutation is pending; cleared on PATCH success.
-  const viewTypeDirty = useRef(false)
-
-  // Persist the viewType immediately. The child TableView/KanbanView
-  // unmounts on flip, so a debounced PATCH inside the child never
-  // reaches the server. Owning the PATCH here closes that race.
-  //
-  // Story 2.6 review: `groupBy` semantics differ across view types
-  // (Kanban → Select, Calendar → Date, Table → Select). Carrying a
-  // Kanban-shaped `groupBy: "Status"` into a Calendar PATCH makes the
-  // backend `validate_group_by` reject the whole config. Clear
-  // `groupBy` on every flip so the destination view's auto-pick
-  // resolves cleanly; the user can re-pick if multiple compatible
-  // properties exist.
+  // Story 2.9 — replaces the Story 2.5 `handleViewTypeChange` that
+  // owned a debounced view-config PATCH. The per-viewType state is now
+  // stored in separate `collection-view` blocks (one per viewType),
+  // so the parent only persists `activeViewType` on the collection.
+  // Each viewType's filters/sorts/groupBy are owned by its own child
+  // and persisted independently via the existing `update_view_config`
+  // path inside the child's debounced PATCH.
   const handleViewTypeChange = useCallback(
     (next: ViewType) => {
-      viewTypeDirty.current = true
-      setViewType(next)
-      if (!viewBlockId) {
-        viewTypeDirty.current = false
-        return
-      }
-      const baseConfig = persistedConfigRef.current ?? {
-        viewType: next,
-        filters: [],
-        sorts: [],
-        groupBy: null,
-      }
-      const flippingViewType = baseConfig.viewType !== next
-      const fullConfig = {
-        ...baseConfig,
-        viewType: next,
-        groupBy: flippingViewType ? null : baseConfig.groupBy,
-      }
-      persistedConfigRef.current = fullConfig
-      updateViewConfig(viewBlockId, fullConfig)
-        .then(() => {
-          viewTypeDirty.current = false
+      if (next === activeViewType) return
+      activeViewDirty.current = true
+      setActiveViewTypeState(next)
+    },
+    [activeViewType],
+  )
+
+  // Debounced PATCH of `activeViewType` on the collection block. Same
+  // 400ms cadence as the per-view config PATCH (Story 2.4 precedent).
+  useDebouncedEffect(
+    () => {
+      if (!activeViewDirty.current) return
+      if (!collection) return
+      setActiveViewTypeApi(collection.id, activeViewType)
+        .then((updated) => {
+          activeViewDirty.current = false
+          // Bubble the updated collection into local state so the next
+          // realtime event from our own write doesn't see a phantom diff.
+          setCollection(updated)
         })
         .catch((e) => {
-          viewTypeDirty.current = false
-          toast.error(errorMessage(e, 'Failed to save view type'))
+          activeViewDirty.current = false
+          toast.error(errorMessage(e, 'Failed to save active view'), {
+            id: 'active-view-error',
+          })
         })
     },
-    [viewBlockId],
+    [activeViewType, collection?.id],
+    400,
+  )
+
+  // Story 2.9 — child views call this on their PATCH-success path so
+  // the parent's per-viewType cache stays coherent. Without it, a tab
+  // flip away and back would silently restore the pre-edit config from
+  // the cache.
+  const handleViewBlockChanged = useCallback(
+    (updated: Block) => {
+      const raw = updated.properties.viewType
+      if (typeof raw !== 'string') return
+      // The persisted `viewType` IS the source of truth for cache
+      // keying — we trust the wire string here because the child's
+      // PATCH path already canonicalised it via `updateViewConfig`.
+      const vt = raw as ViewType
+      viewBlockCache.current.set(vt, updated)
+      if (vt === activeViewType) {
+        setCurrentViewBlock(updated)
+      }
+    },
+    [activeViewType],
   )
 
   const handleRetry = useCallback(() => {
@@ -230,52 +293,61 @@ export function DatabaseView({ onPageCreated }: DatabaseViewProps = {}) {
     )
   }
 
-  if (viewType === 'kanban') {
+  // Wait for the per-viewType view block to load before mounting the
+  // child — children now require the prop. Show a tiny inline skeleton
+  // for the child surface; the toolbar / chrome is owned by the child
+  // so it appears in one shot when the block resolves.
+  if (!currentViewBlock) {
     return (
-      <KanbanView
-        collection={collection}
-        onCollectionUpdated={handleCollectionUpdated}
-        onViewTypeChange={handleViewTypeChange}
-        onEntryCreated={onPageCreated}
-      />
+      <div
+        role="status"
+        aria-busy="true"
+        aria-label="Loading view"
+        className="flex-1 px-4 py-8 md:px-12 md:py-12"
+      >
+        <div className="mx-auto w-full max-w-[960px]">
+          {viewBlockLoadError && (
+            <div role="alert" className="mb-3 rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {viewBlockLoadError}
+            </div>
+          )}
+          <Skeleton className="mb-6 h-8 w-1/3" />
+          <Skeleton className="h-32 w-full" />
+        </div>
+      </div>
     )
   }
-  if (viewType === 'calendar') {
-    return (
-      <CalendarView
-        collection={collection}
-        onCollectionUpdated={handleCollectionUpdated}
-        onViewTypeChange={handleViewTypeChange}
-        onEntryCreated={onPageCreated}
-      />
-    )
+
+  // Story 2.9 — tabpanel wrapper around the dispatched child so the
+  // tablist owned by the toolbar (`<ViewSwitcher>`) has a labelled
+  // panel target. The `aria-label` is intentionally generic ("Database
+  // view") because the active viewType is already announced via the
+  // tab's `aria-selected` state.
+  const commonChildProps = {
+    collection,
+    viewBlock: currentViewBlock,
+    onCollectionUpdated: handleCollectionUpdated,
+    onViewTypeChange: handleViewTypeChange,
+    onViewBlockChanged: handleViewBlockChanged,
+    onEntryCreated: onPageCreated,
+  } as const
+
+  let dispatched
+  if (activeViewType === 'kanban') {
+    dispatched = <KanbanView {...commonChildProps} />
+  } else if (activeViewType === 'calendar') {
+    dispatched = <CalendarView {...commonChildProps} />
+  } else if (activeViewType === 'gallery') {
+    dispatched = <GalleryView {...commonChildProps} />
+  } else if (activeViewType === 'timeline') {
+    dispatched = <TimelineView {...commonChildProps} />
+  } else {
+    dispatched = <TableView {...commonChildProps} />
   }
-  if (viewType === 'gallery') {
-    return (
-      <GalleryView
-        collection={collection}
-        onCollectionUpdated={handleCollectionUpdated}
-        onViewTypeChange={handleViewTypeChange}
-        onEntryCreated={onPageCreated}
-      />
-    )
-  }
-  if (viewType === 'timeline') {
-    return (
-      <TimelineView
-        collection={collection}
-        onCollectionUpdated={handleCollectionUpdated}
-        onViewTypeChange={handleViewTypeChange}
-        onEntryCreated={onPageCreated}
-      />
-    )
-  }
+
   return (
-    <TableView
-      collection={collection}
-      onCollectionUpdated={handleCollectionUpdated}
-      onViewTypeChange={handleViewTypeChange}
-      onEntryCreated={onPageCreated}
-    />
+    <div role="tabpanel" aria-label="Database view" className="flex flex-1 flex-col">
+      {dispatched}
+    </div>
   )
 }

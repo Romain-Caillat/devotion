@@ -12,7 +12,6 @@ import { isValid, parseISO } from 'date-fns'
 import { Clock, ChevronLeft, ChevronRight } from 'lucide-react'
 import {
   createEntry,
-  getDefaultCollectionView,
   listFilteredCollectionEntries,
   updateEntryValues,
   updateViewConfig,
@@ -20,7 +19,6 @@ import {
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
 import {
-  emptyViewConfig,
   parseViewConfig,
   type Block,
   type EntryValues,
@@ -56,10 +54,14 @@ const ZOOM_LEVELS: readonly TimelineZoom[] = ['day', 'week', 'month', 'quarter']
 
 interface TimelineViewProps {
   collection: Block
+  /** Story 2.9: parent-owned view block for this viewType. */
+  viewBlock: Block
   onCollectionUpdated: (block: Block) => void
   /** Notifies the parent DatabaseView immediately when the user
    *  toggles the view type via the toolbar. */
   onViewTypeChange?: (next: ViewType) => void
+  /** Story 2.9: bubble PATCH-success blocks back to the parent's cache. */
+  onViewBlockChanged?: (updated: Block) => void
   /** Pushes a freshly-created entry into App.tsx's global `pages`
    *  state so Breadcrumbs / sidebar reflect the new block before the
    *  realtime subscription catches up. */
@@ -79,8 +81,10 @@ interface TimelineViewProps {
  */
 export function TimelineView({
   collection,
+  viewBlock,
   onCollectionUpdated,
   onViewTypeChange,
+  onViewBlockChanged,
   onEntryCreated,
 }: TimelineViewProps) {
   const schemaResult = useMemo(
@@ -88,9 +92,12 @@ export function TimelineView({
     [collection.properties],
   )
 
-  const [viewBlock, setViewBlock] = useState<Block | null>(null)
-  const [viewConfig, setViewConfig] = useState<ViewConfig>(() => emptyViewConfig())
-  const [viewLoadError, setViewLoadError] = useState<string | null>(null)
+  // Story 2.9 — viewBlock is parent-owned. Seed local viewConfig
+  // from the prop; re-seed on prop change unless localDirty.
+  const [viewConfig, setViewConfig] = useState<ViewConfig>(() => {
+    const parsed = parseViewConfig(viewBlock.properties)
+    return { ...parsed, viewType: 'timeline' }
+  })
 
   const [entries, setEntries] = useState<Block[]>([])
   const [loadingEntries, setLoadingEntries] = useState(true)
@@ -133,28 +140,12 @@ export function TimelineView({
     [onViewTypeChange],
   )
 
-  // --- Load default view ---
+  // Story 2.9 — sync local viewConfig from parent-pushed viewBlock.
   useEffect(() => {
-    let cancelled = false
-    getDefaultCollectionView(collection.id)
-      .then((view) => {
-        if (cancelled) return
-        setViewBlock(view)
-        const parsed = parseViewConfig(view.properties)
-        // Force viewType to 'timeline' since the parent dispatched
-        // here; persisted may still lag during in-flight PATCHes.
-        setViewConfig({ ...parsed, viewType: 'timeline' })
-        prevViewTypeRef.current = 'timeline'
-        setViewLoadError(null)
-      })
-      .catch((err) => {
-        if (cancelled) return
-        setViewLoadError(errorMessage(err, 'Failed to load view'))
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [collection.id])
+    if (localDirty.current) return
+    const parsed = parseViewConfig(viewBlock.properties)
+    setViewConfig({ ...parsed, viewType: 'timeline' })
+  }, [viewBlock])
 
   // Bug D guard from Story 2.4 — newest refetch wins.
   const refetchSeq = useRef(0)
@@ -188,52 +179,36 @@ export function TimelineView({
     }
   }, [])
 
-  useEffect(() => {
-    void refetchEntries()
-  }, [refetchEntries])
+  // Story 2.9 — debounce GET fetches at 200ms.
+  useDebouncedEffect(
+    () => {
+      void refetchEntries()
+    },
+    [refetchEntries],
+    200,
+  )
 
   useBlockChangeSubscription(
     useCallback(
       (event) => {
+        // Story 2.9 — filter at the client edge; closes the N×M fan-out.
+        if (event.collectionId && event.collectionId !== collection.id) return
         if (event.blockType === 'page') {
-          // Pre-existing architectural limitation (`BlockChangeEvent`
-          // ships no `parent_id`): every page/entry change anywhere
-          // refetches on every open Timeline view. Tracked in
-          // `deferred-work.md`.
           if (localDirty.current) return
           void refetchEntries()
-        } else if (viewBlock && event.id === viewBlock.id) {
-          if (localDirty.current) return
-          getDefaultCollectionView(collection.id)
-            .then((v) => {
-              if (localDirty.current) return
-              setViewBlock(v)
-              const parsed = parseViewConfig(v.properties)
-              setViewConfig({ ...parsed, viewType: 'timeline' })
-            })
-            .catch((err) => {
-              // Surface live-sync failures so a transient 5xx is
-              // visible to the user (B5 fix). Use a stable toast id
-              // so repeat failures don't stack.
-              toast.error(
-                errorMessage(err, 'Live sync failed; reload to refresh'),
-                { id: 'timeline-live-sync-error' },
-              )
-            })
         }
       },
-      [collection.id, refetchEntries, viewBlock],
+      [collection.id, refetchEntries],
     ),
   )
 
-  // --- Debounced persistence ---
+  // --- Debounced persistence of view-config edits ---
   useDebouncedEffect(
     () => {
       if (!localDirty.current) return
-      if (!viewBlock) return
       updateViewConfig(viewBlock.id, viewConfig)
         .then((updated) => {
-          setViewBlock(updated)
+          onViewBlockChanged?.(updated)
           localDirty.current = false
         })
         .catch((err) => {
@@ -242,7 +217,7 @@ export function TimelineView({
           })
         })
     },
-    [viewConfig, viewBlock],
+    [viewConfig, viewBlock, onViewBlockChanged],
     400,
   )
 
@@ -590,8 +565,6 @@ export function TimelineView({
               schema={schema}
               config={viewConfig}
               onConfigChange={userChangeViewConfig}
-              disabled={!viewBlock}
-              disabledReason={viewLoadError ?? 'View is still loading…'}
             />
             <PropertyEditor
               collectionId={collection.id}
@@ -600,16 +573,6 @@ export function TimelineView({
             />
           </div>
         </div>
-
-        {viewLoadError && (
-          <div
-            role="alert"
-            className="mb-3 rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-          >
-            <strong>Changes won't be saved — </strong>
-            {viewLoadError}
-          </div>
-        )}
 
         <ActiveFilterChips
           filters={viewConfig.filters}

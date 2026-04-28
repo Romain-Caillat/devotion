@@ -6,11 +6,14 @@ import type {
   SelectOption,
   SemanticTag,
   ViewConfig,
+  ViewType,
 } from './types'
 import { graphqlClient } from './graphql'
 import {
   BLOCK_QUERY,
   COLLECTION_ENTRIES_QUERY,
+  COLLECTION_VIEW_BY_VIEW_TYPE_QUERY,
+  COLLECTION_VIEWS_QUERY,
   DEFAULT_COLLECTION_VIEW_QUERY,
   FILTERED_COLLECTION_ENTRIES_QUERY,
 } from './queries'
@@ -398,6 +401,71 @@ export function updateViewConfig(viewId: string, config: ViewConfig): Promise<Bl
       sorts: config.sorts,
       groupBy: config.groupBy,
     },
+  })
+}
+
+/**
+ * Story 2.9 — list every alive `collection-view` block under a
+ * collection. Drives the `<ViewSwitcher>` tabs.
+ */
+export async function getCollectionViews(collectionId: string): Promise<Block[]> {
+  const result = await graphqlClient
+    .query(COLLECTION_VIEWS_QUERY, { collectionId }, { requestPolicy: 'network-only' })
+    .toPromise()
+  if (result.error) {
+    const d = graphqlErrorDetails(result.error)
+    throw new ApiError(d.message, d.code, d.orphanProperty)
+  }
+  const views = result.data?.collectionViews
+  if (!Array.isArray(views)) {
+    throw new ApiError('collectionViews: unexpected shape', 'UNEXPECTED_RESPONSE')
+  }
+  return views as Block[]
+}
+
+/**
+ * Story 2.9 — get-or-create the `collection-view` block for a given
+ * (collection, viewType) pair. Idempotent under concurrency: two
+ * parallel callers converge on a single backend INSERT.
+ *
+ * The GraphQL enum is UPPER_SNAKE_CASE on the wire (async-graphql
+ * default). Frontend canonical is snake_case (`'kanban'` etc.) — we
+ * uppercase here to match the schema-level enum.
+ */
+export async function getOrCreateCollectionViewByViewType(
+  collectionId: string,
+  viewType: ViewType,
+): Promise<Block> {
+  const result = await graphqlClient
+    .query(
+      COLLECTION_VIEW_BY_VIEW_TYPE_QUERY,
+      { collectionId, viewType: viewType.toUpperCase() },
+      { requestPolicy: 'network-only' },
+    )
+    .toPromise()
+  if (result.error) {
+    const d = graphqlErrorDetails(result.error)
+    throw new ApiError(d.message, d.code, d.orphanProperty)
+  }
+  const view = result.data?.collectionViewByViewType
+  if (!view) {
+    throw new ApiError(
+      'collectionViewByViewType: unexpected shape',
+      'UNEXPECTED_RESPONSE',
+    )
+  }
+  return view as Block
+}
+
+/**
+ * Story 2.9 — persist the user's last-active view tab on the parent
+ * collection. The backend's strip-then-merge preserves every other
+ * `properties` key (schema, etc) — only `activeViewType` is rewritten.
+ */
+export function setActiveViewType(collectionId: string, viewType: ViewType): Promise<Block> {
+  return request<Block>(`/blocks/${collectionId}/active-view`, {
+    method: 'PATCH',
+    body: { activeViewType: viewType },
   })
 }
 

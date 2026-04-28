@@ -4,14 +4,12 @@ import { toast } from 'sonner'
 import { Plus } from 'lucide-react'
 import {
   createEntry,
-  getDefaultCollectionView,
   listFilteredCollectionEntries,
   updateViewConfig,
 } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
 import {
-  emptyViewConfig,
   parseViewConfig,
   type Block,
   type Property,
@@ -28,10 +26,14 @@ import { GalleryCard } from './GalleryCard'
 
 interface GalleryViewProps {
   collection: Block
+  /** Story 2.9: parent-owned view block for this viewType. */
+  viewBlock: Block
   onCollectionUpdated: (block: Block) => void
   /** Notifies the parent DatabaseView immediately when the user
    *  toggles the view type via the toolbar. */
   onViewTypeChange?: (next: ViewType) => void
+  /** Story 2.9: bubble PATCH-success blocks back to the parent's cache. */
+  onViewBlockChanged?: (updated: Block) => void
   /** Pushes a freshly-created entry into App.tsx's global `pages`
    *  state so Breadcrumbs / sidebar reflect the new block before the
    *  realtime subscription catches up. */
@@ -67,8 +69,10 @@ interface GroupBucket {
  */
 export function GalleryView({
   collection,
+  viewBlock,
   onCollectionUpdated,
   onViewTypeChange,
+  onViewBlockChanged,
   onEntryCreated,
 }: GalleryViewProps) {
   const schemaResult = useMemo(
@@ -76,9 +80,12 @@ export function GalleryView({
     [collection.properties],
   )
 
-  const [viewBlock, setViewBlock] = useState<Block | null>(null)
-  const [viewConfig, setViewConfig] = useState<ViewConfig>(() => emptyViewConfig())
-  const [viewLoadError, setViewLoadError] = useState<string | null>(null)
+  // Story 2.9 — viewBlock is parent-owned. Seed local viewConfig
+  // from the prop; re-seed on prop change unless localDirty.
+  const [viewConfig, setViewConfig] = useState<ViewConfig>(() => {
+    const parsed = parseViewConfig(viewBlock.properties)
+    return { ...parsed, viewType: 'gallery' }
+  })
 
   const [entries, setEntries] = useState<Block[]>([])
   const [loadingEntries, setLoadingEntries] = useState(true)
@@ -98,18 +105,10 @@ export function GalleryView({
 
   const navigate = useNavigate()
 
-  // Initialised to `null` so the very first user toggle from any
-  // persisted viewType (e.g. after the load effect resolves a
-  // non-gallery default) propagates to the parent. Set to the parsed
-  // viewType once the load resolves.
-  const prevViewTypeRef = useRef<ViewConfig['viewType'] | null>(null)
+  const prevViewTypeRef = useRef<ViewConfig['viewType']>('gallery')
   const userChangeViewConfig = useCallback(
     (next: ViewConfig) => {
       localDirty.current = true
-      // Notify parent OUTSIDE the setState updater (Story 2.5 / 2.6
-      // precedent — calling the parent setter from inside the updater
-      // triggers React's "Cannot update a component while rendering"
-      // warning under StrictMode).
       if (next.viewType !== prevViewTypeRef.current) {
         prevViewTypeRef.current = next.viewType
         onViewTypeChange?.(next.viewType)
@@ -119,28 +118,12 @@ export function GalleryView({
     [onViewTypeChange],
   )
 
-  // --- Load default view ---
+  // Story 2.9 — sync local viewConfig from parent-pushed viewBlock.
   useEffect(() => {
-    let cancelled = false
-    getDefaultCollectionView(collection.id)
-      .then((view) => {
-        if (cancelled) return
-        setViewBlock(view)
-        const parsed = parseViewConfig(view.properties)
-        // Force viewType to 'gallery' since the parent dispatched
-        // here; persisted may still lag during in-flight PATCHes.
-        setViewConfig({ ...parsed, viewType: 'gallery' })
-        prevViewTypeRef.current = 'gallery'
-        setViewLoadError(null)
-      })
-      .catch((err) => {
-        if (cancelled) return
-        setViewLoadError(errorMessage(err, 'Failed to load view'))
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [collection.id])
+    if (localDirty.current) return
+    const parsed = parseViewConfig(viewBlock.properties)
+    setViewConfig({ ...parsed, viewType: 'gallery' })
+  }, [viewBlock])
 
   // Bug D guard from Story 2.4 — newest refetch wins.
   const refetchSeq = useRef(0)
@@ -175,47 +158,36 @@ export function GalleryView({
     }
   }, [])
 
-  useEffect(() => {
-    void refetchEntries()
-  }, [refetchEntries])
+  // Story 2.9 — debounce GET fetches at 200ms.
+  useDebouncedEffect(
+    () => {
+      void refetchEntries()
+    },
+    [refetchEntries],
+    200,
+  )
 
   useBlockChangeSubscription(
     useCallback(
       (event) => {
+        // Story 2.9 — filter at the client edge; closes the N×M fan-out.
+        if (event.collectionId && event.collectionId !== collection.id) return
         if (event.blockType === 'page') {
-          // Pre-existing architectural limitation (`BlockChangeEvent`
-          // ships no `parent_id`): every page/entry change anywhere
-          // refetches on every open Gallery view. Tracked in
-          // `deferred-work.md`; closes when the subscription primitive
-          // grows a parent_id.
           if (localDirty.current) return
           void refetchEntries()
-        } else if (viewBlock && event.id === viewBlock.id) {
-          if (localDirty.current) return
-          getDefaultCollectionView(collection.id)
-            .then((v) => {
-              if (localDirty.current) return
-              setViewBlock(v)
-              const parsed = parseViewConfig(v.properties)
-              setViewConfig({ ...parsed, viewType: 'gallery' })
-            })
-            .catch(() => {
-              /* ignore — stale until next refresh */
-            })
         }
       },
-      [collection.id, refetchEntries, viewBlock],
+      [collection.id, refetchEntries],
     ),
   )
 
-  // --- Debounced persistence ---
+  // --- Debounced persistence of view-config edits ---
   useDebouncedEffect(
     () => {
       if (!localDirty.current) return
-      if (!viewBlock) return
       updateViewConfig(viewBlock.id, viewConfig)
         .then((updated) => {
-          setViewBlock(updated)
+          onViewBlockChanged?.(updated)
           localDirty.current = false
         })
         .catch((err) => {
@@ -224,7 +196,7 @@ export function GalleryView({
           })
         })
     },
-    [viewConfig, viewBlock],
+    [viewConfig, viewBlock, onViewBlockChanged],
     400,
   )
 
@@ -366,8 +338,6 @@ export function GalleryView({
               schema={schema}
               config={viewConfig}
               onConfigChange={userChangeViewConfig}
-              disabled={!viewBlock}
-              disabledReason={viewLoadError ?? 'View is still loading…'}
             />
             <PropertyEditor
               collectionId={collection.id}
@@ -376,16 +346,6 @@ export function GalleryView({
             />
           </div>
         </div>
-
-        {viewLoadError && (
-          <div
-            role="alert"
-            className="mb-3 rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-          >
-            <strong>Changes won't be saved — </strong>
-            {viewLoadError}
-          </div>
-        )}
 
         <ActiveFilterChips
           filters={viewConfig.filters}

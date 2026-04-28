@@ -173,6 +173,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .layer(axum::extract::DefaultBodyLimit::max(256 * 1024)),
         )
         .route(
+            // Story 2.9: persist the user's last-active view tab on the
+            // parent collection. Tiny body (single key), so a small
+            // limit is appropriate — keep aligned with the other view
+            // routes for symmetry.
+            "/api/blocks/{id}/active-view",
+            axum::routing::patch(api::rest::collections::update_active_view)
+                .layer(axum::extract::DefaultBodyLimit::max(8 * 1024)),
+        )
+        .route(
             // Keep this limit aligned with MAX_SIZE in file_service::store_file
             // (50 MB). The Axum layer has to match or the upload aborts with
             // a misleading error message half-way through the stream.
