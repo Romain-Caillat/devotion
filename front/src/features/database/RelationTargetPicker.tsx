@@ -1,0 +1,149 @@
+import { useEffect, useId, useMemo, useState } from 'react'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { listPageTree } from '@/lib/api'
+import { type Block } from '@/lib/types'
+import { blockTitle, errorMessage } from '@/lib/utils'
+
+interface RelationTargetPickerProps {
+  /** Currently selected target collection id (controlled). */
+  value: string | undefined
+  onChange: (id: string | undefined) => void
+}
+
+/**
+ * Story 2.10 — target-collection picker rendered inside `<PropertyEditor>`
+ * when the user picks `type === 'relation'`. Lists every alive
+ * `collection`-typed block in the system; client-side filter on the
+ * search query.
+ *
+ * The list is small (single-user, O(10s) collections) so the existing
+ * `listPageTree` REST endpoint is enough — server-side pagination /
+ * search is overkill at this scale and would duplicate the path that
+ * `searchCollectionEntries` already covers for the cell picker.
+ *
+ * Self-relations are intentionally allowed (AC1): a "Tasks" database
+ * with a "Parent task" Relation property pointing at itself is a real
+ * use case (hierarchies). The picker does NOT auto-pre-select the
+ * current collection — users explicitly choose.
+ */
+export function RelationTargetPicker({
+  value,
+  onChange,
+}: RelationTargetPickerProps) {
+  const [open, setOpen] = useState(false)
+  const [collections, setCollections] = useState<Block[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const id = useId()
+
+  // Fetch once per popover open. Cheap and avoids stale data after the
+  // user creates a new database in another tab.
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    listPageTree()
+      .then((rows) => {
+        if (cancelled) return
+        // Filter to alive collection-typed blocks. `listPageTree`
+        // returns both pages and collections per its docstring at
+        // back/src/db/blocks.rs:101-106.
+        setCollections(
+          rows.filter((b) => b.type === 'collection' && b.alive),
+        )
+        setError(null)
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setError(errorMessage(err, 'Failed to load databases'))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open])
+
+  const filtered = useMemo(() => {
+    if (!collections) return []
+    const q = search.trim().toLowerCase()
+    if (!q) return collections
+    return collections.filter((c) =>
+      blockTitle(c, 'Untitled database').toLowerCase().includes(q),
+    )
+  }, [collections, search])
+
+  const selected = collections?.find((c) => c.id === value)
+
+  return (
+    <div className="flex flex-col gap-1 text-xs">
+      <span className="font-medium text-foreground">Target database</span>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger
+          type="button"
+          className="rounded border border-input bg-background px-2 py-1 text-left text-sm hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
+          aria-label="Pick target database"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+        >
+          {selected ? (
+            <span>{blockTitle(selected, 'Untitled database')}</span>
+          ) : value ? (
+            // value set but not yet loaded into `collections` (popover
+            // never opened on this mount). Show the id as a placeholder
+            // so the editor doesn't claim "Pick…" when something IS set.
+            <span className="text-muted-foreground">Selected</span>
+          ) : (
+            <span className="text-muted-foreground">Pick a database…</span>
+          )}
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          className="w-72 p-2"
+          aria-label="Target database picker"
+        >
+          <input
+            type="text"
+            className="mb-2 w-full rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search databases…"
+            aria-label="Search databases"
+            aria-controls={id}
+          />
+          {error && (
+            <p role="alert" className="text-[11px] text-destructive">
+              {error}
+            </p>
+          )}
+          {!error && collections == null && (
+            <p className="text-xs text-muted-foreground">Loading…</p>
+          )}
+          {!error && collections != null && filtered.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              {collections.length === 0
+                ? 'No databases yet — create one first.'
+                : 'No matches.'}
+            </p>
+          )}
+          <ul id={id} role="listbox" aria-label="Databases">
+            {filtered.map((c) => (
+              <li
+                key={c.id}
+                role="option"
+                aria-selected={c.id === value}
+                className={`cursor-pointer rounded px-2 py-1 text-sm ${
+                  c.id === value ? 'bg-muted' : 'hover:bg-muted'
+                }`}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  onChange(c.id)
+                  setOpen(false)
+                }}
+              >
+                {blockTitle(c, 'Untitled database')}
+              </li>
+            ))}
+          </ul>
+        </PopoverContent>
+      </Popover>
+    </div>
+  )
+}

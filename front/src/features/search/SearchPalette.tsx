@@ -1,6 +1,6 @@
 import { Command } from 'cmdk'
 import { useEffect, useRef, useState } from 'react'
-import { Database, FileText, Plus, Search } from 'lucide-react'
+import { Database, FileText, LayoutDashboard, Plus, Search } from 'lucide-react'
 import { searchPages } from '@/lib/api'
 import type { Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
@@ -16,6 +16,8 @@ interface SearchPaletteProps {
   onSelectPage: (target: Block) => void
   onCreatePage?: () => void
   onCreateDatabase?: () => void
+  /** Story 3.1 — surface "New dashboard" in the Create group. */
+  onCreateDashboard?: () => void
   recentPages?: Block[]
 }
 
@@ -29,6 +31,7 @@ export function SearchPalette({
   onSelectPage,
   onCreatePage,
   onCreateDatabase,
+  onCreateDashboard,
   recentPages = [],
 }: SearchPaletteProps) {
   const [query, setQuery] = useState('')
@@ -101,7 +104,7 @@ export function SearchPalette({
   // - the palette is open with no query (alongside Recent), OR
   // - the user typed "new" / "create" (intent-based filter)
   const showCreateActions =
-    (onCreatePage != null || onCreateDatabase != null) &&
+    (onCreatePage != null || onCreateDatabase != null || onCreateDashboard != null) &&
     (query.trim() === '' || /^(new|create)/i.test(query.trim()))
 
   return (
@@ -166,6 +169,17 @@ export function SearchPalette({
                     <Plus size={14} className="shrink-0 text-muted-foreground" />
                     <Database size={14} className="shrink-0 text-muted-foreground" />
                     <span>New database</span>
+                  </Command.Item>
+                )}
+                {onCreateDashboard && (
+                  <Command.Item
+                    value="new-dashboard"
+                    onSelect={() => handleCreateAction(onCreateDashboard)}
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm aria-selected:bg-accent aria-selected:text-accent-foreground"
+                  >
+                    <Plus size={14} className="shrink-0 text-muted-foreground" />
+                    <LayoutDashboard size={14} className="shrink-0 text-muted-foreground" />
+                    <span>New dashboard</span>
                   </Command.Item>
                 )}
               </Command.Group>

@@ -45,10 +45,23 @@ pub struct AddPropertyBody {
     /// POST + PATCH-options.
     #[serde(default)]
     pub options: Vec<OptionInputBody>,
+    /// Story 2.10: Relation-only target collection id. REQUIRED on
+    /// `relation` properties (rejected at the service layer if absent);
+    /// MUST be absent on every other type (rejected at the service
+    /// layer if present). The service additionally checks that the
+    /// target id refers to an alive `collection` block.
+    #[serde(default)]
+    pub target_collection_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+// Story 2.10 AC7: this body intentionally does NOT carry a
+// `targetCollectionId` field — re-targeting a Relation property requires
+// destroy-and-recreate (the cell values reference UUIDs from the OLD
+// target). `deny_unknown_fields` makes a client attempt to retarget via
+// PATCH a hard 400 rather than a silent no-op, which is the safer
+// failure mode while no UX exists for the destructive cell-orphan flow.
 pub struct UpdatePropertyTagsBody {
     /// Target property name. Resolved case-insensitively against the
     /// current schema. This body has **no** `type` field — renaming or
@@ -211,6 +224,7 @@ pub async fn add_property(
         decorators,
         behavioral_tags,
         options,
+        body.target_collection_id,
     )
     .await?;
     Ok(created(block))

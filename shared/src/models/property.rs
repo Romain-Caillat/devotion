@@ -325,6 +325,19 @@ pub struct Property {
     /// gates unchanged).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<SelectOption>,
+    /// Story 2.10 — Relation target collection id. REQUIRED on Relation
+    /// properties (validated at the service layer in
+    /// `validate_new_property`); MUST be `None` on every other type.
+    /// `skip_serializing_if = "Option::is_none"` keeps every pre-2.10
+    /// stored non-Relation property bit-identical on round-trip — the
+    /// Story 2.1 round-trip and Story 2.5 wire-discipline gates remain
+    /// green.
+    #[serde(
+        rename = "targetCollectionId",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub target_collection_id: Option<uuid::Uuid>,
 }
 
 /// Story 2.5 — one entry in a Select property's option list.
@@ -475,6 +488,7 @@ mod tests {
             decorators: vec![],
             behavioral_tags: vec![],
             options: vec![],
+            target_collection_id: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(json, serde_json::json!({ "name": "Amount", "type": "number" }));
@@ -489,6 +503,7 @@ mod tests {
             decorators: vec![],
             behavioral_tags: vec![BehavioralTag::Indexed],
             options: vec![],
+            target_collection_id: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(
@@ -511,6 +526,7 @@ mod tests {
             decorators: vec![],
             behavioral_tags: vec![],
             options: vec![],
+            target_collection_id: None,
         };
         let json = serde_json::to_string(&prop).unwrap();
         let back: Property = serde_json::from_str(&json).unwrap();
@@ -526,10 +542,101 @@ mod tests {
             decorators: vec![Decorator::EncryptedRest, Decorator::AutoCaptured],
             behavioral_tags: vec![BehavioralTag::Required, BehavioralTag::Indexed],
             options: vec![],
+            target_collection_id: None,
         };
         let json = serde_json::to_string(&prop).unwrap();
         let back: Property = serde_json::from_str(&json).unwrap();
         assert_eq!(prop, back);
+    }
+
+    // ============================================================
+    // Story 2.10 — Relation `targetCollectionId` round-trip discipline
+    // ============================================================
+
+    #[test]
+    fn relation_property_serializes_target_collection_id_on_wire() {
+        let target = uuid::Uuid::new_v4();
+        let prop = Property {
+            name: "Owner".to_string(),
+            property_type: PropertyType::Relation,
+            semantic_tags: vec![],
+            decorators: vec![],
+            behavioral_tags: vec![],
+            options: vec![],
+            target_collection_id: Some(target),
+        };
+        let json = serde_json::to_value(&prop).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "name": "Owner",
+                "type": "relation",
+                "targetCollectionId": target,
+            }),
+            "wire format must use the camelCase `targetCollectionId` key",
+        );
+    }
+
+    #[test]
+    fn relation_property_round_trip_preserves_target() {
+        let target = uuid::Uuid::new_v4();
+        let prop = Property {
+            name: "Owner".to_string(),
+            property_type: PropertyType::Relation,
+            semantic_tags: vec![],
+            decorators: vec![],
+            behavioral_tags: vec![],
+            options: vec![],
+            target_collection_id: Some(target),
+        };
+        let json = serde_json::to_string(&prop).unwrap();
+        let back: Property = serde_json::from_str(&json).unwrap();
+        assert_eq!(prop, back);
+        assert_eq!(back.target_collection_id, Some(target));
+    }
+
+    #[test]
+    fn non_relation_property_does_not_serialize_target_field() {
+        // Wire-discipline gate (Story 2.5): a Number property with
+        // target_collection_id = None MUST round-trip bit-identically to
+        // the pre-2.10 shape — no extra `targetCollectionId: null` key.
+        for t in [
+            PropertyType::Text,
+            PropertyType::Number,
+            PropertyType::Date,
+            PropertyType::Boolean,
+            PropertyType::MultiSelect,
+            PropertyType::File,
+        ] {
+            let prop = Property {
+                name: "X".to_string(),
+                property_type: t,
+                semantic_tags: vec![],
+                decorators: vec![],
+                behavioral_tags: vec![],
+                options: vec![],
+                target_collection_id: None,
+            };
+            let json = serde_json::to_value(&prop).unwrap();
+            let obj = json.as_object().unwrap();
+            assert!(
+                !obj.contains_key("targetCollectionId"),
+                "type {t:?} leaked targetCollectionId on the wire: {json}",
+            );
+        }
+    }
+
+    #[test]
+    fn relation_property_deserializes_legacy_shape_without_target() {
+        // Hot-migration safety: a hypothetical pre-2.10 Relation row (none
+        // exist in production today — the placeholder UI prevented Relation
+        // creation) must deserialize cleanly with target_collection_id = None
+        // rather than panic. The service layer's add_property would still
+        // reject creation; this test only gates the read path.
+        let json = serde_json::json!({ "name": "Owner", "type": "relation" });
+        let prop: Property = serde_json::from_value(json).unwrap();
+        assert_eq!(prop.property_type, PropertyType::Relation);
+        assert_eq!(prop.target_collection_id, None);
     }
 
     #[test]
@@ -902,6 +1009,7 @@ mod tests {
             decorators: vec![],
             behavioral_tags: vec![],
             options: vec![],
+            target_collection_id: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(json, serde_json::json!({ "name": "Status", "type": "select" }));
@@ -929,6 +1037,7 @@ mod tests {
                     color: Some(OptionColor::Green),
                 },
             ],
+            target_collection_id: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(

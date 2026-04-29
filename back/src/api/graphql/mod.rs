@@ -207,6 +207,112 @@ impl QueryRoot {
         .map_err(app_error_to_gql)?;
         Ok(row.into())
     }
+
+    /// Story 2.10 — title-prefix search over a collection's entries for
+    /// the Relation cell's popover picker. Server-side paginated; cap
+    /// at 50 results.
+    ///
+    /// `query == ""` returns the most-recently-updated 50 entries (open-
+    /// the-popover state). Non-empty queries title-search via ILIKE with
+    /// LIKE metacharacters escaped (mirror of `search_pages`).
+    ///
+    /// `excludeEntryId` is the self-relation guard — when the cell sits
+    /// in the same target collection, the client passes its row's id so
+    /// the user can't pick "self" as the relation target.
+    ///
+    /// SECURITY TODO (Epic 4 — Permissions): every REST + GraphQL
+    /// resolver in this codebase is unauthenticated today. Once auth
+    /// lands, gate this resolver on `permissions.can_read(user, collection_id)`.
+    ///
+    /// Complexity = `1 + limit` (defence-in-depth on top of the schema-
+    /// level `limit_complexity(500)`); a malicious nested-aliases query
+    /// can't multiply complexity past the cap.
+    #[graphql(complexity = "1 + limit as usize")]
+    async fn search_collection_entries(
+        &self,
+        ctx: &Context<'_>,
+        collection_id: ID,
+        query: String,
+        #[graphql(default = 50)] limit: i32,
+        exclude_entry_id: Option<ID>,
+    ) -> async_graphql::Result<Vec<BlockObject>> {
+        let pool = ctx.data::<PgPool>()?;
+        let uuid = collection_id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        // Defence-in-depth: cap at 50 here even though `search_collection_entries`
+        // also clamps. A request with `limit: 1000` should be rejected, not
+        // silently truncated, so the client surfaces a real error.
+        if !(1..=50).contains(&limit) {
+            return Err(app_error_to_gql(crate::error::AppError::ValidationError(
+                "limit must be between 1 and 50".to_string(),
+            )));
+        }
+        let exclude_uuid = match exclude_entry_id {
+            Some(id) => Some(
+                id.parse::<Uuid>()
+                    .map_err(|_| async_graphql::Error::new("Invalid excludeEntryId"))?,
+            ),
+            None => None,
+        };
+        // Type-check parent so we surface NOT_FOUND for non-collection
+        // ids instead of an empty list (Gap #13 — same shape as
+        // collection_views).
+        let parent = crate::db::blocks::get_block(pool, uuid)
+            .await
+            .map_err(app_error_to_gql)?;
+        if parent.block_type != devotion_shared::models::block::BlockType::Collection {
+            return Err(app_error_to_gql(crate::error::AppError::NotFound(format!(
+                "Block {uuid} not found"
+            ))));
+        }
+        let rows = crate::db::blocks::search_collection_entries(
+            pool,
+            uuid,
+            &query,
+            limit as i64,
+            exclude_uuid,
+        )
+        .await
+        .map_err(app_error_to_gql)?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// Story 2.10 — batched id-resolver for Relation chip titles.
+    ///
+    /// One round-trip per visible-relation-set change in TableView.
+    /// Soft-deleted ids drop silently; caller renders an "Unresolved"
+    /// chip. Cap at 200 ids per request — exceeded → `VALIDATION_ERROR`.
+    ///
+    /// SECURITY TODO (Epic 4 — Permissions): once auth lands, filter
+    /// the response to ids the caller may read.
+    ///
+    /// Complexity = `1 + ids.len()` (defence-in-depth on top of the
+    /// schema-level `limit_complexity(500)`).
+    #[graphql(complexity = "1 + ids.len()")]
+    async fn blocks_by_ids(
+        &self,
+        ctx: &Context<'_>,
+        ids: Vec<ID>,
+    ) -> async_graphql::Result<Vec<BlockObject>> {
+        let pool = ctx.data::<PgPool>()?;
+        if ids.len() > 200 {
+            return Err(app_error_to_gql(crate::error::AppError::ValidationError(
+                format!("blocksByIds: max 200 ids per request (got {})", ids.len()),
+            )));
+        }
+        let mut uuids = Vec::with_capacity(ids.len());
+        for id in ids {
+            uuids.push(
+                id.parse::<Uuid>()
+                    .map_err(|_| async_graphql::Error::new("Invalid block ID in ids"))?,
+            );
+        }
+        let rows = crate::db::blocks::list_blocks_by_ids(pool, &uuids)
+            .await
+            .map_err(app_error_to_gql)?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
 }
 
 /// GraphQL-facing mirror of the shared `FilterOperator` enum.

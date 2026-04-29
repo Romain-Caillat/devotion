@@ -23,6 +23,10 @@ pub struct ErrorDetails {
 /// by `view_service::validate_view_config`: filter / sort / groupBy)
 /// and extract the single-quoted property name. Falls back to the
 /// generic `VALIDATION_ERROR` code when the pattern doesn't match.
+///
+/// Also detects Story 2.10's Relation-target-not-found shape and surfaces
+/// `VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND` so the frontend's
+/// PropertyEditor can show a "this database no longer exists" affordance.
 pub fn classify_validation(message: &str) -> ErrorDetails {
     // `"Unknown property 'X' in filter #0"` | `... in sort #0"` |
     // `... in groupBy"`. The message may be a `;`-joined accumulator
@@ -35,6 +39,106 @@ pub fn classify_validation(message: &str) -> ErrorDetails {
         return ErrorDetails {
             code: "VALIDATION_ERROR_ORPHAN_PROPERTY",
             orphan_property: Some(name.to_string()),
+        };
+    }
+    // Story 2.10: Relation target validation surfaces a unique needle so
+    // we can route a structured code to the client without exposing
+    // whether the target was the wrong type vs. nonexistent (Gap #13).
+    if message.starts_with("Relation target collection ")
+        && message.contains(" not found")
+    {
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND",
+            orphan_property: None,
+        };
+    }
+    // Story 3.2: per-widget validation surfaces distinct codes so the
+    // frontend can render specific toasts (cf. AC6.4) instead of falling
+    // through to the generic VALIDATION_ERROR. Each needle is unique so
+    // the dispatch is order-insensitive within this block.
+    if message.starts_with("Widget data source forbidden") {
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_WIDGET_DATA_SOURCE_FORBIDDEN",
+            orphan_property: None,
+        };
+    }
+    // Review patch (P10) — `Widget data source required for type 'X'`
+    // surfaces a structured code so the frontend can render a specific
+    // toast instead of the generic VALIDATION_ERROR fallback.
+    if message.starts_with("Widget data source required") {
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_WIDGET_DATA_SOURCE_REQUIRED",
+            orphan_property: None,
+        };
+    }
+    if message.starts_with("Widget data source ") && message.contains(" not found") {
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_WIDGET_DATA_SOURCE_INVALID",
+            orphan_property: None,
+        };
+    }
+    if message.starts_with("Widget data source ") && message.contains(" is not a collection") {
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_WIDGET_DATA_SOURCE_TYPE",
+            orphan_property: None,
+        };
+    }
+    if message.starts_with("Widget ") && message.contains(" not found in dashboard ") {
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_WIDGET_NOT_FOUND",
+            orphan_property: None,
+        };
+    }
+    if message.starts_with("Layout entry has invalid shape")
+        || message.starts_with("Layout entry missing required key")
+        || message.starts_with("Layout entry has invalid type")
+    {
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_LAYOUT_ENTRY_SHAPE",
+            orphan_property: None,
+        };
+    }
+    if message.starts_with("Layout entry has out-of-range geometry") {
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_LAYOUT_ENTRY_GEOMETRY",
+            orphan_property: None,
+        };
+    }
+    if message.starts_with("Layout has duplicate widget id ") {
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_LAYOUT_DUPLICATE_ID",
+            orphan_property: None,
+        };
+    }
+    // Story 3.3 — per-type widget config arms. Distinct needles per kind
+    // so the frontend can render specific toasts (AC2.4 — text-shape
+    // mismatch ≠ metrics column-mismatch ≠ calendar bad-date-property).
+    // The wrong-property-TYPE case (Metrics on a Text column, Calendar
+    // on a Select column) reuses the existing
+    // `VALIDATION_ERROR_WIDGET_DATA_SOURCE_TYPE` arm above — same
+    // semantics ("the data source isn't shaped right").
+    if message.starts_with("Widget config text shape:") {
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_WIDGET_CONFIG_TEXT",
+            orphan_property: None,
+        };
+    }
+    if message.starts_with("Widget config list shape:") {
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_WIDGET_CONFIG_LIST",
+            orphan_property: None,
+        };
+    }
+    if message.starts_with("Widget config metrics shape:") {
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_WIDGET_CONFIG_METRICS",
+            orphan_property: None,
+        };
+    }
+    if message.starts_with("Widget config calendar shape:") {
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_WIDGET_CONFIG_CALENDAR",
+            orphan_property: None,
         };
     }
     ErrorDetails {
@@ -209,6 +313,17 @@ mod tests {
         let d = classify_validation(msg);
         assert_eq!(d.code, "VALIDATION_ERROR_ORPHAN_PROPERTY");
         assert_eq!(d.orphan_property.as_deref(), Some("Ghost1"));
+    }
+
+    #[test]
+    fn classify_validation_detects_relation_target_not_found() {
+        // Story 2.10: validate_new_property emits a unique needle so
+        // verify_relation_target's failure mode reaches the client as a
+        // structured `VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND`.
+        let msg = "Relation target collection 7c0bbc91-f9d8-44d2-a3b1-a3318a1f5ee0 not found";
+        let d = classify_validation(msg);
+        assert_eq!(d.code, "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND");
+        assert!(d.orphan_property.is_none());
     }
 
     #[tokio::test]

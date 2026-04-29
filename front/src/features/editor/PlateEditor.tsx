@@ -172,7 +172,16 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
 
     return (
       <Plate editor={editor} onChange={handleChange}>
-        <EditorContainer>
+        {/*
+          Story 3.1 (AC7): scope layout/paint recalc to the editor
+          container so a typing-driven mutation deep in the Plate
+          DOM doesn't ripple into siblings (sidebar / breadcrumbs).
+          Tailwind v4 has no `contain-*` utility; the inline style is
+          intentional. Conservative pair (`layout paint`) avoids the
+          focus-traversal pitfalls of `contain: strict` and
+          `content-visibility`.
+        */}
+        <EditorContainer style={{ contain: 'layout paint' }}>
           <Editor variant="default" aria-label="Page content editor" />
         </EditorContainer>
       </Plate>

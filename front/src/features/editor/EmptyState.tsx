@@ -1,8 +1,10 @@
-import { Database, FileText, Plus } from 'lucide-react'
+import { Database, FileText, LayoutDashboard, Plus } from 'lucide-react'
 
 interface EmptyStateProps {
   onCreatePage: () => void
   onCreateDatabase: () => void
+  /** Story 3.1: third CTA — present once dashboards are a navigable kind. */
+  onCreateDashboard?: () => void
 }
 
 /**
@@ -14,7 +16,11 @@ interface EmptyStateProps {
  * Presentation-only — all behavior is wired through props. No feature
  * flags, no side effects, no routing.
  */
-export function EmptyState({ onCreatePage, onCreateDatabase }: EmptyStateProps) {
+export function EmptyState({
+  onCreatePage,
+  onCreateDatabase,
+  onCreateDashboard,
+}: EmptyStateProps) {
   return (
     <div className="flex flex-1 items-center justify-center">
       <div className="flex flex-col items-center gap-4 text-center">
@@ -22,7 +28,7 @@ export function EmptyState({ onCreatePage, onCreateDatabase }: EmptyStateProps) 
         <div>
           <h2 className="text-xl font-semibold text-foreground">Nothing here yet</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Create your first page or database to get started
+            Create your first page, database, or dashboard to get started
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2">
@@ -40,6 +46,15 @@ export function EmptyState({ onCreatePage, onCreateDatabase }: EmptyStateProps) 
             <Database size={16} />
             Create your first database
           </button>
+          {onCreateDashboard && (
+            <button
+              onClick={onCreateDashboard}
+              className="inline-flex items-center gap-2 rounded-md border border-border bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-muted"
+            >
+              <LayoutDashboard size={16} />
+              Create your first dashboard
+            </button>
+          )}
         </div>
       </div>
     </div>

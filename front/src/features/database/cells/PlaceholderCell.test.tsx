@@ -30,13 +30,20 @@ describe('PlaceholderCell', () => {
   })
 
   it('exposes the future-story tooltip via the title attribute', () => {
+    // Story 2.10 — `relation` is no longer a placeholder type
+    // (RelationCell ships); switched to `multi-select` which is the
+    // next deferred type.
     render(
-      <PlaceholderCell propertyType="relation" value="uuid" ariaLabel="Owner" />,
+      <PlaceholderCell
+        propertyType="multi-select"
+        value={['red']}
+        ariaLabel="Tags"
+      />,
     )
-    const cell = screen.getByLabelText('Owner')
+    const cell = screen.getByLabelText('Tags')
     expect(cell).toHaveAttribute(
       'title',
-      expect.stringContaining('Story 2.10'),
+      expect.stringContaining('a follow-up story'),
     )
   })
 })

@@ -105,6 +105,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(api::rest::collections::create_database),
         )
         .route(
+            // Story 3.1: create a top-level dashboard block. Same
+            // single-resource POST shape as pages and collections.
+            "/api/blocks/dashboards",
+            post(api::rest::blocks::create_dashboard),
+        )
+        // Story 3.2: per-dashboard widget collection. POST appends an
+        // entry; PATCH/DELETE on a sub-id reconfigure or remove one.
+        .route(
+            "/api/blocks/{id}/widgets",
+            post(api::rest::blocks::add_widget),
+        )
+        .route(
+            "/api/blocks/{id}/widgets/{widget_id}",
+            axum::routing::patch(api::rest::blocks::patch_widget)
+                .delete(api::rest::blocks::remove_widget),
+        )
+        // Story 3.4: bulk geometry update for a dashboard's widgets.
+        // One round-trip on edit-mode "Done"; locked-tx + strip-then-merge
+        // posture matches the per-widget endpoints above.
+        .route(
+            "/api/blocks/{id}/layout",
+            axum::routing::patch(api::rest::blocks::patch_layout),
+        )
+        .route(
             "/api/blocks/{id}",
             get(api::rest::blocks::get_block)
                 .patch(api::rest::blocks::update_block)

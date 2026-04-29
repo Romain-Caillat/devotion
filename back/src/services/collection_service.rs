@@ -64,7 +64,7 @@ pub async fn create_database(pool: &PgPool) -> Result<BlockRow, AppError> {
 /// `add_property` calls on the same collection serialize naturally — the
 /// second blocks until the first commits, then runs its validation against
 /// the post-update schema.
-#[allow(clippy::too_many_arguments)] // 2.2 tags + 2.5 options grew the signature; refactor into AddPropertyInput would be churn
+#[allow(clippy::too_many_arguments)] // 2.2 tags + 2.5 options + 2.10 target_collection_id grew the signature; refactor into AddPropertyInput would be churn
 pub async fn add_property(
     pool: &PgPool,
     collection_id: Uuid,
@@ -74,9 +74,13 @@ pub async fn add_property(
     decorators: Vec<Decorator>,
     behavioral_tags: Vec<BehavioralTag>,
     options: Vec<SelectOption>,
+    target_collection_id: Option<Uuid>,
 ) -> Result<BlockRow, AppError> {
     // Parse and validate the new property definition BEFORE opening the
-    // transaction — invalid input never needs to lock anything.
+    // transaction — invalid input never needs to lock anything. Story 2.10:
+    // target-existence verification happens INSIDE the schema lock below,
+    // because a concurrent target deletion between this validation and the
+    // schema write would otherwise sneak past.
     let new_property = validate_new_property(
         name,
         property_type,
@@ -84,7 +88,19 @@ pub async fn add_property(
         decorators,
         behavioral_tags,
         options,
+        target_collection_id,
     )?;
+
+    // Story 2.10: verify the Relation target exists (and is an alive
+    // collection) BEFORE acquiring the schema lock on the parent. This is
+    // a separate lock-free read; a concurrent deletion of the target
+    // between this read and the schema commit is a tiny TOCTOU but not
+    // user-visible — the resulting Relation cells render as "Unresolved"
+    // chips (AC4.2). Closing it would require locking the target row too,
+    // which serialises every Relation creation against every target write.
+    if let Some(target_id) = target_collection_id {
+        verify_relation_target(pool, target_id).await?;
+    }
 
     blocks::with_schema_locked(pool, collection_id, move |current_schema| {
         let mut schema: Vec<Property> = serde_json::from_value(current_schema)
@@ -744,6 +760,7 @@ fn validate_new_property(
     decorators: Vec<Decorator>,
     behavioral_tags: Vec<BehavioralTag>,
     options: Vec<SelectOption>,
+    target_collection_id: Option<Uuid>,
 ) -> Result<Property, AppError> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -791,6 +808,25 @@ fn validate_new_property(
         validate_option_list(&options)?
     };
 
+    // Story 2.10: targetCollectionId is REQUIRED on Relation properties
+    // and FORBIDDEN on every other type. Existence + type-check of the
+    // target id happens in `verify_relation_target` (lock-free read).
+    // Re-targeting after creation is rejected at the PATCH /properties
+    // boundary (see `UpdatePropertyTagsBody` deny_unknown_fields).
+    match (parsed, target_collection_id) {
+        (PropertyType::Relation, None) => {
+            return Err(AppError::ValidationError(
+                "Relation properties require a targetCollectionId".to_string(),
+            ));
+        }
+        (t, Some(_)) if t != PropertyType::Relation => {
+            return Err(AppError::ValidationError(
+                "targetCollectionId is only valid for property type 'relation'".to_string(),
+            ));
+        }
+        _ => {}
+    }
+
     Ok(Property {
         name: trimmed.to_string(),
         property_type: parsed,
@@ -798,7 +834,25 @@ fn validate_new_property(
         decorators: normalize_tags(decorators),
         behavioral_tags: normalize_tags(behavioral_tags),
         options: validated_options,
+        target_collection_id,
     })
+}
+
+/// Story 2.10 — verify a Relation property's target id refers to an
+/// alive `collection` block. Returns `VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND`
+/// on miss; the message text uses a unique needle so `error::classify_validation`
+/// can surface the structured code without leaking the difference between
+/// "wrong type" and "doesn't exist" (Gap #13 — never tell the client a
+/// non-existent id from a private collection apart).
+async fn verify_relation_target(pool: &PgPool, target_id: Uuid) -> Result<(), AppError> {
+    use devotion_shared::models::block::BlockType;
+    match blocks::get_block(pool, target_id).await {
+        Ok(row) if row.block_type == BlockType::Collection => Ok(()),
+        Ok(_) | Err(AppError::NotFound(_)) => Err(AppError::ValidationError(format!(
+            "Relation target collection {target_id} not found"
+        ))),
+        Err(e) => Err(e),
+    }
 }
 
 
@@ -807,7 +861,15 @@ mod tests {
     use super::*;
 
     fn validate(name: &str, property_type: &str) -> Result<Property, AppError> {
-        validate_new_property(name, property_type, vec![], vec![], vec![], vec![])
+        validate_new_property(name, property_type, vec![], vec![], vec![], vec![], None)
+    }
+
+    fn validate_with_target(
+        name: &str,
+        property_type: &str,
+        target: Option<Uuid>,
+    ) -> Result<Property, AppError> {
+        validate_new_property(name, property_type, vec![], vec![], vec![], vec![], target)
     }
 
     #[test]
@@ -872,6 +934,12 @@ mod tests {
 
     #[test]
     fn validate_accepts_enabled_types() {
+        // Story 2.10: `relation` is no longer an enabled type that the
+        // tag-less helper `validate(...)` can accept — it now requires a
+        // target_collection_id. Tested separately in
+        // `validate_new_property_accepts_self_relation`. This test still
+        // gates the every-other-type happy path against accidental
+        // breakage of the validator.
         for t in [
             "text",
             "number",
@@ -879,7 +947,6 @@ mod tests {
             "boolean",
             "select",
             "multi-select",
-            "relation",
             "file",
         ] {
             let prop = validate("Foo", t).unwrap();
@@ -913,6 +980,7 @@ mod tests {
             vec![Decorator::EncryptedRest],
             vec![BehavioralTag::Indexed],
             vec![],
+            None,
         )
         .unwrap();
         assert_eq!(prop.semantic_tags, vec![SemanticTag::IsDeadline]);
@@ -932,6 +1000,7 @@ mod tests {
                 SelectOption::new("To do", None),
                 SelectOption::new("Done", None),
             ],
+            None,
         )
         .unwrap();
         assert_eq!(prop.options.len(), 2);
@@ -948,6 +1017,7 @@ mod tests {
             vec![],
             vec![],
             vec![SelectOption::new("X", None)],
+            None,
         )
         .unwrap_err();
         let AppError::ValidationError(msg) = err else {
@@ -975,6 +1045,7 @@ mod tests {
             ],
             vec![BehavioralTag::Required, BehavioralTag::Required],
             vec![],
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -986,6 +1057,85 @@ mod tests {
             vec![Decorator::Workflow, Decorator::AutoCaptured]
         );
         assert_eq!(prop.behavioral_tags, vec![BehavioralTag::Required]);
+    }
+
+    // ============================================================
+    // Story 2.10 — Relation property validation (AC1.1, AC13)
+    // ============================================================
+
+    #[test]
+    fn validate_new_property_rejects_relation_without_target() {
+        let err = validate_with_target("Owner", "relation", None).unwrap_err();
+        let AppError::ValidationError(msg) = err else {
+            panic!("expected ValidationError");
+        };
+        assert!(msg.contains("targetCollectionId"), "msg = {msg}");
+        assert!(msg.contains("Relation"), "msg = {msg}");
+    }
+
+    #[test]
+    fn validate_new_property_rejects_target_on_non_relation() {
+        let target = Uuid::new_v4();
+        for t in ["text", "number", "date", "boolean", "select", "multi-select", "file"] {
+            let err = validate_with_target("X", t, Some(target)).unwrap_err();
+            let AppError::ValidationError(msg) = err else {
+                panic!("expected ValidationError for type {t}");
+            };
+            assert!(
+                msg.contains("'relation'"),
+                "msg for type {t} = {msg}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_new_property_accepts_self_relation() {
+        // Self-relations are valid — the "wrong" check is "target collection
+        // doesn't exist" (verify_relation_target, async, tested via the
+        // integration test in tests/collections_test.rs). At this layer we
+        // only assert the (type=relation, target=Some) tuple is accepted.
+        let target = Uuid::new_v4();
+        let prop = validate_with_target("Parent task", "relation", Some(target)).unwrap();
+        assert_eq!(prop.property_type, PropertyType::Relation);
+        assert_eq!(prop.target_collection_id, Some(target));
+    }
+
+    #[test]
+    fn validate_new_property_relation_normalises_tags_too() {
+        // Sanity: tag / decorator / behavioralTag arrays still flow through
+        // normalize_tags when paired with a Relation type.
+        let target = Uuid::new_v4();
+        let prop = validate_new_property(
+            "Owner",
+            "relation",
+            vec![SemanticTag::IsPerson, SemanticTag::IsPerson],
+            vec![],
+            vec![],
+            vec![],
+            Some(target),
+        )
+        .unwrap();
+        assert_eq!(prop.semantic_tags, vec![SemanticTag::IsPerson]);
+        assert_eq!(prop.target_collection_id, Some(target));
+    }
+
+    #[test]
+    fn validate_new_property_relation_rejects_options_field() {
+        // Story 2.5 § options-only-on-Select must still bite for Relation.
+        let err = validate_new_property(
+            "Owner",
+            "relation",
+            vec![],
+            vec![],
+            vec![],
+            vec![SelectOption::new("Bogus", None)],
+            Some(Uuid::new_v4()),
+        )
+        .unwrap_err();
+        let AppError::ValidationError(msg) = err else {
+            panic!("expected ValidationError");
+        };
+        assert!(msg.contains("'select'"), "msg = {msg}");
     }
 
     #[test]
@@ -1094,6 +1244,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Due Date".to_string(),
@@ -1102,6 +1253,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Amount".to_string(),
@@ -1110,6 +1262,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
         ];
 
@@ -1285,6 +1438,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Status".to_string(),
@@ -1293,6 +1447,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options,
+                target_collection_id: None,
             },
         ]
     }
@@ -1349,6 +1504,7 @@ mod tests {
             decorators: vec![],
             behavioral_tags: vec![],
             options: vec![SelectOption::new("Low", None)],
+            target_collection_id: None,
         });
         let mut input = serde_json::Map::new();
         input.insert("Status".to_string(), serde_json::json!("Ghost"));
@@ -1370,6 +1526,7 @@ mod tests {
             decorators: vec![],
             behavioral_tags: vec![],
             options: vec![],
+            target_collection_id: None,
         }];
 
         let target_lower = "nonexistent".to_lowercase();
@@ -1392,6 +1549,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Amount".to_string(),
@@ -1400,6 +1558,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Due Date".to_string(),
@@ -1408,6 +1567,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Paid".to_string(),
@@ -1416,6 +1576,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
         ]
     }

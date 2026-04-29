@@ -26,6 +26,7 @@ import {
 import { Plus, Tag } from 'lucide-react'
 import { TagChipField } from './TagChipField'
 import { SelectOptionsEditor } from './SelectOptionsEditor'
+import { RelationTargetPicker } from './RelationTargetPicker'
 
 interface PropertyEditorProps {
   collectionId: string
@@ -83,6 +84,11 @@ export function PropertyEditor({
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [options, setOptions] = useState<SelectOption[]>([])
   const [optionsHasErrors, setOptionsHasErrors] = useState(false)
+  // Story 2.10 — Relation target collection id. Required when type
+  // === 'relation'; reset when the type picker switches away.
+  const [targetCollectionId, setTargetCollectionId] = useState<
+    string | undefined
+  >(undefined)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const submittingRef = useRef(false)
@@ -102,6 +108,9 @@ export function PropertyEditor({
       setDecorators(editingProperty.decorators ?? [])
       setBehavioralTags(editingProperty.behavioralTags ?? [])
       setOptions(editingProperty.options ?? [])
+      // Story 2.10 — surface the existing target on edit (read-only:
+      // re-targeting is destroy-and-recreate per AC7).
+      setTargetCollectionId(editingProperty.targetCollectionId)
       // Auto-expand Advanced only when the property has at least one
       // advanced field set; otherwise keep it folded so Edit and Add
       // modes look consistent (audit 2026-04-25 MEDIUM-9).
@@ -117,6 +126,7 @@ export function PropertyEditor({
       setDecorators([])
       setBehavioralTags([])
       setOptions([])
+      setTargetCollectionId(undefined)
       setAdvancedOpen(false)
     }
     setError(null)
@@ -135,6 +145,11 @@ export function PropertyEditor({
     )
     if (duplicate) return 'A property with this name already exists'
     if (DISABLED_PROPERTY_TYPES.has(type)) return 'This type is not yet supported'
+    // Story 2.10 — Relation MUST have a target. Backend rejects this
+    // too (AC1.1); the local check saves a useless round-trip.
+    if (type === 'relation' && !targetCollectionId) {
+      return 'Pick a target database for this relation.'
+    }
     return null
   }
 
@@ -177,6 +192,14 @@ export function PropertyEditor({
           semanticTags,
           decorators,
           behavioralTags,
+          // Story 2.10: include the Relation target on creation. Backend
+          // ignores `targetCollectionId` on non-Relation types and
+          // rejects it as a validation error if both `type !== 'relation'`
+          // AND `targetCollectionId` are set — but `validateLocal` above
+          // resets the staged target when the type changes, so this
+          // branch only fires the field for Relation properties.
+          targetCollectionId:
+            type === 'relation' ? targetCollectionId : undefined,
         })
         // Story 2.5: pre-fill options on creation via the dedicated
         // endpoint. Empty option list → skip the second call.
@@ -248,7 +271,14 @@ export function PropertyEditor({
             <span className="font-medium text-foreground">Type</span>
             <select
               value={type}
-              onChange={(e) => setType(e.target.value as PropertyType)}
+              onChange={(e) => {
+                const next = e.target.value as PropertyType
+                setType(next)
+                // Story 2.10: switching away from `relation` MUST reset
+                // the staged target so a hidden id doesn't quietly ride
+                // along to the backend (which would reject it).
+                if (next !== 'relation') setTargetCollectionId(undefined)
+              }}
               disabled={isEditMode}
               className="rounded border border-input bg-background px-2 py-1 text-sm disabled:bg-muted/40 disabled:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
               aria-label="Property type"
@@ -292,6 +322,15 @@ export function PropertyEditor({
               onChange={setOptions}
               onValidityChange={setOptionsHasErrors}
               propertyName={name}
+            />
+          )}
+          {type === 'relation' && (
+            <RelationTargetPicker
+              value={targetCollectionId}
+              onChange={(id) => {
+                setTargetCollectionId(id)
+                if (error) setError(null)
+              }}
             />
           )}
           <details

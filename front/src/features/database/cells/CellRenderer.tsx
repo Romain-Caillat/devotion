@@ -1,10 +1,12 @@
-import type { Property, PropertyType } from '@/lib/types'
+import type { Block, Property, PropertyType } from '@/lib/types'
 import { TextCell } from './TextCell'
 import { NumberCell } from './NumberCell'
 import { DateCell } from './DateCell'
 import { BooleanCell } from './BooleanCell'
 import { PlaceholderCell } from './PlaceholderCell'
 import { SelectCell } from './SelectCell'
+import { RelationCell } from './RelationCell'
+import { Link2 } from 'lucide-react'
 import { OPTION_COLOR_CLASSES } from '../optionColors'
 
 interface CellRendererProps {
@@ -26,6 +28,17 @@ interface CellRendererProps {
    *  Table behaviour exactly. Read-only — `onCommit` is never invoked
    *  in card mode (callers can pass a no-op). */
   variant?: 'card'
+  /** Story 2.10 — pre-resolved Relation target (looked up via batched
+   *  `blocksByIds` in the parent view). `null` = id is unresolvable;
+   *  `undefined` = batched fetch in flight. Only Relation cells consume
+   *  this; other types ignore it. */
+  resolvedRelationTarget?: Block | null
+  /** Story 2.10 — source entry id, passed to the RelationCell as the
+   *  self-relation guard's exclude-id. */
+  sourceEntryId?: string
+  /** Story 2.10 — source collection id, used by RelationCell to detect
+   *  the self-relation case. */
+  sourceCollectionId?: string
 }
 
 /**
@@ -33,9 +46,8 @@ interface CellRendererProps {
  * component covers both the Table view's inline editing and the full-page
  * Properties Header — same component, same behavior, same tests.
  *
- * Types whose full editor is deferred (Select / Multi-select / Relation /
- * File) render a `PlaceholderCell` that displays the value read-only with
- * a tooltip pointing at the future story.
+ * Story 2.10 — Relation now ships a real editor (RelationCell). Multi-
+ * select / File still fall through to PlaceholderCell.
  */
 export function CellRenderer({
   property,
@@ -44,6 +56,9 @@ export function CellRenderer({
   ariaLabel,
   alwaysEditing,
   variant,
+  resolvedRelationTarget,
+  sourceEntryId,
+  sourceCollectionId,
 }: CellRendererProps) {
   const t: PropertyType = property.type
 
@@ -93,6 +108,28 @@ export function CellRenderer({
           property={property}
           value={value}
           onCommit={onCommit}
+          ariaLabel={ariaLabel}
+          alwaysEditing={alwaysEditing}
+        />
+      )
+    case 'relation':
+      // Story 2.10 — Relation property without a `targetCollectionId` in
+      // its schema entry is a malformed schema (the validator rejects
+      // such properties at creation time). Defensively fall back to
+      // PlaceholderCell so the row still renders rather than crashing.
+      if (!property.targetCollectionId || !sourceEntryId || !sourceCollectionId) {
+        return (
+          <PlaceholderCell propertyType={t} value={value} ariaLabel={ariaLabel} />
+        )
+      }
+      return (
+        <RelationCell
+          property={property}
+          value={value}
+          resolvedTarget={resolvedRelationTarget}
+          sourceEntryId={sourceEntryId}
+          sourceCollectionId={sourceCollectionId}
+          onCommit={onCommit as (next: string | null) => void}
           ariaLabel={ariaLabel}
           alwaysEditing={alwaysEditing}
         />
@@ -158,6 +195,19 @@ function CardPreviewCell({ property, value, ariaLabel }: CardPreviewCellProps) {
     return (
       <span aria-label={ariaLabel} className={cls}>
         {matching?.name ?? value}
+      </span>
+    )
+  }
+  if (t === 'relation' && typeof value === 'string' && value) {
+    // Story 2.10 — card preview never resolves the target title (would
+    // re-trigger the per-card lookup the batched cache closes only on
+    // TableView). Compact icon + always-1 count keeps the card tight.
+    return (
+      <span
+        aria-label={`${ariaLabel}: 1 link`}
+        className="inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+      >
+        <Link2 size={10} aria-hidden="true" /> 1
       </span>
     )
   }

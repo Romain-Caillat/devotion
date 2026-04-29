@@ -1,0 +1,520 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { LayoutGrid, Plus } from 'lucide-react'
+import { useLocation, useNavigate, useParams } from 'react-router'
+import { toast } from 'sonner'
+import { ApiError, getBlocksByIds, getPage, patchLayout, updateBlock } from '@/lib/api'
+import {
+  parseDashboardLayout,
+  type Block,
+  type WidgetLayoutEntry,
+} from '@/lib/types'
+import { blockTitle, errorMessage } from '@/lib/utils'
+import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
+import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
+import { DashboardGrid } from './DashboardGrid'
+import { EditLayoutToolbar } from './EditLayoutToolbar'
+import { WidgetPicker } from './WidgetPicker'
+
+const TITLE_AUTOSAVE_DELAY = 500
+
+interface DashboardViewProps {
+  /**
+   * Mirror of PageView's `onPageUpdated` — App.tsx uses it to keep its
+   * in-memory `pages` list in sync so the sidebar label refreshes
+   * immediately after a title rename. Optional so future callers
+   * without that need can omit it.
+   */
+  onPageUpdated?: (block: Block) => void
+  /**
+   * Story 3.6 — when true, the title input becomes a static `<h1>`,
+   * the `+ Widget` and `Edit layout` chrome is suppressed, the
+   * focusTitle effect and title autosave are short-circuited, and the
+   * `<main>` wrapper goes full-bleed (no max-width cap). Forwarded to
+   * `<DashboardGrid>` which in turn threads it down to
+   * `<WidgetFrame>` (kebab hidden) and the widget bodies (Calendar /
+   * List nav-suppression + QuickAddInput 66 px touch target). Default
+   * `false`; existing `/dashboard/:id` callers keep their behaviour.
+   */
+  wallMode?: boolean
+}
+
+/**
+ * Story 3.2 — `DashboardView` is the route-level component for
+ * `/dashboard/:id`. Story 3.1 shipped the empty grid + title autosave;
+ * Story 3.2 adds widget composition:
+ *
+ *   - `parseDashboardLayout` derives the typed entry list from
+ *     `block.properties.layout` (filters out malformed entries).
+ *   - A batched `getBlocksByIds` call resolves data source titles for
+ *     non-Text widgets (Story 2.10 carryover); the resolved
+ *     `Map<id, Block>` flows down to `<WidgetFrame>`.
+ *   - A per-dashboard `useBlockChangeSubscription` watches UPDATE
+ *     events for our `id` and refetches the canonical layout (cross-
+ *     tab widget sync).
+ *   - `applyServerBlock` is the centralised "after a widget mutation
+ *     succeeded, replace the in-memory block AND keep the title
+ *     autosave's `lastSavedTitle.current` in sync" helper. Three
+ *     callers: WidgetPicker, WidgetFrame (remove), WidgetConfigDialog
+ *     (patch).
+ *   - `+ Widget` header button shows when at least one widget exists
+ *     (the empty-state CTA covers the zero-widget case).
+ */
+export function DashboardView({
+  onPageUpdated,
+  wallMode = false,
+}: DashboardViewProps = {}) {
+  const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+  const location = useLocation() as { state?: { focusTitle?: boolean } | null }
+  const [block, setBlock] = useState<Block | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [title, setTitle] = useState('')
+  const [dataSources, setDataSources] = useState<Map<string, Block | null>>(
+    () => new Map(),
+  )
+  // Story 3.4 — edit-mode state machine. `editingDraft` holds the
+  // user's pending geometry edits; `editMode` toggles the layout
+  // editor surface. `editModeRef` is read by the realtime subscription
+  // callback (memoised on `[id, refetchDashboard]` — does not see the
+  // latest `editMode` state directly).
+  const [editMode, setEditMode] = useState(false)
+  const [editingDraft, setEditingDraft] = useState<WidgetLayoutEntry[] | null>(
+    null,
+  )
+  const [savingLayout, setSavingLayout] = useState(false)
+  const editModeRef = useRef(false)
+  const titleRef = useRef<HTMLInputElement>(null)
+  const lastSavedTitle = useRef('')
+  const onPageUpdatedRef = useRef(onPageUpdated)
+
+  useEffect(() => {
+    editModeRef.current = editMode
+  }, [editMode])
+
+  useEffect(() => {
+    onPageUpdatedRef.current = onPageUpdated
+  }, [onPageUpdated])
+
+  // Story 3.2 AC10.3 — single helper. Replace the in-memory block
+  // (e.g. after addWidget / patchWidget / refetch). Also resync
+  // `lastSavedTitle.current` so the title-autosave debounce does not
+  // race a server-side title sync arriving inside a widget mutation
+  // response (AC10.2).
+  const applyServerBlock = useCallback(
+    (updated: Block) => {
+      setBlock(updated)
+      const t = blockTitle(updated, '')
+      // Only overwrite the user-visible input when the local edit
+      // matches the previously-known canonical title — otherwise the
+      // user is mid-type and we'd erase their characters.
+      setTitle((prev) => (prev === lastSavedTitle.current ? t : prev))
+      lastSavedTitle.current = t
+      onPageUpdatedRef.current?.(updated)
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (!id) return
+    setLoading(true)
+    setError(null)
+    // **Review patch P3** — reset edit-mode state on dashboard
+    // navigation. Without this, switching `/dashboard/A` →
+    // `/dashboard/B` while edit-mode is on keeps the stale
+    // `editingDraft` array (whose ids don't exist on dashboard B);
+    // a Done click would then 4xx with WIDGET_NOT_FOUND.
+    setEditMode(false)
+    setEditingDraft(null)
+    editModeRef.current = false
+    getPage(id)
+      .then((b) => {
+        setBlock(b)
+        const t = blockTitle(b, '')
+        setTitle(t)
+        lastSavedTitle.current = t
+      })
+      .catch((e) => setError(e.message ?? 'Failed to load dashboard'))
+      .finally(() => setLoading(false))
+  }, [id])
+
+  // Auto-focus the title input when arriving via the rename route-state
+  // pattern (mirrors PageView's `location.state.focusTitle`).
+  useEffect(() => {
+    // Story 3.6 — the wall surface renders a static <h1>; nothing to
+    // focus, and we must not select() against a stale ref from a prior
+    // editing-route mount.
+    if (wallMode) return
+    if (loading) return
+    if (location.state?.focusTitle === true && titleRef.current) {
+      titleRef.current.focus()
+      titleRef.current.select()
+    }
+  }, [loading, location.state, wallMode])
+
+  // Debounced title autosave. Mirrors PageView's pattern verbatim:
+  // optimistic local state, PATCH on debounce settle, optimistic
+  // rollback (revert to lastSavedTitle) on failure.
+  useDebouncedEffect(
+    () => {
+      // Story 3.6 — wall surface has no title input; the autosave
+      // would never naturally fire because `title` state stays at the
+      // initial value, but defence-in-depth so a future input that
+      // ever sets `setTitle(...)` cannot accidentally PATCH from a
+      // wall route.
+      if (wallMode) return
+      if (!id || !block) return
+      // Guard against the navigation race: when the user types into
+      // dashboard A's title then navigates to dashboard B before the
+      // 500 ms debounce settles, `id` (from useParams) updates
+      // synchronously but `block` (from state) lingers on A until B's
+      // getPage resolves. Without this check we'd PATCH B with A's
+      // edited title.
+      if (block.id !== id) return
+      const current = title
+      if (current === lastSavedTitle.current) return
+      updateBlock(id, { title: current })
+        .then((updated) => {
+          lastSavedTitle.current = current
+          setBlock(updated)
+          onPageUpdatedRef.current?.(updated)
+        })
+        .catch(() => {
+          setTitle(lastSavedTitle.current)
+          toast.error('Failed to rename dashboard', { duration: Infinity })
+        })
+    },
+    [id, title, block, wallMode],
+    TITLE_AUTOSAVE_DELAY,
+  )
+
+  // Story 3.2 — derive the typed entry list from the dashboard's
+  // properties. Memoised on the block reference so unrelated re-renders
+  // don't re-walk the layout array.
+  const entries: WidgetLayoutEntry[] = useMemo(
+    () => (block ? parseDashboardLayout(block.properties) : []),
+    [block],
+  )
+
+  // Story 3.2 — batched `blocksByIds` resolution. Collect the unique
+  // non-null `dataSourceId` set; one round-trip per visible-set
+  // change. Stable JSON-string of sorted ids as the effect key so two
+  // renders with the same set don't re-fire.
+  const dataSourceIdsKey = useMemo(() => {
+    const ids = new Set<string>()
+    for (const e of entries) {
+      if (e.dataSourceId) ids.add(e.dataSourceId)
+    }
+    return JSON.stringify(Array.from(ids).sort())
+  }, [entries])
+
+  useEffect(() => {
+    const ids: string[] = JSON.parse(dataSourceIdsKey)
+    if (ids.length === 0) {
+      setDataSources((prev) => (prev.size === 0 ? prev : new Map()))
+      return
+    }
+    let cancelled = false
+    getBlocksByIds(ids)
+      .then((blocks) => {
+        if (cancelled) return
+        const next = new Map<string, Block | null>()
+        for (const id of ids) next.set(id, null)
+        for (const b of blocks) next.set(b.id, b)
+        setDataSources(next)
+      })
+      .catch((err) => {
+        if (cancelled) return
+        // Review patch (P13) — AC8.4 prescribes a SILENT fallback when
+        // a data-source title fails to resolve; WidgetFrame already
+        // shows "Unknown source" + a kebab-menu hint, so a toast on
+        // top of that is duplicate noise. Log the error for ops/dev
+        // but don't disrupt the user.
+        console.warn('Failed to resolve widget sources:', errorMessage(err, ''))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [dataSourceIdsKey])
+
+  // Story 3.2 / 2.9 — per-dashboard subscription. UPDATE events on
+  // our id refetch the canonical block (cross-tab widget sync).
+  // INSERT / DELETE on dashboards are handled at the App.tsx level
+  // (sidebar refresh).
+  const refetchDashboard = useCallback(() => {
+    if (!id) return
+    getPage(id)
+      .then(applyServerBlock)
+      .catch((e) => {
+        // Soft-fail; the next user action will retry.
+        toast.error(errorMessage(e, 'Failed to refresh dashboard'), {
+          duration: 5000,
+        })
+      })
+  }, [applyServerBlock, id])
+
+  useBlockChangeSubscription(
+    useCallback(
+      (event) => {
+        if (!id) return
+        if (event.id !== id) return
+        if (event.eventType !== 'UPDATE') return
+        // Story 3.4 AC8 — pause refetch while edit-mode is active so a
+        // cross-tab UPDATE does not clobber the user's in-progress edits.
+        // Done/Cancel re-enables the path; whichever side has the
+        // freshest write wins (last-writer eventual-consistency).
+        if (editModeRef.current) return
+        refetchDashboard()
+      },
+      [id, refetchDashboard],
+    ),
+  )
+
+  // Story 3.4 — edit-mode handlers.
+  // **Review patch P7** — synchronously set `editModeRef.current`
+  // alongside each state update. The `useEffect([editMode])` sync
+  // happens AFTER render, leaving a one-tick window where a
+  // subscription event reads stale `editModeRef.current = false` and
+  // clobbers the just-entered draft via refetch.
+  const handleEnterEditMode = useCallback(() => {
+    setEditingDraft(entries)
+    setEditMode(true)
+    editModeRef.current = true
+  }, [entries])
+
+  const handleGeometryChange = useCallback(
+    (
+      widgetId: string,
+      geom: { x: number; y: number; w: number; h: number },
+    ) => {
+      setEditingDraft((prev) =>
+        prev
+          ? prev.map((e) =>
+              e.id === widgetId
+                ? { ...e, x: geom.x, y: geom.y, w: geom.w, h: geom.h }
+                : e,
+            )
+          : prev,
+      )
+    },
+    [],
+  )
+
+  const handleCancelLayout = useCallback(() => {
+    setEditingDraft(null)
+    setEditMode(false)
+    editModeRef.current = false
+  }, [])
+
+  const handleSaveLayout = useCallback(async () => {
+    if (!block || !editingDraft) return
+    if (savingLayout) return
+    setSavingLayout(true)
+    try {
+      const payload = editingDraft.map((e) => ({
+        id: e.id,
+        x: e.x,
+        y: e.y,
+        w: e.w,
+        h: e.h,
+      }))
+      const updated = await patchLayout(block.id, payload)
+      applyServerBlock(updated)
+      setEditingDraft(null)
+      setEditMode(false)
+      editModeRef.current = false
+      toast.success('Layout saved')
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'VALIDATION_ERROR_WIDGET_NOT_FOUND') {
+        // Cross-tab race: a widget the user was editing was removed.
+        // Force-exit edit-mode and refetch the canonical layout.
+        toast.error('A widget was removed by another tab — reloading dashboard.')
+        setEditingDraft(null)
+        setEditMode(false)
+        editModeRef.current = false
+        refetchDashboard()
+      } else if (err instanceof ApiError && err.code === 'VALIDATION_ERROR_LAYOUT_ENTRY_GEOMETRY') {
+        toast.error('Some widgets are out of bounds — adjust and try again.', {
+          duration: Infinity,
+        })
+        // Stay in edit-mode so the user can fix and retry.
+      } else if (err instanceof ApiError && err.code === 'VALIDATION_ERROR_LAYOUT_DUPLICATE_ID') {
+        // **Review patch P5** — defence-in-depth on the bulk endpoint's
+        // server-side dedup; not realistically reachable from the
+        // client (we never patch the same id twice in one body), but
+        // surface a clear message instead of the generic toast.
+        toast.error('Duplicate widget id in the layout — please refresh the page.', {
+          duration: Infinity,
+        })
+        setEditingDraft(null)
+        setEditMode(false)
+        editModeRef.current = false
+        refetchDashboard()
+      } else if (
+        err instanceof ApiError &&
+        (err.code === 'VALIDATION_ERROR_WIDGET_CONFIG_TEXT' ||
+          err.code === 'VALIDATION_ERROR_WIDGET_CONFIG_LIST' ||
+          err.code === 'VALIDATION_ERROR_WIDGET_CONFIG_METRICS' ||
+          err.code === 'VALIDATION_ERROR_WIDGET_CONFIG_CALENDAR' ||
+          err.code === 'VALIDATION_ERROR_WIDGET_DATA_SOURCE_INVALID' ||
+          err.code === 'VALIDATION_ERROR_WIDGET_DATA_SOURCE_TYPE')
+      ) {
+        // **Review patch P5** — these codes are pre-existing per-widget
+        // failures. The bulk endpoint itself only enforces geometry,
+        // but a future extension could surface them. Show a clear
+        // toast pointing back to the per-widget Configure dialog
+        // instead of the generic "Failed to save layout".
+        toast.error(
+          'A widget configuration is invalid — open the widget and use Configure to fix it.',
+          { duration: Infinity },
+        )
+      } else {
+        toast.error(errorMessage(err, 'Failed to save layout'), {
+          duration: Infinity,
+        })
+      }
+    } finally {
+      setSavingLayout(false)
+    }
+  }, [applyServerBlock, block, editingDraft, refetchDashboard, savingLayout])
+
+  const handleBack = useCallback(() => navigate('/'), [navigate])
+
+  if (loading) {
+    return (
+      <div
+        className="flex flex-1 items-center justify-center text-muted-foreground"
+        aria-busy="true"
+        aria-live="polite"
+      >
+        Loading dashboard…
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="flex flex-1 items-center justify-center text-muted-foreground">
+        <p>{error}</p>
+      </div>
+    )
+  }
+
+  if (!block) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground">
+        <p>Dashboard not found.</p>
+        <button
+          type="button"
+          onClick={handleBack}
+          className="text-sm text-primary underline-offset-4 hover:underline"
+        >
+          Back to home
+        </button>
+      </div>
+    )
+  }
+
+  if (block.type !== 'dashboard') {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground">
+        <p>This is not a dashboard.</p>
+        <button
+          type="button"
+          onClick={handleBack}
+          className="text-sm text-primary underline-offset-4 hover:underline"
+        >
+          Back to home
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <main
+      className={
+        wallMode
+          ? 'flex flex-1 flex-col overflow-y-auto px-6 py-4'
+          : 'flex flex-1 flex-col overflow-y-auto px-4 py-8 md:px-12 md:py-12'
+      }
+    >
+      <div
+        className={
+          wallMode
+            ? 'flex w-full flex-col gap-6'
+            : 'mx-auto flex w-full max-w-[1280px] flex-col gap-8'
+        }
+      >
+        {wallMode ? (
+          <header role="banner" className="flex flex-col gap-2">
+            <h1 className="text-3xl font-bold">
+              {title || 'Untitled dashboard'}
+            </h1>
+          </header>
+        ) : (
+          <header role="banner" className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-4">
+              <input
+                ref={titleRef}
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Untitled dashboard"
+                aria-label="Dashboard title"
+                className="flex-1 bg-transparent text-3xl font-bold outline-none focus:ring-0"
+              />
+              {/* Story 3.2 AC10 — `+ Widget` header CTA only shows when
+               *  the layout already has at least one widget. The empty-
+               *  state's CTA covers the zero-widget case.
+               *  Story 3.4 — in edit-mode, swap the CTA for the layout
+               *  toolbar (Done / Cancel). The "Edit layout" trigger
+               *  itself is hidden below `md:` (mobile single-column
+               *  flow). */}
+              {entries.length > 0 && !editMode && (
+                <div className="flex shrink-0 items-center gap-2">
+                  <WidgetPicker
+                    dashboardId={block.id}
+                    onWidgetAdded={applyServerBlock}
+                    triggerLabel={
+                      <span className="inline-flex items-center gap-1">
+                        <Plus size={14} aria-hidden /> Widget
+                      </span>
+                    }
+                    triggerAriaLabel="Add widget"
+                    triggerClassName="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleEnterEditMode}
+                    aria-label="Edit layout"
+                    className="hidden shrink-0 items-center gap-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring md:inline-flex"
+                  >
+                    <LayoutGrid size={14} aria-hidden /> Edit layout
+                  </button>
+                </div>
+              )}
+              {editMode && (
+                <EditLayoutToolbar
+                  saving={savingLayout}
+                  onSave={() => void handleSaveLayout()}
+                  onCancel={handleCancelLayout}
+                />
+              )}
+            </div>
+            <h1 className="sr-only">{title || 'Untitled dashboard'}</h1>
+          </header>
+        )}
+        <DashboardGrid
+          entries={editMode && editingDraft ? editingDraft : entries}
+          dataSources={dataSources}
+          dashboardId={block.id}
+          onWidgetPatched={applyServerBlock}
+          onWidgetRemoved={refetchDashboard}
+          editMode={editMode}
+          onGeometryChange={handleGeometryChange}
+          wallMode={wallMode}
+        />
+      </div>
+    </main>
+  )
+}

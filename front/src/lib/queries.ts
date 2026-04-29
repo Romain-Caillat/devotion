@@ -134,6 +134,70 @@ export const COLLECTION_VIEW_BY_VIEW_TYPE_QUERY = gql`
 `
 
 /**
+ * Story 2.10 — title-prefix search over a collection's entries for the
+ * Relation cell's popover picker. Server-side paginated; cap at 50.
+ * Empty `query` returns the most-recently-updated 50 entries. The
+ * `excludeEntryId` optional argument is the self-relation guard —
+ * passed when the picker renders inside a row of the same target
+ * collection so the source row's id is dropped from the results.
+ */
+export const SEARCH_COLLECTION_ENTRIES_QUERY = gql`
+  query SearchCollectionEntries(
+    $collectionId: ID!
+    $query: String!
+    $limit: Int = 50
+    $excludeEntryId: ID
+  ) {
+    searchCollectionEntries(
+      collectionId: $collectionId
+      query: $query
+      limit: $limit
+      excludeEntryId: $excludeEntryId
+    ) {
+      id
+      type
+      parentId
+      sortOrder
+      version
+      properties
+      encryptionTier
+      alive
+      createdBy
+      updatedBy
+      createdAt
+      updatedAt
+    }
+  }
+`
+
+/**
+ * Story 2.10 — batched id-resolver for Relation chip titles. Caller
+ * (TableView's batched useEffect) issues one query per visible-relation
+ * set change instead of N per-cell `block(id)` queries. Soft-deleted
+ * ids drop silently — caller renders an "Unresolved" chip. Server caps
+ * at 200 ids per request; clients should never approach that limit
+ * under realistic visible-row counts.
+ */
+export const BLOCKS_BY_IDS_QUERY = gql`
+  query BlocksByIds($ids: [ID!]!) {
+    blocksByIds(ids: $ids) {
+      id
+      type
+      parentId
+      sortOrder
+      version
+      properties
+      encryptionTier
+      alive
+      createdBy
+      updatedBy
+      createdAt
+      updatedAt
+    }
+  }
+`
+
+/**
  * Story 2.4: fetch entries with optional filter / sort / group-by.
  * When all three args are empty arrays / null groupBy, the server
  * short-circuits to the Story 2.3 fast path.

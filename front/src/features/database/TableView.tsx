@@ -1,9 +1,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { toast } from 'sonner'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import {
   ApiError,
   createEntry,
+  getBlocksByIds,
   listFilteredCollectionEntries,
   updateEntryValues,
   updateViewConfig,
@@ -191,6 +193,103 @@ export function TableView({
     200,
   )
 
+  // Story 2.10 — Relation chip resolution. Walk every visible row's
+  // values, collect each Relation property's UUID into a `Set<string>`,
+  // then fetch the lot in one batched `blocksByIds` call. Avoids the
+  // N+1 per-cell `block(id)` query that would otherwise fire 100+
+  // round-trips on a 100-row table with 2 Relation columns.
+  //
+  // Hoisted ABOVE any early-return so the hook order stays stable
+  // across renders (rules-of-hooks — same pattern as `groups`).
+  const visibleRelationTargetIds = useMemo(() => {
+    const out = new Set<string>()
+    if (schemaResult.kind !== 'ok') return out
+    const relationProps = schemaResult.value.filter(
+      (p) => p.type === 'relation',
+    )
+    if (relationProps.length === 0) return out
+    for (const entry of entries) {
+      const values = entry.properties.values
+      if (typeof values !== 'object' || values === null) continue
+      for (const p of relationProps) {
+        const raw = (values as Record<string, unknown>)[p.name]
+        if (typeof raw === 'string' && raw) out.add(raw)
+      }
+    }
+    return out
+  }, [entries, schemaResult])
+
+  // Story 2.10 — relation target collection ids, used by the
+  // subscription handler to invalidate the chip cache when a write
+  // hits a target collection (the cached title may be stale).
+  const relationTargetCollectionIds = useMemo(() => {
+    const out = new Set<string>()
+    if (schemaResult.kind !== 'ok') return out
+    for (const p of schemaResult.value) {
+      if (p.type === 'relation' && p.targetCollectionId) {
+        out.add(p.targetCollectionId)
+      }
+    }
+    return out
+  }, [schemaResult])
+
+  // Story 2.10 — virtualization scroll-container ref. Set on a
+  // dedicated wrapper around the `<table>` (NOT the outer page scroll)
+  // so the virtualizer's scrollMargin calculations stay simple.
+  const scrollParentRef = useRef<HTMLDivElement>(null)
+
+  // Map<targetId, Block | null> — Block when alive, `null` when the
+  // batched fetch returned nothing (deleted / never existed). Absent
+  // ids = fetch in flight (RelationCell renders the transient
+  // placeholder).
+  const [resolvedRelations, setResolvedRelations] = useState<
+    Map<string, Block | null>
+  >(new Map())
+  const relationFetchSeq = useRef(0)
+  // Code-review-followup fix: bump on subscription-driven invalidation
+  // so the resolution effect re-runs even when `idsKey` is unchanged.
+  // Without this, deleting an id from `resolvedRelations` on a remote
+  // write would leave the chip stuck on the transient `…` placeholder
+  // because the effect's deps wouldn't change.
+  const [invalidationVersion, setInvalidationVersion] = useState(0)
+  const idsKey = useMemo(
+    () => Array.from(visibleRelationTargetIds).sort().join(','),
+    [visibleRelationTargetIds],
+  )
+
+  useEffect(() => {
+    if (visibleRelationTargetIds.size === 0) {
+      setResolvedRelations((prev) => (prev.size === 0 ? prev : new Map()))
+      return
+    }
+    const missing = Array.from(visibleRelationTargetIds).filter(
+      (id) => !resolvedRelations.has(id),
+    )
+    if (missing.length === 0) return
+    const seq = ++relationFetchSeq.current
+    void getBlocksByIds(missing)
+      .then((rows) => {
+        if (seq !== relationFetchSeq.current) return
+        setResolvedRelations((prev) => {
+          const next = new Map(prev)
+          const found = new Set(rows.map((r) => r.id))
+          for (const id of missing) {
+            next.set(id, found.has(id) ? rows.find((r) => r.id === id)! : null)
+          }
+          return next
+        })
+      })
+      .catch(() => {
+        if (seq !== relationFetchSeq.current) return
+        setResolvedRelations((prev) => {
+          const next = new Map(prev)
+          for (const id of missing) next.set(id, null)
+          return next
+        })
+      })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsKey, invalidationVersion])
+
   // Realtime: any page-typed change refetches the entry list. The
   // view-block change branch is gone — Story 2.9's parent DatabaseView
   // owns the per-viewType view block fetch and pushes a fresh prop
@@ -198,15 +297,39 @@ export function TableView({
   useBlockChangeSubscription(
     useCallback(
       (event) => {
+        // Story 2.10 (post-review) — Relation chip cache invalidation
+        // covers BOTH cross-collection writes AND self-relation writes
+        // in our own collection. Drop only the affected id (not the
+        // whole map) so 100 visible Relation chips don't all flicker
+        // through "…" placeholder on every unrelated write to a target.
+        const eventCollectionMatchesARelationTarget =
+          event.collectionId &&
+          (relationTargetCollectionIds.has(event.collectionId) ||
+            event.collectionId === collection.id)
+        if (eventCollectionMatchesARelationTarget && event.id) {
+          setResolvedRelations((prev) => {
+            if (!prev.has(event.id)) return prev
+            const next = new Map(prev)
+            next.delete(event.id)
+            return next
+          })
+          // Bump the invalidation version so the resolution effect
+          // re-runs and the deleted id is re-fetched (resolves to
+          // `null` if soft-deleted, refreshes title if renamed).
+          setInvalidationVersion((v) => v + 1)
+        }
+
         // Story 2.9 — filter at the client edge. Closes the N×M
         // fan-out where every page write in any database refetched
         // every open view in every other database.
-        if (event.collectionId && event.collectionId !== collection.id) return
+        if (event.collectionId && event.collectionId !== collection.id) {
+          return
+        }
         if (event.blockType === 'page') {
           void refetchEntries()
         }
       },
-      [collection.id, refetchEntries],
+      [collection.id, refetchEntries, relationTargetCollectionIds],
     ),
   )
 
@@ -338,6 +461,38 @@ export function TableView({
     return result
   }, [entries, viewConfig.groupBy])
 
+  // Story 2.10 — TableView row virtualisation (AC5). Gated at
+  // `entries.length >= 100` AND `groups === null` — the flat-list path
+  // is the realistic large-table case (CRM list, transactions, etc.).
+  // The grouped path stays legacy for now: virtualising mixed-kind
+  // (header / entry / inline-new) row streams adds non-trivial
+  // complexity for a niche case (group-by on 10k entries is rare). A
+  // future polish story can extend the VirtualRow flatten.
+  const useVirtualization = entries.length >= 100 && groups === null
+  const rowVirtualizer = useVirtualizer({
+    count: entries.length,
+    getScrollElement: () => scrollParentRef.current,
+    estimateSize: () => 36,
+    overscan: 10,
+  })
+  const virtualItems = useVirtualization ? rowVirtualizer.getVirtualItems() : []
+  const totalSize = useVirtualization ? rowVirtualizer.getTotalSize() : 0
+  // Code-review fix: clamp to >= 0. After a state change that shrinks
+  // `entries` (refetch removed rows), `getVirtualItems()` can momentarily
+  // report a `[last].end` from the previous larger range until the next
+  // measure pass; the resulting negative `<td height>` was harmless in
+  // browsers (computed as 0) but a transient `paddingTop > totalSize`
+  // would cause a one-frame scroll-jump. Math.max(0, …) makes the
+  // intermediate state visually stable.
+  const paddingTop =
+    useVirtualization && virtualItems.length > 0
+      ? Math.max(0, virtualItems[0].start)
+      : 0
+  const paddingBottom =
+    useVirtualization && virtualItems.length > 0
+      ? Math.max(0, totalSize - virtualItems[virtualItems.length - 1].end)
+      : 0
+
   if (schemaResult.kind === 'error') {
     return (
       <div
@@ -425,11 +580,24 @@ export function TableView({
             })
           }
         />
-        <div className="overflow-x-auto rounded-lg border border-border">
+        <div
+          ref={scrollParentRef}
+          className="max-h-[calc(100vh-220px)] overflow-auto rounded-lg border border-border"
+        >
           <table
             className="w-full border-collapse text-sm"
             role="table"
             aria-label="Database table view"
+            // Code-review fix: count = header (1) + entries + group
+            // headers (when groupBy active) + inline-new row (when open).
+            // Padding spacers from the virtualizer are aria-hidden so
+            // they don't count toward this total.
+            aria-rowcount={
+              1 +
+              entries.length +
+              (groups?.length ?? 0) +
+              (inlineRowOpen ? 1 : 0)
+            }
           >
             <thead>
               <tr className="border-b border-border bg-muted/30">
@@ -470,15 +638,60 @@ export function TableView({
                   </td>
                 </tr>
               )}
-              {groups === null
-                ? entries.map((entry) => renderRow(entry, schema, handleCellCommit))
-                : groups.map((group, groupIdx) => {
+              {useVirtualization ? (
+                <>
+                  {paddingTop > 0 && (
+                    <tr aria-hidden="true">
+                      <td colSpan={schema.length} style={{ height: paddingTop }} />
+                    </tr>
+                  )}
+                  {virtualItems.map((vi) =>
+                    renderRow(
+                      entries[vi.index],
+                      schema,
+                      handleCellCommit,
+                      resolvedRelations,
+                      collection.id,
+                      // Header is row 1, entries start at 2; absolute
+                      // index across the virtual list, not the visible
+                      // window (screen-readers use this to announce
+                      // "row N of M" with M = aria-rowcount).
+                      vi.index + 2,
+                    ),
+                  )}
+                  {paddingBottom > 0 && (
+                    <tr aria-hidden="true">
+                      <td colSpan={schema.length} style={{ height: paddingBottom }} />
+                    </tr>
+                  )}
+                </>
+              ) : groups === null ? (
+                entries.map((entry, idx) =>
+                  renderRow(
+                    entry,
+                    schema,
+                    handleCellCommit,
+                    resolvedRelations,
+                    collection.id,
+                    idx + 2,
+                  ),
+                )
+              ) : (
+                (() => {
+                  // Code-review fix: thread a running aria-rowindex across
+                  // group headers + entries so screen-readers can announce
+                  // "row N of M" coherently in groupBy mode.
+                  let runningIdx = 1
+                  return groups.map((group, groupIdx) => {
                     const expanded = !collapsedGroups.has(group.value)
+                    runningIdx += 1
+                    const headerIdx = runningIdx
                     return (
                       <Fragment key={`group-${groupIdx}`}>
                         <tr
                           role="rowheader"
                           aria-expanded={expanded}
+                          aria-rowindex={headerIdx}
                           className="border-t border-border bg-muted/20"
                         >
                           <th
@@ -505,12 +718,22 @@ export function TableView({
                           </th>
                         </tr>
                         {expanded &&
-                          group.entries.map((entry) =>
-                            renderRow(entry, schema, handleCellCommit),
-                          )}
+                          group.entries.map((entry) => {
+                            runningIdx += 1
+                            return renderRow(
+                              entry,
+                              schema,
+                              handleCellCommit,
+                              resolvedRelations,
+                              collection.id,
+                              runningIdx,
+                            )
+                          })}
                       </Fragment>
                     )
-                  })}
+                  })
+                })()
+              )}
               {inlineRowOpen ? (
                 <InlineNewRow
                   key={inlineRowKey}
@@ -554,23 +777,47 @@ function renderRow(
   entry: Block,
   schema: Property[],
   onCellCommit: (entry: Block, name: string, value: unknown) => Promise<void>,
+  resolvedRelations: Map<string, Block | null>,
+  collectionId: string,
+  ariaRowIndex?: number,
 ) {
   return (
-    <tr key={entry.id} className="border-t border-border">
-      {schema.map((property, idx) => (
-        <td key={property.name} className="p-0 align-middle">
-          {idx === 0 ? (
-            <TitleCell entry={entry} />
-          ) : (
-            <CellRenderer
-              property={property}
-              value={readEntryValue(entry, property.name)}
-              onCommit={(v) => void onCellCommit(entry, property.name, v)}
-              ariaLabel={`${property.name} for entry ${blockTitle(entry, 'Untitled')}`}
-            />
-          )}
-        </td>
-      ))}
+    <tr
+      key={entry.id}
+      className="border-t border-border"
+      aria-rowindex={ariaRowIndex}
+    >
+      {schema.map((property, idx) => {
+        // Story 2.10 — Relation cells need the pre-resolved target Block
+        // (or null/undefined for "fetch in flight") looked up from the
+        // batched cache held by TableView.
+        let resolvedTarget: Block | null | undefined
+        if (property.type === 'relation') {
+          const stored = readEntryValue(entry, property.name)
+          if (typeof stored === 'string' && stored) {
+            resolvedTarget = resolvedRelations.has(stored)
+              ? resolvedRelations.get(stored)
+              : undefined
+          }
+        }
+        return (
+          <td key={property.name} className="p-0 align-middle">
+            {idx === 0 ? (
+              <TitleCell entry={entry} />
+            ) : (
+              <CellRenderer
+                property={property}
+                value={readEntryValue(entry, property.name)}
+                onCommit={(v) => void onCellCommit(entry, property.name, v)}
+                ariaLabel={`${property.name} for entry ${blockTitle(entry, 'Untitled')}`}
+                resolvedRelationTarget={resolvedTarget}
+                sourceEntryId={entry.id}
+                sourceCollectionId={collectionId}
+              />
+            )}
+          </td>
+        )
+      })}
     </tr>
   )
 }

@@ -692,6 +692,415 @@ on the parent collection; `DatabaseView` reads it on mount and
 dispatches synchronously. Realtime updates filter at the source via
 `BlockChangeEvent.collectionId` (Story 2.9 closes the N×M fan-out).
 
+### Cross-database relations (Story 2.10)
+
+Relation properties carry a `targetCollectionId: Uuid` on their schema
+entry, pointing at another collection block (self-relations are
+allowed and useful for hierarchies). Cell values are UUID strings
+(no schema change to entry values). Cross-database resolution is
+**read-time** and **batched**: the `blocksByIds(ids: [ID!]!)` GraphQL
+resolver returns alive blocks for a given id list (server cap = 200);
+TableView aggregates every visible Relation cell's UUID into one
+`Set<string>` and issues a single round-trip per visible-set change,
+caching results per-mount in a `Map<id, Block | null>`. Cache
+invalidation listens on `BlockChangeEvent.collectionId` matching any
+target collection in the schema (Story 2.9's per-collection scoping).
+The popover picker uses a separate `searchCollectionEntries(collectionId, query, limit, excludeEntryId)`
+resolver that mirrors `search_pages`'s LIKE-escape rules verbatim
+(`\`, `%`, `_` escaped via `ESCAPE '\'`); empty query returns the
+top 50 by `updated_at DESC`. Re-targeting a Relation after creation
+is destroy-and-recreate (Story 2.10 AC7) — the `PATCH /properties`
+body keeps `deny_unknown_fields` so accidental retarget attempts
+return 400 instead of silently corrupting cells.
+
+TableView ships row virtualisation via `@tanstack/react-virtual` for
+the flat-list path when `entries.length >= 100`; smaller tables and
+the grouped path stay legacy. Closes NFR3 for the realistic large-
+collection case (CRM list, transaction log) without paying the
+virtualizer's startup cost on every small database.
+
+### Dashboard surface (Story 3.1)
+
+Dashboards are a `BlockType::Dashboard` variant in the unified `blocks`
+table — not a separate table. `properties.layout: []` is reserved for
+the future `WidgetLayoutEntry[]` shape (Stories 3.2 / 3.4). The
+`db::blocks::list_page_tree` SQL filter widens to
+`type IN ('page', 'collection', 'dashboard')` so the existing sidebar
+GraphQL `pages` resolver and REST `/api/blocks/pages/tree` endpoint
+return dashboards alongside pages and collections — single resolver,
+three navigable kinds, zero schema change. The new
+`block_service::create_dashboard` mirrors `create_page`; the REST route
+`POST /api/blocks/dashboards` lives next to `create_page` and
+`create_database` with the same shape (no body, returns 201). PATCH
+validation extends `validate_property_keys` / `validate_type_constraints`
+/ `validate_field_values` to handle the `layout` key (allowed key,
+restricted to `BlockType::Dashboard`, must be a JSON array). Frontend
+routes to `/dashboard/:id` via `blockRoutePath` (which now returns
+`'dashboard' | 'database' | 'page'`); `DashboardView` renders a header
+with debounced 500 ms title autosave and a 12-column responsive
+`<DashboardGrid>` (mobile single-column, tablet/wall 12-col with 32 px
+gap, desktop 12-col with 16 px gap). The grid wrapper carries inline
+`style={{ contain: 'layout paint' }}` so layout/paint recalc on widget
+mutation (Stories 3.2+) stays scoped to the dashboard surface. The
+empty-state CTA "Add your first widget" is intentionally disabled in
+3.1 (widget picker arrives in Story 3.2). Story 3.1 also lands the
+**route-level code-splitting foundation** (`React.lazy` + `<Suspense>`
+on `/page/:id`, `/database/:id`, `/dashboard/:id`, `/trash`) and applies
+`contain: layout paint` to the Plate `EditorContainer` — the perf
+foundation NFR7 (< 3 s SPA load) relies on for the rest of Epic 3.
+
+### Widget composition (Story 3.2)
+
+Story 3.2 fills the `properties.layout` array Story 3.1 reserved.
+The canonical entry struct `WidgetLayoutEntry { id, type (kebab-case
+"list"/"metrics"/"calendar"/"text"), dataSourceId: Uuid?, x/y/w/h }`
+lives in `shared/src/models/widget.rs` and round-trips bit-identical
+between Rust and TypeScript (camelCase wire; `widget_type` Rust field
+renamed to `"type"` on the wire to match block-payload convention).
+The frontend mirror is in `lib/types.ts` next to `PROPERTY_TYPE_DEFS`
+following the same SOURCE-OF-TRUTH pattern.
+
+Three sibling REST endpoints under `/api/blocks/{id}/widgets[/{widget_id}]`
+mutate the layout one entry at a time:
+- `POST` appends a fresh entry (server-mints `id` via `Uuid::new_v4()`,
+  defaults geometry to 2x2). Body is `{ type, dataSourceId? }` with
+  `deny_unknown_fields`.
+- `PATCH` reconfigures the `dataSourceId`. Body is `{ dataSourceId }`
+  (`deny_unknown_fields` rejects re-typing — destroy-and-recreate
+  by design).
+- `DELETE` removes one entry. Returns 204; the second DELETE on the
+  same id surfaces `VALIDATION_ERROR_WIDGET_NOT_FOUND` (HTTP 400 +
+  structured code, matching `VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND`).
+
+Each mutation runs inside a transaction that locks the dashboard's row
+via Story 2.4's `lock_block_in_tx(_, _, BlockType::Dashboard)` and
+re-merges the resulting layout via a new kind-agnostic
+`db::blocks::merge_block_properties_in_tx` (verbatim mirror of
+`merge_block_properties` minus the pool argument). The strip-then-merge
+posture (`properties - 'layout' → properties || $2`) protects
+concurrent title PATCHes from being silently overwritten by a layout
+mutation, mirroring `db::blocks::set_view_config`. Concurrent appends
+serialise; an integration test (`add_widget_concurrent_appends_serialize`)
+gates the property via `tokio::join!` of three parallel adds and asserts
+three distinct ids land in the final layout.
+
+Per-(widget_type, data_source_id) validation lives in
+`widget_service::validate_new_widget` and reuses Story 2.10's
+`verify_relation_target` lock-free posture (`db::blocks::get_block`
+read; never lock the data-source target — we don't mutate it and a
+deadlock would surface if a future caller locks both dashboard and
+target collection in the wrong order). Each error message uses a
+unique needle so `error::classify_validation` dispatches to a
+specific code (`VALIDATION_ERROR_WIDGET_DATA_SOURCE_FORBIDDEN`/
+`_INVALID`/`_TYPE`/`WIDGET_NOT_FOUND`); the frontend renders a
+distinct toast per code (AC6.4). `block_service::validate_field_values`
+also tightens its `layout` check from "must be an array" to a typed
+per-entry shape + geometry bounds + duplicate-id detection — defence-
+in-depth on the generic `PATCH /api/blocks/{id}` so a hand-crafted
+client cannot smuggle a malformed layout through the side door.
+
+Frontend ships four new components in `features/dashboard/`:
+- `WidgetFrame.tsx` — per-widget container with kebab menu
+  ("Change source" / "Remove"), kind-label header, source-title
+  resolution via Story 2.10's `blocksByIds` batched resolver, inline
+  `style={{ contain: 'layout paint' }}` on the section wrapper.
+- `WidgetPicker.tsx` — two-step popover (Step 1 type list, Step 2
+  collection picker via shared `<CollectionListPicker>`); `text`
+  short-circuits Step 2.
+- `WidgetConfigDialog.tsx` — modal `<Dialog>` for "Change source";
+  reuses `<CollectionListPicker>`.
+- `CollectionListPicker.tsx` — extracted listing primitive that the
+  picker (Step 2) and the config dialog share. Future story can DRY
+  with `RelationTargetPicker` (parallel logic; out of scope here).
+
+`DashboardView` parses `block.properties.layout` via
+`parseDashboardLayout` (filters malformed entries — graceful
+degradation, mirror of `parseViewConfig`'s clamp posture), resolves
+data-source titles via `getBlocksByIds` (one round-trip per
+visible-set change, memoised on a sorted-id JSON string), and
+subscribes to `BlockChangeEvent.UPDATE` filtered to its own id for
+cross-tab widget sync. Widget body refresh on data-source mutation is
+explicitly **out of scope** here — Story 3.3 owns per-widget-source
+subscriptions when typed widget bodies render real data.
+
+Widget geometry stays uniform in 3.2 (every entry renders at
+`gridColumn: span 6, gridRow: span 2` regardless of stored `x/y/w/h`)
+— Story 3.4 will switch to explicit positioning derived from the
+stored values.
+
+### Widget bodies (Story 3.3)
+
+Story 3.3 fills `<WidgetFrame>`'s body slot Story 3.2 left as the
+literal string `"Configured"`. The shared `WidgetLayoutEntry` gains a
+`config: serde_json::Value` field (defaulted to `{}` via
+`#[serde(default)]` so legacy 3.2 rows round-trip cleanly) plus
+per-type seeds — Text `{markdown:""}`, List `{}`, Metrics
+`{aggregate:"count", property:null}`, Calendar `{dateProperty:null}`.
+Per-type **default geometry** lives next to the seeds in
+`shared::widget::default_geometry(...)` and is consumed by both the
+backend `WidgetLayoutEntry::default_for(...)` constructor AND the
+frontend `<WidgetFrame>`'s span mapping (1 unit of `w` = 3 grid
+columns; Metrics 1×2 → span 3, Calendar 4×4 → span 12, List 2×3,
+Text 2×2). User-driven drag/resize (Story 3.4) mutates `w/h` directly;
+the per-type seeds only matter at append time.
+
+`widget_service::validate_new_widget` takes a `config:
+&serde_json::Value` fourth arg and enforces the per-type schema
+(Text shape + 10 000-char cap; List empty-object; Metrics aggregate
+∈ {count,sum,avg,min,max} + the count/non-count `property` rule +
+Number-column existence; Calendar Date-column existence). Column-
+existence checks reuse the lock-free `db::blocks::get_block` +
+`collection_service::parse_schema` posture (mirror of Story 2.10
+`verify_relation_target`). Wrong-PROPERTY-TYPE (Metrics on a Text
+column, Calendar on a Select column) reuses the existing
+`VALIDATION_ERROR_WIDGET_DATA_SOURCE_TYPE` code; four new arms cover
+`WIDGET_CONFIG_TEXT` / `_LIST` / `_METRICS` / `_CALENDAR`.
+`block_service::validate_layout_value` mirrors the per-type config
+shape (no DB lookup — defence-in-depth on the generic PATCH side
+door). `add_widget` falls back to `default_config_for(widget_type)`
+when the body omits `config`; `patch_widget` re-validates the
+EFFECTIVE `(widget_type, new_or_existing_data_source,
+new_or_existing_config)` tuple as ONE call (mirror of Story 2.4
+`set_view_config`'s posture). No new `db/` ↔ `services/` exception
+introduced — the column-existence read is kind-agnostic at the
+db layer; the kind-aware logic stays in `widget_service`.
+
+Frontend ships four widget body components in `features/dashboard/`:
+- `ListWidgetBody.tsx` — top-20 entries from the source via
+  `listFilteredCollectionEntries(sourceId, EMPTY_VIEW_CONFIG)`,
+  scrollable `<ul>` of clickable rows, integrated `<QuickAddInput>`
+  at the bottom (Enter creates a new entry via `createEntry(...)`,
+  realtime subscription fans the new row in within ~1 s).
+- `MetricsWidgetBody.tsx` — fetches the same endpoint, computes the
+  configured aggregate **client-side** over the returned array
+  (count/sum/avg/min/max), renders one large centred number with a
+  caption and an `fr-FR` locale-formatted value. A soft cap of
+  1 000 entries surfaces a "first 1000" warning; the `dashboardData(id)`
+  batched resolver + SQL aggregate pushdown is the perf-pass deferred
+  to Story 3.4 per `epics.md:790-794` perf-review notes.
+- `CalendarWidgetBody.tsx` — reuses Story 2.6's `<CalendarGrid>` via
+  a NEW additive `density?: 'standard' | 'compact'` prop (compact
+  caps chips at 1/cell + shrinks padding; standard is unchanged so
+  existing `<CalendarView>` callers stay behaviour-identical). The
+  date-axis selection mirrors Story 2.6's heuristic — `config.dateProperty`
+  if set, else first Date column when there's exactly one, else an
+  inline picker that calls `patchWidget(...)` with the chosen name.
+  Drag-to-reschedule from Story 2.6 is intentionally NOT wired here
+  (gesture conflict with Story 3.4's drag/resize affordances).
+- `TextWidgetBody.tsx` — read-only markdown rendering via a minimal
+  in-tree parser (paragraphs, h1-h3, bold/italic, inline code, code
+  blocks, lists, links with a `javascript:` allowlist filter). The
+  spec called for `@platejs/markdown.deserialize` + `<PlateStatic>`
+  but constructing a Plate static editor per widget drags in the
+  editor kit; the in-tree renderer keeps the bundle delta near-zero
+  and is trivial to unit-test. Tracked in `deferred-work.md` for the
+  day a Text widget needs tables/footnotes.
+
+`<WidgetFrame>` body slot dispatches on `entry.type` to the matching
+body. Each body owns its own data fetch, error/loading/empty states,
+and per-source realtime subscription via `useBlockChangeSubscription`
+filtered on `event.collectionId === entry.dataSourceId` (Story 2.9
+`BlockChangeEvent.collectionId` carryover; closes the N×M fan-out
+across widgets pointing at distinct collections). `<DashboardView>`'s
+per-dashboard subscription (Story 3.2) stays untouched — it covers
+layout sync only, NOT body data sync. Each body is wrapped in
+`React.memo` keyed on `(entry, dataSource?.id)` so Story 3.4's
+drag-resize ticks don't re-render unrelated widget bodies.
+
+`<WidgetConfigDialog>` extends with per-type panels: text textarea +
+10 000-char counter (Text); aggregate + property selects (Metrics —
+property select disabled when aggregate=count); dateProperty select
+(Calendar); source picker only (List). The kebab menu item renames
+from "Change source" → "Configure" (single umbrella entry per
+widget). Save sends only the keys that changed (`dataSourceId` and/or
+`config`); omitting `config` preserves the existing one server-side
+(cascade rule). The dialog's source-aware property/dateProperty
+selects fetch the picked source's schema via `getBlockGql(picked)` —
+no new backend resolver.
+
+### Widget layout editing (Story 3.4)
+
+Story 3.4 makes the persisted `entry.x` / `entry.y` / `entry.w` /
+`entry.h` fields actually drive rendering AND user-editable via a
+dedicated edit-mode surface. Backend ships ONE new endpoint:
+`PATCH /api/blocks/{id}/layout` (geometry-only — `dataSourceId` and
+`config` keep flowing through the per-widget endpoint per Story 3.3
+contract). Body shape `{ widgets: [{ id, x, y, w, h }, ...] }` with
+`deny_unknown_fields` per-entry; service `widget_service::patch_layout`
+acquires `lock_block_in_tx(_, _, BlockType::Dashboard)` exactly once
+(NOT the double-lock that `add_widget` carries as harmless cruft —
+the new endpoint starts clean), validates the body via the new
+shared helper `block_service::validate_geometry_fields` (extracted
+from `validate_layout_value` so the bulk endpoint AND the generic
+PATCH side door enforce the same per-axis caps), applies geometry
+in-place via `read_layout` → mutate → defence-in-depth
+`validate_layout_value` on the full result → `write_layout_in_tx`
+strip-then-merge → commit.
+
+The `validate_geometry_fields` helper tightens the rules in two ways:
+**(a)** per-axis cap `w ≤ 4 && h ≤ 4` (epic AC "1×1 to 4×4"); **(b)**
+boundary fix from `x + w ≤ 12` to `x + w*3 ≤ 12`. The boundary fix
+is in scope here because the Story 3.3 rendering rule
+("1 unit of `w` = 3 columns") was never reflected in the validator;
+under the legacy rule a `(x=5, w=4)` widget passed validation yet
+rendered at columns 6..18 — off-grid by 6. Story 3.4 is the first
+story where user-driven `x` becomes a real input, so the latent bug
+becomes a real bug. Reuses the existing
+`VALIDATION_ERROR_LAYOUT_ENTRY_GEOMETRY` /
+`VALIDATION_ERROR_LAYOUT_DUPLICATE_ID` /
+`VALIDATION_ERROR_WIDGET_NOT_FOUND` codes — no new error arms.
+**No new `db/` ↔ `services/` exception introduced** —
+`patch_layout` calls existing kind-agnostic primitives
+(`lock_block_in_tx`, `read_layout`,
+`merge_block_properties_in_tx`); the kind-aware lock target sits in
+the `BlockType::Dashboard` argument that `add_widget` already used.
+
+Frontend lands the edit-mode surface in `features/dashboard/`:
+- `<WidgetFrame>` switches to **explicit `gridColumnStart` /
+  `gridRowStart`** (with a defensive `colSpan` clamp on stale rows
+  that survived the legacy boundary rule). The same component gains
+  `editMode` + `onGeometryChange` props — in edit-mode it shows a
+  drag handle (`GripVertical`, top-left of header), a resize corner
+  (`absolute bottom-1 right-1 cursor-se-resize`), HIDES the kebab
+  menu, and wraps the body slot in `pointer-events: none +
+  aria-hidden="true"` so chip clicks / QuickAddInput / nested DnDs
+  are inert during layout edit. Arrow / Shift+Arrow keys (handled at
+  the `<section>`'s `onKeyDown`) provide the AC9 keyboard
+  alternatives — clamped via the same per-axis rules the backend
+  enforces.
+- `useGridGeometry` (NEW pure hook + companion pure-fn
+  `snapDragDelta`) reads the grid container's `getBoundingClientRect`
+  (re-measures on `window.resize`), exposes the canonical
+  `ROW_HEIGHT_PX = 120` constant shared with `<DashboardGrid>`'s
+  `gridAutoRows`, and converts dnd-kit pointer deltas into snapped
+  geometry (1 column = 1 cell for moves; 1 `w`-unit = 3 columns for
+  resizes; 1×1..=4×4 clamps).
+- `<DashboardGrid>` mounts a `<DndContext>` with a 5px PointerSensor
+  + a KeyboardSensor (the latter only present for dnd-kit's a11y
+  warning silence — actual keyboard a11y goes through `<WidgetFrame>`'s
+  `onKeyDown`). `onDragEnd` reads the drag's `data.kind` /
+  `data.widgetId` (set by the two `useDraggable` calls in
+  `<WidgetFrame>` — one for the body, one for the resize handle),
+  calls `snapDragDelta` once, and invokes `onGeometryChange`.
+- `<EditLayoutToolbar>` is a pure presentational shell (`Done`
+  primary + `Cancel` ghost + `role="toolbar"` keyboard hint).
+- `<DashboardView>` owns `editMode` / `editingDraft` state, snapshots
+  `entries` on edit-mode enter, calls `patchLayout(...)` on Done with
+  `applyServerBlock` on success, and **pauses the per-dashboard
+  realtime subscription** during edit-mode via `editModeRef` so a
+  cross-tab UPDATE does not clobber the in-progress edit. Per-body
+  subscriptions (Story 3.3) stay live — bodies are
+  `pointer-events:none` so a refresh during edit-mode is invisible
+  to the user. `VALIDATION_ERROR_WIDGET_NOT_FOUND` (cross-tab
+  removal race) flips edit-mode off + refetches;
+  `VALIDATION_ERROR_LAYOUT_ENTRY_GEOMETRY` keeps edit-mode on with
+  the draft intact for retry.
+
+The "Edit layout" trigger is gated `hidden md:inline-flex` — mobile
+keeps the single-column read-only flow Story 3.1 AC5 ships. Mobile
+drag/resize is intentionally deferred (UX requires a touch-first
+gesture set; revisit when felt user need surfaces).
+
+Performance: `<DndContext>` + `useDraggable` add ~0 KB to the bundle
+(`@dnd-kit/core` is already eager via Kanban — Story 2.5). Each
+widget body stays `React.memo`-keyed on `(entry, dataSource?.id)`
+(Story 3.3) so drag-tick re-renders of the parent grid never cascade
+into body-level data fetches. `gridAutoRows: 120px` keeps row height
+predictable for the snap math; `contain: layout paint` (Story 3.1)
+keeps the editor surface scoped.
+
+The server-side `dashboardData(id)` batched resolver + SQL aggregate
+pushdown perf-pass that Story 3.3 deferred to "Story 3.4 or later"
+is **out of scope here** (drag/resize/edit-mode + bulk endpoint +
+keyboard a11y is already large). Re-deferred in `deferred-work.md`
+as a candidate for a dedicated 3.4.5 / 3.5 follow-up when Metrics
+widgets actually appear at >1k-entry sources in the wild.
+
+### Multiple dashboards (Story 3.5)
+
+Story 3.5 turns the sidebar `Dashboards` section into the canonical
+multi-dashboard discovery surface. The data model is unchanged from
+Story 3.1 (each dashboard is its own row in the unified `blocks` table
+with its own `properties.layout` JSONB blob, served by the existing
+`db::blocks::list_page_tree` SQL filter that already includes
+`'dashboard'`). Three frontend deltas land on top of the foundation:
+**(a)** `<SidebarSection>` widens its contract with optional `onCreate`
+(renders a section-level `+` button next to the title), per-row
+`onRenamePage` / `onToggleFavorite` / `onDeletePage` callbacks, and a
+new `<ContextMenu>` wrapping each row mirroring `PageTree.tsx`'s
+per-row menu (`Rename` / favorite-toggle / `Copy link` / `Delete` —
+**no `Duplicate`** because the backend `duplicate_page` rejects
+non-page kinds today). When `onCreate` is provided, the section
+header stays mounted even when the section is empty so the create CTA
+remains reachable in one click; sections without `onCreate` (Favorites
+/ Recent) keep their Story 1.x hide-when-empty posture.
+**(b)** `Sidebar.tsx` drops the Story 3.1 `dashboardIds.length > 0`
+gate around the Dashboards section instance and forwards the new
+callbacks. **(c)** `App.tsx::handleRenamePage` dispatches via
+`blockRoutePath(block)` (mirror of `handleSelectPage`) instead of the
+hard-coded `/page/{id}` it shipped at Story 1.x — incidentally fixing
+a latent bug for collections (`<DatabaseView>` was reachable via
+rename but the route was wrong) along with the dashboard route. The
+fallback to `/page/{id}` covers the in-memory-list-miss edge case.
+**No new backend code paths** — every primitive Story 3.5 needs
+already exists from Story 3.1 (`create_dashboard`, `list_page_tree`
+returning dashboards, `update_block_properties` for the title PATCH,
+`delete_block` soft-deleting any kind). The only backend change is a
+single contract integration test (`two_dashboards_have_independent_layouts`)
+that gates per-dashboard layout isolation against any future shared-
+cache regression. Drag-reorder of dashboards in the sidebar is still
+deferred (cross-cutting with collection reorder — `App.tsx::handleMovePage`
+continues to bail with the typed-noun toast `Dashboards cannot be
+moved yet`); that lands together with collection reorder in a future
+top-level reorder story. `<DatabaseView>` doesn't yet read
+`location.state.focusTitle` — Story 3.5's dispatch fix surfaces the
+gap; the consumer-side wiring is tracked in `deferred-work.md`.
+
+### Wall display mode (Story 3.6)
+
+Story 3.6 ships the household-facing kiosk surface. Routing decision:
+`/wall/:id` is registered as a SIBLING of the catch-all `/*` route in
+`<App>` (NOT nested under `<Layout>`), so the entire chrome
+(`<Sidebar>`, `<SearchPalette>`, Cmd+/+K key handlers) never mounts.
+The wall surface is a structural property, not a per-component
+conditional. `<WallView>` mounts a `<WallClock>` (live HH:mm + french
+date, per-minute aligned ticks via a single boundary `setTimeout`
+then `setInterval(60_000)`) above `<DashboardView wallMode />` and
+toggles `<html class="wall">` on mount/unmount. The wall class is the
+ONE viable lever for global Tailwind v4 rem scaling: `index.css` adds
+`html.wall { font-size: 24px }` (1.5x default 16 px) so every
+rem-based utility (text, padding, gap, min-h) inflates 1.5x — hitting
+NFR23 readability + UX spec line 320's 66 px touch targets without
+per-element overrides. The `useEffect` cleanup removes the class so
+the editing UI never inherits the scale when the user navigates away.
+**Additive `wallMode?: boolean` prop chain** mirrors Story 3.3's
+`<CalendarGrid density>` precedent (default `false`, no breakage):
+`<DashboardView>` → `<DashboardGrid>` → `<WidgetFrame>` →
+`<CalendarWidgetBody>` / `<ListWidgetBody>` / `<QuickAddInput>` and
+also `<DashboardEmptyState>` for the read-only message variant. When
+`wallMode === true`: title `<input>` becomes a static `<h1>`,
+`+ Widget` / `Edit layout` chrome is suppressed, the `focusTitle`
+effect and the title autosave debounce both early-return, the kebab
+menu on each `<WidgetFrame>` is suppressed, the `<CalendarWidgetBody>`
+chip click and the `<ListWidgetBody>` row click both no-op (without
+device-token gating, navigating to `/page/{id}` would dump the
+household member out of the kiosk), and `<QuickAddInput>`'s `<input>`
+gains a wall-only `min-h-[66px]` class. The sidebar's
+`<SidebarSection>` per-row context menu (Story 3.5) gains an
+`Open in wall mode` item gated on `page.type === 'dashboard'`.
+Auto-refresh on data change is fully inherited from Stories 3.2 / 3.3
+— wall mode does not touch the subscription pipe. **Explicit Epic 4
+follow-up:** the epic AC mentioned device-token auto-auth +
+`allowed_dashboards` enforcement on the wall route, but the `devices`
+table + `CallerIdentity::DeviceLevel::Restricted` +
+`subscribeBlockChanged` permission filtering all live in Epic 4
+(`back/src/api/graphql/mod.rs:513` SECURITY TODO already names Epic 4
+as the home). Until then, anyone with the URL `/wall/{dashboardId}`
+renders the dashboard read-only — same posture as the rest of the
+unauthenticated API surface (Story 2.2 review). **No new backend code
+paths**, **no new `db/` ↔ `services/` exception** — Story 3.6 is
+frontend-only at the implementation layer.
+
 ### FR Category → Directory Mapping
 
 | FR Category | Backend | Frontend | Shared |

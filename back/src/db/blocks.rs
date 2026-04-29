@@ -82,6 +82,44 @@ pub async fn merge_block_properties(
     Ok(row)
 }
 
+/// Story 3.2 — in-tx variant of `merge_block_properties`. Borrows an
+/// open transaction so the UPDATE runs inside the caller's tx scope.
+/// The `FOR UPDATE` lock itself is acquired upstream by
+/// `lock_block_in_tx`; THIS helper's SQL is lock-free on its own and
+/// relies on the caller having already locked the row before calling.
+/// Same SQL body as `merge_block_properties` (JSONB `||` merge,
+/// version bump, `RETURNING *`) — only the connection target differs.
+///
+/// **Currently unused — kept for future stories.** Story 3.2 review
+/// (P1) collapsed `widget_service::write_layout_in_tx` from
+/// "strip-then-merge across two UPDATEs" to a single atomic UPDATE
+/// (mirroring `set_view_config`'s precedent), so the helper has no
+/// caller today. Retained because (a) it was part of Story 3.2's
+/// AC2.3 deliverable list and (b) Story 3.4 (drag/resize) and any
+/// future locked-tx mutation that doesn't need the strip step will
+/// reach for it.
+#[allow(dead_code)]
+pub async fn merge_block_properties_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+    patch: serde_json::Value,
+) -> Result<BlockRow, AppError> {
+    let row = sqlx::query_as::<_, BlockRow>(
+        r#"
+        UPDATE blocks
+        SET properties = properties || $2, version = version + 1
+        WHERE id = $1 AND alive = true
+        RETURNING *
+        "#,
+    )
+    .bind(id)
+    .bind(patch)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))?;
+    Ok(row)
+}
+
 pub async fn soft_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> {
     let result = sqlx::query(
         "UPDATE blocks SET alive = false, version = version + 1 WHERE id = $1 AND alive = true",
@@ -99,14 +137,15 @@ pub async fn soft_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> 
 // top-level navigable block up-front.
 //
 // Despite the name "list_page_tree", this returns ALL top-level navigable
-// blocks the sidebar needs to render — pages AND collections (databases).
-// Collections appear in the sidebar alongside pages so users can navigate
-// to them after a refresh. The name is historical; renaming would touch
-// the REST handler, the GraphQL resolver, the frontend client, and a
-// handful of tests, which is out of scope for Story 2.1.
+// blocks the sidebar needs to render — pages, collections (databases),
+// AND dashboards (Story 3.1). Collections and dashboards appear in the
+// sidebar alongside pages so users can navigate to them after a refresh.
+// The name is historical; renaming would touch the REST handler, the
+// GraphQL resolver, the frontend client, and a handful of tests, which
+// is out of scope for Story 2.1.
 pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     let rows = sqlx::query_as::<_, BlockRow>(
-        "SELECT * FROM blocks WHERE type IN ('page', 'collection') AND alive = true ORDER BY parent_id NULLS FIRST, sort_order ASC",
+        "SELECT * FROM blocks WHERE type IN ('page', 'collection', 'dashboard') AND alive = true ORDER BY parent_id NULLS FIRST, sort_order ASC",
     )
     .fetch_all(pool)
     .await?;
@@ -462,6 +501,103 @@ pub async fn list_collection_views(
         "#,
     )
     .bind(parent_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Story 2.10 — title-prefix search over the alive page-typed children
+/// of a collection. Powers the Relation cell's popover picker.
+///
+/// LIKE-escape rules mirror `search_pages` (line 188) verbatim: replace
+/// `\\`, `%`, `_` BEFORE wrapping in `%...%` so a user typing `100%`
+/// against a financial DB hits literal `%` rows instead of widening
+/// the match. The `\` escape char is declared via `ESCAPE '\'` in SQL.
+///
+/// `limit` is hard-capped at 50 INSIDE this helper (defence-in-depth —
+/// the resolver caps too). `exclude_id` is the optional self-relation
+/// guard: when the source entry sits in the same target collection, we
+/// drop its own id so a user can't pick "self" as a relation target.
+///
+/// Sort: prefix matches first (`title ILIKE '<query>%'`), then full
+/// matches by `updated_at DESC`. Same shape as `search_pages` — gives a
+/// consistent feel across the picker UI.
+pub async fn search_collection_entries(
+    pool: &PgPool,
+    parent_id: Uuid,
+    query: &str,
+    limit: i64,
+    exclude_id: Option<Uuid>,
+) -> Result<Vec<BlockRow>, AppError> {
+    let capped_limit = limit.clamp(1, 50);
+    // Code-review fix: branch on the RAW `query`, not the wrapped
+    // `pattern`. The empty-query branch returns the most-recently-
+    // updated 50 entries regardless of whether their title is NULL
+    // (titles default to "Untitled" via blockTitle on the client, but
+    // the raw `properties->>'title'` can be NULL for freshly-created
+    // entries, and `ILIKE '%%'` would silently drop them).
+    let is_empty_query = query.is_empty();
+    let escaped = query
+        .replace('\\', r"\\")
+        .replace('%', r"\%")
+        .replace('_', r"\_");
+    let pattern = format!("%{escaped}%");
+    let prefix_pattern = format!("{escaped}%");
+    let rows = sqlx::query_as::<_, BlockRow>(
+        r#"
+        SELECT * FROM blocks
+        WHERE parent_id = $1
+          AND type = 'page'
+          AND alive = true
+          AND ($5::uuid IS NULL OR id <> $5)
+          AND ($6 OR COALESCE(properties->>'title', '') ILIKE $2 ESCAPE '\')
+        ORDER BY
+          CASE WHEN COALESCE(properties->>'title', '') ILIKE $3 ESCAPE '\' THEN 0 ELSE 1 END,
+          updated_at DESC
+        LIMIT $4
+        "#,
+    )
+    .bind(parent_id)
+    .bind(&pattern)
+    .bind(&prefix_pattern)
+    .bind(capped_limit)
+    .bind(exclude_id)
+    .bind(is_empty_query)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Story 2.10 — batched id-resolver for Relation chip titles.
+///
+/// `SELECT * FROM blocks WHERE id = ANY($1) AND alive = true`. Soft-
+/// deleted ids are dropped silently; the caller (TableView's batched
+/// useEffect) renders an "Unresolved" chip for missing ids.
+///
+/// Cap on `ids.len()`: 200. Defence-in-depth — the GraphQL resolver
+/// validates too. A `VALIDATION_ERROR` rather than a Postgres-level
+/// timeout keeps the failure mode predictable.
+///
+/// No `ORDER BY`: caller resolves the response into a `Map<Uuid, BlockRow>`
+/// so DB order is irrelevant. Saves a `case ... when` in SQL.
+pub async fn list_blocks_by_ids(
+    pool: &PgPool,
+    ids: &[Uuid],
+) -> Result<Vec<BlockRow>, AppError> {
+    const MAX_BATCH: usize = 200;
+    if ids.len() > MAX_BATCH {
+        return Err(AppError::ValidationError(format!(
+            "blocksByIds: max {MAX_BATCH} ids per request (got {})",
+            ids.len()
+        )));
+    }
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query_as::<_, BlockRow>(
+        "SELECT * FROM blocks WHERE id = ANY($1) AND alive = true",
+    )
+    .bind(ids)
     .fetch_all(pool)
     .await?;
     Ok(rows)
@@ -1191,6 +1327,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Name".to_string(),
@@ -1199,6 +1336,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Amount".to_string(),
@@ -1207,6 +1345,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Due".to_string(),
@@ -1215,6 +1354,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Paid".to_string(),
@@ -1223,6 +1363,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Status".to_string(),
@@ -1231,6 +1372,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Tags".to_string(),
@@ -1239,6 +1381,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
         ]
     }

@@ -7,6 +7,24 @@ import type { Block, Property } from '@/lib/types'
 vi.mock('@/lib/api', () => ({
   addProperty: vi.fn(),
   updatePropertyTags: vi.fn(),
+  updatePropertyOptions: vi.fn(),
+  // Story 2.10 — RelationTargetPicker fetches collections.
+  listPageTree: vi.fn().mockResolvedValue([
+    {
+      id: 'target-db-1',
+      type: 'collection',
+      parentId: null,
+      sortOrder: 0,
+      version: 1,
+      properties: { title: 'Persons' },
+      encryptionTier: 4,
+      alive: true,
+      createdBy: null,
+      updatedBy: null,
+      createdAt: '2026-04-28T00:00:00Z',
+      updatedAt: '2026-04-28T00:00:00Z',
+    },
+  ]),
 }))
 
 import { addProperty, updatePropertyTags } from '@/lib/api'
@@ -368,6 +386,69 @@ describe('PropertyEditor', () => {
     })
     // addProperty must NOT be called in edit mode.
     expect(addProperty).not.toHaveBeenCalled()
+  })
+
+  // ============================================================
+  // Story 2.10 — Relation property creation
+  // ============================================================
+
+  it('surfaces the target picker when type is set to relation', async () => {
+    renderEditor()
+    fireEvent.click(screen.getByRole('button', { name: 'Add property' }))
+    await screen.findByPlaceholderText('Property name')
+    fireEvent.change(screen.getByLabelText('Property type'), {
+      target: { value: 'relation' },
+    })
+    expect(
+      screen.getByRole('button', { name: 'Pick target database' }),
+    ).toBeInTheDocument()
+  })
+
+  it('blocks submit on relation type without a target', async () => {
+    renderEditor()
+    fireEvent.click(screen.getByRole('button', { name: 'Add property' }))
+    await screen.findByPlaceholderText('Property name')
+    fireEvent.change(screen.getByPlaceholderText('Property name'), {
+      target: { value: 'Owner' },
+    })
+    fireEvent.change(screen.getByLabelText('Property type'), {
+      target: { value: 'relation' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    await screen.findByText(/Pick a target database/i)
+    expect(addProperty).not.toHaveBeenCalled()
+  })
+
+  it('calls addProperty with targetCollectionId on relation creation', async () => {
+    vi.mocked(addProperty).mockResolvedValue(updatedBlock)
+    const { onPropertyAdded } = renderEditor()
+    fireEvent.click(screen.getByRole('button', { name: 'Add property' }))
+    await screen.findByPlaceholderText('Property name')
+    fireEvent.change(screen.getByPlaceholderText('Property name'), {
+      target: { value: 'Owner' },
+    })
+    fireEvent.change(screen.getByLabelText('Property type'), {
+      target: { value: 'relation' },
+    })
+    // Pick the target.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Pick target database' }),
+    )
+    const target = await screen.findByRole('option', { name: 'Persons' })
+    fireEvent.mouseDown(target)
+    // Submit.
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    await waitFor(() => {
+      expect(addProperty).toHaveBeenCalledWith(
+        collectionId,
+        'Owner',
+        'relation',
+        expect.objectContaining({ targetCollectionId: 'target-db-1' }),
+      )
+    })
+    await waitFor(() => {
+      expect(onPropertyAdded).toHaveBeenCalledWith(updatedBlock)
+    })
   })
 
   it('passes axe-core on the fully expanded Advanced section with chips selected', async () => {

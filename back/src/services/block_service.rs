@@ -10,6 +10,20 @@ pub async fn create_page(pool: &PgPool) -> Result<BlockRow, AppError> {
     blocks::create_block(pool, "page", None, properties, DEFAULT_ENCRYPTION_TIER).await
 }
 
+/// Story 3.1 — create a top-level dashboard block. Mirrors `create_page`
+/// (single-line wrapper around `blocks::create_block` with the type
+/// string and default properties seed). Dashboards live in the unified
+/// `blocks` table alongside pages and collections; no separate storage,
+/// no parallel realtime channel — the LISTEN/NOTIFY fan-out and the
+/// `list_page_tree` aggregator already cover the new kind.
+///
+/// Permission check intentionally absent today (mirrors `create_page` /
+/// `create_database`); the auth/sharing epic owns gap #4.
+pub async fn create_dashboard(pool: &PgPool) -> Result<BlockRow, AppError> {
+    let properties = BlockType::Dashboard.default_properties();
+    blocks::create_block(pool, "dashboard", None, properties, DEFAULT_ENCRYPTION_TIER).await
+}
+
 /// Fetch any alive block by ID, regardless of its type.
 ///
 /// Used by the generic `GET /api/blocks/{id}` REST handler so the same
@@ -52,7 +66,7 @@ fn validate_property_keys(obj: &PropMap) -> Result<(), AppError> {
     for key in obj.keys() {
         match key.as_str() {
             "title" | "rich_text" | "level" | "language" | "icon" | "content"
-            | "favoritedAt" | "cover" => {}
+            | "favoritedAt" | "cover" | "layout" => {}
             "schema" => {
                 return Err(AppError::ValidationError(
                     "Schema cannot be updated through PATCH /api/blocks/{id}; use POST /api/blocks/{id}/properties".into(),
@@ -83,6 +97,11 @@ fn validate_type_constraints(obj: &PropMap, block: &BlockRow) -> Result<(), AppE
     check("level", BlockType::Heading)?;
     check("language", BlockType::Code)?;
     check("content", BlockType::Page)?;
+    // Story 3.1: `layout` is the dashboard widget-layout array.
+    // Reject attempts to set it on any other block kind so a stray
+    // PATCH cannot smuggle dashboard semantics onto a page or
+    // collection.
+    check("layout", BlockType::Dashboard)?;
     Ok(())
 }
 
@@ -112,7 +131,658 @@ fn validate_field_values(obj: &PropMap) -> Result<(), AppError> {
     {
         return Err(AppError::ValidationError("content must be an array".into()));
     }
+    // Story 3.2: `layout` MUST be a Vec<WidgetLayoutEntry>. Defence-in-
+    // depth on top of the canonical write path
+    // (`widget_service::{add,patch,remove}_widget`) — those routes
+    // already validate the per-(widget_type, data_source_id) tuple
+    // against the DB. The check here exists so a hand-crafted
+    // `PATCH /api/blocks/{id}` cannot smuggle a malformed layout
+    // through the generic endpoint.
+    //
+    // Per-entry rules (each emits a distinct error needle so
+    // `error::classify_validation` dispatches a specific code):
+    //   - shape: must deserialise as `WidgetLayoutEntry`
+    //   - geometry: x/y/w/h ≤ 11 (12-col grid); w·h ≥ 1 (no zero-sized)
+    //   - tuple: Text → dataSourceId == None; others → Some
+    //   - id-uniqueness: no two entries share an id
+    //
+    // Empty array passes vacuously — Story 3.1's `layout: []` seed
+    // round-trips unchanged.
+    if let Some(layout) = obj.get("layout") {
+        validate_layout_value(layout)?;
+    }
     Ok(())
+}
+
+/// Story 3.2 + 3.3 — the per-entry validator extracted as a free
+/// function so the unit tests can target it directly without going
+/// through the full `update_block_properties` pipeline.
+///
+/// Story 3.3 extends the validator with shape-only per-type config
+/// rules (Text/Metrics/Calendar/List). The deeper "column exists +
+/// has the right type" checks stay in `widget_service` (they need a DB
+/// lookup); the rules here are the malicious / hand-crafted-PATCH
+/// gate. Same defence-in-depth posture as Story 3.2.
+pub(crate) fn validate_layout_value(layout: &serde_json::Value) -> Result<(), AppError> {
+    use devotion_shared::models::widget::{WidgetLayoutEntry, WidgetType};
+
+    const MAX_TEXT_MARKDOWN_CHARS: usize = 10_000;
+    const MAX_TEXT_MARKDOWN_BYTES: usize = MAX_TEXT_MARKDOWN_CHARS * 4;
+    const MAX_PROPERTY_NAME_CHARS: usize = 128;
+
+    let arr = layout
+        .as_array()
+        .ok_or_else(|| AppError::ValidationError(
+            "Layout entry has invalid shape: layout must be an array".into(),
+        ))?;
+    let mut seen_ids = std::collections::HashSet::with_capacity(arr.len());
+    for (i, raw) in arr.iter().enumerate() {
+        // Shape: deserialise into the typed struct. Review patch (P17)
+        // — DON'T leak the raw serde message (it embeds internal struct
+        // field names like `expected a UUID at line 1 column N`). The
+        // log captures details for ops; the wire stays terse.
+        let entry: WidgetLayoutEntry = serde_json::from_value(raw.clone()).map_err(|e| {
+            tracing::debug!(index = i, error = %e, "Layout entry shape mismatch");
+            AppError::ValidationError(format!(
+                "Layout entry has invalid shape at index {i}"
+            ))
+        })?;
+        validate_geometry_fields(entry.x, entry.y, entry.w, entry.h, i)?;
+        // Tuple validation: Text → no source, others → required source.
+        match (entry.widget_type, entry.data_source_id) {
+            (WidgetType::Text, Some(_)) => {
+                return Err(AppError::ValidationError(format!(
+                    "Layout entry has invalid type at index {i}: Text widget must not have a dataSourceId"
+                )));
+            }
+            (WidgetType::Text, None) => {}
+            (_, None) => {
+                return Err(AppError::ValidationError(format!(
+                    "Layout entry has invalid type at index {i}: non-text widget must have a dataSourceId"
+                )));
+            }
+            (_, Some(_)) => {}
+        }
+        // Id-uniqueness.
+        if !seen_ids.insert(entry.id) {
+            return Err(AppError::ValidationError(format!(
+                "Layout has duplicate widget id {}",
+                entry.id
+            )));
+        }
+        // Story 3.3 — per-type config shape (no DB lookup; the deeper
+        // "column exists + has the right type" check lives in
+        // widget_service::validate_new_widget). The needles match the
+        // widget_service ones so error::classify_validation routes the
+        // SAME code (`WIDGET_CONFIG_*`).
+        //
+        // `config: null` is treated as `{}` here, matching the shared
+        // crate's `#[serde(default = "empty_object")]` posture. Without
+        // this, a generic-PATCH payload that explicitly passes null
+        // would fail with "must be an object" while the same payload
+        // routed through `WidgetLayoutEntry` deserialise (the typed
+        // widget endpoints) would accept it as the empty object.
+        let empty_obj = serde_json::Map::new();
+        let cfg = if entry.config.is_null() {
+            &empty_obj
+        } else {
+            entry.config.as_object().ok_or_else(|| {
+                AppError::ValidationError(format!(
+                    "Widget config {kind} shape: must be an object (entry index {i})",
+                    kind = match entry.widget_type {
+                        WidgetType::Text => "text",
+                        WidgetType::List => "list",
+                        WidgetType::Metrics => "metrics",
+                        WidgetType::Calendar => "calendar",
+                    }
+                ))
+            })?
+        };
+        match entry.widget_type {
+            WidgetType::Text => {
+                // Exact key set: { markdown }.
+                if cfg.len() != 1 || !cfg.contains_key("markdown") {
+                    return Err(AppError::ValidationError(format!(
+                        "Widget config text shape: keys must be exactly {{markdown}} (entry index {i})"
+                    )));
+                }
+                let md = cfg.get("markdown").and_then(|v| v.as_str()).ok_or_else(|| {
+                    AppError::ValidationError(format!(
+                        "Widget config text shape: 'markdown' must be a string (entry index {i})"
+                    ))
+                })?;
+                if md.chars().count() > MAX_TEXT_MARKDOWN_CHARS {
+                    return Err(AppError::ValidationError(format!(
+                        "Widget config text shape: 'markdown' exceeds {MAX_TEXT_MARKDOWN_CHARS} characters (entry index {i})"
+                    )));
+                }
+                if md.len() > MAX_TEXT_MARKDOWN_BYTES {
+                    return Err(AppError::ValidationError(format!(
+                        "Widget config text shape: 'markdown' exceeds {MAX_TEXT_MARKDOWN_BYTES} bytes (entry index {i})"
+                    )));
+                }
+            }
+            WidgetType::List => {
+                if !cfg.is_empty() {
+                    return Err(AppError::ValidationError(format!(
+                        "Widget config list shape: must be the empty object (entry index {i})"
+                    )));
+                }
+            }
+            WidgetType::Metrics => {
+                if cfg.len() != 2
+                    || !cfg.contains_key("aggregate")
+                    || !cfg.contains_key("property")
+                {
+                    return Err(AppError::ValidationError(format!(
+                        "Widget config metrics shape: keys must be exactly {{aggregate, property}} (entry index {i})"
+                    )));
+                }
+                let aggregate = cfg.get("aggregate").and_then(|v| v.as_str()).ok_or_else(|| {
+                    AppError::ValidationError(format!(
+                        "Widget config metrics shape: 'aggregate' must be a string (entry index {i})"
+                    ))
+                })?;
+                if !matches!(aggregate, "count" | "sum" | "avg" | "min" | "max") {
+                    return Err(AppError::ValidationError(format!(
+                        "Widget config metrics shape: 'aggregate' must be one of count|sum|avg|min|max (entry index {i})"
+                    )));
+                }
+                match (aggregate, cfg.get("property")) {
+                    ("count", Some(serde_json::Value::Null)) => {}
+                    ("count", _) => {
+                        return Err(AppError::ValidationError(format!(
+                            "Widget config metrics shape: 'property' must be null when aggregate=count (entry index {i})"
+                        )));
+                    }
+                    (_, Some(serde_json::Value::String(name))) => {
+                        if name.is_empty() || name.chars().count() > MAX_PROPERTY_NAME_CHARS {
+                            return Err(AppError::ValidationError(format!(
+                                "Widget config metrics shape: 'property' must be 1..={MAX_PROPERTY_NAME_CHARS} chars (entry index {i})"
+                            )));
+                        }
+                    }
+                    (_, Some(serde_json::Value::Null)) => {
+                        return Err(AppError::ValidationError(format!(
+                            "Widget config metrics shape: 'property' is required when aggregate={aggregate} (entry index {i})"
+                        )));
+                    }
+                    _ => {
+                        return Err(AppError::ValidationError(format!(
+                            "Widget config metrics shape: 'property' must be a string or null (entry index {i})"
+                        )));
+                    }
+                }
+            }
+            WidgetType::Calendar => {
+                if cfg.len() != 1 || !cfg.contains_key("dateProperty") {
+                    return Err(AppError::ValidationError(format!(
+                        "Widget config calendar shape: keys must be exactly {{dateProperty}} (entry index {i})"
+                    )));
+                }
+                match cfg.get("dateProperty") {
+                    Some(serde_json::Value::Null) => {}
+                    Some(serde_json::Value::String(name)) => {
+                        if name.is_empty() || name.chars().count() > MAX_PROPERTY_NAME_CHARS {
+                            return Err(AppError::ValidationError(format!(
+                                "Widget config calendar shape: 'dateProperty' must be 1..={MAX_PROPERTY_NAME_CHARS} chars (entry index {i})"
+                            )));
+                        }
+                    }
+                    _ => {
+                        return Err(AppError::ValidationError(format!(
+                            "Widget config calendar shape: 'dateProperty' must be a string or null (entry index {i})"
+                        )));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Story 3.4 — shared geometry validator used by `validate_layout_value`
+/// (defence-in-depth on the generic PATCH side door) AND by
+/// `widget_service::patch_layout` (the canonical bulk-geometry endpoint).
+/// Any future tightening lands here once.
+///
+/// Rules (per-axis caps + 12-col grid boundary):
+///   - `x ≤ 11` (0-indexed column origin within the 12-col grid)
+///   - `y ≤ 11` (0-indexed row origin)
+///   - `w ≥ 1 && w ≤ 4` (resize cap from epic AC: "1×1 to 4×4")
+///   - `h ≥ 1 && h ≤ 4`
+///   - `x + w*3 ≤ 12` — at render time `w` maps to 3 columns per unit
+///     (Story 3.3 rendering rule); the boundary check uses the same
+///     unit conversion so a `(x=5, w=4)` widget cannot persist (would
+///     render at columns 6..18, off-grid by 6). This REPLACES the
+///     historical `x + w ≤ 12` rule from Story 3.2 which never received
+///     the matching update when 3.3 introduced the 3-col-unit rendering.
+///   - `y + h ≤ 12` — `h` is 1:1 with rows; rule unchanged from Story 3.2.
+///
+/// Uses `u16` arithmetic for the boundary check so an adversarial `u8`
+/// payload (`255 + 1`) does not wrap silently.
+pub(crate) fn validate_geometry_fields(
+    x: u8,
+    y: u8,
+    w: u8,
+    h: u8,
+    index: usize,
+) -> Result<(), AppError> {
+    if x > 11 || y > 11 {
+        return Err(AppError::ValidationError(format!(
+            "Layout entry has out-of-range geometry at index {index}: x and y must each be ≤ 11"
+        )));
+    }
+    if w == 0 || h == 0 {
+        return Err(AppError::ValidationError(format!(
+            "Layout entry has out-of-range geometry at index {index}: w and h must be ≥ 1"
+        )));
+    }
+    if w > 4 || h > 4 {
+        return Err(AppError::ValidationError(format!(
+            "Layout entry has out-of-range geometry at index {index}: w and h must each be ≤ 4 (1×1 to 4×4)"
+        )));
+    }
+    if x as u16 + (w as u16) * 3 > 12 {
+        return Err(AppError::ValidationError(format!(
+            "Layout entry has out-of-range geometry at index {index}: x + w*3 must be ≤ 12 (12-col grid)"
+        )));
+    }
+    if y as u16 + h as u16 > 12 {
+        return Err(AppError::ValidationError(format!(
+            "Layout entry has out-of-range geometry at index {index}: y + h must be ≤ 12"
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+    use uuid::Uuid;
+
+    fn fake_block(block_type: BlockType) -> BlockRow {
+        BlockRow {
+            id: Uuid::nil(),
+            block_type,
+            parent_id: None,
+            sort_order: 0.0,
+            version: 1,
+            properties: serde_json::json!({}),
+            encryption_tier: devotion_shared::DEFAULT_ENCRYPTION_TIER,
+            alive: true,
+            created_by: None,
+            updated_by: None,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        }
+    }
+
+    /// Story 3.1 — `layout` is dashboard-only. Setting it on any other
+    /// kind via PATCH /blocks/{id} is a hard reject so a stray write
+    /// cannot smuggle dashboard semantics onto a page or collection.
+    #[test]
+    fn update_block_properties_rejects_layout_on_non_dashboard() {
+        let page = fake_block(BlockType::Page);
+        let mut props = serde_json::Map::new();
+        props.insert("layout".into(), serde_json::json!([]));
+
+        let err = validate_type_constraints(&props, &page).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => {
+                assert!(
+                    msg.contains("layout") && msg.contains("page"),
+                    "expected 'layout' / 'page' in error, got {msg:?}"
+                );
+            }
+            other => panic!("expected ValidationError, got {other:?}"),
+        }
+
+        // Sanity: the same payload on a Dashboard block passes.
+        let dashboard = fake_block(BlockType::Dashboard);
+        assert!(validate_type_constraints(&props, &dashboard).is_ok());
+
+        // Review patch (P19) — confirm the per-entry validator
+        // (`validate_layout_value`) is NOT bypassed when `layout` lands
+        // on a Dashboard. A bad-shape entry MUST still be rejected via
+        // the field-values pass.
+        let bad_layout = serde_json::json!([
+            { "type": "list", "x": 0, "y": 0, "w": 2, "h": 2 } // missing id + dataSourceId
+        ]);
+        let mut bad_props = serde_json::Map::new();
+        bad_props.insert("layout".into(), bad_layout);
+        let err = validate_field_values(&bad_props).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => assert!(
+                msg.starts_with("Layout entry has invalid shape"),
+                "expected SHAPE error, got {msg:?}"
+            ),
+            other => panic!("expected ValidationError, got {other:?}"),
+        }
+    }
+
+    /// Story 3.2 — Story 3.1 seed shape (`layout: []`) round-trips
+    /// unchanged through the tighter per-entry validator.
+    #[test]
+    fn validate_layout_empty_array_accepted() {
+        assert!(validate_layout_value(&serde_json::json!([])).is_ok());
+    }
+
+    /// Story 3.2 AC5 — entries with extra/missing keys are rejected as
+    /// SHAPE errors (serde-driven via `WidgetLayoutEntry`).
+    #[test]
+    fn validate_layout_rejects_unknown_keys() {
+        // Missing `id` field — serde fails the deserialisation.
+        let bad = serde_json::json!([
+            {
+                "type": "list",
+                "dataSourceId": "00000000-0000-0000-0000-000000000000",
+                "x": 0, "y": 0, "w": 2, "h": 2
+            }
+        ]);
+        let err = validate_layout_value(&bad).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => assert!(
+                msg.starts_with("Layout entry has invalid shape"),
+                "expected SHAPE error, got {msg:?}"
+            ),
+            other => panic!("expected ValidationError, got {other:?}"),
+        }
+    }
+
+    /// Story 3.2 AC5 — geometry components must each be ≤ 11 (12-col
+    /// grid) and w/h must be ≥ 1.
+    #[test]
+    fn validate_layout_rejects_out_of_range_geometry() {
+        let id = Uuid::new_v4();
+        let bad = serde_json::json!([
+            { "id": id, "type": "text", "dataSourceId": null,
+              "x": 12, "y": 0, "w": 2, "h": 2 }
+        ]);
+        let err = validate_layout_value(&bad).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => assert!(
+                msg.contains("out-of-range geometry"),
+                "expected GEOMETRY error, got {msg:?}"
+            ),
+            other => panic!("expected ValidationError, got {other:?}"),
+        }
+        // Zero-sized widget — also rejected.
+        let bad_zero = serde_json::json!([
+            { "id": id, "type": "text", "dataSourceId": null,
+              "x": 0, "y": 0, "w": 0, "h": 2 }
+        ]);
+        let err = validate_layout_value(&bad_zero).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => assert!(
+                msg.contains("out-of-range geometry"),
+                "expected GEOMETRY error for zero-sized, got {msg:?}"
+            ),
+            other => panic!("expected ValidationError, got {other:?}"),
+        }
+    }
+
+    /// Story 3.2 AC5 — same id appearing twice in the layout is a hard
+    /// reject (per-dashboard id-uniqueness invariant). Story 3.3 — the
+    /// per-type config shape is checked AFTER the id-uniqueness pass,
+    /// so the test fixtures need a valid Text config to reach the
+    /// duplicate-id branch.
+    #[test]
+    fn validate_layout_rejects_duplicate_id() {
+        let id = Uuid::new_v4();
+        let bad = serde_json::json!([
+            { "id": id, "type": "text", "dataSourceId": null,
+              "x": 0, "y": 0, "w": 2, "h": 2,
+              "config": { "markdown": "" } },
+            { "id": id, "type": "text", "dataSourceId": null,
+              "x": 0, "y": 0, "w": 2, "h": 2,
+              "config": { "markdown": "" } }
+        ]);
+        let err = validate_layout_value(&bad).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => assert!(
+                msg.starts_with("Layout has duplicate widget id "),
+                "expected DUPLICATE_ID error, got {msg:?}"
+            ),
+            other => panic!("expected ValidationError, got {other:?}"),
+        }
+    }
+
+    /// Story 3.2 + 3.3 — sanity that a well-formed list round-trips
+    /// through the validator. Non-text widgets must have a
+    /// `dataSourceId`; every entry carries a per-type `config` matching
+    /// the AC1 seeds.
+    #[test]
+    fn validate_layout_accepts_well_formed_entries() {
+        let id1 = Uuid::new_v4();
+        let id2 = Uuid::new_v4();
+        let target = Uuid::new_v4();
+        let good = serde_json::json!([
+            { "id": id1, "type": "text", "dataSourceId": null,
+              "x": 0, "y": 0, "w": 2, "h": 2,
+              "config": { "markdown": "" } },
+            { "id": id2, "type": "list", "dataSourceId": target,
+              "x": 2, "y": 0, "w": 2, "h": 2,
+              "config": {} }
+        ]);
+        assert!(validate_layout_value(&good).is_ok());
+    }
+
+    // ----------------------------------------------------------------
+    // Story 3.3 tests — per-type config shape (defence-in-depth)
+    // ----------------------------------------------------------------
+
+    #[test]
+    fn validate_layout_rejects_metrics_with_count_and_property() {
+        let id = Uuid::new_v4();
+        let target = Uuid::new_v4();
+        let bad = serde_json::json!([
+            { "id": id, "type": "metrics", "dataSourceId": target,
+              "x": 0, "y": 0, "w": 1, "h": 2,
+              "config": { "aggregate": "count", "property": "Foo" } }
+        ]);
+        let err = validate_layout_value(&bad).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => assert!(
+                msg.starts_with("Widget config metrics shape:"),
+                "expected metrics SHAPE error, got {msg:?}"
+            ),
+            other => panic!("expected ValidationError, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn validate_layout_rejects_text_oversize_markdown() {
+        let id = Uuid::new_v4();
+        let big = "x".repeat(10_001);
+        let bad = serde_json::json!([
+            { "id": id, "type": "text", "dataSourceId": null,
+              "x": 0, "y": 0, "w": 2, "h": 2,
+              "config": { "markdown": big } }
+        ]);
+        let err = validate_layout_value(&bad).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => assert!(
+                msg.starts_with("Widget config text shape:") && msg.contains("exceeds"),
+                "expected text oversize error, got {msg:?}"
+            ),
+            other => panic!("expected ValidationError, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn validate_layout_rejects_calendar_extra_keys() {
+        let id = Uuid::new_v4();
+        let target = Uuid::new_v4();
+        let bad = serde_json::json!([
+            { "id": id, "type": "calendar", "dataSourceId": target,
+              "x": 0, "y": 0, "w": 4, "h": 4,
+              "config": { "dateProperty": "Due", "extra": 1 } }
+        ]);
+        let err = validate_layout_value(&bad).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => assert!(
+                msg.starts_with("Widget config calendar shape:"),
+                "expected calendar shape error, got {msg:?}"
+            ),
+            other => panic!("expected ValidationError, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn validate_layout_accepts_seed_configs() {
+        // Each kind's `default_for(...)` config round-trips through the
+        // generic-PATCH validator. Sanity gate against drift between
+        // shared::default_config_for and block_service::validate_layout_value.
+        use devotion_shared::models::widget::{
+            default_config_for, default_geometry, WidgetType,
+        };
+        let target = Uuid::new_v4();
+        for kind in [
+            WidgetType::Text,
+            WidgetType::List,
+            WidgetType::Metrics,
+            WidgetType::Calendar,
+        ] {
+            let (w, h) = default_geometry(kind);
+            let id = Uuid::new_v4();
+            let cfg = default_config_for(kind);
+            let wire_kind = match kind {
+                WidgetType::Text => "text",
+                WidgetType::List => "list",
+                WidgetType::Metrics => "metrics",
+                WidgetType::Calendar => "calendar",
+            };
+            let layout = serde_json::json!([{
+                "id": id,
+                "type": wire_kind,
+                "dataSourceId": match kind {
+                    WidgetType::Text => serde_json::Value::Null,
+                    _ => serde_json::Value::String(target.to_string()),
+                },
+                "x": 0, "y": 0, "w": w, "h": h,
+                "config": cfg
+            }]);
+            assert!(
+                validate_layout_value(&layout).is_ok(),
+                "{kind:?} seed config should validate"
+            );
+        }
+    }
+
+    // ----------------------------------------------------------------
+    // Story 3.4 tests — geometry caps tightened to 4×4 and the
+    // x + w*3 ≤ 12 boundary fix.
+    // ----------------------------------------------------------------
+
+    #[test]
+    fn validate_layout_rejects_w_greater_than_4() {
+        let id = Uuid::new_v4();
+        let target = Uuid::new_v4();
+        let bad = serde_json::json!([
+            { "id": id, "type": "list", "dataSourceId": target,
+              "x": 0, "y": 0, "w": 5, "h": 2,
+              "config": {} }
+        ]);
+        let err = validate_layout_value(&bad).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => assert!(
+                msg.contains("out-of-range geometry") && msg.contains("w and h must each be ≤ 4"),
+                "expected w-cap error, got {msg:?}"
+            ),
+            other => panic!("expected ValidationError, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn validate_layout_rejects_h_greater_than_4() {
+        let id = Uuid::new_v4();
+        let target = Uuid::new_v4();
+        let bad = serde_json::json!([
+            { "id": id, "type": "list", "dataSourceId": target,
+              "x": 0, "y": 0, "w": 2, "h": 5,
+              "config": {} }
+        ]);
+        let err = validate_layout_value(&bad).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => assert!(
+                msg.contains("out-of-range geometry") && msg.contains("w and h must each be ≤ 4"),
+                "expected h-cap error, got {msg:?}"
+            ),
+            other => panic!("expected ValidationError, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn validate_layout_accepts_4x4_widget() {
+        // Calendar's default geometry must keep validating after the
+        // 4×4 tightening.
+        let id = Uuid::new_v4();
+        let target = Uuid::new_v4();
+        let good = serde_json::json!([
+            { "id": id, "type": "calendar", "dataSourceId": target,
+              "x": 0, "y": 0, "w": 4, "h": 4,
+              "config": { "dateProperty": null } }
+        ]);
+        assert!(validate_layout_value(&good).is_ok());
+    }
+
+    #[test]
+    fn validate_layout_rejects_w_5_at_correct_origin() {
+        // Per-axis cap fires before the boundary rule.
+        let id = Uuid::new_v4();
+        let target = Uuid::new_v4();
+        let bad = serde_json::json!([
+            { "id": id, "type": "list", "dataSourceId": target,
+              "x": 0, "y": 0, "w": 5, "h": 2,
+              "config": {} }
+        ]);
+        let err = validate_layout_value(&bad).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => assert!(
+                msg.contains("w and h must each be ≤ 4"),
+                "per-axis cap should fire first, got {msg:?}"
+            ),
+            other => panic!("expected ValidationError, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn validate_layout_rejects_x5_w4_overflow() {
+        // The corrected `x + w*3 ≤ 12` rule. Under the legacy rule
+        // (x + w ≤ 12) this widget passed (5 + 4 = 9). Under the fix
+        // it fails (5 + 4*3 = 17 > 12). Regression test for AC2.4.
+        let id = Uuid::new_v4();
+        let target = Uuid::new_v4();
+        let bad = serde_json::json!([
+            { "id": id, "type": "list", "dataSourceId": target,
+              "x": 5, "y": 0, "w": 4, "h": 2,
+              "config": {} }
+        ]);
+        let err = validate_layout_value(&bad).unwrap_err();
+        match err {
+            AppError::ValidationError(msg) => assert!(
+                msg.contains("x + w*3 must be ≤ 12"),
+                "expected boundary error, got {msg:?}"
+            ),
+            other => panic!("expected ValidationError, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn validate_layout_accepts_x8_w1() {
+        // Lower-bound regression for the corrected rule:
+        // 8 + 1*3 = 11 ≤ 12 → passes.
+        let id = Uuid::new_v4();
+        let target = Uuid::new_v4();
+        let good = serde_json::json!([
+            { "id": id, "type": "metrics", "dataSourceId": target,
+              "x": 8, "y": 0, "w": 1, "h": 2,
+              "config": { "aggregate": "count", "property": null } }
+        ]);
+        assert!(validate_layout_value(&good).is_ok());
+    }
 }
 
 pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {

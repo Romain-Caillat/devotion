@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { BrowserRouter, Route, Routes, useNavigate, useParams } from 'react-router'
 import { Sidebar, SidebarToggle } from '@/features/sidebar'
 import { EmptyState } from '@/features/editor/EmptyState'
-import { PageView } from '@/features/editor/PageView'
-import { DatabaseView } from '@/features/database'
 import {
+  createDashboard,
   createDatabase,
   createPage,
   deleteBlock,
@@ -18,8 +17,33 @@ import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useFavorites } from '@/lib/useFavorites'
 import { useRecentPages } from '@/lib/useRecentPages'
 import { SearchPalette } from '@/features/search'
-import { TrashView } from '@/features/trash'
 import { setMentionablePages } from '@/lib/mentionablePages'
+import { RouteFallback } from '@/components/RouteFallback'
+
+// Story 3.1 (AC6) — route-level code-splitting. The four heaviest views
+// (PageView pulls Plate, DatabaseView pulls @tanstack/react-virtual + 5
+// view types, DashboardView is empty today but inflates with widgets in
+// 3.2/3.3, TrashView pulls a paginated table) become lazy chunks loaded
+// on first navigation. EmptyState, Layout, and Sidebar stay eager so
+// the chrome paints before any route resolves.
+const PageView = lazy(() =>
+  import('@/features/editor/PageView').then((m) => ({ default: m.PageView })),
+)
+const DatabaseView = lazy(() =>
+  import('@/features/database').then((m) => ({ default: m.DatabaseView })),
+)
+const DashboardView = lazy(() =>
+  import('@/features/dashboard').then((m) => ({ default: m.DashboardView })),
+)
+const TrashView = lazy(() =>
+  import('@/features/trash').then((m) => ({ default: m.TrashView })),
+)
+// Story 3.6 — wall display mode. Lazy chunk pulls `<DashboardView>`'s
+// already-eager-on-`/dashboard/:id` chunk; visiting `/wall/{x}` cold
+// loads the small `<WallView>` wrapper + the dashboard chunk together.
+const WallView = lazy(() =>
+  import('@/features/dashboard').then((m) => ({ default: m.WallView })),
+)
 
 function Layout() {
   const [pages, setPages] = useState<Block[]>([])
@@ -31,10 +55,10 @@ function Layout() {
   const navigate = useNavigate()
   const params = useParams()
   // The catch-all `/*` route exposes the trailing path as `params['*']`.
-  // Strip the `page/` or `database/` prefix only at the START of the
-  // string (anchored regex) so a stray "page/" or "database/" segment
-  // mid-path can never accidentally be removed.
-  const activePageId = params['*']?.replace(/^(page|database)\//, '')
+  // Strip the `page/`, `database/`, or `dashboard/` prefix only at the
+  // START of the string (anchored regex) so a stray segment mid-path
+  // can never accidentally be removed.
+  const activePageId = params['*']?.replace(/^(page|database|dashboard)\//, '')
   const { favorites, toggleFavorite, isFavorite, removeFavorite } = useFavorites()
   const { recent, track: trackRecent } = useRecentPages()
 
@@ -118,6 +142,23 @@ function Layout() {
     }
   }, [creating, navigate])
 
+  // Story 3.1: mirrors handleCreateDatabase. The new dashboard ships
+  // with an empty `layout: []` seed; widgets land in Story 3.2.
+  const handleCreateDashboard = useCallback(async () => {
+    if (creating) return
+    setCreating(true)
+    try {
+      const dashboard = await createDashboard()
+      setPages((prev) => [dashboard, ...prev])
+      navigate(`/dashboard/${dashboard.id}`)
+      toast.success('Dashboard created')
+    } catch {
+      toast.error('Failed to create dashboard', { duration: Infinity })
+    } finally {
+      setCreating(false)
+    }
+  }, [creating, navigate])
+
   // Branch on block type so collections route to /database/:id and pages
   // route to /page/:id. The sidebar / search palette pass the full block
   // when they have it (so the type is always known at navigation time),
@@ -172,6 +213,14 @@ function Layout() {
         refreshPages()
         return
       }
+      // Story 3.1: dashboards are top-level and have no parent picker
+      // UX yet (Story 3.5 owns multi-dashboard navigation). Same
+      // typed-noun bail as collections.
+      if (block?.type === 'dashboard') {
+        toast.error('Dashboards cannot be moved yet', { duration: 4000 })
+        refreshPages()
+        return
+      }
       try {
         const updated = await movePage(id, parentId, sortOrder)
         setPages((prev) =>
@@ -188,8 +237,15 @@ function Layout() {
   const handleDeletePage = useCallback(
     async (id: string) => {
       const block = pages.find((p) => p.id === id)
-      const isCollection = block?.type === 'collection'
-      const noun = isCollection ? 'Database' : 'Page'
+      // Story 3.1: typed-noun branch widens to three kinds. The backend
+      // soft-delete path handles every kind uniformly, so the only
+      // difference is the toast copy.
+      const noun =
+        block?.type === 'collection'
+          ? 'Database'
+          : block?.type === 'dashboard'
+            ? 'Dashboard'
+            : 'Page'
       try {
         await deleteBlock(id)
         setPages((prev) => prev.filter((p) => p.id !== id))
@@ -207,6 +263,15 @@ function Layout() {
 
   const handleDuplicatePage = useCallback(
     async (id: string) => {
+      // Story 3.1: dashboards cannot be duplicated in this story (the
+      // backend duplicate_page endpoint hard-rejects non-page kinds).
+      // Defensive bail — the dropdown menu won't expose Duplicate for
+      // dashboards, but a stray invocation must not 500.
+      const block = pages.find((p) => p.id === id)
+      if (block?.type === 'dashboard') {
+        toast.error('Dashboards cannot be duplicated yet', { duration: 4000 })
+        return
+      }
       try {
         const copy = await duplicatePage(id)
         setPages((prev) => [...prev, copy])
@@ -215,19 +280,27 @@ function Layout() {
         toast.error('Failed to duplicate page', { duration: Infinity })
       }
     },
-    [],
+    [pages],
   )
 
   const handleRenamePage = useCallback(
     (id: string) => {
       // Pass `focusTitle` as router state instead of firing a window
-      // event after a `setTimeout(100)` race. PageView reads
-      // `location.state.focusTitle` on the next render — no timing
+      // event after a `setTimeout(100)` race. PageView / DashboardView
+      // read `location.state.focusTitle` on the next render — no timing
       // assumption, no chance of the event arriving before the title
       // input is mounted.
-      navigate(`/page/${id}`, { state: { focusTitle: true } })
+      //
+      // Story 3.5 — dispatch by block type so dashboards (and
+      // collections, which had a latent bug under the legacy hard-coded
+      // `/page/{id}`) reach the right route. The legacy fallback covers
+      // the not-found edge case (block missing from the in-memory
+      // `pages` list), mirroring `handleSelectPage`'s posture.
+      const block = pages.find((p) => p.id === id)
+      const route = block ? blockRoutePath(block) : `/page/${id}`
+      navigate(route, { state: { focusTitle: true } })
     },
-    [navigate],
+    [navigate, pages],
   )
 
   const handleToggleCollapse = useCallback(() => {
@@ -246,9 +319,15 @@ function Layout() {
   // "structural change" NOTIFY event to cover that case cleanly.
   const handleBlockChange = useCallback(
     (event: { eventType: string; blockType: string }) => {
-      // The sidebar tree shows pages AND collections, so both block types
-      // count as structural changes for refresh purposes.
-      if (event.blockType !== 'page' && event.blockType !== 'collection') return
+      // The sidebar tree shows pages, collections, AND dashboards
+      // (Story 3.1) — all three count as structural changes for the
+      // refresh.
+      if (
+        event.blockType !== 'page' &&
+        event.blockType !== 'collection' &&
+        event.blockType !== 'dashboard'
+      )
+        return
       if (event.eventType === 'INSERT' || event.eventType === 'DELETE') {
         refreshPages()
       }
@@ -268,6 +347,7 @@ function Layout() {
         recent={recent}
         onCreatePage={handleCreatePage}
         onCreateDatabase={handleCreateDatabase}
+        onCreateDashboard={handleCreateDashboard}
         onSelectPage={handleSelectPage}
         onMovePage={handleMovePage}
         onDeletePage={handleDeletePage}
@@ -285,51 +365,58 @@ function Layout() {
         </div>
       )}
       {!loadError && (
-        <Routes>
-          <Route
-            index
-            element={
-              pages.length === 0 ? (
-                <EmptyState
-                  onCreatePage={handleCreatePage}
-                  onCreateDatabase={handleCreateDatabase}
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route
+              index
+              element={
+                pages.length === 0 ? (
+                  <EmptyState
+                    onCreatePage={handleCreatePage}
+                    onCreateDatabase={handleCreateDatabase}
+                    onCreateDashboard={handleCreateDashboard}
+                  />
+                ) : (
+                  // Pages exist — don't show first-run welcome copy. A
+                  // neutral "Pick a page" hint avoids the misleading
+                  // "Nothing here yet" message (audit MEDIUM-3).
+                  <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+                    <p>Select a page, database, or dashboard from the sidebar.</p>
+                  </div>
+                )
+              }
+            />
+            <Route
+              path="page/:id"
+              element={
+                <PageView
+                  onPageUpdated={handlePageUpdated}
+                  onPageCreated={handlePageCreated}
+                  pages={pages}
+                  onSelectPage={handleSelectPage}
                 />
-              ) : (
-                // Pages exist — don't show first-run welcome copy. A
-                // neutral "Pick a page" hint avoids the misleading
-                // "Nothing here yet" message (audit MEDIUM-3).
-                <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-                  <p>Select a page or database from the sidebar.</p>
-                </div>
-              )
-            }
-          />
-          <Route
-            path="page/:id"
-            element={
-              <PageView
-                onPageUpdated={handlePageUpdated}
-                onPageCreated={handlePageCreated}
-                pages={pages}
-                onSelectPage={handleSelectPage}
-              />
-            }
-          />
-          <Route
-            path="database/:id"
-            element={<DatabaseView onPageCreated={handlePageCreated} />}
-          />
-          <Route
-            path="trash"
-            element={
-              <TrashView
-                onRestored={(page) => {
-                  setPages((prev) => [page, ...prev.filter((p) => p.id !== page.id)])
-                }}
-              />
-            }
-          />
-        </Routes>
+              }
+            />
+            <Route
+              path="database/:id"
+              element={<DatabaseView onPageCreated={handlePageCreated} />}
+            />
+            <Route
+              path="dashboard/:id"
+              element={<DashboardView onPageUpdated={handlePageUpdated} />}
+            />
+            <Route
+              path="trash"
+              element={
+                <TrashView
+                  onRestored={(page) => {
+                    setPages((prev) => [page, ...prev.filter((p) => p.id !== page.id)])
+                  }}
+                />
+              }
+            />
+          </Routes>
+        </Suspense>
       )}
       <SearchPalette
         open={searchOpen}
@@ -337,6 +424,7 @@ function Layout() {
         onSelectPage={handleSelectPage}
         onCreatePage={handleCreatePage}
         onCreateDatabase={handleCreateDatabase}
+        onCreateDashboard={handleCreateDashboard}
         recentPages={
           recent
             .map((id) => pages.find((p) => p.id === id))
@@ -351,6 +439,18 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
+        {/* Story 3.6 — sibling route bypasses <Layout> entirely so
+         *  <Sidebar> / <SearchPalette> / Cmd+/+K key handlers never
+         *  mount on the wall surface. Route specificity wins; the
+         *  catch-all `/*` below still owns every other path. */}
+        <Route
+          path="/wall/:id"
+          element={
+            <Suspense fallback={<RouteFallback />}>
+              <WallView />
+            </Suspense>
+          }
+        />
         <Route path="/*" element={<Layout />} />
       </Routes>
     </BrowserRouter>

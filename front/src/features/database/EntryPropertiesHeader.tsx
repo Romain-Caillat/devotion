@@ -1,7 +1,7 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Tag } from 'lucide-react'
 import { toast } from 'sonner'
-import { updateEntryValues } from '@/lib/api'
+import { getBlocksByIds, updateEntryValues } from '@/lib/api'
 import {
   SEMANTIC_TAG_LABELS,
   type Block,
@@ -57,6 +57,59 @@ export function EntryPropertiesHeader({
 
   // Skip the Title row — it's the page H1.
   const rows = schema.slice(1)
+
+  // Story 2.10 — resolve Relation chip titles via batched `blocksByIds`.
+  // Single-entry view, but a row may have multiple Relation properties
+  // pointing at different target collections; one batched fetch is
+  // cheaper than per-cell resolution.
+  const relationTargetIds = useMemo(() => {
+    const out = new Set<string>()
+    for (const p of rows) {
+      if (p.type !== 'relation') continue
+      const v = values[p.name]
+      if (typeof v === 'string' && v) out.add(v)
+    }
+    return out
+  }, [rows, values])
+
+  const [resolvedRelations, setResolvedRelations] = useState<
+    Map<string, Block | null>
+  >(new Map())
+  const relationFetchSeq = useRef(0)
+  const idsKey = useMemo(
+    () => Array.from(relationTargetIds).sort().join(','),
+    [relationTargetIds],
+  )
+  useEffect(() => {
+    if (relationTargetIds.size === 0) return
+    const missing = Array.from(relationTargetIds).filter(
+      (id) => !resolvedRelations.has(id),
+    )
+    if (missing.length === 0) return
+    const seq = ++relationFetchSeq.current
+    void getBlocksByIds(missing)
+      .then((found) => {
+        if (seq !== relationFetchSeq.current) return
+        setResolvedRelations((prev) => {
+          const next = new Map(prev)
+          const foundIds = new Set(found.map((r) => r.id))
+          for (const id of missing) {
+            next.set(id, foundIds.has(id) ? found.find((r) => r.id === id)! : null)
+          }
+          return next
+        })
+      })
+      .catch(() => {
+        if (seq !== relationFetchSeq.current) return
+        setResolvedRelations((prev) => {
+          const next = new Map(prev)
+          for (const id of missing) next.set(id, null)
+          return next
+        })
+      })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsKey])
+
   if (rows.length === 0) return null
 
   return (
@@ -65,15 +118,28 @@ export function EntryPropertiesHeader({
       className="mt-4 rounded-md border border-border/60 bg-muted/20 p-4"
     >
       <dl className="grid grid-cols-[160px_1fr] items-center gap-x-4 gap-y-2">
-        {rows.map((property) => (
-          <PropertyRow
-            key={property.name}
-            property={property}
-            value={values[property.name]}
-            entry={entry}
-            onCommit={(v) => void handleCellCommit(property.name, v)}
-          />
-        ))}
+        {rows.map((property) => {
+          let resolvedTarget: Block | null | undefined
+          if (property.type === 'relation') {
+            const stored = values[property.name]
+            if (typeof stored === 'string' && stored) {
+              resolvedTarget = resolvedRelations.has(stored)
+                ? resolvedRelations.get(stored)
+                : undefined
+            }
+          }
+          return (
+            <PropertyRow
+              key={property.name}
+              property={property}
+              value={values[property.name]}
+              entry={entry}
+              parent={parent}
+              resolvedRelationTarget={resolvedTarget}
+              onCommit={(v) => void handleCellCommit(property.name, v)}
+            />
+          )
+        })}
       </dl>
     </section>
   )
@@ -83,10 +149,19 @@ interface PropertyRowProps {
   property: Property
   value: unknown
   entry: Block
+  parent: Block
+  resolvedRelationTarget?: Block | null
   onCommit: (next: unknown) => void
 }
 
-function PropertyRow({ property, value, entry, onCommit }: PropertyRowProps) {
+function PropertyRow({
+  property,
+  value,
+  entry,
+  parent,
+  resolvedRelationTarget,
+  onCommit,
+}: PropertyRowProps) {
   const hasSemanticTags = (property.semanticTags?.length ?? 0) > 0
   return (
     <>
@@ -106,6 +181,9 @@ function PropertyRow({ property, value, entry, onCommit }: PropertyRowProps) {
           value={value}
           onCommit={onCommit}
           ariaLabel={`${property.name} for entry ${blockTitle(entry, 'Untitled')}`}
+          resolvedRelationTarget={resolvedRelationTarget}
+          sourceEntryId={entry.id}
+          sourceCollectionId={parent.id}
         />
       </dd>
     </>

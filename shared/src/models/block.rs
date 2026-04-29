@@ -26,6 +26,7 @@ pub enum BlockType {
     Callout,
     Collection,
     CollectionView,
+    Dashboard,
 }
 
 impl std::fmt::Display for BlockType {
@@ -84,6 +85,14 @@ impl BlockType {
             // camelCase keys). The one-shot 2026-04 migration rewrites
             // legacy `view_type` rows in the DB.
             BlockType::CollectionView => serde_json::json!({ "viewType": "table" }),
+            // Story 3.1: `layout` is reserved for the future
+            // `WidgetLayoutEntry[]` shape (Stories 3.2 / 3.4). An empty
+            // array on creation keeps the round-trip shape stable from
+            // day one — pre-3.1 dashboards do not exist, post-3.1 every
+            // dashboard ships with `layout: []`.
+            BlockType::Dashboard => {
+                serde_json::json!({ "title": "Untitled dashboard", "layout": [] })
+            }
         }
     }
 
@@ -91,7 +100,10 @@ impl BlockType {
     pub fn is_child_block_type(&self) -> bool {
         !matches!(
             self,
-            BlockType::Page | BlockType::Collection | BlockType::CollectionView
+            BlockType::Page
+                | BlockType::Collection
+                | BlockType::CollectionView
+                | BlockType::Dashboard
         )
     }
 }
@@ -137,5 +149,29 @@ mod tests {
         let props = BlockType::CollectionView.default_properties();
         assert_eq!(props, serde_json::json!({ "viewType": "table" }));
         assert!(props.get("view_type").is_none());
+    }
+
+    #[test]
+    fn block_type_dashboard_serializes_to_kebab_case() {
+        let bt = BlockType::Dashboard;
+        let json = serde_json::to_value(&bt).unwrap();
+        assert_eq!(json, serde_json::json!("dashboard"));
+        // Round-trip back to the enum to confirm both directions.
+        let back: BlockType = serde_json::from_str(&json.to_string()).unwrap();
+        assert_eq!(back, BlockType::Dashboard);
+    }
+
+    #[test]
+    fn block_type_dashboard_default_properties_seed() {
+        let props = BlockType::Dashboard.default_properties();
+        assert_eq!(
+            props,
+            serde_json::json!({ "title": "Untitled dashboard", "layout": [] })
+        );
+        // Layout MUST be an empty array (not null, not absent) so the
+        // round-trip shape stays stable from creation; future stories
+        // append entries without touching the seed shape.
+        let layout = props.get("layout").and_then(|v| v.as_array()).unwrap();
+        assert!(layout.is_empty());
     }
 }

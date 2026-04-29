@@ -143,3 +143,12 @@
     @apply font-sans;
   }
 }
+
+/* Story 3.6 — wall display mode. The 1.5x root scale (16px → 24px)
+ * inflates every Tailwind rem-based utility (text, padding, gap,
+ * min-h, etc.) so the wall display reaches NFR23 readability + UX
+ * spec line 320's 66 px touch targets without per-element overrides.
+ * Toggled by <WallView>'s mount/unmount effect. */
+html.wall {
+  font-size: 24px;
+}

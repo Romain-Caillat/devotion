@@ -57,6 +57,14 @@ interface CalendarGridProps {
    * `handleBarDrag`).
    */
   onChipDrop?: (entryId: string, newIso: string) => void
+  /**
+   * Story 3.3 — render density. `'standard'` (default) keeps Story 2.6
+   * behavior: full chip cap (3 per cell), `p-2` cell padding. `'compact'`
+   * is for the Calendar widget body: 1 chip per cell, `p-1` padding,
+   * smaller chip text. The Calendar widget reuses the same grid math
+   * via a one-prop knob so we don't fork a parallel grid component.
+   */
+  density?: 'standard' | 'compact'
 }
 
 /**
@@ -74,6 +82,10 @@ interface CalendarGridProps {
  * the focused cell.
  */
 const MAX_VISIBLE_CHIPS = 3
+/** Story 3.3 — compact density caps chips at 1/cell so a 6-row grid
+ *  stays readable at the smaller widget footprint. Standard density
+ *  keeps Story 2.6's 3/cell cap untouched. */
+const COMPACT_MAX_VISIBLE_CHIPS = 1
 
 export function CalendarGrid({
   entries,
@@ -85,9 +97,12 @@ export function CalendarGrid({
   onChipClick,
   onMonthChange,
   onChipDrop,
+  density = 'standard',
 }: CalendarGridProps) {
   const todayDate = today ?? new Date()
   const todayKey = formatUtcDayKey(todayDate)
+  const isCompact = density === 'compact'
+  const visibleChipCap = isCompact ? COMPACT_MAX_VISIBLE_CHIPS : MAX_VISIBLE_CHIPS
 
   // Auto-detect the colour-by Select property: the first declared
   // Select column wins. Notion's "Color by" defaults to the same
@@ -285,7 +300,7 @@ export function CalendarGrid({
               const isFocused = key === focusedKey
               const overflowCount = Math.max(
                 0,
-                dayEntries.length - MAX_VISIBLE_CHIPS,
+                dayEntries.length - visibleChipCap,
               )
               const ariaLabel = formatCellLabel(date, dayEntries.length)
 
@@ -314,7 +329,10 @@ export function CalendarGrid({
                   onFocus={() => setFocusedKey(key)}
                   onKeyDown={handleCellKeyDown(date)}
                   className={[
-                    'group relative flex min-h-[112px] flex-col items-stretch gap-1 border-b border-r border-border p-1.5 text-left cursor-pointer transition-colors',
+                    'group relative flex flex-col items-stretch gap-1 border-b border-r border-border text-left cursor-pointer transition-colors',
+                    isCompact
+                      ? 'min-h-[44px] p-1'
+                      : 'min-h-[112px] p-1.5',
                     'focus:outline-none focus:ring-2 focus:ring-ring focus:z-10',
                     isCurrentMonth ? 'bg-background' : 'bg-muted/15',
                     isToday ? 'bg-primary/5' : '',
@@ -358,7 +376,7 @@ export function CalendarGrid({
                     className="flex flex-col gap-1"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {dayEntries.slice(0, MAX_VISIBLE_CHIPS).map((entry) => (
+                    {dayEntries.slice(0, visibleChipCap).map((entry) => (
                       <EntryChip
                         key={entry.id}
                         entry={entry}
@@ -370,7 +388,7 @@ export function CalendarGrid({
                     ))}
                     {overflowCount > 0 && (
                       <OverflowPill
-                        entries={dayEntries.slice(MAX_VISIBLE_CHIPS)}
+                        entries={dayEntries.slice(visibleChipCap)}
                         colorByProperty={colorByProperty}
                         onChipClick={onChipClick}
                         date={date}

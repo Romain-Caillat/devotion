@@ -1,4 +1,5 @@
 import { useLocation } from 'react-router'
+import { useMemo } from 'react'
 import { PageTree } from './PageTree'
 import { PageTreeSkeleton } from './PageTreeSkeleton'
 import { SidebarSection } from './SidebarSection'
@@ -6,6 +7,7 @@ import type { Block } from '@/lib/types'
 import {
   Database,
   FileText,
+  LayoutDashboard,
   PanelLeftClose,
   PanelLeft,
   Plus,
@@ -28,6 +30,8 @@ interface SidebarProps {
   recent?: string[]
   onCreatePage: () => void
   onCreateDatabase: () => void
+  /** Story 3.1 — sidebar "+ New dashboard" affordance. */
+  onCreateDashboard: () => void
   /**
    * Called when the user picks a page or collection in the sidebar.
    * Receives the full `Block` so the parent can branch on `block.type`
@@ -53,6 +57,7 @@ export function Sidebar({
   recent = [],
   onCreatePage,
   onCreateDatabase,
+  onCreateDashboard,
   onSelectPage,
   onMovePage,
   onDeletePage,
@@ -65,6 +70,18 @@ export function Sidebar({
 }: SidebarProps) {
   const location = useLocation()
   const onTrashRoute = location.pathname.startsWith('/trash')
+  // Story 3.1: dashboards live in the unified `pages` payload (because
+  // `list_page_tree` returns every navigable kind). They render in a
+  // dedicated SidebarSection AND are excluded from the page tree below
+  // so they aren't shown twice.
+  const dashboardIds = useMemo(
+    () => pages.filter((p) => p.type === 'dashboard').map((p) => p.id),
+    [pages],
+  )
+  const nonDashboardPages = useMemo(
+    () => pages.filter((p) => p.type !== 'dashboard'),
+    [pages],
+  )
   return (
     <aside
       className={`flex h-screen flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-all duration-200 ${
@@ -89,6 +106,13 @@ export function Sidebar({
               <DropdownMenuItem onClick={onCreateDatabase}>
                 <Database size={14} className="mr-2" />
                 New database
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={onCreateDashboard}
+                aria-label="Create new dashboard"
+              >
+                <LayoutDashboard size={14} className="mr-2" />
+                New dashboard
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -126,7 +150,27 @@ export function Sidebar({
                 onSelectPage={onSelectPage}
               />
             )}
-            {(favorites.length > 0 || recent.length > 0) && (
+            {/* Story 3.5 — Dashboards section header is always rendered
+             *  (even with zero dashboards) so the per-section "+" button
+             *  stays discoverable. SidebarSection itself handles the
+             *  empty-body case internally. The Favorites / Recent
+             *  sections still hide when empty (no `onCreate`). */}
+            <SidebarSection
+              title="Dashboards"
+              icon="layout-dashboard"
+              pages={pages}
+              pageIds={dashboardIds}
+              activePage={activePage}
+              onSelectPage={onSelectPage}
+              onCreate={onCreateDashboard}
+              onRenamePage={onRenamePage}
+              onToggleFavorite={onToggleFavorite}
+              isFavorite={isFavorite}
+              onDeletePage={onDeletePage}
+            />
+            {(favorites.length > 0 ||
+              recent.length > 0 ||
+              dashboardIds.length > 0) && (
               <div className="mx-2 my-2 border-t border-border" aria-hidden="true" />
             )}
             <div className="flex flex-1 flex-col">
@@ -135,7 +179,7 @@ export function Sidebar({
                 <span>Pages</span>
               </div>
               <PageTree
-                pages={pages}
+                pages={nonDashboardPages}
                 activePage={activePage}
                 onSelectPage={onSelectPage}
                 onMovePage={onMovePage}

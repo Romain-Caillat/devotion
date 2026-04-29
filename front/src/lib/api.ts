@@ -7,15 +7,18 @@ import type {
   SemanticTag,
   ViewConfig,
   ViewType,
+  WidgetType,
 } from './types'
 import { graphqlClient } from './graphql'
 import {
   BLOCK_QUERY,
+  BLOCKS_BY_IDS_QUERY,
   COLLECTION_ENTRIES_QUERY,
   COLLECTION_VIEW_BY_VIEW_TYPE_QUERY,
   COLLECTION_VIEWS_QUERY,
   DEFAULT_COLLECTION_VIEW_QUERY,
   FILTERED_COLLECTION_ENTRIES_QUERY,
+  SEARCH_COLLECTION_ENTRIES_QUERY,
 } from './queries'
 
 const API_BASE = '/api'
@@ -162,10 +165,122 @@ export function createDatabase(): Promise<Block> {
   return request<Block>('/blocks/collections', { method: 'POST' })
 }
 
+/**
+ * Story 3.1 — create a new top-level dashboard block. Mirrors
+ * `createDatabase`'s shape (POST with no body); the backend
+ * `block_service::create_dashboard` seeds `properties.title` and
+ * `properties.layout = []`.
+ */
+export function createDashboard(): Promise<Block> {
+  return request<Block>('/blocks/dashboards', { method: 'POST' })
+}
+
+/**
+ * Story 3.2 — append a widget to a dashboard's `properties.layout`.
+ * The backend mints the entry id server-side (per AC2) and seeds the
+ * geometry at `(0, 0, 2, 2)`. Returns the full updated dashboard
+ * `Block`; callers diff `properties.layout` to find the new entry.
+ *
+ * Wire shape: `{ type, dataSourceId? }`. The `dataSourceId` field is
+ * REQUIRED for `list` / `metrics` / `calendar` and FORBIDDEN for
+ * `text` (validated server-side; specific error codes returned).
+ */
+export function addWidget(
+  dashboardId: string,
+  body: {
+    type: WidgetType
+    dataSourceId: string | null
+    /**
+     * Story 3.4 review patch P8 — accept an optional `config`
+     * alongside the type + source so the WidgetFrame undo flow can
+     * preserve the user's per-type customisations (markdown,
+     * aggregate, dateProperty) instead of resetting to the per-type
+     * default. When omitted, the server falls back to
+     * `default_config_for(type)`.
+     */
+    config?: Record<string, unknown>
+  },
+): Promise<Block> {
+  return request<Block>(`/blocks/${dashboardId}/widgets`, {
+    method: 'POST',
+    body,
+  })
+}
+
+/**
+ * Story 3.2 + 3.3 — patch one widget's `dataSourceId` and/or `config`.
+ * The widget's `type` is taken from the existing entry server-side
+ * (re-typing is destroy-and-recreate per AC3.2 — the body has no
+ * `type` field).
+ *
+ * `dataSourceId` MAY be `null` only on Text widgets (FORBIDDEN code on
+ * non-text); MAY be a UUID string for List / Metrics / Calendar.
+ * `config` is optional — when present, validated against the per-type
+ * schema (Story 3.3 AC2). Both keys are independently optional, so
+ * a body with neither field still hits the server (which validates
+ * dashboard type + widget id existence).
+ */
+export function patchWidget(
+  dashboardId: string,
+  widgetId: string,
+  body: { dataSourceId?: string | null; config?: Record<string, unknown> },
+): Promise<Block> {
+  return request<Block>(`/blocks/${dashboardId}/widgets/${widgetId}`, {
+    method: 'PATCH',
+    body,
+  })
+}
+
+/**
+ * Story 3.2 — remove a widget. Returns nothing (204). On a stale id
+ * the server returns `VALIDATION_ERROR_WIDGET_NOT_FOUND`; the caller
+ * (`DashboardView`) maps that to a "Widget already removed" toast +
+ * dashboard refetch (AC6.4).
+ */
+export function removeWidget(
+  dashboardId: string,
+  widgetId: string,
+): Promise<void> {
+  return request<void>(`/blocks/${dashboardId}/widgets/${widgetId}`, {
+    method: 'DELETE',
+  })
+}
+
+/**
+ * Story 3.4 — bulk update widget geometry.
+ *
+ * Body shape: `{ widgets: [{ id, x, y, w, h }, ...] }` (camelCase wire,
+ * deny-unknown-fields per-entry server-side). Returns the full updated
+ * dashboard `Block`.
+ *
+ * Geometry-only — `dataSourceId` and `config` go through `patchWidget`.
+ * The server validates each entry against the same rules
+ * `validate_layout_value` enforces (1×1 to 4×4 caps, in-grid bounds,
+ * id existence on the dashboard). A stale widget id surfaces as
+ * `VALIDATION_ERROR_WIDGET_NOT_FOUND`; the caller (`DashboardView`)
+ * maps that to a "removed by another tab" toast + dashboard refetch
+ * (Story 3.4 AC8.1).
+ */
+export function patchLayout(
+  dashboardId: string,
+  widgets: ReadonlyArray<{ id: string; x: number; y: number; w: number; h: number }>,
+): Promise<Block> {
+  return request<Block>(`/blocks/${dashboardId}/layout`, {
+    method: 'PATCH',
+    body: { widgets },
+  })
+}
+
 export interface PropertyTagOptions {
   semanticTags?: SemanticTag[]
   decorators?: Decorator[]
   behavioralTags?: BehavioralTag[]
+  /**
+   * Story 2.10 — Relation property target collection id. REQUIRED on
+   * `relation` properties; MUST be omitted on every other type. The
+   * backend's `validate_new_property` enforces both rules.
+   */
+  targetCollectionId?: string
 }
 
 export function addProperty(
@@ -181,6 +296,11 @@ export function addProperty(
   if (options?.semanticTags?.length) body.semanticTags = options.semanticTags
   if (options?.decorators?.length) body.decorators = options.decorators
   if (options?.behavioralTags?.length) body.behavioralTags = options.behavioralTags
+  // Story 2.10 — Only include the target id when set. The backend
+  // expects camelCase wire (`targetCollectionId`).
+  if (options?.targetCollectionId) {
+    body.targetCollectionId = options.targetCollectionId
+  }
 
   return request<Block>(`/blocks/${collectionId}/properties`, {
     method: 'POST',
@@ -467,6 +587,72 @@ export function setActiveViewType(collectionId: string, viewType: ViewType): Pro
     method: 'PATCH',
     body: { activeViewType: viewType },
   })
+}
+
+/**
+ * Story 2.10 — title-prefix search over a target collection's entries.
+ * Powers the Relation cell's popover picker. Server caps results at 50;
+ * empty `query` returns the most-recently-updated 50.
+ *
+ * `excludeEntryId` is the self-relation guard: pass when the picker
+ * renders inside a row of the same target collection so the source
+ * row's own id is dropped from the listbox (no "self" pick).
+ */
+export async function searchCollectionEntries(
+  collectionId: string,
+  query: string,
+  options: { limit?: number; excludeEntryId?: string } = {},
+): Promise<Block[]> {
+  const variables: Record<string, unknown> = {
+    collectionId,
+    query,
+    limit: options.limit ?? 50,
+  }
+  if (options.excludeEntryId) {
+    variables.excludeEntryId = options.excludeEntryId
+  }
+  const result = await graphqlClient
+    .query(SEARCH_COLLECTION_ENTRIES_QUERY, variables, {
+      requestPolicy: 'network-only',
+    })
+    .toPromise()
+  if (result.error) {
+    const d = graphqlErrorDetails(result.error)
+    throw new ApiError(d.message, d.code, d.orphanProperty)
+  }
+  const entries = result.data?.searchCollectionEntries
+  if (!Array.isArray(entries)) {
+    throw new ApiError(
+      'searchCollectionEntries: unexpected shape',
+      'UNEXPECTED_RESPONSE',
+    )
+  }
+  return entries as Block[]
+}
+
+/**
+ * Story 2.10 — batched id-resolver for Relation chip titles. One round-
+ * trip per visible-relation-set change in TableView; soft-deleted ids
+ * drop silently (the chip renders as "Unresolved").
+ *
+ * Returns an empty array when `ids` is empty (no network call). Server
+ * caps at 200 ids per request — clients should never approach that
+ * limit under realistic visible-row counts.
+ */
+export async function getBlocksByIds(ids: string[]): Promise<Block[]> {
+  if (ids.length === 0) return []
+  const result = await graphqlClient
+    .query(BLOCKS_BY_IDS_QUERY, { ids }, { requestPolicy: 'network-only' })
+    .toPromise()
+  if (result.error) {
+    const d = graphqlErrorDetails(result.error)
+    throw new ApiError(d.message, d.code, d.orphanProperty)
+  }
+  const blocks = result.data?.blocksByIds
+  if (!Array.isArray(blocks)) {
+    throw new ApiError('blocksByIds: unexpected shape', 'UNEXPECTED_RESPONSE')
+  }
+  return blocks as Block[]
 }
 
 /**

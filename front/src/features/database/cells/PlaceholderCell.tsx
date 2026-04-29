@@ -13,8 +13,8 @@ interface PlaceholderCellProps {
  *
  * Scope boundaries (Story 2.3 §Scope Boundaries):
  *   - Select → Story 2.5 (Kanban introduces the option list UI)
+ *   - Relation → Story 2.10 (RelationCell ships)
  *   - Multi-select → follow-up polish
- *   - Relation → Story 2.10
  *   - File → follow-up polish (layered on files.ts upload pipeline)
  */
 const FUTURE_EDITOR: Record<PropertyType, string | null> = {
@@ -27,7 +27,11 @@ const FUTURE_EDITOR: Record<PropertyType, string | null> = {
   // never falls here anymore for Select properties.
   select: null,
   'multi-select': 'a follow-up story',
-  relation: 'Story 2.10',
+  // Story 2.10: `relation` is no longer a placeholder — RelationCell ships.
+  // Kept in the map for exhaustiveness; CellRenderer never falls here
+  // for Relation properties UNLESS the schema is malformed (target id
+  // missing) — defensive fallback in CellRenderer's relation branch.
+  relation: null,
   file: 'a follow-up story',
   formula: 'a later story',
   rollup: 'a later story',

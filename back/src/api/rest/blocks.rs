@@ -2,16 +2,28 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
+use devotion_shared::models::widget::WidgetType;
 use serde::Deserialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::response::{created, ok};
 use crate::error::AppError;
-use crate::services::block_service;
+use crate::services::{block_service, widget_service};
 
 pub async fn create_page(State(pool): State<PgPool>) -> Result<impl IntoResponse, AppError> {
     let block = block_service::create_page(&pool).await?;
+    Ok(created(block))
+}
+
+/// Story 3.1 — create a new top-level dashboard block. Mirrors
+/// `create_page` (single line wrapper); the dashboard lives in the
+/// unified `blocks` table and inherits soft-delete / realtime / route
+/// plumbing from the existing block infrastructure.
+pub async fn create_dashboard(
+    State(pool): State<PgPool>,
+) -> Result<impl IntoResponse, AppError> {
+    let block = block_service::create_dashboard(&pool).await?;
     Ok(created(block))
 }
 
@@ -106,5 +118,154 @@ pub async fn move_page(
     Json(body): Json<MovePageBody>,
 ) -> Result<impl IntoResponse, AppError> {
     let block = block_service::move_page(&pool, id, body.parent_id, body.sort_order).await?;
+    Ok(ok(block))
+}
+
+/// Story 3.2 + 3.3 — body for `POST /api/blocks/{id}/widgets`. The
+/// wire shape is camelCase (`type`, `dataSourceId`, `config`);
+/// `deny_unknown_fields` hard-rejects any client trying to smuggle
+/// `id` / `x` / `y` / etc. (those fields are minted server-side per
+/// AC2). `config` is optional — when absent the service falls back to
+/// `default_config_for(widget_type)` (Story 3.3 AC2.1).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AddWidgetBody {
+    #[serde(rename = "type")]
+    pub widget_type: WidgetType,
+    #[serde(default)]
+    pub data_source_id: Option<Uuid>,
+    /// Story 3.3 — optional per-type config bag. Absent → server fills
+    /// in the per-type default; explicit `Some(_)` → validated against
+    /// the per-type schema.
+    #[serde(default)]
+    pub config: Option<serde_json::Value>,
+}
+
+/// Story 3.2 + 3.3 — body for `PATCH /api/blocks/{id}/widgets/{widget_id}`.
+/// Both `dataSourceId` and `config` are patchable; re-typing is
+/// destroy-and-recreate (AC3.2). `data_source_id` is
+/// `Option<serde_json::Value>` so the service layer can distinguish
+/// "absent" from "explicit null". `config` is `Option<serde_json::Value>`
+/// (absent → unchanged; present → validated).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PatchWidgetBody {
+    #[serde(default)]
+    pub data_source_id: Option<serde_json::Value>,
+    /// Story 3.3 — optional per-type config replacement. Absent →
+    /// existing config preserved; present → validated against the
+    /// existing widget_type + (effective) data source.
+    #[serde(default)]
+    pub config: Option<serde_json::Value>,
+}
+
+/// Story 3.2 + 3.3 — append a widget to a dashboard's layout. Returns
+/// the updated dashboard block (caller diffs `properties.layout` to
+/// find the new entry's id).
+pub async fn add_widget(
+    State(pool): State<PgPool>,
+    Path(dashboard_id): Path<Uuid>,
+    Json(body): Json<AddWidgetBody>,
+) -> Result<impl IntoResponse, AppError> {
+    let block = widget_service::add_widget(
+        &pool,
+        dashboard_id,
+        body.widget_type,
+        body.data_source_id,
+        body.config,
+    )
+    .await?;
+    Ok(created(block))
+}
+
+/// Story 3.2 + 3.3 — patch one widget's `dataSourceId` and/or `config`.
+/// Returns the updated dashboard block.
+pub async fn patch_widget(
+    State(pool): State<PgPool>,
+    Path((dashboard_id, widget_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<PatchWidgetBody>,
+) -> Result<impl IntoResponse, AppError> {
+    // Map `serde_json::Value` → `Option<Option<Uuid>>` for dataSourceId.
+    let parsed_source: Option<Option<Uuid>> = match body.data_source_id {
+        None => None,
+        Some(serde_json::Value::Null) => Some(None),
+        Some(serde_json::Value::String(s)) => Some(Some(s.parse::<Uuid>().map_err(|_| {
+            AppError::ValidationError(
+                "dataSourceId must be a UUID string or null".into(),
+            )
+        })?)),
+        Some(_) => {
+            return Err(AppError::ValidationError(
+                "dataSourceId must be a UUID string or null".into(),
+            ));
+        }
+    };
+
+    let block = widget_service::patch_widget(
+        &pool,
+        dashboard_id,
+        widget_id,
+        parsed_source,
+        body.config,
+    )
+    .await?;
+    Ok(ok(block))
+}
+
+/// Story 3.2 — remove a widget from a dashboard's layout. Returns 204
+/// on success; 400 with `VALIDATION_ERROR_WIDGET_NOT_FOUND` when the
+/// widget id is absent (AC3.3 / AC4).
+pub async fn remove_widget(
+    State(pool): State<PgPool>,
+    Path((dashboard_id, widget_id)): Path<(Uuid, Uuid)>,
+) -> Result<impl IntoResponse, AppError> {
+    widget_service::remove_widget(&pool, dashboard_id, widget_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Story 3.4 — body for `PATCH /api/blocks/{id}/layout`. Bulk update of
+/// per-widget geometry (`x` / `y` / `w` / `h`) for one or more widgets in
+/// a single locked transaction. Geometry-only — `dataSourceId` and
+/// `config` go through `patch_widget` (Story 3.3 contract preserved).
+///
+/// `deny_unknown_fields` per-entry rejects any client trying to smuggle
+/// `type` / `dataSourceId` / `config` through this side. The boundary is
+/// sharp by design.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PatchLayoutBody {
+    pub widgets: Vec<PatchLayoutEntry>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PatchLayoutEntry {
+    pub id: Uuid,
+    pub x: u8,
+    pub y: u8,
+    pub w: u8,
+    pub h: u8,
+}
+
+/// Story 3.4 — bulk-update geometry for a dashboard's widgets. Returns
+/// the full updated dashboard `Block` (caller diffs `properties.layout`
+/// to confirm the moves applied).
+pub async fn patch_layout(
+    State(pool): State<PgPool>,
+    Path(dashboard_id): Path<Uuid>,
+    Json(body): Json<PatchLayoutBody>,
+) -> Result<impl IntoResponse, AppError> {
+    let patches = body
+        .widgets
+        .into_iter()
+        .map(|p| widget_service::PatchedGeometry {
+            id: p.id,
+            x: p.x,
+            y: p.y,
+            w: p.w,
+            h: p.h,
+        })
+        .collect();
+    let block = widget_service::patch_layout(&pool, dashboard_id, patches).await?;
     Ok(ok(block))
 }

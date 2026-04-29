@@ -1,0 +1,369 @@
+import { useCallback, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useDraggable } from '@dnd-kit/core'
+import { CSS } from '@dnd-kit/utilities'
+import { GripVertical, MoreVertical } from 'lucide-react'
+import { toast } from 'sonner'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { addWidget, ApiError, removeWidget } from '@/lib/api'
+import {
+  WIDGET_TYPE_LABELS,
+  type Block,
+  type WidgetLayoutEntry,
+} from '@/lib/types'
+import { blockTitle, errorMessage } from '@/lib/utils'
+import { CalendarWidgetBody } from './CalendarWidgetBody'
+import { ListWidgetBody } from './ListWidgetBody'
+import { MetricsWidgetBody } from './MetricsWidgetBody'
+import { TextWidgetBody } from './TextWidgetBody'
+import { WidgetConfigDialog } from './WidgetConfigDialog'
+
+interface WidgetFrameProps {
+  /** The widget entry to render. */
+  entry: WidgetLayoutEntry
+  /** The resolved data source `Block` (or `null` when the target id
+   * is missing / soft-deleted). For Text widgets the parent passes
+   * `null` since there is no source. */
+  dataSource: Block | null
+  /** Identifier of the parent dashboard. */
+  dashboardId: string
+  /** Called after `removeWidget` succeeds — parent refetches the
+   * canonical layout (per AC10.3 — never optimistic-only). */
+  onRemoved?: () => void
+  /** Called after `patchWidget` (via the config dialog) succeeds with
+   * the updated dashboard `Block`. */
+  onPatched?: (updated: Block) => void
+  /** Story 3.4 — when true, render drag handle + resize corner, hide
+   * the kebab menu, freeze the body (`pointer-events: none`), enable
+   * keyboard arrow-key positioning. Default `false`. */
+  editMode?: boolean
+  /** Story 3.4 — called once per gesture commit (drag-end, resize-end,
+   * or arrow keypress). Carries the snapped geometry. The parent
+   * (`<DashboardView>`) updates its `editingDraft` state. */
+  onGeometryChange?: (
+    widgetId: string,
+    geom: { x: number; y: number; w: number; h: number },
+  ) => void
+  /** Story 3.6 — when true, the kebab menu (Configure / Remove) is
+   * suppressed and the prop is forwarded to the body slot
+   * (`<CalendarWidgetBody>` suppresses chip click navigation;
+   * `<ListWidgetBody>` suppresses row click navigation and forwards
+   * to `<QuickAddInput>` for the 66 px touch-target floor).
+   * Default `false`. */
+  wallMode?: boolean
+}
+
+/** Story 3.4 — clamp helpers shared by the keyboard arrow handlers. */
+function clampMove(x: number, y: number, w: number, h: number) {
+  return {
+    x: Math.max(0, Math.min(12 - w * 3, x)),
+    y: Math.max(0, Math.min(12 - h, y)),
+    w,
+    h,
+  }
+}
+function clampResize(x: number, y: number, w: number, h: number) {
+  // 1×1 to 4×4 (epic AC) + the corrected `x + w*3 ≤ 12` / `y + h ≤ 12`.
+  const maxW = Math.max(1, Math.min(4, Math.floor((12 - x) / 3)))
+  const maxH = Math.max(1, Math.min(4, 12 - y))
+  return {
+    x,
+    y,
+    w: Math.max(1, Math.min(maxW, w)),
+    h: Math.max(1, Math.min(maxH, h)),
+  }
+}
+
+/**
+ * Story 3.2 → 3.4 — per-widget frame. Story 3.4 adds the edit-mode
+ * affordance: drag handle + resize corner, kebab hidden, body frozen,
+ * keyboard arrows / Shift+arrows wired to the same `onGeometryChange`
+ * the DnD `onDragEnd` calls.
+ */
+export function WidgetFrame({
+  entry,
+  dataSource,
+  dashboardId,
+  onRemoved,
+  onPatched,
+  editMode = false,
+  onGeometryChange,
+  wallMode = false,
+}: WidgetFrameProps) {
+  const [configOpen, setConfigOpen] = useState(false)
+  const [removing, setRemoving] = useState(false)
+
+  // Story 3.4 — drag + resize hooks. Both stay mounted unconditionally
+  // (rules of hooks); the `disabled` flag short-circuits when edit-mode
+  // is off. The `data` payload tells the `<DashboardGrid>` `onDragEnd`
+  // handler what kind of gesture this is + which widget owns it.
+  const dragHandle = useDraggable({
+    id: `${entry.id}::move`,
+    disabled: !editMode,
+    data: { kind: 'move' as const, widgetId: entry.id },
+  })
+  const resizeHandle = useDraggable({
+    id: `${entry.id}::resize`,
+    disabled: !editMode,
+    data: { kind: 'resize' as const, widgetId: entry.id },
+  })
+
+  const isTextKind = entry.type === 'text'
+  const kindLabel = WIDGET_TYPE_LABELS[entry.type]
+  const sourceLabel = isTextKind
+    ? null
+    : dataSource
+      ? blockTitle(dataSource, 'Untitled database')
+      : 'Unknown source'
+
+  const handleRemove = useCallback(async () => {
+    if (removing) return
+    setRemoving(true)
+    try {
+      await removeWidget(dashboardId, entry.id)
+      toast.success('Widget removed', {
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            void addWidget(dashboardId, {
+              type: entry.type,
+              dataSourceId: entry.dataSourceId,
+              // **Review patch P8** — preserve the user's per-type
+              // customisations (markdown / aggregate / dateProperty)
+              // when re-creating the widget through Undo. Without this,
+              // an undo on a Text widget with markdown reset the body
+              // to the empty seed.
+              config: entry.config,
+            })
+              .then((updated) => onPatched?.(updated))
+              .catch((err) => {
+                toast.error(errorMessage(err, 'Failed to undo widget removal'), {
+                  duration: Infinity,
+                })
+              })
+          },
+        },
+      })
+      onRemoved?.()
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'VALIDATION_ERROR_WIDGET_NOT_FOUND') {
+        toast.error('Widget already removed. Refreshing dashboard.')
+        onRemoved?.()
+      } else if (err instanceof ApiError && err.code === 'NOT_FOUND') {
+        toast.error('Dashboard not found — it may have been deleted.')
+        onRemoved?.()
+      } else {
+        toast.error(errorMessage(err, 'Failed to remove widget'), {
+          duration: Infinity,
+        })
+      }
+    } finally {
+      setRemoving(false)
+    }
+  }, [
+    dashboardId,
+    entry.dataSourceId,
+    entry.id,
+    entry.type,
+    onPatched,
+    onRemoved,
+    removing,
+  ])
+
+  // Story 3.4 AC9 — keyboard alternatives. ArrowKeys move 1 cell;
+  // Shift+ArrowKeys resize 1 cell. All clamped per the same rules
+  // backend `validate_geometry_fields` enforces.
+  const handleKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLElement>) => {
+      if (!editMode) return
+      if (e.key === 'Escape') {
+        ;(e.currentTarget as HTMLElement).blur()
+        e.preventDefault()
+        return
+      }
+      if (
+        e.key !== 'ArrowLeft' &&
+        e.key !== 'ArrowRight' &&
+        e.key !== 'ArrowUp' &&
+        e.key !== 'ArrowDown'
+      ) {
+        return
+      }
+      e.preventDefault()
+      const dxMove = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+      const dyMove = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+      if (e.shiftKey) {
+        // Resize: ArrowRight/Left = w±1; ArrowDown/Up = h±1.
+        const next = clampResize(
+          entry.x,
+          entry.y,
+          entry.w + dxMove,
+          entry.h + dyMove,
+        )
+        if (next.w === entry.w && next.h === entry.h) return
+        onGeometryChange?.(entry.id, next)
+      } else {
+        const next = clampMove(
+          entry.x + dxMove,
+          entry.y + dyMove,
+          entry.w,
+          entry.h,
+        )
+        if (next.x === entry.x && next.y === entry.y) return
+        onGeometryChange?.(entry.id, next)
+      }
+    },
+    [editMode, entry, onGeometryChange],
+  )
+
+  // Positional aria-label suffix in edit-mode (AC9.1 — screen reader
+  // narration of column / row / size after each move). Outside of
+  // edit-mode the existing concise label survives unchanged.
+  const baseAria = sourceLabel
+    ? `${kindLabel} of ${sourceLabel}`
+    : `${kindLabel} widget`
+  const ariaLabel = editMode
+    ? `${baseAria}, column ${entry.x + 1} row ${entry.y + 1}, ${entry.w * 3} columns wide ${entry.h} rows tall`
+    : baseAria
+
+  // Story 3.3 AC10 — explicit positioning. Defensive clamp on `colSpan`
+  // protects against off-grid stale rows that pre-date the corrected
+  // `x + w*3 ≤ 12` rule (Story 3.4 AC2.4).
+  const colStart = Math.max(0, Math.min(11, entry.x)) + 1
+  const rowStart = Math.max(0, Math.min(11, entry.y)) + 1
+  const colSpan = Math.max(1, Math.min(12 - (colStart - 1), entry.w * 3))
+  const rowSpan = Math.max(1, Math.min(12, entry.h))
+
+  // Story 3.4 — drag preview transform via dnd-kit's `transform`. While
+  // the user drags the body, we apply a CSS transform so the widget
+  // tracks the pointer; on release the snap math commits the geometry
+  // and the transform is cleared.
+  const dragStyle: CSSProperties = dragHandle.transform
+    ? {
+        transform: CSS.Translate.toString(dragHandle.transform),
+        zIndex: 10,
+      }
+    : {}
+
+  return (
+    <>
+      <section
+        ref={dragHandle.setNodeRef}
+        role="region"
+        aria-label={ariaLabel}
+        aria-live={editMode ? 'polite' : undefined}
+        tabIndex={editMode ? 0 : undefined}
+        onKeyDown={handleKeyDown}
+        className="relative flex flex-col rounded-md border border-border bg-card p-4 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        style={{
+          gridColumnStart: colStart,
+          gridColumnEnd: `span ${colSpan}`,
+          gridRowStart: rowStart,
+          gridRowEnd: `span ${rowSpan}`,
+          contain: 'layout paint',
+          ...dragStyle,
+        }}
+      >
+        <header className="flex items-center justify-between text-sm font-medium">
+          <div className="flex items-start gap-2">
+            {editMode && (
+              <button
+                ref={dragHandle.setActivatorNodeRef}
+                {...dragHandle.listeners}
+                {...dragHandle.attributes}
+                type="button"
+                aria-label="Move widget"
+                className="-ml-1 cursor-grab rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring active:cursor-grabbing"
+              >
+                <GripVertical size={16} aria-hidden />
+              </button>
+            )}
+            <div className="flex flex-col">
+              <span>{kindLabel}</span>
+              {sourceLabel && (
+                <span className="text-xs font-normal text-muted-foreground">
+                  {sourceLabel}
+                </span>
+              )}
+            </div>
+          </div>
+          {!editMode && !wallMode && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                type="button"
+                aria-label="Widget options"
+                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+              >
+                <MoreVertical size={16} aria-hidden />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-[160px]">
+                <DropdownMenuItem
+                  onClick={() => setConfigOpen(true)}
+                  aria-label="Configure widget"
+                >
+                  Configure
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => void handleRemove()}
+                  aria-label="Remove widget"
+                  disabled={removing}
+                >
+                  Remove
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </header>
+        {/* Story 3.3 AC4 — body slot dispatches on `entry.type`. Story
+         *  3.4 — in edit-mode the body wrapper is `pointer-events: none`
+         *  + `aria-hidden` so chip clicks / QuickAddInput / kebab opens
+         *  cannot fire while the user lays out the dashboard. */}
+        <div
+          className={`mt-2 min-h-[120px] flex-1 overflow-hidden ${editMode ? 'pointer-events-none opacity-80' : ''}`}
+          aria-hidden={editMode || undefined}
+        >
+          {entry.type === 'list' ? (
+            <ListWidgetBody
+              entry={entry}
+              dataSource={dataSource}
+              wallMode={wallMode}
+            />
+          ) : entry.type === 'metrics' ? (
+            <MetricsWidgetBody entry={entry} dataSource={dataSource} />
+          ) : entry.type === 'calendar' ? (
+            <CalendarWidgetBody
+              entry={entry}
+              dataSource={dataSource}
+              dashboardId={dashboardId}
+              onPatched={onPatched}
+              wallMode={wallMode}
+            />
+          ) : (
+            <TextWidgetBody entry={entry} />
+          )}
+        </div>
+        {editMode && (
+          <button
+            ref={resizeHandle.setNodeRef}
+            {...resizeHandle.listeners}
+            {...resizeHandle.attributes}
+            type="button"
+            aria-label="Resize widget"
+            className="absolute bottom-1 right-1 h-3 w-3 cursor-se-resize rounded-sm border-b-2 border-r-2 border-muted-foreground/40 bg-transparent hover:border-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+          />
+        )}
+      </section>
+      <WidgetConfigDialog
+        dashboardId={dashboardId}
+        entry={entry}
+        open={configOpen}
+        onOpenChange={setConfigOpen}
+        onPatched={onPatched}
+      />
+    </>
+  )
+}

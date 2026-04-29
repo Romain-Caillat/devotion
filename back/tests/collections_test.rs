@@ -226,6 +226,7 @@ async fn graphql_block_query_returns_collection_schema() {
         vec![],
         vec![],
         vec![],
+            None,
     )
     .await
     .unwrap();
@@ -517,6 +518,7 @@ async fn add_property_rejects_when_schema_full() {
             vec![],
             vec![],
             vec![],
+        None,
         )
         .await
         .unwrap();
@@ -570,6 +572,7 @@ async fn add_property_concurrent_calls_serialize_via_for_update_lock() {
                 vec![],
                 vec![],
                 vec![],
+            None,
             )
             .await
         }));
@@ -728,6 +731,7 @@ async fn update_property_tags_round_trip() {
         vec![],
         vec![],
         vec![],
+            None,
     )
     .await
     .unwrap();
@@ -815,6 +819,7 @@ async fn update_property_tags_replaces_not_merges() {
         vec![],
         vec![],
         vec![],
+        None,
     )
     .await
     .unwrap();
@@ -891,6 +896,7 @@ async fn update_property_tags_preserves_name_and_type() {
         vec![],
         vec![],
         vec![],
+            None,
     )
     .await
     .unwrap();
@@ -1225,6 +1231,7 @@ async fn setup_collection_with_schema(pool: &PgPool) -> uuid::Uuid {
             vec![],
             vec![],
             vec![],
+            None,
         )
         .await
         .unwrap();
@@ -1775,6 +1782,7 @@ async fn setup_rich_collection(pool: &PgPool) -> uuid::Uuid {
             vec![],
             vec![],
             vec![],
+            None,
         )
         .await
         .unwrap();
@@ -2834,6 +2842,7 @@ async fn setup_collection_with_select(pool: &PgPool) -> uuid::Uuid {
         vec![],
         vec![],
         vec![],
+            None,
     )
     .await
     .unwrap();
@@ -2855,6 +2864,7 @@ async fn setup_collection_with_date(pool: &PgPool) -> uuid::Uuid {
         vec![],
         vec![],
         vec![],
+            None,
     )
     .await
     .unwrap();
@@ -4384,4 +4394,388 @@ async fn active_view_type_clamps_when_missing_from_pre_29_collection() {
             .and_then(|o| o.get("activeViewType")),
         Some(&serde_json::json!("gallery"))
     );
+}
+
+// ============================================================
+// Story 2.10 — Cross-Database Relations
+// ============================================================
+
+/// Build a POST `/api/blocks/{id}/properties` request with the Story 2.10
+/// `targetCollectionId` field included on the wire.
+fn post_relation_property(
+    collection_id: &str,
+    name: &str,
+    target: &str,
+) -> Request<Body> {
+    Request::builder()
+        .method("POST")
+        .uri(format!("/api/blocks/{collection_id}/properties"))
+        .header("content-type", "application/json")
+        .body(Body::from(
+            serde_json::json!({
+                "name": name,
+                "type": "relation",
+                "targetCollectionId": target,
+            })
+            .to_string(),
+        ))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn create_relation_property_round_trip() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // Source collection (where we'll add the Relation property) + target
+    // collection (the Person CRM database the relation points at).
+    let source = devotion_back::services::collection_service::create_database(&pool)
+        .await
+        .unwrap();
+    let target = devotion_back::services::collection_service::create_database(&pool)
+        .await
+        .unwrap();
+    let app = app(pool);
+
+    let response = app
+        .clone()
+        .oneshot(post_relation_property(
+            &source.id.to_string(),
+            "Owner",
+            &target.id.to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+
+    // Re-read source collection and assert the schema entry shape.
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/blocks/{}", source.id))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let json = read_json(response).await;
+    let schema = json["data"]["properties"]["schema"].as_array().unwrap();
+    let owner = schema
+        .iter()
+        .find(|p| p["name"] == "Owner")
+        .expect("Owner property should be present");
+    assert_eq!(owner["type"], "relation");
+    assert_eq!(owner["targetCollectionId"], target.id.to_string());
+}
+
+#[tokio::test]
+async fn relation_target_must_be_alive_collection() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let source = devotion_back::services::collection_service::create_database(&pool)
+        .await
+        .unwrap();
+    let app = app(pool.clone());
+
+    // Case 1: random uuid → target not found.
+    let bogus = uuid::Uuid::new_v4();
+    let response = app
+        .clone()
+        .oneshot(post_relation_property(
+            &source.id.to_string(),
+            "Ghost",
+            &bogus.to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    assert_eq!(
+        json["error"]["code"],
+        "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND"
+    );
+
+    // Case 2: target is a page (wrong type) → SAME error code (Gap #13:
+    // never tell the client a wrong-type from a non-existent block).
+    let page = devotion_back::services::block_service::create_page(&pool)
+        .await
+        .unwrap();
+    let response = app
+        .oneshot(post_relation_property(
+            &source.id.to_string(),
+            "Wrong",
+            &page.id.to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    assert_eq!(
+        json["error"]["code"],
+        "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND"
+    );
+}
+
+#[tokio::test]
+async fn relation_property_rejects_when_target_field_omitted() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let source = devotion_back::services::collection_service::create_database(&pool)
+        .await
+        .unwrap();
+    let app = app(pool);
+
+    // type=relation but NO targetCollectionId on the wire.
+    let response = app
+        .oneshot(add_property_request(
+            &source.id.to_string(),
+            "Owner",
+            "relation",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+    assert!(
+        json["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("targetCollectionId"),
+        "message = {}",
+        json["error"]["message"]
+    );
+}
+
+#[tokio::test]
+async fn relation_target_field_rejected_on_non_relation_type() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let source = devotion_back::services::collection_service::create_database(&pool)
+        .await
+        .unwrap();
+    let target = devotion_back::services::collection_service::create_database(&pool)
+        .await
+        .unwrap();
+    let app = app(pool);
+
+    // type=number AND targetCollectionId set → rejected.
+    let response = app
+        .oneshot(post_property_with_body(
+            &source.id.to_string(),
+            serde_json::json!({
+                "name": "Bogus",
+                "type": "number",
+                "targetCollectionId": target.id.to_string(),
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let json = read_json(response).await;
+    assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+    assert!(
+        json["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("'relation'"),
+        "message = {}",
+        json["error"]["message"]
+    );
+}
+
+#[tokio::test]
+async fn search_collection_entries_returns_top_50_by_updated_at_desc() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let target = devotion_back::services::collection_service::create_database(&pool)
+        .await
+        .unwrap();
+    // Insert 60 entries so the LIMIT 50 cap is exercised.
+    for i in 0..60 {
+        let title = format!("Person {i:03}");
+        let _entry = devotion_back::services::collection_service::create_entry(
+            &pool,
+            target.id,
+            Some(title),
+            serde_json::Map::new(),
+        )
+        .await
+        .unwrap();
+    }
+
+    let rows = devotion_back::db::blocks::search_collection_entries(
+        &pool, target.id, "", 50, None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        rows.len(),
+        50,
+        "empty query MUST cap at 50 entries (got {})",
+        rows.len()
+    );
+
+    // Title-prefix search returns matching subset.
+    let rows = devotion_back::db::blocks::search_collection_entries(
+        &pool, target.id, "Person 0", 50, None,
+    )
+    .await
+    .unwrap();
+    assert!(
+        rows.iter().all(|r| {
+            r.properties
+                .get("title")
+                .and_then(|t| t.as_str())
+                .map(|s| s.starts_with("Person 0"))
+                .unwrap_or(false)
+        }),
+        "every result must begin with 'Person 0'"
+    );
+}
+
+#[tokio::test]
+async fn search_collection_entries_escapes_like_metacharacters() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let target = devotion_back::services::collection_service::create_database(&pool)
+        .await
+        .unwrap();
+
+    // Fixture: two entries — one with literal `100%`, one without.
+    let _ = devotion_back::services::collection_service::create_entry(
+        &pool,
+        target.id,
+        Some("100% complete".to_string()),
+        Default::default(),
+    )
+    .await
+    .unwrap();
+    let _ = devotion_back::services::collection_service::create_entry(
+        &pool,
+        target.id,
+        Some("Anything else".to_string()),
+        Default::default(),
+    )
+    .await
+    .unwrap();
+
+    // Searching for `100%` MUST match the literal `100%` row only — NOT
+    // every row (which is what would happen if `%` weren't escaped).
+    let rows = devotion_back::db::blocks::search_collection_entries(
+        &pool, target.id, "100%", 50, None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        rows.len(),
+        1,
+        "LIKE-escape failure: query '100%' returned {} rows",
+        rows.len()
+    );
+    assert!(
+        rows[0]
+            .properties
+            .get("title")
+            .and_then(|t| t.as_str())
+            .map(|s| s.starts_with("100%"))
+            .unwrap_or(false)
+    );
+}
+
+#[tokio::test]
+async fn search_collection_entries_excludes_self_id() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let target = devotion_back::services::collection_service::create_database(&pool)
+        .await
+        .unwrap();
+
+    let me = devotion_back::services::collection_service::create_entry(
+        &pool,
+        target.id,
+        Some("Me".to_string()),
+        Default::default(),
+    )
+    .await
+    .unwrap();
+    let _other = devotion_back::services::collection_service::create_entry(
+        &pool,
+        target.id,
+        Some("Someone else".to_string()),
+        Default::default(),
+    )
+    .await
+    .unwrap();
+
+    let rows = devotion_back::db::blocks::search_collection_entries(
+        &pool,
+        target.id,
+        "",
+        50,
+        Some(me.id),
+    )
+    .await
+    .unwrap();
+    assert!(
+        rows.iter().all(|r| r.id != me.id),
+        "self-relation guard must drop the excluded id"
+    );
+}
+
+#[tokio::test]
+async fn blocks_by_ids_returns_alive_only() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // Create three pages, soft-delete one.
+    let p1 = devotion_back::services::block_service::create_page(&pool)
+        .await
+        .unwrap();
+    let p2 = devotion_back::services::block_service::create_page(&pool)
+        .await
+        .unwrap();
+    let p3 = devotion_back::services::block_service::create_page(&pool)
+        .await
+        .unwrap();
+    devotion_back::services::block_service::delete_block(&pool, p2.id)
+        .await
+        .unwrap();
+
+    // Mix in a never-existed id.
+    let bogus = uuid::Uuid::new_v4();
+    let rows = devotion_back::db::blocks::list_blocks_by_ids(
+        &pool,
+        &[p1.id, p2.id, p3.id, bogus],
+    )
+    .await
+    .unwrap();
+    let returned: std::collections::HashSet<uuid::Uuid> =
+        rows.iter().map(|r| r.id).collect();
+    assert!(returned.contains(&p1.id));
+    assert!(!returned.contains(&p2.id), "soft-deleted id must drop");
+    assert!(returned.contains(&p3.id));
+    assert!(!returned.contains(&bogus), "non-existent id must drop");
+}
+
+#[tokio::test]
+async fn blocks_by_ids_rejects_oversized_batch() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let oversized: Vec<uuid::Uuid> = (0..201).map(|_| uuid::Uuid::new_v4()).collect();
+    let err = devotion_back::db::blocks::list_blocks_by_ids(&pool, &oversized)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        devotion_back::error::AppError::ValidationError(_)
+    ));
 }

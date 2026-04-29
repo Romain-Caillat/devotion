@@ -19,6 +19,7 @@ export type BlockKind =
   | 'callout'
   | 'collection'
   | 'collection-view'
+  | 'dashboard'
 
 export interface Block {
   id: string
@@ -40,9 +41,49 @@ export interface Block {
   updatedAt: string
 }
 
-/** Router segment for a block — `database` for collections, `page` otherwise. */
-export function blockRouteSegment(block: Pick<Block, 'type'>): 'database' | 'page' {
-  return block.type === 'collection' ? 'database' : 'page'
+/**
+ * Router segment for a block — `database` for collections,
+ * `dashboard` for dashboards, `page` otherwise.
+ *
+ * The switch is exhaustive over `BlockKind` so any new kind added to
+ * the union (e.g., a future `'workflow'` or `'view-template'`) MUST
+ * be handled here at compile time. The `assertNever` fallthrough
+ * surfaces a TypeScript error on unhandled kinds — the alternative
+ * (`return 'page'` default) would silently route an unknown kind to
+ * `/page/{id}` and 404 on load.
+ */
+export function blockRouteSegment(
+  block: Pick<Block, 'type'>,
+): 'database' | 'page' | 'dashboard' {
+  switch (block.type) {
+    case 'collection':
+      return 'database'
+    case 'dashboard':
+      return 'dashboard'
+    case 'page':
+    case 'text':
+    case 'heading':
+    case 'bullet-list':
+    case 'numbered-list':
+    case 'toggle-list':
+    case 'image':
+    case 'video':
+    case 'embed':
+    case 'code':
+    case 'quote':
+    case 'divider':
+    case 'table':
+    case 'callout':
+    case 'collection-view':
+      return 'page'
+    default: {
+      // Compile-time exhaustiveness guard: if a new kind is added to
+      // BlockKind without a case here, TypeScript flags this assignment.
+      const _exhaustive: never = block.type
+      void _exhaustive
+      return 'page'
+    }
+  }
 }
 
 /** Full router path for a block, e.g. `/page/abc` or `/database/xyz`. */
@@ -287,6 +328,14 @@ export interface Property {
   decorators?: Decorator[]
   behavioralTags?: BehavioralTag[]
   options?: SelectOption[]
+  /**
+   * Story 2.10 — Relation property target collection id. Wire-camelCase
+   * (`targetCollectionId`). REQUIRED on `relation` properties (validated
+   * server-side); MUST be absent on every other type. Read-only from the
+   * frontend's perspective: re-targeting a Relation is destroy-and-recreate
+   * (Story 2.10 AC7).
+   */
+  targetCollectionId?: string
 }
 
 /**
@@ -521,4 +570,203 @@ export function parseViewConfig(properties: Record<string, unknown>): ViewConfig
       : 'table'
 
   return { viewType, filters, sorts, groupBy }
+}
+
+/**
+ * Story 3.2 — widget kinds. Mirrors the Rust `WidgetType` enum
+ * (kebab-case serde values) so payloads round-trip with no
+ * translation. SINGLE SOURCE OF TRUTH — the union, the ordered list,
+ * the labels and the descriptions all derive from `WIDGET_TYPE_DEFS`
+ * (mirrors the `PROPERTY_TYPE_DEFS` precedent earlier in this file).
+ */
+const WIDGET_TYPE_DEFS = [
+  {
+    id: 'list',
+    label: 'List',
+    description: 'Scrollable list of database entries',
+  },
+  {
+    id: 'metrics',
+    label: 'Metrics',
+    description: 'Aggregate count or sum from a database',
+  },
+  {
+    id: 'calendar',
+    label: 'Calendar',
+    description: 'Compact month view of date-tagged entries',
+  },
+  {
+    id: 'text',
+    label: 'Text',
+    description: 'Free-form markdown note',
+  },
+] as const
+
+export type WidgetType = (typeof WIDGET_TYPE_DEFS)[number]['id']
+
+export const ALL_WIDGET_TYPES: readonly WidgetType[] = WIDGET_TYPE_DEFS.map(
+  (d) => d.id,
+)
+
+export const WIDGET_TYPE_LABELS: Record<WidgetType, string> = Object.fromEntries(
+  WIDGET_TYPE_DEFS.map((d) => [d.id, d.label]),
+) as Record<WidgetType, string>
+
+export const WIDGET_TYPE_DESCRIPTIONS: Record<WidgetType, string> = Object.fromEntries(
+  WIDGET_TYPE_DEFS.map((d) => [d.id, d.description]),
+) as Record<WidgetType, string>
+
+/**
+ * Story 3.2 + 3.3 — one entry inside a Dashboard's `properties.layout`.
+ * The wire shape is camelCase and matches the Rust `WidgetLayoutEntry`
+ * struct verbatim (`type` field on the wire is the renamed
+ * `widget_type` Rust field).
+ *
+ * Geometry fields (`x`, `y`, `w`, `h`) carry per-type defaults seeded
+ * by `default_for(...)` in the shared crate (Metrics 1×2, Calendar 4×4,
+ * List 2×3, Text 2×2). Story 3.4 will let the user override via
+ * drag/resize.
+ *
+ * `config` is the per-type opaque bag — `parseTextConfig` /
+ * `parseMetricsConfig` / `parseCalendarConfig` are the typed accessors
+ * for each kind (graceful-degradation posture matching
+ * `parseDashboardLayout`'s).
+ */
+export interface WidgetLayoutEntry {
+  id: string
+  type: WidgetType
+  /**
+   * `null` for Text widgets, UUID string for List/Metrics/Calendar.
+   * The validation rule lives server-side
+   * (`widget_service::validate_new_widget`).
+   */
+  dataSourceId: string | null
+  x: number
+  y: number
+  w: number
+  h: number
+  /**
+   * Story 3.3 — per-type opaque config bag. Rules (server-validated):
+   * - text     → `{ markdown: string }`
+   * - list     → `{}`
+   * - metrics  → `{ aggregate: 'count'|'sum'|'avg'|'min'|'max'; property: string | null }`
+   * - calendar → `{ dateProperty: string | null }`
+   *
+   * Use `parseTextConfig` / `parseMetricsConfig` / `parseCalendarConfig`
+   * rather than direct casts — they default gracefully on shape drift
+   * (mirror of `parseViewConfig`).
+   */
+  config: Record<string, unknown>
+}
+
+/** Story 3.3 — Metrics aggregate union. Mirrors widget_service's allowed set. */
+export type MetricsAggregate = 'count' | 'sum' | 'avg' | 'min' | 'max'
+const METRICS_AGGREGATES: readonly MetricsAggregate[] = [
+  'count',
+  'sum',
+  'avg',
+  'min',
+  'max',
+]
+
+/**
+ * Story 3.2 + 3.3 — typed accessor for a Dashboard's
+ * `properties.layout`. Malformed entries are FILTERED OUT (per-entry,
+ * not whole-array) so a stale row never crashes the dashboard. Same
+ * graceful-degradation posture as `parseViewConfig`.
+ *
+ * `config` is required at the wire level (server-side default seeds it
+ * to `{}`) but Story 3.2 rows on disk lack the field — we coerce a
+ * missing / non-object `config` to `{}` rather than dropping the entry,
+ * so the user never loses a Story 3.2 widget after upgrading.
+ */
+export function parseDashboardLayout(
+  properties: Record<string, unknown>,
+): WidgetLayoutEntry[] {
+  const raw = properties.layout
+  if (!Array.isArray(raw)) return []
+  const out: WidgetLayoutEntry[] = []
+  for (const e of raw) {
+    if (typeof e !== 'object' || e === null) continue
+    const o = e as Record<string, unknown>
+    if (
+      typeof o.id !== 'string' ||
+      typeof o.type !== 'string' ||
+      !(ALL_WIDGET_TYPES as readonly string[]).includes(o.type) ||
+      (o.dataSourceId !== null && typeof o.dataSourceId !== 'string') ||
+      typeof o.x !== 'number' ||
+      typeof o.y !== 'number' ||
+      typeof o.w !== 'number' ||
+      typeof o.h !== 'number'
+    ) {
+      continue
+    }
+    // Coerce missing / non-object config to `{}` so legacy 3.2 rows
+    // (no `config` field on the wire) keep round-tripping cleanly.
+    const config =
+      typeof o.config === 'object' && o.config !== null && !Array.isArray(o.config)
+        ? (o.config as Record<string, unknown>)
+        : {}
+    out.push({
+      id: o.id,
+      type: o.type as WidgetType,
+      dataSourceId: o.dataSourceId as string | null,
+      x: o.x,
+      y: o.y,
+      w: o.w,
+      h: o.h,
+      config,
+    })
+  }
+  return out
+}
+
+/**
+ * Story 3.3 — typed accessor for a Text widget's config. Returns
+ * `{ markdown: '' }` on shape drift (graceful degradation).
+ */
+export function parseTextConfig(config: unknown): { markdown: string } {
+  if (typeof config !== 'object' || config === null) return { markdown: '' }
+  const c = config as Record<string, unknown>
+  return { markdown: typeof c.markdown === 'string' ? c.markdown : '' }
+}
+
+/**
+ * Story 3.3 — typed accessor for a Metrics widget's config. Defaults
+ * to `{ aggregate: 'count', property: null }` on shape drift.
+ */
+export function parseMetricsConfig(config: unknown): {
+  aggregate: MetricsAggregate
+  property: string | null
+} {
+  if (typeof config !== 'object' || config === null) {
+    return { aggregate: 'count', property: null }
+  }
+  const c = config as Record<string, unknown>
+  const aggregate: MetricsAggregate = METRICS_AGGREGATES.includes(
+    c.aggregate as MetricsAggregate,
+  )
+    ? (c.aggregate as MetricsAggregate)
+    : 'count'
+  const property: string | null =
+    typeof c.property === 'string' && c.property.length > 0 ? c.property : null
+  // count + property is invalid server-side; coerce to null defensively
+  // so a stale row never tries to aggregate by a phantom column.
+  if (aggregate === 'count') return { aggregate, property: null }
+  return { aggregate, property }
+}
+
+/**
+ * Story 3.3 — typed accessor for a Calendar widget's config. Defaults
+ * to `{ dateProperty: null }` on shape drift (auto-pick path).
+ */
+export function parseCalendarConfig(config: unknown): { dateProperty: string | null } {
+  if (typeof config !== 'object' || config === null) return { dateProperty: null }
+  const c = config as Record<string, unknown>
+  return {
+    dateProperty:
+      typeof c.dateProperty === 'string' && c.dateProperty.length > 0
+        ? c.dateProperty
+        : null,
+  }
 }

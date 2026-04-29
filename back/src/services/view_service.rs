@@ -372,6 +372,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Amount".to_string(),
@@ -380,6 +381,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Due".to_string(),
@@ -388,6 +390,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Status".to_string(),
@@ -396,6 +399,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
         ]
     }
@@ -632,6 +636,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Status".to_string(),
@@ -640,6 +645,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
             Property {
                 name: "Due".to_string(),
@@ -648,6 +654,7 @@ mod tests {
                 decorators: vec![],
                 behavioral_tags: vec![],
                 options: vec![],
+                target_collection_id: None,
             },
         ]
     }
