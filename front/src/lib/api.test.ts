@@ -175,3 +175,158 @@ describe('api — read-side queries are pinned to network-only', () => {
     ).toHaveLength(2)
   })
 })
+
+// ============================================================
+// Story 4.1 — auth bridge + transparent refresh
+// ============================================================
+
+describe('api auth bridge (Story 4.1)', () => {
+  beforeEach(() => {
+    vi.resetModules()
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('attaches Authorization: Bearer when accessToken is present', async () => {
+    const { registerAuthBridge, listPageTree } = await import('./api')
+    registerAuthBridge({
+      getAccessToken: () => 'test-access-token',
+      refresh: vi.fn(),
+      onUnauthenticated: vi.fn(),
+    })
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    await listPageTree()
+    const init = fetchSpy.mock.calls[0][1] as RequestInit
+    const headers = new Headers(init.headers)
+    expect(headers.get('Authorization')).toBe('Bearer test-access-token')
+    registerAuthBridge(null)
+  })
+
+  it('on 401 calls refresh and retries once with the new token', async () => {
+    const refresh = vi.fn().mockResolvedValue('new-access-token')
+    const onUnauthenticated = vi.fn()
+    const { registerAuthBridge, listPageTree } = await import('./api')
+    registerAuthBridge({
+      getAccessToken: () => 'stale-access-token',
+      refresh,
+      onUnauthenticated,
+    })
+    let call = 0
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+      call += 1
+      if (call === 1) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { code: 'INVALID_ACCESS_TOKEN' } }), {
+            status: 401,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+    })
+    await listPageTree()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    // Second call should use the new token.
+    const secondInit = fetchSpy.mock.calls[1][1] as RequestInit
+    const headers = new Headers(secondInit.headers)
+    expect(headers.get('Authorization')).toBe('Bearer new-access-token')
+    expect(onUnauthenticated).not.toHaveBeenCalled()
+    registerAuthBridge(null)
+  })
+
+  it('on still-401 after refresh, calls onUnauthenticated and throws', async () => {
+    const refresh = vi.fn().mockResolvedValue('newer-token')
+    const onUnauthenticated = vi.fn()
+    const { registerAuthBridge, listPageTree } = await import('./api')
+    registerAuthBridge({
+      getAccessToken: () => 'stale-token',
+      refresh,
+      onUnauthenticated,
+    })
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: 'INVALID_ACCESS_TOKEN' } }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    await expect(listPageTree()).rejects.toThrow()
+    expect(onUnauthenticated).toHaveBeenCalledTimes(1)
+    registerAuthBridge(null)
+  })
+
+  /// Review patch [P10] — single-flight refresh gate. N concurrent
+  /// 401s must share ONE refresh round-trip, not call refresh() N
+  /// times in parallel (which would false-logout N-1 callers because
+  /// of single-use rotation server-side).
+  it('coalesces concurrent 401s into a single refresh call (single-flight)', async () => {
+    const refresh = vi.fn().mockResolvedValue('shared-new-token')
+    const onUnauthenticated = vi.fn()
+    const { registerAuthBridge, listPageTree } = await import('./api')
+    registerAuthBridge({
+      getAccessToken: () => 'stale-token',
+      refresh,
+      onUnauthenticated,
+    })
+    let call = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+      call += 1
+      // First N calls (the parallel original requests) return 401;
+      // each retry after refresh succeeds.
+      if (call <= 3) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { code: 'INVALID_ACCESS_TOKEN' } }), {
+            status: 401,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+    })
+
+    // Three concurrent in-flight requests, all hit 401.
+    await Promise.all([listPageTree(), listPageTree(), listPageTree()])
+    // ONE refresh call total (not three).
+    expect(refresh).toHaveBeenCalledTimes(1)
+    // No false-logout cascade.
+    expect(onUnauthenticated).not.toHaveBeenCalled()
+    registerAuthBridge(null)
+  })
+
+  it('does not retry more than once (regression gate against retry loops)', async () => {
+    const refresh = vi.fn().mockResolvedValue('token-1')
+    const { registerAuthBridge, listPageTree } = await import('./api')
+    registerAuthBridge({
+      getAccessToken: () => 'token-0',
+      refresh,
+      onUnauthenticated: vi.fn(),
+    })
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: 'INVALID_ACCESS_TOKEN' } }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    await expect(listPageTree()).rejects.toThrow()
+    // Exactly two fetch calls: original + one retry. No looping.
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    registerAuthBridge(null)
+  })
+})

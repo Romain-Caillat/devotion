@@ -1,0 +1,173 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import {
+  loginRequest,
+  logoutRequest,
+  refreshRequest,
+  registerAuthBridge,
+  type AuthUser,
+} from './api'
+
+interface AuthState {
+  /** The current user, or null when not authenticated. */
+  user: AuthUser | null
+  /** True while the silent-refresh-on-mount or a login is in flight. */
+  isAuthenticating: boolean
+  /** Last error message from a login / refresh attempt; cleared on success. */
+  error: string | null
+}
+
+interface AuthContextValue extends AuthState {
+  isAuthenticated: boolean
+  login: (email: string, password: string) => Promise<void>
+  logout: () => Promise<void>
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null)
+
+const REDIRECT_EVENT = 'auth-redirect-to-login'
+
+/**
+ * Story 4.1 — central auth state for the React tree.
+ *
+ * - `accessToken` lives in a ref (memory only — NEVER localStorage /
+ *   sessionStorage / IndexedDB). The HttpOnly refresh cookie is the
+ *   only persisted credential; XSS cannot read it. The 15-minute
+ *   access TTL caps the blast radius of a brief in-memory leak.
+ * - On mount, attempts a silent refresh: the cookie may still be
+ *   valid from a previous session. If yes → user is restored without
+ *   asking for credentials. If no → user stays null and `<RequireAuth>`
+ *   sends them to /login.
+ * - Registers an `AuthBridge` with `lib/api.ts` so the request wrapper
+ *   can attach `Authorization: Bearer …` and trigger transparent
+ *   refresh on 401 without importing this module (avoids a cycle).
+ */
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<AuthState>({
+    user: null,
+    isAuthenticating: true,
+    error: null,
+  })
+  const accessTokenRef = useRef<string | null>(null)
+
+  const setSession = useCallback(
+    (user: AuthUser | null, accessToken: string | null) => {
+      accessTokenRef.current = accessToken
+      setState({ user, isAuthenticating: false, error: null })
+    },
+    [],
+  )
+
+  const login = useCallback(
+    async (email: string, password: string) => {
+      setState((s) => ({ ...s, isAuthenticating: true, error: null }))
+      try {
+        const res = await loginRequest(email, password)
+        setSession(res.user, res.access_token)
+      } catch (err) {
+        accessTokenRef.current = null
+        setState({
+          user: null,
+          isAuthenticating: false,
+          error: err instanceof Error ? err.message : 'Login failed',
+        })
+        throw err
+      }
+    },
+    [setSession],
+  )
+
+  const logout = useCallback(async () => {
+    try {
+      await logoutRequest()
+    } catch {
+      // Even if the network logout fails, drop local state — the user
+      // intent is "I want out".
+    }
+    setSession(null, null)
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(REDIRECT_EVENT))
+    }
+  }, [setSession])
+
+  const refresh = useCallback(async (): Promise<string | null> => {
+    try {
+      const res = await refreshRequest()
+      setSession(res.user, res.access_token)
+      return res.access_token
+    } catch {
+      accessTokenRef.current = null
+      setState({ user: null, isAuthenticating: false, error: null })
+      return null
+    }
+  }, [setSession])
+
+  const onUnauthenticated = useCallback(() => {
+    accessTokenRef.current = null
+    setState({ user: null, isAuthenticating: false, error: null })
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(REDIRECT_EVENT))
+    }
+  }, [])
+
+  // Bridge registration — done eagerly + on every change. The bridge
+  // captures stable refs so api.ts doesn't see stale closures.
+  useEffect(() => {
+    registerAuthBridge({
+      getAccessToken: () => accessTokenRef.current,
+      refresh,
+      onUnauthenticated,
+    })
+    return () => {
+      registerAuthBridge(null)
+    }
+  }, [refresh, onUnauthenticated])
+
+  // Silent refresh on mount. Reads the HttpOnly cookie if present.
+  useEffect(() => {
+    let cancelled = false
+    refreshRequest()
+      .then((res) => {
+        if (cancelled) return
+        setSession(res.user, res.access_token)
+      })
+      .catch(() => {
+        if (cancelled) return
+        // No valid session — leave user null, stop the spinner.
+        setState({ user: null, isAuthenticating: false, error: null })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [setSession])
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      ...state,
+      isAuthenticated: state.user !== null,
+      login,
+      logout,
+    }),
+    [state, login, logout],
+  )
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext)
+  if (!ctx) {
+    throw new Error('useAuth must be used inside <AuthProvider>')
+  }
+  return ctx
+}
+
+export const AUTH_REDIRECT_EVENT = REDIRECT_EVENT

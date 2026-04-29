@@ -8,6 +8,11 @@ pub enum AppError {
     NotFound(String),
     ValidationError(String),
     InternalError(String),
+    /// Story 4.1 — auth-related 401 with a structured machine-readable
+    /// code (e.g. `INVALID_CREDENTIALS`, `INVALID_REFRESH_TOKEN`,
+    /// `INVALID_ACCESS_TOKEN`). The body string IS the code so the
+    /// frontend can dispatch by it.
+    Unauthorized(String),
 }
 
 /// Parsed details extracted from a validation-error message. The
@@ -196,6 +201,10 @@ impl IntoResponse for AppError {
                     json!({ "error": { "code": "INTERNAL_ERROR", "message": "An internal error occurred" } }),
                 )
             }
+            AppError::Unauthorized(code) => (
+                StatusCode::UNAUTHORIZED,
+                json!({ "error": { "code": code, "message": "Authentication required." } }),
+            ),
         };
         (status, Json(body)).into_response()
     }

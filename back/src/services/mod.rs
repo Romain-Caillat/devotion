@@ -1,3 +1,4 @@
+pub mod auth;
 pub mod block_service;
 pub mod collection_service;
 pub mod file_service;

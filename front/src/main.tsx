@@ -6,6 +6,7 @@ import App from './App.tsx'
 import { Toaster } from '@/components/ui/sonner'
 import { graphqlClient } from '@/lib/graphql'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
+import { AuthProvider } from '@/lib/auth'
 
 // Apply dark mode based on OS preference
 function applyTheme() {
@@ -36,13 +37,15 @@ createRoot(rootEl).render(
   <StrictMode>
     <ErrorBoundary>
       <UrqlProvider value={graphqlClient}>
-        <App />
-        <Toaster
-          position="bottom-right"
-          richColors
-          closeButton
-          toastOptions={{ duration: 3000 }}
-        />
+        <AuthProvider>
+          <App />
+          <Toaster
+            position="bottom-right"
+            richColors
+            closeButton
+            toastOptions={{ duration: 3000 }}
+          />
+        </AuthProvider>
       </UrqlProvider>
     </ErrorBoundary>
   </StrictMode>,

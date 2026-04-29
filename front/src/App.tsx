@@ -2,6 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { BrowserRouter, Route, Routes, useNavigate, useParams } from 'react-router'
 import { Sidebar, SidebarToggle } from '@/features/sidebar'
 import { EmptyState } from '@/features/editor/EmptyState'
+import { LoginRoute, RequireAuth } from '@/features/auth'
+import { AUTH_REDIRECT_EVENT } from '@/lib/auth'
 import {
   createDashboard,
   createDatabase,
@@ -111,6 +113,20 @@ function Layout() {
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   }, [])
+
+  // Story 4.1 — listen for the auth-redirect-to-login event the
+  // <AuthProvider> dispatches when refresh fails or logout fires.
+  // **Review patch [P7]** — no-op when already on /login (avoids
+  // double-navigate races with <RequireAuth>'s own <Navigate to=
+  // "/login"> that fires on the same auth-state transition).
+  useEffect(() => {
+    const handler = () => {
+      if (window.location.pathname === '/login') return
+      navigate('/login', { replace: true })
+    }
+    window.addEventListener(AUTH_REDIRECT_EVENT, handler)
+    return () => window.removeEventListener(AUTH_REDIRECT_EVENT, handler)
+  }, [navigate])
 
   const handleCreatePage = useCallback(async () => {
     if (creating) return
@@ -370,49 +386,63 @@ function Layout() {
             <Route
               index
               element={
-                pages.length === 0 ? (
-                  <EmptyState
-                    onCreatePage={handleCreatePage}
-                    onCreateDatabase={handleCreateDatabase}
-                    onCreateDashboard={handleCreateDashboard}
-                  />
-                ) : (
-                  // Pages exist — don't show first-run welcome copy. A
-                  // neutral "Pick a page" hint avoids the misleading
-                  // "Nothing here yet" message (audit MEDIUM-3).
-                  <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-                    <p>Select a page, database, or dashboard from the sidebar.</p>
-                  </div>
-                )
+                <RequireAuth>
+                  {pages.length === 0 ? (
+                    <EmptyState
+                      onCreatePage={handleCreatePage}
+                      onCreateDatabase={handleCreateDatabase}
+                      onCreateDashboard={handleCreateDashboard}
+                    />
+                  ) : (
+                    // Pages exist — don't show first-run welcome copy. A
+                    // neutral "Pick a page" hint avoids the misleading
+                    // "Nothing here yet" message (audit MEDIUM-3).
+                    <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+                      <p>Select a page, database, or dashboard from the sidebar.</p>
+                    </div>
+                  )}
+                </RequireAuth>
               }
             />
             <Route
               path="page/:id"
               element={
-                <PageView
-                  onPageUpdated={handlePageUpdated}
-                  onPageCreated={handlePageCreated}
-                  pages={pages}
-                  onSelectPage={handleSelectPage}
-                />
+                <RequireAuth>
+                  <PageView
+                    onPageUpdated={handlePageUpdated}
+                    onPageCreated={handlePageCreated}
+                    pages={pages}
+                    onSelectPage={handleSelectPage}
+                  />
+                </RequireAuth>
               }
             />
             <Route
               path="database/:id"
-              element={<DatabaseView onPageCreated={handlePageCreated} />}
+              element={
+                <RequireAuth>
+                  <DatabaseView onPageCreated={handlePageCreated} />
+                </RequireAuth>
+              }
             />
             <Route
               path="dashboard/:id"
-              element={<DashboardView onPageUpdated={handlePageUpdated} />}
+              element={
+                <RequireAuth>
+                  <DashboardView onPageUpdated={handlePageUpdated} />
+                </RequireAuth>
+              }
             />
             <Route
               path="trash"
               element={
-                <TrashView
-                  onRestored={(page) => {
-                    setPages((prev) => [page, ...prev.filter((p) => p.id !== page.id)])
-                  }}
-                />
+                <RequireAuth>
+                  <TrashView
+                    onRestored={(page) => {
+                      setPages((prev) => [page, ...prev.filter((p) => p.id !== page.id)])
+                    }}
+                  />
+                </RequireAuth>
               }
             />
           </Routes>
@@ -439,6 +469,10 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
+        {/* Story 4.1 — chromeless login route, sibling-of-`/*` so the
+         *  user can reach it without mounting <Layout> (which would
+         *  redirect them right back via <RequireAuth>). */}
+        <Route path="/login" element={<LoginRoute />} />
         {/* Story 3.6 — sibling route bypasses <Layout> entirely so
          *  <Sidebar> / <SearchPalette> / Cmd+/+K key handlers never
          *  mount on the wall surface. Route specificity wins; the

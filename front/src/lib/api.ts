@@ -24,6 +24,83 @@ import {
 const API_BASE = '/api'
 
 /**
+ * Story 4.1 — auth bridge between `<AuthProvider>` and api.ts. The
+ * provider calls `registerAuthBridge` on mount with three functions:
+ *
+ *   - `getAccessToken()` returns the current access token (or null).
+ *   - `refresh()` performs a refresh round-trip and returns the new
+ *     access token (or null on failure).
+ *   - `onUnauthenticated()` is called when refresh fails — the
+ *     provider clears its state + redirects to /login.
+ *
+ * api.ts is provider-shape-agnostic; it only uses the three callbacks.
+ */
+interface AuthBridge {
+  getAccessToken: () => string | null
+  refresh: () => Promise<string | null>
+  onUnauthenticated: () => void
+}
+
+let authBridge: AuthBridge | null = null
+
+/**
+ * Story 4.1 review patch [P1] — single-flight refresh promise. Without
+ * this, N concurrent 401s (e.g. dashboard cold-load fires getPage +
+ * listPageTree + listFilteredCollectionEntries simultaneously, all
+ * with a stale access token) all call `bridge.refresh()` in parallel.
+ * Single-use rotation means only the FIRST succeeds; the other N-1
+ * fail with `INVALID_REFRESH_TOKEN` → `onUnauthenticated()` fires N-1
+ * times → user is forced to /login despite the legitimate refresh
+ * having succeeded. The single-flight memoised promise ensures every
+ * concurrent caller awaits the same refresh round-trip.
+ */
+let inflightRefresh: Promise<string | null> | null = null
+
+export function registerAuthBridge(bridge: AuthBridge | null): void {
+  authBridge = bridge
+  inflightRefresh = null
+}
+
+// ----------- Story 4.1 — auth-specific REST helpers ------------
+
+export interface AuthUser {
+  id: string
+  email: string
+}
+
+export interface LoginResponse {
+  user: AuthUser
+  access_token: string
+  refresh_token: string
+  access_expires_at: string
+}
+
+export async function loginRequest(
+  email: string,
+  password: string,
+): Promise<LoginResponse> {
+  return request<LoginResponse>('/auth/login', {
+    method: 'POST',
+    body: { email, password },
+  })
+}
+
+export async function refreshRequest(
+  refreshTokenFallback?: string,
+): Promise<LoginResponse> {
+  // Browsers send the HttpOnly cookie automatically; native clients
+  // pass the token via body fallback.
+  return request<LoginResponse>('/auth/refresh', {
+    method: 'POST',
+    body: refreshTokenFallback ? { refresh_token: refreshTokenFallback } : undefined,
+  })
+}
+
+export async function logoutRequest(): Promise<void> {
+  await request<void>('/auth/logout', { method: 'POST' })
+}
+
+/**
  * Structured error thrown by every REST + GraphQL client call.
  * Carries the backend's error `code` (and optional `orphanProperty`
  * extracted by `error.rs::classify_validation`) so consumers can
@@ -99,7 +176,16 @@ function isNativeFetchBody(body: unknown): body is BodyInit {
   )
 }
 
-async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
+/**
+ * Story 4.1 — internal helper. Builds the headers / body and runs
+ * `fetch`, attaching the access token from the auth bridge if present.
+ * The `request<T>` wrapper above adds the 401-retry-once layer.
+ */
+async function rawFetch(
+  url: string,
+  options: RequestOptions,
+  accessTokenOverride?: string | null,
+): Promise<Response> {
   const { body: rawBody, headers: rawHeaders, ...rest } = options
   const headers = new Headers(rawHeaders)
   let body: BodyInit | null | undefined
@@ -114,8 +200,55 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
       headers.set('Content-Type', 'application/json')
     }
   }
+  const accessToken =
+    accessTokenOverride !== undefined
+      ? accessTokenOverride
+      : (authBridge?.getAccessToken() ?? null)
+  if (accessToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${accessToken}`)
+  }
 
-  const response = await fetch(`${API_BASE}${url}`, { ...rest, headers, body })
+  // `credentials: 'include'` lets the HttpOnly refresh cookie ride
+  // along on /api/auth/refresh; safe on same-origin REST otherwise.
+  return fetch(`${API_BASE}${url}`, {
+    credentials: 'include',
+    ...rest,
+    headers,
+    body,
+  })
+}
+
+async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
+  let response = await rawFetch(url, options)
+
+  // Story 4.1 — transparent refresh on 401. One-shot only: if the
+  // refresh succeeds we retry the original request once with the new
+  // access token; if the refresh fails OR the retry is still 401, we
+  // emit the redirect-to-login signal and throw. Auth endpoints
+  // themselves bypass this loop to avoid recursion.
+  //
+  // Review patch [P1] — `inflightRefresh` memoises the in-flight
+  // refresh promise so concurrent 401s share ONE refresh round-trip.
+  // Defends against the N-parallel-refresh stampede where single-use
+  // rotation would false-logout N-1 callers.
+  const isAuthEndpoint = url.startsWith('/auth/')
+  if (response.status === 401 && !isAuthEndpoint && authBridge) {
+    const bridge = authBridge
+    if (!inflightRefresh) {
+      inflightRefresh = bridge.refresh().finally(() => {
+        inflightRefresh = null
+      })
+    }
+    const newToken = await inflightRefresh
+    if (newToken) {
+      response = await rawFetch(url, options, newToken)
+      if (response.status === 401) {
+        bridge.onUnauthenticated()
+      }
+    } else {
+      bridge.onUnauthenticated()
+    }
+  }
 
   if (response.status === 204) {
     return undefined as T

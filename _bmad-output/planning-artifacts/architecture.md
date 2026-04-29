@@ -1101,6 +1101,51 @@ unauthenticated API surface (Story 2.2 review). **No new backend code
 paths**, **no new `db/` ↔ `services/` exception** — Story 3.6 is
 frontend-only at the implementation layer.
 
+### User authentication (Story 4.1)
+
+Story 4.1 ships the auth FOUNDATION for Epic 4. **Schema** (migration
+007): `users(id, email, password_hash, created_at, updated_at)` +
+`sessions(id, user_id, refresh_token_hash, access_token_hash,
+refresh_expires_at, access_expires_at, revoked_at, last_used_at,
+created_at)` with partial indexes on the active set. **Hashing**:
+argon2id (RFC 9106) for passwords; HMAC-SHA256 (key from
+`DEVOTION_TOKEN_HMAC_KEY`) for tokens — a DB dump cannot yield raw
+tokens because the hash key is a separate secret. **Three REST
+endpoints** under `/api/auth/{login,refresh,logout}`. Login returns
+both an access_token (15 min, in-memory on the client) and a
+refresh_token (90 days, sent BOTH as a JSON body field for native
+clients AND as `Set-Cookie: refresh_token=…; Path=/api/auth; HttpOnly;
+Secure; SameSite=Lax` for browsers). Refresh is **single-use rotation
+under transaction**: revoke the old session row + insert a new one in
+one tx, so two parallel refreshes can't both succeed and a stolen
+token's reuse fails as soon as the legit user refreshes once.
+**`CallerIdentity` middleware**: extracts the architecture-spec'd
+`{ subject_id, subject_type, device_id, device_level, allowed_*,
+scoped_blocks, expires_at }` shape from a Bearer token if present and
+injects it into `axum::Extension`. The middleware is **LOOSE BY
+DEFAULT**: missing header → request proceeds without the extension
+(keeps Stories 1.x-3.x's 470+ tests passing unchanged); bad / expired
+/ revoked token → hard 401 with a structured `INVALID_ACCESS_TOKEN`
+code. Stories 4.2-4.6 add the strict gate on specific handlers via
+`Extension(caller): Extension<CallerIdentity>` once the permission
+graph + device + guest arms exist to give it teeth. The
+**`bootstrap_from_env`** function on first boot creates a single user
+when `users` is empty AND
+`DEVOTION_BOOTSTRAP_USER_EMAIL` + `DEVOTION_BOOTSTRAP_USER_PASSWORD`
+are set; idempotent on re-boot. Frontend posture: `<AuthProvider>`
+mounts between `<UrqlProvider>` and `<App />`, holds `accessToken` in
+a ref (memory only — never localStorage / sessionStorage / IndexedDB,
+XSS-mitigation textbook posture), runs a silent refresh on mount to
+restore the session if the HttpOnly cookie is still valid, and
+registers an `AuthBridge` (`getAccessToken`, `refresh`,
+`onUnauthenticated`) with `lib/api.ts`. The `request<T>` wrapper
+attaches `Authorization: Bearer …` automatically and runs a one-shot
+401-refresh-retry loop. `/login` is a **SIBLING of `/*`** in `<App>`
+(mirror of Story 3.6's `/wall/:id`); `<RequireAuth>` wraps every
+editing route inside `<Layout>` and redirects unauthenticated users
+to `/login` with `state.from` for post-login redirect-back. The wall
+route stays public (device-token auth lands in Story 4.5).
+
 ### FR Category → Directory Mapping
 
 | FR Category | Backend | Frontend | Shared |

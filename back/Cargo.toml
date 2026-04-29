@@ -25,6 +25,14 @@ infer = "0.16"
 yrs = "0.18"
 yrs-axum = "0.8.2"
 dashmap = "6.1.0"
+# Story 4.1 — auth primitives.
+argon2 = "0.5"
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.8"
+regex = "1"
+tower = "0.5"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

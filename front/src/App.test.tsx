@@ -19,6 +19,26 @@ vi.mock('react-router', async () => {
   }
 })
 
+// Story 4.1 — mock the auth context so existing tests (which expect an
+// authenticated user landing on `/`) keep passing. Individual tests
+// can mutate `mockAuthState` to flip the user to `null` and exercise
+// the unauthenticated path.
+const mockAuthState = {
+  user: { id: 'test-user', email: 'test@example.com' } as
+    | { id: string; email: string }
+    | null,
+  isAuthenticating: false,
+  isAuthenticated: true,
+  error: null as string | null,
+  login: vi.fn(),
+  logout: vi.fn(),
+}
+vi.mock('@/lib/auth', () => ({
+  useAuth: () => mockAuthState,
+  AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  AUTH_REDIRECT_EVENT: 'auth-redirect-to-login',
+}))
+
 // Minimal urql client for tests — subscriptions return empty by default
 const testClient = new Client({
   url: '/api/graphql',
@@ -138,6 +158,11 @@ describe('App', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     navigateSpy.mockClear()
+    // Default state: authenticated user (existing tests assume this).
+    mockAuthState.user = { id: 'test-user', email: 'test@example.com' }
+    mockAuthState.isAuthenticating = false
+    mockAuthState.isAuthenticated = true
+    mockAuthState.error = null
   })
 
   it('renders empty state when no pages', async () => {
@@ -284,6 +309,107 @@ describe('App', () => {
     })
   })
 
+  // ============================================================
+  // Story 4.1 — auth-aware routing tests
+  // ============================================================
+
+  it('/login route renders LoginForm and bypasses Layout (Story 4.1)', async () => {
+    mockAuthState.user = null
+    mockAuthState.isAuthenticated = false
+    const originalPath = window.location.pathname
+    window.history.pushState({}, '', '/login')
+    try {
+      renderApp()
+      await waitFor(() => {
+        expect(
+          screen.getByRole('button', { name: /^log in$/i }),
+        ).toBeInTheDocument()
+      })
+      // No <Sidebar> chrome — the "Pages" heading is owned by
+      // `<Layout>`, which never mounts on /login.
+      expect(screen.queryByText(/^pages$/i)).not.toBeInTheDocument()
+    } finally {
+      window.history.pushState({}, '', originalPath)
+    }
+  })
+
+  it('/page/:id without auth redirects to /login via RequireAuth (Story 4.1)', async () => {
+    mockAuthState.user = null
+    mockAuthState.isAuthenticated = false
+    const originalPath = window.location.pathname
+    window.history.pushState({}, '', '/page/some-page-id')
+    try {
+      renderApp()
+      // RequireAuth renders <Navigate to="/login"> which updates
+      // window.location synchronously. The login form should appear.
+      await waitFor(() => {
+        expect(
+          screen.getByRole('button', { name: /^log in$/i }),
+        ).toBeInTheDocument()
+      })
+    } finally {
+      window.history.pushState({}, '', originalPath)
+    }
+  })
+
+  it('/login when already authenticated triggers a redirect to / (Story 4.1)', async () => {
+    // mockAuthState defaults to authenticated. /login mount should
+    // call navigate('/', replace) via the LoginRoute's useEffect.
+    const originalPath = window.location.pathname
+    window.history.pushState({}, '', '/login')
+    try {
+      renderApp()
+      await waitFor(() => {
+        expect(navigateSpy).toHaveBeenCalledWith('/', { replace: true })
+      })
+    } finally {
+      window.history.pushState({}, '', originalPath)
+    }
+  })
+
+  it('/wall/:id remains accessible without user auth (Story 4.5 territory)', async () => {
+    mockAuthState.user = null
+    mockAuthState.isAuthenticated = false
+    const apiAny = api as unknown as { getPage?: ReturnType<typeof vi.fn> }
+    apiAny.getPage = vi.fn().mockResolvedValue({
+      id: 'wall-d',
+      type: 'dashboard',
+      parentId: null,
+      sortOrder: 0,
+      version: 1,
+      properties: { title: 'Kitchen', layout: [] },
+      encryptionTier: 4,
+      alive: true,
+      createdBy: null,
+      updatedBy: null,
+      createdAt: '2026-04-29T00:00:00Z',
+      updatedAt: '2026-04-29T00:00:00Z',
+    })
+    const originalPath = window.location.pathname
+    window.history.pushState({}, '', '/wall/wall-d')
+    try {
+      renderApp()
+      // Wall route renders even when user is null; the user-token auth
+      // doesn't gate it (Story 4.5 device-token will).
+      await waitFor(
+        () => {
+          expect(
+            screen.getByRole('heading', { level: 1, name: /kitchen/i }),
+          ).toBeInTheDocument()
+        },
+        { timeout: 5000 },
+      )
+      // The login form must NOT have rendered.
+      expect(
+        screen.queryByRole('button', { name: /^log in$/i }),
+      ).not.toBeInTheDocument()
+    } finally {
+      window.history.pushState({}, '', originalPath)
+      document.documentElement.classList.remove('wall')
+    }
+  })
+
+  // ============================================================
   // Story 3.6 — `/wall/:id` is registered as a sibling of the catch-all
   // `/*` route, so it bypasses `<Layout>`'s sidebar / search palette /
   // Cmd+/+K plumbing. The test pushes the wall URL into history,

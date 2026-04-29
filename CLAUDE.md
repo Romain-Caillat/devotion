@@ -377,6 +377,63 @@ new backend code paths:
    `Dashboards cannot be moved yet`); that lands together with the
    collection drag-reorder in a future top-level reorder story.
 
+**Story 4.1 addendum — `users` + `sessions` tables + `CallerIdentity`
+middleware (loose by default) + `/login` route + `<RequireAuth>` guard.**
+Story 4.1 is the foundation of Epic 4 — it ships the auth half (login
+/ refresh / logout / CallerIdentity extraction) without a per-endpoint
+strict-auth gate, so the existing 3.x test surface (489 tests, with
++19 from 4.1) keeps passing while Stories 4.2-4.6 incrementally tighten
+the gate. **Schema (migration 007)**: `users(id, email, password_hash,
+created_at, updated_at)` with a `LOWER(email)` expression index for
+case-insensitive lookup; `sessions(id, user_id, refresh_token_hash,
+access_token_hash, refresh_expires_at, access_expires_at, revoked_at,
+last_used_at, created_at)` with partial indexes on the active set
+(`WHERE revoked_at IS NULL`). Tokens are stored as **HMAC-SHA256
+hashes** (key from `DEVOTION_TOKEN_HMAC_KEY` env, or per-process random
++ warning if missing) so a DB dump never yields raw tokens. Passwords
+are **argon2id** (RFC 9106 / OWASP 2025 recommendation). **Bootstrap
+from env**: on first boot of an empty `users` table, if
+`DEVOTION_BOOTSTRAP_USER_EMAIL` + `DEVOTION_BOOTSTRAP_USER_PASSWORD`
+are set, create one user; idempotent on re-boot. **Three REST endpoints**
+under `/api/auth/{login,refresh,logout}` — login returns
+`{ user, access_token, refresh_token, access_expires_at }` and sets
+`Set-Cookie: refresh_token=…; HttpOnly; Secure; SameSite=Lax;
+Max-Age=7776000` (90 days) for browsers + the same token in the JSON
+body for Tauri / native clients that can't read HttpOnly cookies.
+Refresh is **single-use rotation under transaction** (revoke old +
+insert new in one tx) — defends against refresh-token theft. Logout
+revokes the matching session, returns 204, idempotent. Login uses
+**constant-time** argon2id verify even on unknown-email path (dummy
+verify against a stub hash) — no user-enumeration via timing.
+**`CallerIdentity` middleware**: mounted on the top-level Router; reads
+`Authorization: Bearer …` if present, looks up the matching unrevoked
+session, injects `axum::Extension(CallerIdentity)`. **LOOSE BY
+DEFAULT** — no header → request proceeds without the extension; bad /
+expired / revoked token → hard 401. Stories 4.2+ add the strict gate
+on specific handlers via `Extension(caller): Extension<CallerIdentity>`.
+**Frontend `<AuthProvider>` + `useAuth()` + `<RequireAuth>` + `<LoginRoute>`**:
+provider mounted between `<UrqlProvider>` and `<App />` in `main.tsx`;
+silent refresh on mount populates the user when the cookie is still
+valid; `accessToken` is in **memory only** (refs, never localStorage —
+XSS protection); `apiFetch` (the existing `request<T>` helper) is
+enriched with auto-`Authorization` + transparent 401 refresh-and-
+retry-once via the `registerAuthBridge` indirection (avoids the
+`api.ts` ↔ `lib/auth.tsx` import cycle). `<RequireAuth>` wraps every
+editing route in `<Layout>` (`/`, `/page/:id`, `/database/:id`,
+`/dashboard/:id`, `/trash`); the wall route `/wall/:id` and `/login`
+itself stay public (the wall route gets device-token auth in Story
+4.5, NOT user-token auth). The `/login` route is registered as a
+**SIBLING of `/*`** in `<App>` (mirror of Story 3.6 `/wall/:id`), so
+`<Layout>`'s sidebar / search palette / Cmd+/+K key handlers never
+mount on the login surface. **Explicit cross-cutting deferrals**:
+signup UI, password reset, 2FA / WebAuthn / passkey, biometric unlock
+(Tauri keychain), `CallerIdentity::Device` + `::Guest` arms (4.4 / 4.5),
+per-endpoint strict-auth gate (4.2-4.6), audit log of auth events,
+rate-limiting on login, sessions UI, GraphQL urql `authExchange`. The
+auth endpoints THEMSELVES use `Option<Extension<CallerIdentity>>` to
+avoid the chicken-and-egg of "you need auth to log in"; `logout`
+optionally reads it to identify which session to revoke.
+
 **Story 3.6 addendum — `/wall/:id` chromeless surface + `wallMode`
 prop chain + `html.wall { font-size: 24px }` global scale.** Story 3.6
 ships the household-facing wall display mode: a dedicated `<WallView>`

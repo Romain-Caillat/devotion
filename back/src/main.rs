@@ -4,6 +4,7 @@ mod config;
 mod db;
 mod error;
 mod events;
+mod middleware;
 mod services;
 
 use axum::Router;
@@ -43,6 +44,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::migrate!("./migrations").run(&pool).await?;
     tracing::info!("Database migrations applied successfully");
 
+    // Story 4.1 — bootstrap a single user on first boot when the
+    // `users` table is empty AND DEVOTION_BOOTSTRAP_USER_EMAIL +
+    // DEVOTION_BOOTSTRAP_USER_PASSWORD are set. Idempotent.
+    services::auth::bootstrap_from_env(&pool, &config)
+        .await
+        .map_err(|e| format!("auth bootstrap failed: {e:?}"))?;
+    let auth_state = services::auth::AuthState {
+        pool: pool.clone(),
+        hmac_key: services::auth::resolve_hmac_key(&config),
+    };
+
     // Spawn PostgreSQL LISTEN background task and get the broadcast sender
     let event_sender = events::spawn_block_change_listener(pool.clone());
 
@@ -76,6 +88,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(collab_hub);
 
     let app = Router::new()
+        // Story 4.1 — auth endpoints. Login + refresh + logout. Each
+        // handler reads the AuthState extension; the loose middleware
+        // attaches CallerIdentity when a valid Bearer token is present
+        // (logout uses it to identify the session to revoke).
+        .route("/api/auth/login", post(api::rest::auth::login))
+        .route("/api/auth/refresh", post(api::rest::auth::refresh))
+        .route("/api/auth/logout", post(api::rest::auth::logout))
         .route("/api/health", get(api::rest::health::health))
         .route("/api/ready", get(api::rest::health::ready))
         .route("/api/graphql", {
@@ -218,6 +237,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(pool)
         .merge(collab_router)
         .layer(axum::Extension(schema))
+        // Story 4.1 — `CallerIdentity` extraction layer. LOOSE by
+        // default (no Authorization header → request proceeds without
+        // the extension). A bad / expired / revoked token returns 401.
+        // The AuthState extension is attached BEFORE the middleware
+        // so the middleware can read it.
+        .layer(axum::middleware::from_fn(
+            middleware::auth::caller_identity_middleware,
+        ))
+        .layer(axum::Extension(auth_state))
         .layer(cors)
         // Root HTTP span per request with method, uri, status, latency.
         // Child spans emitted by handlers automatically hang off this

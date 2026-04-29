@@ -561,6 +561,11 @@ fn app_error_to_gql(err: crate::error::AppError) -> async_graphql::Error {
                 |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "INTERNAL_ERROR"),
             )
         }
+        crate::error::AppError::Unauthorized(code) => {
+            async_graphql::Error::new("Authentication required.").extend_with(
+                move |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", code),
+            )
+        }
     }
 }
 
