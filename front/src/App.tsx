@@ -46,6 +46,11 @@ const TrashView = lazy(() =>
 const WallView = lazy(() =>
   import('@/features/dashboard').then((m) => ({ default: m.WallView })),
 )
+// Story 4.4 — chromeless read-only guest surface. Lazy chunk pulls the
+// editor / database / dashboard view chunks it dispatches to.
+const GuestView = lazy(() =>
+  import('@/features/guest').then((m) => ({ default: m.GuestView })),
+)
 
 function Layout() {
   const [pages, setPages] = useState<Block[]>([])
@@ -482,6 +487,27 @@ function App() {
           element={
             <Suspense fallback={<RouteFallback />}>
               <WallView />
+            </Suspense>
+          }
+        />
+        {/* Story 4.4 — PUBLIC guest surface (no <RequireAuth>): no
+         *  account needed to open a shared link. Sibling-of-`/*` so
+         *  <Layout>'s sidebar / search / auth-redirect never mount.
+         *  The nested `/block/:blockId` keeps the token context while
+         *  navigating to in-scope descendants. */}
+        <Route
+          path="/share/:token"
+          element={
+            <Suspense fallback={<RouteFallback />}>
+              <GuestView />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/share/:token/block/:blockId"
+          element={
+            <Suspense fallback={<RouteFallback />}>
+              <GuestView />
             </Suspense>
           }
         />

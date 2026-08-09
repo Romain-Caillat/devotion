@@ -770,3 +770,71 @@ export function parseCalendarConfig(config: unknown): { dateProperty: string | n
         : null,
   }
 }
+
+// =====================================================================
+// Story 4.3 — Permission types (mirror of the backend wire shape).
+// =====================================================================
+
+/**
+ * Relation hierarchy mirroring the backend `Relation` enum. Comparisons
+ * use the array index — `RELATION_LEVELS.indexOf('owner') > .indexOf('viewer')`.
+ */
+export const RELATION_LEVELS = ['viewer', 'commenter', 'editor', 'admin', 'owner'] as const
+export type Relation = (typeof RELATION_LEVELS)[number]
+
+/** `'none'` is the "no access at all" arm of `effectiveRoleOnBlock`. */
+export type EffectiveRole = Relation | 'none'
+
+export type PermissionSubjectType = 'user' | 'group'
+
+/**
+ * Direct-attached permission tuple as returned by GraphQL
+ * `permissionsByObject` and the REST `GET /api/permissions/by-object/{id}`.
+ */
+export interface PermissionTuple {
+  id: string
+  relation: Relation
+  subjectType: PermissionSubjectType
+  subjectId: string
+  /** Server-resolved label — user email or group name (falls back to UUID). */
+  subjectLabel: string
+  grantedBy: string | null
+  createdAt: string
+}
+
+/**
+ * Story 4.4 — an active guest sharing link, as returned by
+ * `GET /api/share-tokens/by-object/{id}`. The raw token is NEVER
+ * surfaced (it exists only as a hash server-side) — the list shows
+ * metadata + a Revoke affordance only.
+ */
+export interface ShareLink {
+  id: string
+  scopedBlocks: string[]
+  expiresAt: string
+  createdAt: string
+  lastUsedAt: string | null
+}
+
+/**
+ * Story 4.4 — the anchor + scope of the current guest session, from
+ * the GraphQL `shareTokenContext` query. Drives `<GuestView>`'s
+ * dispatch to the right read-only view.
+ */
+export interface ShareTokenContext {
+  objectId: string
+  blockType: BlockKind
+  scopedBlocks: string[]
+  expiresAt: string
+}
+
+/** Compare relations by hierarchy. Returns true when `a >= b`. */
+export function relationAtLeast(a: Relation, b: Relation): boolean {
+  return RELATION_LEVELS.indexOf(a) >= RELATION_LEVELS.indexOf(b)
+}
+
+/** Same as `relationAtLeast` but tolerates `'none'` on either side. */
+export function effectiveAtLeast(role: EffectiveRole, threshold: Relation): boolean {
+  if (role === 'none') return false
+  return relationAtLeast(role, threshold)
+}

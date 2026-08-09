@@ -25,10 +25,16 @@ export interface PlateEditorHandle {
 interface PlateEditorProps {
   pageId: string;
   initialContent?: Value;
+  /**
+   * Story 4.4 — render the editor read-only for the guest surface.
+   * Suppresses persistence (no autosave / collab init) and sets
+   * Plate's `readOnly` so no editing affordance is reachable.
+   */
+  readOnly?: boolean;
 }
 
 export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
-  function PlateEditor({ pageId, initialContent }, ref) {
+  function PlateEditor({ pageId, initialContent, readOnly = false }, ref) {
     const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const lastSavedRef = useRef<string>('');
 
@@ -37,7 +43,10 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
     // test. When collab is enabled we pass an empty value and let
     // `yjs.init()` hydrate from the Y.Doc (seeded with `initialContent` on
     // first connect).
-    const collabEnabled = !import.meta.env.VITEST
+    // Story 4.4 — collab (and its WS persistence) is disabled on the
+    // read-only guest surface: a guest must never open a write channel.
+    // The editor hydrates directly from `initialContent` instead.
+    const collabEnabled = !import.meta.env.VITEST && !readOnly
     const editor = usePlateEditor({
       plugins: DevotionEditorKit,
       value: collabEnabled
@@ -143,6 +152,8 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
 
     const handleChange = useCallback(
       ({ value }: { value: Value }) => {
+        // Story 4.4 — never persist from the read-only guest surface.
+        if (readOnly) return;
         const serialized = JSON.stringify(value);
         if (serialized === lastSavedRef.current) return;
 
@@ -160,7 +171,7 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
             });
         }, AUTOSAVE_DELAY);
       },
-      [pageId],
+      [pageId, readOnly],
     );
 
     // Cleanup timer on unmount
@@ -182,7 +193,7 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
           `content-visibility`.
         */}
         <EditorContainer style={{ contain: 'layout paint' }}>
-          <Editor variant="default" aria-label="Page content editor" />
+          <Editor variant="default" aria-label="Page content editor" readOnly={readOnly} />
         </EditorContainer>
       </Plate>
     );

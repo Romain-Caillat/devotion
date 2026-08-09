@@ -1,6 +1,6 @@
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 use axum::response::IntoResponse;
 use devotion_shared::models::property::{
     BehavioralTag, Decorator, OptionColor, SelectOption, SemanticTag,
@@ -13,6 +13,8 @@ use uuid::Uuid;
 
 use super::response::{created, ok};
 use crate::error::AppError;
+use crate::services::auth::CallerIdentity;
+use crate::services::permission_service::PermissionGraphExt;
 use crate::services::{collection_service, view_service};
 
 const MAX_TAG_ARRAY_LEN: usize = 32;
@@ -21,8 +23,18 @@ const MAX_TAG_ARRAY_LEN: usize = 32;
 /// Create a new top-level database (collection block) with the default
 /// `Title` (Text) property in its schema. Returns 201 Created with the
 /// standard `{ data: Block }` envelope.
-pub async fn create_database(State(pool): State<PgPool>) -> Result<impl IntoResponse, AppError> {
-    let block = collection_service::create_database(&pool).await?;
+///
+/// Story 4.2 — when authenticated (CallerIdentity present), the
+/// creator is recorded as `owner` in the permission graph; otherwise
+/// the loose path is taken (no tuple).
+pub async fn create_database(
+    State(pool): State<PgPool>,
+    caller: Option<Extension<CallerIdentity>>,
+    permission_graph: Option<Extension<PermissionGraphExt>>,
+) -> Result<impl IntoResponse, AppError> {
+    let created_by = caller.as_ref().map(|c| c.subject_id);
+    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
+    let block = collection_service::create_database(&pool, created_by, graph).await?;
     Ok(created(block))
 }
 
@@ -332,11 +344,19 @@ pub struct UpdateEntryValuesBody {
 pub async fn create_entry(
     State(pool): State<PgPool>,
     Path(collection_id): Path<Uuid>,
+    permission_graph: Option<Extension<PermissionGraphExt>>,
     body: Result<Json<CreateEntryBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
-    let block =
-        collection_service::create_entry(&pool, collection_id, body.title, body.values).await?;
+    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
+    let block = collection_service::create_entry(
+        &pool,
+        collection_id,
+        body.title,
+        body.values,
+        graph,
+    )
+    .await?;
     Ok(created(block))
 }
 

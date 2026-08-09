@@ -2,6 +2,21 @@
 
 Items identified during Epic 1 gap analysis (2026-04-11) that are deferred to later milestones.
 
+## Deferred from: story-4-4-guest-access-via-shared-links (2026-05-28)
+
+- **Granular entry-level scope picker UI.** The backend `share_tokens.scoped_blocks UUID[]` + `can_guest_access` already support arbitrary multi-block scope; v1's `<ShareDialog>` only mints whole-block scope (`[object_id]`). The PRD Journey-3 "select specific entries" picker is deferred.
+- **Custom expiry date-picker.** v1 ships presets (1h / 24h / 48h / 7d / 30d). A free-form date-time picker is deferred.
+- **Commenter / editor share links.** v1 links are always `viewer` (read-only, FR38). The `share_tokens.relation` column carries the value so a future story can add write-capable links without a migration; the `<GuestView>` write path + `allowed_actions` enforcement land then.
+- **Full audit-log database (FR76).** Story 4.4 ships only `share_tokens.last_used_at` + `tracing::info!` (`share_token.minted/.access/.rejected/.revoked`). The first-class write-protected queryable audit log is Story 4.8.
+- **`/api/blocks/*` REST strict-auth gate flip + full per-resolver User-path GraphQL gate.** Still Story 4.3b'. Story 4.4 gates ONLY the guest-consumed GraphQL read resolvers (additive, no-op for User callers). A guest never hits `/api/blocks/*` (read is GraphQL; there are no guest writes by UX).
+- **Guest file / signed-URL access.** Story 4.9 owns signed-URL file access. A shared page with an image attachment shows a broken/placeholder image for a guest in v1; the `/api/files/*` route gating against the share-token scope is 4.9's job.
+- **Rate-limit on `POST /api/share-tokens`.** Same trusted-LAN posture as the deferred login (4.1) + grant (4.3) rate-limits.
+- **In-flight guest-subscription kill on revoke.** When an owner revokes a link, an already-open `block_changed` WS for that guest keeps its scope-filter (scope is unchanged by revocation). The guest's NEXT HTTP query 401s → `<GuestLinkExpired>` tears down the page (and the subscription). A dedicated live-revocation kill is deferred (parallel of the 4.3 `permissionChanged` channel).
+- **Deep per-cell read-only across the 4 non-Table DB views.** `readOnly` is threaded into all 5 DB view children and guards their create/drag/cell-commit handlers; `<TableView>` additionally hides its inline `+ New` affordance. Comprehensive per-cell read-only chrome (disabling every cell editor's affordance, not just guarding the commit) across Kanban/Calendar/Gallery/Timeline is a refinement. The robust enforcement is the 4.3b' REST write gate, which 404s guest writes server-side regardless of UI.
+- **Encryption-tier intersection for guest links.** Story 4.7. A guest link to a Level-1 (zero-knowledge) block would need the tier ceiling; v1 guest links are only meaningful for Level-2/3 content.
+- **`<DatabaseView>` guest entry-click containment.** A guest clicking into a DB entry may route to `/page/{id}` (outside the guest surface → `/login`). No data leak (the backend gate 404s out-of-scope reads), but the UX could keep navigation inside `/share/:token/block/:id`. Deferred.
+
+
 ## Plate.js v53 migration analysis (added 2026-04-27)
 
 **Current**: `platejs@52.3.21`, `@platejs/yjs@52.3.10` — **Latest**: `53.0.0` (published 2026-04-23, 48 packages bumped together).
@@ -111,6 +126,51 @@ These are low-cost optimisations that don't need a dedicated story; pick them up
 - **IoT toggle widget tap interactions.** When IoT widgets land (Epic 6 / J2 milestone per PRD), they own their own wall-mode tap surface (toggle a light, open/close a relay). Out of Epic 3 scope; no widget type exists today.
 - **Per-tablet wake-lock + screen-saver bypass.** Long-running wall display on iOS/Android needs `navigator.wakeLock?.request('screen')` to keep the display on. Browser support is uneven (Safari iOS supports it via PWA installation prompt; Firefox does not). Cosmetic for v1; defer until a real iPad is mounted on a stand and the screen-off problem is reported.
 - **NFR22 compliance for standard-mode `<QuickAddInput>` (44 px touch target floor).** Story 3.6 leaves standard-mode height byte-identical (no `min-h` added when `wallMode === false`). The 44 px mobile floor compliance is a cross-cutting concern that should land in a dedicated NFR22 polish pass touching every interactive element below 44 px (`<QuickAddInput>` is one of several). Out of scope here to keep the wall-mode story tightly scoped.
+
+## Deferred from: code review of story-4-2-permission-graph-and-inheritance (2026-04-29)
+
+3-layer adversarial review on the Story 4.2 diff. ~30 raw findings → 4 patches applied (H1 child-parent rewrite, H2 cycle test, M1 `#[repr(u8)]` on Relation, M3 preserve canonical SQL id on add_tuple) + 3 new tests (cycle, move_page hook, child-parent rewrite) / 12 deferred / 5 dismissed.
+
+### Defer
+
+- **Block-creation paths beyond the auto-owner trio (`create_entry`, `duplicate_page`, content-block inserts inside Plate, etc.) do NOT mirror new blocks into the in-memory graph.** Real gap (B2). Manifests once Story 4.3 wires the strict-auth gate: an entry created in a database the user owns will fail `can_access(user, entry, Editor)` because `parents[entry]` is missing in the graph, even though the SQL row's `parent_id` is set. Repaired by `build_from_db` on next reboot. Defer to Story 4.3 as part of "extend every `db::blocks::create_block` call site to take `Option<&PermissionGraph>` and mirror into the graph". The same Story 4.3 PR introduces the strict-auth gate that triggers the bug, so they must land together.
+- **`restore_page` does NOT call `graph.add_block` after the SQL UPDATE.** Real gap (B3) — the spec narrative claimed it does but no such call was wired. Same downstream effect as B2: a restored block has no graph entry until the next reboot's `build_from_db`. Defer alongside B2 to Story 4.3's wider mirroring sweep.
+- **`set_owner_on_create` failure leaves the block with no owner tuple.** Dev-acknowledged design choice (Task 7.1: "log error but do NOT roll back the block — the block exists with no tuple, recoverable"). Concrete recovery: Story 4.3's retroactive backfill assigns orphan blocks to the bootstrap user as `owner`. Document explicitly in 4.3's spec as a load-bearing dependency.
+- **`granted_by` has no FK on `users(id)`.** Migration 008 line 28 makes `granted_by UUID` (no REFERENCES). When Story 4.x ships user deletion, every tuple granted by the deleted user keeps a dangling pointer; Story 4.3's recursive cascade-revoke walks `granted_by` and skips dead ones gracefully today, but the schema is loose. Add `REFERENCES users(id) ON DELETE SET NULL` in a 4.3+ migration once user deletion is a real surface.
+- **`permissions.subject_id` for `subject_type='group'` has no FK on `groups(id)`.** When groups land for real (4.3 / 4.5), tuples referencing now-missing groups silently treat the group as having zero members. Add an explicit cleanup hook (`DELETE FROM permissions WHERE subject_type='group' AND subject_id = $1`) when group hard-delete is exposed.
+- **No end-to-end test asserting `create_page(child)` populates the graph.** The current `set_owner_on_create_grants_inheritance_to_children` test scaffolds the parent-child relationship manually with `graph.add_block(child, Some(parent))`. A true end-to-end test that goes through `create_page` and asserts inheritance through child blocks would surface B2. Add when Story 4.3 lands the broader mirroring sweep.
+- **`MAX_DEPTH = 64` magic number.** Lives in `permission_service.rs:41`. Doc comment exists; consider promoting to a `const` referenced from architecture.md so a future rationale change auto-propagates.
+- **`#![allow(dead_code)]` at the module level on `permission_service.rs`.** Hides genuine dead code from future stories. Replace with per-fn `#[allow(dead_code)]` when Story 4.3 consumes most of the surface.
+- **`tracing::info!` in `build_from_db` pollutes test output.** Many tests call it. Consider gating behind `cfg(not(test))` or downgrading to `debug!`.
+- **Axum extractor ordering robustness.** `move_page` handler has `Json(body)` last (correct); a future copy-paste could insert another extractor after `Json` and silently break. Cosmetic; consider an integration test fixture that POSTs a body to verify extractor compose holds.
+- **`db::permissions::TupleRow` is `pub` but only consumed by `build_from_db`.** Tighten to `pub(crate)`.
+- **Race-resistance test for parallel `set_owner_on_create` on the same block.** Today the SQL `ON CONFLICT DO UPDATE` is atomic and the in-memory `add_tuple` dedupes correctly, so two parallel calls converge — but no test gates the property. Add a `tokio::join!` test in 4.3+ when Grant primitives become hot.
+
+### Dismiss
+
+- ~~Concurrency races on `set_owner_on_create`~~ — SQL `ON CONFLICT DO UPDATE` is atomic; the in-memory `add_tuple` dedupes on `(relation, subject_type, subject_id)`. Two parallel calls converge to the same end state.
+- ~~`tokio::sync::RwLock` choice~~ — async-friendly, no `await` held under read in `can_access`. Appropriate.
+- ~~Layering rule preserved~~ — `db/permissions.rs` is a pure SQL adapter; the kind-aware mapping lives in services. No new `db/` ↔ `services/` exception.
+- ~~UNIQUE constraint exhaustive~~ — `(object_id, relation, subject_type, subject_id)` is the right grain (a user can have multiple distinct relations against the same block; not exclusive).
+- ~~Subject-type collision (User UUID == Group UUID)~~ — astronomically unlikely with `gen_random_uuid()`; the `subject_type` discriminant disambiguates regardless.
+
+## Deferred from: story-4-2-permission-graph-and-inheritance (2026-04-29)
+
+- **Per-endpoint strict-auth gate on `/api/blocks/*` (Story 4.3).** Story 4.2 ships the resolver primitive (`can_access`) and the auto-owner-on-create hook, but does NOT mount the gate at the production main.rs level. Reason: without Story 4.3's Grant primitive a logged-in user has no way to give themselves access to existing blocks, so a strict gate today would 404 every page in the UI. Story 4.3 lands Grant + Sharing + cascade revoke AND the gate as one cohesive change.
+- **Retroactive permission backfill for pre-4.2 blocks.** Every block created during Stories 1.x-3.x has no owner tuple (`created_by` was always None). Story 4.3's migration assigns those rows to the bootstrap user as `owner` so existing households don't lose access on the cut-over.
+- **`<ShareDialog>` UI + `POST /api/permissions` + `DELETE /api/permissions/{id}` + cascade revoke (Story 4.3).** The full grant/revoke surface lands as one story; Story 4.2 ships only the resolver.
+- **GraphQL `permissionsByObject(object_id)` query (Story 4.3).** Reads the current access list for the share dialog. Mirror of `db::permissions::insert_tuple` on the read side.
+- **GraphQL subscription permission filtering (Story 4.3).** Closes the long-standing `back/src/api/graphql/mod.rs:513` SECURITY TODO. The graph + `can_access` exist today; the integration into the subscription fan-out lands when the strict-auth gate does.
+- **`CallerIdentity::Device` ∩ Permissions intersection (Story 4.6).** Restricted devices are constrained by `allowed_databases` in `CallerIdentity`, NOT by tuples — Story 4.6 wires `effective_access = User_perms ∩ Device_allowlist`.
+- **`CallerIdentity::Guest` scope resolution (Story 4.4).** Guest links carry a `scoped_blocks: Vec<Uuid>` field on the share token; the read path `can_guest_access(scoped_blocks, target_block)` is a separate primitive from the user-tuple resolver.
+- **Encryption tier intersection (Story 4.7).** A user can have `Owner` on a Tier 1 (zero-knowledge) database but a restricted device with `has_zk_key = false` won't decrypt the content. The architecture's "effective access = User perms ∩ Device perms ∩ Encryption tier accessibility" math is Story 4.7's surface.
+- **Audit logging of permission changes (Story 4.8).** Every `add_tuple` / `remove_tuple` call should emit an audit-log entry once the audit-log database lands. Today the `granted_by` column gives a partial trail.
+- **Live `/api/admin/permissions/rebuild` endpoint.** A boot-only rebuild is the v1 posture. If operational drift between PostgreSQL and the in-memory graph is suspected, the only recovery today is to restart the backend. A live admin-only endpoint that calls `PermissionGraph::build_from_db` and atomically swaps the inner state would close that gap.
+- **Multi-instance graph sync via PostgreSQL LISTEN/NOTIFY (J5).** Single backend instance per deployment in v1; once the J5 multi-device milestone introduces multi-instance backends (read replicas / blue-green deploys), tuple mutations must broadcast over a PostgreSQL `permission_changes` channel so every instance updates its in-memory graph.
+- **`groups` UI + auto-creation of `group:foyer` for households (Story 4.3 / 4.5).** The `groups` and `group_members` tables exist in 4.2 but are unpopulated. Story 4.3 adds the Share dialog's "household" mode which auto-creates / reuses the foyer group; Story 4.5 hooks device pairing into household membership.
+- **Cycle detection in graph mutators.** Today the `MAX_DEPTH = 64` cap is the safety belt against a future bug introducing a parent cycle. A structural validation that refuses cycle-introducing `set_block_parent` calls at write time would catch the bug at the cause site instead of the read site. Cheap insurance, not a v1 priority.
+- **`object_type='view'` permissions (per-view ACL).** The schema already accepts `object_type` other than `'block'`; a future "view-level access" feature (e.g. "Lina can see the Calendar view but not the Table view of the Factures database") would consume that column. No UI today.
+- **Rebuild graph on `restore_page` (currently relies on graph still holding the soft-deleted block).** Restored blocks already are in the graph because soft-delete doesn't drop them; this works today. If a future change makes soft-delete drop the graph entry, `restore_page` must re-add it.
 
 ## Deferred from: story-4-1-user-authentication-and-token-management (2026-04-29)
 
@@ -375,3 +435,117 @@ Pre-existing to Story 3.1; Story 3.2 inherits. Tracked here so the next sprint's
 - **Mobile-specific UI** — bottom nav, FAB capture, swipe actions, simplified toolbar. Target: J3 (mobile milestone).
 - **Notion-style automations** — database triggers + actions. Target: J5+ (automation milestone).
 - **Connections / integrations** — Slack, GitHub, Google Drive, etc. Target: post-MVP plugin system.
+
+## Deferred from: story-4-3-permission-sharing-grant-and-cascade-revocation (2026-05-12)
+
+Story 4.3 ships in four phases (4.3a/b/c/d) due to scope. The
+following deltas are recognised at story-close but not in the merged
+implementation; each is tracked here so the next story (or session)
+can pick it up directly.
+
+### 4.3b' — Strict-auth gate flip on `/api/blocks/*` + per-existing-resolver GraphQL gate
+
+Story 4.3's spec requires every handler under `/api/blocks/*` AND
+every read-side GraphQL resolver (`block`, `pages`,
+`collectionEntries`, `defaultCollectionView`, `collectionViews`,
+`collectionViewByViewType`, `searchCollectionEntries`,
+`blocksByIds`) to gate on `Extension(caller): Extension<CallerIdentity>`
++ `ensure_can_read` / `ensure_can_write`. The mechanical work was
+deferred because flipping the gate forces a refactor of ~110 existing
+tests in `back/tests/blocks_test.rs` + `back/tests/collections_test.rs`:
+every test router needs to mount `Extension<CallerIdentity>` +
+`Extension<PermissionGraphExt>`; every fixture block created via the
+service layer needs an owner tuple for the test caller so subsequent
+GET/PATCH/DELETE round-trips don't 404. The new
+`back/tests/common/auth.rs` helper (`mount_router_with_auth`) lands
+alongside the gate flip.
+
+The `permission_service::ensure_can_read` /
+`ensure_can_write` helpers ship in 4.3a flagged `#[allow(dead_code)]`
+specifically so the gate flip is a one-shot when 4.3b' starts: add
+the call sites + the test refactor in one cohesive landing. Keep
+the `Option<Extension<CallerIdentity>>` posture on the handler
+extractors (paired with `caller_or_unauthorized`) — strict
+`Extension<CallerIdentity>` would 500 on missing data instead of
+401, and the loose-Option-then-helper shape is the project precedent
+established in `back/src/api/rest/permissions.rs` (4.3a).
+
+### Last-owner protection — parent-chain-aware variant
+
+Story 4.3's `revoke` refuses to remove the only User-Owner tuple
+DIRECTLY attached to a block. The parent-chain-aware variant — "any
+owner anywhere up the parent chain via inheritance" — is intentionally
+deferred. The v1 posture is conservative: a direct-owner tuple is
+always required at the level it was created. Inheritance from a
+parent does NOT grant orphan protection. A future story can extend
+the check to walk the chain.
+
+### 4.3 cascade — pathological-case tests
+
+The cascade visit cap (`MAX_CASCADE_VISITS = 256`) and the cycle-
+defence visited-set are not exercised by an engineered pathological
+test in 4.3a. The code path is covered defensively in the cascade
+loop; a dedicated test that builds a 257-deep granted_by chain via
+SQL fixtures lands when 4.3b' refactors the test surface.
+
+### Subscription `block_changed` DELETE-event v1 gap
+
+Per the `block_changed` filter, DELETE events for a block the caller
+could formerly see are NOT delivered (the block is gone from the
+graph; `can_access` returns false). The frontend recovers via the
+next page reload. A future story can extend `BlockChangeEvent` with
+the block's `parent_id` (recorded at delete time) so subscribers with
+access to the parent still receive the DELETE notification.
+
+### Permission-change live subscription (`permissionChanged`)
+
+The `<ShareDialog>` v1 cross-tab grant/revoke sync uses a 5-second
+poll while the dialog is open. A dedicated `permissionChanged`
+subscription channel (filtered by the same `can_access` gate as
+`block_changed`) is deferred to a future story focused on the
+sharing UX.
+
+### `pages` resolver — SQL-pushdown of the permission filter
+
+The per-existing-resolver gating (Task 9.3, deferred to 4.3b') filters
+the `pages` resolver result in-memory after the SQL fetch. For the v1
+workspace sizes (≤ 1k blocks) this is sub-millisecond. The SQL
+pushdown — an `EXISTS` join against `permissions` + the inheritance
+walk encoded as a recursive CTE — is the perf-pass deferred until
+workspaces grow past ~10k blocks.
+
+### `move_page` cross-permission validation
+
+Moving a page under a parent the caller can't see still works today
+if the caller has Admin on both source and target. A future story
+can tighten this if cross-permission moves prove confusing in
+practice.
+
+### `<GuestView>` + time-limited sharing links
+
+The `<ShareDialog>` section 3 ("Share via link") is a placeholder
+naming Story 4.4 as the owner. Story 4.4 adds `signed_share_token`
+minting + `/api/share-tokens` endpoints + `CallerIdentity::Guest` +
+the read-only `<GuestView>` component.
+
+### Device-token auth for the wall
+
+The wall surface (`/wall/:id`) is unauthenticated in v1; anyone with
+the URL can render the dashboard read-only. Story 4.5 introduces the
+`devices` table + QR pairing + `CallerIdentity::Device` arm. Story
+4.6 adds `User_perms ∩ Device_allowlist`.
+
+### `effectiveRoleOnBlock` — caching
+
+The `useEffectiveRole(blockId)` hook fires one GraphQL query per
+mount with no caching. Each view that mounts a ShareDialog trigger
+makes one round-trip on every navigation. Acceptable in v1 (query
+latency ≪ 50ms on a LAN). A urql-cached version can land when the
+sharing UX matures.
+
+### Admin endpoint `/api/admin/permissions/rebuild`
+
+The `PermissionGraph::build_from_db` boot-time loader is idempotent
+and can be re-run on demand to recover from operational drift. A
+future admin endpoint `POST /api/admin/permissions/rebuild` would
+expose it without a server restart.

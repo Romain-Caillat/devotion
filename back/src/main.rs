@@ -55,11 +55,40 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         hmac_key: services::auth::resolve_hmac_key(&config),
     };
 
+    // Story 4.2 — load the in-memory permission graph from the
+    // `permissions` + `groups` + `group_members` tables and the
+    // alive subset of `blocks`. The graph is the canonical resolver
+    // source-of-truth for `can_access(user_id, block_id, required)`;
+    // service-layer hooks (block create / move / permanent delete +
+    // tuple grant / revoke + group member add / remove) keep it in
+    // sync incrementally between rebuilds.
+    let permission_graph = std::sync::Arc::new(
+        services::permission_service::PermissionGraph::build_from_db(&pool)
+            .await
+            .map_err(|e| format!("permission graph load failed: {e:?}"))?,
+    );
+
+    // Story 4.3 — retroactive owner backfill. Idempotent across reboots
+    // via the `permissions (object_id, relation, subject_type,
+    // subject_id) UNIQUE` constraint; gated on `users` having exactly
+    // one row so a multi-user setup never silently re-assigns ownership.
+    let backfilled = services::permission_service::backfill_orphan_owners(&pool, &permission_graph)
+        .await
+        .map_err(|e| format!("permission graph backfill failed: {e:?}"))?;
+    if backfilled > 0 {
+        tracing::info!(
+            "Retroactive owner backfill: assigned {backfilled} pre-4.2 root blocks to bootstrap user"
+        );
+    }
+
     // Spawn PostgreSQL LISTEN background task and get the broadcast sender
     let event_sender = events::spawn_block_change_listener(pool.clone());
 
-    // Build GraphQL schema with both pool and event sender as context data
-    let schema = api::graphql::build_schema(pool.clone(), event_sender);
+    // Build GraphQL schema. Story 4.3 — also stuffs the in-memory
+    // permission graph into the schema data so per-resolver caller-aware
+    // gating + the `block_changed` subscription filter can call
+    // `graph.can_access(...)` directly.
+    let schema = api::graphql::build_schema(pool.clone(), event_sender, permission_graph.clone());
 
     // Real-time collaboration hub — one y-sync BroadcastGroup per page
     let collab_hub = collab::CollabHub::new();
@@ -234,6 +263,56 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/files/{id}", get(api::rest::files::get_file))
         .route("/api/unfurl", get(api::rest::unfurl::unfurl_url))
+        // Story 4.3 — permission grant / revoke / list endpoints.
+        // Strict-auth: every handler resolves `caller_or_unauthorized`
+        // on entry. The `Arc<PermissionGraph>` extension is attached
+        // below at the router level so service calls can mirror SQL
+        // writes into the in-memory graph.
+        .route(
+            "/api/permissions",
+            post(api::rest::permissions::grant),
+        )
+        .route(
+            "/api/permissions/{tuple_id}",
+            axum::routing::delete(api::rest::permissions::revoke),
+        )
+        .route(
+            "/api/permissions/by-object/{object_id}",
+            get(api::rest::permissions::list_by_object),
+        )
+        // Story 4.3 — household group + membership endpoints.
+        .route(
+            "/api/groups/household",
+            post(api::rest::permissions::create_household),
+        )
+        .route(
+            "/api/groups/household/members",
+            get(api::rest::permissions::list_household_members),
+        )
+        .route(
+            "/api/groups/{group_id}/members",
+            post(api::rest::permissions::add_member),
+        )
+        .route(
+            "/api/groups/{group_id}/members/{user_id}",
+            axum::routing::delete(api::rest::permissions::remove_member),
+        )
+        // Story 4.3 — v1 user picker (minimal {id, email} list).
+        .route("/api/users", get(api::rest::permissions::list_users))
+        // Story 4.4 — guest sharing-link endpoints. Strict-auth +
+        // user-only (a guest can't mint/manage links).
+        .route(
+            "/api/share-tokens",
+            post(api::rest::share_tokens::create),
+        )
+        .route(
+            "/api/share-tokens/by-object/{object_id}",
+            get(api::rest::share_tokens::list_by_object),
+        )
+        .route(
+            "/api/share-tokens/{token_id}",
+            axum::routing::delete(api::rest::share_tokens::revoke),
+        )
         .with_state(pool)
         .merge(collab_router)
         .layer(axum::Extension(schema))
@@ -246,6 +325,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             middleware::auth::caller_identity_middleware,
         ))
         .layer(axum::Extension(auth_state))
+        // Story 4.2 — `Arc<PermissionGraph>` extension. Handlers that
+        // create / move / permanent-delete blocks extract this as
+        // `Option<Extension<PermissionGraphExt>>` and forward it into
+        // the service layer so the in-memory graph stays consistent
+        // with PostgreSQL after each lifecycle event.
+        .layer(axum::Extension(permission_graph.clone()))
+        // Story 4.4 — origin for building guest share-link URLs.
+        .layer(axum::Extension(api::rest::share_tokens::FrontendOrigin(
+            config.resolve_frontend_origin(),
+        )))
         .layer(cors)
         // Root HTTP span per request with method, uri, status, latency.
         // Child spans emitted by handlers automatically hang off this
@@ -263,9 +352,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 async fn graphql_handler(
     schema: axum::Extension<api::graphql::DevotionSchema>,
+    caller: Option<axum::Extension<services::auth::CallerIdentity>>,
     req: async_graphql_axum::GraphQLRequest,
 ) -> async_graphql_axum::GraphQLResponse {
-    schema.execute(req.into_inner()).await.into()
+    // Story 4.3 — bridge the axum `CallerIdentity` extension (mounted
+    // by Story 4.1's loose middleware) into the GraphQL request as
+    // `Option<CallerIdentity>` context data so resolvers can read it.
+    let mut req = req.into_inner();
+    let caller_opt: Option<services::auth::CallerIdentity> = caller.map(|axum::Extension(c)| c);
+    req = req.data::<Option<services::auth::CallerIdentity>>(caller_opt);
+    schema.execute(req).await.into()
 }
 
 #[cfg(debug_assertions)]

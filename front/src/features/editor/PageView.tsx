@@ -12,6 +12,9 @@ import { PageCover } from './PageCover'
 import { PageMenu } from './PageMenu'
 import type { DevotionEditor } from './plate-editor-kit'
 import { Breadcrumbs } from '@/features/sidebar/Breadcrumbs'
+import { ShareDialog, useEffectiveRole } from '@/features/permissions'
+import { Button } from '@/components/ui/button'
+import { effectiveAtLeast } from '@/lib/types'
 import { toast } from 'sonner'
 import type { Value } from 'platejs'
 
@@ -107,10 +110,30 @@ interface PageViewProps {
   onPageCreated?: (block: Block) => void
   pages?: Block[]
   onSelectPage?: (id: string) => void
+  /**
+   * Story 4.4 — read-only guest surface. Suppresses every editing
+   * affordance (Share button, slash-menu sub-page creation, title
+   * autosave) and renders the editor + title statically.
+   */
+  readOnly?: boolean
+  /**
+   * Story 4.4 — explicit block id override for the guest surface,
+   * which mounts this view outside the `/page/:id` route (no `:id`
+   * route param). When provided, takes precedence over `useParams`.
+   */
+  blockId?: string
 }
 
-export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPage }: PageViewProps) {
-  const { id } = useParams<{ id: string }>()
+export function PageView({
+  onPageUpdated,
+  onPageCreated,
+  pages = [],
+  onSelectPage,
+  readOnly = false,
+  blockId,
+}: PageViewProps) {
+  const { id: routeId } = useParams<{ id: string }>()
+  const id = blockId ?? routeId
   // `location.state.focusTitle` is set by `App.handleRenamePage` so we
   // can focus the title input deterministically on first render —
   // replaces the old `setTimeout(100) + window event` race.
@@ -130,6 +153,11 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
   // (not plumbed through the main GraphQL query) because ordinary pages
   // never need this data and urql caches the parent across reloads.
   const [parentCollection, setParentCollection] = useState<Block | null>(null)
+  // Story 4.3 — Share dialog state. The trigger button renders only
+  // when the caller has ≥ Admin on this page (server-resolved).
+  const [shareOpen, setShareOpen] = useState(false)
+  const effectiveRole = useEffectiveRole(id ?? null)
+  const canShare = effectiveAtLeast(effectiveRole, 'admin')
 
   useEffect(() => {
     if (!id) return
@@ -196,6 +224,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
   }, [onPageUpdated])
 
   useEffect(() => {
+    if (readOnly) return
     if (!id || !page) return
     const currentTitle = title
     if (currentTitle === lastSavedTitle.current) return
@@ -216,7 +245,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
     }, AUTOSAVE_DELAY)
 
     return () => clearTimeout(timer)
-  }, [id, title, page])
+  }, [id, title, page, readOnly])
 
   // Listen for sub-page creation from slash menu. `movePage` is now a
   // static import at the top of this file rather than a dynamic
@@ -348,25 +377,51 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
                 })
             }}
           />
-          <PageMenu
-            title={title || 'Untitled'}
-            onExportMarkdown={() => editorRef.current?.serializeMarkdown() ?? ''}
-            onExportHtml={() => editorRef.current?.serializeHtml() ?? ''}
-            onImportMarkdown={(md) => editorRef.current?.replaceWithMarkdown(md)}
-            onImportHtml={(html) => editorRef.current?.replaceWithHtml(html)}
-          />
+          <div className="flex items-center gap-1">
+            {canShare && id && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShareOpen(true)}
+                data-testid="page-share-trigger"
+              >
+                Share
+              </Button>
+            )}
+            <PageMenu
+              title={title || 'Untitled'}
+              onExportMarkdown={() => editorRef.current?.serializeMarkdown() ?? ''}
+              onExportHtml={() => editorRef.current?.serializeHtml() ?? ''}
+              onImportMarkdown={(md) => editorRef.current?.replaceWithMarkdown(md)}
+              onImportHtml={(html) => editorRef.current?.replaceWithHtml(html)}
+            />
+          </div>
         </div>
-        <input
-          ref={titleRef}
-          type="text"
-          value={title}
-          // setState setters are stable across renders, so we can pass
-          // the update inline — no useCallback wrapper needed.
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Untitled"
-          className="w-full rounded-md border-none bg-transparent px-1 text-4xl font-bold tracking-tight text-foreground outline-none placeholder:text-muted-foreground focus:bg-muted/40"
-          aria-label="Page title"
-        />
+        {id && (
+          <ShareDialog
+            open={shareOpen}
+            onOpenChange={setShareOpen}
+            objectId={id}
+            objectKindLabel="page"
+          />
+        )}
+        {readOnly ? (
+          <h1 className="w-full px-1 text-4xl font-bold tracking-tight text-foreground">
+            {title || 'Untitled'}
+          </h1>
+        ) : (
+          <input
+            ref={titleRef}
+            type="text"
+            value={title}
+            // setState setters are stable across renders, so we can pass
+            // the update inline — no useCallback wrapper needed.
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Untitled"
+            className="w-full rounded-md border-none bg-transparent px-1 text-4xl font-bold tracking-tight text-foreground outline-none placeholder:text-muted-foreground focus:bg-muted/40"
+            aria-label="Page title"
+          />
+        )}
         {parentCollection && page && (
           <EntryPropertiesHeader
             entry={page}
@@ -382,6 +437,7 @@ export function PageView({ onPageUpdated, onPageCreated, pages = [], onSelectPag
             key={id}
             ref={editorRef}
             pageId={id!}
+            readOnly={readOnly}
             initialContent={buildInitialContent(
               blockContent<Value[number]>(page) as Value | undefined,
               id!,

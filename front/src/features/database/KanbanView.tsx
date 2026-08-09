@@ -52,6 +52,8 @@ interface KanbanViewProps {
    *  state so Breadcrumbs / sidebar reflect the new block before the
    *  realtime subscription catches up. */
   onEntryCreated?: (entry: Block) => void
+  /** Story 4.4 — read-only guest surface. */
+  readOnly?: boolean
 }
 
 // Tagged variant for the inline-new-card slot. Replaces the previous
@@ -81,6 +83,7 @@ export function KanbanView({
   onViewTypeChange,
   onViewBlockChanged,
   onEntryCreated,
+  readOnly = false,
 }: KanbanViewProps) {
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
@@ -310,6 +313,7 @@ export function KanbanView({
   }
 
   const handleDragEnd = (event: DragEndEvent) => {
+    if (readOnly) return
     const { active, over } = event
     activeDragRef.current = null
     setActiveDrag(null)
@@ -380,6 +384,7 @@ export function KanbanView({
   }
 
   const handleInlineCommit = async (slot: InlineNewSlot, title: string) => {
+    if (readOnly) return
     if (!slot) return
     refetchSeq.current++
     try {

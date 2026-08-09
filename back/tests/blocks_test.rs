@@ -38,6 +38,13 @@ fn app(pool: PgPool) -> Router {
             axum::routing::patch(devotion_back::api::rest::blocks::patch_widget)
                 .delete(devotion_back::api::rest::blocks::remove_widget),
         )
+        // Story 3.4 — bulk geometry endpoint for the dashboard layout.
+        // The `patch_layout_endpoint_*` integration tests below
+        // exercise it end-to-end through this router.
+        .route(
+            "/api/blocks/{id}/layout",
+            axum::routing::patch(devotion_back::api::rest::blocks::patch_layout),
+        )
         .with_state(pool)
 }
 
@@ -84,7 +91,7 @@ async fn get_block_returns_created_page() {
         return;
     };
 
-    let block = devotion_back::services::block_service::create_page(&pool)
+    let block = devotion_back::services::block_service::create_page(&pool, None, None)
         .await
         .unwrap();
 
@@ -110,7 +117,7 @@ async fn update_block_changes_title_and_bumps_version() {
         return;
     };
 
-    let block = devotion_back::services::block_service::create_page(&pool)
+    let block = devotion_back::services::block_service::create_page(&pool, None, None)
         .await
         .unwrap();
     let original_version = block.version;
@@ -175,13 +182,13 @@ async fn list_page_tree_includes_dashboards() {
     };
 
     // Create one of each navigable kind so the tree returns three rows.
-    let _page = devotion_back::services::block_service::create_page(&pool)
+    let _page = devotion_back::services::block_service::create_page(&pool, None, None)
         .await
         .unwrap();
-    let _collection = devotion_back::services::collection_service::create_database(&pool)
+    let _collection = devotion_back::services::collection_service::create_database(&pool, None, None)
         .await
         .unwrap();
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
 
@@ -220,7 +227,7 @@ async fn dashboard_title_patch_round_trip() {
         return;
     };
 
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
     let original_version = dashboard.version;
@@ -256,7 +263,7 @@ async fn dashboard_layout_patch_accepts_array_only() {
         return;
     };
 
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
     let app = app(pool.clone());
@@ -296,7 +303,7 @@ async fn dashboard_layout_patch_accepts_array_only() {
 
     // Wrong block kind: setting `layout` on a page is rejected by
     // `validate_type_constraints`.
-    let page = devotion_back::services::block_service::create_page(&pool)
+    let page = devotion_back::services::block_service::create_page(&pool, None, None)
         .await
         .unwrap();
     let app3 = app_for_pool(pool);
@@ -330,7 +337,7 @@ fn app_for_pool(pool: PgPool) -> Router {
 #[tokio::test]
 async fn add_widget_appends_text_returns_updated_dashboard() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
 
@@ -368,10 +375,10 @@ async fn add_widget_appends_text_returns_updated_dashboard() {
 #[tokio::test]
 async fn add_widget_appends_list_with_collection_source() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
-    let coll = devotion_back::services::collection_service::create_database(&pool)
+    let coll = devotion_back::services::collection_service::create_database(&pool, None, None)
         .await
         .unwrap();
 
@@ -401,7 +408,7 @@ async fn add_widget_appends_list_with_collection_source() {
 #[tokio::test]
 async fn add_widget_rejects_text_with_data_source() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
 
@@ -438,7 +445,7 @@ async fn add_widget_rejects_text_with_data_source() {
 #[tokio::test]
 async fn add_widget_rejects_list_without_data_source() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
 
@@ -462,7 +469,7 @@ async fn add_widget_rejects_list_without_data_source() {
 #[tokio::test]
 async fn add_widget_rejects_unknown_collection_id() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
 
@@ -496,13 +503,13 @@ async fn add_widget_rejects_unknown_collection_id() {
 #[tokio::test]
 async fn patch_widget_updates_data_source() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
-    let coll_a = devotion_back::services::collection_service::create_database(&pool)
+    let coll_a = devotion_back::services::collection_service::create_database(&pool, None, None)
         .await
         .unwrap();
-    let coll_b = devotion_back::services::collection_service::create_database(&pool)
+    let coll_b = devotion_back::services::collection_service::create_database(&pool, None, None)
         .await
         .unwrap();
     // Seed a List widget pointing at coll_a.
@@ -551,7 +558,7 @@ async fn patch_widget_updates_data_source() {
 #[tokio::test]
 async fn patch_widget_rejects_unknown_widget_id() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
 
@@ -583,7 +590,7 @@ async fn patch_widget_rejects_unknown_widget_id() {
 #[tokio::test]
 async fn remove_widget_removes_entry_idempotent() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
     let after_add = devotion_back::services::widget_service::add_widget(
@@ -668,7 +675,7 @@ async fn remove_widget_removes_entry_idempotent() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn add_widget_concurrent_appends_serialize() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
     let dashboard_id = dashboard.id;
@@ -723,7 +730,7 @@ async fn add_widget_concurrent_appends_serialize() {
 #[tokio::test]
 async fn add_widget_text_seeds_default_markdown_config() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
 
@@ -753,10 +760,10 @@ async fn add_widget_text_seeds_default_markdown_config() {
 #[tokio::test]
 async fn add_widget_metrics_seeds_default_count_config() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
-    let coll = devotion_back::services::collection_service::create_database(&pool)
+    let coll = devotion_back::services::collection_service::create_database(&pool, None, None)
         .await
         .unwrap();
 
@@ -795,10 +802,10 @@ async fn add_widget_metrics_seeds_default_count_config() {
 #[tokio::test]
 async fn add_widget_metrics_with_explicit_sum_validates_property() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
-    let coll = devotion_back::services::collection_service::create_database(&pool)
+    let coll = devotion_back::services::collection_service::create_database(&pool, None, None)
         .await
         .unwrap();
     // Add a Number column "Amount" to the collection schema.
@@ -849,10 +856,10 @@ async fn add_widget_metrics_with_explicit_sum_validates_property() {
 #[tokio::test]
 async fn add_widget_calendar_with_unknown_date_property_rejects() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
-    let coll = devotion_back::services::collection_service::create_database(&pool)
+    let coll = devotion_back::services::collection_service::create_database(&pool, None, None)
         .await
         .unwrap();
 
@@ -889,10 +896,10 @@ async fn add_widget_calendar_with_unknown_date_property_rejects() {
 #[tokio::test]
 async fn patch_widget_metrics_changes_aggregate_revalidates() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
-    let coll = devotion_back::services::collection_service::create_database(&pool)
+    let coll = devotion_back::services::collection_service::create_database(&pool, None, None)
         .await
         .unwrap();
     // Seed a default-count Metrics widget against an empty-schema collection.
@@ -947,7 +954,7 @@ async fn patch_widget_metrics_changes_aggregate_revalidates() {
 #[tokio::test]
 async fn patch_widget_text_updates_markdown_only() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
     let after_add = devotion_back::services::widget_service::add_widget(
@@ -1005,7 +1012,7 @@ async fn patch_widget_text_updates_markdown_only() {
 #[tokio::test]
 async fn patch_layout_endpoint_moves_geometry() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
     // Append a Text widget so we have a real layout entry.
@@ -1033,7 +1040,9 @@ async fn patch_layout_endpoint_moves_geometry() {
                 .body(Body::from(
                     serde_json::json!({
                         "widgets": [
-                            { "id": widget_id, "x": 4, "y": 2, "w": 3, "h": 3 }
+                            // x + w*3 ≤ 12 (Story 3.4 corrected boundary):
+                            // x=3, w=3 → 3 + 9 = 12 ✓.
+                            { "id": widget_id, "x": 3, "y": 2, "w": 3, "h": 3 }
                         ]
                     })
                     .to_string(),
@@ -1045,7 +1054,7 @@ async fn patch_layout_endpoint_moves_geometry() {
     assert_eq!(response.status(), StatusCode::OK);
     let json = read_json(response).await;
     let entry = &json["data"]["properties"]["layout"][0];
-    assert_eq!(entry["x"], 4);
+    assert_eq!(entry["x"], 3);
     assert_eq!(entry["y"], 2);
     assert_eq!(entry["w"], 3);
     assert_eq!(entry["h"], 3);
@@ -1059,7 +1068,7 @@ async fn patch_layout_endpoint_moves_geometry() {
 #[tokio::test]
 async fn patch_layout_endpoint_rejects_extra_fields_per_entry() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
     let after_add = devotion_back::services::widget_service::add_widget(
@@ -1113,7 +1122,7 @@ async fn patch_layout_endpoint_rejects_extra_fields_per_entry() {
 #[tokio::test]
 async fn patch_layout_concurrent_with_add_widget_serializes() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
     let dashboard_id = dashboard.id;
@@ -1181,7 +1190,7 @@ async fn patch_layout_concurrent_with_add_widget_serializes() {
 #[tokio::test]
 async fn patch_layout_preserves_concurrent_title_patch() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
     let dashboard_id = dashboard.id;
@@ -1240,7 +1249,7 @@ async fn patch_layout_preserves_concurrent_title_patch() {
 #[tokio::test]
 async fn patch_layout_rejects_500_via_corrupted_layout() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
     // Corrupt the layout key by writing a scalar via raw SQL — bypasses
@@ -1288,10 +1297,10 @@ async fn two_dashboards_have_independent_layouts() {
     };
 
     // Mint two dashboards.
-    let dash_a = devotion_back::services::block_service::create_dashboard(&pool)
+    let dash_a = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
-    let dash_b = devotion_back::services::block_service::create_dashboard(&pool)
+    let dash_b = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
     assert_ne!(dash_a.id, dash_b.id);
@@ -1313,7 +1322,7 @@ async fn two_dashboards_have_independent_layouts() {
         .unwrap();
 
     // Append one List widget to B pointing at a fresh collection.
-    let coll_b = devotion_back::services::collection_service::create_database(&pool)
+    let coll_b = devotion_back::services::collection_service::create_database(&pool, None, None)
         .await
         .unwrap();
     let after_add_b = devotion_back::services::widget_service::add_widget(

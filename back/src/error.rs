@@ -13,6 +13,20 @@ pub enum AppError {
     /// `INVALID_ACCESS_TOKEN`). The body string IS the code so the
     /// frontend can dispatch by it.
     Unauthorized(String),
+    /// Story 4.3 — caller is authenticated AND can see the target
+    /// (Viewer-or-above) but lacks the role for the requested action.
+    /// The body string IS the structured code
+    /// (`INSUFFICIENT_ROLE_TO_GRANT`, `GRANT_RELATION_EXCEEDS_OWN`,
+    /// `INSUFFICIENT_ROLE_TO_REVOKE`, `LAST_OWNER_PROTECTED`,
+    /// `READONLY_DEVICE` reserved for Story 4.6). Symmetric to
+    /// `Unauthorized` — same wire shape, distinct semantics: 401 says
+    /// "I don't know who you are"; 403 says "I know you, but no".
+    ///
+    /// **Gap #13 discriminator**: a `Forbidden` response is only safe
+    /// when the caller has ≥ Viewer on the target (so the target's
+    /// existence is non-secret). Below-Viewer denial uses
+    /// `NotFound("Block not found")` to preserve invisible-denial.
+    Forbidden(String),
 }
 
 /// Parsed details extracted from a validation-error message. The
@@ -146,6 +160,21 @@ pub fn classify_validation(message: &str) -> ErrorDetails {
             orphan_property: None,
         };
     }
+    // Story 4.4 — guest share-link validation. Distinct needles so the
+    // frontend's link generator can render a specific toast (scope vs.
+    // TTL) instead of the generic VALIDATION_ERROR.
+    if message.starts_with("Share scope escapes anchor") {
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_SHARE_SCOPE_ESCAPES_ANCHOR",
+            orphan_property: None,
+        };
+    }
+    if message.starts_with("Share TTL out of range") {
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_SHARE_TTL_OUT_OF_RANGE",
+            orphan_property: None,
+        };
+    }
     ErrorDetails {
         code: "VALIDATION_ERROR",
         orphan_property: None,
@@ -204,6 +233,10 @@ impl IntoResponse for AppError {
             AppError::Unauthorized(code) => (
                 StatusCode::UNAUTHORIZED,
                 json!({ "error": { "code": code, "message": "Authentication required." } }),
+            ),
+            AppError::Forbidden(code) => (
+                StatusCode::FORBIDDEN,
+                json!({ "error": { "code": code, "message": "Insufficient role." } }),
             ),
         };
         (status, Json(body)).into_response()
@@ -333,6 +366,40 @@ mod tests {
         let d = classify_validation(msg);
         assert_eq!(d.code, "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND");
         assert!(d.orphan_property.is_none());
+    }
+
+    #[tokio::test]
+    async fn forbidden_error_serialises_to_403_with_code() {
+        let (status, json) =
+            error_to_json(AppError::Forbidden("INSUFFICIENT_ROLE_TO_GRANT".into())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(json["error"]["code"], "INSUFFICIENT_ROLE_TO_GRANT");
+        assert_eq!(json["error"]["message"], "Insufficient role.");
+    }
+
+    #[tokio::test]
+    async fn share_token_error_codes_serialise_correctly() {
+        // Story 4.4 — Forbidden share codes → 403 with structured code.
+        let (status, json) =
+            error_to_json(AppError::Forbidden("INSUFFICIENT_ROLE_TO_SHARE".into())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(json["error"]["code"], "INSUFFICIENT_ROLE_TO_SHARE");
+
+        // INVALID_SHARE_TOKEN → 401.
+        let (status, json) =
+            error_to_json(AppError::Unauthorized("INVALID_SHARE_TOKEN".into())).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(json["error"]["code"], "INVALID_SHARE_TOKEN");
+
+        // Validation needles → structured codes via classify_validation.
+        assert_eq!(
+            classify_validation("Share scope escapes anchor: block X is not under Y").code,
+            "VALIDATION_ERROR_SHARE_SCOPE_ESCAPES_ANCHOR"
+        );
+        assert_eq!(
+            classify_validation("Share TTL out of range: 60s (allowed 300..=7776000)").code,
+            "VALIDATION_ERROR_SHARE_TTL_OUT_OF_RANGE"
+        );
     }
 
     #[tokio::test]

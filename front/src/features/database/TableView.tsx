@@ -49,6 +49,9 @@ interface TableViewProps {
    *  state so Breadcrumbs / sidebar reflect the new block before the
    *  realtime subscription catches up. */
   onEntryCreated?: (entry: Block) => void
+  /** Story 4.4 — read-only guest surface: disable cell commit + inline
+   *  entry creation. */
+  readOnly?: boolean
 }
 
 /**
@@ -72,6 +75,7 @@ export function TableView({
   onViewTypeChange,
   onViewBlockChanged,
   onEntryCreated,
+  readOnly = false,
 }: TableViewProps) {
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
@@ -511,6 +515,7 @@ export function TableView({
     propertyName: string,
     value: unknown,
   ) => {
+    if (readOnly) return
     // Invalidate any in-flight refetch BEFORE awaiting so its stale
     // list cannot overwrite our optimistic per-row replace (Bug D).
     refetchSeq.current++
@@ -734,7 +739,9 @@ export function TableView({
                   })
                 })()
               )}
-              {inlineRowOpen ? (
+              {/* Story 4.4 — no inline entry creation on the read-only
+                  guest surface. */}
+              {readOnly ? null : inlineRowOpen ? (
                 <InlineNewRow
                   key={inlineRowKey}
                   schema={schema}

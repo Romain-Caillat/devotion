@@ -1,13 +1,56 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
+use crate::services::permission_service::{self, PermissionGraph};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-pub async fn create_page(pool: &PgPool) -> Result<BlockRow, AppError> {
+/// Story 4.2 hook — when both `created_by` and `permission_graph` are
+/// `Some`, mirror the freshly-created block as an `owner` tuple in
+/// the durable `permissions` table AND in the in-memory graph. When
+/// either is `None` (today's loose-middleware path, every test), the
+/// block is created with no tuple — same behaviour as Stories
+/// 1.x-3.x. Tuple-insert failure is logged but does NOT roll back
+/// the block insert (the block exists with no owner — recoverable
+/// via Story 4.3's retroactive backfill or a future "claim
+/// orphaned" admin flow).
+async fn maybe_set_owner(
+    pool: &PgPool,
+    permission_graph: Option<&PermissionGraph>,
+    block: &BlockRow,
+    created_by: Option<Uuid>,
+) {
+    let (Some(graph), Some(user_id)) = (permission_graph, created_by) else {
+        return;
+    };
+    if let Err(e) = permission_service::set_owner_on_create(
+        pool,
+        graph,
+        block.id,
+        block.parent_id,
+        user_id,
+    )
+    .await
+    {
+        tracing::error!(
+            "permission_service::set_owner_on_create failed for block {} \
+             (block created without owner tuple — recoverable): {e:?}",
+            block.id
+        );
+    }
+}
+
+pub async fn create_page(
+    pool: &PgPool,
+    created_by: Option<Uuid>,
+    permission_graph: Option<&PermissionGraph>,
+) -> Result<BlockRow, AppError> {
     let properties = BlockType::Page.default_properties();
-    blocks::create_block(pool, "page", None, properties, DEFAULT_ENCRYPTION_TIER).await
+    let block =
+        blocks::create_block(pool, "page", None, properties, DEFAULT_ENCRYPTION_TIER).await?;
+    maybe_set_owner(pool, permission_graph, &block, created_by).await;
+    Ok(block)
 }
 
 /// Story 3.1 — create a top-level dashboard block. Mirrors `create_page`
@@ -17,11 +60,25 @@ pub async fn create_page(pool: &PgPool) -> Result<BlockRow, AppError> {
 /// no parallel realtime channel — the LISTEN/NOTIFY fan-out and the
 /// `list_page_tree` aggregator already cover the new kind.
 ///
-/// Permission check intentionally absent today (mirrors `create_page` /
-/// `create_database`); the auth/sharing epic owns gap #4.
-pub async fn create_dashboard(pool: &PgPool) -> Result<BlockRow, AppError> {
+/// Story 4.2 — when both `created_by` and `permission_graph` are
+/// `Some`, the dashboard is owned by the creator via an `owner`
+/// tuple. Loose path is preserved when either is `None`.
+pub async fn create_dashboard(
+    pool: &PgPool,
+    created_by: Option<Uuid>,
+    permission_graph: Option<&PermissionGraph>,
+) -> Result<BlockRow, AppError> {
     let properties = BlockType::Dashboard.default_properties();
-    blocks::create_block(pool, "dashboard", None, properties, DEFAULT_ENCRYPTION_TIER).await
+    let block = blocks::create_block(
+        pool,
+        "dashboard",
+        None,
+        properties,
+        DEFAULT_ENCRYPTION_TIER,
+    )
+    .await?;
+    maybe_set_owner(pool, permission_graph, &block, created_by).await;
+    Ok(block)
 }
 
 /// Fetch any alive block by ID, regardless of its type.
@@ -793,12 +850,50 @@ pub async fn list_trashed_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError
     blocks::list_trashed_pages(pool).await
 }
 
-pub async fn restore_page(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
-    blocks::restore_block(pool, id).await
+pub async fn restore_page(
+    pool: &PgPool,
+    id: Uuid,
+    permission_graph: Option<&PermissionGraph>,
+) -> Result<BlockRow, AppError> {
+    let restored = blocks::restore_block(pool, id).await?;
+    if let Some(graph) = permission_graph {
+        // Story 4.3 — re-add the block to the in-memory parents map.
+        // The block's existing owner tuple is preserved (soft-delete
+        // doesn't drop tuples; only `permanent_delete_block` does), so
+        // no new tuple insert is needed.
+        graph.add_block(restored.id, restored.parent_id).await;
+    }
+    Ok(restored)
 }
 
-pub async fn permanent_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> {
-    blocks::permanent_delete_block(pool, id).await
+pub async fn permanent_delete_block(
+    pool: &PgPool,
+    id: Uuid,
+    permission_graph: Option<&PermissionGraph>,
+) -> Result<(), AppError> {
+    blocks::permanent_delete_block(pool, id).await?;
+    if let Some(graph) = permission_graph {
+        // Drop the in-memory edge before issuing the SQL DELETE on the
+        // permissions table. Order is fine either way — both are
+        // idempotent on missing-key — but mirroring the create path
+        // (durable first, in-memory second) keeps the convention.
+        if let Err(e) = crate::db::permissions::delete_tuples_by_object(pool, id).await {
+            tracing::error!(
+                "permission_service: failed to drop tuples for permanently-deleted block {id}: {e:?}"
+            );
+        }
+        graph.remove_block(id).await;
+    }
+    // Story 4.4 — drop any guest share token anchored at or scoped to
+    // this block so a hard-deleted block leaves no dangling live link.
+    // Best-effort sequential cleanup (mirror of the permissions drop
+    // above); NOT a transaction.
+    if let Err(e) = crate::db::share_tokens::delete_by_object_or_scope(pool, id).await {
+        tracing::error!(
+            "share_token_service: failed to drop share tokens for permanently-deleted block {id}: {e:?}"
+        );
+    }
+    Ok(())
 }
 
 pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, AppError> {
@@ -814,7 +909,12 @@ pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, A
     blocks::search_pages(pool, trimmed).await
 }
 
-pub async fn duplicate_page(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
+pub async fn duplicate_page(
+    pool: &PgPool,
+    id: Uuid,
+    created_by: Option<Uuid>,
+    permission_graph: Option<&PermissionGraph>,
+) -> Result<BlockRow, AppError> {
     let original = blocks::get_block(pool, id).await?;
     if original.block_type != BlockType::Page {
         return Err(AppError::ValidationError(
@@ -829,14 +929,34 @@ pub async fn duplicate_page(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppErro
         };
         obj.insert("title".to_string(), serde_json::Value::String(new_title));
     }
-    blocks::create_block(
+    let duplicated = blocks::create_block(
         pool,
         "page",
         original.parent_id,
         new_props,
         original.encryption_tier,
     )
-    .await
+    .await?;
+    // Story 4.3 — the duplicator becomes the new block's owner
+    // (mirrors macOS Finder "Duplicate" semantics: you own the copy
+    // regardless of whether you owned the source). Auto-owner-on-create
+    // fires only when BOTH created_by and graph are Some.
+    if let (Some(user_id), Some(graph)) = (created_by, permission_graph)
+        && let Err(e) = permission_service::set_owner_on_create(
+            pool,
+            graph,
+            duplicated.id,
+            duplicated.parent_id,
+            user_id,
+        )
+        .await
+    {
+        tracing::error!(
+            "permission_service: set_owner_on_create on duplicate {} failed: {e:?}",
+            duplicated.id
+        );
+    }
+    Ok(duplicated)
 }
 
 pub async fn move_page(
@@ -844,6 +964,7 @@ pub async fn move_page(
     page_id: Uuid,
     new_parent_id: Option<Uuid>,
     new_sort_order: f64,
+    permission_graph: Option<&PermissionGraph>,
 ) -> Result<BlockRow, AppError> {
     let page = blocks::get_block(pool, page_id).await?;
     if page.block_type != BlockType::Page {
@@ -873,5 +994,13 @@ pub async fn move_page(
             ));
         }
     }
-    blocks::move_block(pool, page_id, new_parent_id, new_sort_order).await
+    let moved = blocks::move_block(pool, page_id, new_parent_id, new_sort_order).await?;
+    // Story 4.2 — mirror the new parent edge into the permission
+    // graph so subsequent `can_access` walks resolve against the
+    // post-move tuples. SQL is the durability anchor; the in-memory
+    // mutation is the perf cache that stays consistent on success.
+    if let Some(graph) = permission_graph {
+        graph.set_block_parent(page_id, new_parent_id).await;
+    }
+    Ok(moved)
 }

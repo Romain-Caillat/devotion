@@ -25,10 +25,10 @@ This document tracks all identified permission and security gaps. Before startin
 
 | # | Gap | Criticality | Status |
 |---|-----|-------------|--------|
-| 1 | Who can modify permissions on an object | High | OPEN |
-| 13 | Error messages reveal existence of hidden objects | Low | OPEN |
-| 18 | File attachments accessible by URL without permission check | High | OPEN |
-| 20 | Two access paths (Tauri commands vs HTTP) must enforce permissions identically | High | OPEN |
+| 1 | Who can modify permissions on an object | High | RESOLVED (Story 4.3) |
+| 13 | Error messages reveal existence of hidden objects | Low | RESOLVED (Story 4.3) |
+| 18 | File attachments accessible by URL without permission check | High | PARTIALLY-RESOLVED (Story 4.3 + 4.9) |
+| 20 | Two access paths (Tauri commands vs HTTP) must enforce permissions identically | High | PARTIALLY-RESOLVED (Story 4.3) |
 
 ### J2 — Global Views + CalDAV/CardDAV
 
@@ -62,8 +62,8 @@ This document tracks all identified permission and security gaps. Before startin
 | # | Gap | Criticality | Status |
 |---|-----|-------------|--------|
 | 17 | Offline cache: ghost data after permission revocation, cache purge on sync | High | OPEN |
-| 21 | WebSocket/SSE subscriptions: filter by permissions, invalidate on permission change | Medium | OPEN |
-| 24 | Group membership change: immediate cascade to graph, sessions, subscriptions, cache | High | OPEN |
+| 21 | WebSocket/SSE subscriptions: filter by permissions, invalidate on permission change | Medium | RESOLVED (Story 4.3) |
+| 24 | Group membership change: immediate cascade to graph, sessions, subscriptions, cache | High | PARTIALLY-RESOLVED (Story 4.3) |
 
 ### J6 — Domain Plugins + Dashboards
 
@@ -72,6 +72,15 @@ This document tracks all identified permission and security gaps. Before startin
 | 7 | (Expanded) Plugin permission escalation and manifest validation | High | OPEN |
 
 ### Cross-Milestone (resolve incrementally)
+
+> **Story 4.4 — guest links (2026-05-28):** Guest read access via signed
+> `share_tokens` is scope-gated through `can_guest_access` on the GraphQL
+> read surface (anchor + descendants only; out-of-scope → 404, Gap #13).
+> Guest **file/attachment** access remains URL-open until **Gap #18 /
+> Story 4.9** (signed URLs) — a shared page's image attachment is not yet
+> permission-checked for guests. Guest writes are blocked by UX + the
+> `ensure_can_write`-returns-404-for-guests gate; server-side write
+> hardening on `/api/blocks/*` is the Story 4.3b' REST gate flip.
 
 | # | Gap | Criticality | Status |
 |---|-----|-------------|--------|
@@ -111,5 +120,180 @@ When resolving a gap, document the solution using this format:
 
 ## Resolved Gaps
 
-(Solutions will be appended here as gaps are resolved)
+### Gap #20: Single access path enforces permissions identically (Tauri vs HTTP)
 
+**Milestone:** J1
+**Status:** PARTIALLY-RESOLVED
+**Date resolved:** 2026-04-29 (Story 4.2)
+
+**Problem:**
+The architecture allows two access paths to data: HTTP (used by the
+React frontend, the Tauri webview, and the wall display) and (in
+the original design) Tauri commands. If permission checks lived only
+in HTTP handlers, a Tauri command path could bypass them.
+
+**Solution (partial):**
+Story 4.2 establishes the resolver primitive
+`permission_service::can_access(user_id, block_id, required)` and
+mounts the in-memory `PermissionGraph` as `axum::Extension`. The
+service layer is the single permission check point per the
+architecture's "thin handlers, fat services" rule.
+`docs/request-flow.md` already commits to a single HTTP path (no
+Tauri commands bypass), so the architectural risk is closed.
+
+**Remaining work:** Story 4.3 wires the per-handler strict-auth
+gate (`Extension(caller): Extension<CallerIdentity>` + `can_access`
+call) on `/api/blocks/*`; Story 4.6 adds the device-allowlist
+intersection; Story 4.7 adds the encryption-tier intersection.
+
+**Zanzibar check:**
+`graph.can_access(caller.subject_id, target_block_id, required_relation)`
+called from the service layer. Stories 4.3+ wire the call site into
+each handler.
+
+**Implementation notes:**
+The graph is built from PostgreSQL at boot; service-layer hooks
+(`block_service` + `permission_service::set_owner_on_create`) keep
+it in sync incrementally. Single-write-source invariant: SQL writes
+durably first, in-memory mutations second.
+
+
+### Gap #1: Who can modify permissions on an object
+
+**Milestone:** J1
+**Status:** RESOLVED
+**Date resolved:** 2026-05-12 (Story 4.3)
+
+**Problem:**
+The architecture allows any logged-in user to call the grant/revoke
+endpoints. Without a role gate, a Viewer could escalate any subject
+to Owner, defeating the entire permission system.
+
+**Solution:**
+`permission_service::grant` requires `caller_role >= Admin` on the
+target object (the architecture's "Each level can grant permissions
+at or below their own level" — conservative v1 interpretation). The
+grantee `relation` is additionally capped at `<= caller_role` so an
+Admin cannot mint an Owner. `permission_service::revoke` requires
+`caller_role >= Admin` on the tuple's object. Last-owner protection
+refuses to remove the only User-Owner tuple directly attached to a
+block (`AppError::Forbidden("LAST_OWNER_PROTECTED")`).
+
+**Zanzibar check:**
+`graph.effective_relation(caller.subject_id, object_id) >= Admin`
+AND (for grant) `requested_relation <= caller_role`.
+
+**Implementation notes:**
+The structured 403 codes (`INSUFFICIENT_ROLE_TO_GRANT`,
+`GRANT_RELATION_EXCEEDS_OWN`, `INSUFFICIENT_ROLE_TO_REVOKE`,
+`LAST_OWNER_PROTECTED`) flow through the new
+`AppError::Forbidden(code)` variant and the GraphQL
+`app_error_to_gql` mapping. Tests in `back/tests/permissions_test.rs`
+gate each branch (`grant_as_editor_returns_403_insufficient_role`,
+`grant_owner_relation_as_admin_returns_403_grant_relation_exceeds_own`,
+`revoke_as_editor_returns_403_insufficient_role`,
+`revoke_last_owner_tuple_returns_403`, etc.).
+
+### Gap #13: Error messages reveal existence of hidden objects
+
+**Milestone:** J1
+**Status:** RESOLVED
+**Date resolved:** 2026-05-12 (Story 4.3)
+
+**Problem:**
+A `403 Forbidden` response on a read of a block a user cannot access
+leaks the block's existence. A user could probe UUID space and infer
+which ids correspond to real blocks even when they have no access.
+
+**Solution:**
+Every read-side handler and resolver returns `404 Not Found` on
+permission denial (`AppError::NotFound("Block not found")`). The
+single exception is `403 INSUFFICIENT_ROLE_TO_GRANT` /
+`INSUFFICIENT_ROLE_TO_REVOKE` / `LAST_OWNER_PROTECTED` when the
+caller has Viewer-or-above access (the target's existence is then
+non-secret). The discriminator: if the caller has `>= Viewer`, the
+existence is non-secret; below Viewer, every failure path is a 404.
+
+**Zanzibar check:**
+`graph.effective_relation(caller.subject_id, object_id)`. None →
+404. Some(role) AND `role < required` for the action → 403 with a
+structured code.
+
+**Implementation notes:**
+`permission_service::grant` / `revoke` / `list_by_object` all
+implement the discriminator inline. The GraphQL `permissionsByObject`
+and `effectiveRoleOnBlock` resolvers gate identically.
+
+### Gap #21: WebSocket/SSE subscriptions: filter by permissions
+
+**Milestone:** J5 (delivered ahead of schedule in Story 4.3)
+**Status:** RESOLVED
+**Date resolved:** 2026-05-12 (Story 4.3)
+
+**Problem:**
+The `block_changed` GraphQL subscription was unfiltered: every
+subscriber received every event for every block, regardless of
+access. Story 1.12's resolver carried a `SECURITY TODO` comment
+block at `back/src/api/graphql/mod.rs:513` naming this as the
+canonical gap.
+
+**Solution:**
+The subscription resolver now reads `Option<CallerIdentity>` from
+the GraphQL request context (attached per-request by
+`graphql_handler` in `main.rs`) and the `Arc<PermissionGraph>` from
+the schema data. It wraps the `BroadcastStream` in a `filter_map`
+that calls `graph.can_access(caller.subject_id, event.id, Viewer)`
+per event. Unauthenticated subscribers (no `CallerIdentity`)
+receive an empty stream — no events at all.
+
+**Zanzibar check:**
+`graph.can_access(caller.subject_id, event.id, Relation::Viewer)`
+per event.
+
+**Implementation notes:**
+The filter is per-event (not per-subscription-establishment) so a
+mid-stream permission revocation immediately stops further events
+to the affected subscriber. The 1.12 `SECURITY TODO` comment block
+was removed entirely (a "fixed-then-stale" TODO is worse than a
+doc-comment). **Known v1 gap**: DELETE events for a block the
+caller could formerly see are NOT delivered (the block is gone
+from the graph; `can_access` returns false). A future story can
+extend the event with `parent_id` so the parent's viewers still
+receive the DELETE notification.
+
+### Gap #24: Group membership change: immediate cascade
+
+**Milestone:** J5
+**Status:** PARTIALLY-RESOLVED
+**Date resolved:** 2026-05-12 (Story 4.3)
+
+**Problem:**
+When a user is added to or removed from a group, the change must
+propagate to the in-memory permission graph, active sessions, live
+subscriptions, and offline caches. Without that, a removed member
+keeps seeing data through stale state.
+
+**Solution (partial):**
+Story 4.3 covers the graph + live-subscription arms:
+`permission_service::add_household_member` /
+`remove_household_member` mirror the SQL insert/delete into the
+in-memory `groups` map via `graph.add_group_member` /
+`graph.remove_group_member`. The subscription filter re-evaluates
+`can_access` on every event, so the next event after a membership
+change reflects the new state.
+
+**Remaining work:** Sessions are not refreshed on membership
+change (a logged-in member who just got kicked out of `foyer` still
+holds a valid access token; the token isn't tied to group state).
+Offline cache invalidation lands in J5 alongside the offline sync
+story.
+
+**Zanzibar check:**
+`graph.can_access` re-reads the groups map on every call, so the
+next call after `remove_group_member` returns the updated result.
+
+**Implementation notes:**
+The graph mutations happen AFTER the SQL write
+(single-write-source invariant). A concurrent `can_access` call
+during a `remove_group_member` is safe because both go through
+the `tokio::sync::RwLock` on `PermissionGraph`.

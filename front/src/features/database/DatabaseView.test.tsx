@@ -30,6 +30,12 @@ vi.mock('@/lib/api', () => ({
   setActiveViewType: vi.fn(),
   getBlockGql: vi.fn(),
   updateViewConfig: vi.fn(),
+  // Story 4.3 — `<DatabaseView>` mounts `<ShareDialog>` and reads the
+  // caller's effective role. Default to 'none' so the Share trigger
+  // stays hidden in these tests.
+  getEffectiveRoleOnBlock: vi.fn().mockResolvedValue('none'),
+  listPermissionsByObjectGql: vi.fn().mockResolvedValue([]),
+  listUsers: vi.fn().mockResolvedValue([]),
 }))
 
 vi.mock('@/lib/useBlockChangeSubscription', () => ({

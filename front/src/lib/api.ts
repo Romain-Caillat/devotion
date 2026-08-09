@@ -2,14 +2,18 @@ import type {
   BehavioralTag,
   Block,
   Decorator,
+  EffectiveRole,
+  PermissionSubjectType,
+  PermissionTuple,
   PropertyType,
+  Relation,
   SelectOption,
   SemanticTag,
   ViewConfig,
   ViewType,
   WidgetType,
 } from './types'
-import { graphqlClient } from './graphql'
+import { graphqlClient, setGuestToken } from './graphql'
 import {
   BLOCK_QUERY,
   BLOCKS_BY_IDS_QUERY,
@@ -17,9 +21,13 @@ import {
   COLLECTION_VIEW_BY_VIEW_TYPE_QUERY,
   COLLECTION_VIEWS_QUERY,
   DEFAULT_COLLECTION_VIEW_QUERY,
+  EFFECTIVE_ROLE_ON_BLOCK_QUERY,
   FILTERED_COLLECTION_ENTRIES_QUERY,
+  PERMISSIONS_BY_OBJECT_QUERY,
   SEARCH_COLLECTION_ENTRIES_QUERY,
+  SHARE_TOKEN_CONTEXT_QUERY,
 } from './queries'
+import type { ShareLink, ShareTokenContext } from './types'
 
 const API_BASE = '/api'
 
@@ -59,6 +67,26 @@ let inflightRefresh: Promise<string | null> | null = null
 export function registerAuthBridge(bridge: AuthBridge | null): void {
   authBridge = bridge
   inflightRefresh = null
+}
+
+/**
+ * Story 4.4 — register the current guest share token. Called by
+ * `<GuestView>` on mount (and with `null` on unmount). Threads the
+ * token to BOTH the REST `request<T>` helper (via `X-Share-Token`)
+ * AND the urql GraphQL client (`setGuestToken`). `onInvalid` fires
+ * when any guest request comes back as `INVALID_SHARE_TOKEN`
+ * (expired / revoked mid-session) so `<GuestView>` can flip to the
+ * expired state.
+ */
+let guestToken: string | null = null
+let onShareTokenInvalid: (() => void) | null = null
+export function registerGuestToken(
+  token: string | null,
+  onInvalid?: () => void,
+): void {
+  guestToken = token
+  onShareTokenInvalid = token ? (onInvalid ?? null) : null
+  setGuestToken(token)
 }
 
 // ----------- Story 4.1 — auth-specific REST helpers ------------
@@ -207,6 +235,12 @@ async function rawFetch(
   if (accessToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${accessToken}`)
   }
+  // Story 4.4 — guest surface: no user access token, but a share
+  // token is registered. Bearer-User still wins server-side if both
+  // somehow present (the middleware checks Bearer first).
+  if (!accessToken && guestToken && !headers.has('X-Share-Token')) {
+    headers.set('X-Share-Token', guestToken)
+  }
 
   // `credentials: 'include'` lets the HttpOnly refresh cookie ride
   // along on /api/auth/refresh; safe on same-origin REST otherwise.
@@ -285,6 +319,11 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
       typeof json?.error?.details?.orphanProperty === 'string'
         ? json.error.details.orphanProperty
         : undefined
+    // Story 4.4 — a guest's token expired / was revoked mid-session.
+    // Signal `<GuestView>` so it can flip to the expired surface.
+    if (code === 'INVALID_SHARE_TOKEN') {
+      onShareTokenInvalid?.()
+    }
     throw new ApiError(message, code, orphan)
   }
   return (json?.data ?? (json as unknown)) as T
@@ -870,4 +909,176 @@ export function uploadFile(file: File): Promise<FileMetadata> {
 
 export function fileUrl(id: string): string {
   return `${API_BASE}/files/${id}`
+}
+
+// =====================================================================
+// Story 4.3 — Permission Sharing (Grant / Revoke / List + Household).
+// =====================================================================
+
+export interface GrantPermissionInput {
+  objectId: string
+  relation: Relation
+  subjectType: PermissionSubjectType
+  subjectId: string
+  [key: string]: unknown
+}
+
+/** Story 4.3 — grant a permission tuple. Returns the new (or existing
+ * idempotent) tuple id. */
+export async function grantPermission(input: GrantPermissionInput): Promise<{ id: string }> {
+  return request<{ id: string }>('/permissions', {
+    method: 'POST',
+    body: input,
+  })
+}
+
+/** Story 4.3 — revoke a permission tuple. Cascades server-side. */
+export async function revokePermission(tupleId: string): Promise<void> {
+  return request<void>(`/permissions/${tupleId}`, { method: 'DELETE' })
+}
+
+/** Story 4.3 — REST fallback for `permissionsByObject` (the production
+ * surface is the GraphQL query, used by `useShareDialogPermissions`). */
+export async function listPermissionsByObject(objectId: string): Promise<PermissionTuple[]> {
+  return request<PermissionTuple[]>(`/permissions/by-object/${objectId}`)
+}
+
+/** Story 4.3 — GraphQL fetch for the dialog access list. */
+export async function listPermissionsByObjectGql(objectId: string): Promise<PermissionTuple[]> {
+  const result = await graphqlClient
+    .query<{ permissionsByObject: PermissionTuple[] }>(
+      PERMISSIONS_BY_OBJECT_QUERY,
+      { objectId },
+      { requestPolicy: 'network-only' },
+    )
+    .toPromise()
+  if (result.error) {
+    const { code, message, orphanProperty } = graphqlErrorDetails(result.error)
+    throw new ApiError(message, code, orphanProperty)
+  }
+  return result.data?.permissionsByObject ?? []
+}
+
+/** Story 4.3 — caller's effective role on a block; `'none'` when no access. */
+export async function getEffectiveRoleOnBlock(blockId: string): Promise<EffectiveRole> {
+  const result = await graphqlClient
+    .query<{ effectiveRoleOnBlock: EffectiveRole }>(
+      EFFECTIVE_ROLE_ON_BLOCK_QUERY,
+      { blockId },
+      { requestPolicy: 'network-only' },
+    )
+    .toPromise()
+  if (result.error) {
+    const { code, message, orphanProperty } = graphqlErrorDetails(result.error)
+    throw new ApiError(message, code, orphanProperty)
+  }
+  return result.data?.effectiveRoleOnBlock ?? 'none'
+}
+
+export interface HouseholdGroupOutput {
+  id: string
+  name: string
+}
+
+/** Story 4.3 — idempotent find-or-create for the household group. */
+export async function createHouseholdGroup(): Promise<HouseholdGroupOutput> {
+  return request<HouseholdGroupOutput>('/groups/household', { method: 'POST' })
+}
+
+export interface HouseholdMember {
+  userId: string
+  email: string
+}
+
+/** Story 4.3 — list the household group's members. */
+export async function listHouseholdMembers(): Promise<HouseholdMember[]> {
+  return request<HouseholdMember[]>('/groups/household/members')
+}
+
+/** Story 4.3 — add a user to a group. */
+export async function addHouseholdMember(
+  groupId: string,
+  userId: string,
+): Promise<{ inserted: boolean }> {
+  return request<{ inserted: boolean }>(`/groups/${groupId}/members`, {
+    method: 'POST',
+    body: { userId },
+  })
+}
+
+/** Story 4.3 — remove a user from a group. */
+export async function removeHouseholdMember(groupId: string, userId: string): Promise<void> {
+  return request<void>(`/groups/${groupId}/members/${userId}`, { method: 'DELETE' })
+}
+
+export interface UserSummary {
+  id: string
+  email: string
+}
+
+/** Story 4.3 — minimal `{id, email}` list for the v1 user picker. */
+export async function listUsers(): Promise<UserSummary[]> {
+  return request<UserSummary[]>('/users')
+}
+
+// =====================================================================
+// Story 4.4 — Guest sharing links.
+// =====================================================================
+
+export interface CreateShareLinkInput {
+  objectId: string
+  /** Optional explicit scope; omitted → backend defaults to [objectId]. */
+  scopedBlocks?: string[]
+  expiresInSeconds: number
+  [key: string]: unknown
+}
+
+export interface CreateShareLinkOutput {
+  id: string
+  url: string
+  expiresAt: string
+}
+
+/** Story 4.4 — mint a guest sharing link. Returns the one-time URL. */
+export async function createShareLink(
+  input: CreateShareLinkInput,
+): Promise<CreateShareLinkOutput> {
+  return request<CreateShareLinkOutput>('/share-tokens', {
+    method: 'POST',
+    body: input,
+  })
+}
+
+/** Story 4.4 — list active (non-revoked, non-expired) links for an object. */
+export async function listShareLinks(objectId: string): Promise<ShareLink[]> {
+  return request<ShareLink[]>(`/share-tokens/by-object/${objectId}`)
+}
+
+/** Story 4.4 — revoke a guest link. Idempotent (204). */
+export async function revokeShareLink(tokenId: string): Promise<void> {
+  return request<void>(`/share-tokens/${tokenId}`, { method: 'DELETE' })
+}
+
+/**
+ * Story 4.4 — resolve the current guest session's anchor + scope.
+ * Called by `<GuestView>` to dispatch to the right read-only view.
+ * The request carries the `X-Share-Token` header (set via
+ * `registerGuestToken`). Throws on an invalid / expired link.
+ */
+export async function getShareTokenContext(): Promise<ShareTokenContext> {
+  const result = await graphqlClient
+    .query<{ shareTokenContext: ShareTokenContext }>(
+      SHARE_TOKEN_CONTEXT_QUERY,
+      {},
+      { requestPolicy: 'network-only' },
+    )
+    .toPromise()
+  if (result.error) {
+    const { code, message, orphanProperty } = graphqlErrorDetails(result.error)
+    throw new ApiError(message, code, orphanProperty)
+  }
+  if (!result.data?.shareTokenContext) {
+    throw new ApiError('Share link not found', 'NOT_FOUND')
+  }
+  return result.data.shareTokenContext
 }

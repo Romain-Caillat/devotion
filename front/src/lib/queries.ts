@@ -236,3 +236,48 @@ export const FILTERED_COLLECTION_ENTRIES_QUERY = gql`
   }
 `
 
+
+/**
+ * Story 4.3 — direct-attached permission tuples for a block. Caller
+ * must have ≥ Viewer; otherwise the server returns NOT_FOUND.
+ */
+export const PERMISSIONS_BY_OBJECT_QUERY = gql`
+  query PermissionsByObject($objectId: ID!) {
+    permissionsByObject(objectId: $objectId) {
+      id
+      relation
+      subjectType
+      subjectId
+      subjectLabel
+      grantedBy
+      createdAt
+    }
+  }
+`
+
+/**
+ * Story 4.3 — caller's effective relation on a block. Returns the
+ * wire string ('viewer'..'owner') or 'none' when no access.
+ */
+export const EFFECTIVE_ROLE_ON_BLOCK_QUERY = gql`
+  query EffectiveRoleOnBlock($blockId: ID!) {
+    effectiveRoleOnBlock(blockId: $blockId)
+  }
+`
+
+/**
+ * Story 4.4 — anchor + scope for the current guest session. The
+ * request carries the `X-Share-Token` header; the resolver reads the
+ * share token row keyed by the guest's pseudo-identity and returns
+ * the anchor block id + type so `<GuestView>` can dispatch.
+ */
+export const SHARE_TOKEN_CONTEXT_QUERY = gql`
+  query ShareTokenContext {
+    shareTokenContext {
+      objectId
+      blockType
+      scopedBlocks
+      expiresAt
+    }
+  }
+`

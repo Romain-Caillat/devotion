@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use async_graphql::{
     Context, EmptyMutation, Enum, ErrorExtensions, ID, InputObject, Object, Schema, SimpleObject,
     Subscription,
@@ -12,16 +14,26 @@ use uuid::Uuid;
 use crate::db::blocks;
 use crate::error::{ErrorDetails, classify_validation};
 use crate::events::BlockChangeEvent;
+use crate::services::auth::{CallerIdentity, SubjectType};
+use crate::services::permission_service::{
+    self, PermissionGraph, PermissionRow, Relation,
+};
 
 pub type DevotionSchema = Schema<QueryRoot, EmptyMutation, SubscriptionRoot>;
 
+/// Story 4.3 — build the GraphQL schema with the permission graph
+/// injected as request-time context data. The `Option<CallerIdentity>`
+/// is attached per-request by `graphql_handler` (reads from the axum
+/// extension; None when the client has no Bearer token).
 pub fn build_schema(
     pool: PgPool,
     event_sender: broadcast::Sender<BlockChangeEvent>,
+    permission_graph: Arc<PermissionGraph>,
 ) -> DevotionSchema {
     Schema::build(QueryRoot, EmptyMutation, SubscriptionRoot)
         .data(pool)
         .data(event_sender)
+        .data(permission_graph)
         // DoS guards: bound query depth and field-count complexity so a
         // single pathological request cannot walk an unbounded recursive
         // structure or request millions of fields. Both limits are
@@ -29,6 +41,81 @@ pub fn build_schema(
         .limit_depth(10)
         .limit_complexity(500)
         .finish()
+}
+
+/// Helper: pull the (optional) caller out of the GraphQL request context.
+/// Resolvers that REQUIRE authentication call `require_caller(ctx)?`
+/// instead; this one returns the option for resolvers that gracefully
+/// degrade (e.g. `block_changed` returns an empty stream).
+fn caller_from_ctx<'a>(ctx: &'a Context<'_>) -> Option<&'a CallerIdentity> {
+    ctx.data::<Option<CallerIdentity>>()
+        .ok()
+        .and_then(|c| c.as_ref())
+}
+
+fn require_caller<'a>(ctx: &'a Context<'_>) -> async_graphql::Result<&'a CallerIdentity> {
+    caller_from_ctx(ctx).ok_or_else(|| {
+        async_graphql::Error::new("Authentication required.").extend_with(
+            |_, e: &mut async_graphql::ErrorExtensionValues| {
+                e.set("code", "INVALID_ACCESS_TOKEN")
+            },
+        )
+    })
+}
+
+fn permission_graph_from_ctx<'a>(
+    ctx: &'a Context<'_>,
+) -> async_graphql::Result<&'a Arc<PermissionGraph>> {
+    ctx.data::<Arc<PermissionGraph>>().map_err(|_| {
+        async_graphql::Error::new("Server misconfigured (permission graph missing)").extend_with(
+            |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "INTERNAL_ERROR"),
+        )
+    })
+}
+
+/// Story 4.4 — guest scope gate for a SINGLE block id. For a `Guest`
+/// caller, enforces the share-token scope (404-on-deny, Gap #13). For
+/// `User` callers or unauthenticated requests this is a no-op — the
+/// User-path strict gate is Story 4.3b'. Keeps the existing
+/// (unauthenticated) test surface green while lighting up the guest
+/// read path.
+async fn guest_gate_single(ctx: &Context<'_>, block_id: Uuid) -> async_graphql::Result<()> {
+    let Some(caller) = caller_from_ctx(ctx) else {
+        return Ok(());
+    };
+    if caller.subject_type != SubjectType::Guest {
+        return Ok(());
+    }
+    let graph = permission_graph_from_ctx(ctx)?;
+    permission_service::ensure_can_read(graph.as_ref(), caller, block_id)
+        .await
+        .map_err(app_error_to_gql)
+}
+
+/// Story 4.4 — guest scope filter for a LIST of blocks. For a `Guest`
+/// caller, drops every block outside the share-token scope. For `User`
+/// / unauthenticated callers the list is returned unchanged.
+async fn guest_filter_blocks(
+    ctx: &Context<'_>,
+    rows: Vec<BlockObject>,
+) -> async_graphql::Result<Vec<BlockObject>> {
+    let Some(caller) = caller_from_ctx(ctx) else {
+        return Ok(rows);
+    };
+    if caller.subject_type != SubjectType::Guest {
+        return Ok(rows);
+    }
+    let graph = permission_graph_from_ctx(ctx)?;
+    let scope = caller.scoped_blocks.clone().unwrap_or_default();
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows {
+        if let Ok(uuid) = r.id.parse::<Uuid>()
+            && graph.can_guest_access(&scope, uuid).await
+        {
+            out.push(r);
+        }
+    }
+    Ok(out)
 }
 
 #[derive(SimpleObject, Clone)]
@@ -82,6 +169,7 @@ impl QueryRoot {
         let uuid = id
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid block ID"))?;
+        guest_gate_single(ctx, uuid).await?;
         let row = blocks::get_block(pool, uuid)
             .await
             .map_err(app_error_to_gql)?;
@@ -94,7 +182,8 @@ impl QueryRoot {
         let rows = blocks::list_page_tree(pool)
             .await
             .map_err(app_error_to_gql)?;
-        Ok(rows.into_iter().map(Into::into).collect())
+        let blocks: Vec<BlockObject> = rows.into_iter().map(Into::into).collect();
+        guest_filter_blocks(ctx, blocks).await
     }
 
     /// Story 2.3 + 2.4: list the direct page-typed children of a
@@ -119,6 +208,7 @@ impl QueryRoot {
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
 
+        guest_gate_single(ctx, uuid).await?;
         let config = to_view_config(filters, sorts, group_by);
         let rows = crate::services::view_service::list_filtered_entries(pool, uuid, &config)
             .await
@@ -144,6 +234,7 @@ impl QueryRoot {
         let uuid = collection_id
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        guest_gate_single(ctx, uuid).await?;
         let row = crate::services::view_service::get_or_create_default_view(pool, uuid)
             .await
             .map_err(app_error_to_gql)?;
@@ -167,6 +258,7 @@ impl QueryRoot {
         let uuid = collection_id
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        guest_gate_single(ctx, uuid).await?;
         // Type-check the parent first so we surface NOT_FOUND for
         // non-collection ids instead of returning an empty list (which
         // would silently mask the bug).
@@ -198,6 +290,7 @@ impl QueryRoot {
         let uuid = collection_id
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        guest_gate_single(ctx, uuid).await?;
         let row = crate::services::view_service::get_or_create_collection_view_by_view_type(
             pool,
             uuid,
@@ -240,6 +333,7 @@ impl QueryRoot {
         let uuid = collection_id
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        guest_gate_single(ctx, uuid).await?;
         // Defence-in-depth: cap at 50 here even though `search_collection_entries`
         // also clamps. A request with `limit: 1000` should be rejected, not
         // silently truncated, so the client surfaces a real error.
@@ -311,7 +405,126 @@ impl QueryRoot {
         let rows = crate::db::blocks::list_blocks_by_ids(pool, &uuids)
             .await
             .map_err(app_error_to_gql)?;
+        let blocks: Vec<BlockObject> = rows.into_iter().map(Into::into).collect();
+        guest_filter_blocks(ctx, blocks).await
+    }
+
+    /// Story 4.4 — anchor + scope for the CURRENT request's guest
+    /// caller. `<GuestView>` calls this to resolve the shared block's
+    /// id + type and dispatch to the right read-only view. Non-guest
+    /// callers get an error (this query is meaningless without a guest
+    /// token). The anchor is resolved from the share token row keyed by
+    /// the guest's `subject_id` (== the share_token_id).
+    async fn share_token_context(
+        &self,
+        ctx: &Context<'_>,
+    ) -> async_graphql::Result<ShareTokenContextObject> {
+        let caller = require_caller(ctx)?;
+        if caller.subject_type != SubjectType::Guest {
+            return Err(async_graphql::Error::new("Not a guest session").extend_with(
+                |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "NOT_FOUND"),
+            ));
+        }
+        let pool = ctx.data::<PgPool>()?;
+        let row = crate::db::share_tokens::find_by_id(pool, caller.subject_id)
+            .await
+            .map_err(app_error_to_gql)?
+            .ok_or_else(|| {
+                async_graphql::Error::new("Share link not found").extend_with(
+                    |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "NOT_FOUND"),
+                )
+            })?;
+        let block = crate::db::blocks::get_block(pool, row.object_id)
+            .await
+            .map_err(app_error_to_gql)?;
+        Ok(ShareTokenContextObject {
+            object_id: ID(row.object_id.to_string()),
+            block_type: block.block_type.to_string(),
+            scoped_blocks: row
+                .scoped_blocks
+                .iter()
+                .map(|u| ID(u.to_string()))
+                .collect(),
+            expires_at: row.expires_at.to_rfc3339(),
+        })
+    }
+
+    /// Story 4.3 AC6 — direct-attached permission tuples for a block.
+    /// Caller must have `≥ Viewer` on the target; otherwise `404`-
+    /// equivalent (Gap #13 invisible-denial).
+    async fn permissions_by_object(
+        &self,
+        ctx: &Context<'_>,
+        object_id: ID,
+    ) -> async_graphql::Result<Vec<PermissionTupleObject>> {
+        let pool = ctx.data::<PgPool>()?;
+        let caller = require_caller(ctx)?;
+        let graph = permission_graph_from_ctx(ctx)?;
+        let uuid = object_id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid object ID"))?;
+        let rows: Vec<PermissionRow> =
+            permission_service::list_by_object(pool, graph.as_ref(), caller.subject_id, uuid)
+                .await
+                .map_err(app_error_to_gql)?;
         Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// Story 4.3 — caller's effective relation on a block. Returns
+    /// `"none"` when the caller has no access (NOT a 404; the absence
+    /// of a tuple is non-secret to a logged-in user asking about a
+    /// specific id they already know).
+    async fn effective_role_on_block(
+        &self,
+        ctx: &Context<'_>,
+        block_id: ID,
+    ) -> async_graphql::Result<String> {
+        let caller = require_caller(ctx)?;
+        let graph = permission_graph_from_ctx(ctx)?;
+        let uuid = block_id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid block ID"))?;
+        let role = graph.effective_relation(caller.subject_id, uuid).await;
+        Ok(role
+            .map(|r| r.as_wire_str().to_string())
+            .unwrap_or_else(|| "none".to_string()))
+    }
+}
+
+/// Story 4.4 — GraphQL output type for the `shareTokenContext` query.
+#[derive(SimpleObject, Clone)]
+#[graphql(rename_fields = "camelCase")]
+pub struct ShareTokenContextObject {
+    pub object_id: ID,
+    pub block_type: String,
+    pub scoped_blocks: Vec<ID>,
+    pub expires_at: String,
+}
+
+/// Story 4.3 — GraphQL output type for the `permissionsByObject` query.
+#[derive(SimpleObject, Clone)]
+#[graphql(rename_fields = "camelCase")]
+pub struct PermissionTupleObject {
+    pub id: ID,
+    pub relation: String,
+    pub subject_type: String,
+    pub subject_id: ID,
+    pub subject_label: String,
+    pub granted_by: Option<ID>,
+    pub created_at: String,
+}
+
+impl From<PermissionRow> for PermissionTupleObject {
+    fn from(row: PermissionRow) -> Self {
+        Self {
+            id: ID(row.id.to_string()),
+            relation: row.relation.as_wire_str().to_string(),
+            subject_type: row.subject_type.as_wire_str().to_string(),
+            subject_id: ID(row.subject_id.to_string()),
+            subject_label: row.subject_label,
+            granted_by: row.granted_by.map(|id| ID(id.to_string())),
+            created_at: row.created_at.to_rfc3339(),
+        }
     }
 }
 
@@ -508,35 +721,70 @@ pub struct SubscriptionRoot;
 
 #[Subscription]
 impl SubscriptionRoot {
-    /// Stream of block change events (INSERT, UPDATE, DELETE).
+    /// Stream of block change events (INSERT, UPDATE, DELETE), filtered
+    /// per-event by the caller's `can_access(_, event.id, Viewer)`.
     ///
-    /// SECURITY TODO (Epic 4 — Permissions, Sharing & Device Management):
-    /// Story 1.12 AC #2 specifies "only clients with permission receive
-    /// updates". Today every subscriber receives every event because the
-    /// authentication/permission system doesn't exist yet. Once Epic 4
-    /// lands auth + Zanzibar-style permissions, this resolver MUST:
+    /// Story 4.3 — closes the Story 1.12 SECURITY TODO. Unauthenticated
+    /// subscribers (no `CallerIdentity` in the GraphQL context) receive
+    /// an empty stream. Authenticated subscribers see only the events
+    /// for blocks they can `can_access(..., Viewer)` on.
     ///
-    ///   1. Read the current user from `ctx` (e.g. via an auth extension
-    ///      that injects a `User` into the GraphQL context data)
-    ///   2. Fetch the block referenced by `event.id` and consult the
-    ///      permission graph: `permissions.can_read(user, block_id)`
-    ///   3. `filter_map` out events the user cannot read BEFORE they
-    ///      reach the client, so clients can't infer existence of
-    ///      inaccessible blocks by their IDs appearing in the stream
-    ///   4. On permission revocation, existing subscriptions should be
-    ///      torn down (refresh-auth check on each event is acceptable
-    ///      for v1; a dedicated revocation channel is the long-term fix)
-    ///
-    /// Until Epic 4, the broadcast fan-out in `events.rs` sends the same
-    /// stream to every subscriber without filtering.
+    /// **Known v1 gap**: DELETE events for a block the caller could
+    /// formerly see are NOT delivered (the block is gone from the
+    /// graph; `can_access` returns false). Frontend recovers via the
+    /// next page reload. A future story can carry the block's
+    /// `parent_id` inside the event so the parent's caller still sees
+    /// the DELETE notification.
     async fn block_changed(
         &self,
         ctx: &Context<'_>,
     ) -> async_graphql::Result<impl Stream<Item = BlockChangeEventObject>> {
         let tx = ctx.data::<broadcast::Sender<BlockChangeEvent>>()?;
         let rx = tx.subscribe();
-        Ok(BroadcastStream::new(rx)
-            .filter_map(|res| async move { res.ok().map(BlockChangeEventObject::from) }))
+        let caller = caller_from_ctx(ctx).cloned();
+        let graph = permission_graph_from_ctx(ctx)?.clone();
+        Ok(BroadcastStream::new(rx).filter_map(move |res| {
+            let caller = caller.clone();
+            let graph = graph.clone();
+            async move {
+                let event = match res.ok() {
+                    Some(e) => e,
+                    None => return None,
+                };
+                // Unauthenticated subscriber → no events at all.
+                let Some(caller) = caller else { return None };
+                let block_id = match event.id.parse::<Uuid>() {
+                    Ok(u) => u,
+                    Err(_) => return None,
+                };
+                // Story 4.4 — a guest subscriber sees only in-scope
+                // events (the share-token scope walk); a user sees what
+                // `can_access` allows. The guest expiry is enforced at
+                // the HTTP layer (the next query 401s and tears down the
+                // page); the per-event scope filter is stable across the
+                // token's life.
+                let allowed = match caller.subject_type {
+                    SubjectType::Guest => {
+                        graph
+                            .can_guest_access(
+                                caller.scoped_blocks.as_deref().unwrap_or(&[]),
+                                block_id,
+                            )
+                            .await
+                    }
+                    _ => {
+                        graph
+                            .can_access(caller.subject_id, block_id, Relation::Viewer)
+                            .await
+                    }
+                };
+                if allowed {
+                    Some(BlockChangeEventObject::from(event))
+                } else {
+                    None
+                }
+            }
+        }))
     }
 }
 
@@ -563,6 +811,11 @@ fn app_error_to_gql(err: crate::error::AppError) -> async_graphql::Error {
         }
         crate::error::AppError::Unauthorized(code) => {
             async_graphql::Error::new("Authentication required.").extend_with(
+                move |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", code),
+            )
+        }
+        crate::error::AppError::Forbidden(code) => {
+            async_graphql::Error::new("Insufficient role.").extend_with(
                 move |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", code),
             )
         }

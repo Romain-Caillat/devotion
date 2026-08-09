@@ -9,6 +9,12 @@ const mockUpdateBlock = vi.fn()
 vi.mock('@/lib/api', () => ({
   getPage: (...args: unknown[]) => mockGetPage(...args),
   updateBlock: (...args: unknown[]) => mockUpdateBlock(...args),
+  // Story 4.3 — `<PageView>` now mounts `<ShareDialog>` and calls
+  // `useEffectiveRole`. Default to 'none' so the Share button stays
+  // hidden across these tests.
+  getEffectiveRoleOnBlock: vi.fn().mockResolvedValue('none'),
+  listPermissionsByObjectGql: vi.fn().mockResolvedValue([]),
+  listUsers: vi.fn().mockResolvedValue([]),
 }))
 
 const testPage = {
@@ -93,5 +99,23 @@ describe('PageView', () => {
     await waitFor(() => {
       expect(document.querySelector('[data-slate-editor]')).toBeTruthy()
     })
+  })
+
+  // Story 4.3 — Share trigger visibility gate.
+  it('shows Share button when caller is admin or above', async () => {
+    const api = (await import('@/lib/api')) as unknown as {
+      getEffectiveRoleOnBlock: { mockResolvedValueOnce: (v: unknown) => void }
+    }
+    api.getEffectiveRoleOnBlock.mockResolvedValueOnce('admin')
+    renderPageView()
+    await waitFor(() => {
+      expect(screen.queryByTestId('page-share-trigger')).toBeInTheDocument()
+    })
+  })
+
+  it('hides Share button when caller has no admin role', async () => {
+    renderPageView()
+    await screen.findByDisplayValue('My Test Page')
+    expect(screen.queryByTestId('page-share-trigger')).not.toBeInTheDocument()
   })
 })

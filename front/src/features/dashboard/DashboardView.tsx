@@ -14,6 +14,9 @@ import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
 import { DashboardGrid } from './DashboardGrid'
 import { EditLayoutToolbar } from './EditLayoutToolbar'
 import { WidgetPicker } from './WidgetPicker'
+import { ShareDialog, useEffectiveRole } from '@/features/permissions'
+import { Button } from '@/components/ui/button'
+import { effectiveAtLeast } from '@/lib/types'
 
 const TITLE_AUTOSAVE_DELAY = 500
 
@@ -36,6 +39,9 @@ interface DashboardViewProps {
    * `false`; existing `/dashboard/:id` callers keep their behaviour.
    */
   wallMode?: boolean
+  /** Story 4.4 — block id override for the guest surface (no `:id`
+   *  route param under `/share/:token`). */
+  blockId?: string
 }
 
 /**
@@ -62,14 +68,21 @@ interface DashboardViewProps {
 export function DashboardView({
   onPageUpdated,
   wallMode = false,
+  blockId,
 }: DashboardViewProps = {}) {
-  const { id } = useParams<{ id: string }>()
+  const { id: routeId } = useParams<{ id: string }>()
+  const id = blockId ?? routeId
   const navigate = useNavigate()
   const location = useLocation() as { state?: { focusTitle?: boolean } | null }
   const [block, setBlock] = useState<Block | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [title, setTitle] = useState('')
+  // Story 4.3 — Share dialog state. Suppressed in wallMode (read-only
+  // household surface — the wall is not the place to grant access).
+  const [shareOpen, setShareOpen] = useState(false)
+  const effectiveRole = useEffectiveRole(wallMode ? null : (id ?? null))
+  const canShare = !wallMode && effectiveAtLeast(effectiveRole, 'admin')
   const [dataSources, setDataSources] = useState<Map<string, Block | null>>(
     () => new Map(),
   )
@@ -472,6 +485,16 @@ export function DashboardView({
                *  flow). */}
               {entries.length > 0 && !editMode && (
                 <div className="flex shrink-0 items-center gap-2">
+                  {canShare && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShareOpen(true)}
+                      data-testid="dashboard-share-trigger"
+                    >
+                      Share
+                    </Button>
+                  )}
                   <WidgetPicker
                     dashboardId={block.id}
                     onWidgetAdded={applyServerBlock}
@@ -514,6 +537,14 @@ export function DashboardView({
           onGeometryChange={handleGeometryChange}
           wallMode={wallMode}
         />
+        {id && !wallMode && (
+          <ShareDialog
+            open={shareOpen}
+            onOpenChange={setShareOpen}
+            objectId={id}
+            objectKindLabel="dashboard"
+          />
+        )}
       </div>
     </main>
   )

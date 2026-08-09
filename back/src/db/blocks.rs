@@ -152,6 +152,23 @@ pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     Ok(rows)
 }
 
+/// Story 4.2 — read every alive block's `(id, parent_id)` for the
+/// `PermissionGraph::build_from_db` boot-time graph builder. Mirrors the
+/// `alive = true` filter from `list_page_tree`; trashed blocks are
+/// re-added to the graph on `restore_page` (no observable inheritance
+/// while in the trash). The result set is small in v1 (single-user
+/// deployment, ~hundreds of blocks); a streaming variant is deferred
+/// until block counts justify it.
+pub async fn list_alive_block_parent_pairs(
+    pool: &PgPool,
+) -> Result<Vec<(Uuid, Option<Uuid>)>, AppError> {
+    let rows: Vec<(Uuid, Option<Uuid>)> =
+        sqlx::query_as("SELECT id, parent_id FROM blocks WHERE alive = true")
+            .fetch_all(pool)
+            .await?;
+    Ok(rows)
+}
+
 /// Check whether `descendant_id` is reachable from `ancestor_id` by walking
 /// the `parent_id` chain downwards. Runs in a single query via `WITH
 /// RECURSIVE` instead of issuing one `SELECT` per depth level.

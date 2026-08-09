@@ -1146,6 +1146,243 @@ editing route inside `<Layout>` and redirects unauthenticated users
 to `/login` with `state.from` for post-login redirect-back. The wall
 route stays public (device-token auth lands in Story 4.5).
 
+### Permission Graph (Story 4.2)
+
+Story 4.2 ships the permission FOUNDATION for Epic 4. **Schema**
+(migration 008): `permissions(id, object_type, object_id, relation,
+subject_type, subject_id, granted_by, created_at)` with `UNIQUE
+(object_id, relation, subject_type, subject_id)` so re-grants are
+idempotent + indexes on `object_id` (hot path), `(subject_type,
+subject_id)` (Story 4.3 reverse lookup), and `granted_by WHERE
+granted_by IS NOT NULL` (Story 4.3 cascade revoke). `groups` and
+`group_members` tables ship empty-but-present so the resolver's
+group-resolution arm is exercisable in 4.2's own integration tests;
+the household-group auto-creation (`group:foyer`) lands in
+Story 4.3 / 4.5. `permissions.object_id` is intentionally NOT a
+foreign key on `blocks(id)` — the architecture allows future
+`object_type='view'` permissions and the `permanent_delete_block`
+hook issues an explicit `DELETE FROM permissions WHERE object_id =
+$1` to drop orphaned tuples. **In-memory resolver**:
+`back/src/services/permission_service.rs::PermissionGraph` wraps a
+`tokio::sync::RwLock<PermissionGraphInner>` with three maps —
+`parents` (block → parent_id), `tuples` (object → tuples), `groups`
+(group → user set). `Relation` is `Owner > Admin > Editor >
+Commenter > Viewer` via numeric `Ord` so `tuple.relation >= required`
+is the inclusive-hierarchy check. `PermissionSubjectType` carries
+only `User | Group` — `Device` and `Guest` from
+`services::auth::SubjectType` are constrained outside the tuple model
+(devices via `CallerIdentity::allowed_databases`, guests via the
+share-token's scope). The hot path
+`can_access(user_id, block_id, required) -> bool` walks the parent
+chain bounded by `MAX_DEPTH = 64` (warn-and-false on cap-hit, the
+safety belt against a future bug introducing a parent cycle).
+**Build-from-DB**: at boot, three SQL reads (alive blocks, all
+tuples, group_members) feed the in-memory state; tuples whose wire
+strings don't decode are skipped-with-warn (defence-in-depth). The
+graph is rebuilt only at boot in v1; service-layer hooks keep it in
+sync incrementally between rebuilds. **Auto-owner-on-create hook**:
+`block_service::create_page` / `create_dashboard` and
+`collection_service::create_database` gain
+`(created_by: Option<Uuid>, permission_graph: Option<&PermissionGraph>)`
+parameters, defaulted to `None` everywhere — when both are `Some`
+(Story 4.3+ strict-auth path), the freshly-created block gets a
+`(block, owner, user, creator)` tuple inserted via
+`db::permissions::insert_tuple` (`ON CONFLICT … DO UPDATE SET
+granted_by … RETURNING id` for idempotent re-grants) and mirrored
+into the in-memory graph. When either is `None` (test routers, or
+the loose production path), the block is created with no tuple —
+zero test refactor required. `move_page` and `permanent_delete_block`
+take `permission_graph: Option<&PermissionGraph>` for
+`set_block_parent` / `remove_block` mirroring; the latter ALSO
+issues `DELETE FROM permissions WHERE object_id = $1`. Handlers
+extract `Option<Extension<CallerIdentity>>` AND
+`Option<Extension<PermissionGraphExt>>` and forward both — the
+loose-Option pattern is the precedent from Story 4.1. **Layering**:
+`db/permissions.rs` is a pure SQL adapter (takes plain `&str` for
+`relation` / `subject_type`); the kind-aware enums + walk logic
+live in `services/permission_service.rs`. **No new `db/` ↔
+`services/` exception introduced** — `db::blocks::with_schema_locked`
+stays the only documented one. **Single-write-source invariant**:
+SQL writes happen FIRST (durability), in-memory mutations SECOND
+(perf cache); on SQL failure the graph is untouched, on in-memory
+failure the SQL row stays and operational drift is caught at the
+next `build_from_db`. Story 4.2 leaves the per-endpoint strict-auth
+gate to Story 4.3 — without Grant first every endpoint would 404
+because no tuples exist for any user. The
+`back/src/api/graphql/mod.rs:513` SECURITY TODO stays open until 4.3
+wires the gate AND the subscription filter. Frontend untouched in
+4.2 (resolver is purely backend infrastructure).
+
+### Permission Sharing & Cascade Revocation (Story 4.3)
+
+Story 4.3 ships the CONSUME half of the permission system Story 4.2
+established. **Migration 009** adds `UNIQUE (groups.name)` so the
+household lazy-create primitive converges under concurrent callers.
+**`AppError::Forbidden(code: String)`** is the new 403 variant
+(symmetric to `Unauthorized`; same structured-code wire shape;
+GraphQL `app_error_to_gql` extends with the same arm). The codes
+that flow through it: `INSUFFICIENT_ROLE_TO_GRANT`,
+`GRANT_RELATION_EXCEEDS_OWN`, `INSUFFICIENT_ROLE_TO_REVOKE`,
+`LAST_OWNER_PROTECTED`, `READONLY_DEVICE` (reserved for Story 4.6).
+
+**Grant** (`POST /api/permissions`,
+`permission_service::grant(pool, graph, caller_id, object_id,
+relation, subject_type, subject_id) -> Result<Uuid, AppError>`):
+caller must have `>= Admin` on the target (the architecture's
+"each level can grant permissions at or below their own level" —
+conservative v1 interpretation), with the requested `relation`
+capped at `<= caller_role`. Subject existence is validated against
+`users(id)` / `groups(id)` (defence-in-depth — `granted_by` has no
+FK on `users(id)` per the 4.2 deferred-work). Idempotent via the
+existing `insert_tuple`'s `ON CONFLICT DO UPDATE SET granted_by =
+EXCLUDED.granted_by RETURNING id`.
+
+**Revoke + subtree-bounded cascade** (`DELETE /api/permissions/{id}`,
+`permission_service::revoke`): caller must have `>= Admin` on the
+tuple's `object_id`. **Last-owner protection (direct level, v1
+conservative)**: refuse to remove the only User-Owner tuple
+DIRECTLY attached to the object (parent-chain-aware variant is
+deferred). The cascade walks `granted_by` recursively, bounded by
+`subtree(object_id)` (= `graph.descendants(root)`, BFS down,
+`MAX_DEPTH = 64`) AND by a per-request safety belt
+`MAX_CASCADE_VISITS = 256`. Visited `(subject_id, object_id)` pairs
+tracked in a `HashSet` to defend against a defensive cycle. All
+SQL deletes happen inside one transaction; the in-memory graph is
+mirrored via `remove_tuple_by_id` AFTER `tx.commit()` —
+single-write-source invariant. The architecture's spec
+"all tuples where granted_by = X are also removed, recursively" is
+implemented as SUBTREE-bounded (not GLOBAL): revoking Alice from
+Calendar does NOT yank her grants on unrelated objects like
+Family Photos. The subtree-bounded semantics match the practical
+UX of "I'm taking back what I delegated through this object".
+
+**List access** (`GET /api/permissions/by-object/{id}` +
+GraphQL `permissionsByObject(objectId: ID!)`): caller must have
+`>= Viewer` on `object_id`. Returns DIRECT tuples only (no
+inherited; the share dialog shows what's grantable AT this level).
+`subject_label` resolved server-side (user email OR group name;
+falls back to UUID string on missing). Sorted by
+`(relation DESC, subject_label ASC)`.
+
+**404-on-deny (Gap #13)**: every read-side handler / resolver
+returns `404 Not Found` on permission denial. The single exception
+is `403` when the caller has `>= Viewer` (existence is non-secret)
+but lacks the role for the requested action.
+
+**`group:foyer` household** (`POST /api/groups/household`): lazy
+find-or-create via `permission_service::get_or_create_household_group`.
+`addHouseholdMember` / `removeHouseholdMember` / `listHouseholdMembers`
+endpoints mirror SQL writes into the in-memory `groups` map via
+`graph.add_group_member` / `graph.remove_group_member`. Canonical
+household name is `"foyer"`; future stories can introduce more
+named groups without a schema migration.
+
+**Retroactive owner backfill** (boot-time): the new
+`backfill_orphan_owners(pool, graph)` runs after
+`PermissionGraph::build_from_db`. Three guard arms: zero users →
+noop; multi-user → `tracing::warn!` + skip (multi-user setup must
+run the equivalent SQL manually); single-user → SQL
+`INSERT INTO permissions ... SELECT 'block', b.id, 'owner', 'user',
+$1, $1 FROM blocks WHERE alive = true AND parent_id IS NULL ON
+CONFLICT DO NOTHING RETURNING id, object_id`. Each returned row is
+mirrored into the graph. Sub-blocks inherit through the parent
+chain — backfill targets ROOTS ONLY for efficiency. Idempotent
+across reboots.
+
+**GraphQL caller bridge**:
+`build_schema(pool, event_sender, permission_graph: Arc<PermissionGraph>)`
+stuffs the graph into the schema's process-global `.data(...)`.
+`graphql_handler` in `main.rs` reads the per-request
+`Option<Extension<CallerIdentity>>` and attaches it to the GraphQL
+request via `req.data::<Option<CallerIdentity>>(...)`. New
+resolvers `permissionsByObject` + `effectiveRoleOnBlock` use it;
+per-existing-resolver gating (`block`, `pages`, etc.) is deferred
+to 4.3b' alongside the REST gate flip.
+
+**Subscription filter** — closes `back/src/api/graphql/mod.rs:513`'s
+SECURITY TODO (open since Story 1.12). The `block_changed`
+subscription wraps `BroadcastStream` in a `filter_map` that calls
+`graph.can_access(caller.subject_id, event.id, Viewer)` per event.
+Unauthenticated subscribers receive an empty stream. **V1 gap**:
+DELETE events for a block the caller could formerly see are NOT
+delivered (the block is gone from the graph; `can_access` returns
+false). Frontend recovers via reload; future story can carry
+`parent_id` in the event.
+
+**Frontend `<ShareDialog>`** (4.3c) — three sections (Household
+preset, Specific user, Link placeholder for Story 4.4) + the
+current access list with per-row Revoke + shadcn `<AlertDialog>`
+confirm copy mentioning the subtree cascade. `useShareDialogPermissions`
+hook polls the GraphQL query on a 5s interval while the dialog is
+open (v1 cross-tab sync). `useEffectiveRole(blockId)` gates the
+Share trigger button (visible when `>= Admin`). Mounted on
+`<PageView>`, `<DatabaseView>`, `<DashboardView>` (suppressed in
+`wallMode`).
+
+**Layering preserved**: all grant/revoke/list/cascade logic in
+`services::permission_service`; `db::permissions` stays a pure SQL
+adapter. The single documented `db/` ↔ `services/` exception
+(`db::blocks::with_schema_locked`) is unchanged.
+
+**Deferred from Story 4.3** (each in `deferred-work.md`):
+**4.3b'** flips the strict-auth gate on every `/api/blocks/*`
+handler + every read-side GraphQL resolver (paired with the
+mechanical refactor of ~110 existing tests via `mount_router_with_auth`);
+last-owner-protection parent-chain-aware variant; cascade
+pathological-case tests; `block_changed` DELETE-event v1 gap;
+`permissionChanged` subscription channel (5s poll until then);
+`pages` resolver SQL-pushdown; `move_page` cross-permission
+validation; `<GuestView>` + share tokens (4.4); device-token auth
+for the wall (4.5); restricted-device intersection (4.6);
+encryption-tier intersection (4.7); audit log (4.8);
+`/api/admin/permissions/rebuild` admin endpoint.
+
+### Guest Access via Shared Links (Story 4.4)
+
+Story 4.4 ships the guest-link half of the security model — the FIRST
+non-user auth path. **Migration 010** adds `share_tokens(id, object_id,
+scoped_blocks UUID[], relation, created_by, token_hash, expires_at,
+revoked_at, last_used_at, created_at)`; the raw token is HMAC-SHA256
+hashed (same `DEVOTION_TOKEN_HMAC_KEY` as Story 4.1 sessions — a DB dump
+never yields a live link, NFR11), and only the hash is stored. The token
+IS the grant: a guest has no `users(id)` row and no permission tuple.
+
+**Scope resolution** — `PermissionGraph::can_guest_access(scoped_blocks,
+target)` walks the same `parents` map as `can_access` but resolves
+against the token's scope list (true iff `target` is a scoped block or a
+descendant of one). `mint` validates the caller has `>= Admin` on the
+anchor and that every scoped block is the anchor or a descendant of it;
+TTL ∈ [5 min, 90 days]; the raw token is returned exactly once.
+`validate` enforces expiry/revocation (both indistinguishable from
+"not found" — no leak) and best-effort touches `last_used_at`.
+
+**`CallerIdentity::Guest`** is synthesised by
+`auth::caller_identity_for_share_token` (`subject_id` = the share token
+id). The Story 4.1 middleware gains a fallback branch: a `?st=` query
+param (pasted URL) or `X-Share-Token` header (SPA fetch/WS) resolves the
+guest; a valid Bearer-User token wins if both are present. The
+`ensure_can_read`/`ensure_can_write` gate branches on `subject_type`
+(User → tuple walk; Guest → scope walk + expiry, read-only; Device →
+fail-closed for 4.5). 404-on-deny throughout (Gap #13).
+
+**GraphQL** adds a `shareTokenContext` query (anchor + scope for the
+current guest) and a guest-scope filter on the `<GuestView>`-consumed
+read resolvers + the `block_changed` subscription (no-op for User
+callers — the full User-path gate is still Story 4.3b'). **REST**:
+`POST/GET/DELETE /api/share-tokens*` (User-only, `>= Admin`; the create
+URL uses `DEVOTION_FRONTEND_ORIGIN`). **Frontend** `<GuestView>` mounts
+at `/share/:token` as a PUBLIC sibling-of-`/*` route (mirror of
+`/wall/:id`, `/login`) and dispatches to read-only views (page →
+`<PageView readOnly />`, collection → `<DatabaseView readOnly />`,
+dashboard → `<DashboardView wallMode />`); the `<ShareDialog>` "Link"
+section becomes a live generator (expiry preset, one-time URL + copy,
+active-links list with revoke). **Audit is partial** (`last_used_at` +
+`tracing::info!`); the first-class audit log is Story 4.8. **No new
+`db/` ↔ `services/` exception.** Deferrals: granular scope picker,
+custom expiry, write-capable links, guest file access (4.9),
+rate-limiting, the `/api/blocks/*` REST gate flip (4.3b'),
+encryption-tier intersection (4.7).
+
 ### FR Category → Directory Mapping
 
 | FR Category | Backend | Frontend | Shared |

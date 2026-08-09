@@ -1,5 +1,5 @@
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use devotion_shared::models::widget::WidgetType;
@@ -9,10 +9,26 @@ use uuid::Uuid;
 
 use super::response::{created, ok};
 use crate::error::AppError;
+use crate::services::auth::CallerIdentity;
+use crate::services::permission_service::PermissionGraphExt;
 use crate::services::{block_service, widget_service};
 
-pub async fn create_page(State(pool): State<PgPool>) -> Result<impl IntoResponse, AppError> {
-    let block = block_service::create_page(&pool).await?;
+/// Story 4.2 — extract `created_by` from the optional `CallerIdentity`
+/// extension. Returns `None` on the loose path (test routers, or
+/// production requests with no Bearer token); returns `Some(user_id)`
+/// once Story 4.3 wires the strict-auth gate.
+fn caller_user_id(caller: &Option<Extension<CallerIdentity>>) -> Option<Uuid> {
+    caller.as_ref().map(|c| c.subject_id)
+}
+
+pub async fn create_page(
+    State(pool): State<PgPool>,
+    caller: Option<Extension<CallerIdentity>>,
+    permission_graph: Option<Extension<PermissionGraphExt>>,
+) -> Result<impl IntoResponse, AppError> {
+    let created_by = caller_user_id(&caller);
+    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
+    let block = block_service::create_page(&pool, created_by, graph).await?;
     Ok(created(block))
 }
 
@@ -20,10 +36,19 @@ pub async fn create_page(State(pool): State<PgPool>) -> Result<impl IntoResponse
 /// `create_page` (single line wrapper); the dashboard lives in the
 /// unified `blocks` table and inherits soft-delete / realtime / route
 /// plumbing from the existing block infrastructure.
+///
+/// Story 4.2 — when authenticated (CallerIdentity extension present)
+/// the dashboard's creator is recorded as `owner` in the permission
+/// graph so future `can_access` checks against this dashboard
+/// resolve true for the creator.
 pub async fn create_dashboard(
     State(pool): State<PgPool>,
+    caller: Option<Extension<CallerIdentity>>,
+    permission_graph: Option<Extension<PermissionGraphExt>>,
 ) -> Result<impl IntoResponse, AppError> {
-    let block = block_service::create_dashboard(&pool).await?;
+    let created_by = caller_user_id(&caller);
+    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
+    let block = block_service::create_dashboard(&pool, created_by, graph).await?;
     Ok(created(block))
 }
 
@@ -91,33 +116,44 @@ pub async fn list_trashed_pages(State(pool): State<PgPool>) -> Result<impl IntoR
 pub async fn restore_page(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
+    permission_graph: Option<Extension<PermissionGraphExt>>,
 ) -> Result<impl IntoResponse, AppError> {
-    let block = block_service::restore_page(&pool, id).await?;
+    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
+    let block = block_service::restore_page(&pool, id, graph).await?;
     Ok(ok(block))
 }
 
 pub async fn permanent_delete_block(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
+    permission_graph: Option<Extension<PermissionGraphExt>>,
 ) -> Result<impl IntoResponse, AppError> {
-    block_service::permanent_delete_block(&pool, id).await?;
+    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
+    block_service::permanent_delete_block(&pool, id, graph).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn duplicate_page(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
+    caller: Option<Extension<CallerIdentity>>,
+    permission_graph: Option<Extension<PermissionGraphExt>>,
 ) -> Result<impl IntoResponse, AppError> {
-    let block = block_service::duplicate_page(&pool, id).await?;
+    let created_by = caller_user_id(&caller);
+    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
+    let block = block_service::duplicate_page(&pool, id, created_by, graph).await?;
     Ok(created(block))
 }
 
 pub async fn move_page(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
+    permission_graph: Option<Extension<PermissionGraphExt>>,
     Json(body): Json<MovePageBody>,
 ) -> Result<impl IntoResponse, AppError> {
-    let block = block_service::move_page(&pool, id, body.parent_id, body.sort_order).await?;
+    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
+    let block =
+        block_service::move_page(&pool, id, body.parent_id, body.sort_order, graph).await?;
     Ok(ok(block))
 }
 

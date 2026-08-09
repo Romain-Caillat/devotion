@@ -16,6 +16,9 @@ import { GalleryView } from './GalleryView'
 import { TimelineView } from './TimelineView'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
+import { ShareDialog, useEffectiveRole } from '@/features/permissions'
+import { Button } from '@/components/ui/button'
+import { effectiveAtLeast } from '@/lib/types'
 
 /**
  * Top-level route for `/database/:id`.
@@ -45,10 +48,20 @@ interface DatabaseViewProps {
    * DatabaseView in isolation don't have to wire it up.
    */
   onPageCreated?: (page: Block) => void
+  /**
+   * Story 4.4 — read-only guest surface. Suppresses the Share trigger
+   * and is threaded into every dispatched view child to disable inline
+   * entry creation + cell editing.
+   */
+  readOnly?: boolean
+  /** Story 4.4 — block id override for the guest surface (no `:id`
+   *  route param under `/share/:token`). */
+  blockId?: string
 }
 
-export function DatabaseView({ onPageCreated }: DatabaseViewProps = {}) {
-  const { id } = useParams<{ id: string }>()
+export function DatabaseView({ onPageCreated, readOnly = false, blockId }: DatabaseViewProps = {}) {
+  const { id: routeId } = useParams<{ id: string }>()
+  const id = blockId ?? routeId
   const navigate = useNavigate()
   const [collection, setCollection] = useState<Block | null>(null)
   const [activeViewType, setActiveViewTypeState] = useState<ViewType>('table')
@@ -61,6 +74,11 @@ export function DatabaseView({ onPageCreated }: DatabaseViewProps = {}) {
   const [currentViewBlock, setCurrentViewBlock] = useState<Block | null>(null)
   const [viewBlockLoadError, setViewBlockLoadError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  // Story 4.3 — Share dialog mounted at the tabpanel level so the
+  // trigger persists across viewType switches.
+  const [shareOpen, setShareOpen] = useState(false)
+  const effectiveRole = useEffectiveRole(id ?? null)
+  const canShare = effectiveAtLeast(effectiveRole, 'admin')
   const [error, setError] = useState<string | null>(null)
   // Bumped on every Retry click to re-trigger the fetch effect.
   const [retryCounter, setRetryCounter] = useState(0)
@@ -330,6 +348,7 @@ export function DatabaseView({ onPageCreated }: DatabaseViewProps = {}) {
     onViewTypeChange: handleViewTypeChange,
     onViewBlockChanged: handleViewBlockChanged,
     onEntryCreated: onPageCreated,
+    readOnly,
   } as const
 
   let dispatched
@@ -347,6 +366,26 @@ export function DatabaseView({ onPageCreated }: DatabaseViewProps = {}) {
 
   return (
     <div role="tabpanel" aria-label="Database view" className="flex flex-1 flex-col">
+      {canShare && id && (
+        <div className="flex justify-end px-4 pt-2 md:px-12">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setShareOpen(true)}
+            data-testid="database-share-trigger"
+          >
+            Share
+          </Button>
+        </div>
+      )}
+      {id && (
+        <ShareDialog
+          open={shareOpen}
+          onOpenChange={setShareOpen}
+          objectId={id}
+          objectKindLabel="database"
+        />
+      )}
       {dispatched}
     </div>
   )

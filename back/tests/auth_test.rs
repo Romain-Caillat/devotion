@@ -39,6 +39,7 @@ fn make_config(email: Option<&str>, password: Option<&str>) -> Config {
         bootstrap_user_email: email.map(String::from),
         bootstrap_user_password: password.map(String::from),
         token_hmac_key: None,
+        frontend_origin: None,
     }
 }
 
@@ -235,7 +236,10 @@ async fn login_with_valid_credentials_returns_tokens_and_sets_cookie() {
     let cookie = cookie.expect("Set-Cookie header present");
     assert!(cookie.to_str().unwrap().contains("refresh_token="));
     assert!(cookie.to_str().unwrap().contains("HttpOnly"));
-    assert!(cookie.to_str().unwrap().contains("SameSite=Lax"));
+    // Story 4.1 review patch P4 — refresh cookie was hardened from
+    // `SameSite=Lax` to `SameSite=Strict` to close the CSRF-on-refresh
+    // vector; this assertion follows the production cookie shape.
+    assert!(cookie.to_str().unwrap().contains("SameSite=Strict"));
 }
 
 #[tokio::test]

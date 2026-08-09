@@ -1,5 +1,6 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
+use crate::services::permission_service::{self, PermissionGraph};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
 use devotion_shared::models::property::{
@@ -28,16 +29,39 @@ const MAX_OPTION_NAME_LEN: usize = 60;
 /// defined in `BlockType::Collection::default_properties()`. Encryption tier
 /// defaults to `DEFAULT_ENCRYPTION_TIER` (at-rest) — tiered encryption is
 /// Epic 4 territory.
-pub async fn create_database(pool: &PgPool) -> Result<BlockRow, AppError> {
+///
+/// Story 4.2 — when both `created_by` and `permission_graph` are
+/// `Some`, the collection's creator is recorded as `owner` in the
+/// permission graph (auto-owner-on-create hook). When either is
+/// `None`, the collection is created with no tuple — same posture
+/// as Stories 1.x-3.x.
+pub async fn create_database(
+    pool: &PgPool,
+    created_by: Option<Uuid>,
+    permission_graph: Option<&PermissionGraph>,
+) -> Result<BlockRow, AppError> {
     let properties = BlockType::Collection.default_properties();
-    blocks::create_block(
+    let block = blocks::create_block(
         pool,
         "collection",
         None,
         properties,
         DEFAULT_ENCRYPTION_TIER,
     )
-    .await
+    .await?;
+    if let (Some(graph), Some(user_id)) = (permission_graph, created_by) {
+        if let Err(e) =
+            permission_service::set_owner_on_create(pool, graph, block.id, block.parent_id, user_id)
+                .await
+        {
+            tracing::error!(
+                "permission_service::set_owner_on_create failed for collection {} \
+                 (collection created without owner tuple — recoverable): {e:?}",
+                block.id
+            );
+        }
+    }
+    Ok(block)
 }
 
 /// Append a property to a collection's schema.
@@ -447,6 +471,7 @@ pub async fn create_entry(
     collection_id: Uuid,
     title: Option<String>,
     raw_values: serde_json::Map<String, serde_json::Value>,
+    permission_graph: Option<&crate::services::permission_service::PermissionGraph>,
 ) -> Result<BlockRow, AppError> {
     let collection = blocks::get_block(pool, collection_id).await?;
     if collection.block_type != BlockType::Collection {
@@ -475,14 +500,22 @@ pub async fn create_entry(
         properties.insert("values".to_string(), serde_json::Value::Object(canonical));
     }
 
-    blocks::create_block(
+    let entry = blocks::create_block(
         pool,
         "page",
         Some(collection_id),
         serde_json::Value::Object(properties),
         DEFAULT_ENCRYPTION_TIER,
     )
-    .await
+    .await?;
+    // Story 4.3 — register the entry in the in-memory permission
+    // graph so `can_access(user, entry, _)` walks find the parent
+    // collection's tuples. No explicit owner tuple needed — entries
+    // inherit from the collection by design.
+    if let Some(graph) = permission_graph {
+        graph.add_block(entry.id, Some(collection_id)).await;
+    }
+    Ok(entry)
 }
 
 /// Partial update of a database entry's `values` map. Story 2.3.

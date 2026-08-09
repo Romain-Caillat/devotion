@@ -38,6 +38,8 @@ interface GalleryViewProps {
    *  state so Breadcrumbs / sidebar reflect the new block before the
    *  realtime subscription catches up. */
   onEntryCreated?: (entry: Block) => void
+  /** Story 4.4 — read-only guest surface. */
+  readOnly?: boolean
 }
 
 /** Sentinel for the "missing / null / empty" bucket key. A `Symbol`
@@ -74,6 +76,7 @@ export function GalleryView({
   onViewTypeChange,
   onViewBlockChanged,
   onEntryCreated,
+  readOnly = false,
 }: GalleryViewProps) {
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
@@ -308,6 +311,7 @@ export function GalleryView({
   }
 
   const handleCreate = async () => {
+    if (readOnly) return
     if (isCreating) return
     setIsCreating(true)
     try {

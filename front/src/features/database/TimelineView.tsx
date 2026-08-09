@@ -66,6 +66,8 @@ interface TimelineViewProps {
    *  state so Breadcrumbs / sidebar reflect the new block before the
    *  realtime subscription catches up. */
   onEntryCreated?: (entry: Block) => void
+  /** Story 4.4 — read-only guest surface. */
+  readOnly?: boolean
 }
 
 /**
@@ -86,6 +88,7 @@ export function TimelineView({
   onViewTypeChange,
   onViewBlockChanged,
   onEntryCreated,
+  readOnly = false,
 }: TimelineViewProps) {
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
@@ -335,6 +338,7 @@ export function TimelineView({
   }
 
   const handleBarDrag = async (entryId: string, deltaTicks: number) => {
+    if (readOnly) return
     if (!dateAxisProperty) return
     if (deltaTicks === 0) {
       // No-op — also clean up any snapshot/dirty state armed in
@@ -426,6 +430,7 @@ export function TimelineView({
   }
 
   const handleLaneClick = async (snappedIso: string) => {
+    if (readOnly) return
     if (!dateAxisProperty) return
     // Race guard: a second click while the first `createEntry` is in
     // flight would push another placeholder and start a parallel

@@ -147,14 +147,20 @@ pub struct LoginOutput {
 
 type HmacSha256 = Hmac<Sha256>;
 
-fn hmac_token(key: &[u8], token: &str) -> String {
+// `pub(crate)` so Story 4.4's `share_token_service` can reuse the
+// exact session-token hashing posture (HMAC-SHA256 with the shared
+// `DEVOTION_TOKEN_HMAC_KEY`) — a DB dump never yields a usable raw
+// token, whether session or share.
+pub(crate) fn hmac_token(key: &[u8], token: &str) -> String {
     let mut mac = HmacSha256::new_from_slice(key).expect("HMAC accepts any key length");
     mac.update(token.as_bytes());
     let result = mac.finalize().into_bytes();
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(result)
 }
 
-fn random_token() -> String {
+// `pub(crate)` so `share_token_service::mint` reuses the same CSPRNG
+// token shape (32 bytes → 43-char URL-safe base64; NFR11 keyspace).
+pub(crate) fn random_token() -> String {
     // 32 bytes of CSPRNG → 43-char URL-safe base64 (no pad).
     let mut bytes = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut bytes);
@@ -498,5 +504,37 @@ pub async fn caller_identity_for_access_token(
         allowed_actions: None,
         scoped_blocks: None,
         expires_at: Some(access_expires_at),
+    }))
+}
+
+/// Story 4.4 — synthesise a `Guest` `CallerIdentity` from a raw share
+/// token. Delegates validation to `share_token_service::validate`
+/// (HMAC hash lookup + expiry/revocation check + best-effort
+/// `last_used_at` touch). Returns `Ok(None)` when the token is
+/// missing / expired / revoked; the middleware turns that into a hard
+/// 401. The token id is the guest's pseudo-identity (`subject_id`) —
+/// stable per-link, never a `users(id)` row.
+pub async fn caller_identity_for_share_token(
+    pool: &PgPool,
+    hmac_key: &[u8],
+    raw_token: &str,
+) -> Result<Option<CallerIdentity>, AppError> {
+    let Some(ctx) =
+        crate::services::share_token_service::validate(pool, hmac_key, raw_token).await?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(CallerIdentity {
+        subject_id: ctx.share_token_id,
+        subject_type: SubjectType::Guest,
+        device_id: None,
+        device_level: DeviceLevel::Guest,
+        allowed_databases: None,
+        allowed_dashboards: None,
+        // Read-only is enforced by the gate (Guest → Viewer ceiling),
+        // not by an action allowlist in v1.
+        allowed_actions: None,
+        scoped_blocks: Some(ctx.scoped_blocks),
+        expires_at: Some(ctx.expires_at),
     }))
 }

@@ -49,6 +49,8 @@ interface CalendarViewProps {
    *  state so Breadcrumbs / sidebar reflect the new block before the
    *  realtime subscription catches up. */
   onEntryCreated?: (entry: Block) => void
+  /** Story 4.4 — read-only guest surface. */
+  readOnly?: boolean
 }
 
 /**
@@ -73,6 +75,7 @@ export function CalendarView({
   onViewTypeChange,
   onViewBlockChanged,
   onEntryCreated,
+  readOnly = false,
 }: CalendarViewProps) {
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
@@ -230,6 +233,7 @@ export function CalendarView({
   // new entry instantly. `localDirty` blocks subscription overrides
   // for the duration of the round-trip.
   const handleCellClick = async (date: Date) => {
+    if (readOnly) return
     if (!dateAxisProperty) return
     const utcMidnight = new Date(
       Date.UTC(
@@ -335,6 +339,7 @@ export function CalendarView({
   //     always present in `.catch` (we deleted it explicitly only on
   //     success).
   const handleChipDrop = (entryId: string, newIso: string) => {
+    if (readOnly) return
     if (!dateAxisProperty) return
     // Bug-1 guard: a previous drag of this entry is still committing.
     // Drop the new gesture silently — the user can retry once the

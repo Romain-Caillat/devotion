@@ -26,6 +26,12 @@ vi.mock('@/lib/api', () => ({
   listFilteredCollectionEntries: vi.fn().mockResolvedValue([]),
   createEntry: vi.fn(),
   getBlockGql: vi.fn().mockResolvedValue(null),
+  // Story 4.3 — `<DashboardView>` now mounts `<ShareDialog>` which
+  // calls `useEffectiveRole` on mount. Default to 'none' to keep the
+  // Share trigger hidden.
+  getEffectiveRoleOnBlock: vi.fn().mockResolvedValue('none'),
+  listPermissionsByObjectGql: vi.fn().mockResolvedValue([]),
+  listUsers: vi.fn().mockResolvedValue([]),
   ApiError: class ApiError extends Error {
     code: string
     constructor(message: string, code = 'VALIDATION_ERROR') {

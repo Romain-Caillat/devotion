@@ -1,21 +1,43 @@
 import { Client, cacheExchange, fetchExchange, subscriptionExchange } from 'urql'
 import { createClient as createWSClient } from 'graphql-ws'
 
+// Story 4.4 — guest share-token registry. `<GuestView>` calls
+// `setGuestToken(raw)` on mount so every GraphQL request (HTTP + WS)
+// from the chromeless guest surface carries the token. The backend
+// middleware reads `X-Share-Token` (HTTP) / `?st=` (WS upgrade) and
+// synthesises the `Guest` CallerIdentity. Cleared on unmount.
+let guestToken: string | null = null
+export function setGuestToken(token: string | null): void {
+  guestToken = token
+}
+
 // Build WebSocket URL from current location (works in dev with Vite proxy and prod)
 function buildWsUrl(): string {
-  if (typeof window === 'undefined') return 'ws://localhost:3333/api/graphql/ws'
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${protocol}//${window.location.host}/api/graphql/ws`
+  const base =
+    typeof window === 'undefined'
+      ? 'ws://localhost:3333/api/graphql/ws'
+      : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/api/graphql/ws`
+  // Guest subscriptions ride the token in the WS upgrade query string
+  // (graphql-ws has no header channel; the upgrade is a GET the axum
+  // middleware inspects).
+  return guestToken ? `${base}?st=${encodeURIComponent(guestToken)}` : base
 }
 
 const wsClient = createWSClient({
-  url: buildWsUrl(),
+  // Function form so the token (set at GuestView mount, after module
+  // load) is reflected when the lazy connection first opens.
+  url: () => buildWsUrl(),
   lazy: true,
   retryAttempts: 5,
 })
 
 export const graphqlClient = new Client({
   url: '/api/graphql',
+  // Story 4.4 — attach the guest share token to every HTTP GraphQL
+  // request when the guest surface is active. Evaluated per-request
+  // (function form) so it picks up `setGuestToken` set after mount.
+  fetchOptions: () =>
+    guestToken ? { headers: { 'X-Share-Token': guestToken } } : {},
   // Force POST for every query. `@urql/core` v5 changed the default from
   // `false` to `"within-url-limit"`, which means small queries are sent
   // as `GET /api/graphql?query=...`. Our backend serves the GraphiQL
