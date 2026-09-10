@@ -132,21 +132,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh, onUnauthenticated])
 
   // Silent refresh on mount. Reads the HttpOnly cookie if present.
+  //
+  // Guarded to run exactly once: StrictMode's dev-only double-invoke of
+  // mount effects would otherwise fire two concurrent refreshRequest()
+  // calls. Refresh-token rotation is single-use, so the first call
+  // rotates the cookie and the second (racing on the now-stale token)
+  // comes back 401 — which then clobbers the successful session with
+  // a logged-out state. The ref survives the fake unmount/remount pair
+  // StrictMode performs on the same component instance, so only the
+  // first invocation's request is ever sent.
+  const initialRefreshStartedRef = useRef(false)
   useEffect(() => {
-    let cancelled = false
+    if (initialRefreshStartedRef.current) return
+    initialRefreshStartedRef.current = true
     refreshRequest()
       .then((res) => {
-        if (cancelled) return
         setSession(res.user, res.access_token)
       })
       .catch(() => {
-        if (cancelled) return
         // No valid session — leave user null, stop the spinner.
         setState({ user: null, isAuthenticating: false, error: null })
       })
-    return () => {
-      cancelled = true
-    }
   }, [setSession])
 
   const value = useMemo<AuthContextValue>(
