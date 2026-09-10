@@ -14,8 +14,6 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
   un nom se cite de mémoire.
 - **Statut** : `todo` · `doing` · `blocked` (avec la raison).
   Un ticket fini quitte ce fichier pour `archive/tickets/<epic>.md`.
-- **Poids** : `S` (moins d'une journée) · `M` (quelques jours) ·
-  `L` (une semaine ou plus, ou périmètre encore flou).
 - **Origine** : d'où vient l'exigence, pour pouvoir y revenir.
 - Un ticket marqué **à spécifier** n'est pas implémentable en l'état :
   il faut d'abord écrire ses critères d'acceptation.
@@ -50,7 +48,6 @@ Sur mobile, il devient le premier onglet de la navigation basse.
 **Fini quand** — L'application s'ouvre sur le tableau de bord, et
 depuis n'importe quel écran on y revient en un seul geste.
 
-**Poids** — S
 **Origine** — `epics.md` Story 3.7
 
 ---
@@ -74,7 +71,6 @@ dernière activité. La révocation coupe l'accès immédiatement.
 reçoit un « introuvable » sur le reste, et perd tout accès à la
 seconde où on le révoque.
 
-**Poids** — M
 **Origine** — `epics.md` Story 4.5
 
 ### `access/enforce-device-scope` · todo
@@ -92,7 +88,6 @@ sur un appareil en lecture seule est refusée explicitement ; les
 recherche, lien direct, requête — ne laisse fuir une donnée hors
 périmètre.
 
-**Poids** — M
 **Origine** — `epics.md` Story 4.6 · dépend de `access/register-devices`
 
 ### `access/enforce-encryption-tiers` · todo
@@ -112,7 +107,6 @@ déchiffré sur l'appareil après validation biométrique, et jamais servi
 illisible côté serveur, et redevient lisible sur un appareil de
 confiance après authentification biométrique.
 
-**Poids** — L
 **Origine** — `epics.md` Story 4.7 · `MEMORY.md` (report « niveaux de chiffrement »)
 
 ### `access/build-audit-log` · todo
@@ -129,7 +123,6 @@ visible des seuls administrateurs.
 **Fini quand** — Une action auditée apparaît dans le journal, les
 filtres fonctionnent, et toute tentative de suppression échoue.
 
-**Poids** — M
 **Origine** — `epics.md` Story 4.8 · `MEMORY.md` (report « journal d'audit »)
 
 ### `access/sign-file-urls` · todo
@@ -144,7 +137,6 @@ de l'interface passent par ce mécanisme.
 **Fini quand** — Une adresse copiée puis réutilisée après expiration ne
 donne plus rien.
 
-**Poids** — M
 **Origine** — `epics.md` Story 4.9
 
 ### `access/hide-inaccessible-objects` · todo
@@ -161,7 +153,6 @@ grisé.
 **Fini quand** — Un utilisateur qui cherche, complète ou compte ne
 perçoit jamais l'existence de ce qu'il n'a pas le droit de voir.
 
-**Poids** — M
 **Origine** — `epics.md` Story 4.10 · `MEMORY.md` (invariant « 404 on deny »)
 
 ### `access/enforce-write-authorization` · todo
@@ -179,7 +170,6 @@ tests : chaque objet de test a besoin d'un propriétaire.
 **Fini quand** — Une requête sans identité valide ne peut plus rien
 lire ni écrire, et le code n'a plus de chemin « facultatif ».
 
-**Poids** — L
 **Origine** — `MEMORY.md` (« Middleware is loose by default ») · dette de la story 4.3
 
 ---
@@ -202,7 +192,6 @@ schéma, et nettoyé à la suppression.
 **Fini quand** — Une interrogation sur cent mille entrées répond en
 moins d'une demi-seconde, et l'index ne diverge jamais du contenu.
 
-**Poids** — L
 **Origine** — `epics.md` Story 5.1
 
 ### `global-query/rebuild-index` · todo
@@ -216,7 +205,6 @@ utilisable pendant l'opération.
 **Fini quand** — Une reconstruction produit exactement le même index,
 et les recherches restent correctes pendant qu'elle tourne.
 
-**Poids** — M
 **Origine** — `epics.md` Story 5.2 · dépend de `global-query/maintain-semantic-index`
 
 ### `global-query/query-across-databases` · todo
@@ -233,7 +221,6 @@ texte.
 rend un résultat unique et cohérent, amputé de ce que l'utilisateur
 n'a pas le droit de voir.
 
-**Poids** — M
 **Origine** — `epics.md` Story 5.3
 
 ### `global-query/build-global-calendar` · todo
@@ -250,7 +237,6 @@ créer. Mise à jour en direct.
 dans l'agenda global, et l'ajout d'une entrée s'y affiche sans
 recharger.
 
-**Poids** — L
 **Origine** — `epics.md` Story 5.4
 
 ### `global-query/save-global-views` · todo
@@ -265,7 +251,6 @@ chaque ouverture ou un résultat maintenu en continu.
 **Fini quand** — Une vue enregistrée rouverte plus tard rend le même
 résultat, et se met à jour quand une entrée concernée change.
 
-**Poids** — M
 **Origine** — `epics.md` Story 5.5
 
 ---
@@ -284,7 +269,6 @@ Fuseaux horaires gérés correctement.
 **Fini quand** — L'agenda du système d'exploitation s'y connecte et
 affiche les entrées, sans configuration exotique.
 
-**Poids** — L
 **Origine** — `epics.md` Story 6.1
 
 ### `calendar-server/serve-carddav` · todo
@@ -297,7 +281,6 @@ standard.
 **Fini quand** — Le carnet d'adresses du système synchronise les
 contacts.
 
-**Poids** — M
 **Origine** — `epics.md` Story 6.2
 
 ### `calendar-server/ingest-external-calendars` · todo
@@ -312,7 +295,6 @@ identifiées comme extérieures. Événements récurrents gérés.
 **Fini quand** — Un agenda externe ajouté apparaît dans l'agenda
 global, marqué comme non modifiable.
 
-**Poids** — M
 **Origine** — `epics.md` Story 6.3
 
 ---
@@ -338,7 +320,6 @@ produit promet de supprimer.
 **Fini quand** — Une facture photographiée devient une entrée correcte
 en une confirmation.
 
-**Poids** — L
 **Origine** — `epics.md` Story 7.1
 
 ### `capture/dictate-entries` · todo · à spécifier
@@ -351,7 +332,6 @@ en une confirmation.
 
 **Fini quand** — Une phrase dictée devient une entrée à confirmer.
 
-**Poids** — L
 **Origine** — `epics.md` Story 7.2
 
 ### `capture/score-confidence` · todo · à spécifier
@@ -367,7 +347,6 @@ quand il est sûr, et demande quand il ne l'est pas. Jamais l'inverse.
 **Fini quand** — Un document ambigu déclenche une question, et une
 correction rend le cas suivant plus sûr.
 
-**Poids** — L
 **Origine** — `epics.md` Story 7.3
 
 ### `capture/deduplicate-events` · todo · à spécifier
@@ -385,7 +364,6 @@ synchronisation bancaire. Elle doit rester un seul événement.
 **Fini quand** — Le même document capté deux fois donne un seul
 événement portant ses deux sources.
 
-**Poids** — L
 **Origine** — `epics.md` Story 7.4
 
 ### `capture/import-from-email` · todo · à spécifier
@@ -402,7 +380,6 @@ arrive déjà par écrit.
 **Fini quand** — Trois fichiers importés dont un corrompu produisent
 deux entrées et une erreur lisible.
 
-**Poids** — M
 **Origine** — `epics.md` Story 7.5
 
 ---
@@ -427,7 +404,6 @@ envoyer nulle part.
 **Fini quand** — Une question sur des factures en retard rend une
 réponse avec des liens qui mènent aux bonnes pages.
 
-**Poids** — L
 **Origine** — `epics.md` Story 8.1
 
 ### `intelligence/correlate-across-databases` · todo · à spécifier
@@ -442,7 +418,6 @@ bases.
 **Fini quand** — Une question de recoupement cite les trois bases
 concernées.
 
-**Poids** — L
 **Origine** — `epics.md` Story 8.2
 
 ### `intelligence/automate-workflows` · todo · à spécifier
@@ -458,7 +433,6 @@ d'aller la regarder.
 **Fini quand** — Une automatisation « échéance dépassée → notification »
 se déclenche seule.
 
-**Poids** — L
 **Origine** — `epics.md` Story 8.3
 
 ### `intelligence/validate-by-risk` · todo · à spécifier
@@ -474,7 +448,6 @@ l'argent ne méritent pas la même confiance.
 **Fini quand** — Une automatisation critique redemande l'accord à
 chaque exécution, et la révocation l'arrête net.
 
-**Poids** — L
 **Origine** — `epics.md` Story 8.4
 
 ### `intelligence/propose-workflows` · todo · à spécifier
@@ -491,7 +464,6 @@ utilisateur.
 **Fini quand** — Une suggestion acceptée devient active, et une
 ouverture ponctuelle laisse une trace consultable.
 
-**Poids** — L
 **Origine** — `epics.md` Story 8.5
 
 ---
@@ -513,7 +485,6 @@ pas.
 **Fini quand** — Une échéance dépassée fait apparaître une notification
 qui ouvre la bonne page.
 
-**Poids** — M
 **Origine** — `epics.md` Story 9.1
 
 ### `alerts/configure-preferences` · todo · à spécifier
@@ -528,7 +499,6 @@ toujours.
 **Fini quand** — Une base réglée en résumé ne déclenche plus rien
 d'immédiat, et son contenu apparaît bien dans le résumé.
 
-**Poids** — M
 **Origine** — `epics.md` Story 9.2
 
 ### `alerts/deliver-multi-channel` · todo · à spécifier
@@ -542,7 +512,6 @@ d'immédiat, et son contenu apparaît bien dans le résumé.
 **Fini quand** — Le même événement arrive sur les canaux choisis, et
 seulement ceux-là.
 
-**Poids** — M
 **Origine** — `epics.md` Story 9.3
 
 ### `alerts/generate-daily-briefing` · todo · à spécifier
@@ -556,7 +525,6 @@ les outils.
 
 **Fini quand** — Le résumé du matin arrive et reflète bien la journée.
 
-**Poids** — M
 **Origine** — `epics.md` Story 9.4
 
 ### `alerts/ship-life-templates` · todo · à spécifier
@@ -571,7 +539,6 @@ raccourcissent le premier pas.
 **Fini quand** — Une base créée depuis un modèle est immédiatement
 utilisable, sans réglage.
 
-**Poids** — S
 **Origine** — `epics.md` Story 9.5
 
 ---
@@ -593,7 +560,6 @@ réseau n'est pas un outil de vie.
 **Fini quand** — Trois modifications faites hors-ligne se retrouvent
 intactes après reconnexion.
 
-**Poids** — L
 **Origine** — `epics.md` Story 10.1
 
 ### `platform/resolve-conflicts` · todo · à spécifier
@@ -610,7 +576,6 @@ deux est inacceptable.
 **Fini quand** — Des modifications concurrentes fusionnent sans perte,
 et les cas non fusionnables sont signalés.
 
-**Poids** — L
 **Origine** — `epics.md` Story 10.2
 
 ### `platform/replicate-selectively` · todo · à spécifier
@@ -626,7 +591,6 @@ dangereux.
 **Fini quand** — Une base marquée « jamais stockée » est indisponible
 hors-ligne, et une base « toujours disponible » l'est.
 
-**Poids** — L
 **Origine** — `epics.md` Story 10.3
 
 ### `platform/integrate-with-os` · todo · à spécifier
@@ -641,7 +605,6 @@ chercher.
 **Fini quand** — L'application démarre avec la machine et un lien
 profond ouvre la bonne page.
 
-**Poids** — M
 **Origine** — `epics.md` Story 10.4
 
 ### `platform/adapt-mobile-layout` · todo
@@ -657,7 +620,6 @@ cibles tactiles confortables.
 **Fini quand** — Sur un écran de téléphone, aucune action courante ne
 demande de viser ni de zoomer.
 
-**Poids** — L
 **Origine** — `epics.md` Story 10.5 · `MEMORY.md` (report « pagination » et
 barre latérale paresseuse à traiter en même temps)
 
@@ -673,7 +635,6 @@ explicite quand l'export déchiffre du contenu protégé.
 **Fini quand** — Un export produit un fichier que d'autres outils lisent
 sans conversion.
 
-**Poids** — M
 **Origine** — `epics.md` Story 10.6
 
 ---
@@ -694,7 +655,6 @@ exige, avant d'être installé.
 **Périmètre** — Manifeste déclaratif : ce qu'il fournit, ce qu'il
 consomme, les permissions demandées.
 
-**Poids** — L
 **Origine** — `epics.md` Épic 11 (FR70)
 
 ### `plugins/validate-permissions` · todo · à spécifier
@@ -704,7 +664,6 @@ lire.
 
 **Périmètre** — Écran de validation des permissions avant activation.
 
-**Poids** — M
 **Origine** — `epics.md` Épic 11 (FR71)
 
 ### `plugins/sandbox-execution` · todo · à spécifier
@@ -714,7 +673,6 @@ l'application.
 
 **Périmètre** — Exécution isolée, plantage contenu.
 
-**Poids** — L
 **Origine** — `epics.md` Épic 11 (FR72)
 
 ### `plugins/build-event-bus` · todo · à spécifier
@@ -725,7 +683,6 @@ plat de nouilles.
 **Périmètre** — Communication par événements et par bases partagées
 uniquement ; aucun appel direct entre modules.
 
-**Poids** — L
 **Origine** — `epics.md` Épic 11 (FR73)
 
 ### `plugins/register-block-types` · todo · à spécifier
@@ -736,7 +693,6 @@ contenu.
 **Périmètre** — Des blocs apportés par un module apparaissent au même
 niveau que les blocs natifs.
 
-**Poids** — L
 **Origine** — `epics.md` Épic 11 (FR5)
 
 ### `plugins/register-widget-types` · todo · à spécifier
@@ -746,7 +702,6 @@ niveau que les blocs natifs.
 **Périmètre** — Des widgets apportés par un module s'ajoutent au
 choix existant.
 
-**Poids** — M
 **Origine** — `epics.md` Épic 11 (FR48)
 
 ### `plugins/detect-conflicts` · todo · à spécifier
@@ -759,7 +714,6 @@ l'installation, pas à l'usage.
 dépendances cassées. Un module peut ajouter des étiquettes ; ajouter un
 type de donnée reste une évolution du cœur.
 
-**Poids** — M
 **Origine** — `epics.md` Épic 11 (FR74, FR75)
 
 ---
