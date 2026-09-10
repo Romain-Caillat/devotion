@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router'
-import { createPage, getBlockGql, getPage, movePage, updateBlock } from '@/lib/api'
+import { createDatabase, createPage, getBlockGql, getPage, movePage, updateBlock } from '@/lib/api'
 import { blockContent, blockCover, blockIcon, type Block } from '@/lib/types'
 import { EntryPropertiesHeader } from '@/features/database/EntryPropertiesHeader'
-import { blockTitle } from '@/lib/utils'
+import { blockTitle, errorMessage, toastError } from '@/lib/utils'
 import { PlateEditor, type PlateEditorHandle } from './PlateEditor'
 import { PagePicker } from './PagePicker'
 import { PageSkeleton } from './PageSkeleton'
@@ -272,6 +272,40 @@ export function PageView({
     }
     window.addEventListener('devotion:create-subpage', handler)
     return () => window.removeEventListener('devotion:create-subpage', handler)
+  }, [id, onPageCreated])
+
+  // Listen for database creation from slash menu. Created with the
+  // parent set from the start (POST /blocks/collections { parentId }) so
+  // permission inheritance is acquired for free — no create-then-move.
+  useEffect(() => {
+    if (!id) return
+    const handler = async (e: Event) => {
+      const detail = (e as CustomEvent).detail
+      try {
+        const collection = await createDatabase(id)
+        onPageCreated?.(collection)
+        if (detail?.editor) {
+          detail.editor.tf.insertNodes(
+            { type: 'database_view', collectionId: collection.id, children: [{ text: '' }] },
+            { select: true },
+          )
+        }
+        // 🔴 The 500ms autosave debounce plus an unmount cleanup that
+        // only clears the pending timer (never flushes it) means a
+        // navigation right after this insert would leave the marker
+        // unsaved while the collection itself already exists — an
+        // orphaned database with nothing in the page pointing at it.
+        // Force the save now, synchronously with the insert.
+        await editorRef.current?.flushSave()
+      } catch (err) {
+        // A silent failure here is indistinguishable from "the slash
+        // menu item does nothing": no database, no marker, no feedback.
+        // Surface it stickily — the user's intent was dropped.
+        toastError(errorMessage(err, 'Failed to create the database'))
+      }
+    }
+    window.addEventListener('devotion:create-database', handler)
+    return () => window.removeEventListener('devotion:create-database', handler)
   }, [id, onPageCreated])
 
   // Listen for "Link to page" from slash menu

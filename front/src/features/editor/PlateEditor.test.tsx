@@ -1,10 +1,13 @@
+import { createRef } from 'react'
 import { render, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import axe from 'axe-core'
-import { PlateEditor } from './PlateEditor'
+import { PlateEditor, type PlateEditorHandle } from './PlateEditor'
+
+const mockUpdateBlock = vi.fn().mockResolvedValue({})
 
 vi.mock('@/lib/api', () => ({
-  updateBlock: vi.fn().mockResolvedValue({}),
+  updateBlock: (...args: unknown[]) => mockUpdateBlock(...args),
 }))
 
 describe('PlateEditor', () => {
@@ -48,5 +51,20 @@ describe('PlateEditor', () => {
       },
     })
     expect(results.violations).toHaveLength(0)
+  })
+
+  it('flushSave persists content immediately, bypassing the autosave debounce', async () => {
+    vi.useFakeTimers()
+    mockUpdateBlock.mockClear()
+    const ref = createRef<PlateEditorHandle>()
+    const content = [{ type: 'p', children: [{ text: 'Hello world' }] }]
+    render(<PlateEditor ref={ref} pageId="test-page" initialContent={content} />)
+
+    ref.current!.replaceWithMarkdown('# changed')
+    await ref.current!.flushSave()
+
+    expect(mockUpdateBlock).toHaveBeenCalledTimes(1)
+    expect(mockUpdateBlock.mock.calls[0][0]).toBe('test-page')
+    vi.useRealTimers()
   })
 })

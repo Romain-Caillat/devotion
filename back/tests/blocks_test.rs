@@ -185,7 +185,7 @@ async fn list_page_tree_includes_dashboards() {
     let _page = devotion_back::services::block_service::create_page(&pool, None, None)
         .await
         .unwrap();
-    let _collection = devotion_back::services::collection_service::create_database(&pool, None, None)
+    let _collection = devotion_back::services::collection_service::create_database(&pool, None, None, None)
         .await
         .unwrap();
     let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
@@ -378,7 +378,7 @@ async fn add_widget_appends_list_with_collection_source() {
     let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
-    let coll = devotion_back::services::collection_service::create_database(&pool, None, None)
+    let coll = devotion_back::services::collection_service::create_database(&pool, None, None, None)
         .await
         .unwrap();
 
@@ -506,10 +506,10 @@ async fn patch_widget_updates_data_source() {
     let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
-    let coll_a = devotion_back::services::collection_service::create_database(&pool, None, None)
+    let coll_a = devotion_back::services::collection_service::create_database(&pool, None, None, None)
         .await
         .unwrap();
-    let coll_b = devotion_back::services::collection_service::create_database(&pool, None, None)
+    let coll_b = devotion_back::services::collection_service::create_database(&pool, None, None, None)
         .await
         .unwrap();
     // Seed a List widget pointing at coll_a.
@@ -763,7 +763,7 @@ async fn add_widget_metrics_seeds_default_count_config() {
     let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
-    let coll = devotion_back::services::collection_service::create_database(&pool, None, None)
+    let coll = devotion_back::services::collection_service::create_database(&pool, None, None, None)
         .await
         .unwrap();
 
@@ -805,7 +805,7 @@ async fn add_widget_metrics_with_explicit_sum_validates_property() {
     let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
-    let coll = devotion_back::services::collection_service::create_database(&pool, None, None)
+    let coll = devotion_back::services::collection_service::create_database(&pool, None, None, None)
         .await
         .unwrap();
     // Add a Number column "Amount" to the collection schema.
@@ -859,7 +859,7 @@ async fn add_widget_calendar_with_unknown_date_property_rejects() {
     let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
-    let coll = devotion_back::services::collection_service::create_database(&pool, None, None)
+    let coll = devotion_back::services::collection_service::create_database(&pool, None, None, None)
         .await
         .unwrap();
 
@@ -899,7 +899,7 @@ async fn patch_widget_metrics_changes_aggregate_revalidates() {
     let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
         .await
         .unwrap();
-    let coll = devotion_back::services::collection_service::create_database(&pool, None, None)
+    let coll = devotion_back::services::collection_service::create_database(&pool, None, None, None)
         .await
         .unwrap();
     // Seed a default-count Metrics widget against an empty-schema collection.
@@ -1322,7 +1322,7 @@ async fn two_dashboards_have_independent_layouts() {
         .unwrap();
 
     // Append one List widget to B pointing at a fresh collection.
-    let coll_b = devotion_back::services::collection_service::create_database(&pool, None, None)
+    let coll_b = devotion_back::services::collection_service::create_database(&pool, None, None, None)
         .await
         .unwrap();
     let after_add_b = devotion_back::services::widget_service::add_widget(
@@ -1389,4 +1389,601 @@ async fn two_dashboards_have_independent_layouts() {
         widget_b_id.to_string(),
         "dashboard B's widget id must be preserved"
     );
+}
+
+// -------------------- databases/nest-in-pages --------------------
+
+#[tokio::test]
+async fn move_page_accepts_collection_block_under_page() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let target_page = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+    let collection =
+        devotion_back::services::collection_service::create_database(&pool, None, None, None)
+            .await
+            .unwrap();
+
+    let moved = devotion_back::services::block_service::move_page(
+        &pool,
+        collection.id,
+        Some(target_page.id),
+        0.0,
+        None,
+    )
+    .await
+    .expect("move_page should accept a collection block as the subject");
+
+    assert_eq!(moved.parent_id, Some(target_page.id));
+}
+
+#[tokio::test]
+async fn move_page_still_requires_a_page_target_parent() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let other_collection =
+        devotion_back::services::collection_service::create_database(&pool, None, None, None)
+            .await
+            .unwrap();
+    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+
+    let err = devotion_back::services::block_service::move_page(
+        &pool,
+        page.id,
+        Some(other_collection.id),
+        0.0,
+        None,
+    )
+    .await
+    .expect_err("a collection cannot be a move target parent");
+    assert!(matches!(err, devotion_back::error::AppError::ValidationError(_)));
+}
+
+#[tokio::test]
+async fn trashing_a_page_cascades_to_its_nested_database() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+    let collection =
+        devotion_back::services::collection_service::create_database(
+            &pool,
+            None,
+            None,
+            Some(page.id),
+        )
+        .await
+        .unwrap();
+
+    devotion_back::services::block_service::delete_block(&pool, page.id)
+        .await
+        .unwrap();
+
+    let err = devotion_back::db::blocks::get_block(&pool, collection.id)
+        .await
+        .expect_err("the nested database must be trashed along with its page");
+    assert!(matches!(err, devotion_back::error::AppError::NotFound(_)));
+}
+
+#[tokio::test]
+async fn restoring_a_page_brings_back_its_cascade_trashed_database() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+    let collection =
+        devotion_back::services::collection_service::create_database(
+            &pool,
+            None,
+            None,
+            Some(page.id),
+        )
+        .await
+        .unwrap();
+    devotion_back::services::block_service::delete_block(&pool, page.id)
+        .await
+        .unwrap();
+
+    devotion_back::services::block_service::restore_page(&pool, page.id, None)
+        .await
+        .expect("restore should succeed");
+
+    let restored_collection = devotion_back::db::blocks::get_block(&pool, collection.id)
+        .await
+        .expect("cascade-trashed database must come back with its page");
+    assert!(restored_collection.alive);
+}
+
+#[tokio::test]
+async fn restoring_a_page_does_not_resurrect_a_separately_trashed_child() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+    let collection =
+        devotion_back::services::collection_service::create_database(
+            &pool,
+            None,
+            None,
+            Some(page.id),
+        )
+        .await
+        .unwrap();
+    // The database is trashed on its own, BEFORE the page is trashed —
+    // it must stay in the trash even after the page is trashed and
+    // restored again.
+    devotion_back::services::block_service::delete_block(&pool, collection.id)
+        .await
+        .unwrap();
+    devotion_back::services::block_service::delete_block(&pool, page.id)
+        .await
+        .unwrap();
+
+    devotion_back::services::block_service::restore_page(&pool, page.id, None)
+        .await
+        .expect("restore should succeed");
+
+    let err = devotion_back::db::blocks::get_block(&pool, collection.id)
+        .await
+        .expect_err("independently-trashed database must not be resurrected by the page restore");
+    assert!(matches!(err, devotion_back::error::AppError::NotFound(_)));
+}
+
+#[tokio::test]
+async fn list_trashed_pages_omits_cascade_trashed_subpages() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let parent = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+    let child = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE blocks SET parent_id = $1 WHERE id = $2")
+        .bind(parent.id)
+        .bind(child.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    devotion_back::services::block_service::delete_block(&pool, parent.id)
+        .await
+        .unwrap();
+
+    let trashed = devotion_back::services::block_service::list_trashed_pages(&pool)
+        .await
+        .unwrap();
+    assert!(
+        trashed.iter().any(|b| b.id == parent.id),
+        "the trashed root page must be listed"
+    );
+    assert!(
+        !trashed.iter().any(|b| b.id == child.id),
+        "a sub-page swept in by the cascade must not appear as its own trash entry"
+    );
+}
+
+#[tokio::test]
+async fn permanently_deleting_a_page_removes_its_nested_database_and_entries() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        None,
+        None,
+        Some(page.id),
+    )
+    .await
+    .unwrap();
+    let entry = devotion_back::services::collection_service::create_entry(
+        &pool,
+        collection.id,
+        Some("Row".to_string()),
+        serde_json::Map::new(),
+        None,
+    )
+    .await
+    .unwrap();
+
+    devotion_back::services::block_service::delete_block(&pool, page.id)
+        .await
+        .unwrap();
+    devotion_back::services::block_service::permanent_delete_block(&pool, page.id, None)
+        .await
+        .unwrap();
+
+    // Before the trash cascade landed, `ON DELETE SET NULL` left the
+    // nested database alive at the root — ugly but recoverable. With the
+    // cascade it would be left `alive = false`, `parent_id = NULL` and
+    // stamped with a `cascade_root_id` pointing at a row that no longer
+    // exists: invisible in the sidebar, absent from the trash list, and
+    // impossible to restore with its content. So the subtree must go.
+    for gone in [collection.id, entry.id] {
+        let count: (i64,) = sqlx::query_as("SELECT count(*) FROM blocks WHERE id = $1")
+            .bind(gone)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            count.0, 0,
+            "block {gone} must not survive the hard delete of its ancestor page"
+        );
+    }
+}
+
+#[tokio::test]
+async fn permanently_deleting_a_page_drops_permission_tuples_of_the_whole_subtree() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        None,
+        None,
+        Some(page.id),
+    )
+    .await
+    .unwrap();
+    // There is no FK from `permissions` to `blocks`, so a tuple on a
+    // descendant survives the row delete unless the service walks the
+    // subtree. A leftover tuple is a live grant nobody can see.
+    let subject = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO permissions (object_type, object_id, relation, subject_type, subject_id) \
+         VALUES ('block', $1, 'owner', 'user', $2)",
+    )
+    .bind(collection.id)
+    .bind(subject)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    devotion_back::services::block_service::delete_block(&pool, page.id)
+        .await
+        .unwrap();
+    let graph = devotion_back::services::permission_service::PermissionGraph::empty();
+    devotion_back::services::block_service::permanent_delete_block(&pool, page.id, Some(&graph))
+        .await
+        .unwrap();
+
+    let count: (i64,) = sqlx::query_as("SELECT count(*) FROM permissions WHERE object_id = $1")
+        .bind(collection.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        count.0, 0,
+        "the nested database's permission tuples must go with the hard-deleted subtree"
+    );
+}
+
+// ---- databases/nest-in-pages — review fixes ----
+
+/// Create a page and hang it under `parent`. `create_page` always makes a
+/// root block, so nesting goes through `move_page` (the same path the
+/// sidebar drag uses).
+async fn nested_page(
+    pool: &PgPool,
+    parent: uuid::Uuid,
+) -> devotion_back::db::blocks::BlockRow {
+    let page = devotion_back::services::block_service::create_page(pool, None, None)
+        .await
+        .unwrap();
+    devotion_back::services::block_service::move_page(pool, page.id, Some(parent), 0.0, None)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn trashing_a_database_directly_lists_it_in_the_trash_and_restore_returns_its_entries() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // The sidebar offers "Delete" on a database node the same way it does
+    // on a page. Since the trash cascade takes a collection's entries down
+    // with it, a collection missing from the trash list is not a cosmetic
+    // gap: it is the only door back to those entries.
+    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        None,
+        None,
+        Some(page.id),
+    )
+    .await
+    .unwrap();
+    let entry = devotion_back::services::collection_service::create_entry(
+        &pool,
+        collection.id,
+        Some("Row".to_string()),
+        serde_json::Map::new(),
+        None,
+    )
+    .await
+    .unwrap();
+
+    devotion_back::services::block_service::delete_block(&pool, collection.id)
+        .await
+        .unwrap();
+
+    let trashed = devotion_back::services::block_service::list_trashed_pages(&pool)
+        .await
+        .unwrap();
+    assert!(
+        trashed.iter().any(|b| b.id == collection.id),
+        "a database trashed on its own must be listed in the trash"
+    );
+    assert!(
+        !trashed.iter().any(|b| b.id == entry.id),
+        "its entries were swept in by the cascade, so they are not their own trash entries"
+    );
+
+    devotion_back::services::block_service::restore_page(&pool, collection.id, None)
+        .await
+        .unwrap();
+    let back = devotion_back::services::block_service::get_block(&pool, entry.id)
+        .await
+        .expect("the entry must be readable again after restoring its database");
+    assert_eq!(back.parent_id, Some(collection.id));
+}
+
+#[tokio::test]
+async fn permanently_deleting_a_page_spares_a_descendant_that_was_restored_on_its_own() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // Trash the child first, then the parent, then restore only the child:
+    // the child is alive again (a sidebar root, since its parent is gone),
+    // while the parent still sits in the trash. Emptying the trash must not
+    // reach out and destroy that living block — the confirm dialog never
+    // named it, and nothing puts it back.
+    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+    let child = nested_page(&pool, page.id).await;
+    let grandchild = nested_page(&pool, child.id).await;
+
+    devotion_back::services::block_service::delete_block(&pool, child.id)
+        .await
+        .unwrap();
+    devotion_back::services::block_service::delete_block(&pool, page.id)
+        .await
+        .unwrap();
+    devotion_back::services::block_service::restore_page(&pool, child.id, None)
+        .await
+        .unwrap();
+
+    devotion_back::services::block_service::permanent_delete_block(&pool, page.id, None)
+        .await
+        .unwrap();
+
+    let survivor = devotion_back::services::block_service::get_block(&pool, child.id)
+        .await
+        .expect("a living descendant must survive the hard delete of its trashed ancestor");
+    assert!(survivor.alive);
+    assert_eq!(
+        survivor.parent_id, None,
+        "the survivor is re-rooted, mirroring parent_id ON DELETE SET NULL"
+    );
+    // Its own subtree is spared with it, or the survivor would come back
+    // hollow.
+    let kept = devotion_back::services::block_service::get_block(&pool, grandchild.id)
+        .await
+        .expect("the survivor's own subtree must be spared too");
+    assert_eq!(kept.parent_id, Some(child.id));
+}
+
+#[tokio::test]
+async fn permanently_deleting_a_page_does_not_strip_tuples_off_a_spared_descendant() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // The id list returned by the hard delete drives tuple cleanup. Naming
+    // a spared block there would silently unown a block that still exists.
+    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+    let child = nested_page(&pool, page.id).await;
+    let subject = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO permissions (object_type, object_id, relation, subject_type, subject_id) \
+         VALUES ('block', $1, 'owner', 'user', $2)",
+    )
+    .bind(child.id)
+    .bind(subject)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    devotion_back::services::block_service::delete_block(&pool, child.id)
+        .await
+        .unwrap();
+    devotion_back::services::block_service::delete_block(&pool, page.id)
+        .await
+        .unwrap();
+    devotion_back::services::block_service::restore_page(&pool, child.id, None)
+        .await
+        .unwrap();
+    let graph = devotion_back::services::permission_service::PermissionGraph::empty();
+    devotion_back::services::block_service::permanent_delete_block(&pool, page.id, Some(&graph))
+        .await
+        .unwrap();
+
+    let count: (i64,) = sqlx::query_as("SELECT count(*) FROM permissions WHERE object_id = $1")
+        .bind(child.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        count.0, 1,
+        "a spared, still-alive block must keep its ownership tuple"
+    );
+}
+
+#[tokio::test]
+async fn restoring_a_page_re_adds_its_whole_cascade_subtree_to_the_permission_graph() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // A restart taken while the subtree sits in the trash rebuilds the
+    // graph from alive rows only, so every cascade-trashed descendant is
+    // unknown to it. A database's entries carry no tuple of their own —
+    // they inherit from the collection — so an entry the graph has never
+    // heard of is an entry `can_access` refuses.
+    let user: (uuid::Uuid,) =
+        sqlx::query_as("INSERT INTO users (email, password_hash) VALUES ($1, 'x') RETURNING id")
+            .bind(format!("nest-{}@example.test", uuid::Uuid::new_v4()))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let user = user.0;
+    let graph = devotion_back::services::permission_service::PermissionGraph::empty();
+    let page = devotion_back::services::block_service::create_page(&pool, Some(user), Some(&graph))
+        .await
+        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        Some(user),
+        Some(&graph),
+        Some(page.id),
+    )
+    .await
+    .unwrap();
+    let entry = devotion_back::services::collection_service::create_entry(
+        &pool,
+        collection.id,
+        Some("Row".to_string()),
+        serde_json::Map::new(),
+        Some(&graph),
+    )
+    .await
+    .unwrap();
+
+    devotion_back::services::block_service::delete_block(&pool, page.id)
+        .await
+        .unwrap();
+    // The restart.
+    let graph = devotion_back::services::permission_service::PermissionGraph::build_from_db(&pool)
+        .await
+        .unwrap();
+    devotion_back::services::block_service::restore_page(&pool, page.id, Some(&graph))
+        .await
+        .unwrap();
+
+    use devotion_back::services::permission_service::Relation;
+    assert!(
+        graph.can_access(user, page.id, Relation::Viewer).await,
+        "the restored page must be readable"
+    );
+    assert!(
+        graph.can_access(user, collection.id, Relation::Viewer).await,
+        "the restored nested database must be readable"
+    );
+    assert!(
+        graph.can_access(user, entry.id, Relation::Viewer).await,
+        "the restored database's entries must be readable"
+    );
+}
+
+#[tokio::test]
+async fn duplicating_a_page_that_owns_a_nested_database_is_refused() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // A shallow duplicate would hand the copy the ORIGINAL's collection
+    // id (the in-body marker is copied verbatim, no child is cloned), so
+    // both pages would write into one database and trashing the original
+    // would empty the copy. Refuse where the user can see it.
+    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+    devotion_back::services::collection_service::create_database(
+        &pool,
+        None,
+        None,
+        Some(page.id),
+    )
+    .await
+    .unwrap();
+
+    let err = devotion_back::services::block_service::duplicate_page(&pool, page.id, None, None)
+        .await
+        .expect_err("a page owning a nested database must not duplicate shallowly");
+    assert!(
+        matches!(err, devotion_back::error::AppError::ValidationError(ref m) if m.contains("database")),
+        "expected a validation error naming the database, got {err:?}"
+    );
+}
+
+#[tokio::test]
+async fn duplicating_a_page_without_a_nested_database_still_works() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // The refusal above must not cost the ordinary duplicate: a plain
+    // page, and a page with a nested SUB-PAGE (not a database), both
+    // still copy.
+    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+    let copy = devotion_back::services::block_service::duplicate_page(&pool, page.id, None, None)
+        .await
+        .expect("a plain page must still duplicate");
+    assert_ne!(copy.id, page.id);
+
+    let host = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+    nested_page(&pool, host.id).await;
+    devotion_back::services::block_service::duplicate_page(&pool, host.id, None, None)
+        .await
+        .expect("a page with a nested sub-page must still duplicate");
+}
+
+#[tokio::test]
+async fn duplicating_a_page_works_again_once_its_database_is_trashed() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    // The guard reads ALIVE children only, so it lifts as soon as the
+    // nested database is gone — the copied marker then renders the
+    // "Database deleted" placeholder, which is honest, not corruption.
+    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+        .await
+        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        None,
+        None,
+        Some(page.id),
+    )
+    .await
+    .unwrap();
+    devotion_back::services::block_service::delete_block(&pool, collection.id)
+        .await
+        .unwrap();
+    devotion_back::services::block_service::duplicate_page(&pool, page.id, None, None)
+        .await
+        .expect("with the nested database trashed there is nothing left to alias");
 }

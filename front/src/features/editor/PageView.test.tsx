@@ -5,10 +5,12 @@ import { PageView } from './PageView'
 
 const mockGetPage = vi.fn()
 const mockUpdateBlock = vi.fn()
+const mockCreateDatabase = vi.fn()
 
 vi.mock('@/lib/api', () => ({
   getPage: (...args: unknown[]) => mockGetPage(...args),
   updateBlock: (...args: unknown[]) => mockUpdateBlock(...args),
+  createDatabase: (...args: unknown[]) => mockCreateDatabase(...args),
   // Story 4.3 — `<PageView>` now mounts `<ShareDialog>` and calls
   // `useEffectiveRole`. Default to 'none' so the Share button stays
   // hidden across these tests.
@@ -37,14 +39,18 @@ const testPage = {
 
 function renderPageView(pageId = 'test-uuid-1') {
   const onPageUpdated = vi.fn()
+  const onPageCreated = vi.fn()
   const result = render(
     <MemoryRouter initialEntries={[`/page/${pageId}`]}>
       <Routes>
-        <Route path="page/:id" element={<PageView onPageUpdated={onPageUpdated} />} />
+        <Route
+          path="page/:id"
+          element={<PageView onPageUpdated={onPageUpdated} onPageCreated={onPageCreated} />}
+        />
       </Routes>
     </MemoryRouter>,
   )
-  return { ...result, onPageUpdated }
+  return { ...result, onPageUpdated, onPageCreated }
 }
 
 describe('PageView', () => {
@@ -117,5 +123,45 @@ describe('PageView', () => {
     renderPageView()
     await screen.findByDisplayValue('My Test Page')
     expect(screen.queryByTestId('page-share-trigger')).not.toBeInTheDocument()
+  })
+
+  // databases/nest-in-pages
+  it('devotion:create-database creates the collection with the page as parent, inserts a marker, and notifies the sidebar', async () => {
+    const createdCollection = {
+      id: 'collection-1',
+      type: 'collection',
+      parentId: 'test-uuid-1',
+      sortOrder: 0,
+      version: 1,
+      properties: {},
+      encryptionTier: 4,
+      alive: true,
+      createdBy: null,
+      updatedBy: null,
+      createdAt: '2026-04-11T00:00:00Z',
+      updatedAt: '2026-04-11T00:00:00Z',
+    }
+    mockCreateDatabase.mockResolvedValue(createdCollection)
+    const { onPageCreated } = renderPageView()
+    await screen.findByDisplayValue('My Test Page')
+
+    const insertNodes = vi.fn()
+
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent('devotion:create-database', {
+          detail: { editor: { tf: { insertNodes } } },
+        }),
+      )
+    })
+
+    await waitFor(() => {
+      expect(mockCreateDatabase).toHaveBeenCalledWith('test-uuid-1')
+    })
+    expect(insertNodes).toHaveBeenCalledWith(
+      { type: 'database_view', collectionId: 'collection-1', children: [{ text: '' }] },
+      { select: true },
+    )
+    expect(onPageCreated).toHaveBeenCalledWith(createdCollection)
   })
 })

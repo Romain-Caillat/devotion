@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -40,6 +41,15 @@ interface GalleryViewProps {
   onEntryCreated?: (entry: Block) => void
   /** Story 4.4 — read-only guest surface. */
   readOnly?: boolean
+  /** `databases/nest-in-pages` — renders without page chrome (frame,
+   *  bounded height, big title) when true, for the in-page nested
+   *  surface. */
+  embedded?: boolean
+  /** `databases/nest-in-pages` — extra control rendered in the title row
+   *  next to the toolbar (the host page's "open as full page" link).
+   *  Placed here rather than absolutely positioned by the host so it
+   *  cannot overlap the toolbar buttons. */
+  titleAction?: ReactNode
 }
 
 /** Sentinel for the "missing / null / empty" bucket key. A `Symbol`
@@ -77,6 +87,8 @@ export function GalleryView({
   onViewBlockChanged,
   onEntryCreated,
   readOnly = false,
+  embedded = false,
+  titleAction,
 }: GalleryViewProps) {
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
@@ -331,13 +343,30 @@ export function GalleryView({
   }
 
   return (
-    <div className="flex flex-1 flex-col overflow-auto px-4 py-6 md:px-12 md:py-8">
-      <div className="mx-auto flex w-full max-w-[1440px] flex-col">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold text-foreground">
+    <div
+        className={
+          embedded
+            ? 'group/db w-full'
+            : 'flex flex-1 flex-col overflow-auto px-4 py-6 md:px-12 md:py-8'
+        }
+      >
+      <div className={embedded ? 'w-full' : "mx-auto flex w-full max-w-[1440px] flex-col"}>
+        <div className={embedded ? 'mb-1 flex items-center justify-between gap-3' : 'mb-4 flex items-center justify-between gap-3'}>
+          <h1 className={embedded ? 'shrink-0 whitespace-nowrap text-sm font-medium text-foreground' : 'text-2xl font-semibold text-foreground'}>
             {blockTitle(collection, 'Untitled database')}
           </h1>
-          <div className="flex items-center gap-2">
+          <div
+            className={
+              embedded
+                ? 'flex min-w-0 items-center gap-2 overflow-x-auto opacity-0 transition-opacity focus-within:opacity-100 group-hover/db:opacity-100 group-focus-within/db:opacity-100'
+                : 'flex items-center gap-2'
+            }
+          >
+            {/* `nest-in-pages` — the "open as full page" affordance shares
+                this hover-revealed cluster instead of being layered over it
+                by the host node, which would draw it on top of the toolbar
+                buttons. */}
+            {titleAction}
             <DatabaseToolbar
               schema={schema}
               config={viewConfig}

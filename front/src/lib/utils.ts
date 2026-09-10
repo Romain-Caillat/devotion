@@ -19,6 +19,19 @@ export function blockTitle(block: Block, fallback = "Untitled"): string {
 }
 
 /**
+ * The user-facing noun for a navigable block kind, so copy can say
+ * "Database moved to trash" instead of calling everything a page. Shared
+ * between the sidebar delete toast and the trash surface, which since
+ * `databases/nest-in-pages` lists databases too (a nested database
+ * follows its page to the trash, and can also be trashed on its own).
+ */
+export function blockNoun(block: Pick<Block, "type"> | undefined | null): string {
+  if (block?.type === "collection") return "Database"
+  if (block?.type === "dashboard") return "Dashboard"
+  return "Page"
+}
+
+/**
  * Extract a human-readable message from an unknown thrown value. Used in
  * try/catch blocks that surface failures via toast / inline error UI —
  * the fallback is shown when the thrown value is not an `Error` (e.g.

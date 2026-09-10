@@ -333,8 +333,24 @@ export function createPage(): Promise<Block> {
   return request<Block>('/blocks/pages', { method: 'POST' })
 }
 
-export function createDatabase(): Promise<Block> {
-  return request<Block>('/blocks/collections', { method: 'POST' })
+/**
+ * `databases/nest-in-pages` — `parentId` nests the new database under
+ * that page from the start (no create-then-move, so permission
+ * inheritance comes for free server-side). Omitted, the request stays
+ * byte-identical to the pre-ticket bare POST that creates a root-level
+ * database.
+ *
+ * The body MUST be handed over as a plain object, not a pre-stringified
+ * JSON string: `rawFetch` treats any string as a native fetch body and
+ * deliberately leaves `Content-Type` alone for it, so the browser stamps
+ * `text/plain` and axum's `Option<Json<..>>` extractor rejects the
+ * request with 415 before the handler ever runs.
+ */
+export function createDatabase(parentId?: string): Promise<Block> {
+  return request<Block>('/blocks/collections', {
+    method: 'POST',
+    ...(parentId ? { body: { parentId } } : {}),
+  })
 }
 
 /**

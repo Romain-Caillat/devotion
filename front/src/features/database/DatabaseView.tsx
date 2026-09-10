@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import {
+  ApiError,
   getBlockGql,
   getOrCreateCollectionViewByViewType,
   setActiveViewType as setActiveViewTypeApi,
@@ -57,9 +58,42 @@ interface DatabaseViewProps {
   /** Story 4.4 — block id override for the guest surface (no `:id`
    *  route param under `/share/:token`). */
   blockId?: string
+  /**
+   * `databases/nest-in-pages` — renders as an inline surface living
+   * inside a page's body instead of the full-page route: no page-level
+   * padding/centering, no Share trigger, and the child view strips its
+   * own frame (border, bounded height, big title) so the database
+   * reads as part of the page rather than an embed.
+   */
+  embedded?: boolean
+  /**
+   * `databases/nest-in-pages` — replacement surface for the specific
+   * case "this collection does not exist (any more)". Only a NOT_FOUND
+   * load failure uses it; a transient network error still shows the
+   * standard Retry / Back-to-home panel, because telling the user their
+   * database was deleted when the server merely hiccuped is a worse lie
+   * than the one this prop exists to fix. Embedded inside a page body,
+   * "Back to home" would yank the user out of the page they are
+   * editing, hence the substitution.
+   */
+  notFoundFallback?: ReactNode
+  /**
+   * `databases/nest-in-pages` — control handed to the active view's
+   * title row (the host page's "open as full page" link). It travels
+   * down here instead of being absolutely positioned over the view by
+   * the host node, which put it on the same corner as the toolbar.
+   */
+  titleAction?: ReactNode
 }
 
-export function DatabaseView({ onPageCreated, readOnly = false, blockId }: DatabaseViewProps = {}) {
+export function DatabaseView({
+  onPageCreated,
+  readOnly = false,
+  blockId,
+  embedded = false,
+  notFoundFallback,
+  titleAction,
+}: DatabaseViewProps = {}) {
   const { id: routeId } = useParams<{ id: string }>()
   const id = blockId ?? routeId
   const navigate = useNavigate()
@@ -80,6 +114,14 @@ export function DatabaseView({ onPageCreated, readOnly = false, blockId }: Datab
   const effectiveRole = useEffectiveRole(id ?? null)
   const canShare = effectiveAtLeast(effectiveRole, 'admin')
   const [error, setError] = useState<string | null>(null)
+  // `databases/nest-in-pages` — set only when the collection itself is
+  // gone (NOT_FOUND), never on a transient failure. Gates
+  // `notFoundFallback` so an embedded view can show "Database deleted"
+  // without swallowing recoverable errors.
+  const [notFound, setNotFound] = useState(false)
+  // Stable boolean (a ReactNode's identity changes every render, so the
+  // node itself must never enter an effect's dep array).
+  const hasNotFoundFallback = notFoundFallback !== undefined
   // Bumped on every Retry click to re-trigger the fetch effect.
   const [retryCounter, setRetryCounter] = useState(0)
 
@@ -96,6 +138,7 @@ export function DatabaseView({ onPageCreated, readOnly = false, blockId }: Datab
     let cancelled = false
     setLoading(true)
     setError(null)
+    setNotFound(false)
     // Reset the per-mount cache when the collection id changes; stale
     // view blocks from a previous collection MUST not bleed across.
     viewBlockCache.current.clear()
@@ -116,7 +159,12 @@ export function DatabaseView({ onPageCreated, readOnly = false, blockId }: Datab
         if (cancelled) return
         const message = errorMessage(e, 'Failed to load database')
         setError(message)
-        toast.error(message)
+        const gone = e instanceof ApiError && e.code === 'NOT_FOUND'
+        if (gone) setNotFound(true)
+        // An embedded view renders its own "deleted" placeholder in
+        // place; a toast on top of it would be redundant noise inside
+        // the page the user is reading.
+        if (!(gone && hasNotFoundFallback)) toast.error(message)
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -124,7 +172,7 @@ export function DatabaseView({ onPageCreated, readOnly = false, blockId }: Datab
     return () => {
       cancelled = true
     }
-  }, [id, retryCounter])
+  }, [id, retryCounter, hasNotFoundFallback])
 
   // --- Fetch the view block for the active viewType (or hit the cache) ---
   useEffect(() => {
@@ -274,14 +322,18 @@ export function DatabaseView({ onPageCreated, readOnly = false, blockId }: Datab
         role="status"
         aria-busy="true"
         aria-label="Loading database"
-        className="flex-1 px-4 py-8 md:px-12 md:py-12"
+        className={embedded ? 'my-2' : 'flex-1 px-4 py-8 md:px-12 md:py-12'}
       >
-        <div className="mx-auto w-full max-w-[960px]">
-          <Skeleton className="mb-6 h-8 w-1/3" />
-          <Skeleton className="h-32 w-full" />
+        <div className={embedded ? 'w-full' : 'mx-auto w-full max-w-[960px]'}>
+          <Skeleton className="mb-3 h-5 w-1/4" />
+          <Skeleton className="h-24 w-full" />
         </div>
       </div>
     )
+  }
+
+  if (notFound && notFoundFallback) {
+    return <>{notFoundFallback}</>
   }
 
   if (error || !collection) {
@@ -321,16 +373,16 @@ export function DatabaseView({ onPageCreated, readOnly = false, blockId }: Datab
         role="status"
         aria-busy="true"
         aria-label="Loading view"
-        className="flex-1 px-4 py-8 md:px-12 md:py-12"
+        className={embedded ? 'my-2' : 'flex-1 px-4 py-8 md:px-12 md:py-12'}
       >
-        <div className="mx-auto w-full max-w-[960px]">
+        <div className={embedded ? 'w-full' : 'mx-auto w-full max-w-[960px]'}>
           {viewBlockLoadError && (
             <div role="alert" className="mb-3 rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
               {viewBlockLoadError}
             </div>
           )}
-          <Skeleton className="mb-6 h-8 w-1/3" />
-          <Skeleton className="h-32 w-full" />
+          <Skeleton className="mb-3 h-5 w-1/4" />
+          <Skeleton className="h-24 w-full" />
         </div>
       </div>
     )
@@ -349,6 +401,8 @@ export function DatabaseView({ onPageCreated, readOnly = false, blockId }: Datab
     onViewBlockChanged: handleViewBlockChanged,
     onEntryCreated: onPageCreated,
     readOnly,
+    embedded,
+    titleAction,
   } as const
 
   let dispatched
@@ -366,7 +420,9 @@ export function DatabaseView({ onPageCreated, readOnly = false, blockId }: Datab
 
   return (
     <div role="tabpanel" aria-label="Database view" className="flex flex-1 flex-col">
-      {canShare && id && (
+      {/* `nest-in-pages` — no Share trigger inline; the surface has no page
+          chrome at all when embedded. Sharing stays a full-page action. */}
+      {!embedded && canShare && id && (
         <div className="flex justify-end px-4 pt-2 md:px-12">
           <Button
             variant="ghost"
@@ -378,7 +434,7 @@ export function DatabaseView({ onPageCreated, readOnly = false, blockId }: Datab
           </Button>
         </div>
       )}
-      {id && (
+      {!embedded && id && (
         <ShareDialog
           open={shareOpen}
           onOpenChange={setShareOpen}

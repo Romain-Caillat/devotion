@@ -183,3 +183,64 @@ describe('DatabaseView dispatch (Story 2.5 review M4)', () => {
     expect(screen.queryByRole('region', { name: /Kanban board/i })).toBeNull()
   })
 })
+
+/**
+ * `databases/nest-in-pages` — a database marker left in a page body
+ * after its collection was deleted must show "Database deleted" in
+ * place, not the routed "Database not found / Back to home" panel that
+ * would offer to navigate the user out of the page they are reading.
+ *
+ * The distinction that matters: only a genuine NOT_FOUND substitutes the
+ * fallback. A transient failure must keep Retry, otherwise the user is
+ * told their data was deleted because the network blipped.
+ */
+describe('DatabaseView — notFoundFallback (embedded surface)', () => {
+  function renderEmbedded(rejection: Error) {
+    vi.mocked(getBlockGql).mockRejectedValue(rejection)
+    return render(
+      <MemoryRouter initialEntries={['/page/host-page']}>
+        <main>
+          <DatabaseView
+            blockId="collection-uuid-1"
+            notFoundFallback={<div>Database deleted</div>}
+          />
+        </main>
+        <Toaster />
+      </MemoryRouter>,
+    )
+  }
+
+  it('shows the fallback instead of the routed panel when the collection is gone', async () => {
+    renderEmbedded(new ApiError('Block not found', 'NOT_FOUND'))
+    await waitFor(() => {
+      expect(screen.getByText('Database deleted')).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Back to home' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the recoverable Retry panel on a transient failure', async () => {
+    renderEmbedded(new ApiError('Network request failed', 'UNKNOWN_ERROR'))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    })
+    expect(screen.queryByText('Database deleted')).not.toBeInTheDocument()
+  })
+
+  it('still shows the routed panel when no fallback is supplied', async () => {
+    vi.mocked(getBlockGql).mockRejectedValue(new ApiError('Block not found', 'NOT_FOUND'))
+    render(
+      <MemoryRouter initialEntries={['/database/collection-uuid-1']}>
+        <main>
+          <Routes>
+            <Route path="/database/:id" element={<DatabaseView />} />
+          </Routes>
+        </main>
+        <Toaster />
+      </MemoryRouter>,
+    )
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    })
+  })
+})

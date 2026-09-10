@@ -41,31 +41,6 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 Corrections sur du déjà livré. Les vues et les bases existent, mais
 s'écartent de ce qu'on attend d'un outil de cette famille.
 
-### `databases/nest-in-pages` · todo
-
-**Pourquoi** — Une base ne peut naître qu'à la racine. Or pouvoir
-poser une base à l'intérieur d'une page, au milieu du texte, est l'un
-des plus gros apports de ce type d'outil : une page de projet qui
-contient sa propre liste de tâches, une page de voyage qui contient
-son budget. Aujourd'hui il faut créer la base à part, puis faire un
-aller-retour permanent entre les deux.
-
-**Périmètre**
-- Le menu d'insertion d'une page propose « Base de données » ; la base
-  est créée sur place et s'affiche là où elle a été insérée.
-- Une base ainsi créée appartient à sa page : elle hérite de ses
-  droits, la suit à la corbeille, et apparaît rangée sous elle dans la
-  barre latérale.
-- Elle reste une base à part entière, ouvrable en pleine page.
-- Hors périmètre : afficher dans une page une base qui vit ailleurs
-  (voir `databases/embed-linked-views`).
-
-**Fini quand** — On crée une base depuis une page, on la remplit sans
-quitter la page, et elle est rangée sous cette page partout où elle
-apparaît.
-
-**Origine** — Revue produit du 10 septembre 2026
-
 ### `databases/manage-named-views` · todo
 
 **Pourquoi** — Le sélecteur de vues propose aujourd'hui cinq

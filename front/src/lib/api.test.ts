@@ -330,3 +330,46 @@ describe('api auth bridge (Story 4.1)', () => {
     registerAuthBridge(null)
   })
 })
+
+/**
+ * Transport-shape regression gate.
+ *
+ * `createDatabase(parentId)` used to hand `rawFetch` a pre-stringified
+ * JSON string. `rawFetch` treats any string as a native fetch body and
+ * deliberately leaves `Content-Type` alone for it (so FormData uploads
+ * keep their multipart boundary), so the browser stamped
+ * `text/plain;charset=UTF-8` and axum's `Option<Json<..>>` extractor
+ * answered 415 before the handler ran: the slash-menu "Database" item
+ * created nothing at all. Every backend test posted the header by hand,
+ * so nothing caught it. This asserts the request the server actually
+ * receives.
+ */
+describe('createDatabase — request shape on the wire', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  async function captureRequest(parentId?: string) {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ data: { id: 'new-collection' } }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    const { createDatabase } = await import('./api')
+    await createDatabase(parentId)
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit]
+    return { headers: new Headers(init.headers), body: init.body }
+  }
+
+  it('sends parentId as JSON with an application/json content type', async () => {
+    const { headers, body } = await captureRequest('page-1')
+    expect(headers.get('Content-Type')).toBe('application/json')
+    expect(JSON.parse(body as string)).toEqual({ parentId: 'page-1' })
+  })
+
+  it('sends no body at all for a root-level database', async () => {
+    const { body } = await captureRequest()
+    expect(body).toBeUndefined()
+  })
+})

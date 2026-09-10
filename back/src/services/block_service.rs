@@ -855,43 +855,64 @@ pub async fn restore_page(
     id: Uuid,
     permission_graph: Option<&PermissionGraph>,
 ) -> Result<BlockRow, AppError> {
-    let restored = blocks::restore_block(pool, id).await?;
+    let (restored, cascaded) = blocks::restore_block(pool, id).await?;
     if let Some(graph) = permission_graph {
         // Story 4.3 — re-add the block to the in-memory parents map.
         // The block's existing owner tuple is preserved (soft-delete
         // doesn't drop tuples; only `permanent_delete_block` does), so
         // no new tuple insert is needed.
+        //
+        // `databases/nest-in-pages` — and re-add every descendant the
+        // trash cascade brought back with it. `build_from_db` populates
+        // `parents` from alive rows only, so a restart taken while the
+        // subtree was in the trash leaves those descendants unknown to
+        // the graph. A database's entries hold no tuple of their own
+        // (they inherit from the collection), so an unknown entry is an
+        // entry `can_access` refuses — which today silences realtime on
+        // it, and 404s it the day the read guard lands.
         graph.add_block(restored.id, restored.parent_id).await;
+        for &(child_id, child_parent) in &cascaded {
+            graph.add_block(child_id, child_parent).await;
+        }
     }
     Ok(restored)
 }
 
+/// `databases/nest-in-pages` — the hard delete now removes the whole
+/// subtree (a page's nested databases, their entries, sub-pages), so the
+/// permission-tuple / share-token / in-memory-graph cleanup below runs
+/// over **every** deleted id, not just the root. Without an FK from
+/// `permissions` to `blocks` nothing cascades on its own (MEMORY, "No
+/// foreign keys on `object_id`"), and a leftover tuple on a recycled id
+/// would be a live grant nobody can see.
+///
+/// Ordering follows the single-write-source rule: the SQL delete has
+/// already committed inside `blocks::permanent_delete_block`, then the
+/// tuple/token rows go, then the in-memory graph edges.
 pub async fn permanent_delete_block(
     pool: &PgPool,
     id: Uuid,
     permission_graph: Option<&PermissionGraph>,
 ) -> Result<(), AppError> {
-    blocks::permanent_delete_block(pool, id).await?;
-    if let Some(graph) = permission_graph {
-        // Drop the in-memory edge before issuing the SQL DELETE on the
-        // permissions table. Order is fine either way — both are
-        // idempotent on missing-key — but mirroring the create path
-        // (durable first, in-memory second) keeps the convention.
-        if let Err(e) = crate::db::permissions::delete_tuples_by_object(pool, id).await {
+    let deleted = blocks::permanent_delete_block(pool, id).await?;
+    for &gone in &deleted {
+        if let Some(graph) = permission_graph {
+            if let Err(e) = crate::db::permissions::delete_tuples_by_object(pool, gone).await {
+                tracing::error!(
+                    "permission_service: failed to drop tuples for permanently-deleted block {gone}: {e:?}"
+                );
+            }
+            graph.remove_block(gone).await;
+        }
+        // Story 4.4 — drop any guest share token anchored at or scoped to
+        // this block so a hard-deleted block leaves no dangling live link.
+        // Best-effort sequential cleanup (mirror of the permissions drop
+        // above); NOT a transaction.
+        if let Err(e) = crate::db::share_tokens::delete_by_object_or_scope(pool, gone).await {
             tracing::error!(
-                "permission_service: failed to drop tuples for permanently-deleted block {id}: {e:?}"
+                "share_token_service: failed to drop share tokens for permanently-deleted block {gone}: {e:?}"
             );
         }
-        graph.remove_block(id).await;
-    }
-    // Story 4.4 — drop any guest share token anchored at or scoped to
-    // this block so a hard-deleted block leaves no dangling live link.
-    // Best-effort sequential cleanup (mirror of the permissions drop
-    // above); NOT a transaction.
-    if let Err(e) = crate::db::share_tokens::delete_by_object_or_scope(pool, id).await {
-        tracing::error!(
-            "share_token_service: failed to drop share tokens for permanently-deleted block {id}: {e:?}"
-        );
     }
     Ok(())
 }
@@ -919,6 +940,36 @@ pub async fn duplicate_page(
     if original.block_type != BlockType::Page {
         return Err(AppError::ValidationError(
             "Can only duplicate page blocks".into(),
+        ));
+    }
+    // `databases/nest-in-pages` — refuse, loudly, to duplicate a page
+    // that owns a nested database.
+    //
+    // This duplicate is shallow: it clones `properties` wholesale and
+    // copies no children. Since a nested database is a `collection`
+    // child of the page and its in-body marker carries only that
+    // collection's id, a shallow copy would hand two pages the same
+    // database. That aliasing corrupts across pages in both directions —
+    // adding a row "in the copy" writes into the original's database, and
+    // trashing the original cascades the collection away, so the copy
+    // silently degrades to "Database deleted".
+    //
+    // The two cheap alternatives are both silent: aliasing (above), or
+    // stripping the marker out of the copied body, which loses the
+    // database from the copy without saying so. Notion's behaviour — a
+    // real deep copy of schema, views and entries, with the marker
+    // rewritten to the clone's id — is a ticket of its own. Until it
+    // lands, failing where the user can see it beats corrupting data
+    // where they cannot (core value: reliability over automation).
+    //
+    // The check reads `parent_id` on the blocks table, the contract's
+    // single source of truth for nesting — not the Plate body — so
+    // `services/` needs no knowledge of the editor's node types.
+    if blocks::has_alive_child_of_type(pool, id, "collection").await? {
+        return Err(AppError::ValidationError(
+            "Cannot duplicate a page that contains a database yet: the copy would share \
+             the original's database instead of getting its own"
+                .into(),
         ));
     }
     let mut new_props = original.properties.clone();
@@ -967,9 +1018,13 @@ pub async fn move_page(
     permission_graph: Option<&PermissionGraph>,
 ) -> Result<BlockRow, AppError> {
     let page = blocks::get_block(pool, page_id).await?;
-    if page.block_type != BlockType::Page {
+    // `databases/nest-in-pages` — a nested collection is moved the same
+    // way a page is: only the moved block's own type is relaxed here.
+    // The target parent below is still required to be a page (or root),
+    // so a database can never become a parent itself.
+    if page.block_type != BlockType::Page && page.block_type != BlockType::Collection {
         return Err(AppError::ValidationError(
-            "Can only move page blocks".into(),
+            "Can only move page or collection blocks".into(),
         ));
     }
     if let Some(parent_id) = new_parent_id {

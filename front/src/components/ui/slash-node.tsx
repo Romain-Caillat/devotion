@@ -11,6 +11,7 @@ import {
   ChevronRightIcon,
   Code2,
   ColumnsIcon,
+  Table2 as DatabaseIcon,
   FileIcon,
   FileTextIcon,
   Globe as GlobeIcon,
@@ -68,7 +69,7 @@ type Group = {
   }[];
 };
 
-const groups: Group[] = [
+export const groups: Group[] = [
   {
     group: 'Pages',
     items: [
@@ -79,6 +80,17 @@ const groups: Group[] = [
         value: 'page',
         onSelect: (editor: PlateEditor) => {
           window.dispatchEvent(new CustomEvent('devotion:create-subpage', {
+            detail: { editor },
+          }))
+        },
+      },
+      {
+        icon: <DatabaseIcon />,
+        keywords: ['database', 'collection', 'table', 'base', 'db'],
+        label: 'Database',
+        value: 'database',
+        onSelect: (editor: PlateEditor) => {
+          window.dispatchEvent(new CustomEvent('devotion:create-database', {
             detail: { editor },
           }))
         },

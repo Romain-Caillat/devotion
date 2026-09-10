@@ -20,6 +20,18 @@ export interface PlateEditorHandle {
   serializeHtml: () => string
   replaceWithMarkdown: (markdown: string) => void
   replaceWithHtml: (html: string) => void
+  /**
+   * `databases/nest-in-pages` — forces an immediate save of the current
+   * body, bypassing the 500ms autosave debounce. A caller that inserts a
+   * `database_view` marker and then lets the user navigate away within
+   * the debounce window would otherwise lose that insert (the unmount
+   * cleanup only clears the pending timer, it doesn't flush it) — the
+   * collection would then exist with no marker pointing at it. Call this
+   * right after a programmatic insert that must survive an immediate
+   * navigation; it is not a fix for the general debounce-loses-edits gap
+   * (tracked separately as `editor/never-lose-a-pending-edit`).
+   */
+  flushSave: () => Promise<void>
 }
 
 interface PlateEditorProps {
@@ -147,6 +159,22 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
         const nodes = htmlToValue(html)
         editor.tf.reset()
         editor.tf.insertNodes(nodes, { at: [0] })
+      },
+      flushSave: async () => {
+        if (readOnly) return
+        if (saveTimerRef.current) {
+          clearTimeout(saveTimerRef.current)
+          saveTimerRef.current = null
+        }
+        const value = editor.children as Value
+        const serialized = JSON.stringify(value)
+        if (serialized === lastSavedRef.current) return
+        try {
+          await updateBlock(pageId, { content: value })
+          lastSavedRef.current = serialized
+        } catch {
+          toast.error('Failed to save', { duration: Infinity })
+        }
       },
     }))
 

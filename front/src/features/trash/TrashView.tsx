@@ -3,7 +3,7 @@ import { RotateCcw, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { listTrashedPages, permanentDeleteBlock, restorePage } from '@/lib/api'
 import type { Block } from '@/lib/types'
-import { blockTitle, errorMessage } from '@/lib/utils'
+import { blockNoun, blockTitle, errorMessage } from '@/lib/utils'
 import { BlockIcon } from '@/components/BlockIcon'
 import {
   AlertDialog,
@@ -43,7 +43,7 @@ export function TrashView({ onRestored }: TrashViewProps) {
         const restored = await restorePage(page.id)
         setItems((prev) => prev.filter((p) => p.id !== page.id))
         onRestored?.(restored)
-        toast.success('Page restored')
+        toast.success(`${blockNoun(page)} restored`)
       } catch (e) {
         toast.error(errorMessage(e, 'Restore failed'), { duration: Infinity })
       }
@@ -58,7 +58,7 @@ export function TrashView({ onRestored }: TrashViewProps) {
     try {
       await permanentDeleteBlock(page.id)
       setItems((prev) => prev.filter((p) => p.id !== page.id))
-      toast.success('Page permanently deleted')
+      toast.success(`${blockNoun(page)} permanently deleted`)
     } catch (e) {
       toast.error(errorMessage(e, 'Delete failed'), { duration: Infinity })
     }
@@ -69,7 +69,8 @@ export function TrashView({ onRestored }: TrashViewProps) {
       <div className="mx-auto max-w-[720px]">
         <h1 className="text-3xl font-bold tracking-tight text-foreground">Trash</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Deleted pages. Restore or permanently delete them here.
+          Deleted pages and databases. Restoring one brings back everything
+          that went to the trash with it.
         </p>
 
         <div className="mt-8">
@@ -129,10 +130,17 @@ export function TrashView({ onRestored }: TrashViewProps) {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Permanently delete page?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {pendingDelete
+                ? `Permanently delete ${blockNoun(pendingDelete).toLowerCase()}?`
+                : 'Permanently delete?'}
+            </AlertDialogTitle>
+            {/* The hard delete takes the trashed subtree with it — a page's
+                nested databases and their entries — so the dialog has to say
+                so instead of naming only the row that was clicked. */}
             <AlertDialogDescription>
               {pendingDelete
-                ? `"${blockTitle(pendingDelete)}" will be permanently deleted. This cannot be undone.`
+                ? `"${blockTitle(pendingDelete)}" and everything inside it will be permanently deleted. This cannot be undone.`
                 : ''}
             </AlertDialogDescription>
           </AlertDialogHeader>

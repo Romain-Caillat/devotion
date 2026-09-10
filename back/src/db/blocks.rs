@@ -120,16 +120,59 @@ pub async fn merge_block_properties_in_tx(
     Ok(row)
 }
 
+/// Soft-delete `id` and cascade to every living descendant (`databases/
+/// nest-in-pages` — a nested database, or a nested sub-page, must follow
+/// its ancestor to the trash instead of being orphaned-but-alive under a
+/// dead parent).
+///
+/// The recursive CTE is the same shape as `is_descendant`'s (walking
+/// `parent_id` down through alive rows only, so a descendant that is
+/// already trashed — independently, by an earlier action — is left
+/// alone: it neither gets re-marked nor has its `cascade_root_id`
+/// touched). Every descendant swept in this way is stamped with
+/// `cascade_root_id = id` so `restore_block` can later tell "came back
+/// because of this restore" from "was already in the trash for its own
+/// reason". `id` itself is the direct target of this call, not a
+/// cascade victim, so its own `cascade_root_id` is left untouched (it is
+/// NULL, unless `id` is itself mid-cascade under some other ancestor —
+/// see the restore-then-recascade note on `restore_block`).
 pub async fn soft_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> {
+    let mut tx = pool.begin().await?;
     let result = sqlx::query(
         "UPDATE blocks SET alive = false, version = version + 1 WHERE id = $1 AND alive = true",
     )
     .bind(id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
         return Err(AppError::NotFound(format!("Block {id} not found")));
     }
+    sqlx::query(
+        r#"
+        -- `UNION`, not `UNION ALL`: dedup on the recursive term is the
+        -- safety belt that makes a future parent-cycle bug terminate
+        -- instead of spinning forever while this write transaction holds
+        -- locks on the subtree (see MEMORY, "Depth and volume caps are
+        -- safety belts"). `id` is the primary key, so dedup can never
+        -- drop a row we still need.
+        WITH RECURSIVE descendants AS (
+            SELECT id FROM blocks WHERE parent_id = $1 AND alive = true
+
+            UNION
+
+            SELECT b.id FROM blocks b
+            INNER JOIN descendants d ON b.parent_id = d.id
+            WHERE b.alive = true
+        )
+        UPDATE blocks
+        SET alive = false, version = version + 1, cascade_root_id = $1
+        WHERE id IN (SELECT id FROM descendants)
+        "#,
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -186,7 +229,9 @@ pub async fn is_descendant(
             SELECT id, parent_id FROM blocks
             WHERE parent_id = $1 AND alive = true
 
-            UNION ALL
+            -- `UNION` for the same anti-cycle reason as
+            -- `soft_delete_block`; `id` is the PK so the dedup is free.
+            UNION
 
             SELECT b.id, b.parent_id FROM blocks b
             INNER JOIN descendants d ON b.parent_id = d.id
@@ -205,40 +250,162 @@ pub async fn is_descendant(
 // PAGINATION TODO (Epic 2): unbounded trash list. Acceptable for MVP
 // because trash accumulates slowly in single-user usage. Epic 2's
 // generic paginated list component will replace this.
+/// `databases/nest-in-pages` — `cascade_root_id IS NULL` keeps this a
+/// list of trash ROOTS: a sub-page swept into the trash along with an
+/// ancestor (`cascade_root_id` set) is reachable by restoring that
+/// ancestor, not listed here as its own trash entry.
+///
+/// The `type IN (...)` list mirrors `list_page_tree` **exactly**, and
+/// that is load-bearing: every kind the sidebar can show must be a kind
+/// the trash can show, or deleting it from the sidebar drops it into a
+/// hole. It used to read `type = 'page'`, so a database (a `collection`
+/// block) deleted from the sidebar was gone from both surfaces — merely
+/// invisible while its entries stayed alive before the trash cascade
+/// landed, irrecoverable data loss after it, since the cascade takes the
+/// entries down too. Widening the filter is the fix MEMORY prescribes
+/// ("never add parallel storage for a new kind, widen the
+/// `type IN (...)` filter instead"), and it satisfies contract point 1:
+/// `parent_id` is the single source of truth read by the sidebar *and*
+/// the trash.
 pub async fn list_trashed_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     let rows = sqlx::query_as::<_, BlockRow>(
-        "SELECT * FROM blocks WHERE type = 'page' AND alive = false ORDER BY updated_at DESC",
+        "SELECT * FROM blocks WHERE type IN ('page', 'collection', 'dashboard') \
+         AND alive = false AND cascade_root_id IS NULL ORDER BY updated_at DESC",
     )
     .fetch_all(pool)
     .await?;
     Ok(rows)
 }
 
-pub async fn restore_block(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
+/// Restore `id` from the trash and cascade to every descendant that was
+/// swept in by the matching `soft_delete_block(id)` call — i.e. every
+/// block currently tagged `cascade_root_id = id` (see `soft_delete_block`
+/// for why the tag, not a fresh recursive walk, is the right filter: a
+/// descendant trashed independently, before or after `id`'s trash, never
+/// carries `id`'s tag and so is correctly left alone in the trash).
+/// `cascade_root_id` is cleared on every row this restores, root
+/// included, so a later re-trash of `id` starts from a clean slate.
+///
+/// Returns the restored root row **and** the `(id, parent_id)` pair of
+/// every descendant the cascade brought back. The caller needs that list:
+/// `PermissionGraph::build_from_db` only populates `parents` from `alive`
+/// rows, so after a restart taken while the subtree sat in the trash,
+/// every restored descendant is missing from the in-memory graph. Re-adding
+/// only the root leaves a database's entries unresolvable — they hold no
+/// tuple of their own (they inherit from the collection), so the walk dies
+/// on them. Symmetric to `permanent_delete_block` returning every id it
+/// removed.
+pub async fn restore_block(
+    pool: &PgPool,
+    id: Uuid,
+) -> Result<(BlockRow, Vec<(Uuid, Option<Uuid>)>), AppError> {
+    let mut tx = pool.begin().await?;
     let row = sqlx::query_as::<_, BlockRow>(
         r#"
         UPDATE blocks
-        SET alive = true, version = version + 1
+        SET alive = true, version = version + 1, cascade_root_id = NULL
         WHERE id = $1 AND alive = false
         RETURNING *
         "#,
     )
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::NotFound(format!("Block {id} not found in trash")))?;
-    Ok(row)
+    let cascaded: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        r#"
+        UPDATE blocks
+        SET alive = true, version = version + 1, cascade_root_id = NULL
+        WHERE cascade_root_id = $1 AND alive = false
+        RETURNING id, parent_id
+        "#,
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok((row, cascaded))
 }
 
-pub async fn permanent_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> {
-    let result = sqlx::query("DELETE FROM blocks WHERE id = $1 AND alive = false")
+/// Hard-delete `id` **and the trashed part of its subtree**, returning
+/// every id that was actually removed (root first) so the caller can drop
+/// the matching permission tuples, share tokens and in-memory graph edges
+/// — there is no FK from `permissions` / `share_tokens` to `blocks`, so
+/// nothing cascades for free (see MEMORY, "No foreign keys on
+/// `object_id`").
+///
+/// The subtree sweep exists because of the trash cascade: a descendant
+/// swept in by `soft_delete_block(id)` is `alive = false` with
+/// `cascade_root_id = id`, so hard-deleting only the root would leave it
+/// invisible in the sidebar, absent from the trash list, and impossible
+/// to restore. Unreachable garbage is worse than a stale row, so the
+/// trashed subtree goes with the root.
+///
+/// 🔴 The walk visits **`alive = false` rows only**, in both terms of the
+/// CTE. An alive descendant — a sub-page the user restored on its own
+/// while its ancestor stayed in the trash — is not the caller's to
+/// destroy, and neither is anything below it: pre-cascade,
+/// `parent_id ON DELETE SET NULL` left exactly that block alive as a
+/// sidebar root, and "empty the trash" must not silently reach out and
+/// delete a living block that the confirm dialog never named. Excluding
+/// it from the recursion (not just from the delete) spares its whole
+/// subtree, which stays reachable through it.
+///
+/// The returned list must contain **only rows actually deleted**: it
+/// drives tuple and share-token cleanup, so naming a spared block there
+/// would strip the ownership off a block that still exists.
+///
+/// Rows spared under an alive survivor can still carry a
+/// `cascade_root_id` pointing at an id this call just destroyed. That
+/// pointer is cleared so they surface as trash roots of their own
+/// instead of hiding behind a vanished ancestor.
+pub async fn permanent_delete_block(pool: &PgPool, id: Uuid) -> Result<Vec<Uuid>, AppError> {
+    let mut tx = pool.begin().await?;
+    // Collect first, delete second: `ON DELETE SET NULL` would sever the
+    // `parent_id` chain mid-walk if we deleted as we went.
+    let descendants: Vec<(Uuid,)> = sqlx::query_as(
+        r#"
+        WITH RECURSIVE descendants AS (
+            SELECT id FROM blocks WHERE parent_id = $1 AND alive = false
+
+            UNION
+
+            SELECT b.id FROM blocks b
+            INNER JOIN descendants d ON b.parent_id = d.id
+            WHERE b.alive = false
+        )
+        SELECT id FROM descendants
+        "#,
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let root = sqlx::query("DELETE FROM blocks WHERE id = $1 AND alive = false")
         .bind(id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
-    if result.rows_affected() == 0 {
+    if root.rows_affected() == 0 {
         return Err(AppError::NotFound(format!("Block {id} not found in trash")));
     }
-    Ok(())
+    let descendant_ids: Vec<Uuid> = descendants.into_iter().map(|(d,)| d).collect();
+    if !descendant_ids.is_empty() {
+        sqlx::query("DELETE FROM blocks WHERE id = ANY($1)")
+            .bind(&descendant_ids)
+            .execute(&mut *tx)
+            .await?;
+    }
+    let mut deleted = Vec::with_capacity(descendant_ids.len() + 1);
+    deleted.push(id);
+    deleted.extend(descendant_ids);
+    // Any survivor still pointing at a destroyed cascade root becomes its
+    // own trash root, so `list_trashed_pages` lists it and a restore can
+    // reach it.
+    sqlx::query("UPDATE blocks SET cascade_root_id = NULL WHERE cascade_root_id = ANY($1)")
+        .bind(&deleted)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(deleted)
 }
 
 pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, AppError> {
@@ -429,6 +596,25 @@ pub async fn list_children_pages(
     .fetch_all(pool)
     .await?;
     Ok(rows)
+}
+
+/// Whether `parent_id` has at least one alive direct child of the given
+/// wire type. Takes the type as a canonical wire string so this stays
+/// kind-agnostic (MEMORY, "Wire strings vs enums"); the caller owns the
+/// enum ↔ wire mapping and the meaning of the answer.
+pub async fn has_alive_child_of_type(
+    pool: &PgPool,
+    parent_id: Uuid,
+    block_type: &str,
+) -> Result<bool, AppError> {
+    let exists: (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM blocks WHERE parent_id = $1 AND type = $2 AND alive = true)",
+    )
+    .bind(parent_id)
+    .bind(block_type)
+    .fetch_one(pool)
+    .await?;
+    Ok(exists.0)
 }
 
 // ============================================================

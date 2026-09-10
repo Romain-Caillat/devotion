@@ -12,7 +12,7 @@
     "build:front": "cd front && bun run build",
     "build:tauri": "bun run db:start && cd src-tauri && cargo tauri build",
     "test": "bun run test:back && bun run test:front",
-    "test:back": "cargo test",
+    "test:back": "bun run db:start && set -a && source .env && set +a && cargo test",
     "test:front": "cd front && bun run test",
     "db:start": "docker compose up postgres -d --wait 2>/dev/null || true",
     "db:stop": "docker compose stop postgres",

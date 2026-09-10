@@ -38,6 +38,7 @@ import { TemplateButtonKit } from '@/components/editor/plugins/template-button-k
 import { TocKit } from '@/components/editor/plugins/toc-kit';
 import { ToggleKit } from '@/components/editor/plugins/toggle-kit';
 import { PageLinkKit } from '@/components/editor/plugins/page-link-kit';
+import { DatabaseViewKit } from '@/components/editor/plugins/database-view-kit';
 import { CollabKit } from '@/features/editor/CollabKit';
 
 export const DevotionEditorKit = [
@@ -58,6 +59,7 @@ export const DevotionEditorKit = [
   ...TemplateButtonKit,
   ...BookmarkKit,
   ...PageLinkKit,
+  ...DatabaseViewKit,
   ...LinkKit,
 
   // Inline elements

@@ -35,16 +35,40 @@ const MAX_OPTION_NAME_LEN: usize = 60;
 /// permission graph (auto-owner-on-create hook). When either is
 /// `None`, the collection is created with no tuple — same posture
 /// as Stories 1.x-3.x.
+///
+/// `databases/nest-in-pages` — `parent_id`, when `Some`, nests the new
+/// collection under that page: the row is created with the parent
+/// already set (not created-then-moved), so permission inheritance is
+/// acquired for free by `set_owner_on_create` below (contract point 3).
+/// The parent must refer to an alive `page` block; anything else
+/// (missing, trashed, or a non-page type) is `NotFound`, which keeps the
+/// wire shape uniform with the 404-on-deny posture.
+///
+/// This is a **type check, not an authorization check**: no `can_access`
+/// runs on `parent_id`, so a caller who knows another user's page id can
+/// still graft a database under it. That is the REST surface's standing
+/// read-authorization gap (#20 in `docs/permission-gaps.md`, `access`
+/// epic), not something this function closes — do not read the 404 here
+/// as a permission guarantee.
+///
+/// `None` keeps the pre-ticket behavior: a root-level database.
 pub async fn create_database(
     pool: &PgPool,
     created_by: Option<Uuid>,
     permission_graph: Option<&PermissionGraph>,
+    parent_id: Option<Uuid>,
 ) -> Result<BlockRow, AppError> {
+    if let Some(pid) = parent_id {
+        let parent = blocks::get_block(pool, pid).await?;
+        if parent.block_type != BlockType::Page {
+            return Err(AppError::NotFound(format!("Block {pid} not found")));
+        }
+    }
     let properties = BlockType::Collection.default_properties();
     let block = blocks::create_block(
         pool,
         "collection",
-        None,
+        parent_id,
         properties,
         DEFAULT_ENCRYPTION_TIER,
     )

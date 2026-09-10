@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { toast } from 'sonner'
@@ -52,6 +53,15 @@ interface TableViewProps {
   /** Story 4.4 — read-only guest surface: disable cell commit + inline
    *  entry creation. */
   readOnly?: boolean
+  /** `databases/nest-in-pages` — renders without page chrome (frame,
+   *  bounded height, big title) when true, for the in-page nested
+   *  surface. */
+  embedded?: boolean
+  /** `databases/nest-in-pages` — extra control rendered in the title row
+   *  next to the toolbar (the host page's "open as full page" link).
+   *  Placed here rather than absolutely positioned by the host so it
+   *  cannot overlap the toolbar buttons. */
+  titleAction?: ReactNode
 }
 
 /**
@@ -76,6 +86,8 @@ export function TableView({
   onViewBlockChanged,
   onEntryCreated,
   readOnly = false,
+  embedded = false,
+  titleAction,
 }: TableViewProps) {
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
@@ -557,13 +569,30 @@ export function TableView({
   }
 
   return (
-    <div className="flex flex-1 flex-col overflow-auto px-4 py-6 md:px-12 md:py-8">
-      <div className="mx-auto w-full max-w-[960px]">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold text-foreground">
+    <div
+      className={
+        embedded
+          ? 'group/db w-full'
+          : 'flex flex-1 flex-col overflow-auto px-4 py-6 md:px-12 md:py-8'
+      }
+    >
+      <div className={embedded ? 'w-full' : 'mx-auto w-full max-w-[960px]'}>
+        <div className={embedded ? 'mb-1 flex items-center justify-between gap-3' : 'mb-4 flex items-center justify-between gap-3'}>
+          <h1 className={embedded ? 'shrink-0 whitespace-nowrap text-sm font-medium text-foreground' : 'text-2xl font-semibold text-foreground'}>
             {blockTitle(collection, 'Untitled database')}
           </h1>
-          <div className="flex items-center gap-2">
+          <div
+            className={
+              embedded
+                ? 'flex min-w-0 items-center gap-2 overflow-x-auto opacity-0 transition-opacity focus-within:opacity-100 group-hover/db:opacity-100 group-focus-within/db:opacity-100'
+                : 'flex items-center gap-2'
+            }
+          >
+            {/* `nest-in-pages` — the "open as full page" affordance shares
+                this hover-revealed cluster instead of being layered over it
+                by the host node, which would draw it on top of the toolbar
+                buttons. */}
+            {titleAction}
             <DatabaseToolbar
               schema={schema}
               config={viewConfig}
@@ -587,7 +616,20 @@ export function TableView({
         />
         <div
           ref={scrollParentRef}
-          className="max-h-[calc(100vh-220px)] overflow-auto rounded-lg border border-border"
+          // Embedded, the table is pulled left by exactly one cell's
+          // horizontal padding (`px-3` = 12px) so the FIRST COLUMN'S TEXT
+          // lands on the same left edge as the paragraphs above and below
+          // it. Without this the column sits 12px in, and that single
+          // misalignment is what makes an inline database read as a box
+          // dropped into the page instead of part of it. The row's hover
+          // tint then bleeds those 12px into the margin, which is the
+          // intended effect — the highlight belongs to the row, not to a
+          // frame.
+          className={
+            embedded
+              ? '-ml-3 overflow-x-auto'
+              : 'max-h-[calc(100vh-220px)] overflow-auto rounded-lg border border-border'
+          }
         >
           <table
             className="w-full border-collapse text-sm"
@@ -605,7 +647,18 @@ export function TableView({
             }
           >
             <thead>
-              <tr className="border-b border-border bg-muted/30">
+              {/* Embedded, the header keeps its divider but loses the
+                  tinted fill: a grey band that stops short of the text
+                  column's right edge draws the top of a rectangle, and
+                  that rectangle is the last thing making an inline
+                  database look like a box set into the page. */}
+              <tr
+                className={
+                  embedded
+                    ? 'border-b border-border'
+                    : 'border-b border-border bg-muted/30'
+                }
+              >
                 {schema.map((property: Property) => (
                   <th
                     key={property.name}

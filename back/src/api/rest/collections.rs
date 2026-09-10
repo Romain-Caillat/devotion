@@ -19,22 +19,42 @@ use crate::services::{collection_service, view_service};
 
 const MAX_TAG_ARRAY_LEN: usize = 32;
 
+/// Optional body for `POST /api/blocks/collections`. `parentId` absent or
+/// `null` creates a root-level database (unchanged pre-ticket behavior);
+/// the whole body is optional too — a bare `POST` with no body at all
+/// (the pre-ticket frontend's request shape) still works, see the
+/// `Option<Json<..>>` extractor on the handler below.
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateDatabaseBody {
+    #[serde(default)]
+    pub parent_id: Option<Uuid>,
+}
+
 /// `POST /api/blocks/collections`
-/// Create a new top-level database (collection block) with the default
-/// `Title` (Text) property in its schema. Returns 201 Created with the
-/// standard `{ data: Block }` envelope.
+/// Create a new database (collection block) with the default `Title`
+/// (Text) property in its schema. Returns 201 Created with the standard
+/// `{ data: Block }` envelope.
 ///
 /// Story 4.2 — when authenticated (CallerIdentity present), the
 /// creator is recorded as `owner` in the permission graph; otherwise
 /// the loose path is taken (no tuple).
+///
+/// `databases/nest-in-pages` — an optional `{ "parentId": "<uuid>" }`
+/// body nests the database under that page at creation time. A missing
+/// body, a `null`/absent `parentId`, or no body at all all mean
+/// "root-level database" — see `collection_service::create_database` for
+/// the parent validation (must be an alive `page` block, else `NotFound`).
 pub async fn create_database(
     State(pool): State<PgPool>,
     caller: Option<Extension<CallerIdentity>>,
     permission_graph: Option<Extension<PermissionGraphExt>>,
+    body: Option<Json<CreateDatabaseBody>>,
 ) -> Result<impl IntoResponse, AppError> {
     let created_by = caller.as_ref().map(|c| c.subject_id);
     let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
-    let block = collection_service::create_database(&pool, created_by, graph).await?;
+    let parent_id = body.and_then(|Json(b)| b.parent_id);
+    let block = collection_service::create_database(&pool, created_by, graph, parent_id).await?;
     Ok(created(block))
 }
 

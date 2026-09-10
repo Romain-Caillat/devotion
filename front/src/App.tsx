@@ -14,6 +14,7 @@ import {
   movePage,
 } from '@/lib/api'
 import { blockRoutePath, type Block } from '@/lib/types'
+import { blockNoun, errorMessage } from '@/lib/utils'
 import { toast } from 'sonner'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useFavorites } from '@/lib/useFavorites'
@@ -258,18 +259,32 @@ function Layout() {
   const handleDeletePage = useCallback(
     async (id: string) => {
       const block = pages.find((p) => p.id === id)
-      // Story 3.1: typed-noun branch widens to three kinds. The backend
-      // soft-delete path handles every kind uniformly, so the only
-      // difference is the toast copy.
-      const noun =
-        block?.type === 'collection'
-          ? 'Database'
-          : block?.type === 'dashboard'
-            ? 'Dashboard'
-            : 'Page'
+      // Story 3.1: typed noun — the backend soft-delete path handles every
+      // kind uniformly, so the only difference is the toast copy. Shared
+      // with the trash surface, which lists databases too.
+      const noun = blockNoun(block)
       try {
         await deleteBlock(id)
-        setPages((prev) => prev.filter((p) => p.id !== id))
+        // `databases/nest-in-pages` — the backend trash cascades to every
+        // living descendant (a nested database, a sub-page). Dropping
+        // only the clicked id would leave those descendants in `pages`
+        // with a parent that is no longer there, and `buildTree`
+        // promotes a parentless block to the top level: the nested
+        // database would visibly jump to the root of the sidebar and
+        // open on "Database not found". Drop the whole subtree.
+        setPages((prev) => {
+          const doomed = new Set<string>([id])
+          // Repeat until the set stops growing — `pages` is not ordered
+          // parent-before-child, so one pass can miss a grandchild.
+          for (;;) {
+            const before = doomed.size
+            for (const p of prev) {
+              if (p.parentId && doomed.has(p.parentId)) doomed.add(p.id)
+            }
+            if (doomed.size === before) break
+          }
+          return prev.filter((p) => !doomed.has(p.id))
+        })
         removeFavorite(id)
         if (activePageId === id) {
           navigate('/')
@@ -297,8 +312,12 @@ function Layout() {
         const copy = await duplicatePage(id)
         setPages((prev) => [...prev, copy])
         toast.success('Page duplicated')
-      } catch {
-        toast.error('Failed to duplicate page', { duration: Infinity })
+      } catch (e) {
+        // Surface the server's reason instead of a flat "Failed": the
+        // backend refuses a page that owns a nested database (a shallow
+        // copy would make both pages share one database), and that
+        // explanation is the whole value of the refusal.
+        toast.error(errorMessage(e, 'Failed to duplicate page'), { duration: Infinity })
       }
     },
     [pages],
@@ -443,8 +462,13 @@ function Layout() {
               element={
                 <RequireAuth>
                   <TrashView
-                    onRestored={(page) => {
-                      setPages((prev) => [page, ...prev.filter((p) => p.id !== page.id)])
+                    onRestored={() => {
+                      // A restore brings back the whole cascade subtree
+                      // (`cascade_root_id`), and only the server knows
+                      // which rows those were — splicing the root alone
+                      // would leave a restored nested database missing
+                      // from the sidebar until a reload.
+                      refreshPages()
                     }}
                   />
                 </RequireAuth>

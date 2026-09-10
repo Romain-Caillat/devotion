@@ -1,6 +1,6 @@
 # Archive — Épic `databases`
 
-Bases structurées et vues. 10 livraisons, fin avril à fin mai 2026.
+Bases structurées et vues. 11 livraisons, de fin avril 2026 à septembre 2026.
 
 Référence d'origine : anciennes stories 2.1 à 2.10.
 
@@ -16,3 +16,4 @@ Référence d'origine : anciennes stories 2.1 à 2.10.
 | `databases/view-as-timeline` | Vue chronologique | 2.8 |
 | `databases/switch-views` | Bascule entre vues, chacune gardant ses réglages | 2.9 |
 | `databases/relate-across-databases` | Relations d'une base à l'autre | 2.10 |
+| `databases/nest-in-pages` | Créer une base à l'intérieur d'une page, coulée dans le texte, rangée sous elle et emportée avec elle à la corbeille | — |
