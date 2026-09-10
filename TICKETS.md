@@ -23,7 +23,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | Épic | Tickets | Ce que ça apporte |
 | --- | --- | --- |
 | `databases` | 4 | Corrections sur l’existant : imbrication, vues, calculs |
-| `editor` | 1 | Retrouver une page telle qu'elle était |
+| `editor` | 5 | Fiabilité de la saisie, mise en page, découverte |
 | `dashboards` | 1 | Le tableau de bord devient l'écran d'accueil |
 | `access` | 7 | Appareils, chiffrement, audit, fichiers signés |
 | `global-query` | 5 | Chercher et voir à travers toutes les bases |
@@ -31,7 +31,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `capture` | 5 | Photo, voix, mail : la saisie sans saisie |
 | `intelligence` | 5 | Questions en langue naturelle et automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
-| `platform` | 9 | Sauvegarde, installation, reprise, hors-ligne, mobile |
+| `platform` | 10 | Sauvegarde, installation, reprise, langue, mobile |
 | `plugins` | 7 | Extension du produit par des modules métier |
 
 ---
@@ -123,6 +123,14 @@ base sans calcul reste une liste : c'est ce qui sépare un tableur
 d'une vraie base.
 
 **Périmètre**
+- 🔴 Premier arbitrage, avant tout code : prendre une bibliothèque
+  existante pour évaluer les expressions et fournir le catalogue de
+  fonctions, plutôt que d'en réécrire une. Ne reste alors à notre
+  charge que la partie propre à notre modèle : qui dépend de qui,
+  quoi recalculer quand une entrée liée bouge, et le refus des
+  références circulaires. Critères de choix : licence compatible
+  GPL v3, évaluation côté serveur pour que les valeurs calculées
+  restent filtrables et triables, et projet vivant.
 - Colonnes calculées à partir des autres colonnes de l'entrée :
   arithmétique, dates, texte, conditions.
 - Colonnes qui remontent une information des entrées liées : total,
@@ -167,6 +175,99 @@ en arrière.
 la restaure, sans avoir rien exporté à l'avance.
 
 **Origine** — Bilan du 10 septembre 2026
+
+### `editor/never-lose-a-pending-edit` · todo
+
+🔴 **Perte de données silencieuse, reproductible aujourd'hui.**
+
+**Pourquoi** — Ce qu'on écrit n'est envoyé qu'une demi-seconde après
+la dernière frappe. Si on change de page, ferme l'onglet ou éteint la
+machine pendant cette demi-seconde, la modification est simplement
+perdue : rien ne la met de côté, rien n'avertit. Le même trou existe
+sur le titre d'une page — renommer puis cliquer aussitôt ailleurs
+dans la barre latérale perd le nouveau nom. Et rien n'indique jamais
+si le travail est enregistré ou non : l'utilisateur ne peut pas
+savoir s'il peut fermer sa fenêtre.
+
+**Périmètre**
+- Toute modification en attente est envoyée avant de quitter la page,
+  de fermer la fenêtre ou de basculer sur une autre page.
+- Un indicateur discret dit l'état : en cours d'enregistrement,
+  enregistré, ou échec.
+- Une modification qui n'a pas pu partir est conservée localement et
+  renvoyée au retour du réseau, au lieu de disparaître.
+- Même traitement pour le contenu, le titre et les entrées de base.
+
+**Fini quand** — On tape une phrase, on ferme l'onglet dans la
+seconde, on rouvre : la phrase est là.
+
+**Origine** — Revue de l'éditeur du 10 septembre 2026
+
+### `editor/anchor-live-editing-server-side` · todo
+
+**Pourquoi** — L'édition en direct passe par un relais qui ne garde
+rien : l'état partagé d'une page ne vit que dans la mémoire du
+serveur. Un redémarrage du serveur, et cet état disparaît. Deux
+appareils qui se reconnectent séparément après une coupure écrivent
+chacun leur version complète de la page : le dernier qui parle
+écrase l'autre, sans conflit signalé ni trace de ce qui a été perdu.
+La fiabilité passe avant l'automatisme : une édition à deux ne doit
+pas pouvoir effacer du texte en silence.
+
+**Périmètre**
+- L'état partagé d'une page survit au redémarrage du serveur.
+- Deux appareils qui se reconnectent voient leurs modifications
+  fusionner, pas s'écraser.
+- Une seule source d'écriture pour le contenu d'une page, plutôt que
+  deux chemins concurrents.
+- ⚠️ Recoupe `platform/resolve-conflicts` : à traiter ensemble.
+
+**Fini quand** — On coupe le serveur en pleine frappe sur deux
+appareils, on le relance, et les deux textes sont là, fusionnés.
+
+**Origine** — Revue de l'éditeur du 10 septembre 2026
+
+### `editor/align-the-page-body-with-its-title` · todo
+
+**Pourquoi** — Le texte de la page ne commence pas au même endroit
+que son titre : il est décalé d'une bonne soixantaine de pixels vers
+la droite, et sa colonne est plus étroite. L'espace est réservé à la
+poignée de déplacement, qui devrait vivre dans la marge, en dehors
+du texte. Résultat, la page paraît bancale dès l'ouverture, et sur un
+écran étroit la colonne utile se réduit encore. MESURÉ : titre et
+corps de texte n'ont pas le même bord gauche.
+
+**Périmètre**
+- Titre et texte partagent le même bord gauche et la même largeur.
+- La poignée de déplacement et le bouton d'ajout vivent dans la
+  marge, sans rogner le texte.
+- Choix de la largeur de page, normale ou pleine largeur.
+
+**Fini quand** — Titre, paragraphes, images et tableaux sont alignés
+sur un seul bord gauche, à toutes les largeurs de fenêtre.
+
+**Origine** — Revue de l'éditeur du 10 septembre 2026
+
+### `editor/surface-the-insert-menu` · todo
+
+**Pourquoi** — Une page vide invite à « écrire quelque chose », sans
+jamais dire que la barre oblique ouvre le menu d'insertion. C'est la
+porte d'entrée vers tous les types de blocs, et rien ne l'annonce :
+il faut le savoir. Deux types de blocs déjà construits — les blocs
+synchronisés et les boutons de modèle — n'apparaissent d'ailleurs pas
+dans ce menu : ils sont inaccessibles, donc morts.
+
+**Périmètre**
+- Une page vide indique comment ouvrir le menu d'insertion.
+- Un bouton d'ajout visible dans la marge, en plus du raccourci.
+- Tous les types de blocs construits sont proposés dans le menu, ou
+  retirés du produit s'ils ne servent pas.
+- Le menu se cherche en français comme en anglais.
+
+**Fini quand** — Quelqu'un qui n'a jamais vu l'outil insère un titre
+et une image sans qu'on lui explique rien.
+
+**Origine** — Revue de l'éditeur du 10 septembre 2026
 
 ---
 
@@ -764,6 +865,27 @@ navigable, avec ses bases exploitables.
 
 **Origine** — Bilan du 10 septembre 2026
 
+
+### `platform/translate-the-interface` · todo
+
+**Pourquoi** — Toute l'interface est en anglais, alors que l'outil est
+fait pour un usage personnel et familial francophone. Menus, corbeille,
+noms de blocs, messages d'erreur : tout est à traduire mentalement, y
+compris par les personnes du foyer avec qui les pages sont partagées.
+« Si c'est compliqué, ça meurt » — la langue est la première marche.
+MESURÉ : aucun dispositif de traduction dans le produit, les textes
+sont écrits en dur.
+
+**Périmètre**
+- Interface en français, avec l'anglais conservé en second.
+- Textes sortis du code, traduisibles sans y toucher.
+- Dates, heures, nombres et monnaies au format local.
+- La recherche dans les menus fonctionne dans la langue affichée.
+
+**Fini quand** — Le produit s'utilise de bout en bout en français,
+sans un mot d'anglais résiduel dans les écrans courants.
+
+**Origine** — Revue de l'éditeur du 10 septembre 2026
 
 ### `platform/work-offline` · todo · à spécifier
 
