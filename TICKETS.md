@@ -22,15 +22,16 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 
 | Épic | Tickets | Ce que ça apporte |
 | --- | --- | --- |
-| `databases` | 3 | Corrections sur l’existant : imbrication et vues |
+| `databases` | 4 | Corrections sur l’existant : imbrication, vues, calculs |
+| `editor` | 1 | Retrouver une page telle qu'elle était |
 | `dashboards` | 1 | Le tableau de bord devient l'écran d'accueil |
-| `access` | 6 | Appareils, chiffrement, audit, fichiers signés |
+| `access` | 7 | Appareils, chiffrement, audit, fichiers signés |
 | `global-query` | 5 | Chercher et voir à travers toutes les bases |
 | `calendar-server` | 3 | Devotion vu comme un serveur d'agenda et de contacts |
 | `capture` | 5 | Photo, voix, mail : la saisie sans saisie |
 | `intelligence` | 5 | Questions en langue naturelle et automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
-| `platform` | 6 | Hors-ligne, multi-appareil, mobile, export |
+| `platform` | 9 | Sauvegarde, installation, reprise, hors-ligne, mobile |
 | `plugins` | 7 | Extension du produit par des modules métier |
 
 ---
@@ -109,6 +110,65 @@ l'autre.
 
 **Origine** — Revue produit du 10 septembre 2026 · dépend de
 `databases/nest-in-pages` et `databases/manage-named-views`
+
+### `databases/compute-columns` · todo
+
+**Pourquoi** — Aucune colonne ne sait calculer. Pas de total, pas de
+somme, pas de « combien d'entrées liées », pas de « jours restants ».
+Le produit accepte pourtant ces colonnes dans la définition d'une
+base, puis les refuse à la création : elles sont désactivées.
+Concrètement, un budget ne peut pas afficher son total, et une page de
+projet ne peut pas afficher le nombre de tâches qui lui restent. Une
+base sans calcul reste une liste : c'est ce qui sépare un tableur
+d'une vraie base.
+
+**Périmètre**
+- Colonnes calculées à partir des autres colonnes de l'entrée :
+  arithmétique, dates, texte, conditions.
+- Colonnes qui remontent une information des entrées liées : total,
+  moyenne, compte, minimum, maximum.
+- Totaux en pied de colonne dans la vue tableau.
+- Recalcul immédiat à la saisie, et à la modification d'une entrée
+  liée.
+- ⚠️ À cadrer : ce qui se passe quand une colonne utilisée par un
+  calcul est renommée ou supprimée, et comment on empêche un calcul de
+  se référencer lui-même.
+
+**Fini quand** — Une base de dépenses affiche son total, et une page
+de projet affiche le nombre de tâches ouvertes qui lui sont liées,
+sans intervention manuelle.
+
+**Origine** — Bilan du 10 septembre 2026
+
+---
+
+## Épic `editor`
+
+### `editor/restore-page-history` · todo
+
+**Pourquoi** — Rien ne garde l'état antérieur d'une page. Une
+suppression de paragraphe, un collage malheureux, une modification
+faite par une autre personne du foyer : c'est perdu dès que la
+fenêtre est fermée. Annuler ne survit pas à la session. La corbeille
+récupère une page entière supprimée, pas une phrase effacée dans une
+page vivante. La sérénité mentale promise suppose de pouvoir revenir
+en arrière.
+
+**Périmètre**
+- Une page garde ses états successifs, regroupés par plage de temps
+  plutôt qu'à chaque frappe.
+- Consulter un état antérieur, voir ce qui a changé, et le restaurer.
+- Qui a modifié quoi, et quand, sur les pages partagées.
+- Même chose pour une entrée de base.
+- ⚠️ Revers à assumer : conserver l'historique fait grossir la base.
+  Prévoir une durée de conservation réglable.
+
+**Fini quand** — On retrouve une page telle qu'elle était hier, et on
+la restaure, sans avoir rien exporté à l'avance.
+
+**Origine** — Bilan du 10 septembre 2026
+
+---
 
 ## Épic `dashboards`
 
@@ -620,6 +680,90 @@ utilisable, sans réglage.
 ---
 
 ## Épic `platform`
+
+### `platform/back-up-and-restore` · todo
+
+🔴 **Le manque le plus grave du produit aujourd'hui.**
+
+**Pourquoi** — Il n'existe aucune sauvegarde, et aucun moyen de
+restaurer. Ce n'est pas une hypothèse : le 10 septembre 2026, un
+disque plein a corrompu la base et tout le contenu a été perdu, sans
+recours. Le produit promet la souveraineté des données et de ne rien
+oublier ; héberger soi-même, sans sauvegarde, c'est prendre le risque
+de tout perdre sans même le filet d'un service en ligne. Tant que ce
+ticket n'est pas fait, on ne peut demander à personne d'y mettre ses
+vraies données.
+
+**Périmètre**
+- Sauvegarde automatique et régulière, sans intervention, fichiers
+  joints compris.
+- Restauration vérifiée : une procédure testée qui remonte une
+  sauvegarde sur une installation vierge.
+- Sauvegardes chiffrées, et déposables ailleurs que sur la machine
+  qui héberge — une sauvegarde sur le disque qui meurt ne sert à rien.
+- Rotation et durée de conservation réglables.
+- L'utilisateur voit quand la dernière sauvegarde a réussi, et est
+  averti quand elles s'arrêtent.
+- Vérification de l'espace disque avant écriture, et refus propre
+  plutôt que corruption quand il manque de la place.
+
+**Fini quand** — On efface volontairement l'installation, on restaure
+la dernière sauvegarde, et on retrouve tout : pages, bases, fichiers,
+droits.
+
+**Origine** — Bilan du 10 septembre 2026, après perte réelle de données
+
+### `platform/deploy-self-hosted` · todo
+
+**Pourquoi** — Le produit s'installe aujourd'hui comme un projet de
+développement, pas comme un logiciel qu'on héberge chez soi. Pas de
+connexion sécurisée, pas de mise en route guidée, aucun mot de passe
+imposé au premier démarrage, et le serveur ne sait pas dire s'il est
+en bonne santé. « Si c'est compliqué, ça meurt » : c'est le premier
+mur devant quiconque voudrait s'en servir, soi-même compris sur une
+nouvelle machine.
+
+**Périmètre**
+- Une installation en une commande, avec connexion chiffrée et
+  certificat automatique.
+- Mise en route guidée au premier démarrage : création du compte
+  administrateur, mot de passe imposé, aucun accès par défaut.
+- Le serveur répond à une vérification de santé, et redémarre seul
+  s'il tombe.
+- Mise à jour vers une nouvelle version sans perte de données, avec
+  retour arrière possible.
+- Documentation d'installation destinée à quelqu'un qui n'a pas écrit
+  le code.
+- ⚠️ Aujourd'hui les identifiants de la base ont une valeur par défaut
+  faible et le port de la base est exposé : à fermer.
+
+**Fini quand** — Une machine neuve, une commande, et un produit
+accessible en HTTPS avec un compte protégé.
+
+**Origine** — Bilan du 10 septembre 2026
+
+### `platform/import-existing-data` · todo
+
+**Pourquoi** — Rien ne permet de faire entrer des données. Il y a un
+ticket pour exporter, aucun pour importer. Personne ne recommence sa
+vie de zéro dans un nouvel outil : sans reprise de l'existant, le
+produit reste un deuxième endroit à tenir à jour en plus de l'ancien,
+et c'est exactement la fragmentation qu'il prétend supprimer.
+
+**Périmètre**
+- Reprise d'un export Notion : pages, hiérarchie, bases, colonnes et
+  types, fichiers joints.
+- Reprise de fichiers tabulaires simples vers une base, avec choix des
+  colonnes et de leur type.
+- Aperçu avant validation, et rapport de ce qui n'a pas pu être
+  repris.
+- Import rejouable sans créer de doublons.
+
+**Fini quand** — Un espace Notion existant se retrouve dans Devotion,
+navigable, avec ses bases exploitables.
+
+**Origine** — Bilan du 10 septembre 2026
+
 
 ### `platform/work-offline` · todo · à spécifier
 
