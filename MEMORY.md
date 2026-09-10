@@ -1,0 +1,401 @@
+# MEMORY — Durable decisions, invariants, and traps
+
+Long-lived knowledge for Devotion. Read this before touching the
+backend, the permission layer, or the editor.
+
+**What belongs here:** rules that outlive a ticket — architectural
+constraints, invariants that are load-bearing, decisions that were
+argued and settled, and traps that already cost someone a day.
+
+**What does NOT belong here:** work to do (→ `TICKETS.md`), narration
+of what was built (→ `archive/tickets/`), API documentation (→ code).
+
+Rule of thumb: if it stops being true when a ticket closes, it is not
+memory. If someone would re-litigate it in six months, it is.
+
+---
+
+## 1. Layering
+
+Backend layers: `api/` → `services/` → `db/`.
+
+- `api/` — HTTP shape only: body structs (`deny_unknown_fields`),
+  extraction, status codes. No business rules.
+- `services/` — all business rules: type checks, validation,
+  permission checks, cross-record constraints. Kind-aware code lives
+  here.
+- `db/` — thin SQL adapter. Takes primitives (`&str`, `Uuid`,
+  `&[Uuid]`). Knows nothing about block kinds.
+
+### The one documented exception
+
+`db::blocks::with_schema_locked` performs a
+`block_type == BlockType::Collection` check inside `db/`, after a
+`SELECT ... FOR UPDATE` row lock. It has to live there:
+
+1. Collection schema mutations need a transactional
+   read-modify-write under `FOR UPDATE` to close the lost-update race.
+2. Hoisting the type check to `services/` requires a separate read
+   before the transaction, re-introducing a TOCTOU window where a
+   concurrent block-type change could let a non-collection slip past.
+3. Reviewed by 3 reviewers, unanimous: keep the check inside the
+   locked transaction.
+
+**Do not "clean up" this exception.** Read the rationale inline in
+`back/src/db/blocks.rs::with_schema_locked` first. It is the only
+sanctioned `db/` ↔ `services/` violation; every attempt to add a
+second one has been rejected.
+
+### Locked read-modify-write: use explicit transactions
+
+For any new locked read-modify-write that is *not* a schema mutation,
+use the explicit-transaction primitives, each taking
+`&mut Transaction<'_, Postgres>`, with the caller owning the commit:
+
+- `lock_block_in_tx` — locks a block row, checks its expected type
+- `create_block_in_tx`
+- `find_first_collection_view_in_tx`
+- `find_collection_view_by_view_type_in_tx`
+- `merge_block_properties_in_tx`
+
+The closure form `with_block_locked(pool, id, expected_type, mutate)`
+was attempted and **abandoned**: binding the mutate closure to
+`sqlx::Transaction<'_, Postgres>` required
+`unsafe { mem::transmute }` on the tx lifetime. Do not retry it
+without a new sqlx capability.
+
+---
+
+## 2. Load-bearing invariants
+
+Break one of these and the failure is silent, not loud.
+
+### Single write source
+
+**SQL writes happen FIRST (durability). In-memory mutations SECOND
+(perf cache).**
+
+Applies to every `PermissionGraph` mutation. Consequences, by design:
+- SQL fails → the graph is untouched. Correct.
+- In-memory fails → the SQL row stays; operational drift is detected
+  at the next `build_from_db`. Acceptable.
+- For cascades: the SQL transaction **commits**, then the in-memory
+  removals fire. Never interleave.
+
+### Strip-then-merge on JSONB properties
+
+Any partial update of `blocks.properties` must strip the keys it owns
+and merge the rest back **preserving every other key**. Getting this
+wrong causes silent data loss on `title` or `schema`.
+
+Canonical implementations: `set_view_config`,
+`set_collection_active_view_type`, `write_layout_in_tx`.
+
+### 404 on deny, never 403 on read
+
+An object the caller cannot read returns **404**, identical to a
+non-existent object. No existence leak. A guest out of scope sees
+exactly what a stranger sees.
+
+`403` is reserved for *authenticated and visible but insufficient
+role* on a mutation (grant/revoke/share).
+
+### Tokens are never stored raw
+
+Session tokens and share tokens are stored as **HMAC-SHA256** hashes
+(key from `DEVOTION_TOKEN_HMAC_KEY`; per-process random + warning if
+absent). A database dump must never yield a usable token.
+Passwords are **argon2id** (RFC 9106).
+
+### Constant-time auth paths
+
+Login runs an argon2id verify against a stub hash even on the
+unknown-email path. No user enumeration via timing.
+
+### Refresh tokens are single-use
+
+Refresh rotates under one transaction: revoke old + insert new.
+Defends against refresh-token theft. **Consequence:** any code path
+that can fire two concurrent refreshes will log the user out — see
+the React StrictMode trap in §5.
+
+### Defence in depth on the generic PATCH
+
+Endpoints with a dedicated validated path (widgets, layout, views)
+are *also* reachable through the generic `PATCH /api/blocks/{id}`.
+Every shape rule therefore exists twice: once in the specialised
+service, once in `block_service::validate_field_values`.
+
+This duplication is **deliberate** (two write paths, different
+concerns: DB lookups vs pure shape). It is also a real drift risk —
+a rule edited in one place and not the other is a live bug. The
+agreed fix is a pure shared shape-checker in `shared/`, with each
+layer adding its own concerns on top. Until then: edit both.
+
+### Depth and volume caps are safety belts, not tuning
+
+- `MAX_DEPTH = 64` on every graph walk (`can_access`,
+  `can_guest_access`, `descendants`) — warn-and-deny on cap hit.
+- `MAX_CASCADE_VISITS = 256` on revoke cascades.
+- 200 ids per `blocksByIds` request.
+- 1 000 entries client-side aggregation soft cap.
+
+They exist to make a future parent-cycle bug non-fatal. Do not raise
+them to "fix" a symptom.
+
+---
+
+## 3. Data model
+
+Everything is a block. One `blocks` table, JSONB `properties`,
+`BlockType` discriminating pages, text blocks, collections, entries,
+views, dashboards. Soft delete via `alive`. Realtime, sidebar,
+and trash plumbing are shared by all kinds — **never add parallel
+storage for a new kind**, widen the `type IN (...)` filter in
+`db::blocks::list_page_tree` instead.
+
+### Wire strings vs enums
+
+The `db/` layer takes canonical wire strings (`"table"`, `"kanban"`,
+`"owner"`, `"user"`) so it stays kind-agnostic. The enum ↔ wire
+mapping lives in services (`view_service::view_type_wire_str`,
+`Relation::from_wire_str`). Unknown values **skip with a warning**,
+they never panic — a future version can add a role name without a
+schema migration.
+
+`relation` and `subject_type` are TEXT columns for exactly this
+reason. Do not convert them to Postgres ENUMs.
+
+### Serde posture
+
+- New optional fields: `skip_serializing_if = "Option::is_none"` so
+  existing rows round-trip bit-identically.
+- New required fields on stored structs: `#[serde(default = "...")]`
+  so older rows still deserialise (`WidgetLayoutEntry.config`).
+- Request bodies: `deny_unknown_fields`. A stray client field must
+  400, never be silently dropped.
+
+### Destructive re-targeting is not supported
+
+Changing a Relation property's target collection, or a widget's type,
+would orphan existing cell values. Both are **destroy-and-recreate**
+by design, and the request bodies reject the field outright (hard 400)
+rather than offering a half-working path. Revisit only with a real
+UX for the orphan flow.
+
+---
+
+## 4. Access control
+
+### Model
+
+Zanzibar-style tuples: `(object_type, object_id, relation,
+subject_type, subject_id)`, unique on
+`(object_id, relation, subject_type, subject_id)` so re-grants are
+idempotent. Roles are ordered by numeric `Ord`:
+`Owner > Admin > Editor > Commenter > Viewer`.
+
+Resolution walks the block's **parent chain upward**, checking direct
+user tuples and group tuples. Sub-blocks and entries inherit; they get
+no tuple of their own.
+
+`PermissionGraph` is an in-memory cache (`RwLock` over three maps:
+parents, tuples, groups), rebuilt from 3 SQL reads at boot via
+`build_from_db`, which is idempotent.
+
+### Guests: the token IS the grant
+
+A guest has no `users` row and no tuple. Authorization is the share
+token's `scoped_blocks` list, resolved by `can_guest_access` — same
+parents walk as `can_access`, but checking scope membership instead
+of tuples. True iff the target is a scoped block or a descendant of
+one. Guests are read-only; `ensure_can_write` returns 404 for any
+guest.
+
+### Middleware is loose by default
+
+`CallerIdentity` extraction: no auth header → the request proceeds
+*without* the extension. A **bad** token → hard 401. Handlers opt into
+strictness via `caller_or_unauthorized`.
+
+This was a deliberate migration strategy: it let the auth layer land
+without breaking the existing endpoint and test surface. **It is also
+why write authorization is currently unenforced** — the loose default
+plus unwired handlers means most mutations trust the caller. See the
+`access` epic in `TICKETS.md`. When every handler is strict, flip the
+default and delete the Option plumbing.
+
+### Ordering constraint at boot
+
+`PermissionGraph::build_from_db` must run **before** the orphan-owner
+backfill, so the graph reflects the post-backfill state on the same
+boot.
+
+The backfill targets root blocks only (`parent_id IS NULL`) —
+descendants inherit. It refuses to guess with more than one user in
+the table (warn + skip); a multi-user install runs the equivalent SQL
+manually with a chosen owner.
+
+### Last-owner protection is direct-level only
+
+Revoking the only *direct* user-owner tuple on an object is refused.
+Inheritance from a parent does **not** count as protection. Conscious
+v1 narrowing; the parent-chain-aware variant is a future enhancement.
+
+### No foreign keys on `object_id`
+
+Neither `permissions` nor `share_tokens` has an FK to `blocks(id)`,
+because the model allows future non-block object types (`view`, ...)
+which an FK would forbid. **Consequence:** deleting a block must
+explicitly delete its tuples and share tokens. There is no CASCADE to
+save you.
+
+---
+
+## 5. Traps
+
+Each of these has already cost real time.
+
+### React StrictMode ↔ single-use refresh tokens
+
+StrictMode double-invokes mount effects in dev. Two concurrent
+refresh calls means the first rotates the cookie and the second — on
+the now-stale token — 401s and clobbers the good session with a
+logged-out state. A `cancelled` flag is **not** enough: the request
+is already in flight. Guard with a ref that survives the fake
+unmount/remount pair, so only the first invocation ever sends.
+
+### Chunk splitting duplicates module-level singletons
+
+Route-level `React.lazy` made the bundler emit two copies of `sonner`,
+each with its own internal `toastStore`. The eager `<Toaster />`
+never reads the store the lazy chunk writes to, so every toast from a
+lazy route is silently dropped. Server actions still succeed — the
+failure is invisible.
+
+Any library holding module-level state (toasts, stores, singletons)
+must be forced into a shared chunk. Check this whenever a new lazy
+boundary lands.
+
+### Plate is upstream, never forked
+
+The runtime is 100% upstream `platejs` + `@platejs/*`. The
+customisation surface is `front/src/components/editor/plugins/` (kit
+glue) and `front/src/components/ui/` (scaffolded from Plate's shadcn
+registry, then owned). Expect churn there on upgrade, none in
+business logic.
+
+- **Plate releases the whole package graph as one major.** Never bump
+  piecemeal — a partial bump leaves stale peer ranges and breaks at
+  runtime.
+- **Plugins cannot be lazy-loaded.** `usePlateEditor({ plugins })`
+  builds the schema once at mount; runtime registration would need an
+  editor remount (losing focus and undo history) or upstream support
+  that does not exist. Route-level splitting is the only lever.
+- `@platejs/autoformat` is deprecated upstream: markdown shortcuts
+  move to per-plugin `inputRules`. That rewrite is the single biggest
+  cost of the version bump.
+
+### Tailwind v4 has no `contain-*` utility
+
+`contain: layout paint` is applied via inline `style` on
+`EditorContainer` and `DashboardGrid`. That is intentional, not a
+TODO waiting for cleanup.
+
+### Global rem scaling needs a class on `<html>`
+
+Wall mode scales every rem-based utility at once via
+`html.wall { font-size: 24px }`. Per-element overrides were rejected:
+too many surfaces, guaranteed drift.
+
+### Chromeless surfaces are routed, not conditioned
+
+`/wall/:id`, `/login`, and `/share/:token` are **siblings** of the
+catch-all route, never nested under `<Layout>`. That is the
+structural guarantee that the sidebar, the search palette, and the
+global key handlers never mount. A `hideChrome` prop would be a lie —
+the components would still mount and bind keys.
+
+### Grid units are not grid columns
+
+One layout unit of `w` renders as **3 grid columns** of 12. The
+boundary rule is therefore `x + w*3 <= 12`, not `x + w <= 12`. The
+naive rule let a widget pass validation and render off-grid.
+`block_service::validate_geometry_fields` is the single source of
+truth for the caps (`w`, `h` in 1..=4).
+
+### Realtime must be paused during local edits
+
+Cross-tab UPDATE events clobber in-progress user edits. Layout
+edit-mode pauses its subscription through a ref. Any future
+direct-manipulation surface needs the same guard.
+
+### LIKE escaping must be mirrored exactly
+
+Search resolvers escape `\`, `%`, `_` with `ESCAPE '\'`. A user
+query of `100%` must match a literal-`%` row, not widen the match.
+`db::blocks::search_pages` is the reference; any new search path
+copies it verbatim.
+
+### Case folding is not Unicode-aware
+
+Property lookups use `to_lowercase()`, which is wrong for Turkish-i
+and friends. Known and accepted; do not "fix" one call site in
+isolation — the whole family moves together or not at all.
+
+### IEEE-754 sums in a finance product
+
+Client-side aggregation reduces over JS doubles. Sums approaching
+2^53 lose precision silently. The fix is SQL-side aggregation with
+`NUMERIC`, not more JS.
+
+---
+
+## 6. Conventions
+
+- **Language:** conversation and tickets in **French**. Code,
+  comments, commit messages, and technical docs in **English**.
+- **Naming:** epics and tickets are **named**, never numbered.
+  Ticket id = `epic/verb-object`, kebab-case English.
+- **Error codes:** structured string codes on the wire
+  (`VALIDATION_ERROR_*`, `INSUFFICIENT_ROLE_TO_GRANT`). One variant
+  covers a family; do not mint an HTTP-status-specific code when an
+  existing family fits. Beware: `error::classify_validation` matches
+  on message needles — the arm order is load-bearing and fragile.
+- **Additive props over forks.** New behaviour on a shared component
+  ships as an optional prop with a default that keeps every existing
+  caller byte-identical (`density`, `wallMode`, `readOnly`). Forking
+  the component is the wrong answer.
+- **Tests earn their place.** A test must fail on a plausible bug in
+  observable behaviour. Never assert wiring, field copies, defaults,
+  forwarding, or source text. An existing test that pins wording or
+  implementation gets deleted, not re-pinned.
+- **Clean cutover.** Migrate every caller; no shims, aliases, or
+  deprecated paths left behind.
+
+---
+
+## 7. Standing deferrals
+
+Cross-cutting work consciously postponed, with the reason. These are
+*not* tickets; they are the answer to "why isn't this done".
+
+- **Rate limiting** — none on login, grant, or share-token mint.
+  Trusted-LAN posture for a self-hosted single-household install.
+  Required before any internet-exposed deployment.
+- **Pagination** — list endpoints are unbounded. Real-world
+  single-user caps (< 500 pages) make it safe today. The fix is one
+  shared `Pagination { cursor, limit }` shape applied uniformly, plus
+  lazy sidebar expansion — not per-endpoint patches.
+- **Audit log** — `tracing::info!` plus `last_used_at` columns only.
+  The write-protected queryable log is its own ticket.
+- **Encryption tiers** — `encryption_tier` is a hint column, read by
+  nothing. The 4-tier model does not exist yet.
+- **i18n** — French is hardcoded in places (`'fr-FR'` number
+  formatting, some copy). Aligns when an i18n provider lands.
+- **Accessibility auditing** — no axe-core in the suite. Adding the
+  dependency and retrofitting the existing test files is
+  cross-cutting work.
+- **Collision detection on widget drag** — free-form positioning is
+  deliberate. Overlap is a user choice on a 12-column grid, not a bug
+  to auto-arrange away.

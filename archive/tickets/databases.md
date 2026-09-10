@@ -1,0 +1,18 @@
+# Archive — Épic `databases`
+
+Bases structurées et vues. 10 livraisons, fin avril à fin mai 2026.
+
+Référence d'origine : anciennes stories 2.1 à 2.10.
+
+| Ticket | Ce que ça a apporté | Ex-story |
+| --- | --- | --- |
+| `databases/create-with-schema` | Créer une base avec ses colonnes typées | 2.1 |
+| `databases/tag-semantically` | Étiquettes sémantiques et décorateurs — la fondation des vues transversales à venir | 2.2 |
+| `databases/manage-entries` | Créer et modifier des entrées | 2.3 |
+| `databases/view-as-table` | Vue tableau avec filtres, tris et regroupements | 2.4 |
+| `databases/view-as-kanban` | Vue en colonnes déplaçables | 2.5 |
+| `databases/view-as-calendar` | Vue calendrier | 2.6 |
+| `databases/view-as-gallery` | Vue en vignettes | 2.7 |
+| `databases/view-as-timeline` | Vue chronologique | 2.8 |
+| `databases/switch-views` | Bascule entre vues, chacune gardant ses réglages | 2.9 |
+| `databases/relate-across-databases` | Relations d'une base à l'autre | 2.10 |
