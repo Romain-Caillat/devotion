@@ -22,6 +22,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 
 | Épic | Tickets | Ce que ça apporte |
 | --- | --- | --- |
+| `databases` | 3 | Corrections sur l’existant : imbrication et vues |
 | `dashboards` | 1 | Le tableau de bord devient l'écran d'accueil |
 | `access` | 6 | Appareils, chiffrement, audit, fichiers signés |
 | `global-query` | 5 | Chercher et voir à travers toutes les bases |
@@ -33,6 +34,81 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `plugins` | 7 | Extension du produit par des modules métier |
 
 ---
+
+## Épic `databases`
+
+Corrections sur du déjà livré. Les vues et les bases existent, mais
+s'écartent de ce qu'on attend d'un outil de cette famille.
+
+### `databases/nest-in-pages` · todo
+
+**Pourquoi** — Une base ne peut naître qu'à la racine. Or pouvoir
+poser une base à l'intérieur d'une page, au milieu du texte, est l'un
+des plus gros apports de ce type d'outil : une page de projet qui
+contient sa propre liste de tâches, une page de voyage qui contient
+son budget. Aujourd'hui il faut créer la base à part, puis faire un
+aller-retour permanent entre les deux.
+
+**Périmètre**
+- Le menu d'insertion d'une page propose « Base de données » ; la base
+  est créée sur place et s'affiche là où elle a été insérée.
+- Une base ainsi créée appartient à sa page : elle hérite de ses
+  droits, la suit à la corbeille, et apparaît rangée sous elle dans la
+  barre latérale.
+- Elle reste une base à part entière, ouvrable en pleine page.
+- Hors périmètre : afficher dans une page une base qui vit ailleurs
+  (voir `databases/embed-linked-views`).
+
+**Fini quand** — On crée une base depuis une page, on la remplit sans
+quitter la page, et elle est rangée sous cette page partout où elle
+apparaît.
+
+**Origine** — Revue produit du 10 septembre 2026
+
+### `databases/manage-named-views` · todo
+
+**Pourquoi** — Le sélecteur de vues propose aujourd'hui cinq
+présentations figées : tableau, colonnes, calendrier, vignettes,
+chronologie. Une seule de chaque, sans nom, sans possibilité d'en
+ajouter. Or l'usage réel est d'avoir *plusieurs* vues de la même base,
+nommées et réglées différemment : « Cette semaine », « Par client »,
+« Archivées ». La présentation n'est qu'un attribut de la vue, pas son
+identité.
+
+**Périmètre**
+- Créer autant de vues qu'on veut sur une base, dans n'importe quelle
+  présentation, y compris plusieurs de la même.
+- Chaque vue porte un nom, et garde ses propres filtres, tris,
+  regroupements et colonnes visibles.
+- Renommer, dupliquer, réordonner et supprimer une vue.
+- La vue ouverte est mémorisée d'une visite à l'autre.
+- ⚠️ Rupture avec l'existant : le stockage actuel associe une vue à
+  une présentation, une seule par base. Il faut prévoir la reprise des
+  bases déjà créées, sans perdre leurs réglages.
+
+**Fini quand** — On peut avoir deux tableaux différents sur la même
+base, chacun avec son nom et ses filtres, et les retrouver au retour.
+
+**Origine** — Revue produit du 10 septembre 2026
+
+### `databases/embed-linked-views` · todo · à spécifier
+
+**Pourquoi** — Afficher dans une page une base qui vit ailleurs, avec
+des filtres propres à cet endroit. C'est ce qui permet à une page de
+projet de montrer « mes tâches à moi » d'une base de tâches commune,
+sans dupliquer quoi que ce soit.
+
+**Périmètre**
+- Insérer dans une page une vue qui pointe vers une base existante.
+- Les filtres et la présentation appartiennent à l'endroit où la vue
+  est posée, pas à la base d'origine.
+
+**Fini quand** — La même base apparaît dans deux pages avec deux
+filtrages différents, et modifier une entrée depuis l'une se voit dans
+l'autre.
+
+**Origine** — Revue produit du 10 septembre 2026 · dépend de
+`databases/nest-in-pages` et `databases/manage-named-views`
 
 ## Épic `dashboards`
 
