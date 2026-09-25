@@ -619,7 +619,8 @@ pub async fn list_children_pages(
 
 /// `databases/compute-columns` — the alive `page` children of
 /// `parent_id` whose `properties.values[value_key]` equals one of
-/// `targets` (as text). Backs Rollup columns: "the tasks of this
+/// `targets` (as text, compared lowercased — pass lowercase targets).
+/// Backs Rollup columns: "the tasks of this
 /// database whose Project cell points at one of these entries". The key
 /// is bound, never interpolated, so any property name is safe.
 pub async fn list_children_pages_with_value_in(
@@ -637,7 +638,7 @@ pub async fn list_children_pages_with_value_in(
         WHERE parent_id = $1
           AND type = 'page'
           AND alive = true
-          AND properties->'values'->>$2 = ANY($3)
+          AND lower(properties->'values'->>$2) = ANY($3)
         ORDER BY sort_order ASC, created_at ASC
         "#,
     )

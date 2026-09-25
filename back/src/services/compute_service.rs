@@ -165,12 +165,15 @@ fn iso(dt: DateTime<Utc>) -> String {
 }
 
 fn unit_duration(n: f64, unit: &str, from: DateTime<Utc>) -> RhaiResult<DateTime<Utc>> {
+    // `as` saturates; the `try_*` constructors refuse what `Duration`
+    // cannot hold (the plain ones panic).
     let whole = n.trunc() as i64;
+    let add = |d: Option<Duration>| d.and_then(|d| from.checked_add_signed(d));
     let out = match unit.to_lowercase().as_str() {
-        "minutes" | "minute" => from.checked_add_signed(Duration::minutes(whole)),
-        "hours" | "hour" => from.checked_add_signed(Duration::hours(whole)),
-        "days" | "day" => from.checked_add_signed(Duration::days(whole)),
-        "weeks" | "week" => from.checked_add_signed(Duration::weeks(whole)),
+        "minutes" | "minute" => add(Duration::try_minutes(whole)),
+        "hours" | "hour" => add(Duration::try_hours(whole)),
+        "days" | "day" => add(Duration::try_days(whole)),
+        "weeks" | "week" => add(Duration::try_weeks(whole)),
         "months" | "month" | "years" | "year" => {
             let months = if unit.starts_with('y') { whole.checked_mul(12) } else { Some(whole) };
             let Some(months) = months else { return err("date out of range") };
@@ -899,7 +902,7 @@ async fn rollup_values(
             continue;
         };
         let v = target.as_deref().and_then(|t| cell(row, t)).cloned();
-        by_entry.entry(link.to_string()).or_default().push(v);
+        by_entry.entry(link.to_lowercase()).or_default().push(v);
     }
     Ok(entries
         .iter()
@@ -1070,8 +1073,9 @@ fn compare_present(a: &Value, b: &Value) -> std::cmp::Ordering {
 }
 
 /// In-memory filter for a computed column. Mirrors the SQL semantics
-/// of stored columns: `not_equals` / `not_contains` keep empty cells,
-/// comparisons drop them.
+/// of stored columns: `not_equals` keeps empty cells (`IS DISTINCT
+/// FROM`), `not_contains` and comparisons drop them (`NOT ILIKE` / `>`
+/// on NULL).
 pub fn matches_filter(v: Option<&Value>, op: FilterOperator, operand: Option<&Value>) -> bool {
     let empty = is_empty_value(v);
     match op {
@@ -1109,7 +1113,7 @@ pub fn matches_filter(v: Option<&Value>, op: FilterOperator, operand: Option<&Va
         FilterOperator::Equals => equal(),
         FilterOperator::NotEquals => !equal(),
         FilterOperator::Contains => contains(),
-        FilterOperator::NotContains => !contains(),
+        FilterOperator::NotContains => !empty && !contains(),
         FilterOperator::Gt => cmp() == Some(Greater),
         FilterOperator::Gte => matches!(cmp(), Some(Greater | Equal)),
         FilterOperator::Lt => cmp() == Some(Less),
@@ -1282,6 +1286,19 @@ mod tests {
     }
 
     #[test]
+    fn out_of_range_date_arithmetic_is_an_error_not_a_panic() {
+        let schema = vec![
+            prop("Title", PropertyType::Text, None),
+            prop("Far", PropertyType::Formula, Some(r#"date_add(today(), 1e300, "days")"#)),
+            prop("Far2", PropertyType::Formula, Some(r#"date_add(today(), 1e18, "weeks")"#)),
+        ];
+        let mut e = entry(json!({}));
+        run_local(&schema, &mut e);
+        assert!(error_of(cell(&e, "Far").unwrap()).is_some());
+        assert!(error_of(cell(&e, "Far2").unwrap()).is_some());
+    }
+
+    #[test]
     fn runaway_expressions_are_stopped() {
         let schema = vec![
             prop("Title", PropertyType::Text, None),
@@ -1378,6 +1395,7 @@ mod tests {
         assert!(matches_filter(None, FilterOperator::NotEquals, Some(&json!(1))));
         assert!(!matches_filter(None, FilterOperator::Lt, Some(&json!(1))));
         assert!(matches_filter(Some(&json!("Hello")), FilterOperator::Contains, Some(&json!("ell"))));
+        assert!(!matches_filter(None, FilterOperator::NotContains, Some(&json!("a"))));
         assert!(matches_filter(Some(&error_value("x")), FilterOperator::IsEmpty, None));
     }
 
