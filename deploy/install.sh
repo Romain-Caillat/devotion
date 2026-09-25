@@ -88,7 +88,8 @@ else
   echo
 fi
 
-mkdir -p "$(get_var DEVOTION_BACKUP_HOST_DIR | sed 's/^$/.\/backups/')"
+backup_dir="$(get_var DEVOTION_BACKUP_HOST_DIR)"
+mkdir -p "${backup_dir:-./backups}"
 
 [ "$START" = 0 ] && exit 0
 

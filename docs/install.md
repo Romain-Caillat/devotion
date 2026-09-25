@@ -54,6 +54,22 @@ Prefer to do it by hand? Copy `.env.production.example` to `.env`, fill
 in every value marked REQUIRED (the file explains each one and how to
 generate it), run `chmod 600 .env`, then `docker compose up -d --build`.
 
+### Coming from the earlier development setup
+
+An install started with the earlier `docker-compose.yml` has a database
+whose password is `devotion_dev`, and an account made from
+`DEVOTION_BOOTSTRAP_USER_*`. Keep both: put `POSTGRES_PASSWORD=devotion_dev`
+in `.env`, start, then change it:
+
+```bash
+docker compose exec postgres psql -U devotion -d devotion \
+  -c "ALTER USER devotion PASSWORD '<new password, letters and digits>'"
+# Put the same value in .env as POSTGRES_PASSWORD, then:
+docker compose up -d
+```
+
+The setup screen does not appear: an account already exists.
+
 ## 3. Create the owner account
 
 Open the setup link. The setup code is already filled in. Enter your
