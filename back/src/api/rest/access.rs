@@ -11,11 +11,14 @@ use std::sync::Arc;
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
+use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::db::blocks::BlockRow;
 use crate::error::AppError;
 use crate::services::auth::{CallerIdentity, SubjectType};
 use crate::services::permission_service::{self, PermissionGraph, PermissionGraphExt, Relation};
+use crate::services::visibility_service;
 
 pub struct Access {
     pub caller: CallerIdentity,
@@ -71,5 +74,17 @@ impl Access {
             }
         }
         out
+    }
+
+    /// access/hide-inaccessible-objects — strip from blocks the caller
+    /// may read every pointer to one they may not (a database entry's
+    /// Relation cell). Every response that carries entries goes
+    /// through this or `hide_one`.
+    pub async fn hide(&self, pool: &PgPool, rows: Vec<BlockRow>) -> Result<Vec<BlockRow>, AppError> {
+        visibility_service::hide_unreadable_relations(pool, &self.graph, &self.caller, rows).await
+    }
+
+    pub async fn hide_one(&self, pool: &PgPool, row: BlockRow) -> Result<BlockRow, AppError> {
+        visibility_service::hide_unreadable_relations_one(pool, &self.graph, &self.caller, row).await
     }
 }

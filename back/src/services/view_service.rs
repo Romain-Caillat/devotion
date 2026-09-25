@@ -266,6 +266,30 @@ pub async fn list_filtered_entries(
     blocks::list_filtered_children_pages(pool, collection_id, &schema, config).await
 }
 
+/// `list_filtered_entries`, with the Relation values in
+/// `masked_values` read as empty cells by the filters and the sort
+/// (see `db::blocks::list_filtered_children_pages_masked`).
+pub async fn list_filtered_entries_masked(
+    pool: &PgPool,
+    collection_id: Uuid,
+    config: &ViewConfig,
+    masked_values: &[String],
+) -> Result<Vec<BlockRow>, AppError> {
+    if config.is_default() {
+        return collection_service::list_entries(pool, collection_id).await;
+    }
+    let collection = blocks::get_block(pool, collection_id).await?;
+    if collection.block_type != BlockType::Collection {
+        return Err(AppError::NotFound(format!(
+            "Collection {collection_id} not found"
+        )));
+    }
+    let schema = collection_service::parse_schema(&collection.properties)?;
+    validate_view_config(&schema, config)?;
+    blocks::list_filtered_children_pages_masked(pool, collection_id, &schema, config, masked_values)
+        .await
+}
+
 /// Validate a view config against a schema; accumulate all errors
 /// into a single `VALIDATION_ERROR` joined with `; ` so a UI can
 /// surface every bad row at once.

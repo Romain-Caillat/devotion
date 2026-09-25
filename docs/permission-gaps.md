@@ -34,7 +34,7 @@ This document tracks all identified permission and security gaps. Before startin
 
 | # | Gap | Criticality | Status |
 |---|-----|-------------|--------|
-| 5 | Cross-database relations: visibility of links to inaccessible objects | Medium | OPEN |
+| 5 | Cross-database relations: visibility of links to inaccessible objects | Medium | RESOLVED (access/hide-inaccessible-objects) |
 | 12 | Formulas/rollups that aggregate across permission boundaries | Medium | OPEN |
 | 15 | CalDAV/CardDAV: identity model for external clients | Medium | OPEN |
 
@@ -223,6 +223,51 @@ structured code.
 `permission_service::grant` / `revoke` / `list_by_object` all
 implement the discriminator inline. The GraphQL `permissionsByObject`
 and `effectiveRoleOnBlock` resolvers gate identically.
+
+### Gap #5: Cross-database relations: visibility of links to inaccessible objects
+
+**Milestone:** J2 (delivered ahead of schedule)
+**Status:** RESOLVED
+**Date resolved:** 2026-09-25 (access/hide-inaccessible-objects)
+
+**Problem:**
+A block the caller may read can point at one they may not: an entry's
+Relation cell, a Relation column's target database, a page link or a
+mention in a document, a dashboard widget's source. Returning the
+pointer, a stale title, or a greyed "Unresolved" chip tells the caller
+something exists behind it.
+
+**Solution:** an inaccessible object is *absent*, never greyed out.
+- Server (`services/visibility_service.rs`): every response that
+  carries blocks (REST through `Access::hide`/`hide_one`, GraphQL
+  through `hide_unreadable`) drops Relation values naming an
+  unreadable block and a Relation column's `targetCollectionId` when
+  the target database is unreadable. Filters and sorts on a Relation
+  column treat such a link as an empty cell (the SQL builder masks the
+  hidden values), so `is_not_empty` / `equals <id>` cannot probe it.
+- Stripping is output-only: entry values are merged per key and the
+  generic PATCH refuses `values` / `schema`, so an echoed row cannot
+  erase the owner's link.
+- Page search filters by read access before capping at 50 results.
+- Creating a Relation column towards an unreadable database fails with
+  the same `VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND` as a missing one.
+- Client: page links, mentions, synced blocks and inline databases
+  resolve their target through the read-filtered `blocksByIds` /
+  `GET` and render nothing when it is absent; a widget whose source
+  resolved to nothing is left out of the dashboard (edit mode keeps it
+  so an editor can remove it).
+
+**Remaining work:** documents are shared verbatim, so a page link's or
+mention's *stored* title stays in the page content (visible only to
+someone reading the raw payload). Dashboard layouts and saved view
+filters keep the raw id of an unreadable source or filter value
+(an opaque UUID, never a title); redacting them would let a second
+editor's save wipe the owner's configuration.
+
+**Zanzibar check:**
+`permission_service::ensure_can_read(graph, caller, target)` per
+distinct target, memoised per request; guests go through their share
+scope like everywhere else.
 
 ### Gap #21: WebSocket/SSE subscriptions: filter by permissions
 

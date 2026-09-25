@@ -408,6 +408,9 @@ pub async fn permanent_delete_block(pool: &PgPool, id: Uuid) -> Result<Vec<Uuid>
     Ok(deleted)
 }
 
+/// No `LIMIT` here: the caller drops what the reader cannot see and
+/// only then truncates, so hidden matches never crowd visible ones out
+/// of the result page (access/hide-inaccessible-objects).
 pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, AppError> {
     // LIKE metacharacters in the user-supplied `query` are escaped before
     // being wrapped in `%...%` so a caller typing `100%` or `foo_bar`
@@ -429,7 +432,6 @@ pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, A
         ORDER BY
           CASE WHEN (properties->>'title') ILIKE $2 ESCAPE '\' THEN 0 ELSE 1 END,
           updated_at DESC
-        LIMIT 50
         "#,
     )
     .bind(&pattern)
@@ -806,6 +808,50 @@ pub async fn list_blocks_by_ids(
     Ok(rows)
 }
 
+/// `(id, type, properties)` for every id, alive or trashed, with no
+/// batch cap. Internal lookups only (e.g. reading the schema of the
+/// collections a set of rows lives in) — never hand this to a client.
+pub async fn list_block_properties_by_ids(
+    pool: &PgPool,
+    ids: &[Uuid],
+) -> Result<Vec<(Uuid, String, serde_json::Value)>, AppError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, String, serde_json::Value)> =
+        sqlx::query_as("SELECT id, type, properties FROM blocks WHERE id = ANY($1)")
+            .bind(ids)
+            .fetch_all(pool)
+            .await?;
+    Ok(rows)
+}
+
+/// Distinct non-null text values stored under `properties.values.<key>`
+/// for the alive page children of `parent_id`, across every key in
+/// `keys`.
+pub async fn list_distinct_child_values(
+    pool: &PgPool,
+    parent_id: Uuid,
+    keys: &[String],
+) -> Result<Vec<String>, AppError> {
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(String,)> = sqlx::query_as(
+        r#"
+        SELECT DISTINCT b.properties->'values'->>k.key
+        FROM blocks b CROSS JOIN unnest($2::text[]) AS k(key)
+        WHERE b.parent_id = $1 AND b.type = 'page' AND b.alive = true
+          AND b.properties->'values'->>k.key IS NOT NULL
+        "#,
+    )
+    .bind(parent_id)
+    .bind(keys)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|(v,)| v).collect())
+}
+
 /// Replace the `filters` / `sorts` / `groupBy` keys on a view block's
 /// `properties` JSONB atomically.
 ///
@@ -1013,24 +1059,46 @@ pub async fn list_filtered_children_pages(
     schema: &[Property],
     config: &ViewConfig,
 ) -> Result<Vec<BlockRow>, AppError> {
+    list_filtered_children_pages_masked(pool, collection_id, schema, config, &[]).await
+}
+
+/// Same as `list_filtered_children_pages`, but every Relation cell
+/// whose stored value is in `masked_values` is treated as empty by the
+/// filters and the sort — exactly as if the cell held nothing. The
+/// caller passes the relation targets its reader may not see, so a
+/// filter or a sort can never reveal a link the reader will not be
+/// shown (access/hide-inaccessible-objects).
+pub async fn list_filtered_children_pages_masked(
+    pool: &PgPool,
+    collection_id: Uuid,
+    schema: &[Property],
+    config: &ViewConfig,
+    masked_values: &[String],
+) -> Result<Vec<BlockRow>, AppError> {
     let mut sql = String::from(
         "SELECT * FROM blocks \
          WHERE parent_id = $1 AND type = 'page' AND alive = true",
     );
     let mut binds: Vec<FilterBind> = Vec::new();
-    let mut next_param = 2i32; // $1 is collection_id
+    // $1 is collection_id; $2 is the mask when there is one.
+    let mask = if masked_values.is_empty() { None } else { Some("$2") };
+    let mut next_param = if mask.is_some() { 3i32 } else { 2i32 };
 
     for filter in &config.filters {
-        let (clause, new_binds) = build_filter_clause(schema, filter, &mut next_param)?;
+        let (clause, new_binds) =
+            build_filter_clause_masked(schema, filter, &mut next_param, mask)?;
         sql.push_str(" AND ");
         sql.push_str(&clause);
         binds.extend(new_binds);
     }
 
     sql.push(' ');
-    sql.push_str(&build_order_clause(schema, config));
+    sql.push_str(&build_order_clause_masked(schema, config, mask));
 
     let mut query = sqlx::query_as::<_, BlockRow>(&sql).bind(collection_id);
+    if mask.is_some() {
+        query = query.bind(masked_values);
+    }
     for bind in binds {
         query = match bind {
             FilterBind::Text(s) => query.bind(s),
@@ -1098,7 +1166,25 @@ fn is_safe_jsonb_key(name: &str) -> bool {
 /// (`properties.title`), not inside `values` — Story 2.3 enforces
 /// that divergence. Every other property lives under
 /// `properties.values.<name>`.
-fn property_paths(property: &Property) -> (String, String, String) {
+///
+/// With a `mask` (the placeholder of a bound `text[]`), a Relation cell
+/// whose text value is in that array reads as absent: NULL for both
+/// extracts and `false` for the existence check.
+fn property_paths(property: &Property, mask: Option<&str>) -> (String, String, String) {
+    if let Some(m) = mask
+        && property.property_type == PropertyType::Relation
+        && property.name.to_lowercase() != "title"
+    {
+        let text = format!("properties->'values'->>'{}'", property.name);
+        let json = format!("properties->'values'->'{}'", property.name);
+        let key = format!("properties->'values' ? '{}'", property.name);
+        let hidden = format!("(({text}) = ANY({m}::text[]))");
+        return (
+            format!("(CASE WHEN {hidden} THEN NULL ELSE {text} END)"),
+            format!("(CASE WHEN {hidden} THEN NULL ELSE {json} END)"),
+            format!("(({key}) AND {hidden} IS NOT TRUE)"),
+        );
+    }
     if property.name.to_lowercase() == "title" {
         // text extract, json extract, existence check
         (
@@ -1117,10 +1203,20 @@ fn property_paths(property: &Property) -> (String, String, String) {
 
 /// Build the SQL `WHERE` clause for a single filter, returning the
 /// clause string and the binds to append.
+#[cfg(test)]
 fn build_filter_clause(
     schema: &[Property],
     filter: &Filter,
     next_param: &mut i32,
+) -> Result<(String, Vec<FilterBind>), AppError> {
+    build_filter_clause_masked(schema, filter, next_param, None)
+}
+
+fn build_filter_clause_masked(
+    schema: &[Property],
+    filter: &Filter,
+    next_param: &mut i32,
+    mask: Option<&str>,
 ) -> Result<(String, Vec<FilterBind>), AppError> {
     let property = find_property(schema, &filter.property).ok_or_else(|| {
         AppError::ValidationError(format!("Unknown property '{}'", filter.property))
@@ -1133,7 +1229,7 @@ fn build_filter_clause(
         )));
     }
 
-    let (values_path, values_json_path, has_key) = property_paths(property);
+    let (values_path, values_json_path, has_key) = property_paths(property, mask);
 
     let op = filter.operator;
 
@@ -1443,14 +1539,23 @@ fn build_multi_select_clause(
 /// Build the `ORDER BY` clause: (group-by if set, NULLS LAST) +
 /// user sorts (type-aware cast, NULLS LAST) + stable tie-breakers
 /// `sort_order ASC, created_at ASC`.
+#[cfg(test)]
 fn build_order_clause(schema: &[Property], config: &ViewConfig) -> String {
+    build_order_clause_masked(schema, config, None)
+}
+
+fn build_order_clause_masked(
+    schema: &[Property],
+    config: &ViewConfig,
+    mask: Option<&str>,
+) -> String {
     let mut parts: Vec<String> = Vec::new();
 
     if let Some(name) = &config.group_by
         && let Some(prop) = find_property(schema, name)
         && is_safe_jsonb_key(&prop.name)
     {
-        let (path_text, _, _) = property_paths(prop);
+        let (path_text, _, _) = property_paths(prop, mask);
         parts.push(format!("({path_text}) ASC NULLS LAST"));
     }
 
@@ -1462,7 +1567,7 @@ fn build_order_clause(schema: &[Property], config: &ViewConfig) -> String {
             continue;
         }
         let dir = sort.direction.as_sql();
-        let (path_text, json_path, _) = property_paths(prop);
+        let (path_text, json_path, _) = property_paths(prop, mask);
         // jsonb_typeof guard: without this a single malformed cell
         // (e.g. a string in a Number column after a schema drift)
         // would abort the entire list query with a cast error.

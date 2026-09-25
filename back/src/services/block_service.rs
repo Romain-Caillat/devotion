@@ -939,6 +939,10 @@ pub async fn permanent_delete_block(
     Ok(())
 }
 
+/// How many results a page search returns, counted after the caller's
+/// read filter (the SQL query itself is uncapped for that reason).
+pub const SEARCH_RESULT_LIMIT: usize = 50;
+
 pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, AppError> {
     let trimmed = query.trim();
     if trimmed.is_empty() {

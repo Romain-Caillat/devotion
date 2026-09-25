@@ -103,6 +103,21 @@ async fn read_filter_blocks(
     Ok(out)
 }
 
+/// access/hide-inaccessible-objects — strip from rows the caller may
+/// read every Relation value pointing at a block they may not. Every
+/// resolver that returns entries runs its rows through this.
+async fn hide_unreadable(
+    ctx: &Context<'_>,
+    rows: Vec<blocks::BlockRow>,
+) -> async_graphql::Result<Vec<blocks::BlockRow>> {
+    let pool = ctx.data::<PgPool>()?;
+    let caller = require_caller(ctx)?;
+    let graph = permission_graph_from_ctx(ctx)?;
+    crate::services::visibility_service::hide_unreadable_relations(pool, graph, caller, rows)
+        .await
+        .map_err(app_error_to_gql)
+}
+
 #[derive(SimpleObject, Clone)]
 #[graphql(rename_fields = "camelCase")]
 pub struct BlockObject {
@@ -158,7 +173,10 @@ impl QueryRoot {
         let row = blocks::get_block(pool, uuid)
             .await
             .map_err(app_error_to_gql)?;
-        Ok(row.into())
+        let mut rows = hide_unreadable(ctx, vec![row]).await?;
+        rows.pop()
+            .map(Into::into)
+            .ok_or_else(|| async_graphql::Error::new("Block not found"))
     }
 
     /// Fetch all pages as a flat list (for sidebar tree building)
@@ -167,6 +185,7 @@ impl QueryRoot {
         let rows = blocks::list_page_tree(pool)
             .await
             .map_err(app_error_to_gql)?;
+        let rows = hide_unreadable(ctx, rows).await?;
         let blocks: Vec<BlockObject> = rows.into_iter().map(Into::into).collect();
         read_filter_blocks(ctx, blocks).await
     }
@@ -194,10 +213,16 @@ impl QueryRoot {
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
 
         read_gate_single(ctx, uuid).await?;
+        let caller = require_caller(ctx)?;
+        let graph = permission_graph_from_ctx(ctx)?;
         let config = to_view_config(filters, sorts, group_by);
-        let rows = crate::services::view_service::list_filtered_entries(pool, uuid, &config)
-            .await
-            .map_err(app_error_to_gql)?;
+        // Filters and sorts see a link to an unreadable entry as an
+        // empty cell, and the rows come back without it.
+        let rows = crate::services::visibility_service::list_visible_entries(
+            pool, graph, caller, uuid, &config,
+        )
+        .await
+        .map_err(app_error_to_gql)?;
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
@@ -298,8 +323,7 @@ impl QueryRoot {
     /// in the same target collection, the client passes its row's id so
     /// the user can't pick "self" as the relation target.
     ///
-    /// Read-gated on the collection (`read_gate_single`): an unreadable
-    /// collection is a 404, like a missing one.
+    /// Gated on read access to the collection; its entries inherit it.
     ///
     /// Complexity = `1 + limit` (defence-in-depth on top of the schema-
     /// level `limit_complexity(500)`); a malicious nested-aliases query
@@ -353,6 +377,7 @@ impl QueryRoot {
         )
         .await
         .map_err(app_error_to_gql)?;
+        let rows = hide_unreadable(ctx, rows).await?;
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
@@ -362,8 +387,8 @@ impl QueryRoot {
     /// Soft-deleted ids drop silently; caller renders an "Unresolved"
     /// chip. Cap at 200 ids per request — exceeded → `VALIDATION_ERROR`.
     ///
-    /// Ids the caller cannot read drop silently, like soft-deleted ones
-    /// (`read_filter_blocks`).
+    /// Ids the caller may not read are dropped exactly like deleted
+    /// ones, so the caller cannot tell the two apart.
     ///
     /// Complexity = `1 + ids.len()` (defence-in-depth on top of the
     /// schema-level `limit_complexity(500)`).
@@ -389,6 +414,7 @@ impl QueryRoot {
         let rows = crate::db::blocks::list_blocks_by_ids(pool, &uuids)
             .await
             .map_err(app_error_to_gql)?;
+        let rows = hide_unreadable(ctx, rows).await?;
         let blocks: Vec<BlockObject> = rows.into_iter().map(Into::into).collect();
         read_filter_blocks(ctx, blocks).await
     }

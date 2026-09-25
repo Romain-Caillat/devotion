@@ -238,6 +238,12 @@ pub async fn add_property(
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
     access.write(id).await?;
+    // A relation points at its target database: one the caller cannot
+    // read answers exactly like one that does not exist.
+    let target_readable = match body.target_collection_id {
+        Some(target) => access.read(target).await.is_ok(),
+        None => true,
+    };
     let (semantic_tags, decorators, behavioral_tags) =
         parse_all_tags(&body.semantic_tags, &body.decorators, &body.behavioral_tags)?;
     let options: Vec<SelectOption> = body
@@ -250,7 +256,7 @@ pub async fn add_property(
         })
         .collect();
 
-    let block = collection_service::add_property(
+    let block = collection_service::add_property_as(
         &pool,
         id,
         &body.name,
@@ -260,9 +266,10 @@ pub async fn add_property(
         behavioral_tags,
         options,
         body.target_collection_id,
+        target_readable,
     )
     .await?;
-    Ok(created(block))
+    Ok(created(access.hide_one(&pool, block).await?))
 }
 
 /// `PATCH /api/blocks/{id}/properties`
@@ -291,7 +298,7 @@ pub async fn update_property_tags(
         behavioral_tags,
     )
     .await?;
-    Ok(ok(block))
+    Ok(ok(access.hide_one(&pool, block).await?))
 }
 
 /// `PATCH /api/blocks/{id}/property-options`
@@ -323,7 +330,7 @@ pub async fn update_property_options(
         .collect();
 
     let block = collection_service::update_property_options(&pool, id, &body.name, options).await?;
-    Ok(ok(block))
+    Ok(ok(access.hide_one(&pool, block).await?))
 }
 
 // ============================================================
@@ -385,7 +392,7 @@ pub async fn create_entry(
         graph,
     )
     .await?;
-    Ok(created(block))
+    Ok(created(access.hide_one(&pool, block).await?))
 }
 
 /// `PATCH /api/blocks/{id}/values`
@@ -405,7 +412,7 @@ pub async fn update_entry_values(
     let Json(body) = body.map_err(rejection_to_app_error)?;
     access.write(entry_id).await?;
     let block = collection_service::update_entry_values(&pool, entry_id, body.values).await?;
-    Ok(ok(block))
+    Ok(ok(access.hide_one(&pool, block).await?))
 }
 
 // ============================================================
@@ -498,5 +505,5 @@ pub async fn update_active_view(
     let block =
         view_service::set_collection_active_view_type(&pool, collection_id, body.active_view_type)
             .await?;
-    Ok(ok(block))
+    Ok(ok(access.hide_one(&pool, block).await?))
 }

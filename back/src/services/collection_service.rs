@@ -113,6 +113,7 @@ pub async fn create_database(
 /// second blocks until the first commits, then runs its validation against
 /// the post-update schema.
 #[allow(clippy::too_many_arguments)] // 2.2 tags + 2.5 options + 2.10 target_collection_id grew the signature; refactor into AddPropertyInput would be churn
+#[allow(dead_code)] // the HTTP route calls `add_property_as`; tests and internal callers use this
 pub async fn add_property(
     pool: &PgPool,
     collection_id: Uuid,
@@ -123,6 +124,39 @@ pub async fn add_property(
     behavioral_tags: Vec<BehavioralTag>,
     options: Vec<SelectOption>,
     target_collection_id: Option<Uuid>,
+) -> Result<BlockRow, AppError> {
+    add_property_as(
+        pool,
+        collection_id,
+        name,
+        property_type,
+        semantic_tags,
+        decorators,
+        behavioral_tags,
+        options,
+        target_collection_id,
+        true,
+    )
+    .await
+}
+
+/// `add_property` on behalf of a caller who may not be able to read the
+/// Relation target. `target_readable = false` fails exactly where, and
+/// exactly how, a non-existent target fails — so a reader cannot use
+/// this endpoint to learn that a database they cannot see exists
+/// (access/hide-inaccessible-objects).
+#[allow(clippy::too_many_arguments)]
+pub async fn add_property_as(
+    pool: &PgPool,
+    collection_id: Uuid,
+    name: &str,
+    property_type: &str,
+    semantic_tags: Vec<SemanticTag>,
+    decorators: Vec<Decorator>,
+    behavioral_tags: Vec<BehavioralTag>,
+    options: Vec<SelectOption>,
+    target_collection_id: Option<Uuid>,
+    target_readable: bool,
 ) -> Result<BlockRow, AppError> {
     // Parse and validate the new property definition BEFORE opening the
     // transaction — invalid input never needs to lock anything. Story 2.10:
@@ -147,7 +181,7 @@ pub async fn add_property(
     // chips (AC4.2). Closing it would require locking the target row too,
     // which serialises every Relation creation against every target write.
     if let Some(target_id) = target_collection_id {
-        verify_relation_target(pool, target_id).await?;
+        verify_relation_target(pool, target_id, target_readable).await?;
     }
 
     blocks::with_schema_locked(pool, collection_id, move |current_schema| {
@@ -901,13 +935,20 @@ fn validate_new_property(
 /// can surface the structured code without leaking the difference between
 /// "wrong type" and "doesn't exist" (Gap #13 — never tell the client a
 /// non-existent id from a private collection apart).
-async fn verify_relation_target(pool: &PgPool, target_id: Uuid) -> Result<(), AppError> {
+async fn verify_relation_target(
+    pool: &PgPool,
+    target_id: Uuid,
+    readable: bool,
+) -> Result<(), AppError> {
     use devotion_shared::models::block::BlockType;
+    let not_found =
+        || AppError::ValidationError(format!("Relation target collection {target_id} not found"));
+    if !readable {
+        return Err(not_found());
+    }
     match blocks::get_block(pool, target_id).await {
         Ok(row) if row.block_type == BlockType::Collection => Ok(()),
-        Ok(_) | Err(AppError::NotFound(_)) => Err(AppError::ValidationError(format!(
-            "Relation target collection {target_id} not found"
-        ))),
+        Ok(_) | Err(AppError::NotFound(_)) => Err(not_found()),
         Err(e) => Err(e),
     }
 }

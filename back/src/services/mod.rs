@@ -6,4 +6,5 @@ pub mod file_service;
 pub mod permission_service;
 pub mod share_token_service;
 pub mod view_service;
+pub mod visibility_service;
 pub mod widget_service;

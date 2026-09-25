@@ -21,6 +21,7 @@ import { useFavorites } from '@/lib/useFavorites'
 import { useRecentPages } from '@/lib/useRecentPages'
 import { SearchPalette } from '@/features/search'
 import { setMentionablePages } from '@/lib/mentionablePages'
+import { rememberReadableBlocks } from '@/lib/readableBlocks'
 import { RouteFallback } from '@/components/RouteFallback'
 import { BackupStatusIndicator } from '@/features/backups/BackupStatusIndicator'
 
@@ -103,6 +104,9 @@ function Layout() {
   // Sync mentionable pages cache for Plate mention picker
   useEffect(() => {
     setMentionablePages(pages)
+    // Every page in the sidebar is readable: page links and mentions to
+    // them render without a round-trip.
+    rememberReadableBlocks(pages)
   }, [pages])
 
   // Cmd+/ or Ctrl+/ to toggle sidebar; Cmd+K or Ctrl+K to open search
