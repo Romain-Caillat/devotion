@@ -36,6 +36,10 @@ fn app(pool: PgPool) -> Router {
             "/api/blocks/{id}/values",
             axum::routing::patch(devotion_back::api::rest::collections::update_entry_values),
         )
+        .route(
+            "/api/blocks/{id}/property-calculation",
+            axum::routing::patch(devotion_back::api::rest::collections::update_property_calculation),
+        )
         .with_state(pool.clone());
     common::as_test_user(router, pool)
 }
@@ -539,4 +543,69 @@ async fn computed_columns_never_count_or_reveal_a_hidden_link() {
         !db.to_string().contains(&f.secrets.to_string()),
         "the rollup does not name the private database: {db}"
     );
+}
+
+/// The compute-columns routes go through `Access` like every other
+/// block route: a stranger gets a 404, a reader a 403 on writes, and
+/// the GraphQL reads answer NOT_FOUND for a database the caller cannot
+/// read and never list one among the incoming relations.
+#[tokio::test]
+async fn compute_column_routes_are_gated_by_access() {
+    let Some(pool) = connect_pool("visibility").await else { return };
+    let f = fixture(&pool, "viewer").await;
+    // Secrets links back to Tasks: an incoming relation the reader of
+    // Tasks must not learn about.
+    collection_service::add_property(
+        &pool, f.secrets, "Task", "relation", vec![], vec![], vec![], vec![], Some(f.tasks),
+        None, None,
+    )
+    .await
+    .unwrap();
+
+    let calc = |who: Option<&CallerIdentity>| {
+        let router = match who {
+            Some(w) => as_user(&pool, w),
+            None => app(pool.clone()),
+        };
+        let req = Request::builder()
+            .method("PATCH")
+            .uri(format!("/api/blocks/{}/property-calculation", f.tasks))
+            .header("content-type", "application/json")
+            .body(Body::from(json!({ "name": "Link", "total": "count_values" }).to_string()))
+            .unwrap();
+        async move { router.oneshot(req).await.unwrap().status() }
+    };
+    let stranger = common::user_identity(Uuid::new_v4());
+    assert_eq!(calc(Some(&stranger)).await, StatusCode::NOT_FOUND);
+    assert_eq!(calc(Some(&f.guest)).await, StatusCode::FORBIDDEN, "a reader cannot change a total");
+    assert_eq!(calc(None).await, StatusCode::OK, "the owner can");
+
+    let code = |res: &async_graphql::Response| format!("{:?}", res.errors);
+    for field in ["collectionTotals", "incomingRelations"] {
+        let q = |id: Uuid| {
+            let sel = if field == "collectionTotals" { "" } else { " { id }" };
+            format!("query {{ {field}(collectionId: \"{id}\"){sel} }}")
+        };
+        let hidden = gql(&pool, &f.guest, &q(f.secrets)).await;
+        assert!(code(&hidden).contains("NOT_FOUND"), "{field} on a hidden database: {:?}", hidden.errors);
+        let by_stranger = gql(&pool, &stranger, &q(f.tasks)).await;
+        assert!(code(&by_stranger).contains("NOT_FOUND"), "{field} for a stranger: {:?}", by_stranger.errors);
+    }
+    let incoming = gql(
+        &pool,
+        &f.guest,
+        &format!("query {{ incomingRelations(collectionId: \"{}\") {{ id properties }} }}", f.tasks),
+    )
+    .await;
+    assert!(incoming.errors.is_empty(), "{:?}", incoming.errors);
+    let text = incoming.data.into_json().unwrap().to_string();
+    assert!(!text.contains(&f.secrets.to_string()), "a hidden database is not a rollup source: {text}");
+    let totals = gql(
+        &pool,
+        &f.guest,
+        &format!("query {{ collectionTotals(collectionId: \"{}\") }}", f.tasks),
+    )
+    .await;
+    assert!(totals.errors.is_empty(), "{:?}", totals.errors);
+    assert_eq!(totals.data.into_json().unwrap()["collectionTotals"]["Link"], json!(0));
 }

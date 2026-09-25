@@ -417,6 +417,53 @@ describe('TableView', () => {
     ])
   })
 
+  it('realtime refetches with the view filters for this database and its rollup sources only', async () => {
+    const { useBlockChangeSubscription } = await import('@/lib/useBlockChangeSubscription')
+    const collection = makeCollection([
+      { name: 'Title', type: 'text' },
+      { name: 'Status', type: 'text' },
+      {
+        name: 'Open tasks',
+        type: 'rollup',
+        rollup: { sourceCollectionId: 'src-db', relationProperty: 'Project', function: 'count' },
+      },
+      // A rollup whose source the reader cannot see arrives without it.
+      { name: 'Hidden', type: 'rollup', rollup: { relationProperty: 'X', function: 'count' } },
+    ])
+    const filters = [{ property: 'Status', operator: 'equals', value: 'open' }]
+    render(
+      withRouter(
+        <TableView
+          collection={collection}
+          viewBlock={makeView('view-uuid-1', { filters })}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
+    await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
+    const calls = vi.mocked(useBlockChangeSubscription).mock.calls
+    const onChange = () => calls[calls.length - 1][0]
+    const event = (collectionId: string) => ({
+      id: 'x',
+      eventType: 'UPDATE' as const,
+      blockType: 'page',
+      parentId: collectionId,
+      collectionId,
+    })
+    const refetches = async (collectionId: string) => {
+      vi.mocked(listFilteredCollectionEntries).mockClear()
+      act(() => onChange()(event(collectionId)))
+      await new Promise((r) => setTimeout(r, 0))
+      return vi.mocked(listFilteredCollectionEntries).mock.calls
+    }
+
+    const own = await refetches(collection.id)
+    expect(own.length).toBeGreaterThan(0)
+    expect(own[0]).toEqual([collection.id, expect.objectContaining({ filters })])
+    expect((await refetches('src-db')).length).toBeGreaterThan(0)
+    expect(await refetches('other-db')).toHaveLength(0)
+  })
+
   it('passes the active filter through to listFilteredCollectionEntries', async () => {
     const collection = makeCollection([
       { name: 'Title', type: 'text' },
