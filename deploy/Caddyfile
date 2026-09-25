@@ -33,6 +33,14 @@
 		reverse_proxy server:3333
 	}
 
+	# Calendar apps (docs/caldav.md): the CalDAV routes live outside
+	# /api, discovery included (RFC 6764). Without this they would get
+	# the app shell below.
+	@caldav path /dav /dav/* /.well-known/caldav /.well-known/caldav/
+	handle @caldav {
+		reverse_proxy server:3333
+	}
+
 	# Built files with a content hash in their name never change.
 	# A missing one is a plain 404, not the app shell.
 	handle /assets/* {
