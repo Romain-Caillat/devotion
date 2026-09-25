@@ -270,16 +270,7 @@ take the access token as `?access_token=` because the browser API
 cannot send headers. The frontend renews the 15-minute token every
 10 minutes so reconnects stay valid.
 
-### Group membership is managed by instance administrators only
-
-Adding someone to a group hands them every grant the group holds, so
-`permission_service::ensure_group_access` gates add/remove/list before
-any body validation: unknown group or non-member → 404, member without
-`users.is_admin` → 403 `INSUFFICIENT_ROLE_TO_MANAGE_GROUP`, admin → ok
-(members may list). Every `/api/permissions*`, `/api/groups*` and
-`/api/users` handler is user-only (`Access::user_id`): guests and
-devices get 401. Revoke mirrors grant: no revoking a tuple above your
-own role (`REVOKE_RELATION_EXCEEDS_OWN`).
+**Group membership:** only `users.is_admin` adds/removes members (`ensure_group_access`, before body validation: non-member 404, member 403 `INSUFFICIENT_ROLE_TO_MANAGE_GROUP`); `/api/permissions*`, `/api/groups*`, `/api/users` are user-only (guests/devices 401); revoke is capped at the caller's own role like grant.
 
 ### Ordering constraint at boot
 
