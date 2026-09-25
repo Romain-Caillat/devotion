@@ -84,4 +84,73 @@ describe('graphqlClient', () => {
     expect(typeof init?.body).toBe('string')
     expect(init?.body as string).toContain('"query"')
   })
+
+  // The server refuses anonymous GraphQL requests: a signed-in user's
+  // queries must carry their access token, and the guest surface must
+  // keep sending its share token instead (the link's scope, not the
+  // signed-in user's own grants).
+  describe('identity on outbound requests', () => {
+    const Q = gql`
+      query Block($id: ID!) {
+        block(id: $id) {
+          id
+          type
+        }
+      }
+    `
+    function stubFetch() {
+      return vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ data: { block: { id: 'x', type: 'page' } } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/graphql-response+json' },
+          }),
+        ),
+      )
+    }
+    function sentHeaders(spy: ReturnType<typeof stubFetch>): Headers {
+      const init = spy.mock.calls[0]![1]
+      return new Headers(init?.headers)
+    }
+
+    beforeEach(() => {
+      vi.resetModules()
+    })
+
+    it('sends the signed-in user access token as a Bearer header', async () => {
+      const fetchSpy = stubFetch()
+      const { registerAuthBridge } = await import('./api')
+      registerAuthBridge({
+        getAccessToken: () => 'user-token',
+        refresh: async () => null,
+        onUnauthenticated: () => {},
+      })
+      const { graphqlClient } = await import('./graphql')
+
+      await graphqlClient.query(Q, { id: 'x' }, { requestPolicy: 'network-only' }).toPromise()
+
+      expect(sentHeaders(fetchSpy).get('Authorization')).toBe('Bearer user-token')
+      registerAuthBridge(null)
+    })
+
+    it('sends only the share token on the guest surface, even when signed in', async () => {
+      const fetchSpy = stubFetch()
+      const { registerAuthBridge } = await import('./api')
+      registerAuthBridge({
+        getAccessToken: () => 'user-token',
+        refresh: async () => null,
+        onUnauthenticated: () => {},
+      })
+      const { graphqlClient, setGuestToken } = await import('./graphql')
+      setGuestToken('share-token')
+
+      await graphqlClient.query(Q, { id: 'x' }, { requestPolicy: 'network-only' }).toPromise()
+
+      const headers = sentHeaders(fetchSpy)
+      expect(headers.get('X-Share-Token')).toBe('share-token')
+      expect(headers.get('Authorization')).toBeNull()
+      setGuestToken(null)
+      registerAuthBridge(null)
+    })
+  })
 })
