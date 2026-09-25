@@ -36,6 +36,10 @@ fn app(pool: PgPool) -> Router {
     Router::new()
         .route("/api/files/{id}", get(devotion_back::api::rest::files::get_file))
         .route(
+            "/api/files/upload",
+            axum::routing::post(devotion_back::api::rest::files::upload_file),
+        )
+        .route(
             "/api/blocks/{id}/file-urls",
             get(devotion_back::api::rest::files::block_file_urls),
         )
@@ -200,4 +204,39 @@ async fn unsigned_expired_or_forged_addresses_serve_nothing() {
             "{what}, signed in: a session alone does not open a file"
         );
     }
+}
+
+#[tokio::test]
+async fn an_upload_comes_back_with_an_address_that_shows_it_before_any_page_references_it() {
+    let Some(pool) = connect_pool("file_urls").await else { return };
+    let (_, token) = signed_in_user(&pool).await;
+    let app = app(pool);
+    let boundary = "devotion-test-boundary";
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\n\
+         Content-Type: image/png\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(PNG);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/files/upload")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}"))
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let data = read_json(res).await["data"].clone();
+    let url = data["signedUrl"].as_str().expect("signed address");
+    let res = fetch(&app, url, None).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+    assert_eq!(&bytes[..], PNG);
 }
