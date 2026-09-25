@@ -29,14 +29,17 @@ les listes d'origine n'apparaît qu'une fois.
 | **Chantier** | Travail de fond sans ticket à ce jour. |
 | **Abandonné** | Ne vaut pas le coût, ou repose sur une hypothèse fausse. |
 
-Vérification : **vérifié** = lu dans le code ou mesuré ; **non vérifié**
-= reporté tel quel depuis la liste d'origine.
+Vérification : **(vérifié)** = lu dans le code ; **(mesuré)** = exécuté ;
+**(déduit)** = lu dans le code sans être reproduit. Une ligne sans aucune
+de ces mentions est reprise telle quelle de la liste d'origine, **non
+vérifiée**.
 
 ---
 
 ## Corrigé sur cette branche
 
-- Les requêtes de lecture d'un utilisateur connecté (contenu des bases, vues, widgets, résolution des relations) partaient sans son identité, et le serveur les refusait toutes depuis la mise en place du contrôle d'accès du 25 septembre → **Corrigé ici** · `front/src/lib/graphql.ts` `fetchOptions` · src : connexion (client GraphQL sans jeton)
+- 🔴 Les requêtes de lecture d'un utilisateur connecté (contenu des bases, vues, widgets, résolution des relations) partaient sans son identité, et le serveur les refuse toutes depuis la mise en place du contrôle d'accès du 25 septembre : sur `main`, ces écrans ne se chargent plus → **Corrigé ici** (déduit du code serveur, prouvé par un test côté client ; pas rejoué contre un serveur lancé) · `front/src/lib/graphql.ts` `fetchOptions` · src : connexion (client GraphQL sans jeton)
+- Au réveil d'une machine mise en veille, la première lecture partait avec un jeton expiré et échouait (le renouvellement toutes les dix minutes ne tourne pas pendant la veille) → **Corrigé ici** : renouvellement unique puis nouvel essai, comme pour le reste de l'application · `api.ts` `fetchWithRefreshOn401`
 - Une base de plus de deux cents entrées liées à des fiches distinctes affichait toutes ses relations « non résolues » : la demande groupée dépassait la limite du serveur et échouait en bloc → **Corrigé ici** · `front/src/lib/api.ts` `getBlocksByIds` · src : premier tableau de bord (plafond de 200 identifiants)
 - En passant vite d'un tableau de bord à un autre (ou d'un écran mural à un autre), le titre du premier pouvait rester affiché sous l'adresse du second → **Corrigé ici** · `DashboardView.tsx` chargement par identifiant · src : mode mural
 - Commentaires « à sécuriser quand l'authentification arrivera » restés sur des chemins désormais protégés, qui laissent croire à une faille → **Corrigé ici** · `api/graphql/mod.rs` `search_collection_entries`, `blocks_by_ids` ; `collab.rs` en-tête
@@ -53,6 +56,7 @@ Vérification : **vérifié** = lu dans le code ou mesuré ; **non vérifié**
 - Le flux temps réel envoyait chaque changement à tous les abonnés, y compris des pages qu'ils ne voient pas → **Obsolète** (vérifié) · `api/graphql/mod.rs` `block_changed`, filtré par `can_access` · src : première épopée, droits, partage, mode mural
 - Contrôle d'accès en écriture non appliqué sur les routes de blocs et les lectures GraphQL → **Obsolète** (vérifié) · `access/enforce-write-authorization`, `read_gate_single`, `read_filter_blocks` · src : partage, liens invités, droits, connexion
 - Pas de code d'erreur pour « non connecté » ni « interdit » → **Obsolète** (vérifié) · `error.rs` `Unauthorized`, `Forbidden` · src : première épopée
+- Partage à une personne ou au foyer : dialogue, attribution, révocation en cascade → **Obsolète** (vérifié) · `api/rest/permissions.rs` · src : droits
 - Pas de code « conflit » pour une modification concurrente → **À décider** (vient avec le jeton de version, voir *Modifications concurrentes*) · `error.rs` · src : première épopée
 - Les écritures du navigateur ne sont pas protégées contre la falsification de requête inter-sites → **Obsolète** (vérifié) · le jeton d'accès voyage dans un en-tête, jamais dans un cookie ; le seul cookie (renouvellement) est `SameSite=Strict` · src : colonnes (kanban)
 - Le niveau de chiffrement d'une donnée n'est lu par personne → **Couvert** · `access/enforce-encryption-tiers` · src : première épopée, droits, liens invités
@@ -83,7 +87,6 @@ Vérification : **vérifié** = lu dans le code ou mesuré ; **non vérifié**
 - Une redirection vers la connexion n'est écoutée que dans l'écran principal, pas dans l'écran mural → **Obsolète** (vérifié) · l'écran mural est désormais protégé par `RequireAuth`, qui redirige de lui-même · `App.tsx`
 - Une nouvelle tentative après renouvellement renverrait un corps vide pour un envoi de fichier → **Finition** (aucun appel concerné aujourd'hui) · `api.ts` `request`
 - Les codes d'erreur 401 ne sont pas bornés à une liste connue → **Finition** · `error.rs` `Unauthorized`
-- Les requêtes GraphQL ne se renouvellent pas d'elles-mêmes sur un 401 (le jeton est renouvelé toutes les dix minutes) → **Vrai défaut** (reste après la correction de l'identité, voir plus haut) · `lib/graphql.ts`
 - Dépendance `tower` en double → voir *Corrigé sur cette branche*
 
 ## Liens invités
@@ -96,6 +99,7 @@ Vérification : **vérifié** = lu dans le code ou mesuré ; **non vérifié**
 - Dans les vues autres que le tableau, les éditeurs de cellule restent affichés en lecture seule ; seule l'écriture est bloquée → **Finition** (le serveur refuse de toute façon) · vues kanban, calendrier, galerie, chronologie
 - Un invité qui ouvre une entrée de base sort de l'écran invité et atterrit sur la connexion → **Vrai défaut** (pas de fuite, mauvais parcours) · `DatabaseView` navigation des entrées
 - Chiffrement et liens invités → **Couvert** · `access/enforce-encryption-tiers`
+- Consultation d'une page par lien, sans compte ; écran invité → **Obsolète** (vérifié) · `GuestView`, `caller_identity_for_share_token` · src : droits, connexion, partage
 
 ## Graphe de droits (fonctionnement interne)
 
@@ -125,7 +129,14 @@ Vérification : **vérifié** = lu dans le code ou mesuré ; **non vérifié**
 
 - Une disposition corrompue en base s'affiche vide ; le premier ajout de widget écrase alors l'ancienne disposition → **À décider** (récupération destructive assumée à l'époque ; un refus explicite serait plus sûr) · `widget_service::read_layout`
 - Une modification de disposition peut contenir un nombre illimité d'éléments → **Obsolète** (vérifié) · corps de requête plafonné à 256 Ko, identifiants uniques et tous présents dans la disposition · `widget_service::patch_layout`
-- Envoyer une disposition vide ouvre une transaction pour rien → **Finition** · `patch_layout`
+- Envoyer une disposition vide ouvre une transaction pour rien ; une modification de widget sans aucun champ part quand même au serveur → **Report assumé** (choix de la livraison : une requête vide est permise) · `patch_layout`, `patchWidget`
+- La modification d'un widget valide sa source en ouvrant une seconde connexion à la base alors qu'elle tient déjà un verrou : dix modifications simultanées (la taille du réservoir de connexions) bloqueraient le serveur jusqu'à expiration → **Vrai défaut** (déduit, improbable pour un foyer) · `widget_service::patch_widget` appelle `validate_new_widget(pool, …)` après `lock_block_in_tx`
+- Ajustement au redimensionnement faux pour un widget posé en colonne 10 ou 11 → **Abandonné** (seules d'anciennes dispositions, désormais refusées, sont concernées) · `useGridGeometry`
+- Champs vides non nettoyés dans une modification de widget ; identifiants non vérifiés côté navigateur → **Abandonné** (le serveur valide) · `patchWidget`, `addWidget`
+- Nom de colonne réduit à des espaces accepté pour un indicateur → **Finition** (le chemin dédié le refuse déjà, faute de colonne à ce nom ; seul le chemin générique l'accepte) · `block_service.rs` validation des indicateurs
+- Messages de validation imprécis (doublon sans position), nombre de caractères compté deux fois, tests de taille limités à l'ASCII → **Finition** · `validate_layout_value`, `validate_config`
+- Classement des erreurs de validation par morceaux de phrase, fragile à l'ordre → **Report assumé** · `MEMORY.md` conventions (codes d'erreur) · `error::classify_validation`
+- Disposition lue côté navigateur sans vérifier les bornes de position → **Finition** · `parseDashboardLayout`
 - Verrou pris deux fois à l'ajout d'un widget → **Finition** (sans effet) · `widget_service::add_widget`
 - Règles de forme des widgets écrites en double (chemin dédié et chemin générique) → **Report assumé** · `MEMORY.md` « Defence in depth on the generic PATCH » (correction convenue : un vérificateur partagé)
 - Plafond de position horizontale redondant, plafond en octets du texte impossible à atteindre, branche inatteignable dans la validation des indicateurs → **Finition** (nettoyage) · `validate_geometry_fields`, `MAX_TEXT_MARKDOWN_BYTES`, `block_service.rs`
@@ -139,7 +150,12 @@ Vérification : **vérifié** = lu dans le code ou mesuré ; **non vérifié**
 - Indicateur : « — » quand aucune entrée ne contribue, sans distinguer « pas d'entrée » de « pas de valeur » ; entiers affichés avec deux décimales → **Finition** · `MetricsWidgetBody.tsx`
 - Indicateur : sommes en virgule flottante, calcul côté navigateur au-delà de mille entrées → **Couvert** · `databases/compute-columns` ; `MEMORY.md` « IEEE-754 sums in a finance product »
 - Nombres formatés en français en dur → **Report assumé** · `MEMORY.md` internationalisation
-- Widget texte : rendu Markdown maison (entités, blocs de code non fermés, liens avec crochets, imbrications) ; pas d'édition sur place → **Finition** · `TextWidgetBody`
+- Widget texte : rendu Markdown maison (entités, blocs de code non fermés, liens avec crochets, imbrications) ; pas d'édition sur place ; rendu par l'éditeur plutôt que par un moteur maison → **Finition** · `TextWidgetBody`
+- Widget texte : motif d'analyse théoriquement quadratique → **Report assumé** (texte plafonné à dix mille caractères)
+- Rendu des corps de widget, abonnement temps réel par source, taille par défaut de chaque type → **Obsolète** (vérifié) · livrés avec `dashboards/ship-widget-types` ; `shared/src/models/widget.rs` `default_geometry`
+- Réordonner des widgets dans une liste → **Abandonné** (aucune liste de widgets n'existe)
+- Hauteurs de squelette différentes selon le type, balisage du choix de colonne de date, guillemets du texte vide → **Finition**
+- Liste relue deux fois après un ajout rapide ; calendrier qui garde un ancien abonnement quand on change sa source ; dialogue qui relit une base déjà chargée ; recherche d'entrées sans annulation → **Finition** (performance) · `ListWidgetBody`, `CalendarWidgetBody`, `WidgetConfigDialog`, `searchCollectionEntries`
 - Liste : pas de filtre ni de tri propres au widget → **Couvert** · `databases/manage-named-views` (pointer un widget sur une vue nommée)
 - Calendrier : replanifier en glissant une date depuis le widget → **Finition**
 - Calendrier : retombe sur le sélecteur si la colonne de date disparaît de la base ciblée → **Finition**
@@ -188,6 +204,12 @@ Vérification : **vérifié** = lu dans le code ou mesuré ; **non vérifié**
 - Chronologie : deuxième glisser de la même barre avant la fin du premier écrase l'état de retour arrière → **Finition** · `TimelineView.tsx` `handleBarDragStart`
 - Chronologie : pas de retour arrière si le glisser commence sans son signal de départ → **Obsolète** (vérifié) · l'instantané est pris au départ du glisser, `handleBarDragStart`
 - Chronologie : entrées au-delà de huit rangées empilées sans indicateur « +N » → **Finition** · `TimelineGrid.tsx`
+- Chronologie : calcul de rangées fragile si le plafond de barres visibles était levé → **Abandonné** (inatteignable sous le plafond)
+- Annonces vocales du calendrier et de la chronologie en anglais en dur → **Couvert** · `platform/translate-the-interface`
+- Colonnes kanban orphelines de même libellé qui se confondent → **Abandonné** (sans effet, elles ne reçoivent pas de dépôt)
+- Liste d'options envoyée sans plafond côté navigateur → **Abandonné** (le serveur plafonne)
+- Minuterie de sauvegarde différée relancée à chaque rendu → **Finition** (à corriger quand un second usage apparaîtra) · `useDebouncedEffect`
+- Changement de base affichée sans démontage : la vue peut garder les réglages de la précédente → **Finition** (aucun parcours ne le déclenche aujourd'hui) · `TableView`
 - Création d'entrée perdue de vue si l'on change de présentation pendant l'envoi → **Finition**
 - Présentation absente d'une requête traitée comme « tableau » → **Finition** (contrat à documenter ; le client l'envoie toujours)
 - Calendrier sans colonne de date accepté par le serveur → **Report assumé** (choix délibéré, l'interface gère le cas vide)
@@ -241,6 +263,7 @@ Vérification : **vérifié** = lu dans le code ou mesuré ; **non vérifié**
 - Historique des versions d'une page → **Couvert** · `editor/restore-page-history`
 - Statistiques de page (mots, vues, dernières modifications) → **Chantier**
 - Pleine largeur par page → **Obsolète** (vérifié) · `editor/align-the-page-body-with-its-title`
+- Note d'architecture sur l'éditeur (Plate utilisé tel quel, surface de personnalisation) → **Obsolète** · reprise dans `MEMORY.md` « Plate is upstream, never forked »
 - Choix de police par page → **Finition**
 - Mention d'une personne avec notification → **Couvert** · épic `alerts`
 - Curseurs des autres personnes en édition simultanée → **Couvert** · `editor/anchor-live-editing-server-side`
