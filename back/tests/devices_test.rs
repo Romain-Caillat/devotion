@@ -163,8 +163,10 @@ async fn call(env: &Env, who: As<'_>, method: &str, uri: &str, body: Option<Valu
     (status, json, set_cookie)
 }
 
+/// A created block's id, or a registered device's (`data.device.id`).
 fn id_of(v: &Value) -> Uuid {
-    v["data"]["id"].as_str().unwrap().parse().unwrap()
+    let data = &v["data"];
+    data["id"].as_str().or_else(|| data["device"]["id"].as_str()).unwrap().parse().unwrap()
 }
 
 /// Owner content: an allowed database (with one entry), an allowed
@@ -634,7 +636,15 @@ fn device_routes_are_read_only_and_hide_administration() {
 async fn registering_pairing_and_revoking_a_device_are_journaled() {
     let Some(env) = setup().await else { return };
     let (owner, token) = sign_in(&env.pool).await;
-    let (_, reg, _) = call(&env, As::User(&token), "POST", "/api/devices", Some(json!({ "name": "Hall wall", "kind": "restricted" }))).await;
+    let c = seed(&env, &token).await;
+    let (_, reg, _) = call(
+        &env,
+        As::User(&token),
+        "POST",
+        "/api/devices",
+        Some(json!({ "name": "Hall wall", "kind": "restricted", "allowedDashboards": [c.kitchen] })),
+    )
+    .await;
     let id = id_of(&reg);
     let (s, _, _) = call(&env, As::Nobody, "POST", "/api/devices/pair", Some(json!({ "code": code_of(&reg) }))).await;
     assert_eq!(s, StatusCode::OK);
