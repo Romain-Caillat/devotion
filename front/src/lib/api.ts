@@ -1317,6 +1317,100 @@ export async function downloadDataExport(): Promise<DataExport> {
 }
 
 // =====================================================================
+// platform/import-existing-data — bring a Notion export, a zip of notes,
+// a Markdown or a CSV file in. Preview first (nothing written), then run
+// with the column choices; the file is sent both times.
+// =====================================================================
+
+export type ImportColumnType =
+  | 'text'
+  | 'number'
+  | 'date'
+  | 'boolean'
+  | 'select'
+  | 'multi-select'
+  | 'file'
+
+export interface ImportColumnPreview {
+  index: number
+  name: string
+  inferredType: ImportColumnType
+  /** What the import will do with the options sent: a type, or skip. */
+  type: ImportColumnType | 'skip'
+  samples: string[]
+}
+
+export interface ImportDatabasePreview {
+  key: string
+  title: string
+  path: string
+  rows: number
+  titleColumn: number
+  columns: ImportColumnPreview[]
+}
+
+export interface ImportTreeNode {
+  title: string
+  kind: 'page' | 'database'
+  rows: number
+  children: ImportTreeNode[]
+}
+
+export interface ImportProblem {
+  path: string
+  message: string
+}
+
+export interface ImportPreview {
+  format: 'notion' | 'archive' | 'markdown' | 'csv'
+  pages: number
+  entries: number
+  files: number
+  alreadyImported: number
+  tree: ImportTreeNode[]
+  treeTruncated: boolean
+  databases: ImportDatabasePreview[]
+  problems: ImportProblem[]
+}
+
+export interface ImportOptions {
+  databases: Record<
+    string,
+    {
+      titleColumn?: number
+      columns: { index: number; type: ImportColumnType | 'skip' }[]
+    }
+  >
+}
+
+export interface ImportReport {
+  created: { pages: number; databases: number; entries: number; files: number }
+  alreadyImported: number
+  problems: ImportProblem[]
+  moreProblems: number
+  /** Top-level pages and databases of the import. */
+  roots: string[]
+}
+
+function importForm(file: File, options?: ImportOptions): FormData {
+  const form = new FormData()
+  if (options) form.append('options', JSON.stringify(options))
+  form.append('file', file)
+  return form
+}
+
+export function previewImport(file: File, options?: ImportOptions): Promise<ImportPreview> {
+  return request<ImportPreview>('/import/preview', {
+    method: 'POST',
+    body: importForm(file, options),
+  })
+}
+
+export function runImport(file: File, options: ImportOptions): Promise<ImportReport> {
+  return request<ImportReport>('/import', { method: 'POST', body: importForm(file, options) })
+}
+
+// =====================================================================
 // editor/restore-page-history — earlier versions of a page or entry.
 // Restoring has no endpoint of its own: it goes through the editor and
 // the ordinary saves (see PageView).

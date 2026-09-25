@@ -157,6 +157,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/backups/status", get(api::rest::backups::status))
         // platform/export-data — zip of everything the caller owns.
         .route("/api/export", get(api::rest::export::export_all))
+        // platform/import-existing-data — preview, then run, an import
+        // (Notion export, zip of notes, Markdown or CSV). Large body:
+        // the upload is streamed to disk under its own cap.
+        .route(
+            "/api/import/preview",
+            post(api::rest::import::preview)
+                .layer(axum::extract::DefaultBodyLimit::max(api::rest::import::BODY_LIMIT)),
+        )
+        .route(
+            "/api/import",
+            post(api::rest::import::run)
+                .layer(axum::extract::DefaultBodyLimit::max(api::rest::import::BODY_LIMIT)),
+        )
         .route("/api/graphql", {
             // Only expose the GraphiQL playground in debug builds. Release
             // builds serve a 404 on GET /api/graphql so the playground
