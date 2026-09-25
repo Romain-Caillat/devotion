@@ -700,6 +700,14 @@ impl From<BlockChangeEvent> for BlockChangeEventObject {
 
 pub struct SubscriptionRoot;
 
+/// One event's fate in `block_changed`: delivered, filtered out, or the
+/// end of the stream (the subscriber's device was revoked).
+enum Step {
+    Deliver(BlockChangeEventObject),
+    Skip,
+    Stop,
+}
+
 #[Subscription]
 impl SubscriptionRoot {
     /// Stream of block change events (INSERT, UPDATE, DELETE), filtered
@@ -724,19 +732,33 @@ impl SubscriptionRoot {
         let rx = tx.subscribe();
         let caller = caller_from_ctx(ctx).cloned();
         let graph = permission_graph_from_ctx(ctx)?.clone();
-        Ok(BroadcastStream::new(rx).filter_map(move |res| {
+        let pool = ctx.data::<PgPool>()?.clone();
+        let stream = BroadcastStream::new(rx).then(move |res| {
             let caller = caller.clone();
             let graph = graph.clone();
+            let pool = pool.clone();
             async move {
                 let event = match res.ok() {
                     Some(e) => e,
-                    None => return None,
+                    None => return Step::Skip,
                 };
                 // Unauthenticated subscriber → no events at all.
-                let Some(caller) = caller else { return None };
+                let Some(caller) = caller else { return Step::Skip };
+                // access/register-devices — a revoked device loses its
+                // open subscription too, not only its next request: the
+                // stream ends at the first event after the revoke.
+                if caller.subject_type == SubjectType::Device {
+                    let active = match caller.device_id {
+                        Some(id) => crate::db::devices::is_active(&pool, id).await.unwrap_or(false),
+                        None => false,
+                    };
+                    if !active {
+                        return Step::Stop;
+                    }
+                }
                 let block_id = match event.id.parse::<Uuid>() {
                     Ok(u) => u,
-                    Err(_) => return None,
+                    Err(_) => return Step::Skip,
                 };
                 // Story 4.4 — a guest subscriber sees only in-scope
                 // events (the share-token scope walk); a user sees what
@@ -746,7 +768,10 @@ impl SubscriptionRoot {
                 // token's life.
                 let check = || async {
                     match caller.subject_type {
-                        SubjectType::Guest => {
+                        // A restricted device's readable scope is its
+                        // allowlist already intersected with its owner's
+                        // access (`device_service::identity_for_device_token`).
+                        SubjectType::Guest | SubjectType::Device => {
                             graph
                                 .can_guest_access(
                                     caller.scoped_blocks.as_deref().unwrap_or(&[]),
@@ -754,7 +779,7 @@ impl SubscriptionRoot {
                                 )
                                 .await
                         }
-                        _ => {
+                        SubjectType::User => {
                             graph
                                 .can_access(caller.subject_id, block_id, Relation::Viewer)
                                 .await
@@ -775,12 +800,20 @@ impl SubscriptionRoot {
                     }
                 }
                 if allowed {
-                    Some(BlockChangeEventObject::from(event))
+                    Step::Deliver(BlockChangeEventObject::from(event))
                 } else {
-                    None
+                    Step::Skip
                 }
             }
-        }))
+        });
+        Ok(stream
+            .take_while(|step| std::future::ready(!matches!(step, Step::Stop)))
+            .filter_map(|step| {
+                std::future::ready(match step {
+                    Step::Deliver(e) => Some(e),
+                    _ => None,
+                })
+            }))
     }
 }
 

@@ -383,6 +383,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/share-tokens/{token_id}",
             axum::routing::delete(api::rest::share_tokens::revoke),
         )
+        // access/register-devices — the owner's devices, pairing (public:
+        // the new device has no identity yet) and a device's own view.
+        .route(
+            "/api/devices",
+            get(api::rest::devices::list).post(api::rest::devices::create),
+        )
+        .route("/api/devices/pair", post(api::rest::devices::pair))
+        .route("/api/devices/unpair", post(api::rest::devices::unpair))
+        .route("/api/devices/me", get(api::rest::devices::me))
+        .route(
+            "/api/devices/{id}",
+            axum::routing::patch(api::rest::devices::rename)
+                .delete(api::rest::devices::revoke),
+        )
+        .route(
+            "/api/devices/{id}/pairing",
+            post(api::rest::devices::renew_pairing),
+        )
         .with_state(pool)
         .merge(collab_router)
         .layer(axum::Extension(schema))

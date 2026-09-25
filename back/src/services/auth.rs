@@ -90,8 +90,12 @@ fn email_regex() -> &'static Regex {
 }
 
 /// Architecture spec § "CallerIdentity (unified for all access paths)".
-/// Story 4.1 only populates the `User` variant; `Device` / `Guest`
-/// arms exist as enum variants but are unreachable until 4.4 / 4.5.
+/// `User` — a signed-in user, possibly on a paired trusted device
+/// (`device_id` set). `Guest` — a share link (Story 4.4). `Device` — a
+/// restricted device such as a wall display (access/register-devices):
+/// its `subject_id` is the device id, never a user id, and its scope is
+/// carried in `scoped_blocks` / `allowed_databases` (see
+/// `device_service::identity_for_device_token`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum SubjectType {
     User,
@@ -287,10 +291,14 @@ pub async fn bootstrap_from_env(pool: &PgPool, config: &Config) -> Result<(), Ap
 
 // ---------------- Login / refresh / logout ----------------
 
-async fn issue_session(
+/// `device_id` tags the session as belonging to a paired trusted device
+/// (access/register-devices): revoking the device ends it, and refresh
+/// rotation carries the tag forward.
+pub(crate) async fn issue_session(
     tx: &mut Transaction<'_, Postgres>,
     hmac_key: &[u8],
     user_id: Uuid,
+    device_id: Option<Uuid>,
 ) -> Result<(String, String, DateTime<Utc>, DateTime<Utc>), AppError> {
     let access_token = random_token();
     let refresh_token = random_token();
@@ -299,14 +307,15 @@ async fn issue_session(
     let access_expires_at = Utc::now() + Duration::minutes(ACCESS_TOKEN_TTL_MINUTES);
     let refresh_expires_at = Utc::now() + Duration::days(REFRESH_TOKEN_TTL_DAYS);
     sqlx::query(
-        "INSERT INTO sessions (user_id, refresh_token_hash, access_token_hash, refresh_expires_at, access_expires_at)
-         VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO sessions (user_id, refresh_token_hash, access_token_hash, refresh_expires_at, access_expires_at, device_id)
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(user_id)
     .bind(&refresh_hash)
     .bind(&access_hash)
     .bind(refresh_expires_at)
     .bind(access_expires_at)
+    .bind(device_id)
     .execute(&mut **tx)
     .await
     .map_err(|e| AppError::InternalError(format!("insert session: {e}")))?;
@@ -362,7 +371,7 @@ pub async fn login(
         .await
         .map_err(|e| AppError::InternalError(format!("begin tx: {e}")))?;
     let (access_token, refresh_token, access_expires_at, refresh_expires_at) =
-        issue_session(&mut tx, hmac_key, user_id).await?;
+        issue_session(&mut tx, hmac_key, user_id, None).await?;
     tx.commit()
         .await
         .map_err(|e| AppError::InternalError(format!("commit tx: {e}")))?;
@@ -393,8 +402,8 @@ pub async fn refresh(
 
     // Lock the row to prevent two concurrent refreshes from both
     // succeeding (single-use rotation invariant).
-    let row: Option<(Uuid, Uuid, DateTime<Utc>, Option<DateTime<Utc>>)> = sqlx::query_as(
-        "SELECT id, user_id, refresh_expires_at, revoked_at
+    let row: Option<(Uuid, Uuid, DateTime<Utc>, Option<DateTime<Utc>>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, user_id, refresh_expires_at, revoked_at, device_id
          FROM sessions
          WHERE refresh_token_hash = $1
          FOR UPDATE",
@@ -404,7 +413,7 @@ pub async fn refresh(
     .await
     .map_err(|e| AppError::InternalError(format!("session lookup: {e}")))?;
 
-    let (session_id, user_id, refresh_expires_at, revoked_at) = match row {
+    let (session_id, user_id, refresh_expires_at, revoked_at, device_id) = match row {
         Some(r) => r,
         None => {
             return Err(AppError::ValidationError(
@@ -428,7 +437,17 @@ pub async fn refresh(
 
     // Issue new session under the same transaction.
     let (access_token, new_refresh_token, access_expires_at, refresh_expires_at_new) =
-        issue_session(&mut tx, hmac_key, user_id).await?;
+        issue_session(&mut tx, hmac_key, user_id, device_id).await?;
+
+    // access/register-devices — a trusted device's "last activity" is
+    // its last refresh (every ~10 minutes while the app is open).
+    if let Some(device_id) = device_id {
+        sqlx::query("UPDATE devices SET last_seen_at = now() WHERE id = $1")
+            .bind(device_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| AppError::InternalError(format!("touch device: {e}")))?;
+    }
 
     // Resolve user email for the response.
     let user_email: (String,) = sqlx::query_as("SELECT email FROM users WHERE id = $1")
@@ -477,8 +496,8 @@ pub async fn caller_identity_for_access_token(
     access_token: &str,
 ) -> Result<Option<CallerIdentity>, AppError> {
     let access_hash = hmac_token(hmac_key, access_token);
-    let row: Option<(Uuid, DateTime<Utc>, Option<DateTime<Utc>>)> = sqlx::query_as(
-        "SELECT user_id, access_expires_at, revoked_at
+    let row: Option<(Uuid, DateTime<Utc>, Option<DateTime<Utc>>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT user_id, access_expires_at, revoked_at, device_id
          FROM sessions
          WHERE access_token_hash = $1",
     )
@@ -487,7 +506,7 @@ pub async fn caller_identity_for_access_token(
     .await
     .map_err(|e| AppError::InternalError(format!("session lookup: {e}")))?;
 
-    let Some((user_id, access_expires_at, revoked_at)) = row else {
+    let Some((user_id, access_expires_at, revoked_at, device_id)) = row else {
         return Ok(None);
     };
     if revoked_at.is_some() || access_expires_at <= Utc::now() {
@@ -497,7 +516,9 @@ pub async fn caller_identity_for_access_token(
     Ok(Some(CallerIdentity {
         subject_id: user_id,
         subject_type: SubjectType::User,
-        device_id: None,
+        // A trusted device's session (access/register-devices): the
+        // device acts as its owner.
+        device_id,
         device_level: DeviceLevel::Trusted,
         allowed_databases: None,
         allowed_dashboards: None,

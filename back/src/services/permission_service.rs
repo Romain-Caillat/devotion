@@ -37,7 +37,7 @@ use uuid::Uuid;
 
 use crate::db;
 use crate::error::AppError;
-use crate::services::auth::{CallerIdentity, SubjectType};
+use crate::services::auth::{CallerIdentity, DeviceLevel, SubjectType};
 
 const MAX_DEPTH: usize = 64;
 
@@ -943,9 +943,11 @@ pub async fn backfill_orphan_owners(
 ///   (`can_guest_access`) AND a defence-in-depth expiry re-check (the
 ///   request could straddle the token's expiry boundary even though
 ///   the middleware already rejected expired tokens).
-/// - `Device` → fail-closed `false` (the Device arm lands in 4.5;
-///   until then a device-typed caller is denied, never silently
-///   granted).
+/// - `Device` (access/enforce-device-scope) → a restricted device's
+///   readable scope: the same parents walk over `scoped_blocks`, which
+///   `device_service::identity_for_device_token` fills with the
+///   device's allowlist already intersected with what its owner may
+///   read. A device without a scope reads nothing.
 ///
 /// Returns `Ok(())` on access; `AppError::NotFound("Block not found")`
 /// on deny (Gap #13 — a guest navigating outside scope sees the same
@@ -967,7 +969,7 @@ pub async fn ensure_can_read(
                 .unwrap_or(false);
             in_scope && not_expired
         }
-        SubjectType::Device => false,
+        SubjectType::Device => device_can_read(graph, caller, block_id).await,
     };
     if allowed {
         Ok(())
@@ -976,10 +978,32 @@ pub async fn ensure_can_read(
     }
 }
 
+async fn device_can_read(graph: &PermissionGraph, caller: &CallerIdentity, block_id: Uuid) -> bool {
+    caller.device_level == DeviceLevel::Restricted
+        && graph
+            .can_guest_access(caller.scoped_blocks.as_deref().unwrap_or(&[]), block_id)
+            .await
+}
+
+/// A restricted device writes only inside its writable databases
+/// (`allowed_databases`, already intersected with the databases its
+/// owner may edit) and only when it holds a write action. Which action
+/// a route needs is the middleware's job (`middleware::auth`); this is
+/// the object-level half.
+async fn device_can_write(graph: &PermissionGraph, caller: &CallerIdentity, block_id: Uuid) -> bool {
+    caller.device_level == DeviceLevel::Restricted
+        && caller.allowed_actions.as_ref().is_some_and(|a| !a.is_empty())
+        && graph
+            .can_guest_access(caller.allowed_databases.as_deref().unwrap_or(&[]), block_id)
+            .await
+}
+
 /// Role gate for any relation, with the Gap #13 discriminator: a user
 /// who can at least see the block learns it exists (403
 /// `INSUFFICIENT_ROLE`); anyone else gets the same 404 as a stranger.
-/// Guests only ever read (`Viewer`), inside their share scope.
+/// Guests only ever read (`Viewer`), inside their share scope. A
+/// restricted device may reach `Editor` inside its writable databases;
+/// elsewhere in its scope it gets 403 `READONLY_DEVICE`, outside 404.
 pub async fn ensure_role(
     graph: &PermissionGraph,
     caller: &CallerIdentity,
@@ -999,14 +1023,24 @@ pub async fn ensure_role(
                 Err(AppError::NotFound("Block not found".into()))
             }
         }
-        SubjectType::Guest | SubjectType::Device => Err(AppError::NotFound("Block not found".into())),
+        SubjectType::Device => {
+            if required <= Relation::Editor && device_can_write(graph, caller, block_id).await {
+                Ok(())
+            } else if device_can_read(graph, caller, block_id).await {
+                Err(AppError::Forbidden("READONLY_DEVICE".into()))
+            } else {
+                Err(AppError::NotFound("Block not found".into()))
+            }
+        }
+        SubjectType::Guest => Err(AppError::NotFound("Block not found".into())),
     }
 }
 
 /// Write-side authorization gate. `User` → `can_access(.., Editor)`.
 /// `Guest` → ALWAYS denied (read-only links, FR38) — returns the
 /// invisible-denial 404, never a 403 that would confirm existence.
-/// `Device` → fail-closed (4.5). Same 404-on-deny posture.
+/// `Device` → only inside its writable databases. Same 404-on-deny
+/// posture.
 #[allow(dead_code)]
 pub async fn ensure_can_write(
     graph: &PermissionGraph,
@@ -1016,7 +1050,7 @@ pub async fn ensure_can_write(
     let allowed = match caller.subject_type {
         SubjectType::User => graph.can_access(caller.subject_id, block_id, Relation::Editor).await,
         SubjectType::Guest => false,
-        SubjectType::Device => false,
+        SubjectType::Device => device_can_write(graph, caller, block_id).await,
     };
     if allowed {
         Ok(())

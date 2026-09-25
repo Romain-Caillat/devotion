@@ -3,6 +3,7 @@ pub mod auth;
 pub mod backups;
 pub mod blocks;
 pub mod collections;
+pub mod devices;
 pub mod export;
 pub mod files;
 pub mod health;

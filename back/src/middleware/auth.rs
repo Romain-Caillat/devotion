@@ -26,6 +26,8 @@ use axum::response::Response;
 
 use crate::error::AppError;
 use crate::services::auth::{self, AuthState, CallerIdentity};
+use crate::services::device_service;
+use crate::services::permission_service::PermissionGraphExt;
 
 /// Story 4.3 — convert an optional `Extension<CallerIdentity>` (from
 /// Story 4.1's loose middleware) into a required identity. Returns
@@ -71,12 +73,138 @@ pub async fn caller_identity_middleware(
         return Ok(next.run(req).await);
     }
 
-    // 3. access/enforce-write-authorization — no identity at all: only
+    let public = is_public(req.method(), req.uri().path());
+
+    // 3. access/register-devices — a restricted device (wall display).
+    //    Its permanent token lives in an HttpOnly cookie and only counts
+    //    when the request says it speaks for the device (`X-Device: 1`,
+    //    or `?device=1` on the WebSocket upgrade): the same browser can
+    //    still be used signed in, or signed out, without the kiosk
+    //    cookie getting in the way. Public routes skip it, so a revoked
+    //    kiosk can still reach sign-in and forget its cookie.
+    if !public && device_mode(&req) {
+        let raw = device_cookie(&req).unwrap_or_default();
+        let graph = req
+            .extensions()
+            .get::<PermissionGraphExt>()
+            .cloned()
+            .ok_or_else(|| AppError::internal("permission graph missing", "extension not mounted"))?;
+        let identity =
+            device_service::identity_for_device_token(&state.pool, &state.hmac_key, &graph, &raw)
+                .await?
+                .ok_or_else(|| AppError::Unauthorized("INVALID_DEVICE_TOKEN".into()))?;
+        enforce_device_route(&identity, req.method(), req.uri().path())?;
+        req.extensions_mut().insert(identity);
+        return Ok(next.run(req).await);
+    }
+
+    // 4. access/enforce-write-authorization — no identity at all: only
     //    the public allowlist gets through. Everything else is 401.
-    if is_public(req.method(), req.uri().path()) {
+    if public {
         return Ok(next.run(req).await);
     }
     Err(AppError::Unauthorized("INVALID_ACCESS_TOKEN".into()))
+}
+
+/// Name of the cookie holding a restricted device's permanent token.
+pub const DEVICE_COOKIE: &str = "devotion_device";
+
+/// What a restricted device may do with a route (access/enforce-device-
+/// scope). Route-level, so the answer never depends on which block the
+/// request names: a refusal leaks nothing about existence.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DeviceRoute {
+    /// Reads; the object-level gate then applies the device scope.
+    Read,
+    /// A write the device may do only when it holds this action.
+    Action(&'static str),
+    /// Any other write on content: refused, 403 `READONLY_DEVICE`.
+    ReadOnly,
+    /// Everything else (sharing, permissions, members, devices, backups,
+    /// export, history, trash, uploads, and any route added later):
+    /// invisible to a device, 404.
+    Hidden,
+}
+
+pub fn device_route(method: &axum::http::Method, path: &str) -> DeviceRoute {
+    use axum::http::Method;
+    let blocks = path.strip_prefix("/api/blocks/");
+    match (method, path) {
+        (&Method::GET, "/api/devices/me") => DeviceRoute::Read,
+        (&Method::POST, "/api/graphql") => DeviceRoute::Read,
+        (&Method::GET, "/api/graphql/ws") => DeviceRoute::Read,
+        (&Method::GET, p) if p.starts_with("/api/files/") => DeviceRoute::Read,
+        _ => match blocks {
+            None => DeviceRoute::Hidden,
+            Some(rest) => {
+                let segments: Vec<&str> = rest.split('/').collect();
+                match *method {
+                    Method::GET => {
+                        let hidden = rest == "trash"
+                            || segments.get(1).is_some_and(|s| *s == "history");
+                        if hidden { DeviceRoute::Hidden } else { DeviceRoute::Read }
+                    }
+                    Method::POST if segments.len() == 2 && segments[1] == "entries" => {
+                        DeviceRoute::Action(device_service::ACTION_CREATE_ENTRY)
+                    }
+                    Method::PATCH if segments.len() == 2 && segments[1] == "values" => {
+                        DeviceRoute::Action(device_service::ACTION_UPDATE_ENTRY)
+                    }
+                    _ => DeviceRoute::ReadOnly,
+                }
+            }
+        },
+    }
+}
+
+fn enforce_device_route(
+    identity: &CallerIdentity,
+    method: &axum::http::Method,
+    path: &str,
+) -> Result<(), AppError> {
+    match device_route(method, path) {
+        DeviceRoute::Read => Ok(()),
+        DeviceRoute::Action(action) => {
+            let granted = identity
+                .allowed_actions
+                .as_ref()
+                .is_some_and(|a| a.iter().any(|x| x == action));
+            if granted {
+                Ok(())
+            } else {
+                Err(AppError::Forbidden("READONLY_DEVICE".into()))
+            }
+        }
+        DeviceRoute::ReadOnly => Err(AppError::Forbidden("READONLY_DEVICE".into())),
+        DeviceRoute::Hidden => Err(AppError::NotFound("Not found".into())),
+    }
+}
+
+/// Whether the request speaks for the device (see step 3 above).
+fn device_mode(req: &Request) -> bool {
+    let header_mode = req
+        .headers()
+        .get("x-device")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v == "1");
+    let ws_mode = req.uri().path() == "/api/graphql/ws"
+        && req
+            .uri()
+            .query()
+            .is_some_and(|q| q.split('&').any(|p| p == "device=1"));
+    header_mode || ws_mode
+}
+
+/// The device token from its cookie. Device tokens are URL-safe base64,
+/// so the value needs no decoding.
+fn device_cookie(req: &Request) -> Option<String> {
+    let cookies = req.headers().get(header::COOKIE)?.to_str().ok()?;
+    cookies.split(';').find_map(|part| {
+        part.trim()
+            .strip_prefix(DEVICE_COOKIE)
+            .and_then(|v| v.strip_prefix('='))
+            .map(str::to_string)
+    })
 }
 
 /// Routes reachable without any identity. Keep this list short and
@@ -86,11 +214,15 @@ pub async fn caller_identity_middleware(
 /// - health probes;
 /// - serving a file: `<img>` sends no header, and ids are random v4
 ///   UUIDs (`access/sign-file-urls` replaces this with signed URLs);
-/// - the GraphiQL page in debug builds only.
+/// - the GraphiQL page in debug builds only;
+/// - pairing a device (access/register-devices): the new device has no
+///   identity yet, the single-use pairing code in the body is the grant;
+///   and forgetting a device cookie, which only clears that cookie.
 fn is_public(method: &axum::http::Method, path: &str) -> bool {
     use axum::http::Method;
     match (method, path) {
         (&Method::POST, "/api/auth/login" | "/api/auth/refresh" | "/api/auth/logout") => true,
+        (&Method::POST, "/api/devices/pair" | "/api/devices/unpair") => true,
         (&Method::GET, "/api/health" | "/api/ready") => true,
         (&Method::GET, p) if p.starts_with("/api/files/") => true,
         #[cfg(debug_assertions)]
