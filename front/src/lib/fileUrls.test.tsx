@@ -5,7 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const blockFileUrls = vi.fn()
 vi.mock('./api', () => ({ blockFileUrls: (id: string) => blockFileUrls(id) }))
 
-import { FileScopeProvider, rememberUploadedFile, resetFileUrlCache, useSignedFileUrl } from './fileUrls'
+import {
+  FileScopeProvider,
+  rememberUploadedFile,
+  resetFileUrlCache,
+  useSignedFileUrl,
+  useSignedMediaUrl,
+} from './fileUrls'
 
 const PAGE = 'page-1'
 const A = '11111111-1111-4111-8111-111111111111'
@@ -61,6 +67,33 @@ describe('useSignedFileUrl', () => {
       await vi.advanceTimersByTimeAsync(61_000)
     })
     await waitFor(() => expect(result.current).toBe('second'))
+  })
+
+  it('does not restart a playing video to swap its address, and recovers once the old one fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    blockFileUrls
+      .mockResolvedValueOnce(answer({ [A]: 'first' }, 2 * 60_000))
+      .mockResolvedValueOnce(answer({ [A]: 'second' }))
+      .mockResolvedValueOnce(answer({ [A]: 'third' }))
+    const { result } = renderHook(() => useSignedMediaUrl<HTMLVideoElement>(`/api/files/${A}`), { wrapper: inPage })
+    await waitFor(() => expect(result.current.src).toBe('first'))
+    const video = document.createElement('video')
+    Object.defineProperty(video, 'paused', { value: false })
+    video.currentTime = 42
+    result.current.ref.current = video
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(61_000)
+    })
+    expect(blockFileUrls).toHaveBeenCalledTimes(2)
+    expect(result.current.src).toBe('first')
+
+    // The kept address expires; the browser reports a load error.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+      result.current.onError()
+    })
+    await waitFor(() => expect(result.current.src).toBe('third'))
   })
 
   it('shows a fresh upload before the page that holds it is saved', async () => {
