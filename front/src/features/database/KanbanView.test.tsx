@@ -1,10 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import axe from 'axe-core'
 import { MemoryRouter } from 'react-router'
 import { Toaster } from 'sonner'
 import { KanbanView } from './KanbanView'
 import type { Block, SelectOption } from '@/lib/types'
+import { stubViewport } from '@/test-fixtures'
 
 const { ApiError } = vi.hoisted(() => {
   class ApiError extends Error {
@@ -237,5 +238,73 @@ describe('KanbanView', () => {
       exclude: [['[data-base-ui-focus-guard]']],
     } as unknown as string)
     expect(results.violations).toEqual([])
+  })
+})
+
+// platform/adapt-mobile-layout — phone board.
+describe('KanbanView on a phone', () => {
+  let restore: () => void
+  beforeEach(() => {
+    restore = stubViewport(true)
+  })
+  afterEach(() => restore())
+
+  it('names every column with its count and jumps to one on tap', async () => {
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeEntry('e1', 'Buy milk', { Status: 'To do' }),
+      makeEntry('e2', 'Pay rent', { Status: 'To do' }),
+      makeEntry('e3', 'File taxes', { Status: 'Done' }),
+      makeEntry('e4', 'Loose end', {}),
+    ])
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    try {
+      render(
+        withRouter(
+          <KanbanView
+            collection={makeCollection()}
+            viewBlock={makeView()}
+            onCollectionUpdated={vi.fn()}
+          />,
+        ),
+      )
+      const tabs = await screen.findByRole('group', { name: 'Kanban columns' })
+      await within(tabs).findByRole('button', { name: 'To do, 2 cards' })
+      expect(within(tabs).getByRole('button', { name: 'Done, 1 card' })).toBeInTheDocument()
+      expect(within(tabs).getByRole('button', { name: '(no value), 1 card' })).toBeInTheDocument()
+      expect(within(tabs).getByRole('button', { name: 'To do, 2 cards' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+
+      fireEvent.click(within(tabs).getByRole('button', { name: 'Done, 1 card' }))
+      expect(within(tabs).getByRole('button', { name: 'Done, 1 card' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      // The columns snap one at a time.
+      expect(screen.getByText('File taxes').closest('[data-kanban-column]')?.className).toContain(
+        'snap-start',
+      )
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+})
+
+describe('KanbanView on desktop', () => {
+  it('has no column tabs', async () => {
+    render(
+      withRouter(
+        <KanbanView
+          collection={makeCollection()}
+          viewBlock={makeView()}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
+    await screen.findByRole('region', { name: 'Kanban board' })
+    expect(screen.queryByRole('group', { name: 'Kanban columns' })).not.toBeInTheDocument()
   })
 })

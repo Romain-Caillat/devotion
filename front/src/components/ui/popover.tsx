@@ -4,6 +4,8 @@ import * as React from "react"
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 
 import { cn } from "@/lib/utils"
+import { useIsMobile } from "@/hooks/use-is-mobile"
+import { composeTouch, useSwipeToClose } from "@/hooks/use-swipe-to-close"
 
 // Context used to wire `PopoverAnchor` to `Popover` — base-ui's
 // `Popover.Root` accepts an `anchor` prop, but we don't have direct
@@ -14,17 +16,28 @@ const PopoverAnchorContext = React.createContext<
   ((el: HTMLElement | null) => void) | null
 >(null)
 
-function Popover({ children, ...props }: PopoverPrimitive.Root.Props) {
+// `platform/adapt-mobile-layout` — lets a sheet-mode `PopoverContent`
+// close its own popover when it is swiped down, without every call site
+// wiring an `open` state for it.
+const PopoverCloseContext = React.createContext<(() => void) | null>(null)
+
+function Popover({ children, actionsRef, ...props }: PopoverPrimitive.Root.Props) {
   const [anchorEl, setAnchorEl] = React.useState<HTMLElement | null>(null)
+  const internalActions = React.useRef<PopoverPrimitive.Root.Actions | null>(null)
+  const actions = actionsRef ?? internalActions
+  const close = React.useCallback(() => actions.current?.close(), [actions])
   return (
     <PopoverAnchorContext.Provider value={setAnchorEl}>
-      <PopoverPrimitive.Root
-        data-slot="popover"
-        {...(anchorEl ? { anchor: anchorEl } : {})}
-        {...props}
-      >
-        {children}
-      </PopoverPrimitive.Root>
+      <PopoverCloseContext.Provider value={close}>
+        <PopoverPrimitive.Root
+          data-slot="popover"
+          {...(anchorEl ? { anchor: anchorEl } : {})}
+          {...props}
+          actionsRef={actions}
+        >
+          {children}
+        </PopoverPrimitive.Root>
+      </PopoverCloseContext.Provider>
     </PopoverAnchorContext.Provider>
   )
 }
@@ -100,8 +113,17 @@ function PopoverContent({
   onCloseAutoFocus: _onCloseAutoFocus,
   onEscapeKeyDown: _onEscapeKeyDown,
   sheet = false,
+  onTouchStart,
+  onTouchMove,
+  onTouchEnd,
+  onTouchCancel,
   ...props
 }: PopoverContentProps) {
+  const isMobile = useIsMobile()
+  const close = React.useContext(PopoverCloseContext)
+  // A sheet can be pulled down to close it (phone only: on desktop a
+  // `sheet` popover is an ordinary floating popover).
+  const swipe = useSwipeToClose(close, sheet && isMobile)
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
@@ -126,6 +148,10 @@ function PopoverContent({
             className
           )}
           {...(props as PopoverPrimitive.Popup.Props)}
+          onTouchStart={composeTouch(swipe.onTouchStart, onTouchStart)}
+          onTouchMove={composeTouch(swipe.onTouchMove, onTouchMove)}
+          onTouchEnd={composeTouch(swipe.onTouchEnd, onTouchEnd)}
+          onTouchCancel={composeTouch(swipe.onTouchCancel, onTouchCancel)}
         />
       </PopoverPrimitive.Positioner>
     </PopoverPrimitive.Portal>

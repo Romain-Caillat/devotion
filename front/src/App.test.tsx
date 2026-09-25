@@ -681,6 +681,22 @@ describe('App on a phone-sized viewport', () => {
     expect(aside()).toHaveAttribute('inert')
   })
 
+  it('closes the drawer on a quick leftward swipe, not on a scroll', async () => {
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Pages' }))
+    const el = aside()
+    // A vertical scroll through the tree keeps it open.
+    fireEvent.touchStart(el, { touches: [{ clientX: 200, clientY: 100 }] })
+    fireEvent.touchMove(el, { touches: [{ clientX: 195, clientY: 200 }] })
+    fireEvent.touchEnd(el, { changedTouches: [{ clientX: 190, clientY: 300 }] })
+    expect(aside()).not.toHaveAttribute('inert')
+    // A swipe to the left closes it.
+    fireEvent.touchStart(el, { touches: [{ clientX: 250, clientY: 100 }] })
+    fireEvent.touchMove(el, { touches: [{ clientX: 200, clientY: 105 }] })
+    fireEvent.touchEnd(el, { changedTouches: [{ clientX: 120, clientY: 110 }] })
+    expect(aside()).toHaveAttribute('inert')
+  })
+
   it('closes the drawer when a page is picked, so it never stays over the content', async () => {
     vi.mocked(api.listPageTree).mockResolvedValueOnce([makePage('p-1', 'Groceries')])
     renderApp()

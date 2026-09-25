@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router'
 import { Toaster } from 'sonner'
 import { TimelineView } from './TimelineView'
 import type { Block } from '@/lib/types'
+import { stubViewport } from '@/test-fixtures'
 
 const { ApiError } = vi.hoisted(() => {
   class ApiError extends Error {
@@ -570,5 +571,69 @@ describe('TimelineView', () => {
     await screen.findByText(/Timeline needs a Date column/i)
     const results = await axe.run(container)
     expect(results.violations).toEqual([])
+  })
+})
+
+// platform/adapt-mobile-layout — the timeline on a phone is an agenda.
+describe('TimelineView on a phone', () => {
+  let restore: () => void
+  beforeEach(() => {
+    restore = stubViewport(true)
+  })
+  afterEach(() => restore())
+
+  it('lists entries under one heading per zoom unit, and regroups on zoom', async () => {
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeEntry('b', 'Second in April', { Due: '2026-04-20T00:00:00Z' }),
+      makeEntry('a', 'First in April', { Due: '2026-04-03T00:00:00Z' }),
+      makeEntry('c', 'In May', { Due: '2026-05-10T00:00:00Z' }),
+      // Outside the ±6-month viewport.
+      makeEntry('far', 'Far away', { Due: '2030-01-01T00:00:00Z' }),
+    ])
+    render(
+      withRouter(
+        <TimelineView
+          collection={makeCollection()}
+          viewBlock={makeView()}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
+    const april = await screen.findByRole('region', { name: /avril 2026/i })
+    expect(april).toHaveTextContent(/First in April.*Second in April/)
+    expect(screen.getByRole('region', { name: /mai 2026/i })).toHaveTextContent('In May')
+    expect(screen.queryByText('Far away')).not.toBeInTheDocument()
+    // Today's month is flagged for screen readers.
+    expect(april).toHaveTextContent('(today)')
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Week' }))
+    expect(await screen.findByRole('region', { name: 'Week of 30 mars 2026' })).toHaveTextContent(
+      'First in April',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /In May/ }))
+    expect(navigateMock).toHaveBeenCalledWith('/page/c')
+  })
+
+  it('creates an entry dated today', async () => {
+    vi.mocked(createEntry).mockResolvedValue(
+      makeEntry('new-entry-1', '', { Due: '2026-04-15T00:00:00Z' }),
+    )
+    render(
+      withRouter(
+        <TimelineView
+          collection={makeCollection()}
+          viewBlock={makeView()}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'New entry today' }))
+    await waitFor(() =>
+      expect(createEntry).toHaveBeenCalledWith('collection-uuid-1', {
+        values: { Due: '2026-04-15T00:00:00Z' },
+      }),
+    )
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/page/new-entry-1'))
   })
 })

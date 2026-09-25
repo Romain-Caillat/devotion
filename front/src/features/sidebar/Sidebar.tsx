@@ -1,5 +1,6 @@
 import { useLocation } from 'react-router'
-import { useEffect, useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, type ReactNode, type TouchEvent } from 'react'
+import { LONG_PRESS_MS } from '@/hooks/use-drag-sensors'
 import { PageTree } from './PageTree'
 import { PageTreeSkeleton } from './PageTreeSkeleton'
 import { SidebarSection } from './SidebarSection'
@@ -98,6 +99,39 @@ export function Sidebar({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [drawerOpen, onToggleCollapse])
+  // `platform/adapt-mobile-layout` — swipe the open drawer to the left
+  // to close it. A finger that rests before moving is a long press that
+  // picks up a page in the tree (see `useDragSensors`), so the swipe
+  // only counts when it starts moving before the long-press delay.
+  const swipe = useRef<{ x: number; y: number; t: number; decided: boolean } | null>(null)
+  const onDrawerTouchStart = (e: TouchEvent) => {
+    const touch = e.touches[0]
+    swipe.current =
+      drawerOpen && e.touches.length === 1 && touch
+        ? { x: touch.clientX, y: touch.clientY, t: Date.now(), decided: false }
+        : null
+  }
+  const onDrawerTouchMove = (e: TouchEvent) => {
+    const g = swipe.current
+    const touch = e.touches[0]
+    if (!g || g.decided || !touch) return
+    const dx = touch.clientX - g.x
+    const dy = touch.clientY - g.y
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
+    // Decide once, on the first real movement: a quick leftward swipe
+    // stays a candidate; anything else (a scroll, a long press) is not.
+    g.decided = true
+    if (Date.now() - g.t > LONG_PRESS_MS || -dx <= Math.abs(dy)) swipe.current = null
+  }
+  const onDrawerTouchEnd = (e: TouchEvent) => {
+    const g = swipe.current
+    swipe.current = null
+    const touch = e.changedTouches[0]
+    if (!g || !touch) return
+    const dx = touch.clientX - g.x
+    const dy = touch.clientY - g.y
+    if (-dx >= 60 && -dx > Math.abs(dy)) onToggleCollapse()
+  }
   const onTrashRoute = location.pathname.startsWith('/trash')
   const onHome =
     location.pathname === '/' || (homeId !== undefined && activePage === homeId)
@@ -135,7 +169,25 @@ export function Sidebar({
         aria-hidden="true"
       />
     )}
-    <aside className={asideClass} inert={mobile && collapsed ? true : undefined}>
+    <aside
+      className={asideClass}
+      inert={mobile && collapsed ? true : undefined}
+      onTouchStart={mobile ? onDrawerTouchStart : undefined}
+      onTouchMove={mobile ? onDrawerTouchMove : undefined}
+      onTouchEnd={mobile ? onDrawerTouchEnd : undefined}
+      // The drawer spans the full screen height: keep its header below
+      // the status bar and notch, and its content clear of the side
+      // inset in landscape.
+      style={
+        mobile
+          ? {
+              paddingTop: 'env(safe-area-inset-top)',
+              paddingLeft: 'env(safe-area-inset-left)',
+              paddingBottom: 'env(safe-area-inset-bottom)',
+            }
+          : undefined
+      }
+    >
       <div className="flex items-center justify-between p-3">
         <span className="text-sm font-semibold">Pages</span>
         <div className="flex items-center gap-0.5">

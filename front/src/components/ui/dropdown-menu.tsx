@@ -2,10 +2,23 @@ import * as React from "react"
 import { Menu as MenuPrimitive } from "@base-ui/react/menu"
 
 import { cn } from "@/lib/utils"
+import { useIsMobile } from "@/hooks/use-is-mobile"
+import { composeTouch, useSwipeToClose } from "@/hooks/use-swipe-to-close"
 import { ChevronRightIcon, CheckIcon } from "lucide-react"
 
-function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
-  return <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />
+// `platform/adapt-mobile-layout` — lets a sheet-mode
+// `DropdownMenuContent` close its own menu when it is swiped down.
+const DropdownMenuCloseContext = React.createContext<(() => void) | null>(null)
+
+function DropdownMenu({ actionsRef, ...props }: MenuPrimitive.Root.Props) {
+  const internalActions = React.useRef<MenuPrimitive.Root.Actions | null>(null)
+  const actions = actionsRef ?? internalActions
+  const close = React.useCallback(() => actions.current?.close(), [actions])
+  return (
+    <DropdownMenuCloseContext.Provider value={close}>
+      <MenuPrimitive.Root data-slot="dropdown-menu" {...props} actionsRef={actions} />
+    </DropdownMenuCloseContext.Provider>
+  )
 }
 
 function DropdownMenuPortal({ ...props }: MenuPrimitive.Portal.Props) {
@@ -41,8 +54,16 @@ function DropdownMenuContent({
   className,
   onCloseAutoFocus: _onCloseAutoFocus,
   sheet = false,
+  onTouchStart,
+  onTouchMove,
+  onTouchEnd,
+  onTouchCancel,
   ...props
 }: DropdownMenuContentProps) {
+  const isMobile = useIsMobile()
+  const close = React.useContext(DropdownMenuCloseContext)
+  // A sheet can be pulled down to close it (phone only).
+  const swipe = useSwipeToClose(close, sheet && isMobile)
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
@@ -60,6 +81,10 @@ function DropdownMenuContent({
           data-slot="dropdown-menu-content"
           className={cn("z-50 max-h-(--available-height) w-(--anchor-width) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95", className )}
           {...(props as MenuPrimitive.Popup.Props)}
+          onTouchStart={composeTouch(swipe.onTouchStart, onTouchStart)}
+          onTouchMove={composeTouch(swipe.onTouchMove, onTouchMove)}
+          onTouchEnd={composeTouch(swipe.onTouchEnd, onTouchEnd)}
+          onTouchCancel={composeTouch(swipe.onTouchCancel, onTouchCancel)}
         />
       </MenuPrimitive.Positioner>
     </MenuPrimitive.Portal>

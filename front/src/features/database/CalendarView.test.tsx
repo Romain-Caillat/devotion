@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router'
 import { Toaster } from 'sonner'
 import { CalendarView } from './CalendarView'
 import type { Block } from '@/lib/types'
+import { stubViewport } from '@/test-fixtures'
 
 const { ApiError } = vi.hoisted(() => {
   class ApiError extends Error {
@@ -474,5 +475,81 @@ describe('CalendarView', () => {
       expect(aprilTwentyTwo.textContent ?? '').not.toMatch(/Will revert/)
       // Restoration handled by module-level afterEach
     })
+  })
+})
+
+// platform/adapt-mobile-layout — the calendar on a phone is an agenda.
+describe('CalendarView on a phone', () => {
+  let restore: () => void
+  beforeEach(() => {
+    restore = stubViewport(true)
+  })
+  afterEach(() => restore())
+
+  it('lists the month entries by day instead of the month grid', async () => {
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeEntry('late', 'Dentist', { Due: '2026-04-28T00:00:00Z' }),
+      makeEntry('early', 'Pay rent', { Due: '2026-04-02T00:00:00Z' }),
+      makeEntry('next-month', 'Holidays', { Due: '2026-05-03T00:00:00Z' }),
+      makeEntry('undated', 'Someday', {}),
+    ])
+    render(
+      withRouter(
+        <CalendarView
+          collection={makeCollection()}
+          viewBlock={makeView()}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
+    const early = await screen.findByRole('button', { name: /Pay rent/ })
+    expect(screen.queryByRole('grid')).not.toBeInTheDocument()
+    // Date order, one heading per day, other months left out.
+    const late = screen.getByRole('button', { name: /Dentist/ })
+    expect(early.compareDocumentPosition(late) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole('region', { name: /2 avril/i })).toBeInTheDocument()
+    expect(screen.queryByText('Holidays')).not.toBeInTheDocument()
+    expect(screen.queryByText('Someday')).not.toBeInTheDocument()
+
+    fireEvent.click(late)
+    expect(navigateMock).toHaveBeenCalledWith('/page/late')
+  })
+
+  it('creates an entry on today from the agenda', async () => {
+    vi.mocked(createEntry).mockResolvedValue(
+      makeEntry('new-entry-1', '', { Due: '2026-04-15T00:00:00Z' }),
+    )
+    render(
+      withRouter(
+        <CalendarView
+          collection={makeCollection()}
+          viewBlock={makeView()}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
+    expect(await screen.findByText('No entries this month')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'New entry on 15 avril' }))
+    await waitFor(() =>
+      expect(createEntry).toHaveBeenCalledWith('collection-uuid-1', {
+        values: { Due: '2026-04-15T00:00:00Z' },
+      }),
+    )
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/page/new-entry-1'))
+  })
+
+  it('offers no create button on a read-only surface', async () => {
+    render(
+      withRouter(
+        <CalendarView
+          collection={makeCollection()}
+          viewBlock={makeView()}
+          onCollectionUpdated={vi.fn()}
+          readOnly
+        />,
+      ),
+    )
+    expect(await screen.findByText('No entries this month')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /New entry/ })).not.toBeInTheDocument()
   })
 })

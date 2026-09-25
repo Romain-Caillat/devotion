@@ -16,6 +16,18 @@ interface KanbanColumnProps {
   orphan?: boolean
   isInlineNewOpen?: boolean
   inlineNewSlot?: React.ReactNode
+  /** `platform/adapt-mobile-layout` — phone board: the column takes most
+   *  of the screen width and snaps into place when the board is swiped. */
+  mobile?: boolean
+}
+
+/** Drop-target id of a column; the phone column tabs derive theirs from it. */
+export function kanbanColumnKey(
+  option: SelectOption | null,
+  label: string,
+  orphan?: boolean,
+): string {
+  return orphan ? `col-orphan-static-${label}` : option ? `col-${option.id}` : 'col-empty'
 }
 
 export function KanbanColumn({
@@ -28,17 +40,14 @@ export function KanbanColumn({
   orphan,
   isInlineNewOpen,
   inlineNewSlot,
+  mobile = false,
 }: KanbanColumnProps) {
   // Story 2.5 — orphan columns are visual-only; they MUST NOT register
   // a drop target. Dropping a card on an orphan would either no-op
   // (current code, surprising visual feedback) or rebind to an
   // out-of-schema value (data corruption). The user's path to recover
   // an orphan entry is to open the card and re-pick a real option.
-  const droppableId = orphan
-    ? `col-orphan-static-${label}`
-    : option
-      ? `col-${option.id}`
-      : 'col-empty'
+  const droppableId = kanbanColumnKey(option, label, orphan)
   const droppable = useDroppable({
     id: droppableId,
     data: { columnValue: option?.name ?? null, orphan: !!orphan },
@@ -57,7 +66,10 @@ export function KanbanColumn({
   return (
     <section
       aria-labelledby={headingId}
-      className={`flex min-w-[260px] max-w-[320px] flex-col gap-2 rounded-md border border-border bg-muted/20 p-2 ${
+      data-kanban-column
+      className={`flex flex-col gap-2 rounded-md border border-border bg-muted/20 p-2 ${
+        mobile ? 'w-[85%] shrink-0 snap-start' : 'min-w-[260px] max-w-[320px]'
+      } ${
         isOver ? 'ring-2 ring-ring' : ''
       }`}
     >

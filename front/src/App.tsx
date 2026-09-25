@@ -529,7 +529,18 @@ function Layout() {
           the fixed bottom bar, so nothing scrolls underneath it. */}
       <main
         className="flex min-h-0 min-w-0 flex-1"
-        style={isMobile ? { paddingBottom: MOBILE_NAV_INSET } : undefined}
+        // With `viewport-fit=cover` the page runs under the status bar
+        // and notch; the top and side insets keep headers readable.
+        style={
+          isMobile
+            ? {
+                paddingBottom: MOBILE_NAV_INSET,
+                paddingTop: 'env(safe-area-inset-top)',
+                paddingLeft: 'env(safe-area-inset-left)',
+                paddingRight: 'env(safe-area-inset-right)',
+              }
+            : undefined
+        }
       >
       {loadError && (
         <div className="flex flex-1 items-center justify-center text-muted-foreground">
