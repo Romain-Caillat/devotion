@@ -3,6 +3,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import {
   FILTER_OPERATOR_LABELS,
   OPERATORS_BY_TYPE,
+  isComputedType,
   isFilterableType,
   operatorTakesValue,
   type Filter,
@@ -26,7 +27,7 @@ interface FilterPopoverProps {
  * editor reuses Story 2.3 `CellRenderer` in edit mode (no new cell
  * component).
  *
- * Disabled property types (Formula/Rollup/ApiEmbed) are hidden from
+ * Disabled property types (ApiEmbed) are hidden from
  * the property picker; Select/MultiSelect/Relation/File fall back to
  * a plain `<input>` for the value (full pickers arrive in later
  * stories — see Story 2.3 placeholder-cell deferral note).
@@ -233,9 +234,14 @@ interface FilterValueInputProps {
  * entirely via `operatorTakesValue()`.
  */
 function FilterValueInput({ property, value, onChange }: FilterValueInputProps) {
+  // A computed column has no editor of its own; its operand is typed as
+  // text and compared by the server (numbers numerically).
+  const editable: Property = isComputedType(property.type)
+    ? { name: property.name, type: 'text' }
+    : property
   return (
     <CellRenderer
-      property={property}
+      property={editable}
       value={value}
       onCommit={onChange}
       ariaLabel={`Filter value for ${property.name}`}

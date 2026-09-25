@@ -6,9 +6,10 @@ use serde::{Deserialize, Serialize};
 /// `"api-embed"` in both REST payloads and the JSONB `schema` array stored
 /// on the `collection` block.
 ///
-/// Formula, Rollup, and ApiEmbed are present in the enum so the schema can
-/// accept them once later stories implement them, but `is_enabled()` returns
-/// `false` for them today and the backend rejects creation with those types.
+/// Formula and Rollup are *computed* columns: their value is never stored,
+/// it is evaluated on read for the caller (`services::compute_service`).
+/// ApiEmbed is present so the schema can accept it once its story lands,
+/// but `is_enabled()` returns `false` and the backend rejects creation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PropertyType {
@@ -28,14 +29,16 @@ pub enum PropertyType {
 impl PropertyType {
     /// Returns `true` if new properties of this type may be created today.
     ///
-    /// Formula, Rollup, and ApiEmbed remain in the enum for schema
-    /// forward-compatibility but are rejected by the backend until the
-    /// stories that implement them land.
+    /// ApiEmbed remains in the enum for schema forward-compatibility but
+    /// is rejected by the backend until the story that implements it lands.
     pub fn is_enabled(&self) -> bool {
-        !matches!(
-            self,
-            PropertyType::Formula | PropertyType::Rollup | PropertyType::ApiEmbed
-        )
+        !matches!(self, PropertyType::ApiEmbed)
+    }
+
+    /// `true` for columns whose value is evaluated on read and never
+    /// written by a client (Formula, Rollup).
+    pub fn is_computed(&self) -> bool {
+        matches!(self, PropertyType::Formula | PropertyType::Rollup)
     }
 
     /// Validate an incoming JSON value against this property type and
@@ -60,9 +63,11 @@ impl PropertyType {
     /// - `Relation` / `File`: must parse as `uuid::Uuid`. Target existence
     ///   is NOT checked here (Relation target-resolution is Story 2.10;
     ///   File existence is checked at read time by `files::get_file`).
-    /// - `Formula` / `Rollup` / `ApiEmbed`: unreachable in practice because
-    ///   `is_enabled()` blocks them at property creation, but we still
-    ///   return an explicit error so a malformed schema can't sneak past.
+    /// - `Formula` / `Rollup`: computed on read — a client can never
+    ///   write one, so any value is rejected.
+    /// - `ApiEmbed`: unreachable in practice because `is_enabled()`
+    ///   blocks it at property creation, but we still return an explicit
+    ///   error so a malformed schema can't sneak past.
     pub fn validate_value(
         &self,
         value: &serde_json::Value,
@@ -143,11 +148,8 @@ impl PropertyType {
                 uuid::Uuid::parse_str(s).map_err(|_| "invalid UUID".to_string())?;
                 Ok(serde_json::Value::String(s.to_string()))
             }
-            PropertyType::Formula => {
-                Err("property type 'formula' is not yet supported".to_string())
-            }
-            PropertyType::Rollup => {
-                Err("property type 'rollup' is not yet supported".to_string())
+            PropertyType::Formula | PropertyType::Rollup => {
+                Err("this column is calculated and cannot be edited".to_string())
             }
             PropertyType::ApiEmbed => {
                 Err("property type 'api-embed' is not yet supported".to_string())
@@ -338,6 +340,69 @@ pub struct Property {
         skip_serializing_if = "Option::is_none"
     )]
     pub target_collection_id: Option<uuid::Uuid>,
+    /// `databases/compute-columns` — the expression of a Formula
+    /// property. REQUIRED on Formula, FORBIDDEN elsewhere (service layer).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<String>,
+    /// `databases/compute-columns` — what a Rollup property aggregates.
+    /// REQUIRED on Rollup, FORBIDDEN elsewhere (service layer).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollup: Option<RollupConfig>,
+    /// `databases/compute-columns` — the footer total shown under this
+    /// column in the Table view. Any property type may carry one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<Aggregate>,
+}
+
+/// How a list of values collapses into one: used by Rollup columns (over
+/// the linked entries) and by footer totals (over the visible rows).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Aggregate {
+    /// Number of entries, whatever their value.
+    Count,
+    /// Number of entries with a non-empty value.
+    CountValues,
+    /// Number of entries with an empty value.
+    CountEmpty,
+    /// Number of entries whose value is `true`.
+    CountChecked,
+    /// Number of entries whose value is not `true`.
+    CountUnchecked,
+    Sum,
+    Average,
+    Min,
+    Max,
+}
+
+impl Aggregate {
+    /// `true` when the aggregate reads a property value (every function
+    /// except the plain entry count).
+    pub fn needs_property(&self) -> bool {
+        !matches!(self, Aggregate::Count)
+    }
+}
+
+/// A Rollup reads the entries of `source_collection_id` whose Relation
+/// property `relation_property` points at the entry being displayed, and
+/// aggregates their `target_property` with `function`.
+///
+/// Relations are single-valued and point one way, so the useful rollup is
+/// the back-reference: "the tasks that link to this project".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RollupConfig {
+    #[serde(rename = "sourceCollectionId")]
+    pub source_collection_id: uuid::Uuid,
+    #[serde(rename = "relationProperty")]
+    pub relation_property: String,
+    #[serde(
+        rename = "targetProperty",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub target_property: Option<String>,
+    pub function: Aggregate,
 }
 
 /// Story 2.5 — one entry in a Select property's option list.
@@ -460,8 +525,8 @@ mod tests {
 
     #[test]
     fn disabled_types_marked_as_such() {
-        assert!(!PropertyType::Formula.is_enabled());
-        assert!(!PropertyType::Rollup.is_enabled());
+        assert!(PropertyType::Formula.is_enabled());
+        assert!(PropertyType::Rollup.is_enabled());
         assert!(!PropertyType::ApiEmbed.is_enabled());
         assert!(PropertyType::Text.is_enabled());
         assert!(PropertyType::Number.is_enabled());
@@ -489,6 +554,9 @@ mod tests {
             behavioral_tags: vec![],
             options: vec![],
             target_collection_id: None,
+            formula: None,
+            rollup: None,
+            total: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(json, serde_json::json!({ "name": "Amount", "type": "number" }));
@@ -504,6 +572,9 @@ mod tests {
             behavioral_tags: vec![BehavioralTag::Indexed],
             options: vec![],
             target_collection_id: None,
+            formula: None,
+            rollup: None,
+            total: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(
@@ -527,6 +598,9 @@ mod tests {
             behavioral_tags: vec![],
             options: vec![],
             target_collection_id: None,
+            formula: None,
+            rollup: None,
+            total: None,
         };
         let json = serde_json::to_string(&prop).unwrap();
         let back: Property = serde_json::from_str(&json).unwrap();
@@ -543,6 +617,9 @@ mod tests {
             behavioral_tags: vec![BehavioralTag::Required, BehavioralTag::Indexed],
             options: vec![],
             target_collection_id: None,
+            formula: None,
+            rollup: None,
+            total: None,
         };
         let json = serde_json::to_string(&prop).unwrap();
         let back: Property = serde_json::from_str(&json).unwrap();
@@ -564,6 +641,9 @@ mod tests {
             behavioral_tags: vec![],
             options: vec![],
             target_collection_id: Some(target),
+            formula: None,
+            rollup: None,
+            total: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(
@@ -588,6 +668,9 @@ mod tests {
             behavioral_tags: vec![],
             options: vec![],
             target_collection_id: Some(target),
+            formula: None,
+            rollup: None,
+            total: None,
         };
         let json = serde_json::to_string(&prop).unwrap();
         let back: Property = serde_json::from_str(&json).unwrap();
@@ -616,6 +699,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             };
             let json = serde_json::to_value(&prop).unwrap();
             let obj = json.as_object().unwrap();
@@ -980,13 +1066,18 @@ mod tests {
 
     #[test]
     fn validate_value_disabled_types_return_error() {
-        for t in [
-            PropertyType::Formula,
-            PropertyType::Rollup,
-            PropertyType::ApiEmbed,
-        ] {
-            let err = t.validate_value(&serde_json::json!("anything")).unwrap_err();
-            assert!(err.contains("not yet supported"), "type {t:?}: {err}");
+        let err = PropertyType::ApiEmbed
+            .validate_value(&serde_json::json!("anything"))
+            .unwrap_err();
+        assert!(err.contains("not yet supported"), "{err}");
+    }
+
+    #[test]
+    fn computed_types_refuse_every_client_value() {
+        for t in [PropertyType::Formula, PropertyType::Rollup] {
+            for v in [serde_json::json!(1), serde_json::json!("x"), serde_json::json!(true)] {
+                assert!(t.validate_value(&v).is_err(), "{t:?} accepted {v}");
+            }
         }
     }
 
@@ -1010,6 +1101,9 @@ mod tests {
             behavioral_tags: vec![],
             options: vec![],
             target_collection_id: None,
+            formula: None,
+            rollup: None,
+            total: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(json, serde_json::json!({ "name": "Status", "type": "select" }));
@@ -1038,6 +1132,9 @@ mod tests {
                 },
             ],
             target_collection_id: None,
+            formula: None,
+            rollup: None,
+            total: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(

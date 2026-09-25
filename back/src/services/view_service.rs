@@ -1,140 +1,56 @@
-//! Story 2.4: Collection view service — single-default-view per
-//! collection with lazy-create, update-config, and filtered list.
+//! Collection views — named, ordered, freely-created presentations of
+//! one database (`databases/manage-named-views`).
 //!
-//! Layer ordering (architecture.md §Architectural Boundaries):
+//! A view is a `collection-view` block under its collection. It carries
+//! a `name`, a presentation (`viewType`), its own filters / sorts /
+//! group-by, and the columns it hides (`hiddenProperties`). Tab order is
+//! the block's `sort_order`. The collection remembers the open view as
+//! `activeViewId`.
+//!
+//! Every mutation that depends on the set of views (create, duplicate,
+//! reorder, delete, the lazy default) runs under a `FOR UPDATE` lock on
+//! the parent collection, so two concurrent callers cannot both see
+//! "no view yet", both append at the same position, or both delete the
+//! second-to-last view.
+//!
+//! Layer ordering:
 //! ```text
 //! api (rest/collections.rs + graphql/mod.rs)
 //!    ▼
 //! services/view_service (validate + orchestrate)
 //!    ▼
-//! db/blocks::{find_first_collection_view, set_view_config,
-//!             lock_block_in_tx, create_block_in_tx,
-//!             find_first_collection_view_in_tx,
-//!             list_filtered_children_pages, get_block}
-//!    ▼
-//! PostgreSQL
+//! db/blocks (thin SQL primitives, kind-agnostic)
 //! ```
+
+use std::collections::HashSet;
 
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
 use crate::services::collection_service;
+use crate::services::compute_service::{self, Viewer};
+use crate::services::permission_service::PermissionGraph;
+use crate::services::visibility_service;
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
 use devotion_shared::models::property::{Property, PropertyType};
 use devotion_shared::models::view::{Filter, Sort, ViewConfig, ViewType, property_type_label};
+use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// Default properties for a freshly-created `collection-view` block —
-/// mirrors `BlockType::CollectionView::default_properties()` but
-/// inlined here so future additions (e.g. `visibleProperties`)
-/// stay in the service that owns them.
-fn default_view_properties() -> serde_json::Value {
-    serde_json::json!({ "viewType": "table" })
-}
+/// Safety belt on the number of views one database can hold. Real use
+/// is a handful; the cap only bounds the reorder payload and the tab
+/// strip.
+pub const MAX_VIEWS_PER_COLLECTION: usize = 100;
 
-/// Get the collection's default view, lazy-creating one if absent.
-///
-/// Idempotent under concurrency: the parent collection's row is
-/// locked (`SELECT ... FOR UPDATE`) before the existence check, so
-/// two concurrent first-loads serialize and only one INSERT occurs.
-pub async fn get_or_create_default_view(
-    pool: &PgPool,
-    collection_id: Uuid,
-) -> Result<BlockRow, AppError> {
-    // Fast path — a view already exists, no lock needed.
-    if let Some(existing) = blocks::find_first_collection_view(pool, collection_id).await? {
-        return Ok(existing);
-    }
+/// Longest accepted view name, in characters.
+pub const MAX_VIEW_NAME_CHARS: usize = 100;
 
-    // Slow path — lock the parent and check again (another caller
-    // may have created the view between our check and the lock).
-    let mut tx = pool.begin().await?;
-    // Verify the parent is an alive collection — reject with
-    // NotFound (Gap #13) otherwise.
-    let parent = blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
-
-    if let Some(existing) = blocks::find_first_collection_view_in_tx(&mut tx, collection_id).await?
-    {
-        tx.commit().await?;
-        return Ok(existing);
-    }
-
-    // Inherit the parent collection's tier so a view block on a
-    // high-tier collection isn't accidentally created at the weaker
-    // default tier.
-    let tier = if parent.encryption_tier > 0 {
-        parent.encryption_tier
-    } else {
-        DEFAULT_ENCRYPTION_TIER
-    };
-    let created = blocks::create_block_in_tx(
-        &mut tx,
-        "collection-view",
-        Some(collection_id),
-        default_view_properties(),
-        tier,
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(created)
-}
-
-/// Replace the filter / sort / group-by configuration on a view.
-///
-/// Validation (accumulated into a single `VALIDATION_ERROR`):
-/// - Filter `property` must resolve to a schema entry (case-
-///   insensitive); operator must be compatible with the property's
-///   type; value must pass `Filter::validate_value_against`.
-/// - Sort `property` must resolve.
-/// - GroupBy, when set, must resolve AND be of type `Select`.
-pub async fn update_view_config(
-    pool: &PgPool,
-    view_id: Uuid,
-    new_config: ViewConfig,
-) -> Result<BlockRow, AppError> {
-    let view = blocks::get_block(pool, view_id).await?;
-    if view.block_type != BlockType::CollectionView {
-        return Err(AppError::NotFound(format!("Block {view_id} not found")));
-    }
-    let parent_id = view.parent_id.ok_or_else(|| {
-        AppError::NotFound(format!("Block {view_id} not found"))
-    })?;
-    let parent = blocks::get_block(pool, parent_id).await?;
-    if parent.block_type != BlockType::Collection {
-        return Err(AppError::NotFound(format!("Block {view_id} not found")));
-    }
-    let schema = collection_service::parse_schema(&parent.properties)?;
-
-    validate_view_config(&schema, &new_config)?;
-
-    // Serialize the new config — `skip_serializing_if` on the struct
-    // ensures empty Vecs / None group-by are absent from the output.
-    let mut partial = serde_json::to_value(&new_config)
-        .map_err(|e| AppError::internal("Failed to serialize view config", e))?;
-
-    // Story 2.5: `viewType` is serialized OUT when it's the default
-    // (Table) to keep `ViewConfig::default()` round-trip to `{}`, but
-    // the service-layer write MUST always include it — otherwise the
-    // `set_view_config` strip list wipes it from the stored JSONB.
-    // Re-inject the canonical wire string here (snake_case via the
-    // serde rename_all on the enum).
-    if let Some(obj) = partial.as_object_mut() {
-        obj.insert(
-            "viewType".to_string(),
-            serde_json::Value::String(view_type_wire_str(new_config.view_type).to_string()),
-        );
-    }
-
-    blocks::set_view_config(pool, view_id, partial).await
-}
+/// Bound on the `hiddenProperties` list a client may send. Above the
+/// schema's own cap, so a legitimate list never hits it.
+const MAX_HIDDEN_PROPERTIES: usize = 256;
 
 /// Map a `ViewType` enum to its canonical snake_case wire string.
-///
-/// Single source of truth shared by `update_view_config` (which re-injects
-/// `viewType` into the persisted JSONB after the strip-then-merge) and
-/// `get_or_create_collection_view_by_view_type` (which seeds a new view
-/// block's `properties` with this string).
 pub(crate) fn view_type_wire_str(t: ViewType) -> &'static str {
     match t {
         ViewType::Table => "table",
@@ -145,95 +61,375 @@ pub(crate) fn view_type_wire_str(t: ViewType) -> &'static str {
     }
 }
 
-/// Story 2.9 — get or lazy-create the `collection-view` block for a
-/// given (collection, view_type) pair. Mirrors `get_or_create_default_view`'s
-/// fast-path-then-locked-slow-path pattern (see `back/src/db/blocks.rs`
-/// §locked-tx exception in CLAUDE.md).
-///
-/// Idempotent under concurrency: two parallel callers requesting the
-/// same (collection, view_type) converge on a single INSERT — the
-/// `lock_block_in_tx` row-level lock on the parent collection serializes
-/// the conditional insert.
-///
-/// The lazy-created view block carries `properties = { "viewType": "{wire}" }`
-/// (no filters / sorts / groupBy) so an empty config round-trips to `{}`
-/// per `ViewConfig::default()` (Story 2.4 §wire discipline).
-///
-/// **Uniqueness invariant**: at most one alive `collection-view` per
-/// `(parent_id, viewType)`. Enforced HERE (service-layer locked check),
-/// NOT via a partial unique index on the JSONB column — adding a
-/// functional index `(parent_id, (properties->>'viewType')) WHERE alive
-/// AND type = 'collection-view'` is feasible but adds a migration and a
-/// per-row JSONB extraction on every block write. The cost isn't
-/// justified when the locked check already closes the race.
-pub async fn get_or_create_collection_view_by_view_type(
-    pool: &PgPool,
-    collection_id: Uuid,
-    view_type: ViewType,
-) -> Result<BlockRow, AppError> {
-    let wire = view_type_wire_str(view_type);
-
-    // Fast path — a matching view already exists, no lock needed.
-    if let Some(existing) =
-        blocks::find_collection_view_by_view_type(pool, collection_id, wire).await?
-    {
-        return Ok(existing);
+/// Default name of a new view: its presentation, as the old fixed tabs
+/// labelled it (migration 013 names pre-existing views the same way).
+pub(crate) fn view_type_label(t: ViewType) -> &'static str {
+    match t {
+        ViewType::Table => "Table",
+        ViewType::Kanban => "Kanban",
+        ViewType::Calendar => "Calendar",
+        ViewType::Gallery => "Gallery",
+        ViewType::Timeline => "Timeline",
     }
+}
 
-    // Slow path — lock the parent and check again (a concurrent caller
-    // may have inserted the matching view between our check and the lock).
-    let mut tx = pool.begin().await?;
-    let parent = blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
-
-    if let Some(existing) =
-        blocks::find_collection_view_by_view_type_in_tx(&mut tx, collection_id, wire).await?
-    {
-        tx.commit().await?;
-        return Ok(existing);
+/// Trim and validate a user-supplied view name.
+fn normalize_view_name(raw: &str) -> Result<String, AppError> {
+    let name = raw.trim();
+    if name.is_empty() {
+        return Err(AppError::ValidationError("View name cannot be empty".into()));
     }
+    if name.chars().any(char::is_control) {
+        return Err(AppError::ValidationError(
+            "View name cannot contain control characters".into(),
+        ));
+    }
+    if name.chars().count() > MAX_VIEW_NAME_CHARS {
+        return Err(AppError::ValidationError(format!(
+            "View name exceeds {MAX_VIEW_NAME_CHARS} characters"
+        )));
+    }
+    Ok(name.to_string())
+}
 
-    // Inherit the parent's encryption tier (matches `get_or_create_default_view`).
-    let tier = if parent.encryption_tier > 0 {
+/// Name given to a duplicate: "<name> (copy)", clipped so it still fits.
+fn copy_name(original: &str) -> String {
+    const SUFFIX: &str = " (copy)";
+    let keep = MAX_VIEW_NAME_CHARS - SUFFIX.chars().count();
+    let base: String = original.chars().take(keep).collect();
+    format!("{}{SUFFIX}", base.trim_end())
+}
+
+/// A view block inherits its collection's tier so a view on a high-tier
+/// database is never created at the weaker default.
+fn inherited_tier(parent: &BlockRow) -> i16 {
+    if parent.encryption_tier > 0 {
         parent.encryption_tier
     } else {
         DEFAULT_ENCRYPTION_TIER
+    }
+}
+
+fn check_room(existing: usize) -> Result<(), AppError> {
+    if existing >= MAX_VIEWS_PER_COLLECTION {
+        return Err(AppError::ValidationError(format!(
+            "A database holds at most {MAX_VIEWS_PER_COLLECTION} views"
+        )));
+    }
+    Ok(())
+}
+
+/// Insert a view block at `sort_order` inside the caller's locked tx.
+async fn insert_view_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    parent: &BlockRow,
+    properties: serde_json::Value,
+    sort_order: f64,
+) -> Result<BlockRow, AppError> {
+    let created = blocks::create_block_in_tx(
+        tx,
+        "collection-view",
+        Some(parent.id),
+        properties,
+        inherited_tier(parent),
+    )
+    .await?;
+    if sort_order == created.sort_order {
+        return Ok(created);
+    }
+    blocks::set_block_sort_order_in_tx(tx, created.id, sort_order).await
+}
+
+/// Load a view and its collection id. Anything that is not an alive
+/// `collection-view` with a parent is the same `NotFound` as a missing
+/// block (no existence leak).
+async fn load_view(pool: &PgPool, view_id: Uuid) -> Result<(BlockRow, Uuid), AppError> {
+    let view = blocks::get_block(pool, view_id).await?;
+    if view.block_type != BlockType::CollectionView {
+        return Err(AppError::NotFound(format!("Block {view_id} not found")));
+    }
+    let parent_id = view
+        .parent_id
+        .ok_or_else(|| AppError::NotFound(format!("Block {view_id} not found")))?;
+    Ok((view, parent_id))
+}
+
+async fn ensure_collection(pool: &PgPool, collection_id: Uuid) -> Result<BlockRow, AppError> {
+    let collection = blocks::get_block(pool, collection_id).await?;
+    if collection.block_type != BlockType::Collection {
+        return Err(AppError::NotFound(format!("Block {collection_id} not found")));
+    }
+    Ok(collection)
+}
+
+/// Every view of a collection, in tab order. A collection with no view
+/// at all (never opened, or created before views existed) gets a
+/// default "Table" view on first read, so the caller always has one to
+/// open.
+///
+/// New view blocks are registered in the permission graph after the
+/// commit (single write source: SQL first, graph second); without it the
+/// view would be invisible to the access gate until the next boot.
+pub async fn list_views(
+    pool: &PgPool,
+    graph: &PermissionGraph,
+    collection_id: Uuid,
+) -> Result<Vec<BlockRow>, AppError> {
+    ensure_collection(pool, collection_id).await?;
+    let views = blocks::list_collection_views(pool, collection_id).await?;
+    if !views.is_empty() {
+        return Ok(views);
+    }
+
+    let mut tx = pool.begin().await?;
+    let parent = blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
+    let views = blocks::list_collection_views_in_tx(&mut tx, collection_id).await?;
+    if !views.is_empty() {
+        tx.commit().await?;
+        return Ok(views);
+    }
+    let properties = serde_json::json!({
+        "viewType": view_type_wire_str(ViewType::Table),
+        "name": view_type_label(ViewType::Table),
+    });
+    let created = insert_view_in_tx(&mut tx, &parent, properties, 0.0).await?;
+    tx.commit().await?;
+    graph.add_block(created.id, Some(collection_id)).await;
+    Ok(vec![created])
+}
+
+/// Append a new, unconfigured view at the end of the tab strip. `name`
+/// defaults to the presentation's label.
+pub async fn create_view(
+    pool: &PgPool,
+    graph: &PermissionGraph,
+    collection_id: Uuid,
+    view_type: ViewType,
+    name: Option<&str>,
+) -> Result<BlockRow, AppError> {
+    let name = match name {
+        Some(raw) => normalize_view_name(raw)?,
+        None => view_type_label(view_type).to_string(),
     };
-    let properties = serde_json::json!({ "viewType": wire });
+
+    let mut tx = pool.begin().await?;
+    let parent = blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
+    let views = blocks::list_collection_views_in_tx(&mut tx, collection_id).await?;
+    check_room(views.len())?;
+    let sort_order = views.last().map(|v| v.sort_order + 1.0).unwrap_or(0.0);
+    let properties = serde_json::json!({
+        "viewType": view_type_wire_str(view_type),
+        "name": name,
+    });
+    let created = insert_view_in_tx(&mut tx, &parent, properties, sort_order).await?;
+    tx.commit().await?;
+    graph.add_block(created.id, Some(collection_id)).await;
+    Ok(created)
+}
+
+/// Rename a view. Only the `name` key is written; configuration keys
+/// are left alone.
+pub async fn rename_view(pool: &PgPool, view_id: Uuid, name: &str) -> Result<BlockRow, AppError> {
+    let name = normalize_view_name(name)?;
+    load_view(pool, view_id).await?;
+    blocks::merge_block_properties(pool, view_id, serde_json::json!({ "name": name })).await
+}
+
+/// Copy a view — presentation, filters, sorts, group-by, hidden
+/// columns — into a new view placed right after it.
+pub async fn duplicate_view(
+    pool: &PgPool,
+    graph: &PermissionGraph,
+    view_id: Uuid,
+) -> Result<BlockRow, AppError> {
+    let (_, collection_id) = load_view(pool, view_id).await?;
+
+    let mut tx = pool.begin().await?;
+    let parent = blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
+    let views = blocks::list_collection_views_in_tx(&mut tx, collection_id).await?;
+    // Re-read under the lock: the source may have been deleted since.
+    let source_pos = views
+        .iter()
+        .position(|v| v.id == view_id)
+        .ok_or_else(|| AppError::NotFound(format!("Block {view_id} not found")))?;
+    check_room(views.len())?;
+
+    let source = &views[source_pos];
+    let mut properties = source.properties.clone();
+    let source_name = source
+        .properties
+        .get("name")
+        .and_then(|n| n.as_str())
+        .unwrap_or("Untitled view")
+        .to_string();
+    if let Some(obj) = properties.as_object_mut() {
+        obj.insert("name".into(), serde_json::Value::String(copy_name(&source_name)));
+    }
     let created = blocks::create_block_in_tx(
         &mut tx,
         "collection-view",
         Some(collection_id),
         properties,
-        tier,
+        inherited_tier(&parent),
+    )
+    .await?;
+
+    let mut order: Vec<Uuid> = views.iter().map(|v| v.id).collect();
+    order.insert(source_pos + 1, created.id);
+    blocks::set_sort_orders_in_tx(&mut tx, &order).await?;
+    tx.commit().await?;
+    graph.add_block(created.id, Some(collection_id)).await;
+    blocks::get_block(pool, created.id).await
+}
+
+/// Put a collection's views in the given order. `ordered` must name
+/// every alive view of this collection exactly once — a partial list, a
+/// duplicate, or a view from another database is refused, so a stale
+/// client can never silently drop or steal a view.
+pub async fn reorder_views(
+    pool: &PgPool,
+    collection_id: Uuid,
+    ordered: &[Uuid],
+) -> Result<Vec<BlockRow>, AppError> {
+    if ordered.len() > MAX_VIEWS_PER_COLLECTION {
+        return Err(AppError::ValidationError(format!(
+            "A database holds at most {MAX_VIEWS_PER_COLLECTION} views"
+        )));
+    }
+    let mut tx = pool.begin().await?;
+    blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
+    let views = blocks::list_collection_views_in_tx(&mut tx, collection_id).await?;
+    let current: HashSet<Uuid> = views.iter().map(|v| v.id).collect();
+    let requested: HashSet<Uuid> = ordered.iter().copied().collect();
+    if requested.len() != ordered.len() || requested != current {
+        return Err(AppError::ValidationError(
+            "viewIds must list every view of this database exactly once".into(),
+        ));
+    }
+    blocks::set_sort_orders_in_tx(&mut tx, ordered).await?;
+    tx.commit().await?;
+    blocks::list_collection_views(pool, collection_id).await
+}
+
+/// Move a view to the trash. The last view of a database cannot be
+/// deleted (there must always be something to open). If the deleted
+/// view was the remembered one, the memory is cleared in the same
+/// transaction and the database reopens on its first view.
+pub async fn delete_view(pool: &PgPool, view_id: Uuid) -> Result<(), AppError> {
+    let (_, collection_id) = load_view(pool, view_id).await?;
+
+    let mut tx = pool.begin().await?;
+    blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
+    let views = blocks::list_collection_views_in_tx(&mut tx, collection_id).await?;
+    if !views.iter().any(|v| v.id == view_id) {
+        return Err(AppError::NotFound(format!("Block {view_id} not found")));
+    }
+    if views.len() <= 1 {
+        return Err(AppError::ValidationError(
+            "A database must keep at least one view".into(),
+        ));
+    }
+    blocks::soft_delete_leaf_in_tx(&mut tx, view_id).await?;
+    blocks::remove_property_key_if_equals_in_tx(
+        &mut tx,
+        collection_id,
+        "activeViewId",
+        &view_id.to_string(),
     )
     .await?;
     tx.commit().await?;
-    Ok(created)
+    Ok(())
 }
 
-/// Story 2.9 — atomically update the collection's `properties.activeViewType`,
-/// preserving every other key. Mirrors `set_view_config`'s strip-then-merge
-/// idiom so a concurrent schema mutation isn't clobbered by this PATCH.
-///
-/// Returns `NotFound` (Gap #13 — same shape as a missing block, no 403
-/// leak) when the target id is absent OR not an alive `collection`.
-pub async fn set_collection_active_view_type(
+/// Remember `view_id` as the open view of `collection_id`. The view must
+/// be an alive view of THIS collection; anything else is `NotFound`.
+pub async fn set_active_view(
     pool: &PgPool,
     collection_id: Uuid,
-    view_type: ViewType,
+    view_id: Uuid,
 ) -> Result<BlockRow, AppError> {
-    // Type-check first — keeps the error shape consistent with Gap #13.
-    let collection = blocks::get_block(pool, collection_id).await?;
-    if collection.block_type != BlockType::Collection {
-        return Err(AppError::NotFound(format!(
-            "Block {collection_id} not found"
+    ensure_collection(pool, collection_id).await?;
+    let belongs = match load_view(pool, view_id).await {
+        Ok((_, parent)) => parent == collection_id,
+        Err(AppError::NotFound(_)) => false,
+        Err(e) => return Err(e),
+    };
+    if !belongs {
+        return Err(AppError::NotFound(format!("Block {view_id} not found")));
+    }
+    let partial = serde_json::json!({ "activeViewId": view_id.to_string() });
+    blocks::set_collection_active_view_raw(pool, collection_id, partial).await
+}
+
+/// Replace the filter / sort / group-by configuration and the hidden
+/// columns of a view.
+///
+/// Validation (accumulated into a single `VALIDATION_ERROR`):
+/// - Filter `property` must resolve to a schema entry (case-
+///   insensitive); operator must be compatible with the property's
+///   type; value must pass `Filter::validate_value_against`.
+/// - Sort `property` must resolve.
+/// - GroupBy, when set, must resolve AND be of the type the
+///   presentation groups by.
+///
+/// Hidden columns are display-only and deliberately lenient: names that
+/// no longer resolve are dropped instead of refused, so a column deleted
+/// since cannot make every later filter edit fail. The title column is
+/// never hidden.
+pub async fn update_view_config(
+    pool: &PgPool,
+    view_id: Uuid,
+    new_config: ViewConfig,
+    hidden_properties: Vec<String>,
+) -> Result<BlockRow, AppError> {
+    let (_, parent_id) = load_view(pool, view_id).await?;
+    let parent = blocks::get_block(pool, parent_id).await?;
+    if parent.block_type != BlockType::Collection {
+        return Err(AppError::NotFound(format!("Block {view_id} not found")));
+    }
+    let schema = collection_service::parse_schema(&parent.properties)?;
+
+    validate_view_config(&schema, &new_config)?;
+    if hidden_properties.len() > MAX_HIDDEN_PROPERTIES {
+        return Err(AppError::ValidationError(format!(
+            "hiddenProperties exceeds {MAX_HIDDEN_PROPERTIES} entries"
         )));
     }
+    let hidden = canonical_hidden_properties(&schema, &hidden_properties);
 
-    let wire = view_type_wire_str(view_type);
-    let partial = serde_json::json!({ "activeViewType": wire });
+    // Serialize the new config — `skip_serializing_if` on the struct
+    // ensures empty Vecs / None group-by are absent from the output.
+    let mut partial = serde_json::to_value(&new_config)
+        .map_err(|e| AppError::internal("Failed to serialize view config", e))?;
 
-    blocks::set_collection_active_view_type_raw(pool, collection_id, partial).await
+    // `viewType` is serialized OUT when it's the default (Table) to keep
+    // `ViewConfig::default()` round-trip to `{}`, but the write MUST
+    // always include it — otherwise the `set_view_config` strip list
+    // wipes it from the stored JSONB.
+    if let Some(obj) = partial.as_object_mut() {
+        obj.insert(
+            "viewType".to_string(),
+            serde_json::Value::String(view_type_wire_str(new_config.view_type).to_string()),
+        );
+        if !hidden.is_empty() {
+            obj.insert("hiddenProperties".to_string(), serde_json::json!(hidden));
+        }
+    }
+
+    blocks::set_view_config(pool, view_id, partial).await
+}
+
+/// Resolve hidden column names against the schema: canonical casing,
+/// no duplicates, unknown names and the title column (first property)
+/// dropped, schema order.
+fn canonical_hidden_properties(schema: &[Property], requested: &[String]) -> Vec<String> {
+    let wanted: HashSet<String> = requested.iter().map(|n| n.to_lowercase()).collect();
+    schema
+        .iter()
+        .skip(1)
+        .filter(|p| wanted.contains(&p.name.to_lowercase()))
+        .map(|p| p.name.clone())
+        .collect()
 }
 
 /// List the filtered entries of a collection for the given view
@@ -241,20 +437,21 @@ pub async fn set_collection_active_view_type(
 /// current schema — a stale subscription-driven refetch can carry a
 /// config whose properties have since been renamed/removed.
 ///
-/// Empty-config fast-path (AC3): when `filters`, `sorts`, and
-/// `group_by` are all unset, delegate to Story 2.3's
-/// `collection_service::list_entries` directly — reproduces Story 2.3's
-/// codepath (including its type-check) bit-identically, independent of
-/// the new SQL builder. Every non-resolver caller (tests, future REST
-/// endpoints) traverses the same fast-path this way.
+/// Rows come back as `viewer` may see them: Relation links to entries
+/// they cannot read are stripped (and read as empty by filters and
+/// sorts) before any computed value is evaluated.
+///
+/// compute-columns: Formula / Rollup values are computed for `viewer`
+/// and written into each row's `values`. Filters on computed columns
+/// run in memory after the SQL pass; a sort on a computed column moves
+/// the whole ordering in memory (`compute_service::sort_entries`, same
+/// empties-last rule as the SQL builder).
 pub async fn list_filtered_entries(
     pool: &PgPool,
+    viewer: &Viewer,
     collection_id: Uuid,
     config: &ViewConfig,
 ) -> Result<Vec<BlockRow>, AppError> {
-    if config.is_default() {
-        return collection_service::list_entries(pool, collection_id).await;
-    }
     let collection = blocks::get_block(pool, collection_id).await?;
     if collection.block_type != BlockType::Collection {
         return Err(AppError::NotFound(format!(
@@ -262,22 +459,90 @@ pub async fn list_filtered_entries(
         )));
     }
     let schema = collection_service::parse_schema(&collection.properties)?;
-    validate_view_config(&schema, config)?;
-    blocks::list_filtered_children_pages(pool, collection_id, &schema, config).await
+    if !config.is_default() {
+        validate_view_config(&schema, config)?;
+    }
+
+    let resolve = |name: &str| -> Option<&Property> {
+        let lower = name.to_lowercase();
+        schema.iter().find(|p| p.name.to_lowercase() == lower)
+    };
+    let is_computed =
+        |name: &str| resolve(name).is_some_and(|p| p.property_type.is_computed());
+    let (computed_filters, stored_filters): (Vec<Filter>, Vec<Filter>) = config
+        .filters
+        .iter()
+        .cloned()
+        .partition(|f| is_computed(&f.property));
+    let sort_in_memory = config.sorts.iter().any(|s| is_computed(&s.property));
+    let stored_config = ViewConfig {
+        view_type: config.view_type,
+        filters: stored_filters,
+        sorts: if sort_in_memory { vec![] } else { config.sorts.clone() },
+        group_by: config.group_by.clone(),
+    };
+
+    // access/hide-inaccessible-objects: the SQL filters and sorts read a
+    // link to an entry the viewer cannot see as an empty cell, and the
+    // rows lose such links before anything is computed from them — so a
+    // formula, a rollup, an in-memory filter or a total never counts or
+    // reveals what the viewer cannot read.
+    let rows = if stored_config.is_default() {
+        blocks::list_children_pages(pool, collection_id).await?
+    } else {
+        let masked = visibility_service::hidden_relation_targets(
+            pool,
+            &viewer.graph,
+            &viewer.caller,
+            collection_id,
+            &stored_config,
+        )
+        .await?;
+        blocks::list_filtered_children_pages_masked(
+            pool,
+            collection_id,
+            &schema,
+            &stored_config,
+            &masked,
+        )
+        .await?
+    };
+    let mut rows =
+        visibility_service::hide_unreadable_relations(pool, &viewer.graph, &viewer.caller, rows)
+            .await?;
+    compute_service::compute_entries(pool, viewer, &schema, &mut rows).await?;
+
+    if !computed_filters.is_empty() {
+        let resolved: Vec<(String, &Filter)> = computed_filters
+            .iter()
+            .filter_map(|f| resolve(&f.property).map(|p| (p.name.clone(), f)))
+            .collect();
+        rows.retain(|row| {
+            resolved.iter().all(|(name, f)| {
+                compute_service::matches_filter(
+                    compute_service::cell(row, name),
+                    f.operator,
+                    f.value.as_ref(),
+                )
+            })
+        });
+    }
+    if sort_in_memory {
+        compute_service::sort_entries(&schema, &mut rows, config.group_by.as_deref(), &config.sorts);
+    }
+    Ok(rows)
 }
 
-/// `list_filtered_entries`, with the Relation values in
-/// `masked_values` read as empty cells by the filters and the sort
-/// (see `db::blocks::list_filtered_children_pages_masked`).
-pub async fn list_filtered_entries_masked(
+/// compute-columns — footer totals of a collection: for every column
+/// that declares a `total`, the aggregate over the rows the given
+/// filters keep (the rows the Table view shows). Keyed by canonical
+/// column name.
+pub async fn collection_totals(
     pool: &PgPool,
+    viewer: &Viewer,
     collection_id: Uuid,
-    config: &ViewConfig,
-    masked_values: &[String],
-) -> Result<Vec<BlockRow>, AppError> {
-    if config.is_default() {
-        return collection_service::list_entries(pool, collection_id).await;
-    }
+    filters: Vec<Filter>,
+) -> Result<serde_json::Map<String, Value>, AppError> {
     let collection = blocks::get_block(pool, collection_id).await?;
     if collection.block_type != BlockType::Collection {
         return Err(AppError::NotFound(format!(
@@ -285,9 +550,25 @@ pub async fn list_filtered_entries_masked(
         )));
     }
     let schema = collection_service::parse_schema(&collection.properties)?;
-    validate_view_config(&schema, config)?;
-    blocks::list_filtered_children_pages_masked(pool, collection_id, &schema, config, masked_values)
-        .await
+    let mut out = serde_json::Map::new();
+    if !schema.iter().any(|p| p.total.is_some()) {
+        return Ok(out);
+    }
+    let config = ViewConfig {
+        filters,
+        ..ViewConfig::default()
+    };
+    let rows = list_filtered_entries(pool, viewer, collection_id, &config).await?;
+    for p in &schema {
+        if let Some(f) = p.total {
+            let v = compute_service::aggregate(
+                rows.iter().map(|r| compute_service::cell(r, &p.name)),
+                f,
+            );
+            out.insert(p.name.clone(), v);
+        }
+    }
+    Ok(out)
 }
 
 /// Validate a view config against a schema; accumulate all errors
@@ -397,6 +678,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Amount".to_string(),
@@ -406,6 +690,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Due".to_string(),
@@ -415,6 +702,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Status".to_string(),
@@ -424,6 +714,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
         ]
     }
@@ -605,13 +898,6 @@ mod tests {
     }
 
     #[test]
-    fn default_view_properties_omits_empty_collections() {
-        let props = default_view_properties();
-        // Bit-identical to the BlockType::CollectionView default.
-        assert_eq!(props, serde_json::json!({ "viewType": "table" }));
-    }
-
-    #[test]
     fn validate_view_config_accepts_is_empty_without_value() {
         let schema = schema_fixture();
         let config = ViewConfig {
@@ -661,6 +947,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Status".to_string(),
@@ -670,6 +959,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Due".to_string(),
@@ -679,6 +971,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
         ]
     }

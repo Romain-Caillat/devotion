@@ -25,11 +25,10 @@ import {
   type EntryValues,
   type Property,
   type ViewConfig,
-  type ViewType,
 } from '@/lib/types'
 import { blockTitle, errorMessage } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
-import { parseSchema } from './schema'
+import { parseSchema, rollupSourceIds } from './schema'
 import { DatabaseToolbar } from './DatabaseToolbar'
 import { ActiveFilterChips } from './ActiveFilterChips'
 import { PropertyEditor } from './PropertyEditor'
@@ -58,9 +57,9 @@ interface TimelineViewProps {
   /** Story 2.9: parent-owned view block for this viewType. */
   viewBlock: Block
   onCollectionUpdated: (block: Block) => void
-  /** Notifies the parent DatabaseView immediately when the user
-   *  toggles the view type via the toolbar. */
-  onViewTypeChange?: (next: ViewType) => void
+  /** `databases/manage-named-views` — the strip of named views,
+   *  owned by `DatabaseView` and rendered at the head of the toolbar. */
+  viewTabs?: ReactNode
   /** Story 2.9: bubble PATCH-success blocks back to the parent's cache. */
   onViewBlockChanged?: (updated: Block) => void
   /** Pushes a freshly-created entry into App.tsx's global `pages`
@@ -95,7 +94,7 @@ export function TimelineView({
   collection,
   viewBlock,
   onCollectionUpdated,
-  onViewTypeChange,
+  viewTabs,
   onViewBlockChanged,
   onEntryCreated,
   readOnly = false,
@@ -105,6 +104,11 @@ export function TimelineView({
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
     [collection.properties],
+  )
+  // compute-columns — refetch when a database our rollups read changes.
+  const rollupSources = useMemo(
+    () => (schemaResult.kind === 'ok' ? rollupSourceIds(schemaResult.value) : new Set<string>()),
+    [schemaResult],
   )
 
   // Story 2.9 — viewBlock is parent-owned. Seed local viewConfig
@@ -135,25 +139,13 @@ export function TimelineView({
 
   const navigate = useNavigate()
 
-  // Initialised to `null` so the very first user toggle from any
-  // persisted viewType propagates to the parent (Story 2.7 review
-  // patch precedent at GalleryView.tsx:100).
-  const prevViewTypeRef = useRef<ViewConfig['viewType'] | null>(null)
-  const userChangeViewConfig = useCallback(
-    (next: ViewConfig) => {
-      localDirty.current = true
-      // Notify parent OUTSIDE the setState updater (Story 2.5 / 2.6 / 2.7
-      // precedent — calling the parent setter from inside the updater
-      // triggers React's "Cannot update a component while rendering"
-      // warning under StrictMode).
-      if (next.viewType !== prevViewTypeRef.current) {
-        prevViewTypeRef.current = next.viewType
-        onViewTypeChange?.(next.viewType)
-      }
-      setViewConfig(next)
-    },
-    [onViewTypeChange],
-  )
+  /** Entry point for user-initiated config edits (toolbar popovers,
+   *  chip removal). Marks the config as dirty so the debounced PATCH
+   *  can fire. */
+  const userChangeViewConfig = useCallback((next: ViewConfig) => {
+    localDirty.current = true
+    setViewConfig(next)
+  }, [])
 
   // Story 2.9 — sync local viewConfig from parent-pushed viewBlock.
   useEffect(() => {
@@ -207,13 +199,18 @@ export function TimelineView({
     useCallback(
       (event) => {
         // Story 2.9 — filter at the client edge; closes the N×M fan-out.
-        if (event.collectionId && event.collectionId !== collection.id) return
+        if (
+          event.collectionId &&
+          event.collectionId !== collection.id &&
+          !rollupSources.has(event.collectionId)
+        )
+          return
         if (event.blockType === 'page') {
           if (localDirty.current) return
           void refetchEntries()
         }
       },
-      [collection.id, refetchEntries],
+      [collection.id, refetchEntries, rollupSources],
     ),
   )
 
@@ -234,6 +231,7 @@ export function TimelineView({
     },
     [viewConfig, viewBlock, onViewBlockChanged],
     400,
+    { flushOnUnmount: true },
   )
 
   // Schema may be malformed; fall back so all hooks stay unconditional.
@@ -599,6 +597,7 @@ export function TimelineView({
               schema={schema}
               config={viewConfig}
               onConfigChange={userChangeViewConfig}
+              viewTabs={viewTabs}
             />
             <PropertyEditor
               collectionId={collection.id}

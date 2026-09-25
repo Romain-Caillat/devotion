@@ -70,6 +70,18 @@ async fn setup_pool() -> Option<PgPool> {
     connect_pool("collections").await
 }
 
+/// The collection's first view (created on first read when it has none),
+/// the way the frontend obtains it.
+async fn default_view(
+    pool: &PgPool,
+    collection_id: uuid::Uuid,
+) -> Result<devotion_back::db::blocks::BlockRow, devotion_back::error::AppError> {
+    let graph = devotion_back::services::permission_service::PermissionGraph::empty();
+    devotion_back::services::view_service::list_views(pool, &graph, collection_id)
+        .await
+        .map(|mut views| views.remove(0))
+}
+
 fn add_property_request(id: &str, name: &str, property_type: &str) -> Request<Body> {
     Request::builder()
         .method("POST")
@@ -312,7 +324,7 @@ async fn graphql_block_query_returns_collection_schema() {
         vec![],
         vec![],
         vec![],
-            None,
+            None, None, None,
     )
     .await
     .unwrap();
@@ -451,7 +463,7 @@ async fn add_property_rejects_disabled_type() {
         .unwrap();
 
     let app = app(pool);
-    for disabled in ["formula", "rollup", "api-embed"] {
+    for disabled in ["api-embed"] {
         let response = app
             .clone()
             .oneshot(add_property_request(
@@ -614,7 +626,7 @@ async fn add_property_rejects_when_schema_full() {
             vec![],
             vec![],
             vec![],
-        None,
+        None, None, None,
         )
         .await
         .unwrap();
@@ -668,7 +680,7 @@ async fn add_property_concurrent_calls_serialize_via_for_update_lock() {
                 vec![],
                 vec![],
                 vec![],
-            None,
+            None, None, None,
             )
             .await
         }));
@@ -746,6 +758,7 @@ async fn schema_cannot_be_patched_through_generic_block_endpoint() {
         &pool,
         collection.id,
         serde_json::json!({ "schema": [{ "name": "Bypass", "type": "text" }] }),
+        None,
     )
     .await;
     assert!(matches!(
@@ -827,7 +840,7 @@ async fn update_property_tags_round_trip() {
         vec![],
         vec![],
         vec![],
-            None,
+            None, None, None,
     )
     .await
     .unwrap();
@@ -915,7 +928,7 @@ async fn update_property_tags_replaces_not_merges() {
         vec![],
         vec![],
         vec![],
-        None,
+        None, None, None,
     )
     .await
     .unwrap();
@@ -992,7 +1005,7 @@ async fn update_property_tags_preserves_name_and_type() {
         vec![],
         vec![],
         vec![],
-            None,
+            None, None, None,
     )
     .await
     .unwrap();
@@ -1327,7 +1340,7 @@ async fn setup_collection_with_schema(pool: &PgPool) -> uuid::Uuid {
             vec![],
             vec![],
             vec![],
-            None,
+            None, None, None,
         )
         .await
         .unwrap();
@@ -1793,10 +1806,14 @@ async fn list_entries_returns_direct_children_only() {
     .await
     .unwrap();
 
-    let entries =
-        devotion_back::services::collection_service::list_entries(&pool, collection_id)
-            .await
-            .unwrap();
+    let entries = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        &common::test_viewer(&pool).await,
+        collection_id,
+        &devotion_shared::models::view::ViewConfig::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         entries.len(),
         3,
@@ -1879,7 +1896,7 @@ async fn setup_rich_collection(pool: &PgPool) -> uuid::Uuid {
             vec![],
             vec![],
             vec![],
-            None,
+            None, None, None,
         )
         .await
         .unwrap();
@@ -1913,20 +1930,14 @@ async fn default_view_lazy_creates_one_per_collection() {
     };
     let collection_id = setup_rich_collection(&pool).await;
 
-    let view1 = devotion_back::services::view_service::get_or_create_default_view(
-        &pool,
-        collection_id,
-    )
+    let view1 = default_view(&pool, collection_id)
     .await
     .unwrap();
     assert_eq!(view1.block_type.to_string(), "collection-view");
     assert_eq!(view1.parent_id, Some(collection_id));
 
     // Second call returns the SAME view.
-    let view2 = devotion_back::services::view_service::get_or_create_default_view(
-        &pool,
-        collection_id,
-    )
+    let view2 = default_view(&pool, collection_id)
     .await
     .unwrap();
     assert_eq!(view1.id, view2.id);
@@ -1944,7 +1955,7 @@ async fn default_view_concurrent_creates_only_once() {
     for _ in 0..5 {
         let p = pool.clone();
         handles.push(tokio::spawn(async move {
-            devotion_back::services::view_service::get_or_create_default_view(&p, collection_id)
+            default_view(&p, collection_id)
                 .await
                 .unwrap()
         }));
@@ -1968,9 +1979,7 @@ async fn default_view_rejects_non_collection_parent() {
     let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
-    let err = devotion_back::services::view_service::get_or_create_default_view(
-        &pool, page.id,
-    )
+    let err = default_view(&pool, page.id)
     .await
     .err()
     .unwrap();
@@ -1984,10 +1993,7 @@ async fn update_view_config_persists_filters() {
         return;
     };
     let collection_id = setup_rich_collection(&pool).await;
-    let view = devotion_back::services::view_service::get_or_create_default_view(
-        &pool,
-        collection_id,
-    )
+    let view = default_view(&pool, collection_id)
     .await
     .unwrap();
 
@@ -2020,10 +2026,7 @@ async fn update_view_config_rejects_orphan_property() {
         return;
     };
     let collection_id = setup_rich_collection(&pool).await;
-    let view = devotion_back::services::view_service::get_or_create_default_view(
-        &pool,
-        collection_id,
-    )
+    let view = default_view(&pool, collection_id)
     .await
     .unwrap();
 
@@ -2051,10 +2054,7 @@ async fn update_view_config_rejects_incompatible_operator() {
         return;
     };
     let collection_id = setup_rich_collection(&pool).await;
-    let view = devotion_back::services::view_service::get_or_create_default_view(
-        &pool,
-        collection_id,
-    )
+    let view = default_view(&pool, collection_id)
     .await
     .unwrap();
 
@@ -2083,10 +2083,7 @@ async fn update_view_config_rejects_groupby_on_non_select() {
         return;
     };
     let collection_id = setup_rich_collection(&pool).await;
-    let view = devotion_back::services::view_service::get_or_create_default_view(
-        &pool,
-        collection_id,
-    )
+    let view = default_view(&pool, collection_id)
     .await
     .unwrap();
 
@@ -2111,10 +2108,7 @@ async fn update_view_config_accumulates_errors() {
         return;
     };
     let collection_id = setup_rich_collection(&pool).await;
-    let view = devotion_back::services::view_service::get_or_create_default_view(
-        &pool,
-        collection_id,
-    )
+    let view = default_view(&pool, collection_id)
     .await
     .unwrap();
 
@@ -2148,10 +2142,7 @@ async fn update_view_config_empty_clears_prior_state() {
         return;
     };
     let collection_id = setup_rich_collection(&pool).await;
-    let view = devotion_back::services::view_service::get_or_create_default_view(
-        &pool,
-        collection_id,
-    )
+    let view = default_view(&pool, collection_id)
     .await
     .unwrap();
 
@@ -2231,6 +2222,7 @@ async fn filtered_entries_text_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2253,6 +2245,7 @@ async fn filtered_entries_text_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2273,6 +2266,7 @@ async fn filtered_entries_text_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2293,6 +2287,7 @@ async fn filtered_entries_text_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2330,6 +2325,7 @@ async fn filtered_entries_number_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2350,6 +2346,7 @@ async fn filtered_entries_number_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2370,6 +2367,7 @@ async fn filtered_entries_number_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2411,6 +2409,7 @@ async fn filtered_entries_date_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2453,6 +2452,7 @@ async fn filtered_entries_boolean_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2502,6 +2502,7 @@ async fn filtered_entries_multi_select_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2522,6 +2523,7 @@ async fn filtered_entries_multi_select_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2542,6 +2544,7 @@ async fn filtered_entries_multi_select_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2597,6 +2600,7 @@ async fn filtered_entries_combines_multiple_filters_with_and() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2633,6 +2637,7 @@ async fn sorted_entries_single_sort_desc() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2683,6 +2688,7 @@ async fn sorted_entries_multi_sort() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2694,36 +2700,6 @@ async fn sorted_entries_multi_sort() {
         .collect();
     // Status "paid" < "pending" (ASCII). Within paid: high=200 first (desc).
     assert_eq!(titles, vec!["paid_high", "paid_low", "pending_mid"]);
-}
-
-#[tokio::test]
-async fn sorted_entries_empty_config_matches_story_23() {
-    let Some(pool) = setup_pool().await else {
-        return;
-    };
-    let collection_id = setup_rich_collection(&pool).await;
-    for title in ["a", "b", "c"] {
-        seed_entry(&pool, collection_id, title, serde_json::json!({})).await;
-    }
-
-    // Empty config via list_filtered_entries.
-    let config = devotion_shared::models::view::ViewConfig::default();
-    let filtered = devotion_back::services::view_service::list_filtered_entries(
-        &pool,
-        collection_id,
-        &config,
-    )
-    .await
-    .unwrap();
-
-    // Compare with Story 2.3 list_entries.
-    let entries = devotion_back::services::collection_service::list_entries(&pool, collection_id)
-        .await
-        .unwrap();
-
-    let f_ids: Vec<_> = filtered.iter().map(|r| r.id).collect();
-    let e_ids: Vec<_> = entries.iter().map(|r| r.id).collect();
-    assert_eq!(f_ids, e_ids, "empty-config order must match Story 2.3");
 }
 
 #[tokio::test]
@@ -2756,6 +2732,7 @@ async fn grouped_entries_orders_by_group_first() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2817,10 +2794,7 @@ async fn update_view_config_rejects_unknown_body_field() {
         return;
     };
     let collection_id = setup_rich_collection(&pool).await;
-    let view = devotion_back::services::view_service::get_or_create_default_view(
-        &pool,
-        collection_id,
-    )
+    let view = default_view(&pool, collection_id)
     .await
     .unwrap();
 
@@ -2889,6 +2863,7 @@ async fn perf_filter_10k_entries() {
     let start = std::time::Instant::now();
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2940,7 +2915,7 @@ async fn setup_collection_with_select(pool: &PgPool) -> uuid::Uuid {
         vec![],
         vec![],
         vec![],
-            None,
+            None, None, None,
     )
     .await
     .unwrap();
@@ -2962,7 +2937,7 @@ async fn setup_collection_with_date(pool: &PgPool) -> uuid::Uuid {
         vec![],
         vec![],
         vec![],
-            None,
+            None, None, None,
     )
     .await
     .unwrap();
@@ -3207,7 +3182,7 @@ async fn update_view_config_sets_kanban_view_type() {
     };
     let collection_id = setup_collection_with_select(&pool).await;
     let view =
-        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+        default_view(&pool, collection_id)
             .await
             .unwrap();
     let app = app(pool);
@@ -3237,7 +3212,7 @@ async fn update_view_config_rejects_unknown_view_type() {
     };
     let collection_id = setup_collection_with_select(&pool).await;
     let view =
-        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+        default_view(&pool, collection_id)
             .await
             .unwrap();
     let app = app(pool);
@@ -3267,7 +3242,7 @@ async fn update_view_config_sets_calendar_view_type() {
     };
     let collection_id = setup_collection_with_date(&pool).await;
     let view =
-        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+        default_view(&pool, collection_id)
             .await
             .unwrap();
     let app = app(pool);
@@ -3300,7 +3275,7 @@ async fn update_view_config_calendar_rejects_select_group_by() {
     // requires a Date property.
     let collection_id = setup_collection_with_select(&pool).await;
     let view =
-        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+        default_view(&pool, collection_id)
             .await
             .unwrap();
     let app = app(pool);
@@ -3337,7 +3312,7 @@ async fn update_view_config_sets_gallery_view_type() {
     // (Select) column the PATCH must round-trip cleanly.
     let collection_id = setup_collection_with_select(&pool).await;
     let view =
-        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+        default_view(&pool, collection_id)
             .await
             .unwrap();
     let app = app(pool);
@@ -3369,7 +3344,7 @@ async fn update_view_config_gallery_with_no_group_by_passes() {
     // is the common one and must succeed.
     let collection_id = setup_collection_with_select(&pool).await;
     let view =
-        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+        default_view(&pool, collection_id)
             .await
             .unwrap();
     let app = app(pool);
@@ -3400,7 +3375,7 @@ async fn update_view_config_gallery_rejects_date_group_by() {
     // the only Date-typed exception).
     let collection_id = setup_collection_with_date(&pool).await;
     let view =
-        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+        default_view(&pool, collection_id)
             .await
             .unwrap();
     let app = app(pool);
@@ -3437,7 +3412,7 @@ async fn update_view_config_sets_timeline_view_type() {
     // PATCH must round-trip cleanly when the property is Date-typed.
     let collection_id = setup_collection_with_date(&pool).await;
     let view =
-        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+        default_view(&pool, collection_id)
             .await
             .unwrap();
     let app = app(pool);
@@ -3469,7 +3444,7 @@ async fn update_view_config_timeline_with_no_group_by_passes() {
     // surfaces the empty-state UI when no Date axis is resolved.
     let collection_id = setup_collection_with_date(&pool).await;
     let view =
-        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+        default_view(&pool, collection_id)
             .await
             .unwrap();
     let app = app(pool);
@@ -3500,7 +3475,7 @@ async fn update_view_config_timeline_rejects_select_group_by() {
     // property must 400, mirroring Calendar's rule.
     let collection_id = setup_collection_with_select(&pool).await;
     let view =
-        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+        default_view(&pool, collection_id)
             .await
             .unwrap();
     let app = app(pool);
@@ -3533,7 +3508,7 @@ async fn default_collection_view_properties_use_camelcase_view_type() {
         .await
         .unwrap();
     let view =
-        devotion_back::services::view_service::get_or_create_default_view(&pool, collection.id)
+        default_view(&pool, collection.id)
             .await
             .unwrap();
     assert_eq!(view.properties.get("viewType"), Some(&serde_json::json!("table")));
@@ -3932,7 +3907,7 @@ async fn update_view_config_viewtype_empty_clears_to_table() {
     };
     let collection_id = setup_collection_with_select(&pool).await;
     let view =
-        devotion_back::services::view_service::get_or_create_default_view(&pool, collection_id)
+        default_view(&pool, collection_id)
             .await
             .unwrap();
     let app = app(pool.clone());
@@ -4031,272 +4006,6 @@ async fn migration_rewrites_snake_case_view_type() {
     assert!(
         props.get("view_type").is_none(),
         "legacy key must be dropped; props = {props:?}"
-    );
-}
-
-// ============================================================
-// Story 2.9 — Multi-view storage primitives + active-view persistence
-// ============================================================
-
-#[tokio::test]
-async fn get_or_create_collection_view_by_view_type_returns_existing_when_match() {
-    let Some(pool) = setup_pool().await else {
-        return;
-    };
-    let collection_id = setup_collection_with_schema(&pool).await;
-
-    // First call lazy-creates the Kanban view.
-    let first = devotion_back::services::view_service::get_or_create_collection_view_by_view_type(
-        &pool,
-        collection_id,
-        devotion_shared::models::view::ViewType::Kanban,
-    )
-    .await
-    .unwrap();
-
-    // Second call returns the SAME row (no second INSERT).
-    let second = devotion_back::services::view_service::get_or_create_collection_view_by_view_type(
-        &pool,
-        collection_id,
-        devotion_shared::models::view::ViewType::Kanban,
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(first.id, second.id);
-    let props = first.properties.as_object().unwrap();
-    assert_eq!(props.get("viewType"), Some(&serde_json::json!("kanban")));
-}
-
-#[tokio::test]
-async fn get_or_create_collection_view_by_view_type_creates_when_no_match() {
-    let Some(pool) = setup_pool().await else {
-        return;
-    };
-    let collection_id = setup_collection_with_schema(&pool).await;
-
-    // Pre-create a Table view (the existing default-view path).
-    let table = devotion_back::services::view_service::get_or_create_default_view(
-        &pool,
-        collection_id,
-    )
-    .await
-    .unwrap();
-
-    // Now ask for Calendar — must create a NEW row, not return the Table one.
-    let calendar =
-        devotion_back::services::view_service::get_or_create_collection_view_by_view_type(
-            &pool,
-            collection_id,
-            devotion_shared::models::view::ViewType::Calendar,
-        )
-        .await
-        .unwrap();
-
-    assert_ne!(
-        calendar.id, table.id,
-        "Calendar must be a new row, not the existing Table"
-    );
-    let props = calendar.properties.as_object().unwrap();
-    assert_eq!(props.get("viewType"), Some(&serde_json::json!("calendar")));
-}
-
-#[tokio::test]
-async fn collection_view_by_view_type_idempotent_under_concurrency() {
-    let Some(pool) = setup_pool().await else {
-        return;
-    };
-    let collection_id = setup_collection_with_schema(&pool).await;
-
-    // Two parallel callers requesting the same (collection, viewType)
-    // must converge on a single INSERT — the locked-tx path serializes
-    // the conditional insert.
-    let pool_a = pool.clone();
-    let pool_b = pool.clone();
-    let (a, b) = tokio::join!(
-        devotion_back::services::view_service::get_or_create_collection_view_by_view_type(
-            &pool_a,
-            collection_id,
-            devotion_shared::models::view::ViewType::Gallery,
-        ),
-        devotion_back::services::view_service::get_or_create_collection_view_by_view_type(
-            &pool_b,
-            collection_id,
-            devotion_shared::models::view::ViewType::Gallery,
-        )
-    );
-    let a = a.unwrap();
-    let b = b.unwrap();
-    assert_eq!(a.id, b.id, "concurrent callers must converge on one row");
-
-    // Confirm exactly one Gallery view exists under this collection.
-    let all =
-        devotion_back::db::blocks::list_collection_views(&pool, collection_id)
-            .await
-            .unwrap();
-    let galleries: Vec<_> = all
-        .iter()
-        .filter(|v| {
-            v.properties
-                .get("viewType")
-                .and_then(|x| x.as_str())
-                == Some("gallery")
-        })
-        .collect();
-    assert_eq!(
-        galleries.len(),
-        1,
-        "exactly one Gallery view must exist (got {})",
-        galleries.len()
-    );
-}
-
-#[tokio::test]
-async fn collection_views_returns_all_alive_views() {
-    let Some(pool) = setup_pool().await else {
-        return;
-    };
-    let collection_id = setup_collection_with_schema(&pool).await;
-
-    // Create three views: Table, Kanban, Calendar.
-    devotion_back::services::view_service::get_or_create_collection_view_by_view_type(
-        &pool,
-        collection_id,
-        devotion_shared::models::view::ViewType::Table,
-    )
-    .await
-    .unwrap();
-    devotion_back::services::view_service::get_or_create_collection_view_by_view_type(
-        &pool,
-        collection_id,
-        devotion_shared::models::view::ViewType::Kanban,
-    )
-    .await
-    .unwrap();
-    devotion_back::services::view_service::get_or_create_collection_view_by_view_type(
-        &pool,
-        collection_id,
-        devotion_shared::models::view::ViewType::Calendar,
-    )
-    .await
-    .unwrap();
-
-    let views = devotion_back::db::blocks::list_collection_views(&pool, collection_id)
-        .await
-        .unwrap();
-    assert_eq!(views.len(), 3);
-
-    let view_types: std::collections::HashSet<&str> = views
-        .iter()
-        .filter_map(|v| v.properties.get("viewType").and_then(|x| x.as_str()))
-        .collect();
-    assert!(view_types.contains("table"));
-    assert!(view_types.contains("kanban"));
-    assert!(view_types.contains("calendar"));
-}
-
-#[tokio::test]
-async fn set_collection_active_view_type_strips_then_merges() {
-    let Some(pool) = setup_pool().await else {
-        return;
-    };
-    let collection_id = setup_collection_with_schema(&pool).await;
-
-    // Initial state: no `activeViewType`, schema is present.
-    let before = devotion_back::db::blocks::get_block(&pool, collection_id)
-        .await
-        .unwrap();
-    let before_props = before.properties.as_object().unwrap();
-    assert!(
-        before_props.get("activeViewType").is_none(),
-        "fresh collection must not carry activeViewType"
-    );
-    let original_schema = before_props.get("schema").cloned().expect("schema exists");
-
-    // Set activeViewType to kanban.
-    let after = devotion_back::services::view_service::set_collection_active_view_type(
-        &pool,
-        collection_id,
-        devotion_shared::models::view::ViewType::Kanban,
-    )
-    .await
-    .unwrap();
-    let after_props = after.properties.as_object().unwrap();
-    assert_eq!(
-        after_props.get("activeViewType"),
-        Some(&serde_json::json!("kanban"))
-    );
-    // Schema MUST survive the strip-then-merge — this is the contract
-    // that makes the helper non-destructive.
-    assert_eq!(
-        after_props.get("schema"),
-        Some(&original_schema),
-        "schema must be preserved across activeViewType writes"
-    );
-    assert_eq!(after.version, before.version + 1);
-
-    // Flip again to calendar — strip removes the prior kanban.
-    let flipped = devotion_back::services::view_service::set_collection_active_view_type(
-        &pool,
-        collection_id,
-        devotion_shared::models::view::ViewType::Calendar,
-    )
-    .await
-    .unwrap();
-    let flipped_props = flipped.properties.as_object().unwrap();
-    assert_eq!(
-        flipped_props.get("activeViewType"),
-        Some(&serde_json::json!("calendar"))
-    );
-}
-
-#[tokio::test]
-async fn set_collection_active_view_type_rejects_non_collection() {
-    let Some(pool) = setup_pool().await else {
-        return;
-    };
-    // Create a plain page (NOT a collection).
-    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
-        .await
-        .unwrap();
-
-    let err = devotion_back::services::view_service::set_collection_active_view_type(
-        &pool,
-        page.id,
-        devotion_shared::models::view::ViewType::Kanban,
-    )
-    .await
-    .unwrap_err();
-
-    match err {
-        devotion_back::error::AppError::NotFound(_) => {}
-        other => panic!("expected NotFound (Gap #13 shape), got {other:?}"),
-    }
-}
-
-#[tokio::test]
-async fn active_view_type_round_trip() {
-    let Some(pool) = setup_pool().await else {
-        return;
-    };
-    let collection_id = setup_collection_with_schema(&pool).await;
-
-    // Set, then read back via get_block — round-trip must preserve.
-    devotion_back::services::view_service::set_collection_active_view_type(
-        &pool,
-        collection_id,
-        devotion_shared::models::view::ViewType::Timeline,
-    )
-    .await
-    .unwrap();
-
-    let row = devotion_back::db::blocks::get_block(&pool, collection_id)
-        .await
-        .unwrap();
-    let props = row.properties.as_object().unwrap();
-    assert_eq!(
-        props.get("activeViewType"),
-        Some(&serde_json::json!("timeline"))
     );
 }
 
@@ -4408,12 +4117,15 @@ async fn block_change_event_carries_collection_id_for_collection_view() {
     let pool_for_write = pool.clone();
     let captured_collection_id = collection_id;
     let payload = capture_block_change_payload(&pool, || async move {
-        // Lazy-create a Kanban view → fires INSERT on a `collection-view`
+        // Create a Kanban view → fires INSERT on a `collection-view`
         // block. Trigger resolves collectionId = parent_id (the collection).
-        devotion_back::services::view_service::get_or_create_collection_view_by_view_type(
+        let graph = devotion_back::services::permission_service::PermissionGraph::empty();
+        devotion_back::services::view_service::create_view(
             &pool_for_write,
+            &graph,
             captured_collection_id,
             devotion_shared::models::view::ViewType::Kanban,
+            None,
         )
         .await
         .unwrap();
@@ -4449,50 +4161,6 @@ async fn block_change_event_carries_collection_id_for_collection_view() {
         Some(collection_id.to_string()).as_deref()
     );
     assert_eq!(event_collection_id, Some(collection_id.to_string()));
-}
-
-#[tokio::test]
-async fn active_view_type_clamps_when_missing_from_pre_29_collection() {
-    // Story 2.9 AC3: a collection created before this story has no
-    // `activeViewType` in its `properties`. The frontend clamps to
-    // 'table'; the backend simply leaves the key absent. This test
-    // verifies the absence + the round-trip path that fills it.
-    let Some(pool) = setup_pool().await else {
-        return;
-    };
-    let collection_id = setup_collection_with_schema(&pool).await;
-
-    let pre_29 = devotion_back::db::blocks::get_block(&pool, collection_id)
-        .await
-        .unwrap();
-    assert!(
-        pre_29
-            .properties
-            .as_object()
-            .and_then(|o| o.get("activeViewType"))
-            .is_none(),
-        "pre-2.9 collection must not carry activeViewType"
-    );
-
-    // First user toggle fills it; it persists.
-    devotion_back::services::view_service::set_collection_active_view_type(
-        &pool,
-        collection_id,
-        devotion_shared::models::view::ViewType::Gallery,
-    )
-    .await
-    .unwrap();
-
-    let after = devotion_back::db::blocks::get_block(&pool, collection_id)
-        .await
-        .unwrap();
-    assert_eq!(
-        after
-            .properties
-            .as_object()
-            .and_then(|o| o.get("activeViewType")),
-        Some(&serde_json::json!("gallery"))
-    );
 }
 
 // ============================================================

@@ -1,10 +1,13 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
+use crate::services::history_service;
 use crate::services::permission_service::{self, PermissionGraph};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
+use crate::services::compute_service;
 use devotion_shared::models::property::{
-    BehavioralTag, Decorator, Property, PropertyType, SelectOption, SemanticTag,
+    Aggregate, BehavioralTag, Decorator, Property, PropertyType, RollupConfig, SelectOption,
+    SemanticTag,
 };
 use sqlx::PgPool;
 use std::collections::{HashMap, HashSet};
@@ -124,6 +127,8 @@ pub async fn add_property(
     behavioral_tags: Vec<BehavioralTag>,
     options: Vec<SelectOption>,
     target_collection_id: Option<Uuid>,
+    formula: Option<String>,
+    rollup: Option<RollupConfig>,
 ) -> Result<BlockRow, AppError> {
     add_property_as(
         pool,
@@ -135,6 +140,8 @@ pub async fn add_property(
         behavioral_tags,
         options,
         target_collection_id,
+        formula,
+        rollup,
         true,
     )
     .await
@@ -156,6 +163,8 @@ pub async fn add_property_as(
     behavioral_tags: Vec<BehavioralTag>,
     options: Vec<SelectOption>,
     target_collection_id: Option<Uuid>,
+    formula: Option<String>,
+    rollup: Option<RollupConfig>,
     target_readable: bool,
 ) -> Result<BlockRow, AppError> {
     // Parse and validate the new property definition BEFORE opening the
@@ -171,7 +180,17 @@ pub async fn add_property_as(
         behavioral_tags,
         options,
         target_collection_id,
+        formula,
+        rollup,
     )?;
+
+    // compute-columns: a rollup's source must exist and link back here.
+    // Lock-free read, same TOCTOU posture as the Relation target below —
+    // a later drift renders as an error cell, never a wrong number.
+    let mut new_property = new_property;
+    if let Some(cfg) = new_property.rollup.take() {
+        new_property.rollup = Some(compute_service::validate_rollup(pool, collection_id, cfg).await?);
+    }
 
     // Story 2.10: verify the Relation target exists (and is an alive
     // collection) BEFORE acquiring the schema lock on the parent. This is
@@ -202,6 +221,18 @@ pub async fn add_property_as(
             return Err(AppError::ValidationError(
                 "Property name already exists".to_string(),
             ));
+        }
+
+        // compute-columns: references are checked against the schema
+        // read under the lock, so a concurrent column change cannot
+        // slip a dangling or circular reference in.
+        let mut new_property = new_property;
+        if let Some(src) = new_property.formula.take() {
+            new_property.formula = Some(compute_service::validate_formula(
+                &schema,
+                &new_property.name,
+                &src,
+            )?);
         }
 
         schema.push(new_property);
@@ -260,6 +291,69 @@ pub async fn update_property_tags(
         entry.decorators = normalized_decorators;
         entry.behavioral_tags = normalized_behavioral;
 
+        serde_json::to_value(&schema)
+            .map_err(|e| AppError::internal("Failed to serialize collection schema", e))
+    })
+    .await
+}
+
+/// `databases/compute-columns` — change what a column calculates.
+///
+/// - `formula`: new expression of a Formula column (other types →
+///   `ValidationError`). Checked against the locked schema: syntax,
+///   references to existing columns, no self or circular reference.
+/// - `rollup`: new definition of a Rollup column (other types →
+///   `ValidationError`). The caller has checked it may read the source.
+/// - `total`: `Some(None)` removes the footer total, `Some(Some(f))`
+///   sets it; any column type may carry one.
+///
+/// Name and type are never touched (rename / retype stay out of scope).
+pub async fn update_property_calculation(
+    pool: &PgPool,
+    collection_id: Uuid,
+    property_name: &str,
+    formula: Option<String>,
+    rollup: Option<RollupConfig>,
+    total: Option<Option<Aggregate>>,
+) -> Result<BlockRow, AppError> {
+    let rollup = match rollup {
+        Some(cfg) => Some(compute_service::validate_rollup(pool, collection_id, cfg).await?),
+        None => None,
+    };
+    let owned_name = property_name.to_string();
+    blocks::with_schema_locked(pool, collection_id, move |current_schema| {
+        let mut schema: Vec<Property> = serde_json::from_value(current_schema)
+            .map_err(|e| AppError::internal("Collection schema is malformed", e))?;
+        let target_lower = owned_name.to_lowercase();
+        let idx = schema
+            .iter()
+            .position(|p| p.name.to_lowercase() == target_lower)
+            .ok_or_else(|| {
+                AppError::NotFound(format!(
+                    "Property '{owned_name}' not found in collection {collection_id}"
+                ))
+            })?;
+        let property_type = schema[idx].property_type;
+        if let Some(src) = formula {
+            if property_type != PropertyType::Formula {
+                return Err(AppError::ValidationError(
+                    "formula is only valid for property type 'formula'".to_string(),
+                ));
+            }
+            let own = schema[idx].name.clone();
+            schema[idx].formula = Some(compute_service::validate_formula(&schema, &own, &src)?);
+        }
+        if let Some(cfg) = rollup {
+            if property_type != PropertyType::Rollup {
+                return Err(AppError::ValidationError(
+                    "rollup is only valid for property type 'rollup'".to_string(),
+                ));
+            }
+            schema[idx].rollup = Some(cfg);
+        }
+        if let Some(total) = total {
+            schema[idx].total = total;
+        }
         serde_json::to_value(&schema)
             .map_err(|e| AppError::internal("Failed to serialize collection schema", e))
     })
@@ -598,14 +692,18 @@ pub async fn update_entry_values(
     pool: &PgPool,
     entry_id: Uuid,
     raw_values: serde_json::Map<String, serde_json::Value>,
+    author: Option<Uuid>,
 ) -> Result<BlockRow, AppError> {
-    let entry = blocks::get_block(pool, entry_id).await?;
-    if entry.block_type != BlockType::Page {
+    // Validation reads happen before the transaction: no pool
+    // connection may be taken while the row lock is held, or concurrent
+    // saves starve the pool waiting for each other.
+    let unlocked = blocks::get_block(pool, entry_id).await?;
+    if unlocked.block_type != BlockType::Page {
         // A collection id lands here; return the same 404 shape so the
         // caller cannot distinguish "wrong id" from "wrong type".
         return Err(AppError::NotFound(format!("Entry {entry_id} not found")));
     }
-    let parent_id = entry.parent_id.ok_or_else(|| {
+    let parent_id = unlocked.parent_id.ok_or_else(|| {
         AppError::NotFound(format!(
             "Entry {entry_id} not found (page has no parent collection)"
         ))
@@ -617,6 +715,16 @@ pub async fn update_entry_values(
     let schema: Vec<Property> = parse_schema(&parent.properties)?;
 
     let canonical = validate_and_canonicalize_values(&schema, raw_values)?;
+
+    // Locked so the merge below reads the values it overwrites (two
+    // cells edited at once must both survive), and so the page-history
+    // version commits with the write.
+    let mut tx = pool.begin().await?;
+    let entry = blocks::lock_block_in_tx(&mut tx, entry_id, BlockType::Page).await?;
+    if entry.parent_id != Some(parent_id) {
+        // Moved out of this database since it was validated.
+        return Err(AppError::NotFound(format!("Entry {entry_id} not found")));
+    }
 
     // Start from the existing values map (or empty) and apply the merge:
     // - Null → delete the key
@@ -642,25 +750,24 @@ pub async fn update_entry_values(
         Some(serde_json::Value::Object(merged))
     };
 
-    blocks::set_entry_values(pool, entry_id, new_values).await
+    let updated = blocks::set_entry_values_in_tx(&mut tx, entry_id, new_values).await?;
+    history_service::record_in_tx(&mut tx, &entry, &updated.properties, author).await?;
+    tx.commit().await?;
+    Ok(updated)
 }
 
-/// List the direct page-typed children of a collection, ordered by
-/// `sort_order ASC, created_at ASC`. Story 2.3's read path.
-///
-/// Returns `NotFound` if the collection doesn't exist, is soft-deleted,
-/// or is of a different type — same shape as `with_schema_locked`.
-pub async fn list_entries(
+/// compute-columns — every alive collection holding a Relation column
+/// that points at `collection_id` (itself included). These are the
+/// sources a Rollup of `collection_id` can aggregate. No permission
+/// filter here: the caller drops what the reader cannot see.
+pub async fn list_collections_linking_to(
     pool: &PgPool,
     collection_id: Uuid,
 ) -> Result<Vec<BlockRow>, AppError> {
-    let collection = blocks::get_block(pool, collection_id).await?;
-    if collection.block_type != BlockType::Collection {
-        return Err(AppError::NotFound(format!(
-            "Collection {collection_id} not found"
-        )));
-    }
-    blocks::list_children_pages(pool, collection_id).await
+    let pattern = serde_json::json!({
+        "schema": [{ "type": "relation", "targetCollectionId": collection_id }]
+    });
+    blocks::list_blocks_with_properties_containing(pool, "collection", pattern).await
 }
 
 /// Parse the `schema` key of a collection's `properties` JSONB as a
@@ -852,6 +959,8 @@ fn validate_new_property(
     behavioral_tags: Vec<BehavioralTag>,
     options: Vec<SelectOption>,
     target_collection_id: Option<Uuid>,
+    formula: Option<String>,
+    rollup: Option<RollupConfig>,
 ) -> Result<Property, AppError> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -918,6 +1027,36 @@ fn validate_new_property(
         _ => {}
     }
 
+    // compute-columns: a formula expression is REQUIRED on Formula and
+    // FORBIDDEN elsewhere; same for a rollup definition. References are
+    // checked later, against the locked schema (`add_property`).
+    match (parsed, &formula) {
+        (PropertyType::Formula, None) => {
+            return Err(AppError::ValidationError(
+                "Formula properties require a formula".to_string(),
+            ));
+        }
+        (t, Some(_)) if t != PropertyType::Formula => {
+            return Err(AppError::ValidationError(
+                "formula is only valid for property type 'formula'".to_string(),
+            ));
+        }
+        _ => {}
+    }
+    match (parsed, &rollup) {
+        (PropertyType::Rollup, None) => {
+            return Err(AppError::ValidationError(
+                "Rollup properties require a rollup definition".to_string(),
+            ));
+        }
+        (t, Some(_)) if t != PropertyType::Rollup => {
+            return Err(AppError::ValidationError(
+                "rollup is only valid for property type 'rollup'".to_string(),
+            ));
+        }
+        _ => {}
+    }
+
     Ok(Property {
         name: trimmed.to_string(),
         property_type: parsed,
@@ -926,6 +1065,9 @@ fn validate_new_property(
         behavioral_tags: normalize_tags(behavioral_tags),
         options: validated_options,
         target_collection_id,
+        formula,
+        rollup,
+        total: None,
     })
 }
 
@@ -959,7 +1101,7 @@ mod tests {
     use super::*;
 
     fn validate(name: &str, property_type: &str) -> Result<Property, AppError> {
-        validate_new_property(name, property_type, vec![], vec![], vec![], vec![], None)
+        validate_new_property(name, property_type, vec![], vec![], vec![], vec![], None, None, None)
     }
 
     fn validate_with_target(
@@ -967,7 +1109,7 @@ mod tests {
         property_type: &str,
         target: Option<Uuid>,
     ) -> Result<Property, AppError> {
-        validate_new_property(name, property_type, vec![], vec![], vec![], vec![], target)
+        validate_new_property(name, property_type, vec![], vec![], vec![], vec![], target, None, None)
     }
 
     #[test]
@@ -1021,13 +1163,22 @@ mod tests {
 
     #[test]
     fn validate_rejects_disabled_types() {
-        for t in ["formula", "rollup", "api-embed"] {
-            let err = validate("Foo", t).unwrap_err();
-            assert!(
-                matches!(&err, AppError::ValidationError(msg) if msg.contains("not yet supported")),
-                "expected 'not yet supported' error for {t}, got {err:?}"
-            );
-        }
+        let err = validate("Foo", "api-embed").unwrap_err();
+        assert!(
+            matches!(&err, AppError::ValidationError(msg) if msg.contains("not yet supported")),
+            "expected 'not yet supported' error, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn computed_types_require_their_definition_and_nothing_else_takes_one() {
+        assert!(validate("F", "formula").is_err());
+        assert!(validate("R", "rollup").is_err());
+        let with_formula = |t: &str| {
+            validate_new_property("X", t, vec![], vec![], vec![], vec![], None, Some("1 + 1".into()), None)
+        };
+        assert!(with_formula("formula").is_ok());
+        assert!(with_formula("number").is_err());
     }
 
     #[test]
@@ -1078,7 +1229,7 @@ mod tests {
             vec![Decorator::EncryptedRest],
             vec![BehavioralTag::Indexed],
             vec![],
-            None,
+            None, None, None,
         )
         .unwrap();
         assert_eq!(prop.semantic_tags, vec![SemanticTag::IsDeadline]);
@@ -1098,7 +1249,7 @@ mod tests {
                 SelectOption::new("To do", None),
                 SelectOption::new("Done", None),
             ],
-            None,
+            None, None, None,
         )
         .unwrap();
         assert_eq!(prop.options.len(), 2);
@@ -1115,7 +1266,7 @@ mod tests {
             vec![],
             vec![],
             vec![SelectOption::new("X", None)],
-            None,
+            None, None, None,
         )
         .unwrap_err();
         let AppError::ValidationError(msg) = err else {
@@ -1143,7 +1294,7 @@ mod tests {
             ],
             vec![BehavioralTag::Required, BehavioralTag::Required],
             vec![],
-            None,
+            None, None, None,
         )
         .unwrap();
         assert_eq!(
@@ -1210,7 +1361,7 @@ mod tests {
             vec![],
             vec![],
             vec![],
-            Some(target),
+            Some(target), None, None,
         )
         .unwrap();
         assert_eq!(prop.semantic_tags, vec![SemanticTag::IsPerson]);
@@ -1227,7 +1378,7 @@ mod tests {
             vec![],
             vec![],
             vec![SelectOption::new("Bogus", None)],
-            Some(Uuid::new_v4()),
+            Some(Uuid::new_v4()), None, None,
         )
         .unwrap_err();
         let AppError::ValidationError(msg) = err else {
@@ -1343,6 +1494,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Due Date".to_string(),
@@ -1352,6 +1506,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Amount".to_string(),
@@ -1361,6 +1518,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
         ];
 
@@ -1537,6 +1697,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Status".to_string(),
@@ -1546,6 +1709,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options,
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
         ]
     }
@@ -1603,6 +1769,9 @@ mod tests {
             behavioral_tags: vec![],
             options: vec![SelectOption::new("Low", None)],
             target_collection_id: None,
+            formula: None,
+            rollup: None,
+            total: None,
         });
         let mut input = serde_json::Map::new();
         input.insert("Status".to_string(), serde_json::json!("Ghost"));
@@ -1625,6 +1794,9 @@ mod tests {
             behavioral_tags: vec![],
             options: vec![],
             target_collection_id: None,
+            formula: None,
+            rollup: None,
+            total: None,
         }];
 
         let target_lower = "nonexistent".to_lowercase();
@@ -1648,6 +1820,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Amount".to_string(),
@@ -1657,6 +1832,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Due Date".to_string(),
@@ -1666,6 +1844,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Paid".to_string(),
@@ -1675,6 +1856,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
         ]
     }

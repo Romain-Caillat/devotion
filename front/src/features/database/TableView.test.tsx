@@ -30,9 +30,10 @@ vi.mock('@/lib/api', () => ({
   createEntry: vi.fn(),
   updateEntryValues: vi.fn(),
   listFilteredCollectionEntries: vi.fn(async () => []),
-  getDefaultCollectionView: vi.fn(),
   updateViewConfig: vi.fn(),
   updateBlock: vi.fn(),
+  getCollectionTotals: vi.fn(async () => ({})),
+  updatePropertyCalculation: vi.fn(),
 }))
 
 // Stub the realtime subscription hook — Story 2.3 TableView uses it for
@@ -43,7 +44,7 @@ vi.mock('@/lib/useBlockChangeSubscription', () => ({
 
 import {
   createEntry,
-  getDefaultCollectionView,
+  getCollectionTotals,
   listFilteredCollectionEntries,
   updateEntryValues,
   updateViewConfig,
@@ -111,7 +112,6 @@ function makeEntry(id: string, title: string, values: Record<string, unknown> = 
 
 beforeEach(() => {
   vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
-  vi.mocked(getDefaultCollectionView).mockResolvedValue(makeView())
   vi.mocked(updateViewConfig).mockResolvedValue(makeView())
   vi.mocked(createEntry).mockReset()
   vi.mocked(updateEntryValues).mockReset()
@@ -380,6 +380,89 @@ describe('TableView', () => {
   // ---------------------------------------------------------------------
   // Story 2.4 Task 11.5 — filter / sort / groupBy / debounce / orphan
   // ---------------------------------------------------------------------
+
+  it('keeps the totals footer aligned with the header when the view hides a column', async () => {
+    const collection = makeCollection([
+      { name: 'Title', type: 'text' },
+      { name: 'Note', type: 'text' },
+      { name: 'Amount', type: 'number', total: 'sum' },
+    ])
+    vi.mocked(getCollectionTotals).mockResolvedValue({ Amount: 42 })
+    render(
+      withRouter(
+        <TableView
+          collection={collection}
+          viewBlock={makeView('view-uuid-1', {
+            hiddenProperties: ['Note'],
+            filters: [{ property: 'Amount', operator: 'gt', value: 0 }],
+          })}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
+
+    const table = screen.getByRole('table', { name: 'Database table view' })
+    const headers = table.querySelectorAll('thead th')
+    await waitFor(() => expect(table.querySelector('tfoot')).not.toBeNull())
+    const footerCells = table.querySelectorAll('tfoot td')
+    expect(footerCells).toHaveLength(headers.length)
+    expect(headers).toHaveLength(2)
+    expect(screen.queryByLabelText('Total for Note')).toBeNull()
+    // The total sits under its own column (the second visible one).
+    await waitFor(() => expect(footerCells[1]).toHaveTextContent('42'))
+    expect(headers[1]).toHaveTextContent('Amount')
+    // Totals cover the rows the active view keeps.
+    expect(getCollectionTotals).toHaveBeenCalledWith(collection.id, [
+      { property: 'Amount', operator: 'gt', value: 0 },
+    ])
+  })
+
+  it('realtime refetches with the view filters for this database and its rollup sources only', async () => {
+    const { useBlockChangeSubscription } = await import('@/lib/useBlockChangeSubscription')
+    const collection = makeCollection([
+      { name: 'Title', type: 'text' },
+      { name: 'Status', type: 'text' },
+      {
+        name: 'Open tasks',
+        type: 'rollup',
+        rollup: { sourceCollectionId: 'src-db', relationProperty: 'Project', function: 'count' },
+      },
+      // A rollup whose source the reader cannot see arrives without it.
+      { name: 'Hidden', type: 'rollup', rollup: { relationProperty: 'X', function: 'count' } },
+    ])
+    const filters = [{ property: 'Status', operator: 'equals', value: 'open' }]
+    render(
+      withRouter(
+        <TableView
+          collection={collection}
+          viewBlock={makeView('view-uuid-1', { filters })}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
+    await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
+    const calls = vi.mocked(useBlockChangeSubscription).mock.calls
+    const onChange = () => calls[calls.length - 1][0]
+    const event = (collectionId: string) => ({
+      id: 'x',
+      eventType: 'UPDATE' as const,
+      blockType: 'page',
+      parentId: collectionId,
+      collectionId,
+    })
+    const refetches = async (collectionId: string) => {
+      vi.mocked(listFilteredCollectionEntries).mockClear()
+      act(() => onChange()(event(collectionId)))
+      await new Promise((r) => setTimeout(r, 0))
+      return vi.mocked(listFilteredCollectionEntries).mock.calls
+    }
+
+    const own = await refetches(collection.id)
+    expect(own.length).toBeGreaterThan(0)
+    expect(own[0]).toEqual([collection.id, expect.objectContaining({ filters })])
+    expect((await refetches('src-db')).length).toBeGreaterThan(0)
+    expect(await refetches('other-db')).toHaveLength(0)
+  })
 
   it('passes the active filter through to listFilteredCollectionEntries', async () => {
     const collection = makeCollection([

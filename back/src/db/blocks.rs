@@ -89,16 +89,8 @@ pub async fn merge_block_properties(
 /// relies on the caller having already locked the row before calling.
 /// Same SQL body as `merge_block_properties` (JSONB `||` merge,
 /// version bump, `RETURNING *`) — only the connection target differs.
-///
-/// **Currently unused — kept for future stories.** Story 3.2 review
-/// (P1) collapsed `widget_service::write_layout_in_tx` from
-/// "strip-then-merge across two UPDATEs" to a single atomic UPDATE
-/// (mirroring `set_view_config`'s precedent), so the helper has no
-/// caller today. Retained because (a) it was part of Story 3.2's
-/// AC2.3 deliverable list and (b) Story 3.4 (drag/resize) and any
-/// future locked-tx mutation that doesn't need the strip step will
-/// reach for it.
-#[allow(dead_code)]
+/// Used by the page write path, which records a page-history version
+/// in the same transaction.
 pub async fn merge_block_properties_in_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     id: Uuid,
@@ -190,6 +182,25 @@ pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     let rows = sqlx::query_as::<_, BlockRow>(
         "SELECT * FROM blocks WHERE type IN ('page', 'collection', 'dashboard') AND alive = true ORDER BY parent_id NULLS FIRST, sort_order ASC",
     )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Alive blocks of wire type `block_type` whose `properties` JSONB
+/// contains `pattern` (Postgres `@>`). Kind-agnostic: the caller builds
+/// the pattern.
+pub async fn list_blocks_with_properties_containing(
+    pool: &PgPool,
+    block_type: &str,
+    pattern: serde_json::Value,
+) -> Result<Vec<BlockRow>, AppError> {
+    let rows = sqlx::query_as::<_, BlockRow>(
+        "SELECT * FROM blocks WHERE type = $1 AND alive = true AND properties @> $2 \
+         ORDER BY created_at ASC",
+    )
+    .bind(block_type)
+    .bind(pattern)
     .fetch_all(pool)
     .await?;
     Ok(rows)
@@ -532,14 +543,11 @@ where
 /// kind-agnostic matches the existing `merge_block_properties` /
 /// `update_schema` style in this file.
 ///
-/// Concurrency: each call is a single `UPDATE ... RETURNING` statement
-/// which Postgres executes atomically per row — no transaction or
-/// `FOR UPDATE` wrapper is needed. See CLAUDE.md §Layering rule for why
-/// the `with_schema_locked` pattern is reserved for schema mutations
-/// (read-modify-write on the collection's `schema` array), not per-row
-/// value updates.
-pub async fn set_entry_values(
-    pool: &PgPool,
+/// Runs inside the caller's transaction: the service locks the entry
+/// (`lock_block_in_tx`) before reading the values it merges into, and
+/// records the page-history version in the same transaction.
+pub async fn set_entry_values_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     id: Uuid,
     new_values: Option<serde_json::Value>,
 ) -> Result<BlockRow, AppError> {
@@ -555,7 +563,7 @@ pub async fn set_entry_values(
         )
         .bind(id)
         .bind(map)
-        .fetch_optional(pool)
+        .fetch_optional(&mut **tx)
         .await?,
         None => sqlx::query_as::<_, BlockRow>(
             r#"
@@ -567,7 +575,7 @@ pub async fn set_entry_values(
             "#,
         )
         .bind(id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut **tx)
         .await?,
     };
     row.ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))
@@ -600,6 +608,39 @@ pub async fn list_children_pages(
     Ok(rows)
 }
 
+/// `databases/compute-columns` — the alive `page` children of
+/// `parent_id` whose `properties.values[value_key]` equals one of
+/// `targets` (as text, compared lowercased — pass lowercase targets).
+/// Backs Rollup columns: "the tasks of this
+/// database whose Project cell points at one of these entries". The key
+/// is bound, never interpolated, so any property name is safe.
+pub async fn list_children_pages_with_value_in(
+    pool: &PgPool,
+    parent_id: Uuid,
+    value_key: &str,
+    targets: &[String],
+) -> Result<Vec<BlockRow>, AppError> {
+    if targets.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query_as::<_, BlockRow>(
+        r#"
+        SELECT * FROM blocks
+        WHERE parent_id = $1
+          AND type = 'page'
+          AND alive = true
+          AND lower(properties->'values'->>$2) = ANY($3)
+        ORDER BY sort_order ASC, created_at ASC
+        "#,
+    )
+    .bind(parent_id)
+    .bind(value_key)
+    .bind(targets)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 /// Whether `parent_id` has at least one alive direct child of the given
 /// wire type. Takes the type as a canonical wire string so this stays
 /// kind-agnostic (MEMORY, "Wire strings vs enums"); the caller owns the
@@ -623,75 +664,9 @@ pub async fn has_alive_child_of_type(
 // Story 2.4: Collection view config persistence + filtered entry list
 // ============================================================
 
-/// Return the first `collection-view` block that is a direct child of
-/// the given collection (ordered by `sort_order ASC, created_at ASC`),
-/// or `None` if no view exists yet.
-///
-/// Unlike `get_block`, this does NOT return `NotFound` when absent —
-/// the service layer's lazy-create path uses `None` as the signal to
-/// insert a default view.
-pub async fn find_first_collection_view(
-    pool: &PgPool,
-    parent_id: Uuid,
-) -> Result<Option<BlockRow>, AppError> {
-    let row = sqlx::query_as::<_, BlockRow>(
-        r#"
-        SELECT * FROM blocks
-        WHERE parent_id = $1
-          AND type = 'collection-view'
-          AND alive = true
-        ORDER BY sort_order ASC, created_at ASC
-        LIMIT 1
-        "#,
-    )
-    .bind(parent_id)
-    .fetch_optional(pool)
-    .await?;
-    Ok(row)
-}
-
-/// Story 2.9 — find the alive `collection-view` child of a collection
-/// whose `properties.viewType` matches the given canonical wire string
-/// (`"table"` / `"kanban"` / `"calendar"` / `"gallery"` / `"timeline"`).
-///
-/// Returns `Ok(None)` when no matching view exists — the service-layer
-/// caller (`get_or_create_collection_view_by_view_type`) uses `None` as
-/// the signal to lazy-create the per-viewType view block.
-///
-/// Layer-respecting: this primitive takes the wire string (`&str`) and
-/// knows nothing about the `ViewType` enum — `db/` stays kind-agnostic
-/// per CLAUDE.md §Layering rule. The enum-to-string mapping lives in
-/// `view_service::view_type_wire_str`.
-pub async fn find_collection_view_by_view_type(
-    pool: &PgPool,
-    parent_id: Uuid,
-    view_type: &str,
-) -> Result<Option<BlockRow>, AppError> {
-    let row = sqlx::query_as::<_, BlockRow>(
-        r#"
-        SELECT * FROM blocks
-        WHERE parent_id = $1
-          AND type = 'collection-view'
-          AND alive = true
-          AND properties->>'viewType' = $2
-        ORDER BY sort_order ASC, created_at ASC
-        LIMIT 1
-        "#,
-    )
-    .bind(parent_id)
-    .bind(view_type)
-    .fetch_optional(pool)
-    .await?;
-    Ok(row)
-}
-
-/// Story 2.9 — list every alive `collection-view` child of a collection,
-/// ordered by `created_at ASC` (deterministic — `created_at` is a non-
-/// null `TIMESTAMPTZ DEFAULT NOW()`). Returns an empty `Vec` when no
-/// views exist.
-///
-/// Used by the GraphQL `collectionViews(collectionId)` resolver to drive
-/// the `<ViewSwitcher>` tabs.
+/// List every alive `collection-view` child of a collection in tab
+/// order (`sort_order`, then `created_at` as a deterministic tie-break).
+/// Returns an empty `Vec` when no views exist.
 pub async fn list_collection_views(
     pool: &PgPool,
     parent_id: Uuid,
@@ -702,13 +677,114 @@ pub async fn list_collection_views(
         WHERE parent_id = $1
           AND type = 'collection-view'
           AND alive = true
-        ORDER BY created_at ASC
+        ORDER BY sort_order ASC, created_at ASC, id ASC
         "#,
     )
     .bind(parent_id)
     .fetch_all(pool)
     .await?;
     Ok(rows)
+}
+
+/// `list_collection_views` read through an open transaction, so the
+/// result is consistent with a `FOR UPDATE` lock the caller holds on
+/// the parent collection.
+pub async fn list_collection_views_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    parent_id: Uuid,
+) -> Result<Vec<BlockRow>, AppError> {
+    let rows = sqlx::query_as::<_, BlockRow>(
+        r#"
+        SELECT * FROM blocks
+        WHERE parent_id = $1
+          AND type = 'collection-view'
+          AND alive = true
+        ORDER BY sort_order ASC, created_at ASC, id ASC
+        "#,
+    )
+    .bind(parent_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows)
+}
+
+/// Rewrite `sort_order` so the given ids take positions `0..n` in the
+/// given order. Runs inside the caller's transaction; the caller is
+/// responsible for having locked the parent and validated the id set.
+pub async fn set_sort_orders_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ordered_ids: &[Uuid],
+) -> Result<(), AppError> {
+    for (pos, id) in ordered_ids.iter().enumerate() {
+        sqlx::query(
+            "UPDATE blocks SET sort_order = $2, version = version + 1 \
+             WHERE id = $1 AND alive = true AND sort_order <> $2",
+        )
+        .bind(id)
+        .bind(pos as f64)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Place one block at an explicit `sort_order` inside the caller's
+/// transaction and return the updated row.
+pub async fn set_block_sort_order_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+    sort_order: f64,
+) -> Result<BlockRow, AppError> {
+    let row = sqlx::query_as::<_, BlockRow>(
+        "UPDATE blocks SET sort_order = $2, version = version + 1 \
+         WHERE id = $1 AND alive = true RETURNING *",
+    )
+    .bind(id)
+    .bind(sort_order)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))?;
+    Ok(row)
+}
+
+/// Soft-delete ONE block inside the caller's transaction, without the
+/// descendant cascade of `soft_delete_block`. Only for blocks that
+/// cannot have children (a collection view).
+pub async fn soft_delete_leaf_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+) -> Result<(), AppError> {
+    let result = sqlx::query(
+        "UPDATE blocks SET alive = false, version = version + 1 WHERE id = $1 AND alive = true",
+    )
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::NotFound(format!("Block {id} not found")));
+    }
+    Ok(())
+}
+
+/// Remove `key` from a block's `properties` only while it still holds
+/// `expected` (a string). Leaves every other key alone; a no-op when the
+/// key has since moved on.
+pub async fn remove_property_key_if_equals_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+    key: &str,
+    expected: &str,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE blocks SET properties = properties - $2::text, version = version + 1 \
+         WHERE id = $1 AND alive = true AND properties->>$2 = $3",
+    )
+    .bind(id)
+    .bind(key)
+    .bind(expected)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Story 2.10 — title-prefix search over the alive page-typed children
@@ -852,10 +928,12 @@ pub async fn list_distinct_child_values(
     Ok(rows.into_iter().map(|(v,)| v).collect())
 }
 
-/// Replace the `filters` / `sorts` / `groupBy` keys on a view block's
-/// `properties` JSONB atomically.
+/// Replace the configuration keys (`filters` / `sorts` / `groupBy` /
+/// `viewType` / `hiddenProperties`) on a view block's `properties`
+/// JSONB atomically. The view's `name` is not a configuration key and
+/// is preserved.
 ///
-/// The three keys are stripped first (`- 'k1' - 'k2' - 'k3'`) then
+/// The keys are stripped first (`- 'k1' - 'k2' - 'k3'`) then
 /// merged with the new partial (`|| $2`). This is the correct pattern
 /// for "replace these keys, leave others alone" — a plain
 /// `properties || $2` would preserve stale keys when the user empties
@@ -865,7 +943,7 @@ pub async fn list_distinct_child_values(
 ///
 /// Does NOT gate on `block_type = 'collection-view'` inside the SQL —
 /// the service layer already checks and surfaces a clearer error.
-/// Kind-agnostic policy matches `set_entry_values` (Story 2.3).
+/// Kind-agnostic policy matches `set_entry_values_in_tx` (Story 2.3).
 pub async fn set_view_config(
     pool: &PgPool,
     view_id: Uuid,
@@ -874,7 +952,7 @@ pub async fn set_view_config(
     let row = sqlx::query_as::<_, BlockRow>(
         r#"
         UPDATE blocks
-        SET properties = (properties - 'filters' - 'sorts' - 'groupBy' - 'viewType') || $2,
+        SET properties = (properties - 'filters' - 'sorts' - 'groupBy' - 'viewType' - 'hiddenProperties') || $2,
             version = version + 1
         WHERE id = $1 AND alive = true
         RETURNING *
@@ -897,7 +975,7 @@ pub async fn set_view_config(
 /// mutation — it simply lets the caller observe the target block
 /// under a row-level lock so subsequent inserts/updates on related
 /// blocks serialize against concurrent callers. Primary use case:
-/// Story 2.4's `get_or_create_default_view`, where two concurrent
+/// `view_service::list_views`' lazy default view, where two concurrent
 /// first-loads must not both INSERT a default view — locking the
 /// parent collection before the conditional insert closes that race.
 ///
@@ -958,43 +1036,14 @@ pub async fn create_block_in_tx(
     Ok(row)
 }
 
-/// Find the first `collection-view` child of a collection inside an
-/// open transaction. Same semantics as `find_first_collection_view`
-/// but reads through the transaction so the result is consistent
-/// with the `FOR UPDATE` lock held on the parent.
-pub async fn find_first_collection_view_in_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    parent_id: Uuid,
-) -> Result<Option<BlockRow>, AppError> {
-    let row = sqlx::query_as::<_, BlockRow>(
-        r#"
-        SELECT * FROM blocks
-        WHERE parent_id = $1
-          AND type = 'collection-view'
-          AND alive = true
-        ORDER BY sort_order ASC, created_at ASC
-        LIMIT 1
-        "#,
-    )
-    .bind(parent_id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    Ok(row)
-}
-
-/// Story 2.9 — atomic strip-then-merge of `activeViewType` on a
-/// collection's `properties` JSONB. Mirrors `set_view_config`'s pattern
-/// (lines 423-443): strip the key first so a future caller passing
-/// `null` actually deletes it, merge with the new partial, bump
-/// `version`. The strip list is `'activeViewType'` — strip the same
-/// superset you write, never more, or you risk silent data loss on
-/// other `properties` keys.
+/// Atomic strip-then-merge of the open-view marker on a collection's
+/// `properties`. Strips both `activeViewId` and the pre-named-views
+/// `activeViewType` (so a stale legacy key can never outlive the new
+/// one), then merges `partial`. Every other key is preserved.
 ///
-/// Kind-agnostic at this layer: the SQL does NOT check `type =
-/// 'collection'`. The caller (`view_service::set_collection_active_view_type`)
-/// performs the type check via `get_block` to surface a Gap-#13-shaped
-/// `NotFound` for any other block type.
-pub async fn set_collection_active_view_type_raw(
+/// Kind-agnostic at this layer: the caller
+/// (`view_service::set_active_view`) performs the type checks.
+pub async fn set_collection_active_view_raw(
     pool: &PgPool,
     collection_id: Uuid,
     partial: serde_json::Value,
@@ -1002,7 +1051,7 @@ pub async fn set_collection_active_view_type_raw(
     let row = sqlx::query_as::<_, BlockRow>(
         r#"
         UPDATE blocks
-        SET properties = (properties - 'activeViewType') || $2,
+        SET properties = (properties - 'activeViewType' - 'activeViewId') || $2,
             version = version + 1
         WHERE id = $1 AND alive = true
         RETURNING *
@@ -1016,35 +1065,6 @@ pub async fn set_collection_active_view_type_raw(
     Ok(row)
 }
 
-/// Story 2.9 — transactional variant of
-/// `find_collection_view_by_view_type`. Reads through the open
-/// transaction so the result is consistent with the `FOR UPDATE` lock
-/// held on the parent collection by `lock_block_in_tx`. Used by
-/// `view_service::get_or_create_collection_view_by_view_type` to close
-/// the lazy-create race for per-viewType view blocks.
-pub async fn find_collection_view_by_view_type_in_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    parent_id: Uuid,
-    view_type: &str,
-) -> Result<Option<BlockRow>, AppError> {
-    let row = sqlx::query_as::<_, BlockRow>(
-        r#"
-        SELECT * FROM blocks
-        WHERE parent_id = $1
-          AND type = 'collection-view'
-          AND alive = true
-          AND properties->>'viewType' = $2
-        ORDER BY sort_order ASC, created_at ASC
-        LIMIT 1
-        "#,
-    )
-    .bind(parent_id)
-    .bind(view_type)
-    .fetch_optional(&mut **tx)
-    .await?;
-    Ok(row)
-}
-
 /// List the direct `page`-typed children of a collection with filter,
 /// sort, and group-by applied server-side.
 ///
@@ -1053,16 +1073,8 @@ pub async fn find_collection_view_by_view_type_in_tx(
 /// result set and order match bit-identically). This is the AC3
 /// "empty sort list reproduces Story 2.3 behaviour bit-identically"
 /// regression target.
-pub async fn list_filtered_children_pages(
-    pool: &PgPool,
-    collection_id: Uuid,
-    schema: &[Property],
-    config: &ViewConfig,
-) -> Result<Vec<BlockRow>, AppError> {
-    list_filtered_children_pages_masked(pool, collection_id, schema, config, &[]).await
-}
-
-/// Same as `list_filtered_children_pages`, but every Relation cell
+///
+/// Every Relation cell
 /// whose stored value is in `masked_values` is treated as empty by the
 /// filters and the sort — exactly as if the cell held nothing. The
 /// caller passes the relation targets its reader may not see, so a
@@ -1636,6 +1648,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Name".to_string(),
@@ -1645,6 +1660,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Amount".to_string(),
@@ -1654,6 +1672,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Due".to_string(),
@@ -1663,6 +1684,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Paid".to_string(),
@@ -1672,6 +1696,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Status".to_string(),
@@ -1681,6 +1708,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Tags".to_string(),
@@ -1690,6 +1720,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
         ]
     }

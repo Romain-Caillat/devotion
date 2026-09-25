@@ -38,6 +38,7 @@ describe('DatabaseToolbar', () => {
             { property: 'Status', direction: 'desc' },
           ],
           groupBy: 'Status',
+          hiddenProperties: [],
         }}
         onConfigChange={vi.fn()}
       />,
@@ -80,42 +81,36 @@ describe('DatabaseToolbar', () => {
     expect(results.violations).toEqual([])
   })
 
-  // ==========================================================
-  // Story 2.9 — ViewSwitcher tablist (replaces the 2.5 radiogroup)
-  //
-  // Tab-level coverage (5 tabs, hints, click handler, axe-core, ArrowKey
-  // nav) lives in ViewSwitcher.test.tsx. The tests below cover the
-  // DatabaseToolbar-specific integration surface only:
-  // - the toolbar renders the tablist (not a radiogroup)
-  // - flipping a tab calls onConfigChange with the new viewType
-  // - the GroupPopover is disabled / enabled per viewType
-  // - the disabled-toolbar fallback keeps the tablist semantics
-  // ==========================================================
-
-  it('renders a tablist of 5 view tabs (Story 2.9)', () => {
-    render(
-      <DatabaseToolbar
-        schema={schema()}
-        config={emptyViewConfig()}
-        onConfigChange={vi.fn()}
-      />,
-    )
-    expect(screen.getByRole('tablist', { name: 'Database views' })).toBeInTheDocument()
-    expect(screen.getAllByRole('tab')).toHaveLength(5)
-  })
-
-  it('flipping a tab calls onConfigChange with the new viewType', () => {
+  it('Columns picker hides a column, never offers the title, and shows it again', () => {
     const onConfigChange = vi.fn()
-    render(
+    const { rerender } = render(
       <DatabaseToolbar
         schema={schema()}
         config={emptyViewConfig()}
         onConfigChange={onConfigChange}
+        showColumns
       />,
     )
-    fireEvent.click(screen.getByRole('tab', { name: 'Kanban' }))
-    expect(onConfigChange).toHaveBeenCalledWith(
-      expect.objectContaining({ viewType: 'kanban' }),
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    expect(screen.queryByRole('checkbox', { name: 'Title' })).toBeNull()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Amount' }))
+    expect(onConfigChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hiddenProperties: ['Amount'] }),
+    )
+
+    rerender(
+      <DatabaseToolbar
+        schema={schema()}
+        config={{ ...emptyViewConfig(), hiddenProperties: ['amount'] }}
+        onConfigChange={onConfigChange}
+        showColumns
+      />,
+    )
+    const amount = screen.getByRole('checkbox', { name: 'Amount' })
+    expect(amount).not.toBeChecked()
+    fireEvent.click(amount)
+    expect(onConfigChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hiddenProperties: [] }),
     )
   })
 
@@ -163,25 +158,5 @@ describe('DatabaseToolbar', () => {
       />,
     )
     expect(screen.getByRole('button', { name: 'Group by' })).toBeInTheDocument()
-  })
-
-  it('disabled fallback keeps the tablist semantics (no inert spans)', () => {
-    render(
-      <DatabaseToolbar
-        schema={schema()}
-        config={emptyViewConfig()}
-        onConfigChange={vi.fn()}
-        disabled
-        disabledReason="Loading…"
-      />,
-    )
-    const toolbar = screen.getByRole('toolbar', {
-      name: 'Database view controls (disabled)',
-    })
-    expect(toolbar).toBeInTheDocument()
-    // Same tablist surface as the enabled variant — sr users hear the
-    // same structure under both states.
-    expect(screen.getByRole('tablist', { name: 'Database views' })).toBeInTheDocument()
-    expect(screen.getAllByRole('tab')).toHaveLength(5)
   })
 })

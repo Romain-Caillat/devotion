@@ -823,7 +823,7 @@ async fn add_widget_metrics_with_explicit_sum_validates_property() {
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        None,
+        None, None, None,
     )
     .await
     .unwrap();
@@ -1231,6 +1231,7 @@ async fn patch_layout_preserves_concurrent_title_patch() {
             &p2,
             dashboard_id,
             serde_json::json!({ "title": "Renamed dashboard" }),
+            None,
         ),
     );
     assert!(r_layout.is_ok(), "patch_layout failed: {:?}", r_layout.err());

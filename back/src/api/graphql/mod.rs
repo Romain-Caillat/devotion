@@ -4,7 +4,7 @@ use async_graphql::{
     Context, EmptyMutation, Enum, ErrorExtensions, ID, InputObject, Object, Schema, SimpleObject,
     Subscription,
 };
-use devotion_shared::models::view::{Filter, FilterOperator, Sort, SortDirection, ViewConfig, ViewType};
+use devotion_shared::models::view::{Filter, FilterOperator, Sort, SortDirection, ViewConfig};
 use futures_util::stream::{Stream, StreamExt};
 use sqlx::PgPool;
 use tokio::sync::broadcast;
@@ -82,6 +82,13 @@ async fn read_gate_single(ctx: &Context<'_>, block_id: Uuid) -> async_graphql::R
     permission_service::ensure_can_read(graph.as_ref(), caller, block_id)
         .await
         .map_err(app_error_to_gql)
+}
+
+/// compute-columns — the caller as a reader of computed columns.
+fn viewer_from_ctx(ctx: &Context<'_>) -> async_graphql::Result<crate::services::compute_service::Viewer> {
+    let caller = require_caller(ctx)?.clone();
+    let graph = permission_graph_from_ctx(ctx)?.clone();
+    Ok(crate::services::compute_service::Viewer::new(graph, caller))
 }
 
 /// Read filter for a LIST of blocks: what the caller cannot read is
@@ -174,9 +181,18 @@ impl QueryRoot {
             .await
             .map_err(app_error_to_gql)?;
         let mut rows = hide_unreadable(ctx, vec![row]).await?;
-        rows.pop()
-            .map(Into::into)
-            .ok_or_else(|| async_graphql::Error::new("Block not found"))
+        let row = rows
+            .pop()
+            .ok_or_else(|| async_graphql::Error::new("Block not found"))?;
+        // Formulas read the row as the caller sees it (hidden links gone).
+        let row = crate::services::compute_service::with_computed_values(
+            pool,
+            &viewer_from_ctx(ctx)?,
+            row,
+        )
+        .await
+        .map_err(app_error_to_gql)?;
+        Ok(row.into())
     }
 
     /// Fetch all pages as a flat list (for sidebar tree building)
@@ -213,48 +229,65 @@ impl QueryRoot {
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
 
         read_gate_single(ctx, uuid).await?;
-        let caller = require_caller(ctx)?;
-        let graph = permission_graph_from_ctx(ctx)?;
         let config = to_view_config(filters, sorts, group_by);
         // Filters and sorts see a link to an unreadable entry as an
-        // empty cell, and the rows come back without it.
-        let rows = crate::services::visibility_service::list_visible_entries(
-            pool, graph, caller, uuid, &config,
-        )
-        .await
-        .map_err(app_error_to_gql)?;
+        // empty cell, the rows come back without it, and computed columns
+        // are evaluated on what is left.
+        let viewer = viewer_from_ctx(ctx)?;
+        let rows =
+            crate::services::view_service::list_filtered_entries(pool, &viewer, uuid, &config)
+                .await
+                .map_err(app_error_to_gql)?;
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
-    /// Story 2.4: get-or-create the default `collection-view` for a
-    /// collection. Lazy-creation is serialized by a row-level lock
-    /// on the parent collection so concurrent first-loads converge
-    /// to a single view.
-    ///
-    /// Story 2.9 — kept as a tiny shim for any legacy caller (App.tsx
-    /// fall-back, test mocks). The dispatch path now uses
-    /// `collectionViewByViewType`. Remove in Story 2.10's polish pass
-    /// once every caller has migrated.
-    async fn default_collection_view(
+    /// compute-columns — footer totals of a collection's Table view:
+    /// `{ "<column>": <value> }` for every column that declares a total,
+    /// computed over the rows `filters` keep.
+    async fn collection_totals(
         &self,
         ctx: &Context<'_>,
         collection_id: ID,
-    ) -> async_graphql::Result<BlockObject> {
+        #[graphql(default)] filters: Vec<FilterInputGql>,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
         let pool = ctx.data::<PgPool>()?;
         let uuid = collection_id
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
         read_gate_single(ctx, uuid).await?;
-        let row = crate::services::view_service::get_or_create_default_view(pool, uuid)
-            .await
-            .map_err(app_error_to_gql)?;
-        Ok(row.into())
+        let config = to_view_config(filters, vec![], None);
+        let viewer = viewer_from_ctx(ctx)?;
+        let totals =
+            crate::services::view_service::collection_totals(pool, &viewer, uuid, config.filters)
+                .await
+                .map_err(app_error_to_gql)?;
+        Ok(async_graphql::Json(serde_json::Value::Object(totals)))
     }
 
-    /// Story 2.9 — list every alive `collection-view` child of a
-    /// collection. Drives the `<ViewSwitcher>` tabs on the frontend so
-    /// it can render existing tabs + the lazy-create-on-first-click
-    /// affordance for absent viewTypes.
+    /// compute-columns — the databases the caller can read that hold a
+    /// Relation column pointing at this collection: the sources a Rollup
+    /// can aggregate. Unreadable databases are simply absent.
+    async fn incoming_relations(
+        &self,
+        ctx: &Context<'_>,
+        collection_id: ID,
+    ) -> async_graphql::Result<Vec<BlockObject>> {
+        let pool = ctx.data::<PgPool>()?;
+        let uuid = collection_id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        read_gate_single(ctx, uuid).await?;
+        let rows = crate::services::collection_service::list_collections_linking_to(pool, uuid)
+            .await
+            .map_err(app_error_to_gql)?;
+        let rows = hide_unreadable(ctx, rows).await?;
+        let blocks: Vec<BlockObject> = rows.into_iter().map(Into::into).collect();
+        read_filter_blocks(ctx, blocks).await
+    }
+
+    /// Every view of a collection, in tab order. A collection that has
+    /// none yet gets a default "Table" view, so there is always one to
+    /// open (`databases/manage-named-views`).
     ///
     /// Returns NOT_FOUND when the target id is not an alive
     /// `collection` block (Gap #13 — same shape as a missing block;
@@ -269,46 +302,11 @@ impl QueryRoot {
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
         read_gate_single(ctx, uuid).await?;
-        // Type-check the parent first so we surface NOT_FOUND for
-        // non-collection ids instead of returning an empty list (which
-        // would silently mask the bug).
-        let parent = crate::db::blocks::get_block(pool, uuid)
-            .await
-            .map_err(app_error_to_gql)?;
-        if parent.block_type != devotion_shared::models::block::BlockType::Collection {
-            return Err(app_error_to_gql(crate::error::AppError::NotFound(
-                format!("Block {uuid} not found"),
-            )));
-        }
-        let rows = crate::db::blocks::list_collection_views(pool, uuid)
+        let graph = permission_graph_from_ctx(ctx)?;
+        let rows = crate::services::view_service::list_views(pool, graph.as_ref(), uuid)
             .await
             .map_err(app_error_to_gql)?;
         Ok(rows.into_iter().map(Into::into).collect())
-    }
-
-    /// Story 2.9 — get-or-create the `collection-view` block for the
-    /// given (collection, view_type) pair. Idempotent under concurrency
-    /// (row-locked tx). Returns NOT_FOUND when the parent isn't an
-    /// alive `collection` (Gap #13).
-    async fn collection_view_by_view_type(
-        &self,
-        ctx: &Context<'_>,
-        collection_id: ID,
-        view_type: ViewTypeGql,
-    ) -> async_graphql::Result<BlockObject> {
-        let pool = ctx.data::<PgPool>()?;
-        let uuid = collection_id
-            .parse::<Uuid>()
-            .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
-        read_gate_single(ctx, uuid).await?;
-        let row = crate::services::view_service::get_or_create_collection_view_by_view_type(
-            pool,
-            uuid,
-            view_type.into(),
-        )
-        .await
-        .map_err(app_error_to_gql)?;
-        Ok(row.into())
     }
 
     /// Story 2.10 — title-prefix search over a collection's entries for
@@ -586,33 +584,6 @@ impl From<FilterOperatorGql> for FilterOperator {
             FilterOperatorGql::IsNotEmpty => FilterOperator::IsNotEmpty,
             FilterOperatorGql::ContainsAny => FilterOperator::ContainsAny,
             FilterOperatorGql::ContainsAll => FilterOperator::ContainsAll,
-        }
-    }
-}
-
-/// Story 2.9 — GraphQL mirror of the shared `ViewType` enum.
-/// Variants serialize as UPPER_SNAKE_CASE on the wire (GraphQL
-/// convention); clients pass `TABLE` / `KANBAN` / `CALENDAR` / `GALLERY`
-/// / `TIMELINE` and the `From<ViewTypeGql>` impl maps them to the typed
-/// service-layer enum.
-#[derive(Enum, Copy, Clone, Eq, PartialEq)]
-#[graphql(name = "ViewType")]
-pub enum ViewTypeGql {
-    Table,
-    Kanban,
-    Calendar,
-    Gallery,
-    Timeline,
-}
-
-impl From<ViewTypeGql> for ViewType {
-    fn from(v: ViewTypeGql) -> Self {
-        match v {
-            ViewTypeGql::Table => ViewType::Table,
-            ViewTypeGql::Kanban => ViewType::Kanban,
-            ViewTypeGql::Calendar => ViewType::Calendar,
-            ViewTypeGql::Gallery => ViewType::Gallery,
-            ViewTypeGql::Timeline => ViewType::Timeline,
         }
     }
 }

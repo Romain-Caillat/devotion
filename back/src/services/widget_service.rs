@@ -6,7 +6,7 @@
 //! holds a `FOR UPDATE` lock on the dashboard via `lock_block_in_tx`.
 //! The locked-tx pattern serialises concurrent appends so no mutation
 //! is silently overwritten by a racing one (Story 2.4 carryover —
-//! same family as `view_service::get_or_create_default_view`).
+//! same family as `view_service::list_views`).
 //!
 //! Architectural posture:
 //!

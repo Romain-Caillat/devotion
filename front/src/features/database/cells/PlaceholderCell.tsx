@@ -33,8 +33,9 @@ const FUTURE_EDITOR: Record<PropertyType, string | null> = {
   // missing) — defensive fallback in CellRenderer's relation branch.
   relation: null,
   file: 'a follow-up story',
-  formula: 'a later story',
-  rollup: 'a later story',
+  // compute-columns: formula / rollup render through ComputedCell.
+  formula: null,
+  rollup: null,
   'api-embed': 'a later story',
 }
 

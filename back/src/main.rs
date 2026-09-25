@@ -98,6 +98,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     services::backup_service::spawn_scheduler(pool.clone(), backup_config.clone());
+    services::history_service::spawn_purge(
+        pool.clone(),
+        services::history_service::HistoryConfig::from_env(),
+    );
 
     // Spawn PostgreSQL LISTEN background task and get the broadcast sender
     let event_sender = events::spawn_block_change_listener(pool.clone());
@@ -206,6 +210,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .patch(api::rest::blocks::update_block)
                 .delete(api::rest::blocks::delete_block),
         )
+        // editor/restore-page-history — a page's versions (read-only;
+        // restoring goes through the ordinary PATCH).
+        .route(
+            "/api/blocks/{id}/history",
+            get(api::rest::history::list),
+        )
+        .route(
+            "/api/blocks/{id}/history/{revision_id}",
+            get(api::rest::history::get),
+        )
         .route(
             "/api/blocks/{id}/move",
             axum::routing::patch(api::rest::blocks::move_page),
@@ -269,13 +283,45 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .layer(axum::extract::DefaultBodyLimit::max(256 * 1024)),
         )
         .route(
-            // Story 2.9: persist the user's last-active view tab on the
-            // parent collection. Tiny body (single key), so a small
-            // limit is appropriate — keep aligned with the other view
-            // routes for symmetry.
+            // compute-columns: change a column's formula, rollup or
+            // footer total. Target is the **collection** id with the
+            // property name in the body.
+            "/api/blocks/{id}/property-calculation",
+            axum::routing::patch(api::rest::collections::update_property_calculation)
+                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route(
+            // Remember the open view on the parent collection. Tiny body
+            // (single key), so a small limit is appropriate.
             "/api/blocks/{id}/active-view",
             axum::routing::patch(api::rest::collections::update_active_view)
                 .layer(axum::extract::DefaultBodyLimit::max(8 * 1024)),
+        )
+        // `databases/manage-named-views` — named views: create under a
+        // collection, reorder a collection's views, and rename /
+        // duplicate / delete one view. Small bodies.
+        .route(
+            "/api/blocks/{id}/views",
+            post(api::rest::collections::create_view)
+                .layer(axum::extract::DefaultBodyLimit::max(8 * 1024)),
+        )
+        .route(
+            "/api/blocks/{id}/view-order",
+            axum::routing::patch(api::rest::collections::reorder_views)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/blocks/{id}/view-name",
+            axum::routing::patch(api::rest::collections::rename_view)
+                .layer(axum::extract::DefaultBodyLimit::max(8 * 1024)),
+        )
+        .route(
+            "/api/blocks/{id}/view-duplicate",
+            post(api::rest::collections::duplicate_view),
+        )
+        .route(
+            "/api/blocks/{id}/view",
+            axum::routing::delete(api::rest::collections::delete_view),
         )
         .route(
             // Keep this limit aligned with MAX_SIZE in file_service::store_file

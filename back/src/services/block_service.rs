@@ -1,5 +1,6 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
+use crate::services::history_service;
 use crate::services::permission_service::{self, PermissionGraph};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
@@ -98,10 +99,12 @@ pub async fn delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> {
     blocks::soft_delete_block(pool, id).await
 }
 
+/// `author` is who makes the edit; it is credited in the page history.
 pub async fn update_block_properties(
     pool: &PgPool,
     id: Uuid,
     properties: serde_json::Value,
+    author: Option<Uuid>,
 ) -> Result<BlockRow, AppError> {
     let block = blocks::get_block(pool, id).await?;
     if let Some(obj) = properties.as_object() {
@@ -109,7 +112,18 @@ pub async fn update_block_properties(
         validate_type_constraints(obj, &block)?;
         validate_field_values(obj)?;
     }
-    blocks::merge_block_properties(pool, id, properties).await
+    if block.block_type != BlockType::Page || !history_service::touches_history(&properties) {
+        return blocks::merge_block_properties(pool, id, properties).await;
+    }
+    // editor/restore-page-history — the write and its version commit
+    // together, under the page's row lock so concurrent saves cannot
+    // both open a version.
+    let mut tx = pool.begin().await?;
+    let before = blocks::lock_block_in_tx(&mut tx, id, BlockType::Page).await?;
+    let updated = blocks::merge_block_properties_in_tx(&mut tx, id, properties).await?;
+    history_service::record_in_tx(&mut tx, &before, &updated.properties, author).await?;
+    tx.commit().await?;
+    Ok(updated)
 }
 
 type PropMap = serde_json::Map<String, serde_json::Value>;

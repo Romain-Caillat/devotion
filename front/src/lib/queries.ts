@@ -55,35 +55,8 @@ export const COLLECTION_ENTRIES_QUERY = gql`
 `
 
 /**
- * Story 2.4: fetch (or lazy-create) the default `collection-view` for
- * a collection.
- *
- * Story 2.9 — kept as a tiny shim for legacy callers (App.tsx fall-back,
- * test mocks). The dispatch path uses `COLLECTION_VIEW_BY_VIEW_TYPE_QUERY`
- * instead. Remove in Story 2.10's polish pass.
- */
-export const DEFAULT_COLLECTION_VIEW_QUERY = gql`
-  query DefaultCollectionView($collectionId: ID!) {
-    defaultCollectionView(collectionId: $collectionId) {
-      id
-      type
-      parentId
-      sortOrder
-      version
-      properties
-      encryptionTier
-      alive
-      createdBy
-      updatedBy
-      createdAt
-      updatedAt
-    }
-  }
-`
-
-/**
- * Story 2.9 — list every alive `collection-view` block under a
- * collection. Drives the `<ViewSwitcher>` tabs.
+ * Every view of a collection, in tab order (lazy default "Table" view
+ * when there is none).
  */
 export const COLLECTION_VIEWS_QUERY = gql`
   query CollectionViews($collectionId: ID!) {
@@ -104,34 +77,6 @@ export const COLLECTION_VIEWS_QUERY = gql`
   }
 `
 
-/**
- * Story 2.9 — get-or-create the `collection-view` block for a given
- * (collection, viewType) pair. Idempotent under concurrency. Lazy-
- * creates with empty filters/sorts/groupBy on first activation per
- * viewType.
- *
- * `viewType` is the GraphQL enum (UPPER_SNAKE_CASE wire format). The
- * frontend canonical representation stays snake_case to match the REST
- * shape; uppercase only for this query argument.
- */
-export const COLLECTION_VIEW_BY_VIEW_TYPE_QUERY = gql`
-  query CollectionViewByViewType($collectionId: ID!, $viewType: ViewType!) {
-    collectionViewByViewType(collectionId: $collectionId, viewType: $viewType) {
-      id
-      type
-      parentId
-      sortOrder
-      version
-      properties
-      encryptionTier
-      alive
-      createdBy
-      updatedBy
-      createdAt
-      updatedAt
-    }
-  }
-`
 
 /**
  * Story 2.10 — title-prefix search over a collection's entries for the
@@ -236,6 +181,39 @@ export const FILTERED_COLLECTION_ENTRIES_QUERY = gql`
   }
 `
 
+
+/**
+ * `databases/compute-columns` — footer totals of a Table view, computed
+ * by the server over the rows `filters` keep.
+ */
+export const COLLECTION_TOTALS_QUERY = gql`
+  query CollectionTotals($collectionId: ID!, $filters: [FilterInput!]! = []) {
+    collectionTotals(collectionId: $collectionId, filters: $filters)
+  }
+`
+
+/**
+ * `databases/compute-columns` — the databases (readable by the caller)
+ * holding a relation column that points at this one: rollup sources.
+ */
+export const INCOMING_RELATIONS_QUERY = gql`
+  query IncomingRelations($collectionId: ID!) {
+    incomingRelations(collectionId: $collectionId) {
+      id
+      type
+      parentId
+      sortOrder
+      version
+      properties
+      encryptionTier
+      alive
+      createdBy
+      updatedBy
+      createdAt
+      updatedAt
+    }
+  }
+`
 
 /**
  * Story 4.3 — direct-attached permission tuples for a block. Caller

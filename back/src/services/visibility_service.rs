@@ -27,7 +27,7 @@ use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
 use crate::services::auth::CallerIdentity;
 use crate::services::permission_service::{self, PermissionGraph};
-use crate::services::{collection_service, view_service};
+use crate::services::collection_service;
 
 /// Memoised read checks for one request.
 struct Readable<'a> {
@@ -148,8 +148,8 @@ pub async fn hide_unreadable_relations(
     Ok(rows)
 }
 
-/// Drop `targetCollectionId` from the schema entries that point at a
-/// database the caller cannot read. Works on the raw JSON so a schema
+/// Drop `targetCollectionId` (and a Rollup's `sourceCollectionId`) from
+/// the schema entries that point at a database the caller cannot read. Works on the raw JSON so a schema
 /// this build does not fully understand is never rewritten wholesale.
 async fn hide_schema_targets(readable: &mut Readable<'_>, properties: &mut serde_json::Value) {
     let Some(schema) = properties.get_mut("schema").and_then(|v| v.as_array_mut()) else {
@@ -163,6 +163,19 @@ async fn hide_schema_targets(readable: &mut Readable<'_>, properties: &mut serde
         };
         if hidden {
             obj.remove("targetCollectionId");
+        }
+        // databases/compute-columns: a Rollup names the database it
+        // aggregates. One the caller cannot read loses that pointer too;
+        // its values already read as "no linked entries".
+        let Some(rollup) = obj.get_mut("rollup").and_then(|v| v.as_object_mut()) else {
+            continue;
+        };
+        let hidden = match rollup.get("sourceCollectionId") {
+            Some(source) => !readable.value_visible(source).await,
+            None => false,
+        };
+        if hidden {
+            rollup.remove("sourceCollectionId");
         }
     }
 }
@@ -183,34 +196,9 @@ fn has_values(properties: &serde_json::Value) -> bool {
     properties.get("values").is_some_and(|v| v.is_object())
 }
 
-/// The entries of a collection as the caller should see them: filters
-/// and sorts on a Relation property treat a link to an unreadable block
-/// as an empty cell, and the returned rows carry no such link.
-///
-/// The caller must already have checked read access on the collection.
-pub async fn list_visible_entries(
-    pool: &PgPool,
-    graph: &PermissionGraph,
-    caller: &CallerIdentity,
-    collection_id: Uuid,
-    config: &ViewConfig,
-) -> Result<Vec<BlockRow>, AppError> {
-    let masked = if config.is_default() {
-        Vec::new()
-    } else {
-        hidden_relation_targets(pool, graph, caller, collection_id, config).await?
-    };
-    let rows = if masked.is_empty() {
-        view_service::list_filtered_entries(pool, collection_id, config).await?
-    } else {
-        view_service::list_filtered_entries_masked(pool, collection_id, config, &masked).await?
-    };
-    hide_unreadable_relations(pool, graph, caller, rows).await
-}
-
 /// The Relation values, among the ones a filter or sort of `config`
 /// looks at, that the caller cannot read.
-async fn hidden_relation_targets(
+pub(crate) async fn hidden_relation_targets(
     pool: &PgPool,
     graph: &PermissionGraph,
     caller: &CallerIdentity,
@@ -219,7 +207,7 @@ async fn hidden_relation_targets(
 ) -> Result<Vec<String>, AppError> {
     let collection = blocks::get_block(pool, collection_id).await?;
     if collection.block_type != BlockType::Collection {
-        // `list_filtered_entries_masked` reports the NOT_FOUND.
+        // `view_service::list_filtered_entries` reports the NOT_FOUND.
         return Ok(Vec::new());
     }
     let relations = relation_names(&collection.properties)?;

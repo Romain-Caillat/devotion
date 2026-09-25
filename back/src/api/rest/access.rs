@@ -64,6 +64,12 @@ impl Access {
         permission_service::ensure_role(&self.graph, &self.caller, block_id, Relation::Owner).await
     }
 
+    /// The caller as a reader of computed columns: rollups count only
+    /// the linked entries this caller may read.
+    pub fn viewer(&self) -> crate::services::compute_service::Viewer {
+        crate::services::compute_service::Viewer::new(self.graph.clone(), self.caller.clone())
+    }
+
     /// Keep only the items the caller may read. Lists never 404: what
     /// the caller cannot see is simply absent.
     pub async fn visible<T>(&self, items: Vec<T>, id_of: impl Fn(&T) -> Uuid) -> Vec<T> {

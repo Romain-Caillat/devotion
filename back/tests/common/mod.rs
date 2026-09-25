@@ -105,6 +105,14 @@ pub fn user_identity(id: uuid::Uuid) -> devotion_back::services::auth::CallerIde
     }
 }
 
+/// compute-columns — `test_user()` as a reader of computed columns, with
+/// a permission graph rebuilt from the database.
+pub async fn test_viewer(pool: &PgPool) -> devotion_back::services::compute_service::Viewer {
+    use devotion_back::services::permission_service::PermissionGraph;
+    let graph = PermissionGraph::build_from_db(pool).await.expect("build permission graph");
+    devotion_back::services::compute_service::Viewer::new(std::sync::Arc::new(graph), test_user())
+}
+
 /// Wrap a test router so every request carries `test_user()` (unless the
 /// test set its own identity) and a permission graph rebuilt from the
 /// database — so ownership written by one request is seen by the next,
