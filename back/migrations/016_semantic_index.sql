@@ -39,12 +39,12 @@
 -- graph at query time (by collection).
 --
 -- Concurrency: every refresh of an entry takes a SHARED transaction
--- advisory lock on its collection(s); a whole-collection refresh
--- (schema change, trash/restore of the collection, rebuild batch)
--- takes it EXCLUSIVE. A schema change therefore never interleaves with
--- an entry write of the same collection, and neither path takes a row
--- lock inside the trigger, so no lock cycle with the row lock the
--- writer already holds is possible.
+-- advisory lock on its collection(s); a change of the indexed schema
+-- and each rebuild batch take it EXCLUSIVE. A schema change therefore
+-- never interleaves with an entry write of the same collection. None
+-- of these paths takes a row lock inside the trigger, and an exclusive
+-- holder never goes on to wait for an entry's row lock, so no cycle
+-- with the row lock the writer already holds is possible.
 
 CREATE TABLE semantic_index (
     block_id      UUID NOT NULL REFERENCES blocks(id) ON DELETE CASCADE,
@@ -171,11 +171,14 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- Recompute every row of one collection, under its exclusive lock.
-CREATE OR REPLACE FUNCTION semantic_index_refresh_collection(collection UUID)
+-- Recompute every row of one collection; under its exclusive lock when
+-- `exclusive` (see the trigger for when it is needed).
+CREATE OR REPLACE FUNCTION semantic_index_refresh_collection(collection UUID, exclusive BOOLEAN)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM pg_advisory_xact_lock(semantic_index_lock_key(collection));
+    IF exclusive THEN
+        PERFORM pg_advisory_xact_lock(semantic_index_lock_key(collection));
+    END IF;
     DELETE FROM semantic_index WHERE collection_id = collection;
     INSERT INTO semantic_index
         (block_id, collection_id, property, tag, value_text, value_number, value_date)
@@ -204,12 +207,24 @@ BEGIN
     -- A collection whose indexed shape or liveness changed: all of its
     -- entries are recomputed.
     IF NEW.type = 'collection' OR (TG_OP = 'UPDATE' AND OLD.type = 'collection') THEN
-        IF TG_OP = 'INSERT'
+        IF TG_OP = 'UPDATE'
+           AND semantic_index_schema_key(OLD.properties->'schema')
+               IS DISTINCT FROM semantic_index_schema_key(NEW.properties->'schema') THEN
+            -- A schema change must not interleave with an entry write
+            -- that read the old schema: exclusive. Safe from lock
+            -- cycles because no path changes the indexed schema and
+            -- then writes entries in the same transaction (option
+            -- renames do, but options are not part of the key).
+            PERFORM semantic_index_refresh_collection(NEW.id, true);
+        ELSIF TG_OP = 'INSERT'
            OR OLD.alive IS DISTINCT FROM NEW.alive
-           OR OLD.type IS DISTINCT FROM NEW.type
-           OR semantic_index_schema_key(OLD.properties->'schema')
-              IS DISTINCT FROM semantic_index_schema_key(NEW.properties->'schema') THEN
-            PERFORM semantic_index_refresh_collection(NEW.id);
+           OR OLD.type IS DISTINCT FROM NEW.type THEN
+            -- Trash / restore / retype: no exclusive lock. The trash
+            -- and restore cascades then update the entries themselves
+            -- (whose own trigger settles each one), and taking the
+            -- exclusive lock here would deadlock against a cell save
+            -- holding an entry's row lock that the cascade waits for.
+            PERFORM semantic_index_refresh_collection(NEW.id, false);
         END IF;
     END IF;
 
@@ -247,4 +262,4 @@ CREATE TRIGGER blocks_semantic_index_update
     EXECUTE FUNCTION semantic_index_on_block_change();
 
 -- Existing data.
-SELECT semantic_index_refresh_collection(id) FROM blocks WHERE type = 'collection' AND alive;
+SELECT semantic_index_refresh_collection(id, true) FROM blocks WHERE type = 'collection' AND alive;
