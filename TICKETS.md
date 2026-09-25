@@ -319,22 +319,22 @@ perçoit jamais l'existence de ce qu'il n'a pas le droit de voir.
 
 **Origine** — `epics.md` Story 4.10 · `MEMORY.md` (invariant « 404 on deny »)
 
-### `access/enforce-write-authorization` · todo
+### `access/drop-optional-auth-plumbing` · todo
 
-**Pourquoi** — 🔴 Trou de sécurité connu et assumé pour l'instant :
-l'extraction d'identité est volontairement permissive (une requête
-sans jeton passe), et la plupart des écritures ne vérifient donc
-personne. C'était la stratégie de migration ; elle a assez duré.
+**Pourquoi** — Toutes les routes exigent désormais une identité, mais
+le code interne garde les chemins « sans identité » de l'ancienne
+période de migration : des fonctions acceptent encore l'absence
+d'utilisateur ou de graphe de droits. Ce n'est plus une faille (la
+porte d'entrée refuse), c'est un piège pour qui ajoute une route.
 
-**Périmètre** — Rendre la vérification obligatoire sur toutes les
-routes d'écriture et de lecture de blocs, puis inverser le défaut et
-supprimer la plomberie optionnelle. Chantier surtout mécanique côté
-tests : chaque objet de test a besoin d'un propriétaire.
+**Périmètre** — Les services prennent un utilisateur et un graphe
+obligatoires ; les routes de droits et de liens de partage passent par
+le même contrôle que les autres ; les tests suivent.
 
-**Fini quand** — Une requête sans identité valide ne peut plus rien
-lire ni écrire, et le code n'a plus de chemin « facultatif ».
+**Fini quand** — Plus aucun `Option` d'identité ou de graphe dans les
+routes et les services, et les tests passent.
 
-**Origine** — `MEMORY.md` (« Middleware is loose by default ») · dette de la story 4.3
+**Origine** — Reste de `access/enforce-write-authorization`
 
 ---
 

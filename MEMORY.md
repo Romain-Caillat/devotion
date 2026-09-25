@@ -239,18 +239,25 @@ of tuples. True iff the target is a scoped block or a descendant of
 one. Guests are read-only; `ensure_can_write` returns 404 for any
 guest.
 
-### Middleware is loose by default
+### Deny by default: identity at the door, role at the handler
 
-`CallerIdentity` extraction: no auth header → the request proceeds
-*without* the extension. A **bad** token → hard 401. Handlers opt into
-strictness via `caller_or_unauthorized`.
+The middleware (`middleware/auth.rs`) refuses any request without a
+valid identity unless its route is on `is_public` (auth, health
+probes, `GET /api/files/{id}`, GraphiQL in debug). **A new route is
+private unless added there.** Serving files is open only because
+`<img>` sends no header; `access/sign-file-urls` closes it.
 
-This was a deliberate migration strategy: it let the auth layer land
-without breaking the existing endpoint and test surface. **It is also
-why write authorization is currently unenforced** — the loose default
-plus unwired handlers means most mutations trust the caller. See the
-`access` epic in `TICKETS.md`. When every handler is strict, flip the
-default and delete the Option plumbing.
+Handlers take the `api::rest::access::Access` extractor and call
+`read` / `write` / `own` on the target block (plus `write` on a new
+parent, `read` on a widget's data source). Lists go through
+`Access::visible`. GraphQL uses `read_gate_single` /
+`read_filter_blocks`. A check placed **before** validation is
+deliberate: an unknown id and an unreadable one must both 404.
+
+The two WebSocket routes (`/api/collab/{id}`, `/api/graphql/ws`)
+take the access token as `?access_token=` because the browser API
+cannot send headers. The frontend renews the 15-minute token every
+10 minutes so reconnects stay valid.
 
 ### Ordering constraint at boot
 

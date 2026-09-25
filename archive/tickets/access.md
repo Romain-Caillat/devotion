@@ -19,3 +19,4 @@ signés, et surtout l'activation réelle du contrôle en écriture — voir
 appliqué partout — l'extraction d'identité est volontairement
 permissive. C'était la stratégie de migration ; la fermeture est le
 ticket `access/enforce-write-authorization`.
+| `access/enforce-write-authorization` | Plus rien ne se lit ni ne s'écrit sans être connecté (sauf connexion, sondes de santé et affichage d'un fichier) ; chacun ne voit et ne modifie que ce qui lui est ouvert, y compris en édition en direct ; le temps réel, éteint depuis l'arrivée des comptes, remarche ; le mode mur demande une connexion | 25 sept. 2026 |
