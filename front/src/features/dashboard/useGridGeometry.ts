@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 
 /**
  * Story 3.4 — fixed row height on the dashboard grid (in pixels). Used
@@ -155,13 +155,4 @@ export function snapDragDelta(
   const newW = Math.max(1, Math.min(maxW, current.w + dwUnits))
   const newH = Math.max(1, Math.min(maxH, current.h + dhCells))
   return { x: current.x, y: current.y, w: newW, h: newH }
-}
-
-/** Internal: a `useRef` that always tracks `value`'s latest snapshot. */
-export function useStateRef<T>(value: T): React.MutableRefObject<T> {
-  const ref = useRef(value)
-  useEffect(() => {
-    ref.current = value
-  }, [value])
-  return ref
 }
