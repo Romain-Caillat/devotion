@@ -23,7 +23,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | Épic | Tickets | Ce que ça apporte |
 | --- | --- | --- |
 | `databases` | 4 | Corrections sur l’existant : imbrication, vues, calculs |
-| `editor` | 4 | Fiabilité de la saisie, historique, découverte |
+| `editor` | 3 | Fiabilité de la saisie, historique, découverte |
 | `dashboards` | 1 | Le tableau de bord devient l'écran d'accueil |
 | `access` | 7 | Appareils, chiffrement, audit, fichiers signés |
 | `global-query` | 5 | Chercher et voir à travers toutes les bases |
@@ -150,33 +150,6 @@ en arrière.
 la restaure, sans avoir rien exporté à l'avance.
 
 **Origine** — Bilan du 10 septembre 2026
-
-### `editor/never-lose-a-pending-edit` · todo
-
-🔴 **Perte de données silencieuse, reproductible aujourd'hui.**
-
-**Pourquoi** — Ce qu'on écrit n'est envoyé qu'une demi-seconde après
-la dernière frappe. Si on change de page, ferme l'onglet ou éteint la
-machine pendant cette demi-seconde, la modification est simplement
-perdue : rien ne la met de côté, rien n'avertit. Le même trou existe
-sur le titre d'une page — renommer puis cliquer aussitôt ailleurs
-dans la barre latérale perd le nouveau nom. Et rien n'indique jamais
-si le travail est enregistré ou non : l'utilisateur ne peut pas
-savoir s'il peut fermer sa fenêtre.
-
-**Périmètre**
-- Toute modification en attente est envoyée avant de quitter la page,
-  de fermer la fenêtre ou de basculer sur une autre page.
-- Un indicateur discret dit l'état : en cours d'enregistrement,
-  enregistré, ou échec.
-- Une modification qui n'a pas pu partir est conservée localement et
-  renvoyée au retour du réseau, au lieu de disparaître.
-- Même traitement pour le contenu, le titre et les entrées de base.
-
-**Fini quand** — On tape une phrase, on ferme l'onglet dans la
-seconde, on rouvre : la phrase est là.
-
-**Origine** — Revue de l'éditeur du 10 septembre 2026
 
 ### `editor/anchor-live-editing-server-side` · todo
 

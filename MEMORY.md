@@ -143,6 +143,19 @@ layer adding its own concerns on top. Until then: edit both.
 They exist to make a future parent-cycle bug non-fatal. Do not raise
 them to "fix" a symptom.
 
+### Titles and page bodies save through `lib/saveQueue.ts` only
+
+Never call `updateBlock` for `title` / `content` from a component
+timer. The queue's timers outlive components (leaving a page flushes,
+it never cancels), mirrors unsaved edits in localStorage per user, and
+replays them only onto the value they were made on (`base`). Compare
+values with `serializeField`: JSONB reorders keys, plain
+`JSON.stringify` reports false conflicts.
+
+Live-editing rooms (`collab.rs`) are dropped when their last peer
+leaves. Keeping an empty room would hide a REST-saved (replayed) edit
+behind stale Yjs state at the next open.
+
 ### Backups outlive the database they protect
 
 `services/backup_service.rs` (see `docs/backup.md`):
