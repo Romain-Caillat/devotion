@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { groups } from './slash-node'
+import { defaultFilter } from './inline-combobox'
 
 describe('slash menu — Database item', () => {
   it('is listed in the Pages group next to New sub-page and Link to page', () => {
@@ -22,5 +23,73 @@ describe('slash menu — Database item', () => {
     expect(event.detail.editor).toBe(fakeEditor)
 
     window.removeEventListener('devotion:create-database', listener)
+  })
+})
+
+describe('slash menu — search', () => {
+  const allItems = groups.flatMap(({ group, items }) =>
+    items.map((item) => ({ ...item, group })),
+  )
+  const search = (query: string) =>
+    allItems
+      .filter((item) => defaultFilter(item, query))
+      .map((item) => item.label)
+
+  it.each([
+    ['titre', 'Heading 1'],
+    ['heading', 'Heading 1'],
+    ['image', 'Image'],
+    ['photo', 'Image'],
+    ['tableau', 'Table'],
+    ['table', 'Table'],
+    ['video', 'Video'],
+    ['vidéo', 'Video'],
+    ['liste', 'Bulleted list'],
+    ['tache', 'To-do list'],
+    ['citation', 'Blockquote'],
+    ['séparateur', 'Divider'],
+    ['sommaire', 'Table of Contents'],
+    ['fichier', 'File'],
+    ['base de données', 'Database'],
+    ['sous-page', 'New sub-page'],
+    ['synchro', 'Synced block'],
+    ['modèle', 'Template button'],
+    ['template', 'Template button'],
+  ])('"%s" finds %s', (query, label) => {
+    expect(search(query)).toContain(label)
+  })
+
+  it('"titre 2" narrows to Heading 2', () => {
+    expect(search('titre 2')).toEqual(['Heading 2'])
+  })
+})
+
+describe('slash menu — every built block type is reachable', () => {
+  const openPicker = (value: string) => {
+    vi.useFakeTimers()
+    const item = groups.flatMap((g) => g.items).find((i) => i.value === value)!
+    const listener = vi.fn()
+    window.addEventListener('devotion:link-to-page', listener)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    item.onSelect({} as any, item.value)
+    vi.runAllTimers()
+    window.removeEventListener('devotion:link-to-page', listener)
+    vi.useRealTimers()
+    expect(listener).toHaveBeenCalledTimes(1)
+    return (listener.mock.calls[0][0] as CustomEvent).detail
+  }
+
+  it('offers the synced block and the template button', () => {
+    const values = groups.flatMap((g) => g.items.map((i) => i.value))
+    expect(values).toContain('synced_block')
+    expect(values).toContain('template_button')
+  })
+
+  it('synced block opens the page picker in synced mode', () => {
+    expect(openPicker('synced_block').kind).toBe('synced_block')
+  })
+
+  it('link to page keeps opening the picker in link mode', () => {
+    expect(openPicker('link_to_page').kind).toBe('page_link')
   })
 })

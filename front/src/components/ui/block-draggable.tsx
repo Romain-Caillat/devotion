@@ -5,7 +5,7 @@ import * as React from 'react';
 import { DndPlugin, useDraggable, useDropLine } from '@platejs/dnd';
 import { expandListItemsWithChildren } from '@platejs/list';
 import { BlockSelectionPlugin } from '@platejs/selection/react';
-import { GripVertical } from 'lucide-react';
+import { GripVertical, PlusIcon } from 'lucide-react';
 import { type TElement, getPluginByType, isType, KEYS } from 'platejs';
 import {
   type PlateEditor,
@@ -18,6 +18,7 @@ import {
 } from 'platejs/react';
 import { useSelected } from 'platejs/react';
 
+import { openInsertMenuBelow } from '@/components/editor/insert-menu';
 import { Button } from '@/components/ui/button';
 import {
   Tooltip,
@@ -142,6 +143,16 @@ function Draggable(props: PlateElementProps) {
             <div
               className={cn(
                 'slate-blockToolbar relative w-4.5',
+                // Hidden on phones: the editor gutter there is too narrow
+                // for two handles, and typing "/" still opens the menu.
+                'pointer-events-auto mr-0.5 hidden items-center md:flex'
+              )}
+            >
+              <AddBlockButton element={element} top={dragButtonTop} />
+            </div>
+            <div
+              className={cn(
+                'slate-blockToolbar relative w-4.5',
                 'pointer-events-auto mr-1 flex items-center',
                 isInColumn && 'mr-1.5'
               )}
@@ -218,6 +229,36 @@ function Gutter({
     >
       {children}
     </div>
+  );
+}
+
+function AddBlockButton({ element, top }: { element: TElement; top: number }) {
+  const editor = useEditorRef();
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            className="-left-0 absolute h-6 w-full p-0"
+            style={{ top: `${top + 3}px` }}
+            aria-label="Add block below"
+            data-plate-prevent-deselect
+            // Keep the editor selection: the click decides where it goes.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              openInsertMenuBelow(editor, element);
+            }}
+          />
+        }
+      >
+        <PlusIcon className="text-muted-foreground" />
+      </TooltipTrigger>
+      <TooltipContent>Add a block below</TooltipContent>
+    </Tooltip>
   );
 }
 

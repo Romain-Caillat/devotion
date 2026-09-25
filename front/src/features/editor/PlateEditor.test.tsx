@@ -8,6 +8,7 @@ const mockUpdateBlock = vi.fn().mockResolvedValue({})
 
 vi.mock('@/lib/api', () => ({
   updateBlock: (...args: unknown[]) => mockUpdateBlock(...args),
+  getPage: () => new Promise(() => {}),
 }))
 
 describe('PlateEditor', () => {
@@ -66,5 +67,44 @@ describe('PlateEditor', () => {
     expect(mockUpdateBlock).toHaveBeenCalledTimes(1)
     expect(mockUpdateBlock.mock.calls[0][0]).toBe('test-page')
     vi.useRealTimers()
+  })
+
+  it('hints on a blank page that "/" opens the insert menu', async () => {
+    const { container } = render(<PlateEditor pageId="test-page" />)
+    await waitFor(() => {
+      expect(container.textContent).toContain("Type '/' for commands")
+    })
+  })
+
+  it('does not show the insert hint on a read-only page', async () => {
+    const { container } = render(<PlateEditor pageId="test-page" readOnly />)
+    // Give the placeholder the same chance to appear as in the test above.
+    await new Promise((r) => setTimeout(r, 50))
+    expect(container.textContent).not.toContain("Type '/' for commands")
+  })
+
+  it('offers an "Add block below" button in the gutter of each block', () => {
+    const content = [
+      { type: 'h1', children: [{ text: 'One' }] },
+      { type: 'p', children: [{ text: 'Two' }] },
+    ]
+    const { getAllByRole } = render(
+      <PlateEditor pageId="test-page" initialContent={content} />,
+    )
+    expect(getAllByRole('button', { name: 'Add block below' })).toHaveLength(2)
+  })
+
+  it('exports synced blocks and template buttons to Markdown without throwing', () => {
+    const ref = createRef<PlateEditorHandle>()
+    const content = [
+      { type: 'p', children: [{ text: 'Before' }] },
+      { type: 'synced_block', sourcePageId: 'abc', children: [{ text: '' }] },
+      { type: 'template_button', label: 'Daily', template: [], children: [{ text: '' }] },
+      { type: 'p', children: [{ text: 'After' }] },
+    ]
+    render(<PlateEditor ref={ref} pageId="test-page" initialContent={content} />)
+    const md = ref.current!.serializeMarkdown()
+    expect(md).toContain('Before')
+    expect(md).toContain('After')
   })
 })

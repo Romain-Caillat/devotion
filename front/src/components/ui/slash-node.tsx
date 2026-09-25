@@ -10,6 +10,7 @@ import {
   CalendarIcon,
   ChevronRightIcon,
   Code2,
+  Copy as CopyIcon,
   ColumnsIcon,
   Table2 as DatabaseIcon,
   FileIcon,
@@ -28,6 +29,7 @@ import {
   PilcrowIcon,
   Quote,
   RadicalIcon,
+  RefreshCw as RefreshCwIcon,
   Square,
   Table as TableIcon,
   Video,
@@ -69,13 +71,53 @@ type Group = {
   }[];
 };
 
+type GroupItem = Group['items'][number];
+
+/** Items without a custom `onSelect` insert a block of their `value` type. */
+function withDefaultInsert(
+  item: Omit<GroupItem, 'onSelect'> & { onSelect?: GroupItem['onSelect'] }
+): GroupItem {
+  return {
+    ...item,
+    onSelect:
+      item.onSelect ??
+      ((editor: PlateEditor, value: string) => {
+        insertBlock(editor, value, { upsert: true });
+      }),
+  };
+}
+
+/**
+ * The block the page picker inserts once a page is chosen: a plain link
+ * (`page_link`) or a synced block mirroring the source (`synced_block`).
+ */
+export type PagePickerKind = 'page_link' | 'synced_block';
+
+function openPagePicker(editor: PlateEditor, kind: PagePickerKind) {
+  // Delay to let the slash menu close first
+  setTimeout(() => {
+    const editorEl = document.querySelector('[data-slate-editor]')
+    const rect = editorEl?.getBoundingClientRect()
+    const sel = window.getSelection()
+    const selRect = sel?.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null
+    const pos = selRect && selRect.top > 0
+      ? { top: selRect.bottom + 4, left: selRect.left }
+      : rect
+        ? { top: rect.top + 100, left: rect.left + 64 }
+        : { top: 200, left: 300 }
+    window.dispatchEvent(new CustomEvent('devotion:link-to-page', {
+      detail: { editor, position: pos, kind },
+    }))
+  }, 50)
+}
+
 export const groups: Group[] = [
   {
     group: 'Pages',
     items: [
       {
         icon: <FileTextIcon />,
-        keywords: ['page', 'subpage', 'child', 'sous-page', 'new'],
+        keywords: ['page', 'subpage', 'child', 'new', 'sous-page', 'nouvelle', 'enfant'],
         label: 'New sub-page',
         value: 'page',
         onSelect: (editor: PlateEditor) => {
@@ -86,7 +128,7 @@ export const groups: Group[] = [
       },
       {
         icon: <DatabaseIcon />,
-        keywords: ['database', 'collection', 'table', 'base', 'db'],
+        keywords: ['database', 'collection', 'table', 'base', 'db', 'base de données', 'données'],
         label: 'Database',
         value: 'database',
         onSelect: (editor: PlateEditor) => {
@@ -97,26 +139,10 @@ export const groups: Group[] = [
       },
       {
         icon: <Link2Icon />,
-        keywords: ['link', 'page', 'reference', 'lien', 'existing'],
+        keywords: ['link', 'page', 'reference', 'existing', 'lien', 'lien vers une page', 'référence'],
         label: 'Link to page',
         value: 'link_to_page',
-        onSelect: (editor: PlateEditor) => {
-          // Delay to let the slash menu close first
-          setTimeout(() => {
-            const editorEl = document.querySelector('[data-slate-editor]')
-            const rect = editorEl?.getBoundingClientRect()
-            const sel = window.getSelection()
-            const selRect = sel?.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null
-            const pos = selRect && selRect.top > 0
-              ? { top: selRect.bottom + 4, left: selRect.left }
-              : rect
-                ? { top: rect.top + 100, left: rect.left + 64 }
-                : { top: 200, left: 300 }
-            window.dispatchEvent(new CustomEvent('devotion:link-to-page', {
-              detail: { editor, position: pos },
-            }))
-          }, 50)
-        },
+        onSelect: (editor: PlateEditor) => openPagePicker(editor, 'page_link'),
       },
     ],
   },
@@ -125,55 +151,55 @@ export const groups: Group[] = [
     items: [
       {
         icon: <PilcrowIcon />,
-        keywords: ['paragraph'],
+        keywords: ['paragraph', 'texte', 'paragraphe'],
         label: 'Text',
         value: KEYS.p,
       },
       {
         icon: <Heading1Icon />,
-        keywords: ['title', 'h1'],
+        keywords: ['title', 'h1', 'heading', 'titre', 'titre 1'],
         label: 'Heading 1',
         value: KEYS.h1,
       },
       {
         icon: <Heading2Icon />,
-        keywords: ['subtitle', 'h2'],
+        keywords: ['subtitle', 'h2', 'heading', 'titre', 'titre 2', 'sous-titre'],
         label: 'Heading 2',
         value: KEYS.h2,
       },
       {
         icon: <Heading3Icon />,
-        keywords: ['subtitle', 'h3'],
+        keywords: ['subtitle', 'h3', 'heading', 'titre', 'titre 3', 'sous-titre'],
         label: 'Heading 3',
         value: KEYS.h3,
       },
       {
         icon: <ListIcon />,
-        keywords: ['unordered', 'ul', '-'],
+        keywords: ['unordered', 'ul', 'list', 'bullet', '-', 'liste', 'liste à puces', 'puces'],
         label: 'Bulleted list',
         value: KEYS.ul,
       },
       {
         icon: <ListOrdered />,
-        keywords: ['ordered', 'ol', '1'],
+        keywords: ['ordered', 'ol', 'list', '1', 'liste', 'liste numérotée', 'numérotée'],
         label: 'Numbered list',
         value: KEYS.ol,
       },
       {
         icon: <Square />,
-        keywords: ['checklist', 'task', 'checkbox', '[]'],
+        keywords: ['checklist', 'task', 'checkbox', 'todo', '[]', 'tâche', 'case à cocher', 'à faire', 'liste de tâches'],
         label: 'To-do list',
         value: KEYS.listTodo,
       },
       {
         icon: <ChevronRightIcon />,
-        keywords: ['collapsible', 'expandable'],
+        keywords: ['collapsible', 'expandable', 'bascule', 'dépliant', 'repliable'],
         label: 'Toggle',
         value: KEYS.toggle,
       },
       {
         icon: <Code2 />,
-        keywords: ['```'],
+        keywords: ['code', 'snippet', '```', 'bloc de code'],
         label: 'Code Block',
         value: KEYS.codeBlock,
       },
@@ -185,31 +211,31 @@ export const groups: Group[] = [
       },
       {
         icon: <MinusIcon />,
-        keywords: ['divider', 'separator', 'line', '---'],
+        keywords: ['divider', 'separator', 'line', '---', 'séparateur', 'ligne', 'trait'],
         label: 'Divider',
         value: KEYS.hr,
       },
       {
         icon: <LightbulbIcon />,
-        keywords: ['note', 'info', 'warning'],
+        keywords: ['note', 'info', 'warning', 'encadré', 'remarque', 'avertissement'],
         label: 'Callout',
         value: KEYS.callout,
       },
       {
         icon: <ListTreeIcon />,
-        keywords: ['toc', 'table of contents', 'outline'],
+        keywords: ['toc', 'table of contents', 'outline', 'sommaire', 'table des matières', 'plan'],
         label: 'Table of Contents',
         value: KEYS.toc,
       },
       {
         icon: <RadicalIcon />,
-        keywords: ['equation', 'math', 'formula', 'latex', 'katex'],
+        keywords: ['equation', 'math', 'formula', 'latex', 'katex', 'équation', 'formule', 'maths'],
         label: 'Equation',
         value: KEYS.equation,
       },
       {
         icon: <CalendarIcon />,
-        keywords: ['date', 'time', 'calendar'],
+        keywords: ['date', 'time', 'calendar', 'jour', 'calendrier', "aujourd'hui"],
         label: 'Date',
         value: KEYS.date,
         onSelect: (editor: PlateEditor) => {
@@ -225,7 +251,7 @@ export const groups: Group[] = [
       },
       {
         icon: <ImageIcon />,
-        keywords: ['image', 'photo', 'picture'],
+        keywords: ['image', 'photo', 'picture', 'img', 'illustration'],
         label: 'Image',
         value: KEYS.img,
         onSelect: (editor: PlateEditor) => {
@@ -234,7 +260,7 @@ export const groups: Group[] = [
       },
       {
         icon: <Video />,
-        keywords: ['video', 'movie', 'mp4'],
+        keywords: ['video', 'movie', 'mp4', 'vidéo', 'film'],
         label: 'Video',
         value: KEYS.video,
         onSelect: (editor: PlateEditor) => {
@@ -243,7 +269,7 @@ export const groups: Group[] = [
       },
       {
         icon: <AudioLines />,
-        keywords: ['audio', 'sound', 'music', 'mp3'],
+        keywords: ['audio', 'sound', 'music', 'mp3', 'son', 'musique', 'enregistrement'],
         label: 'Audio',
         value: KEYS.audio,
         onSelect: (editor: PlateEditor) => {
@@ -252,7 +278,7 @@ export const groups: Group[] = [
       },
       {
         icon: <FileIcon />,
-        keywords: ['file', 'attachment', 'upload'],
+        keywords: ['file', 'attachment', 'upload', 'fichier', 'pièce jointe', 'document'],
         label: 'File',
         value: KEYS.file,
         onSelect: (editor: PlateEditor) => {
@@ -261,41 +287,47 @@ export const groups: Group[] = [
       },
       {
         icon: <BookmarkIcon />,
-        keywords: ['bookmark', 'link', 'preview', 'url', 'card'],
+        keywords: ['bookmark', 'link', 'preview', 'url', 'card', 'signet', 'marque-page', 'aperçu', 'lien'],
         label: 'Bookmark',
         value: 'bookmark',
       },
       {
         icon: <GlobeIcon />,
-        keywords: ['embed', 'iframe', 'youtube', 'vimeo', 'tweet'],
+        keywords: ['embed', 'iframe', 'youtube', 'vimeo', 'tweet', 'intégrer', 'intégration'],
         label: 'Embed',
         value: KEYS.mediaEmbed,
       },
       {
         icon: <TableIcon />,
-        keywords: ['table', 'grid', 'spreadsheet'],
+        keywords: ['table', 'grid', 'spreadsheet', 'tableau', 'grille'],
         label: 'Table',
         value: KEYS.table,
       },
       {
         icon: <ColumnsIcon />,
-        keywords: ['column', 'columns', 'layout', 'split'],
+        keywords: ['column', 'columns', 'layout', 'split', 'colonne', 'colonnes', 'mise en page'],
         label: 'Columns',
         value: KEYS.column,
       },
-      // Synced Block and Template Button stubs are intentionally hidden
-      // from the slash menu until their backend persistence lands. The
-      // underlying Plate plugins remain registered in DevotionEditorKit
-      // so content authored before their removal still renders.
-    ].map((item) => ({
-      ...item,
-      onSelect:
-        'onSelect' in item && typeof item.onSelect === 'function'
-          ? (item.onSelect as (editor: PlateEditor, value: string) => void)
-          : (editor: PlateEditor, value: string) => {
-              insertBlock(editor, value, { upsert: true });
-            },
-    })),
+    ].map(withDefaultInsert),
+  },
+  {
+    group: 'Advanced blocks',
+    items: [
+      {
+        icon: <RefreshCwIcon />,
+        keywords: ['synced', 'sync', 'mirror', 'reference', 'bloc synchronisé', 'synchronisé', 'miroir'],
+        label: 'Synced block',
+        value: 'synced_block',
+        onSelect: (editor: PlateEditor) => openPagePicker(editor, 'synced_block'),
+      },
+      {
+        icon: <CopyIcon />,
+        keywords: ['template', 'button', 'repeat', 'modèle', 'bouton', 'bouton de modèle'],
+        label: 'Template button',
+        value: 'template_button',
+      },
+    ].map(withDefaultInsert),
   },
 ];
 
