@@ -14,9 +14,10 @@
 use sqlx::PgPool;
 
 /// Reasonable cap so a runaway streaming response can't OOM the test
-/// process. Every response in our tests is a small JSON envelope — 1 MiB
-/// is generous.
-pub const MAX_TEST_BODY: usize = 1024 * 1024;
+/// process. The shared test database keeps every run's rows, and list
+/// endpoints (the page tree) return all of the test user's blocks, so
+/// the cap leaves room for that growth.
+pub const MAX_TEST_BODY: usize = 32 * 1024 * 1024;
 
 /// Connect to the dedicated test database, run migrations, and hand
 /// back a pool. The URL comes from `TEST_DATABASE_URL` only — never
