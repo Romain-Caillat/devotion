@@ -586,7 +586,7 @@ export function TimelineView({
           <div
             className={
               embedded
-                ? 'flex min-w-0 items-center gap-2 overflow-x-auto opacity-0 transition-opacity focus-within:opacity-100 group-hover/db:opacity-100 group-focus-within/db:opacity-100'
+                ? 'flex min-w-0 items-center gap-2 overflow-x-auto opacity-0 pointer-coarse:opacity-100 transition-opacity focus-within:opacity-100 group-hover/db:opacity-100 group-focus-within/db:opacity-100'
                 : 'flex items-center gap-2'
             }
           >

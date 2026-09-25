@@ -4,9 +4,6 @@ import { BlockIcon } from '@/components/BlockIcon'
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
-  useSensor,
-  useSensors,
   useDraggable,
   useDroppable,
   type DragStartEvent,
@@ -15,6 +12,7 @@ import {
 } from '@dnd-kit/core'
 import { blockRoutePath, type Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
+import { activatorClientY, useDragSensors } from '@/hooks/use-drag-sensors'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -70,9 +68,9 @@ export function PageTree({
   const [activeId, setActiveId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<{ id: string; intent: DropIntent } | null>(null)
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-  )
+  // Mouse: drag after 5px. Finger: long-press the grip, so a swipe over
+  // the tree scrolls it instead of moving a page.
+  const sensors = useDragSensors()
 
   const toggleExpanded = useCallback((id: string) => {
     setExpanded((prev) => {
@@ -103,8 +101,8 @@ export function PageTree({
       }
 
       const rect = overEl.getBoundingClientRect()
-      const pointerEvent = activatorEvent as PointerEvent
-      const currentY = pointerEvent.clientY + (event.delta?.y ?? 0)
+      // A touch drag starts from a TouchEvent, which has no `clientY`.
+      const currentY = activatorClientY(activatorEvent) + (event.delta?.y ?? 0)
       const ratio = (currentY - rect.top) / rect.height
 
       const intent: DropIntent =
@@ -267,7 +265,7 @@ function DraggableTreeItem({
           render={
             <div
               data-tree-id={page.id}
-              className={`group flex items-center rounded-md py-1 pr-2 text-sm transition-colors ${rowStateClass(
+              className={`group flex items-center rounded-md py-1 pr-2 text-sm transition-colors pointer-coarse:min-h-11 ${rowStateClass(
                 isDropTarget && dropIntent === 'inside',
                 isActive,
               )}`}
@@ -275,17 +273,34 @@ function DraggableTreeItem({
             />
           }
         >
+          {/* Touch screens have no hover: the grip stays visible and grows
+              to a finger-sized target. A long press on it lifts the page;
+              a long press elsewhere on the row opens the context menu.
+              The iOS text-selection callout is suppressed so the hold is
+              not hijacked. */}
           <span
             ref={setDragRef}
-            className="mr-0.5 shrink-0 cursor-grab rounded p-0.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing"
+            className="mr-0.5 shrink-0 cursor-grab touch-manipulation select-none rounded p-0.5 text-muted-foreground opacity-0 transition-opacity [-webkit-touch-callout:none] group-hover:opacity-100 active:cursor-grabbing pointer-coarse:p-2 pointer-coarse:opacity-100"
             {...attributes}
             {...listeners}
+            // The row's context menu also opens on a long press. On the
+            // grip the long press means "move", so the menu's touch
+            // timer (and Android's native long-press `contextmenu`) must
+            // not see it.
+            onTouchStart={(e) => {
+              listeners?.onTouchStart?.(e)
+              e.stopPropagation()
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+            }}
           >
             <GripVertical size={12} />
           </span>
           <button
             type="button"
-            className={`mr-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground ${
+            className={`mr-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground pointer-coarse:h-10 pointer-coarse:w-8 ${
               hasChildren ? 'hover:bg-muted cursor-pointer' : 'invisible'
             }`}
             onClick={(e) => {
@@ -303,7 +318,7 @@ function DraggableTreeItem({
           <BlockIcon block={page} className="mr-1.5" />
           <button
             type="button"
-            className="min-w-0 flex-1 truncate text-left"
+            className="min-w-0 flex-1 truncate text-left pointer-coarse:self-stretch"
             onClick={() => onSelectPage(page)}
           >
             {title}

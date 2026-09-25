@@ -398,7 +398,7 @@ describe('App', () => {
             screen.getByRole('heading', { level: 1, name: /kitchen/i }),
           ).toBeInTheDocument()
         },
-        { timeout: 5000 },
+        { timeout: 10000 },
       )
       // The login form must NOT have rendered.
       expect(
@@ -408,9 +408,9 @@ describe('App', () => {
       window.history.pushState({}, '', originalPath)
       document.documentElement.classList.remove('wall')
     }
-    // The inner waitFor already allows 5 s for the lazy wall chunk; the
-    // test itself needs headroom above that or a loaded machine times it
-    // out before the assertion can pass.
+    // The first test to open the lazy wall chunk pays its whole transform
+    // cost; on a loaded machine that exceeds 5 s, so both the inner
+    // waitFor and the test itself get headroom.
   }, 15000)
 
   // ============================================================
@@ -464,7 +464,7 @@ describe('App', () => {
             screen.getByRole('heading', { level: 1, name: /kitchen/i }),
           ).toBeInTheDocument()
         },
-        { timeout: 5000 },
+        { timeout: 10000 },
       )
       // No <Sidebar> chrome — the "Pages" heading is owned by
       // `<Layout>`, which never mounts on /wall/:id.
