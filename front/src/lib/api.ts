@@ -210,14 +210,54 @@ export class ApiError extends Error {
   readonly orphanProperty?: string
   /** HTTP status, when the server answered at all. */
   readonly status?: number
+  /** access/rate-limit-sign-in — seconds to wait after a 429. */
+  readonly retryAfterSeconds?: number
 
-  constructor(message: string, code = 'UNKNOWN_ERROR', orphanProperty?: string, status?: number) {
+  constructor(
+    message: string,
+    code = 'UNKNOWN_ERROR',
+    orphanProperty?: string,
+    status?: number,
+    retryAfterSeconds?: number,
+  ) {
     super(message)
     this.name = 'ApiError'
     this.code = code
     this.orphanProperty = orphanProperty
     this.status = status
+    this.retryAfterSeconds = retryAfterSeconds
   }
+}
+
+/**
+ * access/rate-limit-sign-in — the readable message for a refused
+ * attempt (429: too many failed tries at a password or a code), or
+ * null when `err` is something else.
+ */
+export function tooManyAttemptsMessage(err: unknown): string | null {
+  if (!(err instanceof ApiError) || (err.status !== 429 && err.code !== 'TOO_MANY_ATTEMPTS')) {
+    return null
+  }
+  const secs = err.retryAfterSeconds
+  let wait = 'a few minutes'
+  if (secs !== undefined && secs > 0) {
+    if (secs < 60) {
+      wait = secs === 1 ? '1 second' : `${secs} seconds`
+    } else {
+      const mins = Math.ceil(secs / 60)
+      wait = mins === 1 ? '1 minute' : `${mins} minutes`
+    }
+  }
+  return `Too many failed attempts. For your security, try again in ${wait}.`
+}
+
+/** Seconds from the body (`details.retryAfterSeconds`), else the header. */
+function retryAfterOf(response: Response, json: unknown): number | undefined {
+  const fromBody = (json as { error?: { details?: { retryAfterSeconds?: unknown } } } | null)?.error
+    ?.details?.retryAfterSeconds
+  if (typeof fromBody === 'number' && Number.isFinite(fromBody)) return fromBody
+  const header = Number(response.headers.get('retry-after'))
+  return Number.isFinite(header) && header > 0 ? header : undefined
 }
 
 /**
@@ -463,6 +503,7 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
         'HTTP_ERROR',
         undefined,
         response.status,
+        retryAfterOf(response, null),
       )
     }
     throw new ApiError(
@@ -487,7 +528,7 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
     if (code === 'INVALID_DEVICE_TOKEN' && deviceMode) {
       onDeviceTokenInvalid?.()
     }
-    throw new ApiError(message, code, orphan, response.status)
+    throw new ApiError(message, code, orphan, response.status, retryAfterOf(response, json))
   }
   return (json?.data ?? (json as unknown)) as T
 }
