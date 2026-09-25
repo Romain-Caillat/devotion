@@ -388,6 +388,9 @@ export function PageView({
       if (!page) return
       const restored = revision.properties
       try {
+        // Save what is still pending first, so the state being replaced
+        // is itself in the history and the restore can be undone.
+        await Promise.all([flush(page.id, 'title'), editorRef.current?.flushSave()])
         setTitle(restored.title ?? '')
         editorRef.current?.replaceWithValue((restored.content ?? []) as Value)
         await editorRef.current?.flushSave()

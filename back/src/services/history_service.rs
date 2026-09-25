@@ -27,9 +27,9 @@ use devotion_shared::models::block::BlockType;
 
 /// Saves within this span of a revision's start extend it instead of
 /// opening a new one, whoever makes them: two people editing together
-/// share one version rather than splitting it at every turn. Measured from the start, not
-/// the last save: three hours of steady typing still yields a version
-/// every ten minutes to go back to.
+/// share one version rather than splitting it at every turn. Measured
+/// from the start, not the last save: three hours of steady typing
+/// still yields a version every ten minutes to go back to.
 pub const GROUPING_WINDOW: chrono::Duration = chrono::Duration::minutes(10);
 
 /// The part of a page a version holds and a restore brings back.
