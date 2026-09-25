@@ -11,6 +11,7 @@ import {
 import {
   loginRequest,
   logoutRequest,
+  beginSessionRestore,
   refreshAccessToken,
   refreshRequest,
   registerAuthBridge,
@@ -60,6 +61,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     error: null,
   })
   const accessTokenRef = useRef<string | null>(null)
+  // Hold API requests until the session restore below settles (see
+  // `beginSessionRestore`). Opened during render, before any child
+  // effect can fire a request.
+  const [endSessionRestore] = useState(() => beginSessionRestore())
 
   const setSession = useCallback(
     (user: AuthUser | null, accessToken: string | null) => {
@@ -169,33 +174,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // a logged-out state. The ref survives the fake unmount/remount pair
   // StrictMode performs on the same component instance, so only the
   // first invocation's request is ever sent.
+  //
+  // It goes through `refreshAccessToken`, the same single-flight refresh
+  // the request wrapper uses on a 401: the sidebar and other views start
+  // fetching before this resolves, get a 401 (no token yet) and join
+  // this very refresh instead of racing a second one on the same,
+  // already-rotated cookie (which would come back 401 and sign out).
   const initialRefreshStartedRef = useRef(false)
   useEffect(() => {
     if (initialRefreshStartedRef.current) return
     initialRefreshStartedRef.current = true
-    refreshRequest()
-      .then((res) => {
-        setSession(res.user, res.access_token)
-      })
-      .catch(async () => {
-        // POC convenience: in dev builds only, sign in with the account
-        // from `front/.env.local` instead of showing the login screen.
-        // `import.meta.env.DEV` is statically false in production, so
-        // this branch and the credentials are stripped from the bundle.
-        const devEmail = import.meta.env.VITE_DEV_LOGIN_EMAIL
-        const devPassword = import.meta.env.VITE_DEV_LOGIN_PASSWORD
-        if (import.meta.env.DEV && import.meta.env.MODE !== 'test' && devEmail && devPassword) {
-          try {
-            const res = await loginRequest(devEmail, devPassword)
-            setSession(res.user, res.access_token)
-            return
-          } catch {
-            // Fall through to the regular login screen.
-          }
+    void (async () => {
+      try {
+        await restoreSession()
+      } finally {
+        endSessionRestore()
+      }
+    })()
+    async function restoreSession() {
+      // `refresh` (via the bridge) sets the session itself on success.
+      const token = await refreshAccessToken()
+      if (token) return
+      // POC convenience: in dev builds only, sign in with the account
+      // from `front/.env.local` instead of showing the login screen.
+      // `import.meta.env.DEV` is statically false in production, so
+      // this branch and the credentials are stripped from the bundle.
+      const devEmail = import.meta.env.VITE_DEV_LOGIN_EMAIL
+      const devPassword = import.meta.env.VITE_DEV_LOGIN_PASSWORD
+      if (import.meta.env.DEV && import.meta.env.MODE !== 'test' && devEmail && devPassword) {
+        try {
+          const res = await loginRequest(devEmail, devPassword)
+          setSession(res.user, res.access_token)
+          return
+        } catch {
+          // Fall through to the regular login screen.
         }
-        // No valid session — leave user null, stop the spinner.
-        setState({ user: null, isAuthenticating: false, error: null })
-      })
+      }
+      // No valid session — leave user null, stop the spinner.
+      setState({ user: null, isAuthenticating: false, error: null })
+    }
   }, [setSession])
 
   const value = useMemo<AuthContextValue>(

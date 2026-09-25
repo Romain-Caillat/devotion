@@ -432,3 +432,21 @@ describe('getBlocksByIds — more ids than one request accepts', () => {
     expect(Math.max(...sizes)).toBeLessThanOrEqual(200)
   })
 })
+
+describe('session restore gate', () => {
+  it('holds requests until the restore ends, even when opened twice', async () => {
+    const { beginSessionRestore, waitForSession } = await import('./api')
+    const endFirst = beginSessionRestore()
+    const endSecond = beginSessionRestore()
+    let released = false
+    const waiting = waitForSession().then(() => {
+      released = true
+    })
+    await Promise.resolve()
+    expect(released).toBe(false)
+    endFirst()
+    await waiting
+    expect(released).toBe(true)
+    endSecond() // a second end is harmless
+  })
+})

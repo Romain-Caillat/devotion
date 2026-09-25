@@ -79,6 +79,38 @@ export function registerAuthBridge(bridge: AuthBridge | null): void {
  * expired state.
  */
 let guestToken: string | null = null
+
+/**
+ * Session restore gate. `<AuthProvider>` opens it while it restores the
+ * session on page load and closes it once that settles. Requests fired
+ * meanwhile (the sidebar and views start fetching before the provider's
+ * effect runs) wait for it instead of going out tokenless, collecting a
+ * 401 each and racing refreshes of the same single-use cookie — the
+ * loser of that race signs the user out. Without a provider (tests,
+ * the guest surface before mount) the gate is open.
+ */
+let sessionRestore: Promise<void> | null = null
+let endRestore: (() => void) | null = null
+/** Idempotent while a restore is pending: StrictMode runs the provider's
+ *  state initializer twice, and both calls must share one gate. */
+export function beginSessionRestore(): () => void {
+  if (!endRestore) {
+    let resolve!: () => void
+    sessionRestore = new Promise<void>((r) => {
+      resolve = r
+    })
+    endRestore = () => {
+      sessionRestore = null
+      endRestore = null
+      resolve()
+    }
+  }
+  const end = endRestore
+  return () => end()
+}
+export async function waitForSession(): Promise<void> {
+  if (sessionRestore && !guestToken) await sessionRestore
+}
 let onShareTokenInvalid: (() => void) | null = null
 export function registerGuestToken(
   token: string | null,
@@ -292,6 +324,14 @@ export async function fetchWithRefreshOn401(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): Promise<Response> {
+  await waitForSession()
+  // Headers were built before the wait: attach the token restored since.
+  const initHeaders = new Headers(init?.headers)
+  const restored = authBridge?.getAccessToken()
+  if (restored && !initHeaders.has('Authorization')) {
+    initHeaders.set('Authorization', `Bearer ${restored}`)
+    init = { ...init, headers: initHeaders }
+  }
   const response = await fetch(input, init)
   if (response.status !== 401 || !authBridge) return response
   const bridge = authBridge
@@ -309,6 +349,7 @@ export async function fetchWithRefreshOn401(
 
 /** `rawFetch` plus the one-shot refresh-and-retry on 401 (see below). */
 async function fetchWithRefresh(url: string, options: RequestOptions): Promise<Response> {
+  if (!url.startsWith('/auth/')) await waitForSession()
   let response = await rawFetch(url, options)
 
   // Story 4.1 — transparent refresh on 401. One-shot only: if the

@@ -1,6 +1,6 @@
 import { Client, cacheExchange, fetchExchange, subscriptionExchange } from 'urql'
 import { createClient as createWSClient } from 'graphql-ws'
-import { currentAccessToken, fetchWithRefreshOn401 } from './api'
+import { currentAccessToken, fetchWithRefreshOn401, waitForSession } from './api'
 
 // Story 4.4 — guest share-token registry. `<GuestView>` calls
 // `setGuestToken(raw)` on mount so every GraphQL request (HTTP + WS)
@@ -30,7 +30,11 @@ function buildWsUrl(): string {
 const wsClient = createWSClient({
   // Function form so the token (set at GuestView mount, after module
   // load) is reflected when the lazy connection first opens.
-  url: () => buildWsUrl(),
+  // Wait for the session restore so the first connection carries a token.
+  url: async () => {
+    await waitForSession()
+    return buildWsUrl()
+  },
   lazy: true,
   retryAttempts: 5,
 })

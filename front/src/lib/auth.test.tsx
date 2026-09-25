@@ -6,11 +6,20 @@ const refreshRequestMock = vi.fn()
 const logoutRequestMock = vi.fn()
 const registerAuthBridgeMock = vi.fn()
 
+// `refreshAccessToken` is the real module's single-flight wrapper around
+// the registered bridge's `refresh`; mirror that so the mount refresh
+// runs the provider's own logic.
+let bridge: { refresh: () => Promise<string | null> } | null = null
 vi.mock('./api', () => ({
   loginRequest: (email: string, pw: string) => loginRequestMock(email, pw),
   refreshRequest: (fb?: string) => refreshRequestMock(fb),
   logoutRequest: () => logoutRequestMock(),
-  registerAuthBridge: (b: unknown) => registerAuthBridgeMock(b),
+  registerAuthBridge: (b: typeof bridge) => {
+    bridge = b
+    registerAuthBridgeMock(b)
+  },
+  refreshAccessToken: () => (bridge ? bridge.refresh() : Promise.resolve(null)),
+  beginSessionRestore: () => () => {},
 }))
 
 import { AuthProvider, useAuth } from './auth'
