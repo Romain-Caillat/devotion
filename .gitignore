@@ -38,3 +38,7 @@ _bmad/
 
 # Claude Code skills
 .claude/skills/
+
+# Local backups
+/backups/
+/uploads.pre-restore-*/

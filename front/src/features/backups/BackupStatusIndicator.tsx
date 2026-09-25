@@ -3,7 +3,8 @@ import { AlertTriangle, CloudCheck, CloudOff } from 'lucide-react'
 import { getBackupStatus, type BackupStatus } from '@/lib/api'
 
 const REFRESH_MS = 5 * 60 * 1000
-const RELATIVE_FORMAT = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+// English like the rest of the UI until platform/translate-the-interface lands.
+const RELATIVE_FORMAT = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 
 function ago(iso: string, now: number): string {
   const diffMs = Date.parse(iso) - now
