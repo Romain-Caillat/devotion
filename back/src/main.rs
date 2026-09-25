@@ -66,6 +66,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     services::auth::bootstrap_from_env(&pool, &config)
         .await
         .map_err(|e| format!("auth bootstrap failed: {e:?}"))?;
+    // platform/deploy-self-hosted — a fresh install opens the setup
+    // screen, guarded by a one-time code printed here.
+    let setup_state = services::setup_service::SetupState::init(
+        &pool,
+        std::env::var("DEVOTION_SETUP_TOKEN").ok(),
+    )
+    .await
+    .map_err(|e| format!("setup state failed: {e:?}"))?;
+    if let Some(token) = setup_state.token() {
+        tracing::warn!(
+            "No account yet. Create the owner account at {}/setup?token={token} (setup code: {token})",
+            config.resolve_frontend_origin()
+        );
+    }
     let auth_state = services::auth::AuthState {
         pool: pool.clone(),
         hmac_key: services::auth::resolve_hmac_key(&config),
@@ -152,6 +166,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/auth/login", post(api::rest::auth::login))
         .route("/api/auth/refresh", post(api::rest::auth::refresh))
         .route("/api/auth/logout", post(api::rest::auth::logout))
+        // platform/deploy-self-hosted — first-start owner creation.
+        .route(
+            "/api/setup",
+            get(api::rest::setup::status)
+                .post(api::rest::setup::complete)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
         .route("/api/health", get(api::rest::health::health))
         .route("/api/ready", get(api::rest::health::ready))
         .route("/api/backups/status", get(api::rest::backups::status))
@@ -395,6 +416,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             middleware::auth::caller_identity_middleware,
         ))
         .layer(axum::Extension(auth_state))
+        .layer(axum::Extension(setup_state))
         .layer(axum::Extension(backup_config))
         // Story 4.2 — `Arc<PermissionGraph>` extension. Handlers that
         // create / move / permanent-delete blocks extract this as

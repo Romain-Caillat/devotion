@@ -84,6 +84,9 @@ pub async fn caller_identity_middleware(
 /// - auth: signing in / refreshing / signing out is how one gets an
 ///   identity in the first place;
 /// - health probes;
+/// - first-start setup (`platform/deploy-self-hosted`): no account
+///   exists yet, so nobody can hold an identity; the one-time setup
+///   code authorizes the creation, and the route 404s once done;
 /// - serving a file: `<img>` sends no header, and ids are random v4
 ///   UUIDs (`access/sign-file-urls` replaces this with signed URLs);
 /// - the GraphiQL page in debug builds only.
@@ -92,6 +95,7 @@ fn is_public(method: &axum::http::Method, path: &str) -> bool {
     match (method, path) {
         (&Method::POST, "/api/auth/login" | "/api/auth/refresh" | "/api/auth/logout") => true,
         (&Method::GET, "/api/health" | "/api/ready") => true,
+        (&Method::GET | &Method::POST, "/api/setup") => true,
         (&Method::GET, p) if p.starts_with("/api/files/") => true,
         #[cfg(debug_assertions)]
         (&Method::GET, "/api/graphql") => true,

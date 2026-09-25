@@ -163,6 +163,25 @@ export async function logoutRequest(): Promise<void> {
   await request<void>('/auth/logout', { method: 'POST' })
 }
 
+// ----------- platform/deploy-self-hosted — first-start setup ------------
+
+/** True on a fresh install: no account exists yet. */
+export async function getSetupStatus(): Promise<{ needs_setup: boolean }> {
+  return request<{ needs_setup: boolean }>('/setup')
+}
+
+/** Create the owner account with the one-time setup code. */
+export async function completeSetupRequest(
+  token: string,
+  email: string,
+  password: string,
+): Promise<{ user: AuthUser }> {
+  return request<{ user: AuthUser }>('/setup', {
+    method: 'POST',
+    body: { token, email, password },
+  })
+}
+
 /**
  * Structured error thrown by every REST + GraphQL client call.
  * Carries the backend's error `code` (and optional `orphanProperty`

@@ -11,7 +11,7 @@ import {
 import { MobileNav, MOBILE_NAV_INSET, Sidebar, SidebarToggle } from '@/features/sidebar'
 import { useIsMobile } from '@/hooks/use-is-mobile'
 import { EmptyState } from '@/features/editor/EmptyState'
-import { LoginRoute, RequireAuth } from '@/features/auth'
+import { LoginRoute, RequireAuth, SetupRoute } from '@/features/auth'
 import { AUTH_REDIRECT_EVENT, useAuth } from '@/lib/auth'
 import {
   createDashboard,
@@ -636,6 +636,9 @@ function App() {
          *  user can reach it without mounting <Layout> (which would
          *  redirect them right back via <RequireAuth>). */}
         <Route path="/login" element={<LoginRoute />} />
+        {/* platform/deploy-self-hosted — first-start owner creation,
+         *  chromeless like /login. */}
+        <Route path="/setup" element={<SetupRoute />} />
         {/* Story 3.6 — sibling route bypasses <Layout> entirely so
          *  <Sidebar> / <SearchPalette> / Cmd+/+K key handlers never
          *  mount on the wall surface. Route specificity wins; the

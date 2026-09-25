@@ -69,7 +69,7 @@ const DUMMY_PASSWORD_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$YzBjMGMwYzBjMG
 
 /// Minimum reasonable password length. argon2id handles entropy; we
 /// only enforce a UI-friendly floor here.
-const MIN_PASSWORD_LEN: usize = 8;
+pub(crate) const MIN_PASSWORD_LEN: usize = 8;
 
 /// **Review patch [P3]** — hard cap on the password byte-length sent
 /// to the login endpoint. argon2id's input is a memory-cost-bounded
@@ -80,9 +80,9 @@ const MIN_PASSWORD_LEN: usize = 8;
 /// at the route level, this defends against a single-attacker DoS
 /// path on `/api/auth/login` until rate-limiting (deferred to a
 /// follow-up story) lands.
-const MAX_PASSWORD_LEN: usize = 4096;
+pub(crate) const MAX_PASSWORD_LEN: usize = 4096;
 
-fn email_regex() -> &'static Regex {
+pub(crate) fn email_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(r"^[a-zA-Z0-9.+_-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$").expect("regex compiles")
@@ -194,7 +194,7 @@ pub fn resolve_hmac_key(config: &Config) -> Vec<u8> {
 
 // ---------------- Password hashing ----------------
 
-fn hash_password(password: &str) -> Result<String, AppError> {
+pub(crate) fn hash_password(password: &str) -> Result<String, AppError> {
     let salt = SaltString::generate(&mut OsRng);
     argon2_with_pinned_params()
         .hash_password(password.as_bytes(), &salt)

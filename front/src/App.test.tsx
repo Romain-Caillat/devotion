@@ -57,6 +57,7 @@ function renderApp() {
 // Mock the API module
 vi.mock('@/lib/api', () => ({
   getBackupStatus: vi.fn().mockRejectedValue(new Error('not in tests')),
+  getSetupStatus: vi.fn().mockResolvedValue({ needs_setup: false }),
   listPageTree: vi.fn().mockResolvedValue([]),
   createPage: vi.fn().mockResolvedValue({
     id: 'test-uuid-1',

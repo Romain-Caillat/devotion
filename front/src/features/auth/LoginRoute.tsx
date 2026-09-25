@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useLocation, useNavigate, type Location } from 'react-router'
+import { getSetupStatus } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { LoginForm } from './LoginForm'
 
@@ -26,6 +27,24 @@ export function LoginRoute() {
       navigate(from, { replace: true })
     }
   }, [isAuthenticated, isAuthenticating, from, navigate])
+
+  // platform/deploy-self-hosted — a fresh install has no account to
+  // log in to: send the visitor to the setup screen instead.
+  useEffect(() => {
+    if (isAuthenticating || isAuthenticated) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const status = await getSetupStatus()
+        if (!cancelled && status.needs_setup) navigate('/setup', { replace: true })
+      } catch {
+        // Unknown: keep the login form.
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [isAuthenticating, isAuthenticated, navigate])
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background p-4">
