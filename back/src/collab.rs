@@ -7,8 +7,8 @@
 //!
 //! **Persistence**: the YDoc lives only in RAM. Durability is provided by the
 //! existing REST autosave (`PATCH /api/blocks/{id}`) which fires 500ms after
-//! each client edit. When all peers disconnect from a room, the room is
-//! dropped from the hub; at the next connect a fresh empty Doc is created
+//! each client edit. When the last peer disconnects from a room, the room
+//! is dropped from the hub; at the next connect a fresh empty Doc is created
 //! and the client's initial Yjs sync message seeds it from its local state
 //! (which was loaded via REST `getPage`). In single-user multi-tab and
 //! normal multi-user usage this works because at least one client always
@@ -16,7 +16,6 @@
 //!
 //! **Scoped for MVP** (follow-ups in Epic 10 Story 10.2):
 //! - Server-side persistence of YDoc state (currently REST autosave suffices)
-//! - Room eviction / LRU for idle rooms
 //! - Access control per page (Epic 4 permission filtering)
 
 use axum::extract::{
@@ -27,6 +26,7 @@ use axum::response::IntoResponse;
 use dashmap::DashMap;
 use futures_util::StreamExt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
 use yrs::Doc;
@@ -35,13 +35,22 @@ use yrs_axum::AwarenessRef;
 use yrs_axum::broadcast::BroadcastGroup;
 use yrs_axum::ws::{AxumSink, AxumStream};
 
+/// One live page: its broadcast group and how many peers are attached.
+struct Room {
+    bcast: Arc<BroadcastGroup>,
+    peers: AtomicUsize,
+}
+
 /// Hub that owns one y-sync broadcast group per active page.
 ///
-/// Rooms are created lazily on first connect and intentionally never evicted
-/// from the map in this MVP. A follow-up story will add idle-room eviction.
+/// Rooms are created on first connect and dropped when their last peer
+/// leaves. Keeping an empty room would be worse than useless: an edit
+/// saved over REST while nobody is connected (an offline edit replayed
+/// later) would be hidden by the room's older state at the next open,
+/// then overwritten by the next autosave.
 #[derive(Clone)]
 pub struct CollabHub {
-    rooms: Arc<DashMap<Uuid, Arc<BroadcastGroup>>>,
+    rooms: Arc<DashMap<Uuid, Arc<Room>>>,
 }
 
 impl CollabHub {
@@ -51,11 +60,12 @@ impl CollabHub {
         }
     }
 
-    /// Fetch the broadcast group for `page_id`, creating an empty one if it
-    /// doesn't exist yet.
-    async fn get_or_create(&self, page_id: Uuid) -> Arc<BroadcastGroup> {
+    /// Attach a peer to the room for `page_id`, creating the room if
+    /// needed. Every `join` must be paired with a `leave`.
+    async fn join(&self, page_id: Uuid) -> Arc<BroadcastGroup> {
         if let Some(existing) = self.rooms.get(&page_id) {
-            return existing.clone();
+            existing.peers.fetch_add(1, Ordering::SeqCst);
+            return existing.bcast.clone();
         }
 
         // Create a fresh Awareness wrapping a new empty Doc.
@@ -64,10 +74,23 @@ impl CollabHub {
         // slightly exceed this briefly but broadcast::Sender handles overflow
         // by dropping the oldest for lagging receivers, who then recover via
         // y-sync's step 1 resync on next message.
-        let bcast = Arc::new(BroadcastGroup::new(awareness, 256).await);
+        let candidate = Arc::new(Room {
+            bcast: Arc::new(BroadcastGroup::new(awareness, 256).await),
+            peers: AtomicUsize::new(0),
+        });
 
         // Insert or pick up whatever another task inserted in the meantime.
-        self.rooms.entry(page_id).or_insert_with(|| bcast).clone()
+        // The count is bumped under the shard lock so a concurrent `leave`
+        // cannot drop the room between lookup and increment.
+        let room = self.rooms.entry(page_id).or_insert(candidate);
+        room.peers.fetch_add(1, Ordering::SeqCst);
+        room.bcast.clone()
+    }
+
+    /// Detach a peer; the last one out drops the room.
+    fn leave(&self, page_id: Uuid) {
+        self.rooms
+            .remove_if(&page_id, |_, room| room.peers.fetch_sub(1, Ordering::SeqCst) == 1);
     }
 }
 
@@ -84,8 +107,13 @@ pub async fn collab_ws_handler(
     Path(page_id): Path<Uuid>,
     State(hub): State<CollabHub>,
 ) -> impl IntoResponse {
-    let bcast = hub.get_or_create(page_id).await;
-    ws.on_upgrade(move |socket| peer(socket, bcast))
+    // Join inside the upgrade so a failed handshake never leaves a peer
+    // counted.
+    ws.on_upgrade(move |socket| async move {
+        let bcast = hub.join(page_id).await;
+        peer(socket, bcast).await;
+        hub.leave(page_id);
+    })
 }
 
 /// Runs one peer: splits the socket into sink/stream, subscribes it to the
@@ -110,7 +138,7 @@ mod tests {
         let hub = CollabHub::new();
         let page_id = Uuid::new_v4();
         assert!(hub.rooms.get(&page_id).is_none());
-        let _ = hub.get_or_create(page_id).await;
+        let _ = hub.join(page_id).await;
         assert!(hub.rooms.get(&page_id).is_some());
     }
 
@@ -118,8 +146,8 @@ mod tests {
     async fn hub_reuses_existing_room() {
         let hub = CollabHub::new();
         let page_id = Uuid::new_v4();
-        let a = hub.get_or_create(page_id).await;
-        let b = hub.get_or_create(page_id).await;
+        let a = hub.join(page_id).await;
+        let b = hub.join(page_id).await;
         // Same underlying Arc — both handles point to the same broadcast group
         assert!(Arc::ptr_eq(&a, &b));
     }
@@ -129,8 +157,22 @@ mod tests {
         let hub = CollabHub::new();
         let page_a = Uuid::new_v4();
         let page_b = Uuid::new_v4();
-        let a = hub.get_or_create(page_a).await;
-        let b = hub.get_or_create(page_b).await;
+        let a = hub.join(page_a).await;
+        let b = hub.join(page_b).await;
         assert!(!Arc::ptr_eq(&a, &b));
+    }
+
+    #[tokio::test]
+    async fn room_lives_until_its_last_peer_leaves() {
+        let hub = CollabHub::new();
+        let page_id = Uuid::new_v4();
+        let first = hub.join(page_id).await;
+        let _ = hub.join(page_id).await;
+        hub.leave(page_id);
+        assert!(hub.rooms.get(&page_id).is_some(), "one peer is still editing");
+        hub.leave(page_id);
+        assert!(hub.rooms.get(&page_id).is_none(), "an empty room is dropped");
+        let fresh = hub.join(page_id).await;
+        assert!(!Arc::ptr_eq(&first, &fresh), "the next visitor starts from the saved page");
     }
 }
