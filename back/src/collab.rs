@@ -14,9 +14,11 @@
 //! normal multi-user usage this works because at least one client always
 //! holds the authoritative state while editing.
 //!
-//! **Scoped for MVP** (follow-ups in Epic 10 Story 10.2):
-//! - Server-side persistence of YDoc state (currently REST autosave suffices)
-//! - Access control per page (Epic 4 permission filtering)
+//! **Access**: joining a room takes write access on the page (see
+//! `collab_ws_handler`).
+//!
+//! **Not yet**: server-side persistence of the YDoc state
+//! (`editor/anchor-live-editing-server-side`).
 
 use axum::extract::{
     Path, State,

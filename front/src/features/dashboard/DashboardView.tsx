@@ -140,15 +140,27 @@ export function DashboardView({
     setEditMode(false)
     setEditingDraft(null)
     editModeRef.current = false
+    // A fast A → B switch can resolve A's fetch after B's: drop any
+    // response for an id we already navigated away from, or A's title
+    // and widgets would render under B's URL.
+    let cancelled = false
     getPage(id)
       .then((b) => {
+        if (cancelled) return
         setBlock(b)
         const t = blockTitle(b, '')
         setTitle(t)
         lastSavedTitle.current = t
       })
-      .catch((e) => setError(e.message ?? 'Failed to load dashboard'))
-      .finally(() => setLoading(false))
+      .catch((e) => {
+        if (!cancelled) setError(e.message ?? 'Failed to load dashboard')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [id])
 
   // Auto-focus the title input when arriving via the rename route-state

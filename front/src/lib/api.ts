@@ -280,6 +280,33 @@ export async function refreshAccessToken(): Promise<string | null> {
   return inflightRefresh
 }
 
+/**
+ * `fetch` for the GraphQL HTTP client, with the same one-shot
+ * refresh-on-401 as `request`: an access token that expired while the
+ * machine slept (the 10-minute renewal timer does not fire during
+ * sleep) is renewed once through the shared single-flight refresh, and
+ * the request retried with the new token. A failed refresh, or a retry
+ * still refused, signs out like the REST path does.
+ */
+export async function fetchWithRefreshOn401(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  const response = await fetch(input, init)
+  if (response.status !== 401 || !authBridge) return response
+  const bridge = authBridge
+  const token = await refreshAccessToken()
+  if (!token) {
+    bridge.onUnauthenticated()
+    return response
+  }
+  const headers = new Headers(init?.headers)
+  headers.set('Authorization', `Bearer ${token}`)
+  const retry = await fetch(input, { ...init, headers })
+  if (retry.status === 401) bridge.onUnauthenticated()
+  return retry
+}
+
 async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
   let response = await rawFetch(url, options)
 
@@ -852,17 +879,30 @@ export async function searchCollectionEntries(
   return entries as Block[]
 }
 
+/** Server-side cap on ids per `blocksByIds` request. */
+const BLOCKS_BY_IDS_MAX = 200
+
 /**
  * Story 2.10 — batched id-resolver for Relation chip titles. One round-
  * trip per visible-relation-set change in TableView; soft-deleted ids
  * drop silently (the chip renders as "Unresolved").
  *
- * Returns an empty array when `ids` is empty (no network call). Server
- * caps at 200 ids per request — clients should never approach that
- * limit under realistic visible-row counts.
+ * Returns an empty array when `ids` is empty (no network call). The
+ * server refuses more than 200 ids per request, and a table resolves
+ * the relation targets of ALL its entries, so a large table easily
+ * exceeds that: split into chunks and merge.
  */
 export async function getBlocksByIds(ids: string[]): Promise<Block[]> {
   if (ids.length === 0) return []
+  const chunks: string[][] = []
+  for (let i = 0; i < ids.length; i += BLOCKS_BY_IDS_MAX) {
+    chunks.push(ids.slice(i, i + BLOCKS_BY_IDS_MAX))
+  }
+  const results = await Promise.all(chunks.map(fetchBlocksByIds))
+  return results.flat()
+}
+
+async function fetchBlocksByIds(ids: string[]): Promise<Block[]> {
   const result = await graphqlClient
     .query(BLOCKS_BY_IDS_QUERY, { ids }, { requestPolicy: 'network-only' })
     .toPromise()

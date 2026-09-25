@@ -298,9 +298,8 @@ impl QueryRoot {
     /// in the same target collection, the client passes its row's id so
     /// the user can't pick "self" as the relation target.
     ///
-    /// SECURITY TODO (Epic 4 — Permissions): every REST + GraphQL
-    /// resolver in this codebase is unauthenticated today. Once auth
-    /// lands, gate this resolver on `permissions.can_read(user, collection_id)`.
+    /// Read-gated on the collection (`read_gate_single`): an unreadable
+    /// collection is a 404, like a missing one.
     ///
     /// Complexity = `1 + limit` (defence-in-depth on top of the schema-
     /// level `limit_complexity(500)`); a malicious nested-aliases query
@@ -363,8 +362,8 @@ impl QueryRoot {
     /// Soft-deleted ids drop silently; caller renders an "Unresolved"
     /// chip. Cap at 200 ids per request — exceeded → `VALIDATION_ERROR`.
     ///
-    /// SECURITY TODO (Epic 4 — Permissions): once auth lands, filter
-    /// the response to ids the caller may read.
+    /// Ids the caller cannot read drop silently, like soft-deleted ones
+    /// (`read_filter_blocks`).
     ///
     /// Complexity = `1 + ids.len()` (defence-in-depth on top of the
     /// schema-level `limit_complexity(500)`).

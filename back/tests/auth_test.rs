@@ -580,7 +580,7 @@ async fn middleware_rejects_revoked_session_with_401() {
         return;
     };
     let password = "correctbatteryhorsestaple";
-    let (_id, email) = seed_user_with_password(&pool, password).await;
+    let (user_id, email) = seed_user_with_password(&pool, password).await;
     let app = auth_router(pool.clone());
 
     let body = serde_json::json!({ "email": email, "password": password }).to_string();
@@ -605,8 +605,11 @@ async fn middleware_rejects_revoked_session_with_401() {
     assert_eq!(res.status(), StatusCode::OK);
 
     // Mark the session row revoked directly via SQL (simulates a
-    // logout from another tab / admin session-revoke).
-    sqlx::query("UPDATE sessions SET revoked_at = now() WHERE access_token_hash = (SELECT access_token_hash FROM sessions WHERE revoked_at IS NULL ORDER BY created_at DESC LIMIT 1)")
+    // logout from another tab / admin session-revoke). Scoped to this
+    // test's user: tests run in parallel on one database, so "the
+    // latest session" may belong to another test.
+    sqlx::query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
+        .bind(user_id)
         .execute(&pool)
         .await
         .expect("revoke session");
@@ -630,7 +633,7 @@ async fn middleware_rejects_expired_access_token_with_401() {
         return;
     };
     let password = "correctbatteryhorsestaple";
-    let (_id, email) = seed_user_with_password(&pool, password).await;
+    let (user_id, email) = seed_user_with_password(&pool, password).await;
     let app = auth_router(pool.clone());
 
     let body = serde_json::json!({ "email": email, "password": password }).to_string();
@@ -644,8 +647,10 @@ async fn middleware_rejects_expired_access_token_with_401() {
     let json = read_json(res).await;
     let access_token = json["access_token"].as_str().unwrap().to_string();
 
-    // Force-expire the access_token_at on the session row.
-    sqlx::query("UPDATE sessions SET access_expires_at = now() - interval '1 minute' WHERE revoked_at IS NULL AND access_expires_at > now()")
+    // Force-expire the access_token_at on the session row. Scoped to
+    // this test's user: tests run in parallel on one database.
+    sqlx::query("UPDATE sessions SET access_expires_at = now() - interval '1 minute' WHERE user_id = $1 AND revoked_at IS NULL")
+        .bind(user_id)
         .execute(&pool)
         .await
         .expect("expire session");

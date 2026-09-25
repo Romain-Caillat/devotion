@@ -373,3 +373,62 @@ describe('createDatabase — request shape on the wire', () => {
     expect(body).toBeUndefined()
   })
 })
+
+/**
+ * A table resolves the relation targets of ALL its entries in one
+ * call; the server refuses more than 200 ids per request. Past that,
+ * every chip used to render "Unresolved" because the single request
+ * failed as a whole.
+ */
+describe('getBlocksByIds — more ids than one request accepts', () => {
+  const originalWebSocket = globalThis.WebSocket
+  beforeEach(() => {
+    // @ts-expect-error — minimal stub, enough to satisfy graphql-ws
+    globalThis.WebSocket = class {
+      close() {}
+      addEventListener() {}
+      removeEventListener() {}
+    }
+    vi.resetModules()
+  })
+  afterEach(() => {
+    globalThis.WebSocket = originalWebSocket
+    vi.restoreAllMocks()
+  })
+
+  it('resolves every id, never sending more than 200 per request', async () => {
+    const sizes: number[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => {
+      const { variables } = JSON.parse(init?.body as string) as {
+        variables: { ids: string[] }
+      }
+      sizes.push(variables.ids.length)
+      // Mirror the server: over 200 ids is a validation error.
+      const payload =
+        variables.ids.length > 200
+          ? { errors: [{ message: 'max 200 ids', extensions: { code: 'VALIDATION_ERROR' } }] }
+          : {
+              data: {
+                blocksByIds: variables.ids.map((id) => ({
+                  id,
+                  type: 'page',
+                  properties: { title: id },
+                })),
+              },
+            }
+      return Promise.resolve(
+        new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/graphql-response+json' },
+        }),
+      )
+    })
+
+    const ids = Array.from({ length: 450 }, (_, i) => `id-${i}`)
+    const { getBlocksByIds } = await import('./api')
+    const blocks = await getBlocksByIds(ids)
+
+    expect(blocks.map((b) => b.id).sort()).toEqual([...ids].sort())
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(200)
+  })
+})

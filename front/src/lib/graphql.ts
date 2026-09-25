@@ -1,6 +1,6 @@
 import { Client, cacheExchange, fetchExchange, subscriptionExchange } from 'urql'
 import { createClient as createWSClient } from 'graphql-ws'
-import { currentAccessToken } from './api'
+import { currentAccessToken, fetchWithRefreshOn401 } from './api'
 
 // Story 4.4 — guest share-token registry. `<GuestView>` calls
 // `setGuestToken(raw)` on mount so every GraphQL request (HTTP + WS)
@@ -37,11 +37,17 @@ const wsClient = createWSClient({
 
 export const graphqlClient = new Client({
   url: '/api/graphql',
-  // Story 4.4 — attach the guest share token to every HTTP GraphQL
-  // request when the guest surface is active. Evaluated per-request
-  // (function form) so it picks up `setGuestToken` set after mount.
-  fetchOptions: () =>
-    guestToken ? { headers: { 'X-Share-Token': guestToken } } : {},
+  // Every HTTP GraphQL request carries the caller's identity: the
+  // server refuses anonymous requests. Evaluated per-request (function
+  // form) so it picks up the current access token and `setGuestToken`
+  // set after mount. The guest surface sends its share token only — a
+  // signed-in user opening a link must see the link's scope, which the
+  // Bearer path (their own tuples) would not grant.
+  fetchOptions: (): RequestInit => {
+    if (guestToken) return { headers: { 'X-Share-Token': guestToken } }
+    const token = currentAccessToken()
+    return token ? { headers: { Authorization: `Bearer ${token}` } } : {}
+  },
   // Force POST for every query. `@urql/core` v5 changed the default from
   // `false` to `"within-url-limit"`, which means small queries are sent
   // as `GET /api/graphql?query=...`. Our backend serves the GraphiQL
@@ -50,6 +56,11 @@ export const graphqlClient = new Client({
   // message is the raw GraphiQL HTML. Pinning `preferGetMethod: false`
   // keeps every query on the POST path where `graphql_handler` lives.
   preferGetMethod: false,
+  // Signed-in requests renew an expired access token once and retry.
+  // The guest surface has no refresh token: a 401 there means the link
+  // expired or was revoked, which <GuestView> handles itself.
+  fetch: (input, init) =>
+    guestToken ? fetch(input, init) : fetchWithRefreshOn401(input, init),
   exchanges: [
     cacheExchange,
     fetchExchange,
