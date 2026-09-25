@@ -17,7 +17,7 @@ pub async fn export_all(State(pool): State<PgPool>, access: Access) -> Result<Re
     let user_id = access.user_id()?;
     let archive = export_service::export_owned(
         &pool,
-        &access.graph,
+        &access.viewer(),
         user_id,
         &file_service::storage_root(),
         &std::env::temp_dir(),
