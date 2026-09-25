@@ -229,6 +229,9 @@ fn device_cookie(req: &Request) -> Option<String> {
 /// - auth: signing in / refreshing / signing out is how one gets an
 ///   identity in the first place;
 /// - health probes;
+/// - first-start setup (`platform/deploy-self-hosted`): no account
+///   exists yet, so nobody can hold an identity; the one-time setup
+///   code authorizes the creation, and the route 404s once done;
 /// - the GraphiQL page in debug builds only;
 /// - pairing a device (access/register-devices): the new device has no
 ///   identity yet, the single-use pairing code in the body is the grant;
@@ -244,6 +247,7 @@ fn is_public(method: &axum::http::Method, path: &str) -> bool {
         (&Method::POST, "/api/auth/login" | "/api/auth/refresh" | "/api/auth/logout") => true,
         (&Method::POST, "/api/devices/pair" | "/api/devices/unpair") => true,
         (&Method::GET, "/api/health" | "/api/ready") => true,
+        (&Method::GET | &Method::POST, "/api/setup") => true,
         #[cfg(debug_assertions)]
         (&Method::GET, "/api/graphql") => true,
         (&Method::OPTIONS, _) => true,

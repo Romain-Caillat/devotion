@@ -14,5 +14,6 @@ pub mod import;
 pub mod permissions;
 pub mod response;
 pub mod semantic_index;
+pub mod setup;
 pub mod share_tokens;
 pub mod unfurl;

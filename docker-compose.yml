@@ -1,12 +1,21 @@
+# Devotion — self-hosted production stack. Install guide: docs/install.md.
+#
+#   ./deploy/install.sh        first install (writes .env, starts everything)
+#   docker compose up -d       start / apply an update
+#
+# Only the web service (Caddy) is reachable from outside, on 80 and 443.
+# The database and the API server sit on the stack's private network.
+#
+# Development uses docker-compose.dev.yml instead (bun run db:start).
+
 services:
   postgres:
     image: postgres:17
+    restart: unless-stopped
     environment:
       POSTGRES_DB: devotion
       POSTGRES_USER: devotion
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devotion_dev}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see .env.production.example)}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -16,29 +25,69 @@ services:
       retries: 5
 
   server:
-    build: .
-    ports:
-      - "3333:3333"
+    build:
+      context: .
+      target: server
+    image: devotion-server:${DEVOTION_VERSION:-local}
+    restart: unless-stopped
+    expose:
+      - "3333"
     environment:
-      DATABASE_URL: postgres://devotion:${POSTGRES_PASSWORD:-devotion_dev}@postgres:5432/devotion
+      DATABASE_URL: postgres://devotion:${POSTGRES_PASSWORD}@postgres:5432/devotion
       PORT: "3333"
-      DEVOTION_TOKEN_HMAC_KEY: ${DEVOTION_TOKEN_HMAC_KEY:-}
+      ALLOWED_ORIGINS: https://${DEVOTION_DOMAIN:?set DEVOTION_DOMAIN in .env}
+      DEVOTION_FRONTEND_ORIGIN: https://${DEVOTION_DOMAIN}
+      DEVOTION_TOKEN_HMAC_KEY: ${DEVOTION_TOKEN_HMAC_KEY:?set DEVOTION_TOKEN_HMAC_KEY in .env (openssl rand -base64 32)}
+      # Optional: the code the setup screen asks for on first start.
+      # Unset, the server makes one up and prints it in its log.
+      DEVOTION_SETUP_TOKEN: ${DEVOTION_SETUP_TOKEN:-}
       # Automatic encrypted backups. Without a passphrase nothing is
       # backed up and the app says so. Losing the passphrase makes every
       # backup unreadable: keep it somewhere other than this machine.
       DEVOTION_BACKUP_PASSPHRASE: ${DEVOTION_BACKUP_PASSPHRASE:-}
       DEVOTION_BACKUP_INTERVAL_HOURS: ${DEVOTION_BACKUP_INTERVAL_HOURS:-24}
       DEVOTION_BACKUP_KEEP: ${DEVOTION_BACKUP_KEEP:-14}
+      DEVOTION_HISTORY_RETENTION_DAYS: ${DEVOTION_HISTORY_RETENTION_DAYS:-90}
+      RUST_LOG: ${RUST_LOG:-info}
     volumes:
       - uploads:/data/uploads
       # Point this at a disk other than the one holding the database
       # (NAS mount, USB drive, synced folder): a backup on the disk that
       # dies does not help.
       - ${DEVOTION_BACKUP_HOST_DIR:-./backups}:/backups
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3333/api/ready"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     depends_on:
       postgres:
         condition: service_healthy
 
+  web:
+    build:
+      context: .
+      target: web
+    image: devotion-web:${DEVOTION_VERSION:-local}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DEVOTION_DOMAIN: ${DEVOTION_DOMAIN}
+      DEVOTION_TLS: ${DEVOTION_TLS:-internal}
+    volumes:
+      # Certificates (and the local authority's root, in "internal" mode).
+      # Keep this volume: losing it means new certificates to trust.
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - server
+
 volumes:
   pgdata:
   uploads:
+  caddy_data:
+  caddy_config:
