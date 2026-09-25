@@ -29,6 +29,10 @@ use crate::services::permission_service::{self, Relation};
 /// write to the same collection waits milliseconds, not seconds.
 const REBUILD_BATCH: usize = 1000;
 
+/// Passes over entries skipped because a writer held them (about 30 s
+/// in total, backing off) before the rebuild moves on.
+const SKIPPED_RETRIES: u32 = 160;
+
 /// Hard cap on the rows one query returns.
 #[allow(dead_code)] // read path: see db::semantic_index
 pub const MAX_QUERY_LIMIT: i64 = 1000;
@@ -199,9 +203,9 @@ pub struct RebuildReport {
 /// Recompute the whole index from `blocks`.
 ///
 /// Never empties the table: each batch of entries is recomputed in its
-/// own short transaction under the collection's exclusive index lock
-/// (the lock a schema change and the trigger coordinate on), then one
-/// sweep drops the rows of entries that no longer qualify. At every
+/// own short transaction, under each entry's row lock and the
+/// collection's shared index lock (so never across a schema change),
+/// then one sweep drops the rows of entries that no longer qualify. At every
 /// moment each entry's rows are either its previous correct rows or
 /// its new correct rows, so queries run during a rebuild stay right.
 /// Idempotent, and safe to run while the server serves writes.
@@ -215,7 +219,24 @@ where
     for collection in db::list_alive_collection_ids(pool).await? {
         let entries = db::list_entry_ids(pool, collection).await?;
         for batch in entries.chunks(REBUILD_BATCH) {
-            db::refresh_entries(pool, collection, batch).await?;
+            // An entry a writer holds is skipped by the batch (see
+            // db::refresh_entries): come back for it once the writer is
+            // done. Its writer's own trigger rewrites it meanwhile.
+            let mut pending = db::refresh_entries(pool, collection, batch).await?;
+            let mut attempt = 0u32;
+            while !pending.is_empty() {
+                if attempt == SKIPPED_RETRIES {
+                    tracing::warn!(
+                        "Semantic index rebuild: {} entries of {collection} stayed locked; \
+                         their writers keep them indexed",
+                        pending.len()
+                    );
+                    break;
+                }
+                attempt += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(20 * u64::from(attempt.min(10)))).await;
+                pending = db::refresh_entries(pool, collection, &pending).await?;
+            }
             done += batch.len();
             // Entries created during the run can push `done` past the
             // initial total: never report more than 99% before the end.

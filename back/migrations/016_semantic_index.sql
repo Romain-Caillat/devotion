@@ -38,17 +38,32 @@
 -- denormalized owner would diverge. Readers filter by the permission
 -- graph at query time (by collection).
 --
--- Concurrency: every refresh of an entry takes a SHARED transaction
--- advisory lock on its collection(s); a change of the indexed schema
--- and each rebuild batch take it EXCLUSIVE. A schema change therefore
--- never interleaves with an entry write of the same collection. None
--- of these paths takes a row lock inside the trigger, and an exclusive
--- holder never goes on to wait for an entry's row lock, so no cycle
--- with the row lock the writer already holds is possible.
+-- Concurrency. One lock order, everywhere:
+--
+--   collection row  ->  entry rows (id order)  ->  collection advisory
+--   lock (shared for an entry write, exclusive for a collection-wide
+--   recompute)  ->  the entry's index rows
+--
+-- 1. Only a transaction holding an entry's row lock writes that
+--    entry's index rows (the rebuild holds it too, see
+--    db/semantic_index.rs). So a writer never waits on index rows.
+-- 2. An exclusive advisory holder never waits on a `blocks` row: a
+--    collection-wide recompute locks every entry of the collection
+--    BEFORE taking the exclusive lock. This is also why the table has
+--    NO foreign key to `blocks`: an FK makes every index INSERT take
+--    FOR KEY SHARE on the entry and the collection, a hidden row wait
+--    that deadlocked against a cell save holding `FOR UPDATE` on its
+--    entry. Hard deletes are cleaned by `semantic_index_on_block_delete`.
+-- 3. Trashing a collection touches no index row itself: its cascade
+--    updates every alive entry, and each entry's own trigger (under its
+--    row lock) removes its rows. Deleting them from the collection
+--    trigger locked index rows before the entry rows and deadlocked
+--    against a cell save of an entry of the trashed collection.
 
 CREATE TABLE semantic_index (
-    block_id      UUID NOT NULL REFERENCES blocks(id) ON DELETE CASCADE,
-    collection_id UUID NOT NULL REFERENCES blocks(id) ON DELETE CASCADE,
+    -- No FK to blocks on purpose: see "Concurrency" above.
+    block_id      UUID NOT NULL,
+    collection_id UUID NOT NULL,
     property      TEXT NOT NULL,
     tag           TEXT NOT NULL,
     value_text    TEXT,
@@ -171,14 +186,15 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- Recompute every row of one collection; under its exclusive lock when
--- `exclusive` (see the trigger for when it is needed).
-CREATE OR REPLACE FUNCTION semantic_index_refresh_collection(collection UUID, exclusive BOOLEAN)
+-- Recompute every row of one collection. Called with the collection's
+-- row lock held (the trigger fires on its UPDATE). Locks the entries
+-- first, then the exclusive advisory lock: see "Concurrency" above.
+CREATE OR REPLACE FUNCTION semantic_index_refresh_collection(collection UUID)
 RETURNS VOID AS $$
 BEGIN
-    IF exclusive THEN
-        PERFORM pg_advisory_xact_lock(semantic_index_lock_key(collection));
-    END IF;
+    PERFORM 1 FROM blocks WHERE parent_id = collection AND type = 'page'
+      ORDER BY id FOR NO KEY UPDATE;
+    PERFORM pg_advisory_xact_lock(semantic_index_lock_key(collection));
     DELETE FROM semantic_index WHERE collection_id = collection;
     INSERT INTO semantic_index
         (block_id, collection_id, property, tag, value_text, value_number, value_date)
@@ -205,26 +221,17 @@ CREATE OR REPLACE FUNCTION semantic_index_on_block_change()
 RETURNS TRIGGER AS $$
 BEGIN
     -- A collection whose indexed shape or liveness changed: all of its
-    -- entries are recomputed.
+    -- entries are recomputed. Except a plain trash (alive -> false):
+    -- the trash cascade updates every alive entry right after, and
+    -- each entry's own trigger removes its rows under its row lock.
     IF NEW.type = 'collection' OR (TG_OP = 'UPDATE' AND OLD.type = 'collection') THEN
-        IF TG_OP = 'UPDATE'
-           AND semantic_index_schema_key(OLD.properties->'schema')
-               IS DISTINCT FROM semantic_index_schema_key(NEW.properties->'schema') THEN
-            -- A schema change must not interleave with an entry write
-            -- that read the old schema: exclusive. Safe from lock
-            -- cycles because no path changes the indexed schema and
-            -- then writes entries in the same transaction (option
-            -- renames do, but options are not part of the key).
-            PERFORM semantic_index_refresh_collection(NEW.id, true);
-        ELSIF TG_OP = 'INSERT'
-           OR OLD.alive IS DISTINCT FROM NEW.alive
-           OR OLD.type IS DISTINCT FROM NEW.type THEN
-            -- Trash / restore / retype: no exclusive lock. The trash
-            -- and restore cascades then update the entries themselves
-            -- (whose own trigger settles each one), and taking the
-            -- exclusive lock here would deadlock against a cell save
-            -- holding an entry's row lock that the cascade waits for.
-            PERFORM semantic_index_refresh_collection(NEW.id, false);
+        IF TG_OP = 'INSERT'
+           OR OLD.type IS DISTINCT FROM NEW.type
+           OR (NOT OLD.alive AND NEW.alive)
+           OR (NEW.alive
+               AND semantic_index_schema_key(OLD.properties->'schema')
+                   IS DISTINCT FROM semantic_index_schema_key(NEW.properties->'schema')) THEN
+            PERFORM semantic_index_refresh_collection(NEW.id);
         END IF;
     END IF;
 
@@ -261,5 +268,21 @@ CREATE TRIGGER blocks_semantic_index_update
                OR OLD.properties->'schema' IS DISTINCT FROM NEW.properties->'schema'))
     EXECUTE FUNCTION semantic_index_on_block_change();
 
+-- Hard delete (empty the trash, restore from backup): the deleter
+-- holds the entry's row, so it may drop the entry's rows.
+CREATE OR REPLACE FUNCTION semantic_index_on_block_delete()
+RETURNS TRIGGER AS $$
+BEGIN
+    DELETE FROM semantic_index WHERE block_id = OLD.id;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER blocks_semantic_index_delete
+    AFTER DELETE ON blocks
+    FOR EACH ROW
+    WHEN (OLD.type = 'page')
+    EXECUTE FUNCTION semantic_index_on_block_delete();
+
 -- Existing data.
-SELECT semantic_index_refresh_collection(id, true) FROM blocks WHERE type = 'collection' AND alive;
+SELECT semantic_index_refresh_collection(id) FROM blocks WHERE type = 'collection' AND alive;

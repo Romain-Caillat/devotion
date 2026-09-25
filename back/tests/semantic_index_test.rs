@@ -487,6 +487,54 @@ async fn trashing_a_database_during_a_cell_save_does_not_deadlock() {
     assert!(rows(&pool, &[e]).await.is_empty(), "the trashed entry left the index");
 }
 
+/// Same shape for a rebuild and for a change of the indexed schema:
+/// both used to hold the collection's exclusive index lock while their
+/// index INSERT waited on the entry the save holds (a foreign key), and
+/// the save waited on that lock.
+#[tokio::test]
+async fn a_rebuild_or_a_schema_change_during_a_cell_save_does_not_deadlock() {
+    let Some(pool) = connect_pool("semantic_index").await else { return };
+    let c = new_collection(&pool, TEST_USER_ID).await;
+    add_prop(&pool, c, "Due", "date", vec![SemanticTag::IsDeadline]).await;
+    let e = new_entry(&pool, c, json!({ "Due": "2026-03-01T00:00:00Z" })).await;
+
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM blocks WHERE id = $1 FOR UPDATE")
+        .bind(e)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let rebuild_pool = pool.clone();
+    let rebuild = tokio::spawn(async move {
+        semantic_index_service::rebuild(&rebuild_pool, |_| async {}).await
+    });
+    let schema_pool = pool.clone();
+    let schema = tokio::spawn(async move {
+        collection_service::add_property(
+            &schema_pool, c, "Amount", "number", vec![SemanticTag::IsAmount], vec![],
+            vec![], vec![], None, None, None,
+        )
+        .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    sqlx::query("UPDATE blocks SET properties = jsonb_set(properties, '{values}', '{\"Due\":\"2026-04-01T00:00:00Z\",\"Amount\":12.5}') WHERE id = $1")
+        .bind(e)
+        .execute(&mut *tx)
+        .await
+        .expect("the cell save must not be the deadlock victim");
+    tx.commit().await.unwrap();
+    schema.await.unwrap().expect("the schema change must not be the deadlock victim");
+    rebuild.await.unwrap().expect("the rebuild must not be the deadlock victim");
+    let got = summary(&rows(&pool, &[e]).await);
+    assert_eq!(
+        got,
+        vec![
+            ("Amount".into(), "is-amount".into(), None, Some("12.5".into()), None),
+            ("Due".into(), "is-deadline".into(), None, None, Some(date("2026-04-01T00:00:00Z"))),
+        ]
+    );
+}
+
 fn guest(scope: Vec<Uuid>) -> devotion_back::services::auth::CallerIdentity {
     use devotion_back::services::auth::{CallerIdentity, DeviceLevel, SubjectType};
     CallerIdentity {

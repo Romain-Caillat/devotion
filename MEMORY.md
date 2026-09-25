@@ -181,6 +181,14 @@ reader cannot see. Export and page history store raw values only.
 - Restore replaces a blank install (no blocks, no uploads) freely and
   needs `--force` otherwise; old uploads are moved aside, not deleted.
 
+### Semantic index lock order
+
+Collection row → entry rows (id order) → collection advisory lock →
+the entry's index rows; only the holder of an entry's row lock writes
+its `semantic_index` rows, and `semantic_index` has no FK to `blocks`
+(an FK's hidden `FOR KEY SHARE` deadlocked cell saves). Migration 016,
+"Concurrency", has the why; never break it from a new write path.
+
 ---
 
 ## 3. Data model

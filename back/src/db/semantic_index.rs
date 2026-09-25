@@ -135,41 +135,89 @@ pub async fn count_entries(pool: &PgPool) -> Result<i64, AppError> {
 }
 
 /// Recompute the rows of `entries` of `collection`, in one short
-/// transaction holding the collection's exclusive index lock — the
-/// same lock a schema change takes, so the two never interleave.
-pub async fn refresh_entries(pool: &PgPool, collection: Uuid, entries: &[Uuid]) -> Result<(), AppError> {
+/// transaction, and return the ids it had to leave for a later pass.
+///
+/// Lock order (migration 016, "Concurrency"): the shared advisory lock
+/// first, while this transaction holds nothing, so a schema change of
+/// the collection never interleaves with the batch. Then each entry's
+/// row lock with `SKIP LOCKED`: an entry a writer holds right now is
+/// skipped, never waited for, so the rebuild can never close a lock
+/// cycle with a writer. Only the entries still under `collection` are
+/// taken: one moved elsewhere is its new collection's business.
+pub async fn refresh_entries(
+    pool: &PgPool,
+    collection: Uuid,
+    entries: &[Uuid],
+) -> Result<Vec<Uuid>, AppError> {
     let mut tx = pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(semantic_index_lock_key($1))")
+    sqlx::query("SELECT pg_advisory_xact_lock_shared(semantic_index_lock_key($1))")
         .bind(collection)
         .execute(&mut *tx)
         .await?;
-    // Only the entries still under `collection` once the lock is held:
-    // one moved elsewhere meanwhile is its new collection's business
-    // (its own trigger already indexed it there).
-    sqlx::query(
-        "SELECT semantic_index_refresh_entries(\
-             ARRAY(SELECT id FROM blocks WHERE id = ANY($1) AND parent_id = $2))",
+    let locked: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM blocks WHERE id = ANY($1) AND parent_id = $2 \
+         ORDER BY id FOR NO KEY UPDATE SKIP LOCKED",
     )
     .bind(entries)
     .bind(collection)
+    .fetch_all(&mut *tx)
+    .await?;
+    sqlx::query("SELECT semantic_index_refresh_entries($1)")
+        .bind(&locked)
         .execute(&mut *tx)
         .await?;
+    // The skipped ones: still under `collection`, held by a writer.
+    let skipped: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM blocks WHERE id = ANY($1) AND parent_id = $2 AND NOT (id = ANY($3))",
+    )
+    .bind(entries)
+    .bind(collection)
+    .bind(&locked)
+    .fetch_all(&mut *tx)
+    .await?;
     tx.commit().await?;
-    Ok(())
+    Ok(skipped)
 }
 
+const NOT_QUALIFYING: &str = "NOT EXISTS ( \
+     SELECT 1 FROM blocks e \
+     JOIN blocks c ON c.id = e.parent_id \
+     WHERE e.id = si.block_id AND e.type = 'page' AND e.alive \
+       AND c.id = si.collection_id AND c.type = 'collection' AND c.alive)";
+
 /// Delete every row whose entry no longer qualifies (trashed, moved
-/// out of its collection, collection trashed). One statement, so it
-/// sees each concurrent write either entirely or not at all.
+/// out of its collection, collection trashed).
+///
+/// One short transaction per such entry, under that entry's row lock
+/// (migration 016, "Concurrency": only the holder of an entry writes
+/// its rows), so it waits for a writer of the entry instead of racing
+/// it, and holds nothing else while it waits. Rows of an entry that no
+/// longer exists have no row lock to take: they are locked in `ctid`
+/// order, the same order a concurrent sweep uses.
 pub async fn sweep_orphans(pool: &PgPool) -> Result<u64, AppError> {
-    let done = sqlx::query(
-        "DELETE FROM semantic_index si WHERE NOT EXISTS ( \
-             SELECT 1 FROM blocks e \
-             JOIN blocks c ON c.id = e.parent_id \
-             WHERE e.id = si.block_id AND e.type = 'page' AND e.alive \
-               AND c.id = si.collection_id AND c.type = 'collection' AND c.alive)",
-    )
-    .execute(pool)
+    let candidates: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT DISTINCT block_id FROM semantic_index si WHERE {NOT_QUALIFYING}"
+    ))
+    .fetch_all(pool)
     .await?;
-    Ok(done.rows_affected())
+    let mut removed = 0;
+    for id in candidates {
+        let mut tx = pool.begin().await?;
+        sqlx::query("SELECT 1 FROM blocks WHERE id = $1 FOR NO KEY UPDATE")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        let done = sqlx::query(&format!(
+            "DELETE FROM semantic_index WHERE ctid = ANY(ARRAY( \
+                 SELECT si.ctid FROM semantic_index si \
+                 WHERE si.block_id = $1 AND {NOT_QUALIFYING} \
+                 ORDER BY si.ctid FOR UPDATE OF si))"
+        ))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        removed += done.rows_affected();
+    }
+    Ok(removed)
 }
