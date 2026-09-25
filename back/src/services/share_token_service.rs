@@ -18,11 +18,13 @@
 //! `services/` exception.
 
 use chrono::{DateTime, Duration, Utc};
+use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::db;
 use crate::error::AppError;
+use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::{hmac_token, random_token};
 use crate::services::permission_service::{PermissionGraph, Relation};
 
@@ -31,6 +33,10 @@ use crate::services::permission_service::{PermissionGraph, Relation};
 pub const MIN_SHARE_TTL_SECONDS: i64 = 300;
 /// Maximum link TTL — 90 days (mirror of the refresh-token horizon).
 pub const MAX_SHARE_TTL_SECONDS: i64 = 7_776_000;
+
+/// A guest request after this long without one opens a new visit in
+/// the audit journal.
+const VISIT_IDLE_SECONDS: i64 = 3600;
 
 /// Returned once at mint time. `raw_token` is never persisted; the
 /// handler builds `{frontend_origin}/share/{raw_token}`.
@@ -123,6 +129,18 @@ pub async fn mint(
     )
     .await?;
 
+    audit_service::record(
+        pool,
+        AuditEvent::ShareLinkCreated,
+        Actor::user(caller_id),
+        Some(object_id),
+        json!({
+            "tokenId": id,
+            "scopedBlocks": scoped_blocks,
+            "expiresAt": expires_at,
+        }),
+    )
+    .await;
     tracing::info!(
         target: "share_token.minted",
         token_id = %id,
@@ -157,9 +175,24 @@ pub async fn validate(
         tracing::info!(target: "share_token.rejected", token_id = %row.id, reason = "expired", "guest share token rejected");
         return Ok(None);
     }
-    // Best-effort audit touch — a failure must NOT fail the request.
-    if let Err(e) = db::share_tokens::touch_last_used(pool, row.id).await {
-        tracing::warn!("share_token_service: touch_last_used failed for {}: {e:?}", row.id);
+    // Best-effort touch — a failure must NOT fail the request. Every
+    // guest request comes through here, so the journal gets one
+    // "opened" event per visit, not one per request.
+    match db::share_tokens::touch_last_used(pool, row.id, VISIT_IDLE_SECONDS).await {
+        Ok(true) => {
+            audit_service::record(
+                pool,
+                AuditEvent::ShareLinkOpened,
+                Actor::guest(row.id),
+                Some(row.object_id),
+                json!({ "tokenId": row.id }),
+            )
+            .await;
+        }
+        Ok(false) => {}
+        Err(e) => {
+            tracing::warn!("share_token_service: touch_last_used failed for {}: {e:?}", row.id);
+        }
     }
     tracing::info!(
         target: "share_token.access",
@@ -220,6 +253,16 @@ pub async fn revoke(
         return Err(AppError::Forbidden("INSUFFICIENT_ROLE_TO_REVOKE_SHARE".into()));
     }
     let affected = db::share_tokens::revoke_by_id(pool, token_id).await?;
+    if affected > 0 {
+        audit_service::record(
+            pool,
+            AuditEvent::ShareLinkRevoked,
+            Actor::user(caller_id),
+            Some(row.object_id),
+            json!({ "tokenId": token_id }),
+        )
+        .await;
+    }
     tracing::info!(
         target: "share_token.revoked",
         token_id = %token_id,

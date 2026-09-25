@@ -1,3 +1,4 @@
+pub mod audit_service;
 pub mod auth;
 pub mod backup_service;
 pub mod block_service;

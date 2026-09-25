@@ -31,12 +31,14 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::PgPool;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use crate::db;
 use crate::error::AppError;
+use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::{CallerIdentity, DeviceLevel, SubjectType};
 
 const MAX_DEPTH: usize = 64;
@@ -653,6 +655,20 @@ pub async fn grant(
         Some(caller_id),
     )
     .await?;
+    audit_service::record(
+        pool,
+        AuditEvent::PermissionGranted,
+        Actor::user(caller_id),
+        Some(object_id),
+        json!({
+            "tupleId": tuple_id,
+            "relation": relation.as_wire_str(),
+            "subjectType": subject_type.as_wire_str(),
+            "subjectId": subject_id,
+            "subjectLabel": subject_label(pool, subject_type, subject_id).await,
+        }),
+    )
+    .await;
     graph
         .add_tuple(
             object_id,
@@ -767,10 +783,44 @@ pub async fn revoke(
         graph.remove_tuple_by_id(*cid).await;
     }
 
+    let subject_type = PermissionSubjectType::from_wire_str(&target.subject_type);
+    audit_service::record(
+        pool,
+        AuditEvent::PermissionRevoked,
+        Actor::user(caller_id),
+        Some(target.object_id),
+        json!({
+            "tupleId": target.id,
+            "relation": target.relation,
+            "subjectType": target.subject_type,
+            "subjectId": target.subject_id,
+            "subjectLabel": match subject_type {
+                Some(st) => subject_label(pool, st, target.subject_id).await,
+                None => None,
+            },
+            "cascadedIds": cascaded_ids,
+        }),
+    )
+    .await;
+
     Ok(RevokeOutcome {
         primary_id: target.id,
         cascaded_ids,
     })
+}
+
+/// Email or group name of a grant's subject, for the audit journal.
+/// `None` when it cannot be read (never fails the grant).
+async fn subject_label(
+    pool: &PgPool,
+    subject_type: PermissionSubjectType,
+    subject_id: Uuid,
+) -> Option<String> {
+    let found = match subject_type {
+        PermissionSubjectType::User => db::permissions::find_user_email_by_id(pool, subject_id).await,
+        PermissionSubjectType::Group => db::permissions::find_group_name_by_id(pool, subject_id).await,
+    };
+    found.ok().flatten()
 }
 
 // ---------------- List ----------------

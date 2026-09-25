@@ -1,0 +1,234 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ApiError,
+  listAuditEvents,
+  listUsers,
+  type AuditCategory,
+  type AuditEntry,
+  type AuditFilters,
+  type UserSummary,
+} from '@/lib/api'
+import { errorMessage } from '@/lib/utils'
+import { CATEGORY_LABELS, describeActor, describeEvent } from './describe'
+
+const PAGE_SIZE = 50
+
+const TIME_FORMAT = new Intl.DateTimeFormat('en', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
+
+/** `YYYY-MM-DD` from a date input, as the start of that local day. */
+function startOfDay(value: string): string | undefined {
+  if (!value) return undefined
+  const d = new Date(`${value}T00:00:00`)
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString()
+}
+
+/** The day after `value`, so "to" includes the whole chosen day. */
+function endOfDay(value: string): string | undefined {
+  if (!value) return undefined
+  const d = new Date(`${value}T00:00:00`)
+  if (Number.isNaN(d.getTime())) return undefined
+  d.setDate(d.getDate() + 1)
+  return d.toISOString()
+}
+
+const selectClass =
+  'rounded border border-border bg-background px-2 py-1 text-sm pointer-coarse:min-h-11'
+
+/**
+ * access/build-audit-log — the security journal, newest first. Read
+ * only: nothing here can change or remove an event.
+ */
+export function AuditLogView() {
+  const [category, setCategory] = useState<AuditCategory | ''>('')
+  const [actor, setActor] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [users, setUsers] = useState<UserSummary[]>([])
+  const [entries, setEntries] = useState<AuditEntry[]>([])
+  const [nextBefore, setNextBefore] = useState<number | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [unavailable, setUnavailable] = useState(false)
+  // Answers to an older filter set arrive late; only the latest counts.
+  const generation = useRef(0)
+
+  const load = useCallback(
+    async (before: number | null) => {
+      const gen = ++generation.current
+      setLoading(true)
+      setError(null)
+      const filters: AuditFilters = {
+        category: category || undefined,
+        actor: actor || undefined,
+        from: startOfDay(from),
+        to: endOfDay(to),
+        before: before ?? undefined,
+        limit: PAGE_SIZE,
+      }
+      try {
+        const page = await listAuditEvents(filters)
+        if (gen !== generation.current) return
+        setEntries((prev) => (before === null ? page.entries : [...prev, ...page.entries]))
+        setNextBefore(page.nextBefore)
+      } catch (e) {
+        if (gen !== generation.current) return
+        if (e instanceof ApiError && e.status === 404) {
+          setUnavailable(true)
+        } else {
+          setError(errorMessage(e, 'Could not load the audit log'))
+        }
+      } finally {
+        if (gen === generation.current) setLoading(false)
+      }
+    },
+    [category, actor, from, to],
+  )
+
+  useEffect(() => {
+    void load(null)
+  }, [load])
+
+  useEffect(() => {
+    listUsers()
+      .then(setUsers)
+      .catch(() => setUsers([]))
+  }, [])
+
+  if (unavailable) {
+    return (
+      <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+        <p>The audit log is only available to administrators.</p>
+      </div>
+    )
+  }
+
+  const filtered = Boolean(category || actor || from || to)
+
+  return (
+    <div className="flex-1 overflow-y-auto px-4 py-8 max-md:pb-24 md:px-24 md:py-12">
+      <h1 className="text-3xl font-bold tracking-tight text-foreground">Audit log</h1>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Sign-ins, sharing and permission changes, exports and permanent deletions. Entries
+        cannot be edited or removed.
+      </p>
+
+      <div className="mt-6 flex flex-wrap items-end gap-3" role="search">
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          Kind
+          <select
+            aria-label="Kind of event"
+            className={selectClass}
+            value={category}
+            onChange={(e) => setCategory(e.target.value as AuditCategory | '')}
+          >
+            <option value="">All events</option>
+            {(Object.keys(CATEGORY_LABELS) as AuditCategory[]).map((c) => (
+              <option key={c} value={c}>
+                {CATEGORY_LABELS[c]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          Person
+          <select
+            aria-label="Person"
+            className={selectClass}
+            value={actor}
+            onChange={(e) => setActor(e.target.value)}
+          >
+            <option value="">Everyone</option>
+            {users.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.email}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          From
+          <input
+            type="date"
+            aria-label="From"
+            className={selectClass}
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          To
+          <input
+            type="date"
+            aria-label="To"
+            className={selectClass}
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </label>
+        {filtered && (
+          <button
+            type="button"
+            className="rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:min-h-11"
+            onClick={() => {
+              setCategory('')
+              setActor('')
+              setFrom('')
+              setTo('')
+            }}
+          >
+            Clear filters
+          </button>
+        )}
+      </div>
+
+      <div className="mt-6">
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        {!error && !loading && entries.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            {filtered ? 'No event matches these filters.' : 'Nothing recorded yet.'}
+          </p>
+        )}
+        {entries.length > 0 && (
+          <ul className="divide-y divide-border rounded-md border border-border">
+            {entries.map((entry) => (
+              <li
+                key={entry.id}
+                className="flex flex-col gap-0.5 px-4 py-3 md:flex-row md:items-baseline md:gap-4"
+              >
+                <time
+                  dateTime={entry.occurredAt}
+                  className="shrink-0 text-xs text-muted-foreground md:w-44"
+                >
+                  {TIME_FORMAT.format(new Date(entry.occurredAt))}
+                </time>
+                <span
+                  className={
+                    entry.event === 'sign_in_failed'
+                      ? 'min-w-0 break-words text-sm text-destructive'
+                      : 'min-w-0 break-words text-sm'
+                  }
+                >
+                  <span className="font-medium">{describeActor(entry)}</span>{' '}
+                  {describeEvent(entry)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {loading && <p className="mt-3 text-sm text-muted-foreground">Loading…</p>}
+        {!loading && nextBefore !== null && (
+          <button
+            type="button"
+            className="mt-3 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted pointer-coarse:min-h-11"
+            onClick={() => void load(nextBefore)}
+          >
+            Show older events
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

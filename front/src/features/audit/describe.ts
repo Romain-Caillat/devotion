@@ -1,0 +1,99 @@
+import type { AuditCategory, AuditEntry } from '@/lib/api'
+
+export const CATEGORY_LABELS: Record<AuditCategory, string> = {
+  sign_in: 'Sign-ins',
+  permissions: 'Permissions',
+  sharing: 'Share links',
+  data: 'Exports & deletions',
+  system: 'System',
+}
+
+const ROLE_LABELS: Record<string, string> = {
+  owner: 'owner',
+  admin: 'admin',
+  editor: 'editor',
+  commenter: 'commenter',
+  viewer: 'viewer',
+}
+
+function str(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value : null
+}
+
+/** Who did it, in words. */
+export function describeActor(entry: AuditEntry): string {
+  switch (entry.actorType) {
+    case 'user':
+      return entry.actorLabel ?? 'A removed user'
+    case 'guest':
+      return 'A guest (share link)'
+    case 'device':
+      return entry.actorLabel ?? 'A device'
+    case 'system':
+      return 'Devotion'
+    case 'anonymous':
+      return entry.actorLabel ? `Someone as ${entry.actorLabel}` : 'Someone'
+    default:
+      return entry.actorLabel ?? entry.actorType
+  }
+}
+
+/**
+ * The object an event is about. The title only comes back for what the
+ * reader may open; anything else is named by its kind, never guessed.
+ */
+function objectName(entry: AuditEntry): string {
+  return entry.objectTitle ? `“${entry.objectTitle}”` : 'an item you cannot open'
+}
+
+/** What happened, as one sentence without the actor. */
+export function describeEvent(entry: AuditEntry): string {
+  const d = entry.details
+  switch (entry.event) {
+    case 'sign_in':
+      return 'signed in'
+    case 'sign_in_failed':
+      return 'failed to sign in'
+    case 'permission_granted': {
+      const role = ROLE_LABELS[str(d.relation) ?? ''] ?? str(d.relation) ?? 'access'
+      const who = str(d.subjectLabel) ?? 'someone'
+      return `made ${who} ${role} of ${objectName(entry)}`
+    }
+    case 'permission_revoked': {
+      const role = ROLE_LABELS[str(d.relation) ?? ''] ?? str(d.relation) ?? 'access'
+      const who = str(d.subjectLabel) ?? 'someone'
+      const cascaded = Array.isArray(d.cascadedIds) ? d.cascadedIds.length : 0
+      const extra =
+        cascaded > 0
+          ? ` (and ${cascaded} access${cascaded === 1 ? '' : 'es'} they had given)`
+          : ''
+      return `removed ${who} as ${role} of ${objectName(entry)}${extra}`
+    }
+    case 'group_member_added':
+      return `added ${str(d.userLabel) ?? 'someone'} to the ${str(d.groupName) ?? 'group'} group`
+    case 'group_member_removed':
+      return `removed ${str(d.userLabel) ?? 'someone'} from the ${str(d.groupName) ?? 'group'} group`
+    case 'share_link_created':
+      return `created a share link to ${objectName(entry)}`
+    case 'share_link_revoked':
+      return `revoked a share link to ${objectName(entry)}`
+    case 'share_link_opened':
+      return `opened ${objectName(entry)}`
+    case 'data_exported':
+      return 'downloaded an export of their data'
+    case 'permanently_deleted': {
+      const n = Array.isArray(d.deletedIds) ? d.deletedIds.length : 1
+      return `permanently deleted ${n} item${n === 1 ? '' : 's'} from the trash`
+    }
+    case 'backup_restored':
+      return str(d.backupCreatedAt)
+        ? `restored the backup of ${new Date(String(d.backupCreatedAt)).toLocaleString()}`
+        : 'restored a backup'
+    case 'audit_purged': {
+      const n = typeof d.deleted === 'number' ? d.deleted : 0
+      return `removed ${n} event${n === 1 ? '' : 's'} older than ${String(d.retentionDays ?? '?')} days from this log`
+    }
+    default:
+      return entry.event.replace(/_/g, ' ')
+  }
+}

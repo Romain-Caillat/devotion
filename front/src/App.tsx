@@ -36,6 +36,7 @@ import { BackupStatusIndicator } from '@/features/backups/BackupStatusIndicator'
 import { ExportDataButton } from '@/features/export/ExportDataButton'
 import { DeviceHome, DevicesButton, DeviceWall, PairDeviceRoute } from '@/features/devices'
 import { getPairedDevice } from '@/lib/pairedDevice'
+import { AuditLogButton } from '@/features/audit/AuditLogButton'
 
 // Story 3.1 (AC6) — route-level code-splitting. The four heaviest views
 // (PageView pulls Plate, DatabaseView pulls @tanstack/react-virtual + 5
@@ -54,6 +55,10 @@ const DashboardView = lazy(() =>
 )
 const TrashView = lazy(() =>
   import('@/features/trash').then((m) => ({ default: m.TrashView })),
+)
+// access/build-audit-log — administrators only; rarely opened.
+const AuditLogView = lazy(() =>
+  import('@/features/audit/AuditLogView').then((m) => ({ default: m.AuditLogView })),
 )
 // Story 3.6 — wall display mode. Lazy chunk pulls `<DashboardView>`'s
 // already-eager-on-`/dashboard/:id` chunk; visiting `/wall/{x}` cold
@@ -475,6 +480,12 @@ function Layout() {
             <BackupStatusIndicator />
             <ExportDataButton />
             <DevicesButton pages={pages} />
+            <AuditLogButton
+              onOpen={() => {
+                closeDrawer()
+                navigate('/audit')
+              }}
+            />
           </>
         }
       />
@@ -607,6 +618,14 @@ function Layout() {
                       refreshPages()
                     }}
                   />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="audit"
+              element={
+                <RequireAuth>
+                  <AuditLogView />
                 </RequireAuth>
               }
             />

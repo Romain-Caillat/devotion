@@ -16,6 +16,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
+use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::{self, AuthState, CallerIdentity, UserPublic};
 
 #[derive(Debug, Deserialize)]
@@ -123,12 +124,31 @@ pub async fn login(
     headers: HeaderMap,
     Json(body): Json<LoginBody>,
 ) -> Result<Response, AppError> {
-    let output = auth::login(&auth_state.pool, &auth_state.hmac_key, &body.email, &body.password)
-        .await
-        .map_err(|e| match e {
-            AppError::ValidationError(_) => AppError::Unauthorized("INVALID_CREDENTIALS".into()),
-            other => other,
-        })?;
+    let output = match auth::login(&auth_state.pool, &auth_state.hmac_key, &body.email, &body.password).await {
+        Ok(output) => output,
+        Err(AppError::ValidationError(_)) => {
+            // Unknown email and wrong password record the same row (the
+            // typed email, no user id): no lookup, no timing difference.
+            audit_service::record(
+                &auth_state.pool,
+                AuditEvent::SignInFailed,
+                Actor::anonymous(&body.email),
+                None,
+                serde_json::json!({}),
+            )
+            .await;
+            return Err(AppError::Unauthorized("INVALID_CREDENTIALS".into()));
+        }
+        Err(other) => return Err(other),
+    };
+    audit_service::record(
+        &auth_state.pool,
+        AuditEvent::SignIn,
+        Actor::user(output.user.id),
+        None,
+        serde_json::json!({}),
+    )
+    .await;
 
     let secure = is_https_request(&headers);
     let cookie = refresh_cookie_value(&output.refresh_token, secure);

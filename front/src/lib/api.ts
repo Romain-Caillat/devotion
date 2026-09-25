@@ -1502,3 +1502,51 @@ export interface DeviceSelf {
 export function getDeviceSelf(): Promise<DeviceSelf> {
   return request<DeviceSelf>('/devices/me')
 }
+
+// =====================================================================
+// access/build-audit-log — the security journal (administrators only;
+// anyone else gets 404).
+// =====================================================================
+
+export type AuditCategory = 'sign_in' | 'permissions' | 'sharing' | 'data' | 'system'
+
+export interface AuditEntry {
+  id: number
+  occurredAt: string
+  event: string
+  category: AuditCategory | null
+  /** 'user' | 'guest' | 'device' | 'system' | 'anonymous' (failed sign-in). */
+  actorType: string
+  actorId: string | null
+  actorLabel: string | null
+  objectId: string | null
+  /** Present only for an object the reader may open. */
+  objectTitle: string | null
+  details: Record<string, unknown>
+}
+
+export interface AuditPage {
+  entries: AuditEntry[]
+  /** Cursor for the next (older) page; null at the end. */
+  nextBefore: number | null
+}
+
+export interface AuditFilters {
+  category?: AuditCategory
+  actor?: string
+  object?: string
+  /** ISO timestamps; `to` is exclusive. */
+  from?: string
+  to?: string
+  before?: number
+  limit?: number
+}
+
+export function listAuditEvents(filters: AuditFilters = {}): Promise<AuditPage> {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== '') params.set(key, String(value))
+  }
+  const qs = params.toString()
+  return request<AuditPage>(`/audit${qs ? `?${qs}` : ''}`)
+}
