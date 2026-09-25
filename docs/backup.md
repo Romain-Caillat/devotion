@@ -5,6 +5,10 @@ archive holding everything needed to rebuild the installation: the
 database, every uploaded file, and the token signing key (so share
 links and sessions keep working after a restore).
 
+A backup is for rebuilding this installation. To take your data to
+another tool, use **Export my data** instead ([export.md](export.md)):
+open formats, not encrypted, not restorable.
+
 ## Turn it on
 
 Set these on the server (compose reads them from `.env`):

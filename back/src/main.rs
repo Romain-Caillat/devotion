@@ -126,7 +126,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::http::Method::OPTIONS,
             axum::http::Method::PATCH,
         ])
-        .allow_headers(tower_http::cors::Any);
+        .allow_headers(tower_http::cors::Any)
+        // platform/export-data — the app (e.g. the Tauri shell, another
+        // origin) reads the download's file name and missing-file count.
+        .expose_headers([
+            axum::http::header::CONTENT_DISPOSITION,
+            axum::http::HeaderName::from_static("x-export-missing-files"),
+        ]);
 
     // Sub-router for the collab WebSocket route — it needs its own state
     // (CollabHub) distinct from the main router's PgPool state.
@@ -145,6 +151,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/health", get(api::rest::health::health))
         .route("/api/ready", get(api::rest::health::ready))
         .route("/api/backups/status", get(api::rest::backups::status))
+        // platform/export-data — zip of everything the caller owns.
+        .route("/api/export", get(api::rest::export::export_all))
         .route("/api/graphql", {
             // Only expose the GraphiQL playground in debug builds. Release
             // builds serve a 404 on GET /api/graphql so the playground

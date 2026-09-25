@@ -307,7 +307,8 @@ export async function fetchWithRefreshOn401(
   return retry
 }
 
-async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
+/** `rawFetch` plus the one-shot refresh-and-retry on 401 (see below). */
+async function fetchWithRefresh(url: string, options: RequestOptions): Promise<Response> {
   let response = await rawFetch(url, options)
 
   // Story 4.1 — transparent refresh on 401. One-shot only: if the
@@ -338,6 +339,11 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
       bridge.onUnauthenticated()
     }
   }
+  return response
+}
+
+async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
+  const response = await fetchWithRefresh(url, options)
 
   if (response.status === 204) {
     return undefined as T
@@ -1191,4 +1197,32 @@ export interface BackupStatus {
 
 export async function getBackupStatus(): Promise<BackupStatus> {
   return request<BackupStatus>('/backups/status')
+}
+
+// =====================================================================
+// platform/export-data — download everything the user owns as a zip.
+// =====================================================================
+
+export interface DataExport {
+  blob: Blob
+  fileName: string
+  /** Uploads the content references but the server could not find. */
+  missingFiles: number
+}
+
+export async function downloadDataExport(): Promise<DataExport> {
+  const response = await fetchWithRefresh('/export', {})
+  if (!response.ok) {
+    const json = await response.json().catch(() => null)
+    throw new ApiError(
+      json?.error?.message ?? `Export failed (${response.status})`,
+      typeof json?.error?.code === 'string' ? json.error.code : 'HTTP_ERROR',
+      undefined,
+      response.status,
+    )
+  }
+  const disposition = response.headers.get('content-disposition') ?? ''
+  const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'devotion-export.zip'
+  const missingFiles = Number(response.headers.get('x-export-missing-files') ?? 0) || 0
+  return { blob: await response.blob(), fileName, missingFiles }
 }

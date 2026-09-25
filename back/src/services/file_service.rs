@@ -28,7 +28,7 @@ pub async fn ensure_storage_dir() -> Result<(), AppError> {
 /// database on 2026-09-10: refuse the upload before getting there.
 const MIN_FREE_AFTER_UPLOAD: u64 = 512 * 1024 * 1024;
 
-fn leaves_enough_room(available: u64, size: u64) -> bool {
+pub(crate) fn leaves_enough_room(available: u64, size: u64) -> bool {
     available.saturating_sub(size) >= MIN_FREE_AFTER_UPLOAD
 }
 
