@@ -37,6 +37,7 @@ fn router(pool: PgPool) -> Router {
                 devotion_back::middleware::auth::caller_identity_middleware,
             ))
             .layer(axum::Extension(AuthState { pool, hmac_key: HMAC_KEY.to_vec() }))
+            .layer(axum::Extension(devotion_back::services::throttle_service::SignInThrottle::default()))
             // A graph rebuilt per request, so grants made by the test are seen.
             .layer(axum::middleware::from_fn(move |mut req: Request, next: Next| {
                 let pool = graph_pool.clone();

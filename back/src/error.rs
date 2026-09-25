@@ -27,6 +27,9 @@ pub enum AppError {
     /// existence is non-secret). Below-Viewer denial uses
     /// `NotFound("Block not found")` to preserve invisible-denial.
     Forbidden(String),
+    /// access/rate-limit-sign-in — too many failed attempts at a
+    /// credential; retry after this many seconds (429 + `Retry-After`).
+    TooManyRequests { retry_after_secs: u64 },
 }
 
 /// Parsed details extracted from a validation-error message. The
@@ -238,6 +241,21 @@ impl IntoResponse for AppError {
                 StatusCode::FORBIDDEN,
                 json!({ "error": { "code": code, "message": "Insufficient role." } }),
             ),
+            AppError::TooManyRequests { retry_after_secs } => {
+                // The seconds are in the body too: a cross-origin client
+                // (the native shell) cannot read an unexposed header.
+                let body = json!({ "error": {
+                    "code": "TOO_MANY_ATTEMPTS",
+                    "message": "Too many attempts. Try again later.",
+                    "details": { "retryAfterSeconds": retry_after_secs },
+                } });
+                return (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [(axum::http::header::RETRY_AFTER, retry_after_secs.to_string())],
+                    Json(body),
+                )
+                    .into_response();
+            }
         };
         (status, Json(body)).into_response()
     }

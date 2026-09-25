@@ -94,6 +94,7 @@ async fn setup() -> Option<Env> {
             devotion_back::middleware::auth::caller_identity_middleware,
         ))
         .layer(axum::Extension(AuthState { pool: pool.clone(), hmac_key: KEY.to_vec() }))
+        .layer(axum::Extension(devotion_back::services::throttle_service::SignInThrottle::default()))
         .layer(axum::Extension(graph.clone()))
         .layer(axum::Extension(rest::share_tokens::FrontendOrigin(
             "http://app.test".into(),

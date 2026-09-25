@@ -17,10 +17,12 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::api::rest::response;
+use crate::api::rest::throttle::Throttle;
 use crate::error::AppError;
 use crate::services::auth::AuthState;
 use crate::services::permission_service::{self, PermissionGraph};
 use crate::services::setup_service::{self, SetupState};
+use crate::services::throttle_service::{self, Surface};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,9 +43,12 @@ pub async fn complete(
     Extension(auth_state): Extension<AuthState>,
     Extension(setup): Extension<SetupState>,
     graph: Option<Extension<Arc<PermissionGraph>>>,
+    throttle: Throttle,
     Json(body): Json<SetupBody>,
 ) -> Result<impl IntoResponse, AppError> {
-    let user = setup_service::create_owner(
+    // access/rate-limit-sign-in — per address: nobody has an account yet.
+    let ticket = throttle.begin(Surface::Setup, None)?;
+    let user = match setup_service::create_owner(
         &auth_state.pool,
         &auth_state.hmac_key,
         &setup,
@@ -51,7 +56,20 @@ pub async fn complete(
         &body.email,
         &body.password,
     )
-    .await?;
+    .await
+    {
+        Ok(user) => {
+            ticket.succeeded();
+            user
+        }
+        Err(AppError::Forbidden(code)) if code == "INVALID_SETUP_TOKEN" => {
+            throttle_service::record_lockouts(&auth_state.pool, ticket.failed()).await;
+            return Err(AppError::Forbidden(code));
+        }
+        // Anything else (setup closed, a short password) says nothing
+        // about the code: the dropped ticket gives the attempt back.
+        Err(other) => return Err(other),
+    };
     // Pages created before any account existed (a restored or
     // pre-permissions database) go to the new owner, as they would
     // have at the next boot.

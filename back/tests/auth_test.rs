@@ -91,6 +91,7 @@ fn auth_router(pool: PgPool) -> Router {
             devotion_back::middleware::auth::caller_identity_middleware,
         ))
         .layer(axum::Extension(state))
+        .layer(axum::Extension(devotion_back::services::throttle_service::SignInThrottle::default()))
         .with_state(pool)
 }
 

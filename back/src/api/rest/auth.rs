@@ -15,9 +15,11 @@ use axum::{Extension, Json};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use super::throttle::Throttle;
 use crate::error::AppError;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::{self, AuthState, CallerIdentity, UserPublic};
+use crate::services::throttle_service::{self, Surface};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -121,12 +123,20 @@ fn parse_bearer_token(headers: &HeaderMap) -> Option<String> {
 // at a different layer.
 pub async fn login(
     Extension(auth_state): Extension<AuthState>,
+    throttle: Throttle,
     headers: HeaderMap,
     Json(body): Json<LoginBody>,
 ) -> Result<Response, AppError> {
+    // access/rate-limit-sign-in — reserved before argon2 runs; a locked
+    // account or address is refused even with the right password.
+    let ticket = throttle.begin(Surface::SignIn, Some(&body.email))?;
     let output = match auth::login(&auth_state.pool, &auth_state.hmac_key, &body.email, &body.password).await {
-        Ok(output) => output,
+        Ok(output) => {
+            ticket.succeeded();
+            output
+        }
         Err(AppError::ValidationError(_)) => {
+            let lockouts = ticket.failed();
             // Unknown email and wrong password record the same row (the
             // typed email, no user id): no lookup, no timing difference.
             audit_service::record(
@@ -137,6 +147,7 @@ pub async fn login(
                 serde_json::json!({}),
             )
             .await;
+            throttle_service::record_lockouts(&auth_state.pool, lockouts).await;
             return Err(AppError::Unauthorized("INVALID_CREDENTIALS".into()));
         }
         Err(other) => return Err(other),
