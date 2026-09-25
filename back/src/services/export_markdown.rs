@@ -397,7 +397,7 @@ fn marked(text: &str, node: &Value) -> String {
 /// Escape the characters that would otherwise turn plain text into
 /// markup. Deliberately short: over-escaping hurts readability in every
 /// other tool.
-fn escape_inline(text: &str) -> String {
+pub(crate) fn escape_inline(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         if matches!(c, '\\' | '*' | '_' | '`' | '[' | ']' | '<' | '>') {

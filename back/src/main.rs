@@ -126,7 +126,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::http::Method::OPTIONS,
             axum::http::Method::PATCH,
         ])
-        .allow_headers(tower_http::cors::Any);
+        .allow_headers(tower_http::cors::Any)
+        // platform/export-data — the app (e.g. the Tauri shell, another
+        // origin) reads the download's file name and missing-file count.
+        .expose_headers([
+            axum::http::header::CONTENT_DISPOSITION,
+            axum::http::HeaderName::from_static("x-export-missing-files"),
+        ]);
 
     // Sub-router for the collab WebSocket route — it needs its own state
     // (CollabHub) distinct from the main router's PgPool state.

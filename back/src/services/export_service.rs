@@ -178,15 +178,17 @@ pub async fn export_owned(
     }
 
     let tmp_path = tmp_dir.join(format!("devotion-export-{}.zip.part", Uuid::new_v4()));
-    let (file, size_bytes, summary) = {
+    let written = {
         let tmp_path = tmp_path.clone();
-        tokio::task::spawn_blocking(move || write_zip(&tmp_path, &root, entries, summary, now))
-            .await
-            .map_err(|e| AppError::internal("export: writer task", e))?
-    }
-    .inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp_path);
-    })?;
+        tokio::task::spawn_blocking(move || write_zip(&tmp_path, &root, entries, summary, now)).await
+    };
+    // Any failure (including a panicked writer) leaves no partial file.
+    let (file, size_bytes, summary) = written
+        .map_err(|e| AppError::internal("export: writer task", e))
+        .and_then(|r| r)
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp_path);
+        })?;
 
     tracing::info!(
         target: "audit",
@@ -498,7 +500,7 @@ impl Tree {
         let node = &self.nodes[i];
         let links = Links { tree: self, from_dir: &node.dir };
         let title = title_of(&node.row, "Untitled");
-        let mut out = format!("# {}\n", title.replace('\n', " "));
+        let mut out = format!("# {}\n", export_markdown::escape_inline(&title.replace(['\n', '\r'], " ")));
         let body = node
             .row
             .properties
