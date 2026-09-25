@@ -84,21 +84,23 @@ describe('api — read-side queries are pinned to network-only', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2)
   })
 
-  it('getDefaultCollectionView hits the network on every call', async () => {
+  it('getCollectionViews hits the network on every call', async () => {
     const fetchSpy = stubFetch({
       data: {
-        defaultCollectionView: {
-          id: 'view-1',
-          type: 'collection-view',
-          parentId: 'col-1',
-          properties: { viewType: 'table' },
-        },
+        collectionViews: [
+          {
+            id: 'view-1',
+            type: 'collection-view',
+            parentId: 'col-1',
+            properties: { viewType: 'table', name: 'Table' },
+          },
+        ],
       },
     })
 
-    const { getDefaultCollectionView } = await import('./api')
-    await getDefaultCollectionView('col-1')
-    await getDefaultCollectionView('col-1')
+    const { getCollectionViews } = await import('./api')
+    await getCollectionViews('col-1')
+    await getCollectionViews('col-1')
 
     expect(fetchSpy).toHaveBeenCalledTimes(2)
   })

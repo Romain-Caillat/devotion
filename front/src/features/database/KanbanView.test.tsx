@@ -26,7 +26,6 @@ vi.mock('@/lib/api', () => ({
   createEntry: vi.fn(),
   updateEntryValues: vi.fn(),
   listFilteredCollectionEntries: vi.fn(async () => []),
-  getDefaultCollectionView: vi.fn(),
   updateViewConfig: vi.fn(),
 }))
 
@@ -36,7 +35,6 @@ vi.mock('@/lib/useBlockChangeSubscription', () => ({
 
 import {
   createEntry,
-  getDefaultCollectionView,
   listFilteredCollectionEntries,
   updateEntryValues,
   updateViewConfig,
@@ -121,7 +119,6 @@ function withRouter(ui: React.ReactElement) {
 
 beforeEach(() => {
   vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
-  vi.mocked(getDefaultCollectionView).mockResolvedValue(makeView())
   vi.mocked(updateViewConfig).mockResolvedValue(makeView())
   vi.mocked(createEntry).mockReset()
   vi.mocked(updateEntryValues).mockReset()
@@ -197,7 +194,6 @@ describe('KanbanView', () => {
         ],
       },
     }
-    vi.mocked(getDefaultCollectionView).mockResolvedValue(makeView({ groupBy: undefined }))
     render(withRouter(<KanbanView collection={col} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
     // Story 2.5 review M2 — picker is now a Popover; the trigger
     // button "Choose a column" is rendered inline. The popover content

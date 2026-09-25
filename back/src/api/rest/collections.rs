@@ -416,17 +416,16 @@ pub async fn update_entry_values(
 }
 
 // ============================================================
-// Story 2.4: Collection view config (filter / sort / group).
+// Collection views (`databases/manage-named-views`).
 //
-// Writes stay REST per architecture.md §API Patterns. Reads go
-// through the GraphQL `defaultCollectionView` and extended
-// `collectionEntries(filters, sorts, groupBy)` resolvers.
+// Writes stay REST; reads go through the GraphQL `collectionViews`
+// and `collectionEntries(filters, sorts, groupBy)` resolvers.
 // ============================================================
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UpdateViewConfigBody {
-    /// Story 2.5: Table / Kanban dispatcher. Missing / absent → Table.
+    /// Presentation dispatcher. Missing / absent → Table.
     /// Unknown values are rejected by the `ViewType` serde enum.
     #[serde(default)]
     pub view_type: devotion_shared::models::view::ViewType,
@@ -441,17 +440,20 @@ pub struct UpdateViewConfigBody {
     /// absent when off.
     #[serde(default)]
     pub group_by: Option<String>,
+    /// Columns this view hides. Missing / `[]` shows every column.
+    #[serde(default)]
+    pub hidden_properties: Vec<String>,
 }
 
 /// `PATCH /api/blocks/{id}/view-config`
-/// Replace the filter / sort / group-by configuration on a
-/// `collection-view` block. Returns 200 OK with the updated block.
+/// Replace the filter / sort / group-by configuration and the hidden
+/// columns of a `collection-view` block. Returns 200 OK with the
+/// updated block.
 ///
-/// The `{id}` path segment is the **view block id** (obtained from
-/// the GraphQL `defaultCollectionView` resolver). Hitting this
-/// endpoint with a collection id or a plain page id returns 404 —
-/// the service layer rejects both with the same shape to avoid
-/// leaking the distinction (Gap #13).
+/// The `{id}` path segment is the **view block id**. Hitting this
+/// endpoint with a collection id or a plain page id returns 404 — the
+/// service layer rejects both with the same shape to avoid leaking the
+/// distinction (Gap #13).
 pub async fn update_view_config(
     State(pool): State<PgPool>,
     Path(view_id): Path<Uuid>,
@@ -466,34 +468,119 @@ pub async fn update_view_config(
         sorts: body.sorts,
         group_by: body.group_by,
     };
-    let block = view_service::update_view_config(&pool, view_id, config).await?;
+    let block =
+        view_service::update_view_config(&pool, view_id, config, body.hidden_properties).await?;
     Ok(ok(block))
 }
 
-// ============================================================
-// Story 2.9: Active-view persistence on the parent collection.
-// ============================================================
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateViewBody {
+    /// Presentation of the new view (`"table"`, `"kanban"`, ...).
+    pub view_type: ViewType,
+    /// Display name. Absent → the presentation's label ("Table", ...).
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// `POST /api/blocks/{collectionId}/views`
+/// Append a new, unconfigured view to a database. 201 with the view.
+pub async fn create_view(
+    State(pool): State<PgPool>,
+    Path(collection_id): Path<Uuid>,
+    access: Access,
+    body: Result<Json<CreateViewBody>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.write(collection_id).await?;
+    let block = view_service::create_view(
+        &pool,
+        &access.graph,
+        collection_id,
+        body.view_type,
+        body.name.as_deref(),
+    )
+    .await?;
+    Ok(created(block))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RenameViewBody {
+    pub name: String,
+}
+
+/// `PATCH /api/blocks/{viewId}/view-name` — rename a view.
+pub async fn rename_view(
+    State(pool): State<PgPool>,
+    Path(view_id): Path<Uuid>,
+    access: Access,
+    body: Result<Json<RenameViewBody>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.write(view_id).await?;
+    let block = view_service::rename_view(&pool, view_id, &body.name).await?;
+    Ok(ok(block))
+}
+
+/// `POST /api/blocks/{viewId}/view-duplicate` — copy a view, placed
+/// right after the original. 201 with the copy.
+pub async fn duplicate_view(
+    State(pool): State<PgPool>,
+    Path(view_id): Path<Uuid>,
+    access: Access,
+) -> Result<impl IntoResponse, AppError> {
+    access.write(view_id).await?;
+    let block = view_service::duplicate_view(&pool, &access.graph, view_id).await?;
+    Ok(created(block))
+}
+
+/// `DELETE /api/blocks/{viewId}/view` — move a view to the trash. 204.
+/// Refused (400) on the last view of a database.
+pub async fn delete_view(
+    State(pool): State<PgPool>,
+    Path(view_id): Path<Uuid>,
+    access: Access,
+) -> Result<impl IntoResponse, AppError> {
+    access.write(view_id).await?;
+    view_service::delete_view(&pool, view_id).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReorderViewsBody {
+    /// Every view of the database, in the new tab order.
+    pub view_ids: Vec<Uuid>,
+}
+
+/// `PATCH /api/blocks/{collectionId}/view-order` — reorder the views
+/// of a database. 200 with the views in their new order.
+pub async fn reorder_views(
+    State(pool): State<PgPool>,
+    Path(collection_id): Path<Uuid>,
+    access: Access,
+    body: Result<Json<ReorderViewsBody>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.write(collection_id).await?;
+    let views = view_service::reorder_views(&pool, collection_id, &body.view_ids).await?;
+    Ok(ok(views))
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UpdateActiveViewBody {
-    /// Canonical snake_case wire string — `"table"` / `"kanban"` /
-    /// `"calendar"` / `"gallery"` / `"timeline"`. Validated by the
-    /// `ViewType` serde enum (rejects unknown strings with a
-    /// VALIDATION_ERROR via `JsonRejection`).
-    pub active_view_type: ViewType,
+    /// Id of the view to reopen on the next visit. Must be an alive
+    /// view of this database (404 otherwise).
+    pub active_view_id: Uuid,
 }
 
 /// `PATCH /api/blocks/{collectionId}/active-view`
 ///
-/// Update the parent collection's `properties.activeViewType` so the
-/// frontend can restore the user's last-active tab on reload. Strip-
-/// then-merge preserves every other key on the collection (schema, etc).
-///
-/// Returns 200 OK with the updated collection block, or NOT_FOUND when
-/// the path id doesn't refer to an alive `collection` block (Gap #13:
-/// same shape as a missing block — no leak between "wrong type" and
-/// "doesn't exist").
+/// Remember the open view on the collection (`properties.activeViewId`)
+/// so the next visit reopens it. Strip-then-merge preserves every other
+/// key on the collection (schema, etc).
 pub async fn update_active_view(
     State(pool): State<PgPool>,
     Path(collection_id): Path<Uuid>,
@@ -503,7 +590,6 @@ pub async fn update_active_view(
     let Json(body) = body.map_err(rejection_to_app_error)?;
     access.write(collection_id).await?;
     let block =
-        view_service::set_collection_active_view_type(&pool, collection_id, body.active_view_type)
-            .await?;
+        view_service::set_active_view(&pool, collection_id, body.active_view_id).await?;
     Ok(ok(access.hide_one(&pool, block).await?))
 }

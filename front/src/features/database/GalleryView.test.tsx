@@ -24,7 +24,6 @@ vi.mock('@/lib/api', () => ({
   createEntry: vi.fn(),
   updateEntryValues: vi.fn(),
   listFilteredCollectionEntries: vi.fn(async () => []),
-  getDefaultCollectionView: vi.fn(),
   updateViewConfig: vi.fn(),
 }))
 
@@ -43,7 +42,6 @@ vi.mock('react-router', async () => {
 
 import {
   createEntry,
-  getDefaultCollectionView,
   listFilteredCollectionEntries,
   updateViewConfig,
 } from '@/lib/api'
@@ -131,7 +129,6 @@ function withRouter(ui: React.ReactElement) {
 
 beforeEach(() => {
   vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
-  vi.mocked(getDefaultCollectionView).mockResolvedValue(makeView())
   vi.mocked(updateViewConfig).mockResolvedValue(makeView())
   vi.mocked(createEntry).mockReset()
   navigateMock.mockReset()
@@ -256,9 +253,6 @@ describe('GalleryView', () => {
         ],
       },
     ])
-    vi.mocked(getDefaultCollectionView).mockResolvedValue(
-      makeView({ groupBy: 'Status' }),
-    )
     vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
       // Intentionally out of schema order so we exercise the
       // "schema option order first, (no value) last" rule.
@@ -290,9 +284,6 @@ describe('GalleryView', () => {
         options: [{ id: 'opt-open', name: 'Open' }],
       },
     ])
-    vi.mocked(getDefaultCollectionView).mockResolvedValue(
-      makeView({ groupBy: 'Status' }),
-    )
     // Legacy data: value persisted as lowercase 'open' but schema
     // option canonical name is 'Open'. Both must consolidate into
     // a single 'Open' section, not produce an orphan bucket.
@@ -323,9 +314,6 @@ describe('GalleryView', () => {
         ],
       },
     ])
-    vi.mocked(getDefaultCollectionView).mockResolvedValue(
-      makeView({ groupBy: 'Status' }),
-    )
     vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
       makeEntry('e1', 'A', { values: { Status: 'Open' } }),
       makeEntry('e2', 'B', { values: { Status: 'Done' } }),

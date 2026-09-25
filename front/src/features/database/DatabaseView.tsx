@@ -1,13 +1,18 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import {
   ApiError,
+  createView,
+  deleteView,
+  duplicateView,
   getBlockGql,
-  getOrCreateCollectionViewByViewType,
-  setActiveViewType as setActiveViewTypeApi,
+  getCollectionViews,
+  renameView,
+  reorderViews,
+  setActiveView,
 } from '@/lib/api'
-import { parseActiveViewType, type Block, type ViewType } from '@/lib/types'
+import { parseActiveViewId, parseViewConfig, type Block } from '@/lib/types'
 import { errorMessage } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TableView } from './TableView'
@@ -15,24 +20,28 @@ import { KanbanView } from './KanbanView'
 import { CalendarView } from './CalendarView'
 import { GalleryView } from './GalleryView'
 import { TimelineView } from './TimelineView'
+import { ViewTabs, type ViewTabsActions } from './ViewTabs'
+import { parseSchema } from './schema'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
 import { ShareDialog, useEffectiveRole } from '@/features/permissions'
 import { Button } from '@/components/ui/button'
 import { effectiveAtLeast } from '@/lib/types'
 
+/** The view to open: the remembered one when it still exists, else the
+ *  first view of the database. */
+function pickActiveView(views: Block[], preferred: string | null): string | null {
+  if (preferred && views.some((v) => v.id === preferred)) return preferred
+  return views[0]?.id ?? null
+}
+
 /**
  * Top-level route for `/database/:id`.
  *
- * Story 2.4 — fetches the collection block and dispatches to the
- * default view's renderer.
- *
- * Story 2.9 — owns the per-(collection × viewType) view block fetch and
- * caches resolved blocks by viewType so flipping back to a previously-
- * loaded tab is instant. Each child view receives its `viewBlock` as a
- * prop rather than re-fetching on its own — closes the dual-fetch
- * regression deferred from Stories 2.4-2.8 (the parent preload + the
- * child re-fetch on mount).
+ * `databases/manage-named-views` — loads the collection and all its
+ * named views once, renders the view strip, and dispatches the open
+ * view to the renderer of its presentation. Each child view receives
+ * its `viewBlock` as a prop rather than re-fetching on its own.
  *
  * Error handling keeps the user on the page with a Retry affordance and
  * a persistent error toast — we DO NOT auto-navigate home on transient
@@ -98,21 +107,20 @@ export function DatabaseView({
   const id = blockId ?? routeId
   const navigate = useNavigate()
   const [collection, setCollection] = useState<Block | null>(null)
-  const [activeViewType, setActiveViewTypeState] = useState<ViewType>('table')
-  // Story 2.9 — cache the resolved view block per viewType so flipping
-  // back to a previously-loaded tab is instant. Per-mount (not global):
-  // a different `DatabaseView` for a different collection has its own
-  // cache, and a route navigation drops it (matches the urql
-  // network-only request policy at lib/api.ts:227-240).
-  const viewBlockCache = useRef<Map<ViewType, Block>>(new Map())
-  const [currentViewBlock, setCurrentViewBlock] = useState<Block | null>(null)
-  const [viewBlockLoadError, setViewBlockLoadError] = useState<string | null>(null)
+  // `databases/manage-named-views` — every view of the database, in tab
+  // order, and the one currently open. The list doubles as the cache of
+  // view blocks: switching tabs never refetches.
+  const [views, setViews] = useState<Block[]>([])
+  const [activeViewId, setActiveViewId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   // Story 4.3 — Share dialog mounted at the tabpanel level so the
-  // trigger persists across viewType switches.
+  // trigger persists across view switches.
   const [shareOpen, setShareOpen] = useState(false)
   const effectiveRole = useEffectiveRole(id ?? null)
   const canShare = effectiveAtLeast(effectiveRole, 'admin')
+  // Managing views and remembering the open one are writes: offered to
+  // editors only, never on the read-only guest surface.
+  const canEditViews = !readOnly && effectiveAtLeast(effectiveRole, 'editor')
   const [error, setError] = useState<string | null>(null)
   // `databases/nest-in-pages` — set only when the collection itself is
   // gone (NOT_FOUND), never on a transient failure. Gates
@@ -125,35 +133,37 @@ export function DatabaseView({
   // Bumped on every Retry click to re-trigger the fetch effect.
   const [retryCounter, setRetryCounter] = useState(0)
 
-  // Newest-fetch-wins guard for tab flips (mirror Story 2.4's pattern).
-  const viewBlockSeq = useRef(0)
-  // In-flight `setActiveViewTypeApi` PATCH gate — blocks the realtime
-  // subscription from clobbering the user's intent before the PATCH
-  // round-trips. Same dirty-flag pattern as Story 2.5 / 2.6 / 2.7 / 2.8.
+  // Set when the user switched views and the choice is not saved yet.
   const activeViewDirty = useRef(false)
+  // Number of view-list mutations (create, duplicate, reorder, delete)
+  // in flight. Realtime refetches of the list wait until they settle so
+  // an echo of our own write cannot resurrect a pre-write list.
+  const viewOpsInFlight = useRef(0)
 
-  // --- Load the collection block ---
+  // --- Load the collection block and its views ---
   useEffect(() => {
     if (!id) return
     let cancelled = false
     setLoading(true)
     setError(null)
     setNotFound(false)
-    // Reset the per-mount cache when the collection id changes; stale
-    // view blocks from a previous collection MUST not bleed across.
-    viewBlockCache.current.clear()
-    setCurrentViewBlock(null)
-    getBlockGql(id)
-      .then((block) => {
+    setViews([])
+    setActiveViewId(null)
+    activeViewDirty.current = false
+    const load = async () => {
+      const block = await getBlockGql(id)
+      if (block.type !== 'collection') {
+        throw new Error('This block is not a database')
+      }
+      const list = await getCollectionViews(block.id)
+      return { block, list }
+    }
+    load()
+      .then(({ block, list }) => {
         if (cancelled) return
-        if (block.type !== 'collection') {
-          const message = 'This block is not a database'
-          setError(message)
-          toast.error(message)
-          return
-        }
         setCollection(block)
-        setActiveViewTypeState(parseActiveViewType(block.properties))
+        setViews(list)
+        setActiveViewId(pickActiveView(list, parseActiveViewId(block.properties)))
       })
       .catch((e) => {
         if (cancelled) return
@@ -174,77 +184,41 @@ export function DatabaseView({
     }
   }, [id, retryCounter, hasNotFoundFallback])
 
-  // --- Fetch the view block for the active viewType (or hit the cache) ---
-  useEffect(() => {
-    if (!collection) return
-    const cached = viewBlockCache.current.get(activeViewType)
-    if (cached) {
-      setCurrentViewBlock(cached)
-      setViewBlockLoadError(null)
-      return
-    }
-    const seq = ++viewBlockSeq.current
-    setCurrentViewBlock(null)
-    setViewBlockLoadError(null)
-    getOrCreateCollectionViewByViewType(collection.id, activeViewType)
-      .then((block) => {
-        if (seq !== viewBlockSeq.current) return
-        viewBlockCache.current.set(activeViewType, block)
-        setCurrentViewBlock(block)
-      })
-      .catch((e) => {
-        if (seq !== viewBlockSeq.current) return
-        const msg = errorMessage(e, 'Failed to load view')
-        setViewBlockLoadError(msg)
-        toast.error(msg, { id: 'view-block-error' })
-      })
-  }, [collection, activeViewType])
+  const refetchViews = useCallback(async (collectionId: string) => {
+    const list = await getCollectionViews(collectionId)
+    setViews(list)
+    // The open view may have been deleted elsewhere: fall back to the
+    // first one without recording that as the user's choice.
+    setActiveViewId((current) => pickActiveView(list, current))
+    return list
+  }, [])
 
-  // --- Realtime: scope by collectionId; refresh the cache entry when ours flips ---
+  // --- Realtime: scoped to this collection ---
   useBlockChangeSubscription(
     useCallback(
       (event) => {
         if (!collection) return
-        // Story 2.9 — filter at the source (closes the N×M fan-out).
-        // Events from other databases never reach a `refetchEntries` call.
+        // Filter at the source: events from other databases never reach
+        // a refetch.
         if (event.collectionId && event.collectionId !== collection.id) return
 
         if (event.blockType === 'collection-view') {
-          // Find which cached viewType this id maps to.
-          const matchEntry = Array.from(viewBlockCache.current.entries()).find(
-            ([, b]) => b.id === event.id,
-          )
-          if (!matchEntry) return
-          const [vt] = matchEntry
-          // Only refresh the active block; cached non-active blocks
-          // can wait until the user re-flips to them (re-fetch will
-          // happen at that point). This keeps cross-tab updates
-          // visible without burning round-trips on idle tabs.
-          if (vt !== activeViewType) return
-          if (activeViewDirty.current) return
-          getOrCreateCollectionViewByViewType(collection.id, vt)
-            .then((updated) => {
-              viewBlockCache.current.set(vt, updated)
-              setCurrentViewBlock(updated)
-            })
-            .catch(() => {
-              /* keep current dispatch */
-            })
+          if (viewOpsInFlight.current > 0) return
+          refetchViews(collection.id).catch(() => {
+            /* keep the current tabs */
+          })
         } else if (event.id === collection.id && event.blockType === 'collection') {
-          // The collection itself changed (schema mutation, activeViewType
-          // PATCH from another tab). Re-pull and re-dispatch.
-          if (activeViewDirty.current) return
+          // The collection itself changed (schema mutation, ...). The
+          // open view is NOT taken from the remote copy: another person
+          // switching views must not switch ours.
           getBlockGql(collection.id)
-            .then((updated) => {
-              setCollection(updated)
-              setActiveViewTypeState(parseActiveViewType(updated.properties))
-            })
+            .then((updated) => setCollection(updated))
             .catch(() => {
               /* keep current state */
             })
         }
       },
-      [collection, activeViewType],
+      [collection, refetchViews],
     ),
   )
 
@@ -252,69 +226,114 @@ export function DatabaseView({
     setCollection(updated)
   }, [])
 
-  // Story 2.9 — replaces the Story 2.5 `handleViewTypeChange` that
-  // owned a debounced view-config PATCH. The per-viewType state is now
-  // stored in separate `collection-view` blocks (one per viewType),
-  // so the parent only persists `activeViewType` on the collection.
-  // Each viewType's filters/sorts/groupBy are owned by its own child
-  // and persisted independently via the existing `update_view_config`
-  // path inside the child's debounced PATCH.
-  const handleViewTypeChange = useCallback(
-    (next: ViewType) => {
-      if (next === activeViewType) return
+  const selectView = useCallback(
+    (viewId: string) => {
+      if (viewId === activeViewId) return
       activeViewDirty.current = true
-      setActiveViewTypeState(next)
+      setActiveViewId(viewId)
     },
-    [activeViewType],
+    [activeViewId],
   )
 
-  // Debounced PATCH of `activeViewType` on the collection block. Same
-  // 400ms cadence as the per-view config PATCH (Story 2.4 precedent).
+  // Debounced save of the open view on the collection, so the next
+  // visit reopens it. Flushed on unmount: leaving right after switching
+  // still remembers the switch.
   useDebouncedEffect(
     () => {
       if (!activeViewDirty.current) return
-      if (!collection) return
-      setActiveViewTypeApi(collection.id, activeViewType)
-        .then((updated) => {
-          activeViewDirty.current = false
-          // Bubble the updated collection into local state so the next
-          // realtime event from our own write doesn't see a phantom diff.
-          setCollection(updated)
-        })
+      activeViewDirty.current = false
+      if (!collection || !activeViewId || !canEditViews) return
+      setActiveView(collection.id, activeViewId)
+        .then((updated) => setCollection(updated))
         .catch((e) => {
-          activeViewDirty.current = false
-          toast.error(errorMessage(e, 'Failed to save active view'), {
+          toast.error(errorMessage(e, 'Failed to remember the open view'), {
             id: 'active-view-error',
           })
         })
     },
-    [activeViewType, collection?.id],
+    [activeViewId, collection?.id],
     400,
+    { flushOnUnmount: true },
   )
 
-  // Story 2.9 — child views call this on their PATCH-success path so
-  // the parent's per-viewType cache stays coherent. Without it, a tab
-  // flip away and back would silently restore the pre-edit config from
-  // the cache.
-  const handleViewBlockChanged = useCallback(
-    (updated: Block) => {
-      const raw = updated.properties.viewType
-      if (typeof raw !== 'string') return
-      // The persisted `viewType` IS the source of truth for cache
-      // keying — we trust the wire string here because the child's
-      // PATCH path already canonicalised it via `updateViewConfig`.
-      const vt = raw as ViewType
-      viewBlockCache.current.set(vt, updated)
-      if (vt === activeViewType) {
-        setCurrentViewBlock(updated)
-      }
-    },
-    [activeViewType],
-  )
+  // Child views call this on their PATCH-success path so the list stays
+  // coherent: without it, switching away and back would restore the
+  // pre-edit settings.
+  const handleViewBlockChanged = useCallback((updated: Block) => {
+    setViews((prev) => prev.map((v) => (v.id === updated.id ? updated : v)))
+  }, [])
+
+  /** Run a mutation of the view list with realtime refetches held back. */
+  const runViewOp = useCallback(async (op: () => Promise<void>, failure: string) => {
+    viewOpsInFlight.current += 1
+    try {
+      await op()
+    } catch (e) {
+      toast.error(errorMessage(e, failure), { id: 'view-op-error' })
+    } finally {
+      viewOpsInFlight.current -= 1
+    }
+  }, [])
+
+  const viewActions: ViewTabsActions | undefined = useMemo(() => {
+    if (!collection || !canEditViews) return undefined
+    const collectionId = collection.id
+    return {
+      onCreate: (viewType) =>
+        void runViewOp(async () => {
+          const created = await createView(collectionId, viewType)
+          setViews((prev) => [...prev, created])
+          activeViewDirty.current = true
+          setActiveViewId(created.id)
+        }, 'Failed to add the view'),
+      onRename: (view, name) =>
+        void runViewOp(async () => {
+          const renamed = await renameView(view.id, name)
+          setViews((prev) => prev.map((v) => (v.id === renamed.id ? renamed : v)))
+        }, 'Failed to rename the view'),
+      onDuplicate: (view) =>
+        void runViewOp(async () => {
+          const copy = await duplicateView(view.id)
+          await refetchViews(collectionId)
+          activeViewDirty.current = true
+          setActiveViewId(copy.id)
+        }, 'Failed to duplicate the view'),
+      onMove: (view, direction) =>
+        void runViewOp(async () => {
+          const ids = views.map((v) => v.id)
+          const from = ids.indexOf(view.id)
+          const to = from + direction
+          if (from < 0 || to < 0 || to >= ids.length) return
+          ids.splice(from, 1)
+          ids.splice(to, 0, view.id)
+          try {
+            setViews(await reorderViews(collectionId, ids))
+          } catch (e) {
+            // The list changed under us (a view added elsewhere):
+            // resync so the next move starts from the truth.
+            await refetchViews(collectionId).catch(() => undefined)
+            throw e
+          }
+        }, 'Failed to move the view'),
+      onDelete: (view) =>
+        void runViewOp(async () => {
+          await deleteView(view.id)
+          const index = views.findIndex((v) => v.id === view.id)
+          const remaining = views.filter((v) => v.id !== view.id)
+          setViews(remaining)
+          if (view.id === activeViewId && remaining.length > 0) {
+            activeViewDirty.current = true
+            setActiveViewId(remaining[Math.max(0, index - 1)].id)
+          }
+        }, 'Failed to delete the view'),
+    }
+  }, [collection, canEditViews, runViewOp, refetchViews, views, activeViewId])
 
   const handleRetry = useCallback(() => {
     setRetryCounter((n) => n + 1)
   }, [])
+
+  const currentView = views.find((v) => v.id === activeViewId) ?? views[0] ?? null
 
   if (loading) {
     return (
@@ -363,59 +382,55 @@ export function DatabaseView({
     )
   }
 
-  // Wait for the per-viewType view block to load before mounting the
-  // child — children now require the prop. Show a tiny inline skeleton
-  // for the child surface; the toolbar / chrome is owned by the child
-  // so it appears in one shot when the block resolves.
-  if (!currentViewBlock) {
+  if (!currentView) {
+    // Unreachable for a readable collection (the server always returns
+    // at least one view); kept so a malformed response cannot crash.
     return (
-      <div
-        role="status"
-        aria-busy="true"
-        aria-label="Loading view"
-        className={embedded ? 'my-2' : 'flex-1 px-4 py-8 md:px-12 md:py-12'}
-      >
-        <div className={embedded ? 'w-full' : 'mx-auto w-full max-w-[960px]'}>
-          {viewBlockLoadError && (
-            <div role="alert" className="mb-3 rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              {viewBlockLoadError}
-            </div>
-          )}
-          <Skeleton className="mb-3 h-5 w-1/4" />
-          <Skeleton className="h-24 w-full" />
-        </div>
+      <div role="alert" className="flex flex-1 items-center justify-center text-muted-foreground">
+        <p>This database has no view.</p>
       </div>
     )
   }
 
-  // Story 2.9 — tabpanel wrapper around the dispatched child so the
-  // tablist owned by the toolbar (`<ViewSwitcher>`) has a labelled
-  // panel target. The `aria-label` is intentionally generic ("Database
-  // view") because the active viewType is already announced via the
-  // tab's `aria-selected` state.
-  const commonChildProps = {
+  const schemaResult = parseSchema(collection.properties)
+  const viewTabs = (
+    <ViewTabs
+      views={views}
+      activeViewId={currentView.id}
+      schema={schemaResult.kind === 'ok' ? schemaResult.value : []}
+      onSelect={selectView}
+      actions={viewActions}
+    />
+  )
+
+  // Keyed by view id: two views of the same presentation are distinct
+  // component instances, so an edit pending on one can never be saved
+  // into the other when switching between them.
+  const key = currentView.id
+  const childProps = {
     collection,
-    viewBlock: currentViewBlock,
+    viewBlock: currentView,
     onCollectionUpdated: handleCollectionUpdated,
-    onViewTypeChange: handleViewTypeChange,
+    viewTabs,
     onViewBlockChanged: handleViewBlockChanged,
     onEntryCreated: onPageCreated,
     readOnly,
     embedded,
     titleAction,
   } as const
+  const viewType = parseViewConfig(currentView.properties).viewType
 
   let dispatched
-  if (activeViewType === 'kanban') {
-    dispatched = <KanbanView {...commonChildProps} />
-  } else if (activeViewType === 'calendar') {
-    dispatched = <CalendarView {...commonChildProps} />
-  } else if (activeViewType === 'gallery') {
-    dispatched = <GalleryView {...commonChildProps} />
-  } else if (activeViewType === 'timeline') {
-    dispatched = <TimelineView {...commonChildProps} />
+  if (viewType === 'kanban') {
+    dispatched = <KanbanView key={key} {...childProps} />
+  } else if (viewType === 'calendar') {
+    dispatched = <CalendarView key={key} {...childProps} />
+  } else if (viewType === 'gallery') {
+    dispatched = <GalleryView key={key} {...childProps} />
+  } else if (viewType === 'timeline') {
+    dispatched = <TimelineView key={key} {...childProps} />
   } else {
-    dispatched = <TableView {...commonChildProps} />
+    dispatched = <TableView key={key} {...childProps} />
   }
 
   return (

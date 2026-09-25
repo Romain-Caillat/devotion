@@ -269,13 +269,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .layer(axum::extract::DefaultBodyLimit::max(256 * 1024)),
         )
         .route(
-            // Story 2.9: persist the user's last-active view tab on the
-            // parent collection. Tiny body (single key), so a small
-            // limit is appropriate — keep aligned with the other view
-            // routes for symmetry.
+            // Remember the open view on the parent collection. Tiny body
+            // (single key), so a small limit is appropriate.
             "/api/blocks/{id}/active-view",
             axum::routing::patch(api::rest::collections::update_active_view)
                 .layer(axum::extract::DefaultBodyLimit::max(8 * 1024)),
+        )
+        // `databases/manage-named-views` — named views: create under a
+        // collection, reorder a collection's views, and rename /
+        // duplicate / delete one view. Small bodies.
+        .route(
+            "/api/blocks/{id}/views",
+            post(api::rest::collections::create_view)
+                .layer(axum::extract::DefaultBodyLimit::max(8 * 1024)),
+        )
+        .route(
+            "/api/blocks/{id}/view-order",
+            axum::routing::patch(api::rest::collections::reorder_views)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/blocks/{id}/view-name",
+            axum::routing::patch(api::rest::collections::rename_view)
+                .layer(axum::extract::DefaultBodyLimit::max(8 * 1024)),
+        )
+        .route(
+            "/api/blocks/{id}/view-duplicate",
+            post(api::rest::collections::duplicate_view),
+        )
+        .route(
+            "/api/blocks/{id}/view",
+            axum::routing::delete(api::rest::collections::delete_view),
         )
         .route(
             // Keep this limit aligned with MAX_SIZE in file_service::store_file

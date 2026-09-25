@@ -27,7 +27,6 @@ import {
   type EntryValues,
   type Property,
   type ViewConfig,
-  type ViewType,
 } from '@/lib/types'
 import { blockTitle, errorMessage } from '@/lib/utils'
 import { parseSchema } from './schema'
@@ -44,9 +43,9 @@ interface KanbanViewProps {
   /** Story 2.9: parent-owned view block for this viewType. */
   viewBlock: Block
   onCollectionUpdated: (block: Block) => void
-  /** Story 2.5: notifies the parent DatabaseView immediately when the
-   *  user toggles the view type via the toolbar. */
-  onViewTypeChange?: (next: ViewType) => void
+  /** `databases/manage-named-views` — the strip of named views,
+   *  owned by `DatabaseView` and rendered at the head of the toolbar. */
+  viewTabs?: ReactNode
   /** Story 2.9: bubble PATCH-success blocks back to the parent's cache. */
   onViewBlockChanged?: (updated: Block) => void
   /** Pushes a freshly-created entry into App.tsx's global `pages`
@@ -90,7 +89,7 @@ export function KanbanView({
   collection,
   viewBlock,
   onCollectionUpdated,
-  onViewTypeChange,
+  viewTabs,
   onViewBlockChanged,
   onEntryCreated,
   readOnly = false,
@@ -141,22 +140,13 @@ export function KanbanView({
   // Currently-dragged entry id for DragOverlay rendering.
   const [activeDrag, setActiveDrag] = useState<string | null>(null)
 
-  const prevViewTypeRef = useRef<ViewConfig['viewType']>('kanban')
-  const userChangeViewConfig = useCallback(
-    (next: ViewConfig) => {
-      localDirty.current = true
-      // Notify parent OUTSIDE the setState updater — calling a parent
-      // setter from inside the updater triggers React's "Cannot update
-      // a component while rendering a different component" warning AND
-      // silently drops the parent state update under StrictMode.
-      if (next.viewType !== prevViewTypeRef.current) {
-        prevViewTypeRef.current = next.viewType
-        onViewTypeChange?.(next.viewType)
-      }
-      setViewConfig(next)
-    },
-    [onViewTypeChange],
-  )
+  /** Entry point for user-initiated config edits (toolbar popovers,
+   *  chip removal). Marks the config as dirty so the debounced PATCH
+   *  can fire. */
+  const userChangeViewConfig = useCallback((next: ViewConfig) => {
+    localDirty.current = true
+    setViewConfig(next)
+  }, [])
 
   // Story 2.9 — sync local viewConfig buffer when the parent pushes a
   // fresh viewBlock (cross-tab realtime updates). Skip when localDirty
@@ -228,6 +218,7 @@ export function KanbanView({
     },
     [viewConfig, viewBlock, onViewBlockChanged],
     400,
+    { flushOnUnmount: true },
   )
 
   // --- Drag sensors ---
@@ -450,6 +441,7 @@ export function KanbanView({
               schema={schema}
               config={viewConfig}
               onConfigChange={userChangeViewConfig}
+              viewTabs={viewTabs}
             />
             <PropertyEditor
               collectionId={collection.id}
