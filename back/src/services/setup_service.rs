@@ -156,7 +156,10 @@ pub async fn create_owner(
         return Err(setup_closed());
     }
     let (id, stored_email): (uuid::Uuid, String) = sqlx::query_as(
-        "INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id, email",
+        // The owner is the first account, so the instance administrator
+        // (access/build-audit-log) from the start, not only after the
+        // next boot's `ensure_an_admin`.
+        "INSERT INTO users (email, password_hash, is_admin) VALUES ($1, $2, true) RETURNING id, email",
     )
     .bind(email)
     .bind(&hash)

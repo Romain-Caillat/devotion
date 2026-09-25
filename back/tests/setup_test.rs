@@ -138,6 +138,15 @@ async fn setup_creates_the_owner_once_then_closes() {
     );
     assert!(setup.token().is_none(), "the code is spent");
 
+    // The owner administers the instance at once (audit log), no
+    // restart needed.
+    let is_admin: bool =
+        sqlx::query_scalar("SELECT is_admin FROM users WHERE email = 'owner@example.test'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert!(is_admin);
+
     // The new owner can sign in.
     let login = Request::builder()
         .method("POST")
