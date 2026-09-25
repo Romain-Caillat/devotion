@@ -1,0 +1,297 @@
+//! editor/restore-page-history — a page keeps its successive states,
+//! grouped per editing session, readable by whoever can read the page.
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use axum::routing::get;
+use devotion_back::services::auth::CallerIdentity;
+use devotion_back::services::history_service::{self, HistoryConfig};
+use devotion_back::services::permission_service::PermissionGraph;
+use serde_json::json;
+use sqlx::PgPool;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+mod common;
+use common::{TEST_USER_ID, connect_pool, read_json};
+
+fn app(pool: PgPool) -> Router {
+    let router = Router::new()
+        .route(
+            "/api/blocks/{id}",
+            get(devotion_back::api::rest::blocks::get_block)
+                .patch(devotion_back::api::rest::blocks::update_block),
+        )
+        .route(
+            "/api/blocks/{id}/history",
+            get(devotion_back::api::rest::history::list),
+        )
+        .route(
+            "/api/blocks/{id}/history/{revision_id}",
+            get(devotion_back::api::rest::history::get),
+        )
+        .with_state(pool.clone());
+    common::as_test_user(router, pool)
+}
+
+fn as_caller(pool: &PgPool, caller: CallerIdentity) -> Router {
+    app(pool.clone()).layer(axum::Extension(caller))
+}
+
+async fn new_page(pool: &PgPool) -> Uuid {
+    devotion_back::services::block_service::create_page(
+        pool,
+        Some(TEST_USER_ID),
+        Some(&PermissionGraph::empty()),
+    )
+    .await
+    .unwrap()
+    .id
+}
+
+async fn patch(router: Router, id: Uuid, properties: serde_json::Value) -> StatusCode {
+    router
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/blocks/{id}"))
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "properties": properties }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .status()
+}
+
+async fn fetch(router: Router, uri: String) -> (StatusCode, serde_json::Value) {
+    let response = router
+        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let json = if status == StatusCode::OK {
+        read_json(response).await
+    } else {
+        serde_json::Value::Null
+    };
+    (status, json)
+}
+
+async fn history(pool: &PgPool, id: Uuid) -> Vec<serde_json::Value> {
+    let (status, json) = fetch(app(pool.clone()), format!("/api/blocks/{id}/history")).await;
+    assert_eq!(status, StatusCode::OK);
+    json["data"].as_array().unwrap().clone()
+}
+
+fn titles(revisions: &[serde_json::Value]) -> Vec<&str> {
+    revisions.iter().map(|r| r["title"].as_str().unwrap_or("")).collect()
+}
+
+/// Pretend every version of this page was made `minutes` earlier.
+async fn age(pool: &PgPool, id: Uuid, minutes: i64) {
+    sqlx::query(
+        "UPDATE block_revisions SET created_at = created_at - make_interval(mins => $2::int),
+                                    updated_at = updated_at - make_interval(mins => $2::int)
+         WHERE block_id = $1",
+    )
+    .bind(id)
+    .bind(minutes as i32)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn grant(pool: &PgPool, object: Uuid, relation: &str, user: Uuid) {
+    devotion_back::db::permissions::insert_tuple(pool, "block", object, relation, "user", user, None)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn saves_in_one_sitting_make_one_version_after_the_original() {
+    let Some(pool) = connect_pool("history").await else { return };
+    let id = new_page(&pool).await;
+
+    for title in ["D", "Dr", "Draft"] {
+        assert_eq!(patch(app(pool.clone()), id, json!({ "title": title })).await, StatusCode::OK);
+    }
+    let content = json!([{ "type": "p", "children": [{ "text": "hello" }] }]);
+    assert_eq!(patch(app(pool.clone()), id, json!({ "content": content })).await, StatusCode::OK);
+
+    let revisions = history(&pool, id).await;
+    assert_eq!(titles(&revisions), ["Draft", "Untitled"], "the edit, then the page as it was");
+    assert_eq!(revisions[0]["authorId"], TEST_USER_ID.to_string());
+    assert!(revisions[1]["authorId"].is_null());
+
+    let (_, detail) = fetch(
+        app(pool.clone()),
+        format!("/api/blocks/{id}/history/{}", revisions[0]["id"].as_str().unwrap()),
+    )
+    .await;
+    assert_eq!(detail["data"]["properties"]["content"], content);
+    assert_eq!(detail["data"]["previousProperties"]["title"], "Untitled");
+}
+
+#[tokio::test]
+async fn yesterdays_state_is_kept_once_editing_resumes() {
+    let Some(pool) = connect_pool("history").await else { return };
+    let id = new_page(&pool).await;
+    patch(app(pool.clone()), id, json!({ "title": "Yesterday" })).await;
+    age(&pool, id, 24 * 60).await;
+
+    patch(app(pool.clone()), id, json!({ "title": "Today" })).await;
+
+    let revisions = history(&pool, id).await;
+    assert_eq!(titles(&revisions), ["Today", "Yesterday", "Untitled"]);
+}
+
+#[tokio::test]
+async fn an_echoed_save_is_not_a_version_but_a_real_edit_is_credited() {
+    let Some(pool) = connect_pool("history").await else { return };
+    let id = new_page(&pool).await;
+    let partner = Uuid::new_v4();
+    grant(&pool, id, "editor", partner).await;
+    let as_partner = || as_caller(&pool, common::user_identity(partner));
+
+    patch(app(pool.clone()), id, json!({ "title": "Mine" })).await;
+    // A second open editor saves the body it just received.
+    assert_eq!(patch(as_partner(), id, json!({ "title": "Mine" })).await, StatusCode::OK);
+    let revisions = history(&pool, id).await;
+    assert_eq!(titles(&revisions), ["Mine", "Untitled"]);
+    assert_eq!(revisions[0]["authorId"], TEST_USER_ID.to_string());
+
+    patch(as_partner(), id, json!({ "title": "Theirs" })).await;
+    let revisions = history(&pool, id).await;
+    assert_eq!(titles(&revisions), ["Theirs", "Mine", "Untitled"]);
+    assert_eq!(revisions[0]["authorId"], partner.to_string());
+}
+
+#[tokio::test]
+async fn favouriting_a_page_is_not_a_version() {
+    let Some(pool) = connect_pool("history").await else { return };
+    let id = new_page(&pool).await;
+    patch(app(pool.clone()), id, json!({ "favoritedAt": "2026-09-25T10:00:00Z" })).await;
+    assert!(history(&pool, id).await.is_empty());
+}
+
+#[tokio::test]
+async fn history_follows_read_access_and_refuses_share_links() {
+    let Some(pool) = connect_pool("history").await else { return };
+    let id = new_page(&pool).await;
+    patch(app(pool.clone()), id, json!({ "title": "Secret" })).await;
+    let revision = history(&pool, id).await[0]["id"].as_str().unwrap().to_string();
+    let list_uri = format!("/api/blocks/{id}/history");
+    let get_uri = format!("/api/blocks/{id}/history/{revision}");
+
+    let stranger = common::user_identity(Uuid::new_v4());
+    assert_eq!(fetch(as_caller(&pool, stranger.clone()), list_uri.clone()).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(fetch(as_caller(&pool, stranger), get_uri.clone()).await.0, StatusCode::NOT_FOUND);
+
+    let viewer = Uuid::new_v4();
+    grant(&pool, id, "viewer", viewer).await;
+    let (status, json) = fetch(as_caller(&pool, common::user_identity(viewer)), get_uri.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["data"]["properties"]["title"], "Secret");
+    // Reading is not writing: the viewer still cannot restore.
+    assert_eq!(
+        patch(as_caller(&pool, common::user_identity(viewer)), id, json!({ "title": "x" })).await,
+        StatusCode::FORBIDDEN
+    );
+
+    let mut guest = common::user_identity(Uuid::new_v4());
+    guest.subject_type = devotion_back::services::auth::SubjectType::Guest;
+    guest.scoped_blocks = Some(vec![id]);
+    assert_eq!(fetch(as_caller(&pool, guest.clone()), list_uri).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(fetch(as_caller(&pool, guest), get_uri).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_version_only_opens_through_its_own_page() {
+    let Some(pool) = connect_pool("history").await else { return };
+    let mine = new_page(&pool).await;
+    let other = new_page(&pool).await;
+    patch(app(pool.clone()), other, json!({ "title": "Other" })).await;
+    let foreign = history(&pool, other).await[0]["id"].as_str().unwrap().to_string();
+
+    let (status, _) = fetch(app(pool.clone()), format!("/api/blocks/{mine}/history/{foreign}")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn editing_an_entry_value_is_a_version() {
+    let Some(pool) = connect_pool("history").await else { return };
+    let graph = PermissionGraph::empty();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        Some(TEST_USER_ID),
+        Some(&graph),
+        None,
+    )
+    .await
+    .unwrap();
+    devotion_back::services::collection_service::add_property(
+        &pool, collection.id, "Note", "text", vec![], vec![], vec![], vec![], None,
+    )
+    .await
+    .unwrap();
+    let mut values = serde_json::Map::new();
+    values.insert("Note".into(), json!("first"));
+    let entry = devotion_back::services::collection_service::create_entry(
+        &pool,
+        collection.id,
+        Some("Row".into()),
+        values,
+        Some(&graph),
+    )
+    .await
+    .unwrap();
+
+    let mut change = serde_json::Map::new();
+    change.insert("Note".into(), json!("second"));
+    devotion_back::services::collection_service::update_entry_values(
+        &pool,
+        entry.id,
+        change,
+        Some(TEST_USER_ID),
+    )
+    .await
+    .unwrap();
+
+    let revisions = history_service::list(&pool, entry.id).await.unwrap();
+    assert_eq!(revisions.len(), 2);
+    let newest = history_service::get(&pool, entry.id, revisions[0].id).await.unwrap();
+    assert_eq!(newest.properties["values"]["Note"], "second");
+    assert_eq!(newest.previous_properties.unwrap()["values"]["Note"], "first");
+}
+
+#[tokio::test]
+async fn retention_drops_superseded_versions_but_never_the_current_one() {
+    let Some(pool) = connect_pool("history").await else { return };
+    const DAY: i64 = 24 * 60;
+    let busy = new_page(&pool).await;
+    patch(app(pool.clone()), busy, json!({ "title": "Old" })).await;
+    age(&pool, busy, 200 * DAY).await;
+    patch(app(pool.clone()), busy, json!({ "title": "Kept" })).await;
+    age(&pool, busy, 100 * DAY).await;
+    patch(app(pool.clone()), busy, json!({ "title": "Now" })).await;
+
+    let dormant = new_page(&pool).await;
+    patch(app(pool.clone()), dormant, json!({ "title": "Untouched for a year" })).await;
+    age(&pool, dormant, 365 * DAY).await;
+
+    let forever = HistoryConfig { retention_days: None };
+    history_service::purge(&pool, &forever, chrono::Utc::now()).await.unwrap();
+    assert_eq!(history(&pool, busy).await.len(), 4, "0 keeps everything");
+
+    let ninety = HistoryConfig { retention_days: Some(90) };
+    history_service::purge(&pool, &ninety, chrono::Utc::now()).await.unwrap();
+
+    assert_eq!(
+        titles(&history(&pool, busy).await),
+        ["Now", "Kept"],
+        "Kept was current until today, so it is still within retention"
+    );
+    assert_eq!(titles(&history(&pool, dormant).await), ["Untouched for a year"]);
+}

@@ -62,7 +62,8 @@ pub async fn update_block(
     Json(body): Json<UpdateBlockBody>,
 ) -> Result<impl IntoResponse, AppError> {
     access.write(id).await?;
-    let block = block_service::update_block_properties(&pool, id, body.properties).await?;
+    let author = Some(access.caller.subject_id);
+    let block = block_service::update_block_properties(&pool, id, body.properties, author).await?;
     Ok(ok(block))
 }
 

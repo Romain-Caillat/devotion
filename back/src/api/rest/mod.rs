@@ -5,6 +5,7 @@ pub mod blocks;
 pub mod collections;
 pub mod files;
 pub mod health;
+pub mod history;
 pub mod permissions;
 pub mod response;
 pub mod share_tokens;

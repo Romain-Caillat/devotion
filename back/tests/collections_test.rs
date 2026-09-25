@@ -746,6 +746,7 @@ async fn schema_cannot_be_patched_through_generic_block_endpoint() {
         &pool,
         collection.id,
         serde_json::json!({ "schema": [{ "name": "Bypass", "type": "text" }] }),
+        None,
     )
     .await;
     assert!(matches!(

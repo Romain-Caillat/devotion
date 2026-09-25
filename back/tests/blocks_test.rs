@@ -1231,6 +1231,7 @@ async fn patch_layout_preserves_concurrent_title_patch() {
             &p2,
             dashboard_id,
             serde_json::json!({ "title": "Renamed dashboard" }),
+            None,
         ),
     );
     assert!(r_layout.is_ok(), "patch_layout failed: {:?}", r_layout.err());

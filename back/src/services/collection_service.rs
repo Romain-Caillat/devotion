@@ -1,5 +1,6 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
+use crate::services::history_service;
 use crate::services::permission_service::{self, PermissionGraph};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
@@ -564,13 +565,15 @@ pub async fn update_entry_values(
     pool: &PgPool,
     entry_id: Uuid,
     raw_values: serde_json::Map<String, serde_json::Value>,
+    author: Option<Uuid>,
 ) -> Result<BlockRow, AppError> {
-    let entry = blocks::get_block(pool, entry_id).await?;
-    if entry.block_type != BlockType::Page {
-        // A collection id lands here; return the same 404 shape so the
-        // caller cannot distinguish "wrong id" from "wrong type".
-        return Err(AppError::NotFound(format!("Entry {entry_id} not found")));
-    }
+    // Locked so the merge below reads the values it overwrites (two
+    // cells edited at once must both survive), and so the page-history
+    // version commits with the write.
+    let mut tx = pool.begin().await?;
+    // A collection id is refused here with the same 404 as a missing
+    // entry, so the caller cannot distinguish "wrong id" from "wrong type".
+    let entry = blocks::lock_block_in_tx(&mut tx, entry_id, BlockType::Page).await?;
     let parent_id = entry.parent_id.ok_or_else(|| {
         AppError::NotFound(format!(
             "Entry {entry_id} not found (page has no parent collection)"
@@ -608,7 +611,10 @@ pub async fn update_entry_values(
         Some(serde_json::Value::Object(merged))
     };
 
-    blocks::set_entry_values(pool, entry_id, new_values).await
+    let updated = blocks::set_entry_values_in_tx(&mut tx, entry_id, new_values).await?;
+    history_service::record_in_tx(&mut tx, &entry, &updated.properties, author).await?;
+    tx.commit().await?;
+    Ok(updated)
 }
 
 /// List the direct page-typed children of a collection, ordered by
