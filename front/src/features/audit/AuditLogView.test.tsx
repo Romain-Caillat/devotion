@@ -67,6 +67,26 @@ describe('AuditLogView', () => {
     expect(screen.queryByRole('button', { name: /delete|remove|edit/i })).toBeNull()
   })
 
+  it('access/rate-limit-sign-in — a lockout reads as one sentence', async () => {
+    vi.mocked(listAuditEvents).mockResolvedValue({
+      entries: [
+        entry({
+          id: 4,
+          event: 'sign_in_locked',
+          actorType: 'anonymous',
+          actorId: null,
+          actorLabel: null,
+          details: { surface: 'pairing', scope: 'address', address: '203.0.113.9', failures: 20, lockedSeconds: 30 },
+        }),
+      ],
+      nextBefore: null,
+    })
+    render(<AuditLogView />)
+    expect(
+      await screen.findByText(/was blocked from pairing a device after 20 failed attempts from 203.0.113.9, for 30 s/),
+    ).toBeInTheDocument()
+  })
+
   it('asks the server again with the chosen filters', async () => {
     vi.mocked(listAuditEvents).mockResolvedValue({ entries: [], nextBefore: null })
     render(<AuditLogView />)
