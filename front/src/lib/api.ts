@@ -852,17 +852,30 @@ export async function searchCollectionEntries(
   return entries as Block[]
 }
 
+/** Server-side cap on ids per `blocksByIds` request. */
+const BLOCKS_BY_IDS_MAX = 200
+
 /**
  * Story 2.10 — batched id-resolver for Relation chip titles. One round-
  * trip per visible-relation-set change in TableView; soft-deleted ids
  * drop silently (the chip renders as "Unresolved").
  *
- * Returns an empty array when `ids` is empty (no network call). Server
- * caps at 200 ids per request — clients should never approach that
- * limit under realistic visible-row counts.
+ * Returns an empty array when `ids` is empty (no network call). The
+ * server refuses more than 200 ids per request, and a table resolves
+ * the relation targets of ALL its entries, so a large table easily
+ * exceeds that: split into chunks and merge.
  */
 export async function getBlocksByIds(ids: string[]): Promise<Block[]> {
   if (ids.length === 0) return []
+  const chunks: string[][] = []
+  for (let i = 0; i < ids.length; i += BLOCKS_BY_IDS_MAX) {
+    chunks.push(ids.slice(i, i + BLOCKS_BY_IDS_MAX))
+  }
+  const results = await Promise.all(chunks.map(fetchBlocksByIds))
+  return results.flat()
+}
+
+async function fetchBlocksByIds(ids: string[]): Promise<Block[]> {
   const result = await graphqlClient
     .query(BLOCKS_BY_IDS_QUERY, { ids }, { requestPolicy: 'network-only' })
     .toPromise()
