@@ -3,10 +3,11 @@ import { useMemo } from 'react'
 import { PageTree } from './PageTree'
 import { PageTreeSkeleton } from './PageTreeSkeleton'
 import { SidebarSection } from './SidebarSection'
-import type { Block } from '@/lib/types'
+import { findHomeDashboard, type Block } from '@/lib/types'
 import {
   Database,
   FileText,
+  Home,
   LayoutDashboard,
   PanelLeftClose,
   PanelLeft,
@@ -45,6 +46,11 @@ interface SidebarProps {
   isFavorite?: (id: string) => boolean
   onRenamePage?: (id: string) => void
   onOpenTrash?: () => void
+  /**
+   * `dashboards/set-home-screen` — back to the home dashboard. When
+   * provided, a Home row is pinned at the top of the sidebar.
+   */
+  onGoHome?: () => void
   onToggleCollapse: () => void
 }
 
@@ -66,10 +72,14 @@ export function Sidebar({
   isFavorite,
   onRenamePage,
   onOpenTrash,
+  onGoHome,
   onToggleCollapse,
 }: SidebarProps) {
   const location = useLocation()
   const onTrashRoute = location.pathname.startsWith('/trash')
+  const homeId = findHomeDashboard(pages)?.id
+  const onHome =
+    location.pathname === '/' || (homeId !== undefined && activePage === homeId)
   // Story 3.1: dashboards live in the unified `pages` payload (because
   // `list_page_tree` returns every navigable kind). They render in a
   // dedicated SidebarSection AND are excluded from the page tree below
@@ -84,7 +94,7 @@ export function Sidebar({
   )
   return (
     <aside
-      className={`flex h-screen flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-all duration-200 ${
+      className={`flex h-full flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-all duration-200 ${
         collapsed ? 'w-0 overflow-hidden border-r-0' : 'w-60'
       }`}
     >
@@ -126,6 +136,23 @@ export function Sidebar({
         </div>
       </div>
       <nav className="flex flex-1 flex-col overflow-y-auto px-2 pb-2" aria-label="Page navigation">
+        {/* `dashboards/set-home-screen` — rendered outside the loading
+         *  branch so home is one click away even while the tree loads. */}
+        {onGoHome && (
+          <button
+            type="button"
+            onClick={onGoHome}
+            aria-current={onHome ? 'page' : undefined}
+            className={`mb-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-sidebar-accent/50 ${
+              onHome
+                ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                : 'text-sidebar-foreground'
+            }`}
+          >
+            <Home size={14} />
+            Home
+          </button>
+        )}
         {loading ? (
           <PageTreeSkeleton />
         ) : (
@@ -212,14 +239,36 @@ export function Sidebar({
   )
 }
 
-export function SidebarToggle({ onClick }: { onClick: () => void }) {
+export function SidebarToggle({
+  onClick,
+  onGoHome,
+}: {
+  onClick: () => void
+  /**
+   * `dashboards/set-home-screen` — with the sidebar collapsed its Home
+   * row is gone; this keeps home one click away instead of two.
+   */
+  onGoHome?: () => void
+}) {
   return (
-    <button
-      onClick={onClick}
-      className="fixed left-2 top-3 z-10 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-      aria-label="Open sidebar"
-    >
-      <PanelLeft size={18} />
-    </button>
+    <div className="fixed left-2 top-3 z-10 flex items-center gap-0.5">
+      <button
+        onClick={onClick}
+        className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+        aria-label="Open sidebar"
+      >
+        <PanelLeft size={18} />
+      </button>
+      {onGoHome && (
+        <button
+          type="button"
+          onClick={onGoHome}
+          className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+          aria-label="Home"
+        >
+          <Home size={18} />
+        </button>
+      )}
+    </div>
   )
 }

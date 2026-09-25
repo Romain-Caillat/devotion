@@ -4,6 +4,7 @@ import {
   blockRoutePath,
   blockRouteSegment,
   emptyViewConfig,
+  findHomeDashboard,
   parseActiveViewType,
   parseCalendarConfig,
   parseDashboardLayout,
@@ -262,5 +263,20 @@ describe('parseCalendarConfig (Story 3.3)', () => {
     expect(parseCalendarConfig(null)).toEqual({ dateProperty: null })
     expect(parseCalendarConfig({ dateProperty: 42 })).toEqual({ dateProperty: null })
     expect(parseCalendarConfig({ dateProperty: '' })).toEqual({ dateProperty: null })
+  })
+})
+
+describe('findHomeDashboard (dashboards/set-home-screen)', () => {
+  it('picks the first dashboard in tree order, skipping other kinds', () => {
+    const pages = [
+      { id: 'p', type: 'page' as const },
+      { id: 'd1', type: 'dashboard' as const },
+      { id: 'd2', type: 'dashboard' as const },
+    ]
+    expect(findHomeDashboard(pages)?.id).toBe('d1')
+  })
+
+  it('returns undefined when there is no dashboard', () => {
+    expect(findHomeDashboard([{ id: 'p', type: 'page' as const }])).toBeUndefined()
   })
 })

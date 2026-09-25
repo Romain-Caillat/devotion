@@ -91,6 +91,19 @@ export function blockRoutePath(block: Pick<Block, 'id' | 'type'>): string {
   return `/${blockRouteSegment(block)}/${block.id}`
 }
 
+/**
+ * `dashboards/set-home-screen` — the dashboard the app opens on and the
+ * home button returns to: the first dashboard in the order the
+ * sidebar's Dashboards section lists them. Always resolved against the
+ * live page list, so a trashed or revoked dashboard is never the target
+ * (no redirect onto a "not found" screen, no redirect loop).
+ */
+export function findHomeDashboard<T extends Pick<Block, 'type'>>(
+  pages: readonly T[],
+): T | undefined {
+  return pages.find((p) => p.type === 'dashboard')
+}
+
 /** Typed accessor for `properties.icon` — empty string / non-string → null. */
 export function blockIcon(block: Pick<Block, 'properties'>): string | null {
   const icon = block.properties.icon
