@@ -95,6 +95,7 @@ export function RelationTargetPicker({
           )}
         </PopoverTrigger>
         <PopoverContent
+          sheet
           align="start"
           className="w-72 p-2"
           aria-label="Target database picker"

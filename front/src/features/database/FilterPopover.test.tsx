@@ -30,6 +30,15 @@ function Harness(props: { initial?: Filter[] }) {
 }
 
 describe('FilterPopover', () => {
+  it('opens as a bottom sheet on a phone (platform/adapt-mobile-layout)', () => {
+    render(<Harness />)
+    // The phone docking CSS targets the popup as the direct child of the
+    // `[data-sheet]` positioner.
+    expect(
+      document.querySelector('[data-sheet] > [data-slot="popover-content"]'),
+    ).not.toBeNull()
+  })
+
   it('lists filterable properties only (disabled types excluded)', () => {
     render(<Harness />)
     fireEvent.click(screen.getByRole('button', { name: '+ Add filter' }))

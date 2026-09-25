@@ -27,6 +27,9 @@ import { CellRenderer } from './cells'
 import { DatabaseToolbar } from './DatabaseToolbar'
 import { ActiveFilterChips } from './ActiveFilterChips'
 import { InlineNewRow } from './InlineNewRow'
+import { EntryCardList } from './EntryCardList'
+import { useIsMobile } from '@/hooks/use-is-mobile'
+import { useNavigate } from 'react-router'
 import { TitleCell } from './TitleCell'
 import { parseSchema } from './schema'
 
@@ -110,6 +113,9 @@ export function TableView({
   const [inlineRowError, setInlineRowError] = useState<string | null>(null)
   const [inlineRowKey, setInlineRowKey] = useState(0)
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
+  // `platform/adapt-mobile-layout` — a phone gets the entries as cards.
+  const isMobile = useIsMobile()
+  const navigate = useNavigate()
 
   // --- Concurrency (Story 2.4 review 2c "dirty-flag") ---
   // Distinguishes "user typed this" from "server / subscription pushed
@@ -559,6 +565,21 @@ export function TableView({
     }
   }
 
+  // Phone: no inline row with a cell per property — create an untitled
+  // entry and open its page, where each property is edited full-width.
+  const handleMobileCreate = async () => {
+    refetchSeq.current++
+    try {
+      const created = await createEntry(collection.id)
+      refetchSeq.current++
+      setEntries((prev) => [...prev, created])
+      onEntryCreated?.(created)
+      navigate(`/page/${created.id}`)
+    } catch (err) {
+      toast.error(errorMessage(err, 'Failed to create entry'))
+    }
+  }
+
   const toggleGroup = (value: string) => {
     setCollapsedGroups((prev) => {
       const next = new Set(prev)
@@ -577,15 +598,15 @@ export function TableView({
       }
     >
       <div className={embedded ? 'w-full' : 'mx-auto w-full max-w-[960px]'}>
-        <div className={embedded ? 'mb-1 flex items-center justify-between gap-3' : 'mb-4 flex items-center justify-between gap-3'}>
+        <div className={embedded ? 'mb-1 flex items-center justify-between gap-3' : 'mb-4 flex flex-wrap items-center justify-between gap-3'}>
           <h1 className={embedded ? 'shrink-0 whitespace-nowrap text-sm font-medium text-foreground' : 'text-2xl font-semibold text-foreground'}>
             {blockTitle(collection, 'Untitled database')}
           </h1>
           <div
             className={
               embedded
-                ? 'flex min-w-0 items-center gap-2 overflow-x-auto opacity-0 transition-opacity focus-within:opacity-100 group-hover/db:opacity-100 group-focus-within/db:opacity-100'
-                : 'flex items-center gap-2'
+                ? 'flex min-w-0 items-center gap-2 overflow-x-auto opacity-0 pointer-coarse:opacity-100 transition-opacity focus-within:opacity-100 group-hover/db:opacity-100 group-focus-within/db:opacity-100'
+                : 'flex flex-wrap items-center gap-2'
             }
           >
             {/* `nest-in-pages` — the "open as full page" affordance shares
@@ -614,6 +635,16 @@ export function TableView({
             })
           }
         />
+        {isMobile ? (
+          <EntryCardList
+            entries={entries}
+            groups={groups}
+            schema={schema}
+            loading={loadingEntries}
+            error={entriesError}
+            onCreate={readOnly ? undefined : handleMobileCreate}
+          />
+        ) : (
         <div
           ref={scrollParentRef}
           // Embedded, the table is pulled left by exactly one cell's
@@ -828,6 +859,7 @@ export function TableView({
             </tbody>
           </table>
         </div>
+        )}
       </div>
     </div>
   )

@@ -1,5 +1,5 @@
 export { Sidebar, SidebarToggle } from './Sidebar'
-export { MobileNav } from './MobileNav'
+export { MobileNav, MOBILE_NAV_INSET } from './MobileNav'
 export { PageTree } from './PageTree'
 export { PageTreeSkeleton } from './PageTreeSkeleton'
 export { SidebarSection } from './SidebarSection'

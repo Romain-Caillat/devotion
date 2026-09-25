@@ -65,7 +65,7 @@ export function TrashView({ onRestored }: TrashViewProps) {
   }, [pendingDelete])
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 py-8 md:px-24 md:py-12">
+    <div className="flex-1 overflow-y-auto px-4 py-8 max-md:pb-24 md:px-24 md:py-12">
       <div className="w-full">
         <h1 className="text-3xl font-bold tracking-tight text-foreground">Trash</h1>
         <p className="mt-1 text-sm text-muted-foreground">

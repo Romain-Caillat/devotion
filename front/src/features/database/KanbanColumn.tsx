@@ -72,7 +72,7 @@ export function KanbanColumn({
         {!orphan && (
           <button
             type="button"
-            className="ml-auto rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            className="ml-auto rounded px-1.5 py-0.5 text-xs text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11 hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             aria-label={`Create entry in ${label}`}
             onClick={onAddEntry}
           >

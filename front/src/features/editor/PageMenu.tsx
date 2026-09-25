@@ -123,14 +123,14 @@ ${html}
           render={
             <button
               type="button"
-              className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:p-3"
               aria-label="Page menu"
             />
           }
         >
           <MoreHorizontal size={18} />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-48">
+        <DropdownMenuContent sheet align="end" className="min-w-48">
           {pageWidth && onPageWidthChange && (
             <>
               <DropdownMenuGroup>

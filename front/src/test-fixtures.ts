@@ -47,3 +47,27 @@ export function makePage(
     properties: { title },
   })
 }
+
+/**
+ * Stub `window.matchMedia` so `useIsMobile()` reports a phone-sized
+ * viewport (`true`) or a desktop one (`false`). jsdom ships without
+ * `matchMedia`, which the hook treats as desktop; call this in a test
+ * that needs the mobile shell and call the returned function afterwards
+ * to restore the original.
+ */
+export function stubViewport(mobile: boolean): () => void {
+  const original = window.matchMedia
+  window.matchMedia = ((query: string) => ({
+    matches: mobile && query.includes('max-width'),
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia
+  return () => {
+    window.matchMedia = original
+  }
+}

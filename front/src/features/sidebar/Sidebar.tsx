@@ -1,5 +1,5 @@
 import { useLocation } from 'react-router'
-import { useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, type ReactNode } from 'react'
 import { PageTree } from './PageTree'
 import { PageTreeSkeleton } from './PageTreeSkeleton'
 import { SidebarSection } from './SidebarSection'
@@ -56,6 +56,12 @@ interface SidebarProps {
   onToggleCollapse: () => void
   /** Status line pinned under the navigation (backup health). */
   footer?: ReactNode
+  /**
+   * `platform/adapt-mobile-layout` — phone layout: the sidebar becomes a
+   * drawer over the content, closed by the backdrop, Escape, or its
+   * close button (all routed through `onToggleCollapse`).
+   */
+  mobile?: boolean
 }
 
 export function Sidebar({
@@ -80,8 +86,18 @@ export function Sidebar({
   homeId,
   onToggleCollapse,
   footer,
+  mobile = false,
 }: SidebarProps) {
   const location = useLocation()
+  const drawerOpen = mobile && !collapsed
+  useEffect(() => {
+    if (!drawerOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) onToggleCollapse()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [drawerOpen, onToggleCollapse])
   const onTrashRoute = location.pathname.startsWith('/trash')
   const onHome =
     location.pathname === '/' || (homeId !== undefined && activePage === homeId)
@@ -97,23 +113,40 @@ export function Sidebar({
     () => pages.filter((p) => p.type !== 'dashboard'),
     [pages],
   )
-  return (
-    <aside
-      className={`flex h-full flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-all duration-200 ${
+  // `platform/adapt-mobile-layout` — on a phone the sidebar is a drawer
+  // that slides over the content (with a backdrop) instead of a column
+  // that squeezes it. `collapsed` then means "drawer closed", and the
+  // closed drawer is `inert` so its links are neither tabbable nor
+  // announced while off-screen.
+  const asideClass = mobile
+    ? `fixed inset-y-0 left-0 z-50 flex h-screen supports-[height:100dvh]:h-dvh w-[85vw] max-w-80 flex-col border-r border-border bg-sidebar text-sidebar-foreground shadow-xl transition-transform duration-200 ${
+        collapsed ? '-translate-x-full' : 'translate-x-0'
+      }`
+    : `flex h-full flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-all duration-200 ${
         collapsed ? 'w-0 overflow-hidden border-r-0' : 'w-60'
-      }`}
-    >
+      }`
+  return (
+    <>
+    {mobile && !collapsed && (
+      <div
+        data-testid="sidebar-backdrop"
+        className="fixed inset-0 z-50 bg-black/30"
+        onClick={onToggleCollapse}
+        aria-hidden="true"
+      />
+    )}
+    <aside className={asideClass} inert={mobile && collapsed ? true : undefined}>
       <div className="flex items-center justify-between p-3">
         <span className="text-sm font-semibold">Pages</span>
         <div className="flex items-center gap-0.5">
           <DropdownMenu>
             <DropdownMenuTrigger
-              className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+              className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring pointer-coarse:p-3"
               aria-label="Create new"
             >
               <Plus size={16} />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-[160px]">
+            <DropdownMenuContent sheet align="end" className="min-w-[160px]">
               <DropdownMenuItem onClick={onCreatePage}>
                 <FileText size={14} className="mr-2" />
                 New page
@@ -133,8 +166,8 @@ export function Sidebar({
           </DropdownMenu>
           <button
             onClick={onToggleCollapse}
-            className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label="Toggle sidebar"
+            className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:p-3"
+            aria-label={mobile ? 'Close sidebar' : 'Toggle sidebar'}
           >
             <PanelLeftClose size={16} />
           </button>
@@ -148,7 +181,7 @@ export function Sidebar({
             type="button"
             onClick={onGoHome}
             aria-current={onHome ? 'page' : undefined}
-            className={`mb-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-sidebar-accent/50 ${
+            className={`mb-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-sidebar-accent/50 pointer-coarse:min-h-11 ${
               onHome
                 ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                 : 'text-sidebar-foreground'
@@ -227,7 +260,7 @@ export function Sidebar({
                 type="button"
                 onClick={onOpenTrash}
                 aria-current={onTrashRoute ? 'page' : undefined}
-                className={`mt-2 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-sidebar-accent/50 ${
+                className={`mt-2 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-sidebar-accent/50 pointer-coarse:min-h-11 ${
                   onTrashRoute
                     ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                     : 'text-muted-foreground'
@@ -242,6 +275,7 @@ export function Sidebar({
         )}
       </nav>
     </aside>
+    </>
   )
 }
 
@@ -257,9 +291,9 @@ export function SidebarToggle({
   onGoHome?: () => void
 }) {
   return (
-    // Hidden on narrow screens: the mobile bottom nav carries both
-    // entries (Dashboard, Menu) there.
-    <div className="fixed left-2 top-3 z-10 hidden items-center gap-0.5 md:flex">
+    // Desktop only: `<Layout>` does not mount it on a phone, where the
+    // bottom bar carries both entries (Home, Pages).
+    <div className="fixed left-2 top-3 z-10 flex items-center gap-0.5">
       <button
         onClick={onClick}
         className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
