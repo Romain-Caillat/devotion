@@ -40,7 +40,7 @@ export function Breadcrumbs({ pageId, pages, onSelectPage }: BreadcrumbsProps) {
             ) : (
               <button
                 type="button"
-                className="truncate hover:text-foreground"
+                className="truncate hover:text-foreground pointer-coarse:min-h-11"
                 onClick={() => onSelectPage(page.id)}
               >
                 {title}

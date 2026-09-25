@@ -123,7 +123,7 @@ ${html}
           render={
             <button
               type="button"
-              className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:p-3"
               aria-label="Page menu"
             />
           }

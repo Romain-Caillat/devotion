@@ -63,7 +63,7 @@ export function SortPopover({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
-        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground pointer-coarse:min-h-11 hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
         aria-label="Sort"
       >
         <ArrowDownUp size={14} aria-hidden />
@@ -84,7 +84,7 @@ export function SortPopover({
               </legend>
               <select
                 aria-label="Sort property"
-                className="rounded border border-border bg-background px-1.5 py-1 text-xs"
+                className="rounded border border-border bg-background px-1.5 py-1 text-xs pointer-coarse:min-h-11"
                 value={sort.property}
                 onChange={(e) => updateSort(idx, { property: e.target.value })}
               >
@@ -96,7 +96,7 @@ export function SortPopover({
               </select>
               <button
                 type="button"
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                className="inline-flex h-6 w-6 items-center justify-center rounded pointer-coarse:h-11 pointer-coarse:w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 aria-label={`Direction for ${sort.property}: ${sort.direction}. Click to toggle.`}
                 onClick={() =>
                   updateSort(idx, {
@@ -114,7 +114,7 @@ export function SortPopover({
               <div className="ml-auto flex items-center gap-0.5">
                 <button
                   type="button"
-                  className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-40"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded pointer-coarse:h-11 pointer-coarse:w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-40"
                   aria-label={`Move sort ${idx + 1} up`}
                   onClick={() => moveSort(idx, -1)}
                   disabled={idx === 0}
@@ -123,7 +123,7 @@ export function SortPopover({
                 </button>
                 <button
                   type="button"
-                  className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-40"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded pointer-coarse:h-11 pointer-coarse:w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-40"
                   aria-label={`Move sort ${idx + 1} down`}
                   onClick={() => moveSort(idx, 1)}
                   disabled={idx === sorts.length - 1}
@@ -132,7 +132,7 @@ export function SortPopover({
                 </button>
                 <button
                   type="button"
-                  className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded pointer-coarse:h-11 pointer-coarse:w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                   aria-label={`Remove sort: ${sort.property} ${sort.direction}`}
                   onClick={() => removeSort(idx)}
                 >
@@ -143,7 +143,7 @@ export function SortPopover({
           ))}
           <button
             type="button"
-            className="self-start rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            className="self-start rounded px-2 py-1 text-xs pointer-coarse:min-h-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             onClick={addSort}
             disabled={sortable.length === 0}
           >

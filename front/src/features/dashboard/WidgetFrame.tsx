@@ -299,7 +299,7 @@ export function WidgetFrame({
               <DropdownMenuTrigger
                 type="button"
                 aria-label="Widget options"
-                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring pointer-coarse:p-3"
               >
                 <MoreVertical size={16} aria-hidden />
               </DropdownMenuTrigger>

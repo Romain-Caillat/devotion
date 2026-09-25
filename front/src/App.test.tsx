@@ -544,8 +544,21 @@ describe('App on a phone-sized viewport', () => {
   it('offers page, database and dashboard creation from the floating button', async () => {
     renderApp()
     fireEvent.click(await screen.findByRole('button', { name: 'Create' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: /new page/i }))
+    const item = await screen.findByRole('menuitem', { name: /new page/i })
+    // The menu is a bottom sheet: the docking CSS targets the popup as the
+    // direct child of the `[data-sheet]` positioner.
+    expect(
+      document.querySelector('[data-sheet] > [data-slot="dropdown-menu-content"]'),
+    ).not.toBeNull()
+    fireEvent.click(item)
     await waitFor(() => expect(api.createPage).toHaveBeenCalledTimes(1))
+  })
+
+  it('passes axe-core accessibility check in the phone shell', async () => {
+    const { container } = renderApp()
+    await screen.findByRole('navigation', { name: 'Main navigation' })
+    const results = await axe.run(container)
+    expect(results.violations).toEqual([])
   })
 })
 

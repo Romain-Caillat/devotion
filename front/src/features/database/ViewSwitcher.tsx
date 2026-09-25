@@ -90,7 +90,7 @@ export function ViewSwitcher({
       }}
       aria-disabled={disabled || undefined}
     >
-      <TabsList variant="line" className="h-8" aria-label="Database views">
+      <TabsList variant="line" className="h-8 max-w-full overflow-x-auto pointer-coarse:h-11" aria-label="Database views">
         {tabs.map((tab) => (
           <TabsTrigger
             key={tab.value}

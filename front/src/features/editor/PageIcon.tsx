@@ -79,7 +79,7 @@ export function PageIcon({ icon, onChange, size = 'md', ariaLabel = 'Page icon' 
         render={
           <button
             type="button"
-            className="inline-flex shrink-0 items-center justify-center rounded-md p-1 hover:bg-muted"
+            className="inline-flex shrink-0 items-center justify-center rounded-md p-1 hover:bg-muted pointer-coarse:min-h-11 pointer-coarse:min-w-11"
             aria-label={ariaLabel}
           />
         }
