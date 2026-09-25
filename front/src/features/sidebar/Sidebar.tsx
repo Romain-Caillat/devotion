@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import { PageTree } from './PageTree'
 import { PageTreeSkeleton } from './PageTreeSkeleton'
 import { SidebarSection } from './SidebarSection'
-import { findHomeDashboard, type Block } from '@/lib/types'
+import type { Block } from '@/lib/types'
 import {
   Database,
   FileText,
@@ -51,6 +51,8 @@ interface SidebarProps {
    * provided, a Home row is pinned at the top of the sidebar.
    */
   onGoHome?: () => void
+  /** Id of the home dashboard, to mark the Home row as current. */
+  homeId?: string
   onToggleCollapse: () => void
 }
 
@@ -73,11 +75,11 @@ export function Sidebar({
   onRenamePage,
   onOpenTrash,
   onGoHome,
+  homeId,
   onToggleCollapse,
 }: SidebarProps) {
   const location = useLocation()
   const onTrashRoute = location.pathname.startsWith('/trash')
-  const homeId = findHomeDashboard(pages)?.id
   const onHome =
     location.pathname === '/' || (homeId !== undefined && activePage === homeId)
   // Story 3.1: dashboards live in the unified `pages` payload (because
@@ -251,7 +253,9 @@ export function SidebarToggle({
   onGoHome?: () => void
 }) {
   return (
-    <div className="fixed left-2 top-3 z-10 flex items-center gap-0.5">
+    // Hidden on narrow screens: the mobile bottom nav carries both
+    // entries (Dashboard, Menu) there.
+    <div className="fixed left-2 top-3 z-10 hidden items-center gap-0.5 md:flex">
       <button
         onClick={onClick}
         className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"

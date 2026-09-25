@@ -269,14 +269,26 @@ describe('parseCalendarConfig (Story 3.3)', () => {
 describe('findHomeDashboard (dashboards/set-home-screen)', () => {
   it('picks the first dashboard in tree order, skipping other kinds', () => {
     const pages = [
-      { id: 'p', type: 'page' as const },
-      { id: 'd1', type: 'dashboard' as const },
-      { id: 'd2', type: 'dashboard' as const },
+      { id: 'p', type: 'page' as const, createdBy: null },
+      { id: 'd1', type: 'dashboard' as const, createdBy: null },
+      { id: 'd2', type: 'dashboard' as const, createdBy: null },
     ]
     expect(findHomeDashboard(pages)?.id).toBe('d1')
   })
 
+  it("prefers the viewer's own dashboard over one shared with them", () => {
+    const pages = [
+      { id: 'shared', type: 'dashboard' as const, createdBy: 'someone-else' },
+      { id: 'mine', type: 'dashboard' as const, createdBy: 'me' },
+    ]
+    expect(findHomeDashboard(pages, 'me')?.id).toBe('mine')
+    // No own dashboard: the shared one is still home.
+    expect(findHomeDashboard(pages, 'nobody')?.id).toBe('shared')
+  })
+
   it('returns undefined when there is no dashboard', () => {
-    expect(findHomeDashboard([{ id: 'p', type: 'page' as const }])).toBeUndefined()
+    expect(
+      findHomeDashboard([{ id: 'p', type: 'page' as const, createdBy: null }]),
+    ).toBeUndefined()
   })
 })

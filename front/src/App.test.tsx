@@ -210,6 +210,17 @@ describe('App', () => {
     expect(navigateSpy).toHaveBeenCalledWith('/dashboard/d-home')
   })
 
+  it("opens on the viewer's own dashboard before a shared one (dashboards/set-home-screen)", async () => {
+    vi.mocked(api.listPageTree).mockResolvedValueOnce([
+      { ...(homeFixture('d-shared', 'dashboard', 'Family') as object), createdBy: 'other-user' } as never,
+      { ...(homeFixture('d-mine', 'dashboard', 'Mine') as object), createdBy: 'test-user' } as never,
+    ])
+    renderApp()
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/dashboard/d-mine')
+    })
+  })
+
   it('offers a home dashboard when content exists but no dashboard (dashboards/set-home-screen)', async () => {
     vi.mocked(api.listPageTree).mockResolvedValueOnce([
       homeFixture('p-1', 'page', 'Notes'),

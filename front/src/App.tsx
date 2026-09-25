@@ -3,7 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from '
 import { MobileNav, Sidebar, SidebarToggle } from '@/features/sidebar'
 import { EmptyState } from '@/features/editor/EmptyState'
 import { LoginRoute, RequireAuth } from '@/features/auth'
-import { AUTH_REDIRECT_EVENT } from '@/lib/auth'
+import { AUTH_REDIRECT_EVENT, useAuth } from '@/lib/auth'
 import {
   createDashboard,
   createDatabase,
@@ -53,11 +53,23 @@ const GuestView = lazy(() =>
   import('@/features/guest').then((m) => ({ default: m.GuestView })),
 )
 
+/** Below Tailwind's `md` breakpoint, where the mobile bottom nav shows. */
+function isNarrowScreen(): boolean {
+  try {
+    return window.matchMedia?.('(max-width: 767px)').matches ?? false
+  } catch {
+    return false
+  }
+}
+
 function Layout() {
   const [pages, setPages] = useState<Block[]>([])
   const [pagesLoading, setPagesLoading] = useState(true)
   const [creating, setCreating] = useState(false)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  // `dashboards/set-home-screen` — on a phone the 240px sidebar would
+  // leave the home dashboard a sliver; start folded there (the bottom
+  // nav's Menu tab opens it).
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(isNarrowScreen)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const navigate = useNavigate()
@@ -69,7 +81,8 @@ function Layout() {
   const activePageId = params['*']?.replace(/^(page|database|dashboard)\//, '')
   const { favorites, toggleFavorite, isFavorite, removeFavorite } = useFavorites()
   const { recent, track: trackRecent } = useRecentPages()
-  const homeDashboard = findHomeDashboard(pages)
+  const { user } = useAuth()
+  const homeDashboard = findHomeDashboard(pages, user?.id)
 
   // Track recent on active page change
   useEffect(() => {
@@ -412,6 +425,7 @@ function Layout() {
         onRenamePage={handleRenamePage}
         onOpenTrash={() => navigate('/trash')}
         onGoHome={handleGoHome}
+        homeId={homeDashboard?.id}
         onToggleCollapse={handleToggleCollapse}
       />
       {sidebarCollapsed && (
