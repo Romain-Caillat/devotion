@@ -37,6 +37,7 @@ use crate::db::blocks::{self, BlockRow};
 use crate::db::files;
 use crate::error::AppError;
 use crate::services::export_markdown::{self, LinkResolver};
+use crate::services::file_service;
 use crate::services::permission_service::{PermissionGraph, Relation};
 
 /// Folder holding the uploads inside the archive root.
@@ -137,6 +138,7 @@ pub async fn export_owned(
     let mut uploads: Vec<(Vec<String>, PathBuf)> = Vec::new();
     let mut taken_files = HashSet::new();
     let mut missing_files = 0;
+    let mut upload_bytes: u64 = 0;
     for id in file_ids {
         let row = match files::get_file(pool, id).await {
             Ok(row) => row,
@@ -149,6 +151,7 @@ pub async fn export_owned(
         let name = unique_name(&mut taken_files, &sanitize(&row.filename, "file"), true);
         let path = vec![FILES_DIR.to_string(), name];
         file_paths.insert(id, path.clone());
+        upload_bytes += row.size_bytes.max(0) as u64;
         uploads.push((path, storage_root.join(&row.storage_path)));
     }
     tree.files = file_paths;
@@ -175,6 +178,26 @@ pub async fn export_owned(
     entries.push((vec![RAW_JSON.to_string()], Content::Bytes(raw)));
     for (path, disk) in uploads {
         entries.push((path, Content::Disk(disk)));
+    }
+
+    // The archive is staged on disk, usually PostgreSQL's disk: refuse
+    // up front rather than fill it (same margin as uploads). The
+    // estimate ignores compression, so it only errs on the safe side.
+    let estimate: u64 = upload_bytes
+        + entries
+            .iter()
+            .map(|(_, c)| match c {
+                Content::Bytes(b) => b.len() as u64,
+                Content::Disk(_) => 0,
+            })
+            .sum::<u64>();
+    let available = fs4::available_space(tmp_dir)
+        .map_err(|e| AppError::internal("export: reading free disk space", e))?;
+    if !file_service::leaves_enough_room(available, estimate) {
+        tracing::error!(available, estimate, "export refused: disk almost full");
+        return Err(AppError::ValidationError(
+            "The server is running out of disk space; the export was not created".into(),
+        ));
     }
 
     let tmp_path = tmp_dir.join(format!("devotion-export-{}.zip.part", Uuid::new_v4()));
