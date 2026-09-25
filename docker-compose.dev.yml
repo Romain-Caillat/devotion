@@ -1,8 +1,26 @@
+# Development database only — used by `bun run db:start / db:stop /
+# db:reset`. The production stack is docker-compose.yml.
+#
+# The project name is pinned so every checkout (and git worktree) of the
+# repo shares the same container and data volume.
+name: devotion
+
 services:
   postgres:
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+    image: postgres:17
     environment:
       POSTGRES_DB: devotion
       POSTGRES_USER: devotion
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devotion_dev}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U devotion -d devotion"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:
