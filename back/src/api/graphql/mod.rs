@@ -84,6 +84,13 @@ async fn read_gate_single(ctx: &Context<'_>, block_id: Uuid) -> async_graphql::R
         .map_err(app_error_to_gql)
 }
 
+/// compute-columns — the caller as a reader of computed columns.
+fn viewer_from_ctx(ctx: &Context<'_>) -> async_graphql::Result<crate::services::compute_service::Viewer> {
+    let caller = require_caller(ctx)?.clone();
+    let graph = permission_graph_from_ctx(ctx)?.clone();
+    Ok(crate::services::compute_service::Viewer::new(graph, caller))
+}
+
 /// Read filter for a LIST of blocks: what the caller cannot read is
 /// dropped, never reported.
 async fn read_filter_blocks(
@@ -174,9 +181,18 @@ impl QueryRoot {
             .await
             .map_err(app_error_to_gql)?;
         let mut rows = hide_unreadable(ctx, vec![row]).await?;
-        rows.pop()
-            .map(Into::into)
-            .ok_or_else(|| async_graphql::Error::new("Block not found"))
+        let row = rows
+            .pop()
+            .ok_or_else(|| async_graphql::Error::new("Block not found"))?;
+        // Formulas read the row as the caller sees it (hidden links gone).
+        let row = crate::services::compute_service::with_computed_values(
+            pool,
+            &viewer_from_ctx(ctx)?,
+            row,
+        )
+        .await
+        .map_err(app_error_to_gql)?;
+        Ok(row.into())
     }
 
     /// Fetch all pages as a flat list (for sidebar tree building)
@@ -213,17 +229,60 @@ impl QueryRoot {
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
 
         read_gate_single(ctx, uuid).await?;
-        let caller = require_caller(ctx)?;
-        let graph = permission_graph_from_ctx(ctx)?;
         let config = to_view_config(filters, sorts, group_by);
         // Filters and sorts see a link to an unreadable entry as an
-        // empty cell, and the rows come back without it.
-        let rows = crate::services::visibility_service::list_visible_entries(
-            pool, graph, caller, uuid, &config,
-        )
-        .await
-        .map_err(app_error_to_gql)?;
+        // empty cell, the rows come back without it, and computed columns
+        // are evaluated on what is left.
+        let viewer = viewer_from_ctx(ctx)?;
+        let rows =
+            crate::services::view_service::list_filtered_entries(pool, &viewer, uuid, &config)
+                .await
+                .map_err(app_error_to_gql)?;
         Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// compute-columns — footer totals of a collection's Table view:
+    /// `{ "<column>": <value> }` for every column that declares a total,
+    /// computed over the rows `filters` keep.
+    async fn collection_totals(
+        &self,
+        ctx: &Context<'_>,
+        collection_id: ID,
+        #[graphql(default)] filters: Vec<FilterInputGql>,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        let pool = ctx.data::<PgPool>()?;
+        let uuid = collection_id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        read_gate_single(ctx, uuid).await?;
+        let config = to_view_config(filters, vec![], None);
+        let viewer = viewer_from_ctx(ctx)?;
+        let totals =
+            crate::services::view_service::collection_totals(pool, &viewer, uuid, config.filters)
+                .await
+                .map_err(app_error_to_gql)?;
+        Ok(async_graphql::Json(serde_json::Value::Object(totals)))
+    }
+
+    /// compute-columns — the databases the caller can read that hold a
+    /// Relation column pointing at this collection: the sources a Rollup
+    /// can aggregate. Unreadable databases are simply absent.
+    async fn incoming_relations(
+        &self,
+        ctx: &Context<'_>,
+        collection_id: ID,
+    ) -> async_graphql::Result<Vec<BlockObject>> {
+        let pool = ctx.data::<PgPool>()?;
+        let uuid = collection_id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        read_gate_single(ctx, uuid).await?;
+        let rows = crate::services::collection_service::list_collections_linking_to(pool, uuid)
+            .await
+            .map_err(app_error_to_gql)?;
+        let rows = hide_unreadable(ctx, rows).await?;
+        let blocks: Vec<BlockObject> = rows.into_iter().map(Into::into).collect();
+        read_filter_blocks(ctx, blocks).await
     }
 
     /// Every view of a collection, in tab order. A collection that has

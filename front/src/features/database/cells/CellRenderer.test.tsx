@@ -97,3 +97,30 @@ describe('CellRenderer Story 2.10 dispatch', () => {
     expect(cell).toHaveAttribute('title')
   })
 })
+
+describe('CellRenderer computed columns', () => {
+  it('renders a formula value read-only, with no editor to open', () => {
+    const property: Property = { name: 'Total', type: 'formula', formula: '1' }
+    render(
+      <CellRenderer property={property} value={1250.5} onCommit={vi.fn()} ariaLabel="Total" />,
+    )
+    expect(screen.getByLabelText('Total')).toHaveTextContent((1250.5).toLocaleString())
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('says why a computation failed instead of showing a value', () => {
+    const property: Property = { name: 'Left', type: 'rollup' }
+    render(
+      <CellRenderer
+        property={property}
+        value={{ error: 'the linked database has no column "Done"' }}
+        onCommit={vi.fn()}
+        ariaLabel="Left"
+      />,
+    )
+    const cell = screen.getByLabelText(/Left: error/)
+    expect(cell).toHaveTextContent('Error')
+    expect(cell).toHaveAttribute('title', 'the linked database has no column "Done"')
+  })
+})

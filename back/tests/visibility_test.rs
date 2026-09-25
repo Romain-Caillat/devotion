@@ -123,7 +123,7 @@ async fn fixture(pool: &PgPool, relation: &str) -> Fixture {
     let tasks = new_database(pool).await;
     let secrets = new_database(pool).await;
     collection_service::add_property(
-        pool, tasks, "Link", "relation", vec![], vec![], vec![], vec![], Some(secrets),
+        pool, tasks, "Link", "relation", vec![], vec![], vec![], vec![], Some(secrets), None, None,
     )
     .await
     .unwrap();
@@ -354,7 +354,7 @@ async fn editing_another_cell_keeps_the_hidden_link() {
     let Some(pool) = connect_pool("visibility").await else { return };
     let f = fixture(&pool, "editor").await;
     collection_service::add_property(
-        &pool, f.tasks, "Note", "text", vec![], vec![], vec![], vec![], None,
+        &pool, f.tasks, "Note", "text", vec![], vec![], vec![], vec![], None, None, None,
     )
     .await
     .unwrap();
@@ -378,4 +378,162 @@ async fn editing_another_cell_keeps_the_hidden_link() {
     let (_, own) = get_json(app(pool.clone()), &format!("/api/blocks/{}", f.linked_task)).await;
     assert_eq!(values_of(&own["data"])["Link"], f.secret.to_string());
     assert_eq!(values_of(&own["data"])["Note"], "hello");
+}
+
+/// databases/compute-columns × access/hide-inaccessible-objects —
+/// formulas, rollups, in-memory filters and footer totals are computed
+/// on rows already stripped for the reader: the second user gets
+/// exactly what they would get if the hidden link had never existed.
+#[tokio::test]
+async fn computed_columns_never_count_or_reveal_a_hidden_link() {
+    use devotion_back::services::compute_service::Viewer;
+    use devotion_back::services::view_service;
+    use devotion_shared::models::property::{Aggregate, RollupConfig};
+    use devotion_shared::models::view::{Filter, FilterOperator, ViewConfig};
+
+    let Some(pool) = connect_pool("visibility").await else { return };
+    let f = fixture(&pool, "viewer").await;
+
+    // Tasks: a formula over the Link, and a "values" total on it.
+    collection_service::add_property(
+        &pool, f.tasks, "Linked", "formula", vec![], vec![], vec![], vec![], None,
+        Some(r#"if_else(empty(prop("Link")), "no", "yes")"#.into()), None,
+    )
+    .await
+    .unwrap();
+    collection_service::update_property_calculation(
+        &pool, f.tasks, "Link", None, None, Some(Some(Aggregate::CountValues)),
+    )
+    .await
+    .unwrap();
+
+    // Projects (shared): each project rolls up how many of its tasks
+    // carry a Link.
+    let projects = new_database(&pool).await;
+    share(&pool, projects, "viewer", f.guest.subject_id).await;
+    collection_service::add_property(
+        &pool, f.tasks, "Project", "relation", vec![], vec![], vec![], vec![], Some(projects),
+        None, None,
+    )
+    .await
+    .unwrap();
+    let project = new_entry(&pool, projects, &format!("{} project", f.marker), json!({})).await;
+    for task in [f.linked_task, f.plain_task] {
+        collection_service::update_entry_values(
+            &pool,
+            task,
+            json!({ "Project": project.to_string() }).as_object().cloned().unwrap(),
+        )
+        .await
+        .unwrap();
+    }
+    collection_service::add_property(
+        &pool, projects, "Linked tasks", "rollup", vec![], vec![], vec![], vec![], None, None,
+        Some(RollupConfig {
+            source_collection_id: f.tasks,
+            relation_property: "Project".into(),
+            target_property: Some("Link".into()),
+            function: Aggregate::CountValues,
+        }),
+    )
+    .await
+    .unwrap();
+
+    let graph = std::sync::Arc::new(PermissionGraph::build_from_db(&pool).await.unwrap());
+    let owner = Viewer::new(graph.clone(), common::test_user());
+    let other = Viewer::new(graph, f.guest.clone());
+
+    let cell = |rows: &[devotion_back::db::blocks::BlockRow], id: Uuid, col: &str| -> Value {
+        let row = rows.iter().find(|r| r.id == id).expect("row listed");
+        row.properties
+            .get("values")
+            .and_then(|v| v.get(col))
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    let all = ViewConfig::default();
+    let linked_only = ViewConfig {
+        filters: vec![Filter {
+            property: "Linked".into(),
+            operator: FilterOperator::Equals,
+            value: Some(json!("yes")),
+        }],
+        ..ViewConfig::default()
+    };
+
+    // Owner: the link exists and is counted everywhere.
+    let own = view_service::list_filtered_entries(&pool, &owner, f.tasks, &all).await.unwrap();
+    assert_eq!(cell(&own, f.linked_task, "Linked"), json!("yes"));
+    let own_filtered =
+        view_service::list_filtered_entries(&pool, &owner, f.tasks, &linked_only).await.unwrap();
+    assert_eq!(own_filtered.len(), 1);
+    let own_totals = view_service::collection_totals(&pool, &owner, f.tasks, vec![]).await.unwrap();
+    assert_eq!(own_totals["Link"], json!(1));
+    let own_projects =
+        view_service::list_filtered_entries(&pool, &owner, projects, &all).await.unwrap();
+    assert_eq!(cell(&own_projects, project, "Linked tasks"), json!(1));
+
+    // Second user: as if the link had never been set.
+    let theirs = view_service::list_filtered_entries(&pool, &other, f.tasks, &all).await.unwrap();
+    assert_eq!(cell(&theirs, f.linked_task, "Linked"), json!("no"), "formula reads the stripped cell");
+    assert_eq!(cell(&theirs, f.linked_task, "Link"), Value::Null);
+    let theirs_filtered =
+        view_service::list_filtered_entries(&pool, &other, f.tasks, &linked_only).await.unwrap();
+    assert!(theirs_filtered.is_empty(), "an in-memory filter cannot find the hidden link");
+    let their_totals = view_service::collection_totals(&pool, &other, f.tasks, vec![]).await.unwrap();
+    assert_eq!(their_totals["Link"], json!(0), "the footer does not count the hidden link");
+    let their_projects =
+        view_service::list_filtered_entries(&pool, &other, projects, &all).await.unwrap();
+    assert_eq!(
+        cell(&their_projects, project, "Linked tasks"),
+        json!(0),
+        "a rollup does not count links the reader cannot follow"
+    );
+    let text = format!("{theirs:?}{theirs_filtered:?}{their_totals:?}{their_projects:?}");
+    assert!(!text.contains(&f.secret.to_string()), "the hidden id never leaves the server");
+
+    // The single-entry REST read agrees with the list.
+    let (_, body) =
+        get_json(as_user(&pool, &f.guest), &format!("/api/blocks/{}", f.linked_task)).await;
+    assert_eq!(values_of(&body["data"])["Linked"], "no");
+
+    // A rollup over the private database: nothing counted, and the
+    // shared database's schema does not name the private one.
+    collection_service::add_property(
+        &pool, f.secrets, "Task", "relation", vec![], vec![], vec![], vec![], Some(f.tasks),
+        None, None,
+    )
+    .await
+    .unwrap();
+    collection_service::update_entry_values(
+        &pool,
+        f.secret,
+        json!({ "Task": f.linked_task.to_string() }).as_object().cloned().unwrap(),
+    )
+    .await
+    .unwrap();
+    collection_service::add_property(
+        &pool, f.tasks, "Secrets", "rollup", vec![], vec![], vec![], vec![], None, None,
+        Some(RollupConfig {
+            source_collection_id: f.secrets,
+            relation_property: "Task".into(),
+            target_property: None,
+            function: Aggregate::Count,
+        }),
+    )
+    .await
+    .unwrap();
+    let graph = std::sync::Arc::new(PermissionGraph::build_from_db(&pool).await.unwrap());
+    let owner = Viewer::new(graph.clone(), common::test_user());
+    let other = Viewer::new(graph, f.guest.clone());
+    let own = view_service::list_filtered_entries(&pool, &owner, f.tasks, &all).await.unwrap();
+    assert_eq!(cell(&own, f.linked_task, "Secrets"), json!(1));
+    let theirs = view_service::list_filtered_entries(&pool, &other, f.tasks, &all).await.unwrap();
+    assert_eq!(cell(&theirs, f.linked_task, "Secrets"), json!(0));
+    let (_, db) = get_json(as_user(&pool, &f.guest), &format!("/api/blocks/{}", f.tasks)).await;
+    assert!(db["data"]["properties"]["schema"].is_array(), "{db}");
+    assert!(
+        !db.to_string().contains(&f.secrets.to_string()),
+        "the rollup does not name the private database: {db}"
+    );
 }

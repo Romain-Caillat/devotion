@@ -52,12 +52,13 @@ describe('pickPreviews', () => {
     expect(result.map((p) => p.property.name)).toEqual(['Status', 'Amount', 'Notes'])
   })
 
-  it('skips disabled property types (formula, rollup, api-embed)', () => {
+  it('shows computed values but skips api-embed and failed computations', () => {
     const result = pickPreviews(
-      entry({ Computed: 'x', Total: 10, External: 'foo', Status: 'Open' }),
+      entry({ Computed: { error: 'bad' }, Total: 10, External: 'foo', Status: 'Open' }),
       SCHEMA,
+      { cap: 5 },
     )
-    expect(result.map((p) => p.property.name)).toEqual(['Status'])
+    expect(result.map((p) => p.property.name)).toEqual(['Status', 'Total'])
   })
 
   it('skips null and empty-string values', () => {

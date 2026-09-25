@@ -16,9 +16,8 @@ interface KanbanCardProps {
  * Story 2.5 — one card in a Kanban column. Pure-presentational dragger.
  *
  * Preview rule (AC6): title + up to 3 non-group non-empty non-disabled
- * property values, each rendered as a terse key/value pair. Disabled
- * types (formula/rollup/api-embed) and the group property itself are
- * skipped. The title cell is always shown separately above the previews.
+ * property values, each rendered as a terse key/value pair. The
+ * disabled type (api-embed) and the group property itself are skipped. The title cell is always shown separately above the previews.
  */
 export function KanbanCard({ entry, schema, groupProperty }: KanbanCardProps) {
   const navigate = useNavigate()

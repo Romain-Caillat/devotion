@@ -324,7 +324,7 @@ async fn graphql_block_query_returns_collection_schema() {
         vec![],
         vec![],
         vec![],
-            None,
+            None, None, None,
     )
     .await
     .unwrap();
@@ -463,7 +463,7 @@ async fn add_property_rejects_disabled_type() {
         .unwrap();
 
     let app = app(pool);
-    for disabled in ["formula", "rollup", "api-embed"] {
+    for disabled in ["api-embed"] {
         let response = app
             .clone()
             .oneshot(add_property_request(
@@ -626,7 +626,7 @@ async fn add_property_rejects_when_schema_full() {
             vec![],
             vec![],
             vec![],
-        None,
+        None, None, None,
         )
         .await
         .unwrap();
@@ -680,7 +680,7 @@ async fn add_property_concurrent_calls_serialize_via_for_update_lock() {
                 vec![],
                 vec![],
                 vec![],
-            None,
+            None, None, None,
             )
             .await
         }));
@@ -839,7 +839,7 @@ async fn update_property_tags_round_trip() {
         vec![],
         vec![],
         vec![],
-            None,
+            None, None, None,
     )
     .await
     .unwrap();
@@ -927,7 +927,7 @@ async fn update_property_tags_replaces_not_merges() {
         vec![],
         vec![],
         vec![],
-        None,
+        None, None, None,
     )
     .await
     .unwrap();
@@ -1004,7 +1004,7 @@ async fn update_property_tags_preserves_name_and_type() {
         vec![],
         vec![],
         vec![],
-            None,
+            None, None, None,
     )
     .await
     .unwrap();
@@ -1339,7 +1339,7 @@ async fn setup_collection_with_schema(pool: &PgPool) -> uuid::Uuid {
             vec![],
             vec![],
             vec![],
-            None,
+            None, None, None,
         )
         .await
         .unwrap();
@@ -1805,10 +1805,14 @@ async fn list_entries_returns_direct_children_only() {
     .await
     .unwrap();
 
-    let entries =
-        devotion_back::services::collection_service::list_entries(&pool, collection_id)
-            .await
-            .unwrap();
+    let entries = devotion_back::services::view_service::list_filtered_entries(
+        &pool,
+        &common::test_viewer(&pool).await,
+        collection_id,
+        &devotion_shared::models::view::ViewConfig::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         entries.len(),
         3,
@@ -1891,7 +1895,7 @@ async fn setup_rich_collection(pool: &PgPool) -> uuid::Uuid {
             vec![],
             vec![],
             vec![],
-            None,
+            None, None, None,
         )
         .await
         .unwrap();
@@ -2217,6 +2221,7 @@ async fn filtered_entries_text_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2239,6 +2244,7 @@ async fn filtered_entries_text_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2259,6 +2265,7 @@ async fn filtered_entries_text_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2279,6 +2286,7 @@ async fn filtered_entries_text_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2316,6 +2324,7 @@ async fn filtered_entries_number_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2336,6 +2345,7 @@ async fn filtered_entries_number_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2356,6 +2366,7 @@ async fn filtered_entries_number_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2397,6 +2408,7 @@ async fn filtered_entries_date_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2439,6 +2451,7 @@ async fn filtered_entries_boolean_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2488,6 +2501,7 @@ async fn filtered_entries_multi_select_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2508,6 +2522,7 @@ async fn filtered_entries_multi_select_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2528,6 +2543,7 @@ async fn filtered_entries_multi_select_operators() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2583,6 +2599,7 @@ async fn filtered_entries_combines_multiple_filters_with_and() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2619,6 +2636,7 @@ async fn sorted_entries_single_sort_desc() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2669,6 +2687,7 @@ async fn sorted_entries_multi_sort() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2680,36 +2699,6 @@ async fn sorted_entries_multi_sort() {
         .collect();
     // Status "paid" < "pending" (ASCII). Within paid: high=200 first (desc).
     assert_eq!(titles, vec!["paid_high", "paid_low", "pending_mid"]);
-}
-
-#[tokio::test]
-async fn sorted_entries_empty_config_matches_story_23() {
-    let Some(pool) = setup_pool().await else {
-        return;
-    };
-    let collection_id = setup_rich_collection(&pool).await;
-    for title in ["a", "b", "c"] {
-        seed_entry(&pool, collection_id, title, serde_json::json!({})).await;
-    }
-
-    // Empty config via list_filtered_entries.
-    let config = devotion_shared::models::view::ViewConfig::default();
-    let filtered = devotion_back::services::view_service::list_filtered_entries(
-        &pool,
-        collection_id,
-        &config,
-    )
-    .await
-    .unwrap();
-
-    // Compare with Story 2.3 list_entries.
-    let entries = devotion_back::services::collection_service::list_entries(&pool, collection_id)
-        .await
-        .unwrap();
-
-    let f_ids: Vec<_> = filtered.iter().map(|r| r.id).collect();
-    let e_ids: Vec<_> = entries.iter().map(|r| r.id).collect();
-    assert_eq!(f_ids, e_ids, "empty-config order must match Story 2.3");
 }
 
 #[tokio::test]
@@ -2742,6 +2731,7 @@ async fn grouped_entries_orders_by_group_first() {
     };
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2872,6 +2862,7 @@ async fn perf_filter_10k_entries() {
     let start = std::time::Instant::now();
     let rows = devotion_back::services::view_service::list_filtered_entries(
         &pool,
+        &common::test_viewer(&pool).await,
         collection_id,
         &config,
     )
@@ -2923,7 +2914,7 @@ async fn setup_collection_with_select(pool: &PgPool) -> uuid::Uuid {
         vec![],
         vec![],
         vec![],
-            None,
+            None, None, None,
     )
     .await
     .unwrap();
@@ -2945,7 +2936,7 @@ async fn setup_collection_with_date(pool: &PgPool) -> uuid::Uuid {
         vec![],
         vec![],
         vec![],
-            None,
+            None, None, None,
     )
     .await
     .unwrap();

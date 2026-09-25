@@ -37,6 +37,9 @@ tar = "0.4"
 fs4 = "0.13"
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 tokio-util = { version = "0.7.19", features = ["io"] }
+# databases/compute-columns — sandboxed formula evaluator and exact sums.
+rhai = { version = "1.24", features = ["sync", "no_module", "no_custom_syntax", "no_function"] }
+rust_decimal = "1.41"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

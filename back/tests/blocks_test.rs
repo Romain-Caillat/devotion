@@ -823,7 +823,7 @@ async fn add_widget_metrics_with_explicit_sum_validates_property() {
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        None,
+        None, None, None,
     )
     .await
     .unwrap();

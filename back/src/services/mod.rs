@@ -2,6 +2,7 @@ pub mod auth;
 pub mod backup_service;
 pub mod block_service;
 pub mod collection_service;
+pub mod compute_service;
 pub mod export_markdown;
 pub mod export_service;
 pub mod file_service;

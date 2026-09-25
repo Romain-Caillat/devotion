@@ -32,6 +32,8 @@ vi.mock('@/lib/api', () => ({
   listFilteredCollectionEntries: vi.fn(async () => []),
   updateViewConfig: vi.fn(),
   updateBlock: vi.fn(),
+  getCollectionTotals: vi.fn(async () => ({})),
+  updatePropertyCalculation: vi.fn(),
 }))
 
 // Stub the realtime subscription hook — Story 2.3 TableView uses it for
@@ -42,6 +44,7 @@ vi.mock('@/lib/useBlockChangeSubscription', () => ({
 
 import {
   createEntry,
+  getCollectionTotals,
   listFilteredCollectionEntries,
   updateEntryValues,
   updateViewConfig,
@@ -377,6 +380,42 @@ describe('TableView', () => {
   // ---------------------------------------------------------------------
   // Story 2.4 Task 11.5 — filter / sort / groupBy / debounce / orphan
   // ---------------------------------------------------------------------
+
+  it('keeps the totals footer aligned with the header when the view hides a column', async () => {
+    const collection = makeCollection([
+      { name: 'Title', type: 'text' },
+      { name: 'Note', type: 'text' },
+      { name: 'Amount', type: 'number', total: 'sum' },
+    ])
+    vi.mocked(getCollectionTotals).mockResolvedValue({ Amount: 42 })
+    render(
+      withRouter(
+        <TableView
+          collection={collection}
+          viewBlock={makeView('view-uuid-1', {
+            hiddenProperties: ['Note'],
+            filters: [{ property: 'Amount', operator: 'gt', value: 0 }],
+          })}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
+
+    const table = screen.getByRole('table', { name: 'Database table view' })
+    const headers = table.querySelectorAll('thead th')
+    await waitFor(() => expect(table.querySelector('tfoot')).not.toBeNull())
+    const footerCells = table.querySelectorAll('tfoot td')
+    expect(footerCells).toHaveLength(headers.length)
+    expect(headers).toHaveLength(2)
+    expect(screen.queryByLabelText('Total for Note')).toBeNull()
+    // The total sits under its own column (the second visible one).
+    await waitFor(() => expect(footerCells[1]).toHaveTextContent('42'))
+    expect(headers[1]).toHaveTextContent('Amount')
+    // Totals cover the rows the active view keeps.
+    expect(getCollectionTotals).toHaveBeenCalledWith(collection.id, [
+      { property: 'Amount', operator: 'gt', value: 0 },
+    ])
+  })
 
   it('passes the active filter through to listFilteredCollectionEntries', async () => {
     const collection = makeCollection([

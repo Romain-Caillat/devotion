@@ -269,6 +269,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .layer(axum::extract::DefaultBodyLimit::max(256 * 1024)),
         )
         .route(
+            // compute-columns: change a column's formula, rollup or
+            // footer total. Target is the **collection** id with the
+            // property name in the body.
+            "/api/blocks/{id}/property-calculation",
+            axum::routing::patch(api::rest::collections::update_property_calculation)
+                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route(
             // Remember the open view on the parent collection. Tiny body
             // (single key), so a small limit is appropriate.
             "/api/blocks/{id}/active-view",
