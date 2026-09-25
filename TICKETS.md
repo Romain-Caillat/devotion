@@ -23,15 +23,15 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | Épic | Tickets | Ce que ça apporte |
 | --- | --- | --- |
 | `databases` | 4 | Corrections sur l’existant : imbrication, vues, calculs |
-| `editor` | 3 | Fiabilité de la saisie, historique, découverte |
-| `dashboards` | 1 | Le tableau de bord devient l'écran d'accueil |
-| `access` | 7 | Appareils, chiffrement, audit, fichiers signés |
+| `editor` | 2 | Fiabilité de la saisie, historique, découverte |
+| `dashboards` | 0 | Le tableau de bord devient l'écran d'accueil |
+| `access` | 6 | Appareils, chiffrement, audit, fichiers signés |
 | `global-query` | 5 | Chercher et voir à travers toutes les bases |
 | `calendar-server` | 3 | Devotion vu comme un serveur d'agenda et de contacts |
 | `capture` | 5 | Photo, voix, mail : la saisie sans saisie |
 | `intelligence` | 5 | Questions en langue naturelle et automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
-| `platform` | 9 | Sauvegarde, installation, reprise, langue, mobile |
+| `platform` | 8 | Sauvegarde, installation, reprise, langue, mobile |
 | `plugins` | 7 | Extension du produit par des modules métier |
 
 ---
@@ -175,44 +175,9 @@ appareils, on le relance, et les deux textes sont là, fusionnés.
 
 **Origine** — Revue de l'éditeur du 10 septembre 2026
 
-### `editor/surface-the-insert-menu` · todo
-
-**Pourquoi** — Une page vide invite à « écrire quelque chose », sans
-jamais dire que la barre oblique ouvre le menu d'insertion. C'est la
-porte d'entrée vers tous les types de blocs, et rien ne l'annonce :
-il faut le savoir. Deux types de blocs déjà construits — les blocs
-synchronisés et les boutons de modèle — n'apparaissent d'ailleurs pas
-dans ce menu : ils sont inaccessibles, donc morts.
-
-**Périmètre**
-- Une page vide indique comment ouvrir le menu d'insertion.
-- Un bouton d'ajout visible dans la marge, en plus du raccourci.
-- Tous les types de blocs construits sont proposés dans le menu, ou
-  retirés du produit s'ils ne servent pas.
-- Le menu se cherche en français comme en anglais.
-
-**Fini quand** — Quelqu'un qui n'a jamais vu l'outil insère un titre
-et une image sans qu'on lui explique rien.
-
-**Origine** — Revue de l'éditeur du 10 septembre 2026
-
 ---
 
 ## Épic `dashboards`
-
-### `dashboards/set-home-screen` · todo
-
-**Pourquoi** — L'application s'ouvre aujourd'hui sur une page vide.
-La promesse du produit est de commencer par une vue d'ensemble.
-
-**Périmètre** — Le tableau de bord devient l'écran d'ouverture.
-Une icône maison en haut de la barre latérale y ramène de partout.
-Sur mobile, il devient le premier onglet de la navigation basse.
-
-**Fini quand** — L'application s'ouvre sur le tableau de bord, et
-depuis n'importe quel écran on y revient en un seul geste.
-
-**Origine** — `epics.md` Story 3.7
 
 ---
 
@@ -302,22 +267,6 @@ de l'interface passent par ce mécanisme.
 donne plus rien.
 
 **Origine** — `epics.md` Story 4.9
-
-### `access/hide-inaccessible-objects` · todo
-
-**Pourquoi** — Répondre « interdit » révèle qu'une chose existe. La
-règle du projet est déjà de répondre « introuvable », mais elle n'est
-appliquée que sur une partie des chemins.
-
-**Périmètre** — Passer en revue tous les endroits qui peuvent fuiter
-une existence : recherche, autocomplétion, relations affichées,
-compteurs, contenu des widgets. Un objet inaccessible est absent, pas
-grisé.
-
-**Fini quand** — Un utilisateur qui cherche, complète ou compte ne
-perçoit jamais l'existence de ce qu'il n'a pas le droit de voir.
-
-**Origine** — `epics.md` Story 4.10 · `MEMORY.md` (invariant « 404 on deny »)
 
 ### `access/drop-optional-auth-plumbing` · todo
 
@@ -860,20 +809,6 @@ demande de viser ni de zoomer.
 **Origine** — `epics.md` Story 10.5 · `MEMORY.md` (report « pagination » et
 barre latérale paresseuse à traiter en même temps)
 
-### `platform/export-data` · todo
-
-**Pourquoi** — Souveraineté : si on ne peut pas partir avec ses
-données, on ne les possède pas.
-
-**Périmètre** — Export dans les formats standard du domaine, réservé au
-propriétaire, tracé dans le journal d'audit, avec un avertissement
-explicite quand l'export déchiffre du contenu protégé.
-
-**Fini quand** — Un export produit un fichier que d'autres outils lisent
-sans conversion.
-
-**Origine** — `epics.md` Story 10.6
-
 ---
 
 ## Épic `plugins`
@@ -957,10 +892,10 @@ type de donnée reste une évolution du cœur.
 
 ## Dette et chantiers transverses
 
-Non triés à ce jour : environ trois cents éléments reportés répartis
-dans `docs/deferred-work.md` et
-`archive/bmad/implementation-artifacts/deferred-work.md`. Le tri est un
-chantier à part entière et n'a pas encore été fait.
+Les quelque trois cents reports hérités ont été triés le 25 septembre
+2026 : `docs/deferred-triage.md` fait foi (déjà réglé, corrigé au
+passage, ou reste à décider / à construire). Les deux anciennes listes
+restent pour l'historique.
 
 Les reports **assumés** (limitation de débit, pagination, journal
 d'audit, niveaux de chiffrement, internationalisation, audit

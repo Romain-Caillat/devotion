@@ -29,3 +29,4 @@ abandonnée), artefacts détaillés dans `archive/bmad/implementation-artifacts/
 | `editor/operate-on-blocks` | Dupliquer, déplacer, supprimer, restaurer | 1.17 |
 | `editor/align-the-page-body-with-its-title` | Titre et texte sur un seul bord gauche, poignée dans la marge ; pages en pleine largeur par défaut, largeur normale au choix par page | — |
 | `editor/never-lose-a-pending-edit` | Plus aucune frappe perdue : ce qui est tapé part avant de quitter la page ou de fermer l'onglet, reste gardé sur l'appareil tant que le serveur ne l'a pas reçu, et est renvoyé au retour du réseau sans jamais écraser une version plus récente. L'en-tête dit « Saving… / Saved / Offline / Not saved » | 25 sept. 2026 |
+| `editor/surface-the-insert-menu` | Une page vide dit comment ouvrir le menu d'insertion, un bouton « + » dans la marge l'ouvre aussi, tous les types de blocs y figurent, et la recherche marche en français comme en anglais | 25 sept. 2026 |

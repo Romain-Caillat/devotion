@@ -13,3 +13,4 @@ Reste à faire dans cet épic : `dashboards/set-home-screen` (voir `TICKETS.md`)
 | `dashboards/edit-layout` | Déplacement et redimensionnement des widgets, mode édition | 3.4 |
 | `dashboards/support-multiple-pages` | Plusieurs tableaux de bord, listés et gérables depuis la barre latérale | 3.5 |
 | `dashboards/display-on-wall` | Mode affichage mural : sans habillage, texte agrandi, lecture seule | 3.6 |
+| `dashboards/set-home-screen` | L'application s'ouvre sur le tableau de bord de la personne ; sur téléphone, une barre de navigation en bas d'écran | 25 sept. 2026 |
