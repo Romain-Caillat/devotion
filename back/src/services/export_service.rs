@@ -20,6 +20,11 @@
 //! them — the `files` table has no owner, so dumping it would hand over
 //! other people's uploads.
 //!
+//! Formula and rollup columns are computed for the exporting user, the
+//! way they read them in the app (after links to entries they cannot
+//! read are stripped), and written to the CSV only: the raw records
+//! keep stored values only, like the database.
+//!
 //! An export is not a backup: it cannot be restored (see
 //! `docs/backup.md`). And unlike a backup it is written in clear text.
 
@@ -37,9 +42,10 @@ use crate::db::blocks::{self, BlockRow};
 use crate::db::files;
 use crate::error::AppError;
 use crate::services::audit_service::{self, Actor, AuditEvent};
+use crate::services::compute_service::{self, Viewer};
 use crate::services::export_markdown::{self, LinkResolver};
-use crate::services::file_service;
-use crate::services::permission_service::{PermissionGraph, Relation};
+use crate::services::permission_service::Relation;
+use crate::services::{file_service, visibility_service};
 
 /// Folder holding the uploads inside the archive root.
 const FILES_DIR: &str = "files";
@@ -100,13 +106,14 @@ enum Content {
     Disk(PathBuf),
 }
 
-/// Build the export of everything `user_id` owns.
+/// Build the export of everything `user_id` owns. `viewer` is the same
+/// user: computed columns are evaluated for them.
 ///
 /// `storage_root` is where uploads live (`file_service::storage_root()`
 /// in production); `tmp_dir` receives the archive while it is written.
 pub async fn export_owned(
     pool: &PgPool,
-    graph: &PermissionGraph,
+    viewer: &Viewer,
     user_id: Uuid,
     storage_root: &Path,
     tmp_dir: &Path,
@@ -114,12 +121,13 @@ pub async fn export_owned(
     let now = chrono::Utc::now();
     let mut owned = Vec::new();
     for row in blocks::list_page_tree(pool).await? {
-        if graph.can_access(user_id, row.id, Relation::Owner).await {
+        if viewer.graph.can_access(user_id, row.id, Relation::Owner).await {
             owned.push(row);
         }
     }
 
     let mut tree = Tree::build(owned);
+    tree.computed = computed_cells(pool, viewer, &tree).await?;
 
     // Uploads referenced by exported content.
     let mut file_ids = Vec::new();
@@ -357,6 +365,52 @@ struct Tree {
     nodes: Vec<Node>,
     index: HashMap<Uuid, usize>,
     files: HashMap<Uuid, Vec<String>>,
+    /// Formula and rollup values per entry, keyed by column name.
+    computed: HashMap<Uuid, serde_json::Map<String, Value>>,
+}
+
+/// Formula and rollup values of every exported entry, for `viewer`.
+/// Computed on copies: the rows themselves (and so the raw JSON) keep
+/// stored values only. Links the viewer cannot read are stripped first,
+/// so a formula reading a Relation cell cannot reveal one.
+async fn computed_cells(
+    pool: &PgPool,
+    viewer: &Viewer,
+    tree: &Tree,
+) -> Result<HashMap<Uuid, serde_json::Map<String, Value>>, AppError> {
+    let mut out = HashMap::new();
+    for db in tree.nodes.iter().filter(|n| n.kind == Kind::Database) {
+        let schema = schema_of(&db.row);
+        let computed: Vec<&str> = schema
+            .iter()
+            .filter(|p| p.property_type.is_computed())
+            .map(|p| p.name.as_str())
+            .collect();
+        if computed.is_empty() {
+            continue;
+        }
+        let rows: Vec<BlockRow> = db
+            .children
+            .iter()
+            .map(|&c| &tree.nodes[c])
+            .filter(|n| n.kind == Kind::Entry)
+            .map(|n| n.row.clone())
+            .collect();
+        if rows.is_empty() {
+            continue;
+        }
+        let mut rows =
+            visibility_service::hide_unreadable_relations(pool, &viewer.graph, &viewer.caller, rows).await?;
+        compute_service::compute_entries(pool, viewer, &schema, &mut rows).await?;
+        for row in rows {
+            let cells: serde_json::Map<String, Value> = computed
+                .iter()
+                .filter_map(|name| entry_value(&row, name).map(|v| (name.to_string(), v.clone())))
+                .collect();
+            out.insert(row.id, cells);
+        }
+    }
+    Ok(out)
 }
 
 impl Tree {
@@ -396,7 +450,7 @@ impl Tree {
             }
         }
 
-        let mut tree = Tree { nodes, index, files: HashMap::new() };
+        let mut tree = Tree { nodes, index, files: HashMap::new(), computed: HashMap::new() };
         let mut visited = vec![false; tree.nodes.len()];
         let mut root_names: HashSet<String> =
             [FILES_DIR, "readme", RAW_JSON.trim_end_matches(".json")].iter().map(|s| s.to_string()).collect();
@@ -575,9 +629,12 @@ impl Tree {
             }
             let mut cells = vec![title_of(&entry.row, "Untitled")];
             for property in schema.iter().skip(1) {
-                let cell = entry_value(&entry.row, &property.name)
-                    .map(|v| self.cell(property.property_type, v, &links))
-                    .unwrap_or_default();
+                let value = if property.property_type.is_computed() {
+                    self.computed.get(&entry.row.id).and_then(|c| c.get(&property.name))
+                } else {
+                    entry_value(&entry.row, &property.name)
+                };
+                let cell = value.map(|v| self.cell(property.property_type, v, &links)).unwrap_or_default();
                 cells.push(cell);
             }
             out.push_str(&csv_line(&cells));
@@ -588,6 +645,20 @@ impl Tree {
     fn cell(&self, ty: PropertyType, value: &Value, links: &Links<'_>) -> String {
         match (ty, value) {
             (_, Value::Null) => String::new(),
+            // A formula or rollup that failed to compute, as spreadsheets
+            // write it.
+            (PropertyType::Formula | PropertyType::Rollup, Value::Object(o)) if o.contains_key("error") => {
+                "#ERROR".to_string()
+            }
+            (PropertyType::Formula | PropertyType::Rollup, Value::Array(items)) => items
+                .iter()
+                .map(|v| match v {
+                    Value::String(s) => s.clone(),
+                    Value::Null => String::new(),
+                    other => other.to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
             (PropertyType::MultiSelect, Value::Array(items)) => {
                 items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")
             }
@@ -742,7 +813,7 @@ mod tests {
 
     #[test]
     fn links_percent_encode_and_climb_out_of_the_folder() {
-        let tree = Tree { nodes: Vec::new(), index: HashMap::new(), files: HashMap::new() };
+        let tree = Tree { nodes: Vec::new(), index: HashMap::new(), files: HashMap::new(), computed: HashMap::new() };
         let dir = vec!["Home".to_string(), "Sub".to_string()];
         let links = Links { tree: &tree, from_dir: &dir };
         assert_eq!(links.relative(&["files".into(), "my photo (1).png".into()]), "../../files/my%20photo%20%281%29.png");

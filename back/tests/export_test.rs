@@ -21,6 +21,7 @@ mod common;
 use common::connect_pool;
 
 use devotion_back::services::auth::{CallerIdentity, SubjectType};
+use devotion_back::services::compute_service::Viewer;
 use devotion_back::services::export_service;
 use devotion_back::services::permission_service::{
     PermissionGraph, PermissionSubjectType, PermissionTuple, Relation,
@@ -68,6 +69,10 @@ async fn insert_file(pool: &PgPool, dir: &std::path::Path, name: &str, bytes: &[
     .await
     .expect("insert file");
     id
+}
+
+fn viewer(graph: PermissionGraph, user: Uuid) -> Viewer {
+    Viewer::new(std::sync::Arc::new(graph), common::user_identity(user))
 }
 
 fn owner(user: Uuid, relation: Relation) -> PermissionTuple {
@@ -192,7 +197,7 @@ async fn export_holds_owned_pages_databases_and_referenced_files_only() {
     graph.add_tuple(shared, owner(other, Relation::Owner)).await;
     graph.add_tuple(shared, owner(me, Relation::Editor)).await;
 
-    let archive = export_service::export_owned(&pool, &graph, me, &storage, &std::env::temp_dir())
+    let archive = export_service::export_owned(&pool, &viewer(graph, me), me, &storage, &std::env::temp_dir())
         .await
         .expect("export");
     assert_eq!(archive.summary.pages, 2, "Home and Notes");
@@ -247,12 +252,117 @@ async fn colliding_titles_get_distinct_files() {
         graph.add_block(id, None).await;
         graph.add_tuple(id, owner(me, Relation::Owner)).await;
     }
-    let archive = export_service::export_owned(&pool, &graph, me, &std::env::temp_dir(), &std::env::temp_dir())
+    let archive = export_service::export_owned(&pool, &viewer(graph, me), me, &std::env::temp_dir(), &std::env::temp_dir())
         .await
         .expect("export");
     let files = unzip(archive.file);
     let both = format!("{}{}", text(&files, "Plan.md"), text(&files, "Plan (2).md"));
     assert!(both.contains("first") && both.contains("second"), "no page overwrites another");
+}
+
+/// Formula and rollup columns hold what the exporting user sees in the
+/// app: computed for them, after links they cannot read are stripped,
+/// and never written into the raw records.
+#[tokio::test]
+async fn computed_columns_are_exported_as_the_owner_reads_them() {
+    let Some(pool) = connect_pool("export").await else { return };
+    let me = fresh_user(&pool).await;
+    let other = fresh_user(&pool).await;
+
+    // Their database, which I cannot read, and one of its entries.
+    let secrets = insert_block(&pool, "collection", None, json!({"title": "Secrets", "schema": [
+        {"name": "Title", "type": "text"}
+    ]}), true)
+    .await;
+    let secret = insert_block(&pool, "page", Some(secrets), json!({"title": "hidden"}), true).await;
+
+    // My databases: Projects, and Tasks linking to a project.
+    let projects = insert_block(&pool, "collection", None, json!({"title": "Projects", "schema": [
+        {"name": "Title", "type": "text"}
+    ]}), true)
+    .await;
+    let tasks = insert_block(&pool, "collection", None, json!({"title": "Tasks", "schema": [
+        {"name": "Title", "type": "text"},
+        {"name": "Hours", "type": "number"},
+        {"name": "Project", "type": "relation", "targetCollectionId": projects.to_string()},
+        {"name": "Secret", "type": "relation"}
+    ]}), true)
+    .await;
+    // Projects rolls up the hours of its tasks; Tasks doubles its hours
+    // and echoes its Secret link.
+    let projects_schema = json!([
+        {"name": "Title", "type": "text"},
+        {"name": "Total", "type": "rollup", "rollup": {
+            "sourceCollectionId": tasks.to_string(), "relationProperty": "Project",
+            "targetProperty": "Hours", "function": "sum"
+        }}
+    ]);
+    let tasks_schema = json!([
+        {"name": "Title", "type": "text"},
+        {"name": "Hours", "type": "number"},
+        {"name": "Project", "type": "relation", "targetCollectionId": projects.to_string()},
+        {"name": "Secret", "type": "relation"},
+        {"name": "Double", "type": "formula", "formula": "prop(\"Hours\") * 2"},
+        {"name": "Echo", "type": "formula", "formula": "prop(\"Secret\")"}
+    ]);
+    for (id, schema) in [(projects, &projects_schema), (tasks, &tasks_schema)] {
+        sqlx::query("UPDATE blocks SET properties = jsonb_set(properties, '{schema}', $2) WHERE id = $1")
+            .bind(id)
+            .bind(schema)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let launch = insert_block(&pool, "page", Some(projects), json!({"title": "Launch"}), true).await;
+    let t1 = insert_block(&pool, "page", Some(tasks), json!({"title": "Write", "values": {
+        "Hours": 3, "Project": launch.to_string(), "Secret": secret.to_string()
+    }}), true)
+    .await;
+    let t2 = insert_block(&pool, "page", Some(tasks), json!({"title": "Ship", "values": {
+        "Hours": 1.5, "Project": launch.to_string()
+    }}), true)
+    .await;
+
+    let graph = PermissionGraph::empty();
+    for (id, parent) in [
+        (secrets, None),
+        (secret, Some(secrets)),
+        (projects, None),
+        (tasks, None),
+        (launch, Some(projects)),
+        (t1, Some(tasks)),
+        (t2, Some(tasks)),
+    ] {
+        graph.add_block(id, parent).await;
+    }
+    graph.add_tuple(secrets, owner(other, Relation::Owner)).await;
+    graph.add_tuple(projects, owner(me, Relation::Owner)).await;
+    graph.add_tuple(tasks, owner(me, Relation::Owner)).await;
+
+    let archive = export_service::export_owned(&pool, &viewer(graph, me), me, &std::env::temp_dir(), &std::env::temp_dir())
+        .await
+        .expect("export");
+    let files = unzip(archive.file);
+
+    let tasks_csv = text(&files, "Tasks.csv");
+    let lines: Vec<&str> = tasks_csv.trim_start_matches('\u{feff}').split("\r\n").collect();
+    assert_eq!(lines[0], "Title,Hours,Project,Secret,Double,Echo");
+    assert!(lines.contains(&"Write,3,Launch,,6,"), "formula computed, hidden link not echoed: {tasks_csv}");
+    assert!(lines.contains(&"Ship,1.5,Launch,,3,"), "{tasks_csv}");
+    assert!(!tasks_csv.contains(&secret.to_string()), "{tasks_csv}");
+
+    let projects_csv = text(&files, "Projects.csv");
+    let lines: Vec<&str> = projects_csv.trim_start_matches('\u{feff}').split("\r\n").collect();
+    assert_eq!(lines[0], "Title,Total");
+    assert!(lines.contains(&"Launch,4.5"), "rollup computed: {projects_csv}");
+
+    // The raw records keep stored values only.
+    let raw: Value = serde_json::from_str(&text(&files, "devotion-blocks.json")).unwrap();
+    let raw_t1 = raw.as_array().unwrap().iter().find(|b| b["id"] == json!(t1.to_string())).unwrap();
+    let values = raw_t1["properties"]["values"].as_object().unwrap();
+    assert!(!values.contains_key("Double") && !values.contains_key("Echo"), "{raw_t1}");
+    let raw_launch = raw.as_array().unwrap().iter().find(|b| b["id"] == json!(launch.to_string())).unwrap();
+    assert!(raw_launch["properties"].get("values").is_none_or(|v| v.get("Total").is_none()), "{raw_launch}");
 }
 
 fn router(pool: PgPool, identity: CallerIdentity) -> Router {

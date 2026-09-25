@@ -95,6 +95,20 @@ pub async fn record_in_tx(
     }
 }
 
+/// A Select option of `collection_id`'s column `key` was renamed
+/// (`renames`: old name → new name). Every stored version of its entries
+/// follows, so restoring one sends a name the column still accepts.
+/// Versions keep their dates: a relabel is not an edit.
+pub async fn rename_option_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    collection_id: Uuid,
+    key: &str,
+    renames: &serde_json::Value,
+) -> Result<(), AppError> {
+    revisions::rename_values_of_children_in_tx(tx, collection_id, key, renames).await?;
+    Ok(())
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RevisionSummary {
