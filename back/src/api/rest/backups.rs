@@ -6,7 +6,7 @@ use serde::Serialize;
 use crate::api::rest::response::ok;
 use crate::error::AppError;
 use crate::middleware::auth::caller_or_unauthorized;
-use crate::services::auth::CallerIdentity;
+use crate::services::auth::{CallerIdentity, SubjectType};
 use crate::services::backup_service::{self, BackupConfig};
 
 #[derive(Serialize)]
@@ -28,7 +28,11 @@ pub async fn status(
     Extension(cfg): Extension<BackupConfig>,
     caller: Option<Extension<CallerIdentity>>,
 ) -> Result<Response, AppError> {
-    caller_or_unauthorized(caller)?;
+    // Users only: a guest share link must not learn about the server
+    // (error messages can carry filesystem paths).
+    if caller_or_unauthorized(caller)?.subject_type != SubjectType::User {
+        return Err(AppError::Unauthorized("INVALID_ACCESS_TOKEN".into()));
+    }
     let status = backup_service::read_status(&cfg.backup_dir);
     Ok(ok(BackupStatusView {
         configured: cfg.passphrase.is_some(),

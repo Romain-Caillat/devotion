@@ -1,0 +1,7 @@
+target
+node_modules
+front
+src-tauri
+uploads
+backups
+.env

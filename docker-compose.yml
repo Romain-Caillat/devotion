@@ -22,9 +22,23 @@ services:
     environment:
       DATABASE_URL: postgres://devotion:${POSTGRES_PASSWORD:-devotion_dev}@postgres:5432/devotion
       PORT: "3333"
+      DEVOTION_TOKEN_HMAC_KEY: ${DEVOTION_TOKEN_HMAC_KEY:-}
+      # Automatic encrypted backups. Without a passphrase nothing is
+      # backed up and the app says so. Losing the passphrase makes every
+      # backup unreadable: keep it somewhere other than this machine.
+      DEVOTION_BACKUP_PASSPHRASE: ${DEVOTION_BACKUP_PASSPHRASE:-}
+      DEVOTION_BACKUP_INTERVAL_HOURS: ${DEVOTION_BACKUP_INTERVAL_HOURS:-24}
+      DEVOTION_BACKUP_KEEP: ${DEVOTION_BACKUP_KEEP:-14}
+    volumes:
+      - uploads:/data/uploads
+      # Point this at a disk other than the one holding the database
+      # (NAS mount, USB drive, synced folder): a backup on the disk that
+      # dies does not help.
+      - ${DEVOTION_BACKUP_HOST_DIR:-./backups}:/backups
     depends_on:
       postgres:
         condition: service_healthy
 
 volumes:
   pgdata:
+  uploads:
