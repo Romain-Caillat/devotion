@@ -11,6 +11,7 @@ import {
 import {
   loginRequest,
   logoutRequest,
+  refreshAccessToken,
   refreshRequest,
   registerAuthBridge,
   type AuthUser,
@@ -111,12 +112,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const res = await refreshRequest()
       setSession(res.user, res.access_token)
       return res.access_token
-    } catch {
-      accessTokenRef.current = null
-      setState({ user: null, isAuthenticating: false, error: null })
+    } catch (err) {
+      // Only a refused refresh ends the session. A network failure (the
+      // server is restarting, the laptop is offline) keeps the user
+      // signed in; the next attempt will tell.
+      if ((err as { status?: number } | null)?.status === 401) {
+        accessTokenRef.current = null
+        setState({ user: null, isAuthenticating: false, error: null })
+      }
       return null
     }
   }, [setSession])
+
+  // The WebSocket connections (live editing, realtime) authenticate
+  // with the access token at connect time and cannot refresh it on a
+  // 401 like REST calls do. Renew it before its 15 minutes run out so a
+  // reconnect always carries a valid one.
+  const signedIn = state.user !== null
+  useEffect(() => {
+    if (!signedIn) return
+    const timer = setInterval(() => void refreshAccessToken(), 10 * 60 * 1000)
+    return () => clearInterval(timer)
+  }, [signedIn])
 
   const onUnauthenticated = useCallback(() => {
     accessTokenRef.current = null

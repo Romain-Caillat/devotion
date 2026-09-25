@@ -507,13 +507,18 @@ function App() {
         {/* Story 3.6 — sibling route bypasses <Layout> entirely so
          *  <Sidebar> / <SearchPalette> / Cmd+/+K key handlers never
          *  mount on the wall surface. Route specificity wins; the
-         *  catch-all `/*` below still owns every other path. */}
+         *  catch-all `/*` below still owns every other path.
+         *  The server refuses anonymous reads, so the wall asks for a
+         *  sign-in (once: the refresh cookie lasts 90 days) until
+         *  access/register-devices gives it a device token. */}
         <Route
           path="/wall/:id"
           element={
-            <Suspense fallback={<RouteFallback />}>
-              <WallView />
-            </Suspense>
+            <RequireAuth>
+              <Suspense fallback={<RouteFallback />}>
+                <WallView />
+              </Suspense>
+            </RequireAuth>
           }
         />
         {/* Story 4.4 — PUBLIC guest surface (no <RequireAuth>): no

@@ -5,6 +5,7 @@ import { WebsocketProvider } from 'y-websocket'
 import type { Awareness } from 'y-protocols/awareness'
 import { YjsPlugin } from '@platejs/yjs/react'
 import { registerProviderType } from '@platejs/yjs'
+import { currentAccessToken } from '@/lib/api'
 
 /**
  * Plate YjsPlugin wiring for Devotion.
@@ -53,9 +54,18 @@ class DevotionWebsocketProvider {
     this.document = doc
 
     // Disable auto-connect so YjsPlugin's explicit connect() call is the trigger.
+    // The access token rides the upgrade URL (WebSocket has no header
+    // channel). y-websocket rebuilds the URL from `params` on every
+    // (re)connect, so a getter keeps it current across refreshes.
+    const params = {} as Record<string, string>
+    Object.defineProperty(params, 'access_token', {
+      enumerable: true,
+      get: () => currentAccessToken() ?? '',
+    })
     this.ws = new WebsocketProvider(options.url, options.room, doc, {
       connect: false,
       awareness,
+      params,
     })
 
     this.ws.on('status', (event: { status: string }) => {

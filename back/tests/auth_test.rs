@@ -483,11 +483,12 @@ async fn logout_without_auth_header_returns_204() {
 }
 
 // ============================================================
-// AC6 — CallerIdentity middleware (loose by default)
+// AC6 — CallerIdentity middleware (strict since
+// access/enforce-write-authorization)
 // ============================================================
 
 #[tokio::test]
-async fn middleware_request_without_auth_header_proceeds_without_caller() {
+async fn middleware_request_without_auth_header_is_refused() {
     let Some(pool) = connect_pool("auth").await else {
         return;
     };
@@ -498,9 +499,7 @@ async fn middleware_request_without_auth_header_proceeds_without_caller() {
         .body(Body::empty())
         .unwrap();
     let res = app.oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let json = read_json(res).await;
-    assert_eq!(json["anonymous"], serde_json::Value::Bool(true));
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

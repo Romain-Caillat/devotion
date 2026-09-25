@@ -33,8 +33,11 @@ const MAX_BODY_BYTES: usize = 512 * 1024;
 /// CGNAT, or cloud metadata ranges. Set `DEVOTION_UNFURL_ALLOW_PRIVATE=true`
 /// to disable these checks in trusted self-hosted environments.
 pub async fn unfurl_url(
+    access: super::access::Access,
     axum::extract::Query(query): axum::extract::Query<UnfurlQuery>,
 ) -> Result<impl IntoResponse, AppError> {
+    // The server fetches the URL itself: never on behalf of a stranger.
+    access.user_id()?;
     let raw_url = query.url.trim();
     if raw_url.len() > 2048 {
         return Err(AppError::ValidationError("URL too long".into()));

@@ -368,49 +368,23 @@ describe('App', () => {
     }
   })
 
-  it('/wall/:id remains accessible without user auth (Story 4.5 territory)', async () => {
+  // access/enforce-write-authorization — the server refuses anonymous
+  // reads, so a signed-out wall goes through the login screen (until
+  // access/register-devices gives walls a device token).
+  it('/wall/:id asks a signed-out visitor to log in', async () => {
     mockAuthState.user = null
     mockAuthState.isAuthenticated = false
-    const apiAny = api as unknown as { getPage?: ReturnType<typeof vi.fn> }
-    apiAny.getPage = vi.fn().mockResolvedValue({
-      id: 'wall-d',
-      type: 'dashboard',
-      parentId: null,
-      sortOrder: 0,
-      version: 1,
-      properties: { title: 'Kitchen', layout: [] },
-      encryptionTier: 4,
-      alive: true,
-      createdBy: null,
-      updatedBy: null,
-      createdAt: '2026-04-29T00:00:00Z',
-      updatedAt: '2026-04-29T00:00:00Z',
-    })
     const originalPath = window.location.pathname
     window.history.pushState({}, '', '/wall/wall-d')
     try {
       renderApp()
-      // Wall route renders even when user is null; the user-token auth
-      // doesn't gate it (Story 4.5 device-token will).
-      await waitFor(
-        () => {
-          expect(
-            screen.getByRole('heading', { level: 1, name: /kitchen/i }),
-          ).toBeInTheDocument()
-        },
-        { timeout: 10000 },
-      )
-      // The login form must NOT have rendered.
-      expect(
-        screen.queryByRole('button', { name: /^log in$/i }),
-      ).not.toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: /^log in$/i })).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { level: 1, name: /kitchen/i })).not.toBeInTheDocument()
     } finally {
       window.history.pushState({}, '', originalPath)
       document.documentElement.classList.remove('wall')
     }
-    // The lazy wall chunk can take seconds to load on a busy machine;
-    // the default 5 s test timeout would fire before the wait above.
-  }, 15000)
+  })
 
   // ============================================================
   // Story 3.6 — `/wall/:id` is registered as a sibling of the catch-all

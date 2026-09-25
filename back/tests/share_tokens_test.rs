@@ -699,16 +699,14 @@ async fn middleware_invalid_share_token_returns_401() {
 }
 
 #[tokio::test]
-async fn middleware_no_token_proceeds_loose() {
+async fn middleware_no_token_is_refused() {
     let Some(pool) = setup_pool().await else { return };
     let app = guest_router(pool);
     let res = app
         .oneshot(Request::builder().uri("/api/whoami").body(Body::empty()).unwrap())
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let json = read_json(res).await;
-    assert_eq!(json["anonymous"], true);
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

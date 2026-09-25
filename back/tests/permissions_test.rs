@@ -195,13 +195,14 @@ async fn build_from_db_returns_a_graph_without_panicking() {
 }
 
 #[tokio::test]
-async fn build_from_db_populates_parents_from_alive_blocks_only() {
+async fn build_from_db_keeps_trashed_blocks_in_the_parents_map() {
     let Some(pool) = setup_pool().await else {
         return;
     };
     let parent = insert_block(&pool, "page", None).await;
     let child = insert_block(&pool, "page", Some(parent)).await;
-    // Soft-delete the child; the build should NOT include it.
+    // Soft-delete the child: a running server keeps it in the graph, so
+    // a rebuilt one must too, or the trash could not list or restore it.
     sqlx::query("UPDATE blocks SET alive = false WHERE id = $1")
         .bind(child)
         .execute(&pool)
@@ -211,8 +212,8 @@ async fn build_from_db_populates_parents_from_alive_blocks_only() {
     assert_eq!(graph.parent_of(parent).await, Some(None));
     assert_eq!(
         graph.parent_of(child).await,
-        None,
-        "trashed block must NOT be in the parents map"
+        Some(Some(parent)),
+        "a trashed block keeps its place in the parents map"
     );
     cleanup_block(&pool, child).await;
     cleanup_block(&pool, parent).await;

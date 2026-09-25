@@ -1,6 +1,6 @@
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Path, State};
 use axum::response::IntoResponse;
 use devotion_shared::models::property::{
     BehavioralTag, Decorator, OptionColor, SelectOption, SemanticTag,
@@ -11,10 +11,9 @@ use sqlx::PgPool;
 use std::str::FromStr;
 use uuid::Uuid;
 
+use super::access::Access;
 use super::response::{created, ok};
 use crate::error::AppError;
-use crate::services::auth::CallerIdentity;
-use crate::services::permission_service::PermissionGraphExt;
 use crate::services::{collection_service, view_service};
 
 const MAX_TAG_ARRAY_LEN: usize = 32;
@@ -47,13 +46,15 @@ pub struct CreateDatabaseBody {
 /// the parent validation (must be an alive `page` block, else `NotFound`).
 pub async fn create_database(
     State(pool): State<PgPool>,
-    caller: Option<Extension<CallerIdentity>>,
-    permission_graph: Option<Extension<PermissionGraphExt>>,
+    access: Access,
     body: Option<Json<CreateDatabaseBody>>,
 ) -> Result<impl IntoResponse, AppError> {
-    let created_by = caller.as_ref().map(|c| c.subject_id);
-    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
+    let created_by = Some(access.user_id()?);
+    let graph = Some(access.graph.as_ref());
     let parent_id = body.and_then(|Json(b)| b.parent_id);
+    if let Some(parent) = parent_id {
+        access.write(parent).await?;
+    }
     let block = collection_service::create_database(&pool, created_by, graph, parent_id).await?;
     Ok(created(block))
 }
@@ -232,9 +233,11 @@ fn rejection_to_app_error(rejection: JsonRejection) -> AppError {
 pub async fn add_property(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
+    access: Access,
     body: Result<Json<AddPropertyBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.write(id).await?;
     let (semantic_tags, decorators, behavioral_tags) =
         parse_all_tags(&body.semantic_tags, &body.decorators, &body.behavioral_tags)?;
     let options: Vec<SelectOption> = body
@@ -271,9 +274,11 @@ pub async fn add_property(
 pub async fn update_property_tags(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
+    access: Access,
     body: Result<Json<UpdatePropertyTagsBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.write(id).await?;
     let (semantic_tags, decorators, behavioral_tags) =
         parse_all_tags(&body.semantic_tags, &body.decorators, &body.behavioral_tags)?;
 
@@ -302,9 +307,11 @@ pub async fn update_property_tags(
 pub async fn update_property_options(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
+    access: Access,
     body: Result<Json<UpdatePropertyOptionsBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.write(id).await?;
     let options: Vec<SelectOption> = body
         .options
         .into_iter()
@@ -364,11 +371,12 @@ pub struct UpdateEntryValuesBody {
 pub async fn create_entry(
     State(pool): State<PgPool>,
     Path(collection_id): Path<Uuid>,
-    permission_graph: Option<Extension<PermissionGraphExt>>,
+    access: Access,
     body: Result<Json<CreateEntryBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
-    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
+    access.write(collection_id).await?;
+    let graph = Some(access.graph.as_ref());
     let block = collection_service::create_entry(
         &pool,
         collection_id,
@@ -391,9 +399,11 @@ pub async fn create_entry(
 pub async fn update_entry_values(
     State(pool): State<PgPool>,
     Path(entry_id): Path<Uuid>,
+    access: Access,
     body: Result<Json<UpdateEntryValuesBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.write(entry_id).await?;
     let block = collection_service::update_entry_values(&pool, entry_id, body.values).await?;
     Ok(ok(block))
 }
@@ -438,9 +448,11 @@ pub struct UpdateViewConfigBody {
 pub async fn update_view_config(
     State(pool): State<PgPool>,
     Path(view_id): Path<Uuid>,
+    access: Access,
     body: Result<Json<UpdateViewConfigBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.write(view_id).await?;
     let config = ViewConfig {
         view_type: body.view_type,
         filters: body.filters,
@@ -478,9 +490,11 @@ pub struct UpdateActiveViewBody {
 pub async fn update_active_view(
     State(pool): State<PgPool>,
     Path(collection_id): Path<Uuid>,
+    access: Access,
     body: Result<Json<UpdateActiveViewBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.write(collection_id).await?;
     let block =
         view_service::set_collection_active_view_type(&pool, collection_id, body.active_view_type)
             .await?;

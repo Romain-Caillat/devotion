@@ -255,6 +255,31 @@ async function rawFetch(
   })
 }
 
+/**
+ * The current in-memory access token, for the two WebSocket routes
+ * (live editing, realtime) whose browser API cannot send headers: they
+ * pass it as `?access_token=` on the upgrade request.
+ */
+export function currentAccessToken(): string | null {
+  return authBridge?.getAccessToken() ?? null
+}
+
+/**
+ * Refresh the access token, sharing any refresh already in flight
+ * (refresh tokens are single-use: two parallel refreshes would log the
+ * user out).
+ */
+export async function refreshAccessToken(): Promise<string | null> {
+  if (!authBridge) return null
+  const bridge = authBridge
+  if (!inflightRefresh) {
+    inflightRefresh = bridge.refresh().finally(() => {
+      inflightRefresh = null
+    })
+  }
+  return inflightRefresh
+}
+
 async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
   let response = await rawFetch(url, options)
 

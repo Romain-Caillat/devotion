@@ -73,44 +73,29 @@ fn permission_graph_from_ctx<'a>(
     })
 }
 
-/// Story 4.4 — guest scope gate for a SINGLE block id. For a `Guest`
-/// caller, enforces the share-token scope (404-on-deny, Gap #13). For
-/// `User` callers or unauthenticated requests this is a no-op — the
-/// User-path strict gate is Story 4.3b'. Keeps the existing
-/// (unauthenticated) test surface green while lighting up the guest
-/// read path.
-async fn guest_gate_single(ctx: &Context<'_>, block_id: Uuid) -> async_graphql::Result<()> {
-    let Some(caller) = caller_from_ctx(ctx) else {
-        return Ok(());
-    };
-    if caller.subject_type != SubjectType::Guest {
-        return Ok(());
-    }
+/// Read gate for a SINGLE block id: an identity is required, and it
+/// must be able to read the block (users through their tuples, guests
+/// through their share scope). 404-on-deny, Gap #13.
+async fn read_gate_single(ctx: &Context<'_>, block_id: Uuid) -> async_graphql::Result<()> {
+    let caller = require_caller(ctx)?;
     let graph = permission_graph_from_ctx(ctx)?;
     permission_service::ensure_can_read(graph.as_ref(), caller, block_id)
         .await
         .map_err(app_error_to_gql)
 }
 
-/// Story 4.4 — guest scope filter for a LIST of blocks. For a `Guest`
-/// caller, drops every block outside the share-token scope. For `User`
-/// / unauthenticated callers the list is returned unchanged.
-async fn guest_filter_blocks(
+/// Read filter for a LIST of blocks: what the caller cannot read is
+/// dropped, never reported.
+async fn read_filter_blocks(
     ctx: &Context<'_>,
     rows: Vec<BlockObject>,
 ) -> async_graphql::Result<Vec<BlockObject>> {
-    let Some(caller) = caller_from_ctx(ctx) else {
-        return Ok(rows);
-    };
-    if caller.subject_type != SubjectType::Guest {
-        return Ok(rows);
-    }
+    let caller = require_caller(ctx)?;
     let graph = permission_graph_from_ctx(ctx)?;
-    let scope = caller.scoped_blocks.clone().unwrap_or_default();
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
         if let Ok(uuid) = r.id.parse::<Uuid>()
-            && graph.can_guest_access(&scope, uuid).await
+            && permission_service::ensure_can_read(graph.as_ref(), caller, uuid).await.is_ok()
         {
             out.push(r);
         }
@@ -169,7 +154,7 @@ impl QueryRoot {
         let uuid = id
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid block ID"))?;
-        guest_gate_single(ctx, uuid).await?;
+        read_gate_single(ctx, uuid).await?;
         let row = blocks::get_block(pool, uuid)
             .await
             .map_err(app_error_to_gql)?;
@@ -183,7 +168,7 @@ impl QueryRoot {
             .await
             .map_err(app_error_to_gql)?;
         let blocks: Vec<BlockObject> = rows.into_iter().map(Into::into).collect();
-        guest_filter_blocks(ctx, blocks).await
+        read_filter_blocks(ctx, blocks).await
     }
 
     /// Story 2.3 + 2.4: list the direct page-typed children of a
@@ -208,7 +193,7 @@ impl QueryRoot {
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
 
-        guest_gate_single(ctx, uuid).await?;
+        read_gate_single(ctx, uuid).await?;
         let config = to_view_config(filters, sorts, group_by);
         let rows = crate::services::view_service::list_filtered_entries(pool, uuid, &config)
             .await
@@ -234,7 +219,7 @@ impl QueryRoot {
         let uuid = collection_id
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
-        guest_gate_single(ctx, uuid).await?;
+        read_gate_single(ctx, uuid).await?;
         let row = crate::services::view_service::get_or_create_default_view(pool, uuid)
             .await
             .map_err(app_error_to_gql)?;
@@ -258,7 +243,7 @@ impl QueryRoot {
         let uuid = collection_id
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
-        guest_gate_single(ctx, uuid).await?;
+        read_gate_single(ctx, uuid).await?;
         // Type-check the parent first so we surface NOT_FOUND for
         // non-collection ids instead of returning an empty list (which
         // would silently mask the bug).
@@ -290,7 +275,7 @@ impl QueryRoot {
         let uuid = collection_id
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
-        guest_gate_single(ctx, uuid).await?;
+        read_gate_single(ctx, uuid).await?;
         let row = crate::services::view_service::get_or_create_collection_view_by_view_type(
             pool,
             uuid,
@@ -333,7 +318,7 @@ impl QueryRoot {
         let uuid = collection_id
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
-        guest_gate_single(ctx, uuid).await?;
+        read_gate_single(ctx, uuid).await?;
         // Defence-in-depth: cap at 50 here even though `search_collection_entries`
         // also clamps. A request with `limit: 1000` should be rejected, not
         // silently truncated, so the client surfaces a real error.
@@ -406,7 +391,7 @@ impl QueryRoot {
             .await
             .map_err(app_error_to_gql)?;
         let blocks: Vec<BlockObject> = rows.into_iter().map(Into::into).collect();
-        guest_filter_blocks(ctx, blocks).await
+        read_filter_blocks(ctx, blocks).await
     }
 
     /// Story 4.4 — anchor + scope for the CURRENT request's guest
@@ -763,21 +748,36 @@ impl SubscriptionRoot {
                 // the HTTP layer (the next query 401s and tears down the
                 // page); the per-event scope filter is stable across the
                 // token's life.
-                let allowed = match caller.subject_type {
-                    SubjectType::Guest => {
-                        graph
-                            .can_guest_access(
-                                caller.scoped_blocks.as_deref().unwrap_or(&[]),
-                                block_id,
-                            )
-                            .await
-                    }
-                    _ => {
-                        graph
-                            .can_access(caller.subject_id, block_id, Relation::Viewer)
-                            .await
+                let check = || async {
+                    match caller.subject_type {
+                        SubjectType::Guest => {
+                            graph
+                                .can_guest_access(
+                                    caller.scoped_blocks.as_deref().unwrap_or(&[]),
+                                    block_id,
+                                )
+                                .await
+                        }
+                        _ => {
+                            graph
+                                .can_access(caller.subject_id, block_id, Relation::Viewer)
+                                .await
+                        }
                     }
                 };
+                let mut allowed = check().await;
+                // A new block's NOTIFY fires when its row commits, just
+                // before the creator's owner tuple reaches the graph:
+                // give it a moment instead of dropping every INSERT.
+                if !allowed && event.event_type == "INSERT" {
+                    for _ in 0..10 {
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                        if check().await {
+                            allowed = true;
+                            break;
+                        }
+                    }
+                }
                 if allowed {
                     Some(BlockChangeEventObject::from(event))
                 } else {

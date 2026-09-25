@@ -195,20 +195,20 @@ pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     Ok(rows)
 }
 
-/// Story 4.2 — read every alive block's `(id, parent_id)` for the
-/// `PermissionGraph::build_from_db` boot-time graph builder. Mirrors the
-/// `alive = true` filter from `list_page_tree`; trashed blocks are
-/// re-added to the graph on `restore_page` (no observable inheritance
-/// while in the trash). The result set is small in v1 (single-user
-/// deployment, ~hundreds of blocks); a streaming variant is deferred
-/// until block counts justify it.
-pub async fn list_alive_block_parent_pairs(
+/// Story 4.2 — read every block's `(id, parent_id)` for the
+/// `PermissionGraph::build_from_db` boot-time graph builder. Trashed
+/// blocks are included: a running server keeps them in the graph after
+/// a soft delete, so a restart must too — otherwise a trashed page that
+/// inherits its access (no tuple of its own) becomes unreadable, and
+/// the trash can neither list nor restore it. The result set is small
+/// in v1 (~hundreds of blocks); a streaming variant is deferred until
+/// block counts justify it.
+pub async fn list_block_parent_pairs(
     pool: &PgPool,
 ) -> Result<Vec<(Uuid, Option<Uuid>)>, AppError> {
-    let rows: Vec<(Uuid, Option<Uuid>)> =
-        sqlx::query_as("SELECT id, parent_id FROM blocks WHERE alive = true")
-            .fetch_all(pool)
-            .await?;
+    let rows: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as("SELECT id, parent_id FROM blocks")
+        .fetch_all(pool)
+        .await?;
     Ok(rows)
 }
 

@@ -1,5 +1,5 @@
 use axum::Json;
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use devotion_shared::models::widget::WidgetType;
@@ -7,28 +7,17 @@ use serde::Deserialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::access::Access;
 use super::response::{created, ok};
 use crate::error::AppError;
-use crate::services::auth::CallerIdentity;
-use crate::services::permission_service::PermissionGraphExt;
 use crate::services::{block_service, widget_service};
-
-/// Story 4.2 — extract `created_by` from the optional `CallerIdentity`
-/// extension. Returns `None` on the loose path (test routers, or
-/// production requests with no Bearer token); returns `Some(user_id)`
-/// once Story 4.3 wires the strict-auth gate.
-fn caller_user_id(caller: &Option<Extension<CallerIdentity>>) -> Option<Uuid> {
-    caller.as_ref().map(|c| c.subject_id)
-}
 
 pub async fn create_page(
     State(pool): State<PgPool>,
-    caller: Option<Extension<CallerIdentity>>,
-    permission_graph: Option<Extension<PermissionGraphExt>>,
+    access: Access,
 ) -> Result<impl IntoResponse, AppError> {
-    let created_by = caller_user_id(&caller);
-    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
-    let block = block_service::create_page(&pool, created_by, graph).await?;
+    let created_by = Some(access.user_id()?);
+    let block = block_service::create_page(&pool, created_by, Some(access.graph.as_ref())).await?;
     Ok(created(block))
 }
 
@@ -43,11 +32,10 @@ pub async fn create_page(
 /// resolve true for the creator.
 pub async fn create_dashboard(
     State(pool): State<PgPool>,
-    caller: Option<Extension<CallerIdentity>>,
-    permission_graph: Option<Extension<PermissionGraphExt>>,
+    access: Access,
 ) -> Result<impl IntoResponse, AppError> {
-    let created_by = caller_user_id(&caller);
-    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
+    let created_by = Some(access.user_id()?);
+    let graph = Some(access.graph.as_ref());
     let block = block_service::create_dashboard(&pool, created_by, graph).await?;
     Ok(created(block))
 }
@@ -55,7 +43,9 @@ pub async fn create_dashboard(
 pub async fn get_block(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
+    access: Access,
 ) -> Result<impl IntoResponse, AppError> {
+    access.read(id).await?;
     let block = block_service::get_block(&pool, id).await?;
     Ok(ok(block))
 }
@@ -68,8 +58,10 @@ pub struct UpdateBlockBody {
 pub async fn update_block(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
+    access: Access,
     Json(body): Json<UpdateBlockBody>,
 ) -> Result<impl IntoResponse, AppError> {
+    access.write(id).await?;
     let block = block_service::update_block_properties(&pool, id, body.properties).await?;
     Ok(ok(block))
 }
@@ -77,13 +69,19 @@ pub async fn update_block(
 pub async fn delete_block(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
+    access: Access,
 ) -> Result<impl IntoResponse, AppError> {
+    access.write(id).await?;
     block_service::delete_block(&pool, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn list_page_tree(State(pool): State<PgPool>) -> Result<impl IntoResponse, AppError> {
+pub async fn list_page_tree(
+    State(pool): State<PgPool>,
+    access: Access,
+) -> Result<impl IntoResponse, AppError> {
     let pages = block_service::list_page_tree(&pool).await?;
+    let pages = access.visible(pages, |b| b.id).await;
     Ok(ok(pages))
 }
 
@@ -101,57 +99,70 @@ pub struct SearchQuery {
 
 pub async fn search_pages(
     State(pool): State<PgPool>,
+    access: Access,
     axum::extract::Query(query): axum::extract::Query<SearchQuery>,
 ) -> Result<impl IntoResponse, AppError> {
     let q = query.q.unwrap_or_default();
     let pages = block_service::search_pages(&pool, &q).await?;
+    let pages = access.visible(pages, |b| b.id).await;
     Ok(ok(pages))
 }
 
-pub async fn list_trashed_pages(State(pool): State<PgPool>) -> Result<impl IntoResponse, AppError> {
+pub async fn list_trashed_pages(
+    State(pool): State<PgPool>,
+    access: Access,
+) -> Result<impl IntoResponse, AppError> {
     let pages = block_service::list_trashed_pages(&pool).await?;
+    let pages = access.visible(pages, |b| b.id).await;
     Ok(ok(pages))
 }
 
 pub async fn restore_page(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
-    permission_graph: Option<Extension<PermissionGraphExt>>,
+    access: Access,
 ) -> Result<impl IntoResponse, AppError> {
-    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
-    let block = block_service::restore_page(&pool, id, graph).await?;
+    access.write(id).await?;
+    let block = block_service::restore_page(&pool, id, Some(access.graph.as_ref())).await?;
     Ok(ok(block))
 }
 
+/// Deleting for good is the owner's call, not any editor's.
 pub async fn permanent_delete_block(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
-    permission_graph: Option<Extension<PermissionGraphExt>>,
+    access: Access,
 ) -> Result<impl IntoResponse, AppError> {
-    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
-    block_service::permanent_delete_block(&pool, id, graph).await?;
+    access.own(id).await?;
+    block_service::permanent_delete_block(&pool, id, Some(access.graph.as_ref())).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The copy lands next to the source, so it takes write access there.
 pub async fn duplicate_page(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
-    caller: Option<Extension<CallerIdentity>>,
-    permission_graph: Option<Extension<PermissionGraphExt>>,
+    access: Access,
 ) -> Result<impl IntoResponse, AppError> {
-    let created_by = caller_user_id(&caller);
-    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
-    let block = block_service::duplicate_page(&pool, id, created_by, graph).await?;
+    let created_by = Some(access.user_id()?);
+    access.write(id).await?;
+    let block =
+        block_service::duplicate_page(&pool, id, created_by, Some(access.graph.as_ref())).await?;
     Ok(created(block))
 }
 
+/// Moving writes both the page and its new parent.
 pub async fn move_page(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
-    permission_graph: Option<Extension<PermissionGraphExt>>,
+    access: Access,
     Json(body): Json<MovePageBody>,
 ) -> Result<impl IntoResponse, AppError> {
-    let graph = permission_graph.as_ref().map(|ext| ext.0.as_ref());
+    access.write(id).await?;
+    if let Some(parent) = body.parent_id {
+        access.write(parent).await?;
+    }
+    let graph = Some(access.graph.as_ref());
     let block =
         block_service::move_page(&pool, id, body.parent_id, body.sort_order, graph).await?;
     Ok(ok(block))
@@ -201,8 +212,15 @@ pub struct PatchWidgetBody {
 pub async fn add_widget(
     State(pool): State<PgPool>,
     Path(dashboard_id): Path<Uuid>,
+    access: Access,
     Json(body): Json<AddWidgetBody>,
 ) -> Result<impl IntoResponse, AppError> {
+    access.write(dashboard_id).await?;
+    // A widget displays its source: pointing it at a database the
+    // caller cannot read would leak that database on the dashboard.
+    if let Some(source) = body.data_source_id {
+        access.read(source).await?;
+    }
     let block = widget_service::add_widget(
         &pool,
         dashboard_id,
@@ -219,8 +237,10 @@ pub async fn add_widget(
 pub async fn patch_widget(
     State(pool): State<PgPool>,
     Path((dashboard_id, widget_id)): Path<(Uuid, Uuid)>,
+    access: Access,
     Json(body): Json<PatchWidgetBody>,
 ) -> Result<impl IntoResponse, AppError> {
+    access.write(dashboard_id).await?;
     // Map `serde_json::Value` → `Option<Option<Uuid>>` for dataSourceId.
     let parsed_source: Option<Option<Uuid>> = match body.data_source_id {
         None => None,
@@ -237,6 +257,9 @@ pub async fn patch_widget(
         }
     };
 
+    if let Some(Some(source)) = parsed_source {
+        access.read(source).await?;
+    }
     let block = widget_service::patch_widget(
         &pool,
         dashboard_id,
@@ -254,7 +277,9 @@ pub async fn patch_widget(
 pub async fn remove_widget(
     State(pool): State<PgPool>,
     Path((dashboard_id, widget_id)): Path<(Uuid, Uuid)>,
+    access: Access,
 ) -> Result<impl IntoResponse, AppError> {
+    access.write(dashboard_id).await?;
     widget_service::remove_widget(&pool, dashboard_id, widget_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -289,8 +314,10 @@ pub struct PatchLayoutEntry {
 pub async fn patch_layout(
     State(pool): State<PgPool>,
     Path(dashboard_id): Path<Uuid>,
+    access: Access,
     Json(body): Json<PatchLayoutBody>,
 ) -> Result<impl IntoResponse, AppError> {
+    access.write(dashboard_id).await?;
     let patches = body
         .widgets
         .into_iter()

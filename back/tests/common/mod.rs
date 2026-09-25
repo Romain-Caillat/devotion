@@ -79,3 +79,54 @@ pub async fn read_json(response: axum::response::Response) -> serde_json::Value 
         .expect("read response body");
     serde_json::from_slice(&body).expect("decode response as JSON")
 }
+
+/// access/enforce-write-authorization — the fixed identity integration
+/// tests act as. Blocks created through the API are owned by it (the
+/// real auto-owner-on-create path), so ordinary tests exercise the real
+/// gates without each one minting a user.
+pub const TEST_USER_ID: uuid::Uuid = uuid::Uuid::from_u128(0x7e57_0000_0000_4000_8000_0000_0000_0001);
+
+pub fn test_user() -> devotion_back::services::auth::CallerIdentity {
+    user_identity(TEST_USER_ID)
+}
+
+pub fn user_identity(id: uuid::Uuid) -> devotion_back::services::auth::CallerIdentity {
+    use devotion_back::services::auth::{CallerIdentity, DeviceLevel, SubjectType};
+    CallerIdentity {
+        subject_id: id,
+        subject_type: SubjectType::User,
+        device_id: None,
+        device_level: DeviceLevel::Trusted,
+        allowed_databases: None,
+        allowed_dashboards: None,
+        allowed_actions: None,
+        scoped_blocks: None,
+        expires_at: None,
+    }
+}
+
+/// Wrap a test router so every request carries `test_user()` (unless the
+/// test set its own identity) and a permission graph rebuilt from the
+/// database — so ownership written by one request is seen by the next,
+/// exactly like the server's long-lived graph.
+pub fn as_test_user(router: axum::Router, pool: PgPool) -> axum::Router {
+    use axum::extract::Request;
+    use axum::middleware::Next;
+    use devotion_back::services::auth::CallerIdentity;
+    use devotion_back::services::permission_service::{PermissionGraph, PermissionGraphExt};
+    router.layer(axum::middleware::from_fn(move |mut req: Request, next: Next| {
+        let pool = pool.clone();
+        async move {
+            if req.extensions().get::<CallerIdentity>().is_none() {
+                req.extensions_mut().insert(test_user());
+            }
+            if req.extensions().get::<PermissionGraphExt>().is_none() {
+                let graph = PermissionGraph::build_from_db(&pool)
+                    .await
+                    .expect("build permission graph");
+                req.extensions_mut().insert::<PermissionGraphExt>(std::sync::Arc::new(graph));
+            }
+            next.run(req).await
+        }
+    }))
+}

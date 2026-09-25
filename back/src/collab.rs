@@ -101,19 +101,26 @@ impl Default for CollabHub {
 }
 
 /// Axum handler: upgrade the connection to a WebSocket and subscribe it to
-/// the room for the given page.
+/// the room for the given page. Joining a room means reading the page
+/// live AND writing to it (the owner's client autosaves what peers type),
+/// so it takes write access; share-link guests never join.
 pub async fn collab_ws_handler(
     ws: WebSocketUpgrade,
     Path(page_id): Path<Uuid>,
     State(hub): State<CollabHub>,
-) -> impl IntoResponse {
+    access: crate::api::rest::access::Access,
+) -> Result<axum::response::Response, crate::error::AppError> {
+    access.user_id()?;
+    access.write(page_id).await?;
     // Join inside the upgrade so a failed handshake never leaves a peer
     // counted.
-    ws.on_upgrade(move |socket| async move {
-        let bcast = hub.join(page_id).await;
-        peer(socket, bcast).await;
-        hub.leave(page_id);
-    })
+    Ok(ws
+        .on_upgrade(move |socket| async move {
+            let bcast = hub.join(page_id).await;
+            peer(socket, bcast).await;
+            hub.leave(page_id);
+        })
+        .into_response())
 }
 
 /// Runs one peer: splits the socket into sink/stream, subscribes it to the

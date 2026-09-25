@@ -153,7 +153,7 @@ impl PermissionGraph {
     /// fan-out into the inner maps. Idempotent: calling it twice
     /// produces two independent graphs with identical contents.
     pub async fn build_from_db(pool: &PgPool) -> Result<Self, AppError> {
-        let parent_pairs = db::blocks::list_alive_block_parent_pairs(pool).await?;
+        let parent_pairs = db::blocks::list_block_parent_pairs(pool).await?;
         let tuple_rows = db::permissions::list_all_tuples(pool).await?;
         let group_pairs = db::permissions::list_group_memberships(pool).await?;
 
@@ -973,6 +973,33 @@ pub async fn ensure_can_read(
         Ok(())
     } else {
         Err(AppError::NotFound("Block not found".into()))
+    }
+}
+
+/// Role gate for any relation, with the Gap #13 discriminator: a user
+/// who can at least see the block learns it exists (403
+/// `INSUFFICIENT_ROLE`); anyone else gets the same 404 as a stranger.
+/// Guests only ever read (`Viewer`), inside their share scope.
+pub async fn ensure_role(
+    graph: &PermissionGraph,
+    caller: &CallerIdentity,
+    block_id: Uuid,
+    required: Relation,
+) -> Result<(), AppError> {
+    if required == Relation::Viewer {
+        return ensure_can_read(graph, caller, block_id).await;
+    }
+    match caller.subject_type {
+        SubjectType::User => {
+            if graph.can_access(caller.subject_id, block_id, required).await {
+                Ok(())
+            } else if graph.can_access(caller.subject_id, block_id, Relation::Viewer).await {
+                Err(AppError::Forbidden("INSUFFICIENT_ROLE".into()))
+            } else {
+                Err(AppError::NotFound("Block not found".into()))
+            }
+        }
+        SubjectType::Guest | SubjectType::Device => Err(AppError::NotFound("Block not found".into())),
     }
 }
 

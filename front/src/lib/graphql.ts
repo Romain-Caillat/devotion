@@ -1,5 +1,6 @@
 import { Client, cacheExchange, fetchExchange, subscriptionExchange } from 'urql'
 import { createClient as createWSClient } from 'graphql-ws'
+import { currentAccessToken } from './api'
 
 // Story 4.4 — guest share-token registry. `<GuestView>` calls
 // `setGuestToken(raw)` on mount so every GraphQL request (HTTP + WS)
@@ -20,7 +21,10 @@ function buildWsUrl(): string {
   // Guest subscriptions ride the token in the WS upgrade query string
   // (graphql-ws has no header channel; the upgrade is a GET the axum
   // middleware inspects).
-  return guestToken ? `${base}?st=${encodeURIComponent(guestToken)}` : base
+  if (guestToken) return `${base}?st=${encodeURIComponent(guestToken)}`
+  // Signed-in users: the server refuses an unauthenticated upgrade.
+  const token = currentAccessToken()
+  return token ? `${base}?access_token=${encodeURIComponent(token)}` : base
 }
 
 const wsClient = createWSClient({

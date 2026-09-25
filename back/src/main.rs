@@ -158,10 +158,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 post(graphql_handler)
             }
         })
-        .route_service(
-            "/api/graphql/ws",
-            async_graphql_axum::GraphQLSubscription::new(schema.clone()),
-        )
+        .route("/api/graphql/ws", get(graphql_ws_handler))
         .route("/api/blocks/pages", post(api::rest::blocks::create_page))
         .route(
             "/api/blocks/pages/tree",
@@ -424,6 +421,28 @@ async fn graphql_handler(
     let caller_opt: Option<services::auth::CallerIdentity> = caller.map(|axum::Extension(c)| c);
     req = req.data::<Option<services::auth::CallerIdentity>>(caller_opt);
     schema.execute(req).await.into()
+}
+
+/// Subscriptions: the middleware authenticated the upgrade request
+/// (`?access_token=` or `?st=`); hand that identity to the resolvers the
+/// same way `graphql_handler` does, so `blockChanged` can filter events.
+async fn graphql_ws_handler(
+    schema: axum::Extension<api::graphql::DevotionSchema>,
+    caller: Option<axum::Extension<services::auth::CallerIdentity>>,
+    protocol: async_graphql_axum::GraphQLProtocol,
+    upgrade: axum::extract::WebSocketUpgrade,
+) -> axum::response::Response {
+    let caller_opt: Option<services::auth::CallerIdentity> = caller.map(|axum::Extension(c)| c);
+    let schema = schema.0.clone();
+    upgrade
+        .protocols(async_graphql::http::ALL_WEBSOCKET_PROTOCOLS)
+        .on_upgrade(move |stream| {
+            let mut data = async_graphql::Data::default();
+            data.insert(caller_opt);
+            async_graphql_axum::GraphQLWebSocket::new(stream, schema, protocol)
+                .with_data(data)
+                .serve()
+        })
 }
 
 #[cfg(debug_assertions)]

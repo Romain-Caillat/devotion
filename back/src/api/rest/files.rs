@@ -4,14 +4,20 @@ use axum::response::IntoResponse;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::access::Access;
 use super::response::created;
 use crate::error::AppError;
 use crate::services::file_service;
 
+/// Signed-in users only. Serving (`get_file`) stays open for now:
+/// `<img>` tags send no Authorization header, and file ids are random
+/// v4 UUIDs. `access/sign-file-urls` closes that.
 pub async fn upload_file(
     State(pool): State<PgPool>,
+    access: Access,
     mut multipart: Multipart,
 ) -> Result<impl IntoResponse, AppError> {
+    access.user_id()?;
     while let Some(field) = multipart
         .next_field()
         .await

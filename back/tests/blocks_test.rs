@@ -9,7 +9,7 @@ mod common;
 use common::{connect_pool, read_json};
 
 fn app(pool: PgPool) -> Router {
-    Router::new()
+    let router = Router::new()
         .route(
             "/api/blocks",
             axum::routing::post(devotion_back::api::rest::blocks::create_page),
@@ -45,7 +45,8 @@ fn app(pool: PgPool) -> Router {
             "/api/blocks/{id}/layout",
             axum::routing::patch(devotion_back::api::rest::blocks::patch_layout),
         )
-        .with_state(pool)
+        .with_state(pool.clone());
+    common::as_test_user(router, pool)
 }
 
 async fn setup_pool() -> Option<PgPool> {
@@ -91,7 +92,7 @@ async fn get_block_returns_created_page() {
         return;
     };
 
-    let block = devotion_back::services::block_service::create_page(&pool, None, None)
+    let block = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
 
@@ -117,7 +118,7 @@ async fn update_block_changes_title_and_bumps_version() {
         return;
     };
 
-    let block = devotion_back::services::block_service::create_page(&pool, None, None)
+    let block = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let original_version = block.version;
@@ -182,13 +183,13 @@ async fn list_page_tree_includes_dashboards() {
     };
 
     // Create one of each navigable kind so the tree returns three rows.
-    let _page = devotion_back::services::block_service::create_page(&pool, None, None)
+    let _page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
-    let _collection = devotion_back::services::collection_service::create_database(&pool, None, None, None)
+    let _collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
         .await
         .unwrap();
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
 
@@ -227,7 +228,7 @@ async fn dashboard_title_patch_round_trip() {
         return;
     };
 
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let original_version = dashboard.version;
@@ -263,7 +264,7 @@ async fn dashboard_layout_patch_accepts_array_only() {
         return;
     };
 
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let app = app(pool.clone());
@@ -303,7 +304,7 @@ async fn dashboard_layout_patch_accepts_array_only() {
 
     // Wrong block kind: setting `layout` on a page is rejected by
     // `validate_type_constraints`.
-    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let app3 = app_for_pool(pool);
@@ -337,7 +338,7 @@ fn app_for_pool(pool: PgPool) -> Router {
 #[tokio::test]
 async fn add_widget_appends_text_returns_updated_dashboard() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
 
@@ -375,10 +376,10 @@ async fn add_widget_appends_text_returns_updated_dashboard() {
 #[tokio::test]
 async fn add_widget_appends_list_with_collection_source() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
-    let coll = devotion_back::services::collection_service::create_database(&pool, None, None, None)
+    let coll = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
         .await
         .unwrap();
 
@@ -408,10 +409,15 @@ async fn add_widget_appends_list_with_collection_source() {
 #[tokio::test]
 async fn add_widget_rejects_text_with_data_source() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
 
+    // A real, readable source: the refusal must come from the widget
+    // type, not from the access check.
+    let source = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+        .await
+        .unwrap();
     let app = app(pool);
     let response = app
         .oneshot(
@@ -422,7 +428,7 @@ async fn add_widget_rejects_text_with_data_source() {
                 .body(Body::from(
                     serde_json::json!({
                         "type": "text",
-                        "dataSourceId": uuid::Uuid::new_v4()
+                        "dataSourceId": source.id
                     })
                     .to_string(),
                 ))
@@ -445,7 +451,7 @@ async fn add_widget_rejects_text_with_data_source() {
 #[tokio::test]
 async fn add_widget_rejects_list_without_data_source() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
 
@@ -464,12 +470,13 @@ async fn add_widget_rejects_list_without_data_source() {
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
-/// AC2 — pointing at a non-existent collection id surfaces the
-/// INVALID code so the frontend says "Selected database not found".
+/// AC2 — pointing at a non-existent collection id is refused. Since
+/// access/enforce-write-authorization it is a plain 404, the same as an
+/// existing database the caller cannot read.
 #[tokio::test]
 async fn add_widget_rejects_unknown_collection_id() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
 
@@ -491,25 +498,23 @@ async fn add_widget_rejects_unknown_collection_id() {
         )
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    let json = read_json(response).await;
-    assert_eq!(
-        json["error"]["code"],
-        "VALIDATION_ERROR_WIDGET_DATA_SOURCE_INVALID"
-    );
+    // access/enforce-write-authorization — an unknown source answers
+    // like an unreadable one (404), so the response never tells which
+    // ids exist.
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 
 /// AC3 — patching a widget's source updates the entry in place.
 #[tokio::test]
 async fn patch_widget_updates_data_source() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
-    let coll_a = devotion_back::services::collection_service::create_database(&pool, None, None, None)
+    let coll_a = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
         .await
         .unwrap();
-    let coll_b = devotion_back::services::collection_service::create_database(&pool, None, None, None)
+    let coll_b = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
         .await
         .unwrap();
     // Seed a List widget pointing at coll_a.
@@ -558,7 +563,7 @@ async fn patch_widget_updates_data_source() {
 #[tokio::test]
 async fn patch_widget_rejects_unknown_widget_id() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
 
@@ -574,7 +579,7 @@ async fn patch_widget_rejects_unknown_widget_id() {
                 ))
                 .header("content-type", "application/json")
                 .body(Body::from(
-                    serde_json::json!({ "dataSourceId": uuid::Uuid::new_v4() }).to_string(),
+                    serde_json::json!({ "dataSourceId": null }).to_string(),
                 ))
                 .unwrap(),
         )
@@ -590,7 +595,7 @@ async fn patch_widget_rejects_unknown_widget_id() {
 #[tokio::test]
 async fn remove_widget_removes_entry_idempotent() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let after_add = devotion_back::services::widget_service::add_widget(
@@ -675,7 +680,7 @@ async fn remove_widget_removes_entry_idempotent() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn add_widget_concurrent_appends_serialize() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let dashboard_id = dashboard.id;
@@ -730,7 +735,7 @@ async fn add_widget_concurrent_appends_serialize() {
 #[tokio::test]
 async fn add_widget_text_seeds_default_markdown_config() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
 
@@ -760,10 +765,10 @@ async fn add_widget_text_seeds_default_markdown_config() {
 #[tokio::test]
 async fn add_widget_metrics_seeds_default_count_config() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
-    let coll = devotion_back::services::collection_service::create_database(&pool, None, None, None)
+    let coll = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
         .await
         .unwrap();
 
@@ -802,10 +807,10 @@ async fn add_widget_metrics_seeds_default_count_config() {
 #[tokio::test]
 async fn add_widget_metrics_with_explicit_sum_validates_property() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
-    let coll = devotion_back::services::collection_service::create_database(&pool, None, None, None)
+    let coll = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
         .await
         .unwrap();
     // Add a Number column "Amount" to the collection schema.
@@ -856,10 +861,10 @@ async fn add_widget_metrics_with_explicit_sum_validates_property() {
 #[tokio::test]
 async fn add_widget_calendar_with_unknown_date_property_rejects() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
-    let coll = devotion_back::services::collection_service::create_database(&pool, None, None, None)
+    let coll = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
         .await
         .unwrap();
 
@@ -896,10 +901,10 @@ async fn add_widget_calendar_with_unknown_date_property_rejects() {
 #[tokio::test]
 async fn patch_widget_metrics_changes_aggregate_revalidates() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
-    let coll = devotion_back::services::collection_service::create_database(&pool, None, None, None)
+    let coll = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
         .await
         .unwrap();
     // Seed a default-count Metrics widget against an empty-schema collection.
@@ -954,7 +959,7 @@ async fn patch_widget_metrics_changes_aggregate_revalidates() {
 #[tokio::test]
 async fn patch_widget_text_updates_markdown_only() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let after_add = devotion_back::services::widget_service::add_widget(
@@ -1012,7 +1017,7 @@ async fn patch_widget_text_updates_markdown_only() {
 #[tokio::test]
 async fn patch_layout_endpoint_moves_geometry() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     // Append a Text widget so we have a real layout entry.
@@ -1068,7 +1073,7 @@ async fn patch_layout_endpoint_moves_geometry() {
 #[tokio::test]
 async fn patch_layout_endpoint_rejects_extra_fields_per_entry() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let after_add = devotion_back::services::widget_service::add_widget(
@@ -1122,7 +1127,7 @@ async fn patch_layout_endpoint_rejects_extra_fields_per_entry() {
 #[tokio::test]
 async fn patch_layout_concurrent_with_add_widget_serializes() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let dashboard_id = dashboard.id;
@@ -1190,7 +1195,7 @@ async fn patch_layout_concurrent_with_add_widget_serializes() {
 #[tokio::test]
 async fn patch_layout_preserves_concurrent_title_patch() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let dashboard_id = dashboard.id;
@@ -1249,7 +1254,7 @@ async fn patch_layout_preserves_concurrent_title_patch() {
 #[tokio::test]
 async fn patch_layout_rejects_500_via_corrupted_layout() {
     let Some(pool) = setup_pool().await else { return };
-    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dashboard = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     // Corrupt the layout key by writing a scalar via raw SQL — bypasses
@@ -1297,10 +1302,10 @@ async fn two_dashboards_have_independent_layouts() {
     };
 
     // Mint two dashboards.
-    let dash_a = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dash_a = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
-    let dash_b = devotion_back::services::block_service::create_dashboard(&pool, None, None)
+    let dash_b = devotion_back::services::block_service::create_dashboard(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     assert_ne!(dash_a.id, dash_b.id);
@@ -1322,7 +1327,7 @@ async fn two_dashboards_have_independent_layouts() {
         .unwrap();
 
     // Append one List widget to B pointing at a fresh collection.
-    let coll_b = devotion_back::services::collection_service::create_database(&pool, None, None, None)
+    let coll_b = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
         .await
         .unwrap();
     let after_add_b = devotion_back::services::widget_service::add_widget(
@@ -1398,11 +1403,11 @@ async fn move_page_accepts_collection_block_under_page() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let target_page = devotion_back::services::block_service::create_page(&pool, None, None)
+    let target_page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let collection =
-        devotion_back::services::collection_service::create_database(&pool, None, None, None)
+        devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
             .await
             .unwrap();
 
@@ -1425,10 +1430,10 @@ async fn move_page_still_requires_a_page_target_parent() {
         return;
     };
     let other_collection =
-        devotion_back::services::collection_service::create_database(&pool, None, None, None)
+        devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
             .await
             .unwrap();
-    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
 
@@ -1449,7 +1454,7 @@ async fn trashing_a_page_cascades_to_its_nested_database() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let collection =
@@ -1477,7 +1482,7 @@ async fn restoring_a_page_brings_back_its_cascade_trashed_database() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let collection =
@@ -1508,7 +1513,7 @@ async fn restoring_a_page_does_not_resurrect_a_separately_trashed_child() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let collection =
@@ -1545,10 +1550,10 @@ async fn list_trashed_pages_omits_cascade_trashed_subpages() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let parent = devotion_back::services::block_service::create_page(&pool, None, None)
+    let parent = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
-    let child = devotion_back::services::block_service::create_page(&pool, None, None)
+    let child = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     sqlx::query("UPDATE blocks SET parent_id = $1 WHERE id = $2")
@@ -1580,7 +1585,7 @@ async fn permanently_deleting_a_page_removes_its_nested_database_and_entries() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let collection = devotion_back::services::collection_service::create_database(
@@ -1632,7 +1637,7 @@ async fn permanently_deleting_a_page_drops_permission_tuples_of_the_whole_subtre
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let collection = devotion_back::services::collection_service::create_database(
@@ -1685,7 +1690,7 @@ async fn nested_page(
     pool: &PgPool,
     parent: uuid::Uuid,
 ) -> devotion_back::db::blocks::BlockRow {
-    let page = devotion_back::services::block_service::create_page(pool, None, None)
+    let page = devotion_back::services::block_service::create_page(pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     devotion_back::services::block_service::move_page(pool, page.id, Some(parent), 0.0, None)
@@ -1702,7 +1707,7 @@ async fn trashing_a_database_directly_lists_it_in_the_trash_and_restore_returns_
     // on a page. Since the trash cascade takes a collection's entries down
     // with it, a collection missing from the trash list is not a cosmetic
     // gap: it is the only door back to those entries.
-    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let collection = devotion_back::services::collection_service::create_database(
@@ -1758,7 +1763,7 @@ async fn permanently_deleting_a_page_spares_a_descendant_that_was_restored_on_it
     // while the parent still sits in the trash. Emptying the trash must not
     // reach out and destroy that living block — the confirm dialog never
     // named it, and nothing puts it back.
-    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let child = nested_page(&pool, page.id).await;
@@ -1801,7 +1806,7 @@ async fn permanently_deleting_a_page_does_not_strip_tuples_off_a_spared_descenda
     };
     // The id list returned by the hard delete drives tuple cleanup. Naming
     // a spared block there would silently unown a block that still exists.
-    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let child = nested_page(&pool, page.id).await;
@@ -1830,11 +1835,16 @@ async fn permanently_deleting_a_page_does_not_strip_tuples_off_a_spared_descenda
         .await
         .unwrap();
 
-    let count: (i64,) = sqlx::query_as("SELECT count(*) FROM permissions WHERE object_id = $1")
-        .bind(child.id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    // The child also carries its creator's owner tuple (the test user);
+    // what matters is that the extra grant survives.
+    let count: (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM permissions WHERE object_id = $1 AND subject_id = $2",
+    )
+    .bind(child.id)
+    .bind(subject)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         count.0, 1,
         "a spared, still-alive block must keep its ownership tuple"
@@ -1915,7 +1925,7 @@ async fn duplicating_a_page_that_owns_a_nested_database_is_refused() {
     // id (the in-body marker is copied verbatim, no child is cloned), so
     // both pages would write into one database and trashing the original
     // would empty the copy. Refuse where the user can see it.
-    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     devotion_back::services::collection_service::create_database(
@@ -1944,7 +1954,7 @@ async fn duplicating_a_page_without_a_nested_database_still_works() {
     // The refusal above must not cost the ordinary duplicate: a plain
     // page, and a page with a nested SUB-PAGE (not a database), both
     // still copy.
-    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let copy = devotion_back::services::block_service::duplicate_page(&pool, page.id, None, None)
@@ -1952,7 +1962,7 @@ async fn duplicating_a_page_without_a_nested_database_still_works() {
         .expect("a plain page must still duplicate");
     assert_ne!(copy.id, page.id);
 
-    let host = devotion_back::services::block_service::create_page(&pool, None, None)
+    let host = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     nested_page(&pool, host.id).await;
@@ -1969,7 +1979,7 @@ async fn duplicating_a_page_works_again_once_its_database_is_trashed() {
     // The guard reads ALIVE children only, so it lifts as soon as the
     // nested database is gone — the copied marker then renders the
     // "Database deleted" placeholder, which is honest, not corruption.
-    let page = devotion_back::services::block_service::create_page(&pool, None, None)
+    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
         .await
         .unwrap();
     let collection = devotion_back::services::collection_service::create_database(
@@ -1986,4 +1996,57 @@ async fn duplicating_a_page_works_again_once_its_database_is_trashed() {
     devotion_back::services::block_service::duplicate_page(&pool, page.id, None, None)
         .await
         .expect("with the nested database trashed there is nothing left to alias");
+}
+
+// ============================================================
+// access/enforce-write-authorization — one household member's page is
+// invisible to another until it is shared.
+// ============================================================
+
+#[tokio::test]
+async fn another_user_can_neither_see_nor_change_my_page() {
+    let Some(pool) = setup_pool().await else { return };
+    let mine = devotion_back::services::block_service::create_page(
+        &pool,
+        Some(common::TEST_USER_ID),
+        Some(&devotion_back::services::permission_service::PermissionGraph::empty()),
+    )
+    .await
+    .unwrap();
+    let stranger = common::user_identity(uuid::Uuid::new_v4());
+    let as_stranger = || app(pool.clone()).layer(axum::Extension(stranger.clone()));
+
+    let get = as_stranger()
+        .oneshot(Request::builder().uri(format!("/api/blocks/{}", mine.id)).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(get.status(), StatusCode::NOT_FOUND, "no existence leak: 404, not 403");
+
+    let patch = as_stranger()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/blocks/{}", mine.id))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"properties":{"title":"pwned"}}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(patch.status(), StatusCode::NOT_FOUND);
+
+    let tree = as_stranger()
+        .oneshot(Request::builder().uri("/api/blocks/pages/tree").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let json = read_json(tree).await;
+    let ids: Vec<&str> = json["data"].as_array().unwrap().iter().filter_map(|b| b["id"].as_str()).collect();
+    assert!(!ids.contains(&mine.id.to_string().as_str()), "the sidebar never lists it");
+
+    // The owner still can.
+    let own = app(pool.clone())
+        .oneshot(Request::builder().uri(format!("/api/blocks/{}", mine.id)).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(own.status(), StatusCode::OK);
 }
