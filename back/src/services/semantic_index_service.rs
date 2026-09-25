@@ -30,8 +30,8 @@ use crate::services::permission_service::{self, Relation};
 const REBUILD_BATCH: usize = 1000;
 
 /// Passes over entries skipped because a writer held them (about 30 s
-/// in total, backing off) before the rebuild moves on.
-const SKIPPED_RETRIES: u32 = 160;
+/// in total, backing off) before the rebuild gives up on them.
+pub const SKIPPED_RETRIES: u32 = 160;
 
 /// Hard cap on the rows one query returns.
 #[allow(dead_code)] // read path: see db::semantic_index
@@ -209,28 +209,46 @@ pub struct RebuildReport {
 /// moment each entry's rows are either its previous correct rows or
 /// its new correct rows, so queries run during a rebuild stay right.
 /// Idempotent, and safe to run while the server serves writes.
-pub async fn rebuild<F, Fut>(pool: &PgPool, mut on_progress: F) -> Result<RebuildReport, AppError>
+pub async fn rebuild<F, Fut>(pool: &PgPool, on_progress: F) -> Result<RebuildReport, AppError>
+where
+    F: FnMut(f64) -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    rebuild_with_retries(pool, SKIPPED_RETRIES, on_progress).await
+}
+
+/// `rebuild`, giving up on an entry a writer holds after `retries`
+/// passes. The run still covers every other entry and sweeps, then
+/// fails: an entry it could not recompute may carry stale rows (its
+/// writer only rewrites them if it commits a change), so the run must
+/// not claim the index is whole.
+pub async fn rebuild_with_retries<F, Fut>(
+    pool: &PgPool,
+    retries: u32,
+    mut on_progress: F,
+) -> Result<RebuildReport, AppError>
 where
     F: FnMut(f64) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
     let total = db::count_entries(pool).await?.max(1) as f64;
     let mut done = 0usize;
+    let mut locked = 0usize;
     for collection in db::list_alive_collection_ids(pool).await? {
         let entries = db::list_entry_ids(pool, collection).await?;
         for batch in entries.chunks(REBUILD_BATCH) {
             // An entry a writer holds is skipped by the batch (see
             // db::refresh_entries): come back for it once the writer is
-            // done. Its writer's own trigger rewrites it meanwhile.
+            // done.
             let mut pending = db::refresh_entries(pool, collection, batch).await?;
             let mut attempt = 0u32;
             while !pending.is_empty() {
-                if attempt == SKIPPED_RETRIES {
+                if attempt >= retries {
                     tracing::warn!(
-                        "Semantic index rebuild: {} entries of {collection} stayed locked; \
-                         their writers keep them indexed",
+                        "Semantic index rebuild: {} entries of {collection} stayed locked",
                         pending.len()
                     );
+                    locked += pending.len();
                     break;
                 }
                 attempt += 1;
@@ -244,6 +262,11 @@ where
         }
     }
     let removed = db::sweep_orphans(pool).await?;
+    if locked > 0 {
+        return Err(AppError::InternalError(format!(
+            "semantic index rebuild incomplete: {locked} entries stayed locked by a writer; run it again"
+        )));
+    }
     on_progress(1.0).await;
     Ok(RebuildReport { entries: done, removed })
 }
