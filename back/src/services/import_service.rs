@@ -1206,13 +1206,13 @@ impl Runner<'_> {
     }
 
     async fn set_title(&self, id: Uuid, title: &str) -> Result<(), AppError> {
-        block_service::update_block_properties(self.pool, id, json!({ "title": title }), Some(self.user_id)).await?;
+        block_service::update_block_properties(self.pool, id, json!({ "title": title }), self.user_id).await?;
         Ok(())
     }
 
     async fn create_page(&mut self, i: usize, parent: Option<Uuid>) -> Result<Uuid, AppError> {
         let block = match parent {
-            None => block_service::create_page(self.pool, Some(self.user_id), Some(self.graph)).await?,
+            None => block_service::create_page(self.pool, self.user_id, self.graph).await?,
             Some(p) => block_service::create_child_page(self.pool, p, self.user_id, self.graph).await?,
         };
         self.set_title(block.id, &self.plan.docs[i].title).await?;
@@ -1223,7 +1223,7 @@ impl Runner<'_> {
     async fn create_database(&mut self, i: usize, parent: Option<Uuid>) -> Result<Uuid, AppError> {
         let doc = &self.plan.docs[i];
         let t = &self.plan.tables[doc.table.expect("database has a table")];
-        let block = collection_service::create_database(self.pool, Some(self.user_id), Some(self.graph), parent).await?;
+        let block = collection_service::create_database(self.pool, self.user_id, self.graph, parent).await?;
         self.set_title(block.id, &doc.title).await?;
         self.counts.databases += 1;
 
@@ -1341,7 +1341,7 @@ impl Runner<'_> {
                 }
             }
         }
-        let entry = collection_service::create_entry(self.pool, db_id, Some(title), values, Some(self.graph)).await?;
+        let entry = collection_service::create_entry(self.pool, db_id, Some(title), values, self.graph).await?;
         self.counts.entries += 1;
         Ok(entry.id)
     }
@@ -1423,7 +1423,7 @@ impl Runner<'_> {
         if nodes.is_empty() {
             return Ok(());
         }
-        match block_service::update_block_properties(self.pool, id, json!({ "content": nodes }), Some(self.user_id)).await {
+        match block_service::update_block_properties(self.pool, id, json!({ "content": nodes }), self.user_id).await {
             Ok(_) => Ok(()),
             Err(AppError::ValidationError(msg)) => {
                 let path = doc.path.clone();

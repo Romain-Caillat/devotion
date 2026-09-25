@@ -57,8 +57,8 @@ const MAX_OPTION_NAME_LEN: usize = 60;
 /// `None` keeps the pre-ticket behavior: a root-level database.
 pub async fn create_database(
     pool: &PgPool,
-    created_by: Option<Uuid>,
-    permission_graph: Option<&PermissionGraph>,
+    created_by: Uuid,
+    permission_graph: &PermissionGraph,
     parent_id: Option<Uuid>,
 ) -> Result<BlockRow, AppError> {
     if let Some(pid) = parent_id {
@@ -76,17 +76,20 @@ pub async fn create_database(
         DEFAULT_ENCRYPTION_TIER,
     )
     .await?;
-    if let (Some(graph), Some(user_id)) = (permission_graph, created_by) {
-        if let Err(e) =
-            permission_service::set_owner_on_create(pool, graph, block.id, block.parent_id, user_id)
-                .await
-        {
-            tracing::error!(
-                "permission_service::set_owner_on_create failed for collection {} \
-                 (collection created without owner tuple — recoverable): {e:?}",
-                block.id
-            );
-        }
+    if let Err(e) = permission_service::set_owner_on_create(
+        pool,
+        permission_graph,
+        block.id,
+        block.parent_id,
+        created_by,
+    )
+    .await
+    {
+        tracing::error!(
+            "permission_service::set_owner_on_create failed for collection {} \
+             (collection created without owner tuple — recoverable): {e:?}",
+            block.id
+        );
     }
     Ok(block)
 }
@@ -635,7 +638,7 @@ pub async fn create_entry(
     collection_id: Uuid,
     title: Option<String>,
     raw_values: serde_json::Map<String, serde_json::Value>,
-    permission_graph: Option<&crate::services::permission_service::PermissionGraph>,
+    permission_graph: &crate::services::permission_service::PermissionGraph,
 ) -> Result<BlockRow, AppError> {
     let collection = blocks::get_block(pool, collection_id).await?;
     if collection.block_type != BlockType::Collection {
@@ -676,9 +679,7 @@ pub async fn create_entry(
     // graph so `can_access(user, entry, _)` walks find the parent
     // collection's tuples. No explicit owner tuple needed — entries
     // inherit from the collection by design.
-    if let Some(graph) = permission_graph {
-        graph.add_block(entry.id, Some(collection_id)).await;
-    }
+    permission_graph.add_block(entry.id, Some(collection_id)).await;
     Ok(entry)
 }
 
@@ -704,7 +705,7 @@ pub async fn update_entry_values(
     pool: &PgPool,
     entry_id: Uuid,
     raw_values: serde_json::Map<String, serde_json::Value>,
-    author: Option<Uuid>,
+    author: Uuid,
 ) -> Result<BlockRow, AppError> {
     // Validation reads happen before the transaction: no pool
     // connection may be taken while the row lock is held, or concurrent

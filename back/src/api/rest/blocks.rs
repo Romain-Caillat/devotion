@@ -17,8 +17,8 @@ pub async fn create_page(
     State(pool): State<PgPool>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
-    let created_by = Some(access.user_id()?);
-    let block = block_service::create_page(&pool, created_by, Some(access.graph.as_ref())).await?;
+    let created_by = access.user_id()?;
+    let block = block_service::create_page(&pool, created_by, &access.graph).await?;
     Ok(created(block))
 }
 
@@ -35,9 +35,8 @@ pub async fn create_dashboard(
     State(pool): State<PgPool>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
-    let created_by = Some(access.user_id()?);
-    let graph = Some(access.graph.as_ref());
-    let block = block_service::create_dashboard(&pool, created_by, graph).await?;
+    let created_by = access.user_id()?;
+    let block = block_service::create_dashboard(&pool, created_by, &access.graph).await?;
     Ok(created(block))
 }
 
@@ -66,7 +65,7 @@ pub async fn update_block(
     Json(body): Json<UpdateBlockBody>,
 ) -> Result<impl IntoResponse, AppError> {
     access.write(id).await?;
-    let author = Some(access.caller.subject_id);
+    let author = access.caller.subject_id;
     let block = block_service::update_block_properties(&pool, id, body.properties, author).await?;
     // Strip hidden links first: formulas read what the reader sees.
     let block = access.hide_one(&pool, block).await?;
@@ -133,7 +132,7 @@ pub async fn restore_page(
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
     access.write(id).await?;
-    let block = block_service::restore_page(&pool, id, Some(access.graph.as_ref())).await?;
+    let block = block_service::restore_page(&pool, id, &access.graph).await?;
     Ok(ok(access.hide_one(&pool, block).await?))
 }
 
@@ -144,7 +143,7 @@ pub async fn permanent_delete_block(
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
     access.own(id).await?;
-    let deleted = block_service::permanent_delete_block(&pool, id, Some(access.graph.as_ref())).await?;
+    let deleted = block_service::permanent_delete_block(&pool, id, &access.graph).await?;
     // access/build-audit-log — ids only: the journal must not keep the
     // content (a title) the deletion was meant to remove.
     audit_service::record(
@@ -164,10 +163,9 @@ pub async fn duplicate_page(
     Path(id): Path<Uuid>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
-    let created_by = Some(access.user_id()?);
+    let created_by = access.user_id()?;
     access.write(id).await?;
-    let block =
-        block_service::duplicate_page(&pool, id, created_by, Some(access.graph.as_ref())).await?;
+    let block = block_service::duplicate_page(&pool, id, created_by, &access.graph).await?;
     Ok(created(access.hide_one(&pool, block).await?))
 }
 
@@ -182,9 +180,8 @@ pub async fn move_page(
     if let Some(parent) = body.parent_id {
         access.write(parent).await?;
     }
-    let graph = Some(access.graph.as_ref());
     let block =
-        block_service::move_page(&pool, id, body.parent_id, body.sort_order, graph).await?;
+        block_service::move_page(&pool, id, body.parent_id, body.sort_order, &access.graph).await?;
     Ok(ok(access.hide_one(&pool, block).await?))
 }
 
