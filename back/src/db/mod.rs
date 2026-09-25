@@ -1,3 +1,4 @@
+pub mod app_passwords;
 pub mod blocks;
 pub mod files;
 pub mod permissions;

@@ -1309,6 +1309,7 @@ dependencies = [
  "futures-util",
  "hmac",
  "infer 0.16.0",
+ "quick-xml",
  "rand 0.8.5",
  "regex",
  "reqwest 0.12.28",

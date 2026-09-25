@@ -383,6 +383,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/share-tokens/{token_id}",
             axum::routing::delete(api::rest::share_tokens::revoke),
         )
+        // calendar-server/serve-caldav — per-app passwords for calendar
+        // apps (private, user-only), and the CalDAV surface itself. The
+        // DAV routes authenticate themselves (Basic + app password); the
+        // middleware lets them through for that reason only.
+        .route(
+            "/api/app-passwords",
+            post(api::rest::app_passwords::create).get(api::rest::app_passwords::list),
+        )
+        .route(
+            "/api/app-passwords/{id}",
+            axum::routing::delete(api::rest::app_passwords::revoke),
+        )
+        .route("/.well-known/caldav", axum::routing::any(api::dav::well_known))
+        .route("/dav", axum::routing::any(api::dav::handler))
+        .route("/dav/", axum::routing::any(api::dav::handler))
+        .route("/dav/{*path}", axum::routing::any(api::dav::handler))
         .with_state(pool)
         .merge(collab_router)
         .layer(axum::Extension(schema))

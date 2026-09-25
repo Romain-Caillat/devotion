@@ -45,6 +45,14 @@ pub async fn caller_identity_middleware(
     mut req: Request,
     next: Next,
 ) -> Result<Response, AppError> {
+    // 0. calendar-server/serve-caldav — the DAV routes carry HTTP Basic
+    //    (email + app password), not a Bearer token, and check it
+    //    themselves (`api::dav`). Reading their `Authorization` header
+    //    here would 401 every calendar app, so they go straight through.
+    if is_self_authenticated(req.uri().path()) {
+        return Ok(next.run(req).await);
+    }
+
     // 1. Bearer User token wins (Story 4.1). A logged-in user opening a
     //    share link is still themselves, with full tuple access.
     if let Some(token) = extract_access_token(&req)? {
@@ -86,10 +94,13 @@ pub async fn caller_identity_middleware(
 /// - health probes;
 /// - serving a file: `<img>` sends no header, and ids are random v4
 ///   UUIDs (`access/sign-file-urls` replaces this with signed URLs);
-/// - the GraphiQL page in debug builds only.
+/// - the GraphiQL page in debug builds only;
+/// - the CalDAV surface, ONLY because it authenticates itself (see
+///   `is_self_authenticated`).
 fn is_public(method: &axum::http::Method, path: &str) -> bool {
     use axum::http::Method;
     match (method, path) {
+        (_, p) if is_self_authenticated(p) => true,
         (&Method::POST, "/api/auth/login" | "/api/auth/refresh" | "/api/auth/logout") => true,
         (&Method::GET, "/api/health" | "/api/ready") => true,
         (&Method::GET, p) if p.starts_with("/api/files/") => true,
@@ -98,6 +109,16 @@ fn is_public(method: &axum::http::Method, path: &str) -> bool {
         (&Method::OPTIONS, _) => true,
         _ => false,
     }
+}
+
+/// calendar-server/serve-caldav — routes whose handler authenticates
+/// the request itself (HTTP Basic with an app password, then `Access`
+/// on every read). Exact prefixes: `/davx` or `/api/dav` do not match.
+pub fn is_self_authenticated(path: &str) -> bool {
+    path == "/dav"
+        || path.starts_with("/dav/")
+        || path == "/.well-known/caldav"
+        || path == "/.well-known/caldav/"
 }
 
 /// The user's access token: the `Authorization: Bearer` header, or —
