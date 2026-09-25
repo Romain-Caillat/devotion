@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router'
 import { Toaster } from 'sonner'
@@ -258,6 +258,45 @@ describe('DashboardView (Story 3.1 base + Story 3.2 widget composition)', () => 
     await waitFor(() => {
       expect(screen.getByLabelText('Dashboard title')).toHaveValue('Home')
     })
+  })
+
+  it('keeps the current dashboard when a previous one loads late', async () => {
+    const pending = new Map<string, (b: Block) => void>()
+    vi.mocked(getPage).mockImplementation(
+      (id: string) =>
+        new Promise<Block>((r) => {
+          pending.set(id, r)
+        }),
+    )
+    function GoToB() {
+      const navigate = useNavigate()
+      return <button onClick={() => navigate('/dashboard/dash-b')}>go b</button>
+    }
+    render(
+      <MemoryRouter initialEntries={['/dashboard/dash-a']}>
+        <GoToB />
+        <Routes>
+          <Route path="/dashboard/:id" element={<DashboardView />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(pending.has('dash-a')).toBe(true))
+    fireEvent.click(screen.getByRole('button', { name: 'go b' }))
+    await waitFor(() => expect(pending.has('dash-b')).toBe(true))
+
+    // B answers first, A answers late.
+    await act(async () => {
+      pending.get('dash-b')!(
+        makeDashboard({ id: 'dash-b', properties: { title: 'Kitchen', layout: [] } }),
+      )
+    })
+    await act(async () => {
+      pending.get('dash-a')!(
+        makeDashboard({ id: 'dash-a', properties: { title: 'Office', layout: [] } }),
+      )
+    })
+
+    expect(screen.getByLabelText('Dashboard title')).toHaveValue('Kitchen')
   })
 
   it('reads the id from the URL via useParams', async () => {
