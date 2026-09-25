@@ -47,7 +47,7 @@ pub async fn get_block(
 ) -> Result<impl IntoResponse, AppError> {
     access.read(id).await?;
     let block = block_service::get_block(&pool, id).await?;
-    Ok(ok(block))
+    Ok(ok(access.hide_one(&pool, block).await?))
 }
 
 #[derive(Deserialize)]
@@ -63,7 +63,7 @@ pub async fn update_block(
 ) -> Result<impl IntoResponse, AppError> {
     access.write(id).await?;
     let block = block_service::update_block_properties(&pool, id, body.properties).await?;
-    Ok(ok(block))
+    Ok(ok(access.hide_one(&pool, block).await?))
 }
 
 pub async fn delete_block(
@@ -82,7 +82,7 @@ pub async fn list_page_tree(
 ) -> Result<impl IntoResponse, AppError> {
     let pages = block_service::list_page_tree(&pool).await?;
     let pages = access.visible(pages, |b| b.id).await;
-    Ok(ok(pages))
+    Ok(ok(access.hide(&pool, pages).await?))
 }
 
 #[derive(Deserialize)]
@@ -104,8 +104,10 @@ pub async fn search_pages(
 ) -> Result<impl IntoResponse, AppError> {
     let q = query.q.unwrap_or_default();
     let pages = block_service::search_pages(&pool, &q).await?;
-    let pages = access.visible(pages, |b| b.id).await;
-    Ok(ok(pages))
+    // Filter first, then cap: hidden matches must not use up the page.
+    let mut pages = access.visible(pages, |b| b.id).await;
+    pages.truncate(block_service::SEARCH_RESULT_LIMIT);
+    Ok(ok(access.hide(&pool, pages).await?))
 }
 
 pub async fn list_trashed_pages(
@@ -114,7 +116,7 @@ pub async fn list_trashed_pages(
 ) -> Result<impl IntoResponse, AppError> {
     let pages = block_service::list_trashed_pages(&pool).await?;
     let pages = access.visible(pages, |b| b.id).await;
-    Ok(ok(pages))
+    Ok(ok(access.hide(&pool, pages).await?))
 }
 
 pub async fn restore_page(
@@ -124,7 +126,7 @@ pub async fn restore_page(
 ) -> Result<impl IntoResponse, AppError> {
     access.write(id).await?;
     let block = block_service::restore_page(&pool, id, Some(access.graph.as_ref())).await?;
-    Ok(ok(block))
+    Ok(ok(access.hide_one(&pool, block).await?))
 }
 
 /// Deleting for good is the owner's call, not any editor's.
@@ -148,7 +150,7 @@ pub async fn duplicate_page(
     access.write(id).await?;
     let block =
         block_service::duplicate_page(&pool, id, created_by, Some(access.graph.as_ref())).await?;
-    Ok(created(block))
+    Ok(created(access.hide_one(&pool, block).await?))
 }
 
 /// Moving writes both the page and its new parent.
@@ -165,7 +167,7 @@ pub async fn move_page(
     let graph = Some(access.graph.as_ref());
     let block =
         block_service::move_page(&pool, id, body.parent_id, body.sort_order, graph).await?;
-    Ok(ok(block))
+    Ok(ok(access.hide_one(&pool, block).await?))
 }
 
 /// Story 3.2 + 3.3 — body for `POST /api/blocks/{id}/widgets`. The
