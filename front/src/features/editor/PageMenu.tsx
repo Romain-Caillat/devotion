@@ -1,4 +1,4 @@
-import { MoreHorizontal, Download, Upload, MoveHorizontal } from 'lucide-react'
+import { MoreHorizontal, Download, Upload, MoveHorizontal, History } from 'lucide-react'
 import { useRef } from 'react'
 import { toast } from 'sonner'
 import { errorMessage } from '@/lib/utils'
@@ -24,6 +24,8 @@ interface PageMenuProps {
   /** Omitted → the width toggle is hidden (read-only pages). */
   pageWidth?: PageWidth
   onPageWidthChange?: (width: PageWidth) => void
+  /** Omitted → no history entry (share-link surface). */
+  onOpenHistory?: () => void
 }
 
 /**
@@ -39,6 +41,7 @@ export function PageMenu({
   onImportHtml,
   pageWidth,
   onPageWidthChange,
+  onOpenHistory,
 }: PageMenuProps) {
   const importInputRef = useRef<HTMLInputElement>(null)
 
@@ -141,6 +144,17 @@ ${html}
                   <MoveHorizontal size={14} className="mr-2" />
                   Full width
                 </DropdownMenuCheckboxItem>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          {onOpenHistory && (
+            <>
+              <DropdownMenuGroup>
+                <DropdownMenuItem onClick={onOpenHistory}>
+                  <History size={14} className="mr-2" />
+                  Page history
+                </DropdownMenuItem>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
             </>

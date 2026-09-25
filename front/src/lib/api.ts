@@ -1152,3 +1152,44 @@ export interface BackupStatus {
 export async function getBackupStatus(): Promise<BackupStatus> {
   return request<BackupStatus>('/backups/status')
 }
+
+// =====================================================================
+// editor/restore-page-history — earlier versions of a page or entry.
+// Restoring has no endpoint of its own: it goes through the editor and
+// the ordinary saves (see PageView).
+// =====================================================================
+
+export interface PageRevisionSummary {
+  id: string
+  /** Null for the state kept from before history was recorded. */
+  authorId: string | null
+  authorEmail: string | null
+  title: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** The restorable part of a page: title, body, entry values. */
+export interface PageRevisionProperties {
+  title?: string
+  content?: unknown[]
+  values?: Record<string, unknown>
+}
+
+export interface PageRevision {
+  id: string
+  authorId: string | null
+  createdAt: string
+  updatedAt: string
+  properties: PageRevisionProperties
+  /** The version just before this one, to show what changed. */
+  previousProperties: PageRevisionProperties | null
+}
+
+export function listPageHistory(pageId: string): Promise<PageRevisionSummary[]> {
+  return request<PageRevisionSummary[]>(`/blocks/${pageId}/history`)
+}
+
+export function getPageRevision(pageId: string, revisionId: string): Promise<PageRevision> {
+  return request<PageRevision>(`/blocks/${pageId}/history/${revisionId}`)
+}

@@ -18,6 +18,12 @@ export interface PlateEditorHandle {
   replaceWithMarkdown: (markdown: string) => void
   replaceWithHtml: (html: string) => void
   /**
+   * Replace the whole body with `value` as an ordinary edit: peers in
+   * the live-editing room receive it and it is saved like typing.
+   * Used to restore an earlier version of the page.
+   */
+  replaceWithValue: (value: Value) => void
+  /**
    * Forces an immediate save of the current body, bypassing the 500ms
    * autosave debounce. Unmounting already flushes; this is for callers
    * that need the save to have landed before they continue (a
@@ -150,6 +156,14 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
         const nodes = htmlToValue(html)
         editor.tf.reset()
         editor.tf.insertNodes(nodes, { at: [0] })
+      },
+      replaceWithValue: (value: Value) => {
+        // Node operations, not `setValue`: only operations reach the
+        // Yjs document and `onChange` (hence the save queue).
+        editor.tf.replaceNodes(value.length > 0 ? value : EMPTY_VALUE, {
+          at: [],
+          children: true,
+        })
       },
       flushSave: async () => {
         if (readOnly) return
