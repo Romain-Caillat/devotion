@@ -43,6 +43,8 @@ rust_decimal = "1.41"
 # platform/import-existing-data — CSV reader and Markdown parser for imports.
 csv = "1"
 pulldown-cmark = { version = "0.13", default-features = false }
+# calendar-server/serve-caldav — namespace-aware parsing of WebDAV request bodies.
+quick-xml = "0.38"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

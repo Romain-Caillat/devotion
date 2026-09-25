@@ -1332,6 +1332,7 @@ dependencies = [
  "hmac",
  "infer 0.16.0",
  "pulldown-cmark",
+ "quick-xml",
  "rand 0.8.5",
  "regex",
  "reqwest 0.12.28",

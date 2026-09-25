@@ -1,7 +1,9 @@
+pub mod app_password_service;
 pub mod audit_service;
 pub mod auth;
 pub mod backup_service;
 pub mod block_service;
+pub mod caldav_service;
 pub mod collection_service;
 pub mod compute_service;
 pub mod device_service;

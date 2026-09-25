@@ -1,3 +1,4 @@
+pub mod app_passwords;
 pub mod audit;
 pub mod blocks;
 pub mod devices;

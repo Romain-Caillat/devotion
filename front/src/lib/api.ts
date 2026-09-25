@@ -1667,3 +1667,31 @@ export function getSemanticIndexStatus(): Promise<SemanticIndexStatus> {
 export function rebuildSemanticIndex(): Promise<SemanticIndexStatus> {
   return request<SemanticIndexStatus>('/semantic-index/rebuild', { method: 'POST' })
 }
+
+// =====================================================================
+// calendar-server/serve-caldav — app passwords for calendar apps.
+// =====================================================================
+
+export interface AppPassword {
+  id: string
+  name: string
+  createdAt: string
+  lastUsedAt: string | null
+}
+
+/** Returned once at creation: `password` cannot be read again. */
+export interface CreatedAppPassword extends AppPassword {
+  password: string
+}
+
+export function listAppPasswords(): Promise<AppPassword[]> {
+  return request<AppPassword[]>('/app-passwords')
+}
+
+export function createAppPassword(name: string): Promise<CreatedAppPassword> {
+  return request<CreatedAppPassword>('/app-passwords', { method: 'POST', body: { name } })
+}
+
+export function revokeAppPassword(id: string): Promise<void> {
+  return request<void>(`/app-passwords/${id}`, { method: 'DELETE' })
+}

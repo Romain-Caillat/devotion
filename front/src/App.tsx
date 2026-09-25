@@ -39,6 +39,7 @@ import { getPairedDevice } from '@/lib/pairedDevice'
 import { AuditLogButton } from '@/features/audit/AuditLogButton'
 import { RebuildIndexButton } from '@/features/semantic-index/RebuildIndexButton'
 import { ImportDataButton } from '@/features/import/ImportDataButton'
+import { CalendarAppsButton } from '@/features/calendar-apps/CalendarAppsButton'
 
 // Story 3.1 (AC6) — route-level code-splitting. The four heaviest views
 // (PageView pulls Plate, DatabaseView pulls @tanstack/react-virtual + 5
@@ -490,6 +491,7 @@ function Layout() {
               }}
             />
             <RebuildIndexButton />
+            <CalendarAppsButton />
           </>
         }
       />
