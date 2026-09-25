@@ -165,7 +165,9 @@ through `view_service::list_filtered_entries(pool, viewer, …)` or
 `compute_service::with_computed_values`, **after** hidden relations are
 stripped for that reader: a path that skips it drops the cells, a path
 that computes before stripping leaks rollup counts of entries the
-reader cannot see. Export and page history store raw values only.
+reader cannot see. Page history stores raw values only; the export's
+CSV carries the values computed for the exporting reader, its
+`devotion-blocks.json` stays raw.
 
 ### Backups outlive the database they protect
 
@@ -262,9 +264,12 @@ guest.
 
 The middleware (`middleware/auth.rs`) refuses any request without a
 valid identity unless its route is on `is_public` (auth, health
-probes, `GET /api/files/{id}`, GraphiQL in debug). **A new route is
-private unless added there.** Serving files is open only because
-`<img>` sends no header; `access/sign-file-urls` closes it.
+probes, first-run setup, device pairing, CalDAV (which authenticates
+itself with app passwords), GraphiQL in debug). **A new route is
+private unless added there.** Files are no longer public: they are
+served only through a short-lived signed URL (`docs/file-urls.md`).
+A restricted device reaches only the closed list in `device_route`:
+a new read route a wall needs must be added there too.
 
 Handlers take the `api::rest::access::Access` extractor and call
 `read` / `write` / `own` on the target block (plus `write` on a new

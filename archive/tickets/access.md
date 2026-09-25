@@ -19,3 +19,7 @@ signés, et surtout l'activation réelle du contrôle en écriture — voir
 
 La réserve sur le contrôle d'accès en écriture, notée ici avant le
 25 septembre 2026, est levée par `access/enforce-write-authorization`.
+| `access/register-devices` | Enregistrer ses appareils : de confiance (le portable, qui se connecte comme son propriétaire) ou restreint (l'écran mural, limité aux bases et tableaux de bord choisis), jumelés par un lien à usage unique ; liste avec dernière activité ; la révocation coupe tout, tout de suite | 25 sept. 2026 |
+| `access/enforce-device-scope` | Un appareil restreint ne voit que sa liste, reçoit « introuvable » sur tout le reste (pages, recherche, liens, temps réel), ne peut qu'ajouter ou modifier des fiches dans ses bases autorisées, et ne voit aucun écran d'administration. Le filtre par niveau de chiffrement attend `access/enforce-encryption-tiers` | 25 sept. 2026 |
+| `access/build-audit-log` | Un journal de sécurité, lisible par l'administrateur seul, filtrable : connexions et échecs, partages et droits, liens invités, appareils, mots de passe d'appli, exports, suppressions définitives, restaurations. Impossible à modifier ou effacer, même en base ; conservation réglable, 90 jours au moins | 25 sept. 2026 |
+| `access/sign-file-urls` | Un fichier joint ne s'ouvre plus que par une adresse signée, valable quinze minutes, donnée à qui peut voir la page ; copiée puis réutilisée plus tard, elle ne donne plus rien. Images et vidéos se rechargent seules à l'expiration | 25 sept. 2026 |
