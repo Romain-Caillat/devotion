@@ -1081,6 +1081,9 @@ export interface FileMetadata {
   storagePath: string
   uploadedBy: string | null
   createdAt: string
+  /** Short-lived address to show the upload before a page references it. */
+  signedUrl: string
+  signedUrlExpiresAt: string
 }
 
 export function uploadFile(file: File): Promise<FileMetadata> {
@@ -1092,8 +1095,21 @@ export function uploadFile(file: File): Promise<FileMetadata> {
   })
 }
 
+/** The canonical address stored in content. Never served as is: render
+ *  through `useSignedFileUrl` (lib/fileUrls.ts). */
 export function fileUrl(id: string): string {
   return `${API_BASE}/files/${id}`
+}
+
+export interface BlockFileUrls {
+  /** File id → signed address. */
+  urls: Record<string, string>
+  expiresAt: string
+}
+
+/** Signed addresses for the uploads a block references. */
+export function blockFileUrls(blockId: string): Promise<BlockFileUrls> {
+  return request<BlockFileUrls>(`/blocks/${blockId}/file-urls`)
 }
 
 // =====================================================================

@@ -4,6 +4,7 @@ import { blockCover, type Block, type Property } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { CellRenderer } from './cells'
 import { pickPreviews } from './cardPreviews'
+import { useSignedFileUrl } from '@/lib/fileUrls'
 
 interface GalleryCardProps {
   entry: Block
@@ -23,6 +24,7 @@ export function GalleryCard({ entry, schema }: GalleryCardProps) {
   const navigate = useNavigate()
   const title = blockTitle(entry, 'Untitled')
   const cover = blockCover(entry)
+  const coverSrc = useSignedFileUrl(cover, entry.id)
   const previews = pickPreviews(entry, schema)
 
   return (
@@ -40,7 +42,7 @@ export function GalleryCard({ entry, schema }: GalleryCardProps) {
             // would duplicate the visible title text below
             // (axe-core `image-redundant-alt`).
             <img
-              src={cover}
+              src={coverSrc}
               alt=""
               className="h-full w-full object-cover"
             />

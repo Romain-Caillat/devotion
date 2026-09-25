@@ -2,9 +2,12 @@ import { useRef, useState } from 'react'
 import { ImagePlus, Upload, X } from 'lucide-react'
 import { uploadFile, fileUrl } from '@/lib/api'
 import { errorMessage } from '@/lib/utils'
+import { rememberUploadedFile, useSignedFileUrl } from '@/lib/fileUrls'
 import { toast } from 'sonner'
 
 interface PageCoverProps {
+  /** The page the cover belongs to: its readers may see the image. */
+  pageId: string
   cover: string | null
   onChange: (coverUrl: string | null) => void
 }
@@ -14,7 +17,8 @@ interface PageCoverProps {
  * When no cover is set, shows an "Add cover" button on hover.
  * When a cover is set, shows the image with a Change/Remove overlay on hover.
  */
-export function PageCover({ cover, onChange }: PageCoverProps) {
+export function PageCover({ pageId, cover, onChange }: PageCoverProps) {
+  const coverSrc = useSignedFileUrl(cover, pageId)
   const [uploading, setUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -32,6 +36,7 @@ export function PageCover({ cover, onChange }: PageCoverProps) {
     setUploading(true)
     try {
       const metadata = await uploadFile(file)
+      rememberUploadedFile(metadata.id, metadata.signedUrl, metadata.signedUrlExpiresAt)
       onChange(fileUrl(metadata.id))
       toast.success('Cover uploaded')
     } catch (err) {
@@ -71,7 +76,7 @@ export function PageCover({ cover, onChange }: PageCoverProps) {
 
   return (
     <div className="group relative h-48 overflow-hidden rounded-md">
-      <img src={cover} alt="" className="h-full w-full object-cover" />
+      <img src={coverSrc} alt="" className="h-full w-full object-cover" />
       <div className="absolute right-2 top-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100">
         <button
           type="button"

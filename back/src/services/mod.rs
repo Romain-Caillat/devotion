@@ -6,6 +6,7 @@ pub mod compute_service;
 pub mod export_markdown;
 pub mod export_service;
 pub mod file_service;
+pub mod file_url_service;
 pub mod history_service;
 pub mod permission_service;
 pub mod share_token_service;

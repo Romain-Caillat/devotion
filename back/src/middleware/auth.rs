@@ -26,6 +26,7 @@ use axum::response::Response;
 
 use crate::error::AppError;
 use crate::services::auth::{self, AuthState, CallerIdentity};
+use crate::services::file_url_service;
 
 /// Story 4.3 — convert an optional `Extension<CallerIdentity>` (from
 /// Story 4.1's loose middleware) into a required identity. Returns
@@ -76,6 +77,14 @@ pub async fn caller_identity_middleware(
     if is_public(req.method(), req.uri().path()) {
         return Ok(next.run(req).await);
     }
+    // access/sign-file-urls — `<img>` / `<video>` send no header: a file
+    // request passes on a valid signature alone (the handler checks it
+    // again, for signed-in callers too).
+    if req.method() == axum::http::Method::GET
+        && file_url_service::is_validly_signed(&state.hmac_key, req.uri().path(), req.uri().query())
+    {
+        return Ok(next.run(req).await);
+    }
     Err(AppError::Unauthorized("INVALID_ACCESS_TOKEN".into()))
 }
 
@@ -84,15 +93,14 @@ pub async fn caller_identity_middleware(
 /// - auth: signing in / refreshing / signing out is how one gets an
 ///   identity in the first place;
 /// - health probes;
-/// - serving a file: `<img>` sends no header, and ids are random v4
-///   UUIDs (`access/sign-file-urls` replaces this with signed URLs);
 /// - the GraphiQL page in debug builds only.
+///
+/// Files are not on it: they are served at signed addresses only.
 fn is_public(method: &axum::http::Method, path: &str) -> bool {
     use axum::http::Method;
     match (method, path) {
         (&Method::POST, "/api/auth/login" | "/api/auth/refresh" | "/api/auth/logout") => true,
         (&Method::GET, "/api/health" | "/api/ready") => true,
-        (&Method::GET, p) if p.starts_with("/api/files/") => true,
         #[cfg(debug_assertions)]
         (&Method::GET, "/api/graphql") => true,
         (&Method::OPTIONS, _) => true,
