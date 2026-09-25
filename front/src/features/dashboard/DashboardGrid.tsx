@@ -137,6 +137,19 @@ export function DashboardGrid({
     : {}
   const measuredGapPx = geometry.gap > 0 ? geometry.gap : 32
 
+  // access/hide-inaccessible-objects — a widget whose source resolved to
+  // nothing (a database the viewer cannot read, or a deleted one: the
+  // server answers both the same way) is absent, not greyed out. Edit
+  // mode still shows it so an editor can remove or re-target it.
+  const shownEntries = editMode
+    ? entries
+    : entries.filter(
+        (e) =>
+          !e.dataSourceId ||
+          !dataSources?.has(e.dataSourceId) ||
+          dataSources.get(e.dataSourceId) !== null,
+      )
+
   const gridContent = (
     <div
       ref={gridRef}
@@ -150,7 +163,7 @@ export function DashboardGrid({
         ...editModeStyle,
       }}
     >
-      {entries.map((entry) => (
+      {shownEntries.map((entry) => (
         <WidgetFrame
           key={entry.id}
           entry={entry}
@@ -174,7 +187,7 @@ export function DashboardGrid({
       {/* The empty state sits outside the grid: `gridAutoRows` makes
        *  the grid one 120 px row tall when empty, and `contain: paint`
        *  would clip the centred CTA out of view. */}
-      {entries.length === 0 && (
+      {shownEntries.length === 0 && (
         <DashboardEmptyState
           dashboardId={dashboardId}
           onWidgetAdded={onWidgetPatched}

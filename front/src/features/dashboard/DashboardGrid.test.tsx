@@ -152,7 +152,55 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
     expect(list).toBeInTheDocument()
   })
 
-  it('falls back to "Unknown source" when a dataSourceId fails to resolve', () => {
+  it('leaves out a widget whose source resolved to nothing (unreadable or deleted)', () => {
+    // access/hide-inaccessible-objects — absent, not greyed out.
+    const entries: WidgetLayoutEntry[] = [
+      {
+        id: 'w-hidden',
+        type: 'metrics',
+        dataSourceId: 'hidden-coll',
+        x: 0,
+        y: 0,
+        w: 1,
+        h: 2,
+        config: { aggregate: 'count', property: null },
+      },
+      {
+        id: 'w-text',
+        type: 'text',
+        dataSourceId: null,
+        x: 3,
+        y: 0,
+        w: 1,
+        h: 1,
+        config: { markdown: 'hello' },
+      },
+    ]
+    const dataSources = new Map<string, Block | null>([['hidden-coll', null]])
+    const { rerender } = render(
+      withRouter(
+        <DashboardGrid entries={entries} dataSources={dataSources} dashboardId={DASHBOARD_ID} />,
+      ),
+    )
+    expect(screen.queryByText(/unknown source/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/not found/i)).not.toBeInTheDocument()
+    expect(screen.getAllByRole('region')).toHaveLength(1)
+
+    // Edit mode still shows it, so an editor can remove or re-target it.
+    rerender(
+      withRouter(
+        <DashboardGrid
+          entries={entries}
+          dataSources={dataSources}
+          dashboardId={DASHBOARD_ID}
+          editMode
+        />,
+      ),
+    )
+    expect(screen.getAllByRole('region')).toHaveLength(2)
+  })
+
+  it('falls back to "Unknown source" while a dataSourceId is still resolving', () => {
     const entries: WidgetLayoutEntry[] = [
       {
         id: 'w-3',
@@ -165,7 +213,7 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
         config: { aggregate: 'count', property: null },
       },
     ]
-    const dataSources = new Map<string, Block | null>([['missing-coll', null]])
+    const dataSources = new Map<string, Block | null>()
     render(
       withRouter(
         <DashboardGrid
@@ -199,7 +247,7 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
       withRouter(
         <DashboardGrid
           entries={entries}
-          dataSources={new Map([['coll-1', null]])}
+          dataSources={new Map()}
           dashboardId={DASHBOARD_ID}
         />,
       ),
@@ -226,7 +274,7 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
       withRouter(
         <DashboardGrid
           entries={entries}
-          dataSources={new Map([['coll-1', null]])}
+          dataSources={new Map()}
           dashboardId={DASHBOARD_ID}
         />,
       ),
@@ -253,7 +301,7 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
       withRouter(
         <DashboardGrid
           entries={entries}
-          dataSources={new Map([['coll-1', null]])}
+          dataSources={new Map()}
           dashboardId={DASHBOARD_ID}
         />,
       ),
@@ -280,7 +328,7 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
       withRouter(
         <DashboardGrid
           entries={entries}
-          dataSources={new Map([['coll-1', null]])}
+          dataSources={new Map()}
           dashboardId={DASHBOARD_ID}
         />,
       ),
@@ -309,7 +357,7 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
       withRouter(
         <DashboardGrid
           entries={entries}
-          dataSources={new Map([['coll-1', null]])}
+          dataSources={new Map()}
           dashboardId={DASHBOARD_ID}
         />,
       ),
@@ -338,7 +386,7 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
       withRouter(
         <DashboardGrid
           entries={entries}
-          dataSources={new Map([['coll-1', null]])}
+          dataSources={new Map()}
           dashboardId={DASHBOARD_ID}
         />,
       ),
@@ -368,7 +416,7 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
       withRouter(
         <DashboardGrid
           entries={entries}
-          dataSources={new Map([['coll-1', null]])}
+          dataSources={new Map()}
           dashboardId={DASHBOARD_ID}
         />,
       ),
@@ -403,7 +451,7 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
       withRouter(
         <DashboardGrid
           entries={[entry]}
-          dataSources={new Map([['coll-1', null]])}
+          dataSources={new Map()}
           dashboardId={DASHBOARD_ID}
           editMode
         />,

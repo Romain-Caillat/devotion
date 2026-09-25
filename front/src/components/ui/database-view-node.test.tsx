@@ -50,11 +50,15 @@ describe('DatabaseViewElement', () => {
     })
   })
 
-  it('shows a placeholder, not a crash, when the collection is gone', async () => {
+  it('renders nothing, not a crash nor a hint, when the collection cannot be loaded', async () => {
+    // access/hide-inaccessible-objects — deleted and unreadable answer
+    // alike; a "Database deleted" label would reveal the embed.
     renderNode('missing')
     await waitFor(() => {
-      expect(screen.getByText('Database deleted')).toBeInTheDocument()
+      expect(screen.getByTestId('absent-database')).toBeInTheDocument()
     })
+    expect(screen.getByTestId('absent-database')).toBeEmptyDOMElement()
+    expect(screen.queryByText('Database deleted')).not.toBeInTheDocument()
     expect(screen.queryByTestId('embedded-database')).not.toBeInTheDocument()
   })
 })

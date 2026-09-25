@@ -36,12 +36,14 @@ export interface DatabaseViewElement extends TElement {
  * block handles. The page itself grows and scrolls; only a wide table
  * scrolls horizontally.
  *
- * A marker whose collection no longer exists must render a placeholder,
- * never throw and never offer "Back to home" (which would yank the user
- * out of the page they are editing). `DatabaseView` accepts a
- * `notFoundFallback` for exactly that: it substitutes the placeholder on
- * a NOT_FOUND load, and keeps its own Retry panel for transient
- * failures, which stay recoverable. The error boundary below catches
+ * A marker whose collection the viewer cannot load must never throw and
+ * never offer "Back to home" (which would yank the user out of the page
+ * they are editing). `DatabaseView` accepts a `notFoundFallback` for
+ * exactly that. On NOT_FOUND the marker renders nothing at all
+ * (access/hide-inaccessible-objects): the server answers a database the
+ * viewer may not read exactly like a deleted one, so any placeholder
+ * would tell them something is there. Transient failures keep
+ * `DatabaseView`'s own Retry panel. The error boundary below catches
  * anything that slips past that path.
  */
 export function DatabaseViewElement(props: PlateElementProps<DatabaseViewElement>) {
@@ -65,7 +67,7 @@ export function DatabaseViewElement(props: PlateElementProps<DatabaseViewElement
               <DatabaseView
                 blockId={collectionId}
                 embedded
-                notFoundFallback={<MissingDatabasePlaceholder />}
+                notFoundFallback={<AbsentDatabase />}
                 titleAction={<OpenFullPageLink collectionId={collectionId} />}
               />
             </DatabaseErrorBoundary>
@@ -117,6 +119,11 @@ function InlineDatabaseSkeleton() {
       <Skeleton className="h-24 w-full" />
     </div>
   );
+}
+
+/** Unreadable or deleted: nothing to show, and nothing that says so. */
+function AbsentDatabase() {
+  return <div data-testid="absent-database" aria-hidden="true" />;
 }
 
 function MissingDatabasePlaceholder() {

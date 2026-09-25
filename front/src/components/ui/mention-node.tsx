@@ -17,6 +17,7 @@ import {
 import { blockTitle, cn } from '@/lib/utils';
 import { useMounted } from '@/hooks/use-mounted';
 import { getMentionablePages } from '@/lib/mentionablePages';
+import { useReadableBlock } from '@/lib/readableBlocks';
 
 import {
   InlineCombobox,
@@ -39,10 +40,32 @@ export function MentionElement(
   const mounted = useMounted();
   const readOnly = useReadOnly();
 
+  // The mentioned page's id: Plate stores it as `key`; older nodes
+  // carried `pageId`.
+  const mentioned = element as TMentionElement & { pageId?: string };
+  const pageId =
+    mentioned.pageId ?? (typeof mentioned.key === 'string' ? mentioned.key : undefined);
+  // access/hide-inaccessible-objects — the node stores the title it had
+  // when inserted. Render the page's current title, and nothing at all
+  // when the viewer cannot read it (or while that is being resolved).
+  const target = useReadableBlock(pageId);
+
+  if (!target) {
+    return (
+      <PlateElement
+        {...props}
+        as="span"
+        attributes={{ ...props.attributes, contentEditable: false }}
+      >
+        {props.children}
+      </PlateElement>
+    );
+  }
+  const label = blockTitle(target, element.value || 'Untitled');
+
   const handleClick = (e: React.MouseEvent) => {
     if (readOnly) {
       e.preventDefault();
-      const pageId = (element as TMentionElement & { pageId?: string }).pageId;
       if (pageId) {
         window.dispatchEvent(
           new CustomEvent('devotion:navigate-page', { detail: { pageId } }),
@@ -66,7 +89,7 @@ export function MentionElement(
       attributes={{
         ...props.attributes,
         contentEditable: false,
-        'data-slate-value': element.value,
+        'data-slate-value': label,
         draggable: true,
         onClick: handleClick,
       }}
@@ -76,13 +99,13 @@ export function MentionElement(
         <>
           {props.children}
           {props.prefix}
-          {element.value}
+          {label}
         </>
       ) : (
         // Others like Android https://github.com/ianstormtaylor/slate/pull/5360
         <>
           {props.prefix}
-          {element.value}
+          {label}
           {props.children}
         </>
       )}

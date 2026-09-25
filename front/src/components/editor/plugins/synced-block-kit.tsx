@@ -5,7 +5,7 @@ import { createPlatePlugin } from 'platejs/react';
 import { PlateElement, type PlateElementProps } from 'platejs/react';
 import type { TElement } from 'platejs';
 import { Link2, RefreshCw } from 'lucide-react';
-import { getPage } from '@/lib/api';
+import { ApiError, getPage } from '@/lib/api';
 import { blockTitle } from '@/lib/utils';
 
 interface TSyncedBlockElement extends TElement {
@@ -27,17 +27,27 @@ export function SyncedBlockElement(props: PlateElementProps<TSyncedBlockElement>
   const [sourceIcon, setSourceIcon] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  // access/hide-inaccessible-objects — a source the viewer cannot read
+  // (or a deleted one: the server answers both alike) is absent.
+  const [absent, setAbsent] = React.useState(false);
 
   const loadSource = React.useCallback(() => {
     if (!element.sourcePageId) return;
     setLoading(true);
     setError(null);
+    setAbsent(false);
     getPage(element.sourcePageId)
       .then((page) => {
         setSourceTitle(blockTitle(page));
         setSourceIcon((page.properties.icon as string) || null);
       })
-      .catch((e) => setError(e.message ?? 'Failed to load source'))
+      .catch((e) => {
+        if (e instanceof ApiError && (e.status === 404 || e.code === 'NOT_FOUND')) {
+          setAbsent(true);
+        } else {
+          setError(e.message ?? 'Failed to load source');
+        }
+      })
       .finally(() => setLoading(false));
   }, [element.sourcePageId]);
 
@@ -54,6 +64,17 @@ export function SyncedBlockElement(props: PlateElementProps<TSyncedBlockElement>
       );
     }
   };
+
+  if (absent) {
+    return (
+      <PlateElement
+        {...props}
+        attributes={{ ...props.attributes, contentEditable: false }}
+      >
+        {props.children}
+      </PlateElement>
+    );
+  }
 
   return (
     <PlateElement
