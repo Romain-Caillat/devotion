@@ -195,6 +195,25 @@ pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     Ok(rows)
 }
 
+/// Alive blocks of wire type `block_type` whose `properties` JSONB
+/// contains `pattern` (Postgres `@>`). Kind-agnostic: the caller builds
+/// the pattern.
+pub async fn list_blocks_with_properties_containing(
+    pool: &PgPool,
+    block_type: &str,
+    pattern: serde_json::Value,
+) -> Result<Vec<BlockRow>, AppError> {
+    let rows = sqlx::query_as::<_, BlockRow>(
+        "SELECT * FROM blocks WHERE type = $1 AND alive = true AND properties @> $2 \
+         ORDER BY created_at ASC",
+    )
+    .bind(block_type)
+    .bind(pattern)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 /// Story 4.2 — read every block's `(id, parent_id)` for the
 /// `PermissionGraph::build_from_db` boot-time graph builder. Trashed
 /// blocks are included: a running server keeps them in the graph after
@@ -593,6 +612,38 @@ pub async fn list_children_pages(
         "#,
     )
     .bind(parent_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// `databases/compute-columns` — the alive `page` children of
+/// `parent_id` whose `properties.values[value_key]` equals one of
+/// `targets` (as text). Backs Rollup columns: "the tasks of this
+/// database whose Project cell points at one of these entries". The key
+/// is bound, never interpolated, so any property name is safe.
+pub async fn list_children_pages_with_value_in(
+    pool: &PgPool,
+    parent_id: Uuid,
+    value_key: &str,
+    targets: &[String],
+) -> Result<Vec<BlockRow>, AppError> {
+    if targets.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query_as::<_, BlockRow>(
+        r#"
+        SELECT * FROM blocks
+        WHERE parent_id = $1
+          AND type = 'page'
+          AND alive = true
+          AND properties->'values'->>$2 = ANY($3)
+        ORDER BY sort_order ASC, created_at ASC
+        "#,
+    )
+    .bind(parent_id)
+    .bind(value_key)
+    .bind(targets)
     .fetch_all(pool)
     .await?;
     Ok(rows)
@@ -1531,6 +1582,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Name".to_string(),
@@ -1540,6 +1594,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Amount".to_string(),
@@ -1549,6 +1606,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Due".to_string(),
@@ -1558,6 +1618,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Paid".to_string(),
@@ -1567,6 +1630,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Status".to_string(),
@@ -1576,6 +1642,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Tags".to_string(),
@@ -1585,6 +1654,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
         ]
     }

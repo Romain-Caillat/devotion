@@ -3,7 +3,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::response::IntoResponse;
 use devotion_shared::models::property::{
-    BehavioralTag, Decorator, OptionColor, SelectOption, SemanticTag,
+    Aggregate, BehavioralTag, Decorator, OptionColor, RollupConfig, SelectOption, SemanticTag,
 };
 use devotion_shared::models::view::{Filter, Sort, ViewConfig, ViewType};
 use serde::Deserialize;
@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::access::Access;
 use super::response::{created, ok};
 use crate::error::AppError;
-use crate::services::{collection_service, view_service};
+use crate::services::{collection_service, compute_service, view_service};
 
 const MAX_TAG_ARRAY_LEN: usize = 32;
 
@@ -85,6 +85,38 @@ pub struct AddPropertyBody {
     /// target id refers to an alive `collection` block.
     #[serde(default)]
     pub target_collection_id: Option<Uuid>,
+    /// compute-columns: Formula-only expression (required there,
+    /// rejected elsewhere at the service layer).
+    #[serde(default)]
+    pub formula: Option<String>,
+    /// compute-columns: Rollup-only definition (required there, rejected
+    /// elsewhere at the service layer).
+    #[serde(default)]
+    pub rollup: Option<RollupConfig>,
+}
+
+/// Body of `PATCH /api/blocks/{id}/property-calculation`. Every field but
+/// `name` is optional; `total: null` removes the footer total while an
+/// absent `total` leaves it alone.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdatePropertyCalculationBody {
+    pub name: String,
+    #[serde(default)]
+    pub formula: Option<String>,
+    #[serde(default)]
+    pub rollup: Option<RollupConfig>,
+    #[serde(default, deserialize_with = "present_or_null")]
+    pub total: Option<Option<Aggregate>>,
+}
+
+/// Distinguish `"total": null` (`Some(None)`) from an absent key (`None`).
+fn present_or_null<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -238,6 +270,11 @@ pub async fn add_property(
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
     access.write(id).await?;
+    // A rollup reads another database: the caller must be able to read
+    // it, and an unreadable one is as absent as a missing one (404).
+    if let Some(cfg) = &body.rollup {
+        access.read(cfg.source_collection_id).await?;
+    }
     let (semantic_tags, decorators, behavioral_tags) =
         parse_all_tags(&body.semantic_tags, &body.decorators, &body.behavioral_tags)?;
     let options: Vec<SelectOption> = body
@@ -260,9 +297,38 @@ pub async fn add_property(
         behavioral_tags,
         options,
         body.target_collection_id,
+        body.formula,
+        body.rollup,
     )
     .await?;
     Ok(created(block))
+}
+
+/// `PATCH /api/blocks/{id}/property-calculation`
+/// Change a column's formula, rollup definition or footer total. The
+/// `{id}` path segment is the **collection** id. Returns 200 OK with the
+/// updated collection block.
+pub async fn update_property_calculation(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    access: Access,
+    body: Result<Json<UpdatePropertyCalculationBody>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.write(id).await?;
+    if let Some(cfg) = &body.rollup {
+        access.read(cfg.source_collection_id).await?;
+    }
+    let block = collection_service::update_property_calculation(
+        &pool,
+        id,
+        &body.name,
+        body.formula,
+        body.rollup,
+        body.total,
+    )
+    .await?;
+    Ok(ok(block))
 }
 
 /// `PATCH /api/blocks/{id}/properties`
@@ -385,6 +451,7 @@ pub async fn create_entry(
         graph,
     )
     .await?;
+    let block = compute_service::with_computed_values(&pool, &access.viewer(), block).await?;
     Ok(created(block))
 }
 
@@ -405,6 +472,7 @@ pub async fn update_entry_values(
     let Json(body) = body.map_err(rejection_to_app_error)?;
     access.write(entry_id).await?;
     let block = collection_service::update_entry_values(&pool, entry_id, body.values).await?;
+    let block = compute_service::with_computed_values(&pool, &access.viewer(), block).await?;
     Ok(ok(block))
 }
 

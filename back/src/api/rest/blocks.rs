@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::access::Access;
 use super::response::{created, ok};
 use crate::error::AppError;
-use crate::services::{block_service, widget_service};
+use crate::services::{block_service, compute_service, widget_service};
 
 pub async fn create_page(
     State(pool): State<PgPool>,
@@ -47,6 +47,7 @@ pub async fn get_block(
 ) -> Result<impl IntoResponse, AppError> {
     access.read(id).await?;
     let block = block_service::get_block(&pool, id).await?;
+    let block = compute_service::with_computed_values(&pool, &access.viewer(), block).await?;
     Ok(ok(block))
 }
 
@@ -63,6 +64,7 @@ pub async fn update_block(
 ) -> Result<impl IntoResponse, AppError> {
     access.write(id).await?;
     let block = block_service::update_block_properties(&pool, id, body.properties).await?;
+    let block = compute_service::with_computed_values(&pool, &access.viewer(), block).await?;
     Ok(ok(block))
 }
 

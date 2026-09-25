@@ -18,10 +18,12 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
 use crate::services::collection_service;
+use crate::services::compute_service::{self, Viewer};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
 use devotion_shared::models::property::{Property, PropertyType};
 use devotion_shared::models::view::{Filter, Sort, ViewConfig, ViewType, property_type_label};
+use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -247,14 +249,18 @@ pub async fn set_collection_active_view_type(
 /// codepath (including its type-check) bit-identically, independent of
 /// the new SQL builder. Every non-resolver caller (tests, future REST
 /// endpoints) traverses the same fast-path this way.
+///
+/// compute-columns: Formula / Rollup values are computed for `viewer`
+/// and written into each row's `values`. Filters on computed columns
+/// run in memory after the SQL pass; a sort on a computed column moves
+/// the whole ordering in memory (`compute_service::sort_entries`, same
+/// empties-last rule as the SQL builder).
 pub async fn list_filtered_entries(
     pool: &PgPool,
+    viewer: &Viewer,
     collection_id: Uuid,
     config: &ViewConfig,
 ) -> Result<Vec<BlockRow>, AppError> {
-    if config.is_default() {
-        return collection_service::list_entries(pool, collection_id).await;
-    }
     let collection = blocks::get_block(pool, collection_id).await?;
     if collection.block_type != BlockType::Collection {
         return Err(AppError::NotFound(format!(
@@ -262,8 +268,93 @@ pub async fn list_filtered_entries(
         )));
     }
     let schema = collection_service::parse_schema(&collection.properties)?;
-    validate_view_config(&schema, config)?;
-    blocks::list_filtered_children_pages(pool, collection_id, &schema, config).await
+    if !config.is_default() {
+        validate_view_config(&schema, config)?;
+    }
+
+    let resolve = |name: &str| -> Option<&Property> {
+        let lower = name.to_lowercase();
+        schema.iter().find(|p| p.name.to_lowercase() == lower)
+    };
+    let is_computed =
+        |name: &str| resolve(name).is_some_and(|p| p.property_type.is_computed());
+    let (computed_filters, stored_filters): (Vec<Filter>, Vec<Filter>) = config
+        .filters
+        .iter()
+        .cloned()
+        .partition(|f| is_computed(&f.property));
+    let sort_in_memory = config.sorts.iter().any(|s| is_computed(&s.property));
+    let stored_config = ViewConfig {
+        view_type: config.view_type,
+        filters: stored_filters,
+        sorts: if sort_in_memory { vec![] } else { config.sorts.clone() },
+        group_by: config.group_by.clone(),
+    };
+
+    let mut rows = if stored_config.is_default() {
+        blocks::list_children_pages(pool, collection_id).await?
+    } else {
+        blocks::list_filtered_children_pages(pool, collection_id, &schema, &stored_config).await?
+    };
+    compute_service::compute_entries(pool, viewer, &schema, &mut rows).await?;
+
+    if !computed_filters.is_empty() {
+        let resolved: Vec<(String, &Filter)> = computed_filters
+            .iter()
+            .filter_map(|f| resolve(&f.property).map(|p| (p.name.clone(), f)))
+            .collect();
+        rows.retain(|row| {
+            resolved.iter().all(|(name, f)| {
+                compute_service::matches_filter(
+                    compute_service::cell(row, name),
+                    f.operator,
+                    f.value.as_ref(),
+                )
+            })
+        });
+    }
+    if sort_in_memory {
+        compute_service::sort_entries(&schema, &mut rows, config.group_by.as_deref(), &config.sorts);
+    }
+    Ok(rows)
+}
+
+/// compute-columns — footer totals of a collection: for every column
+/// that declares a `total`, the aggregate over the rows the given
+/// filters keep (the rows the Table view shows). Keyed by canonical
+/// column name.
+pub async fn collection_totals(
+    pool: &PgPool,
+    viewer: &Viewer,
+    collection_id: Uuid,
+    filters: Vec<Filter>,
+) -> Result<serde_json::Map<String, Value>, AppError> {
+    let collection = blocks::get_block(pool, collection_id).await?;
+    if collection.block_type != BlockType::Collection {
+        return Err(AppError::NotFound(format!(
+            "Collection {collection_id} not found"
+        )));
+    }
+    let schema = collection_service::parse_schema(&collection.properties)?;
+    let mut out = serde_json::Map::new();
+    if !schema.iter().any(|p| p.total.is_some()) {
+        return Ok(out);
+    }
+    let config = ViewConfig {
+        filters,
+        ..ViewConfig::default()
+    };
+    let rows = list_filtered_entries(pool, viewer, collection_id, &config).await?;
+    for p in &schema {
+        if let Some(f) = p.total {
+            let v = compute_service::aggregate(
+                rows.iter().map(|r| compute_service::cell(r, &p.name)),
+                f,
+            );
+            out.insert(p.name.clone(), v);
+        }
+    }
+    Ok(out)
 }
 
 /// Validate a view config against a schema; accumulate all errors
@@ -373,6 +464,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Amount".to_string(),
@@ -382,6 +476,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Due".to_string(),
@@ -391,6 +488,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Status".to_string(),
@@ -400,6 +500,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
         ]
     }
@@ -637,6 +740,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Status".to_string(),
@@ -646,6 +752,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
             Property {
                 name: "Due".to_string(),
@@ -655,6 +764,9 @@ mod tests {
                 behavioral_tags: vec![],
                 options: vec![],
                 target_collection_id: None,
+                formula: None,
+                rollup: None,
+                total: None,
             },
         ]
     }

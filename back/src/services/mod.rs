@@ -2,6 +2,7 @@ pub mod auth;
 pub mod backup_service;
 pub mod block_service;
 pub mod collection_service;
+pub mod compute_service;
 pub mod file_service;
 pub mod permission_service;
 pub mod share_token_service;

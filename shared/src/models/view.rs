@@ -221,6 +221,19 @@ impl std::str::FromStr for FilterOperator {
     }
 }
 
+const COMPUTED_OPERATORS: &[FilterOperator] = &[
+    FilterOperator::Equals,
+    FilterOperator::NotEquals,
+    FilterOperator::Contains,
+    FilterOperator::NotContains,
+    FilterOperator::Gt,
+    FilterOperator::Gte,
+    FilterOperator::Lt,
+    FilterOperator::Lte,
+    FilterOperator::IsEmpty,
+    FilterOperator::IsNotEmpty,
+];
+
 /// Per-type operator allow-list — the single source of truth backing
 /// [`FilterOperator::is_compatible_with`] and the frontend picker.
 pub const OPERATOR_TYPE_MATRIX: &[(PropertyType, &[FilterOperator])] = &[
@@ -308,11 +321,15 @@ pub const OPERATOR_TYPE_MATRIX: &[(PropertyType, &[FilterOperator])] = &[
             FilterOperator::IsNotEmpty,
         ],
     ),
-    // Disabled types — empty allow-list. `validate_new_property`
-    // prevents them from appearing in a schema, so any filter against
-    // them is rejected as "incompatible operator" further upstream.
-    (PropertyType::Formula, &[]),
-    (PropertyType::Rollup, &[]),
+    // Computed columns — their result may be a number, a text, a date or
+    // a boolean, so they take the operators that make sense on any
+    // scalar. Evaluated in memory after the SQL pass
+    // (`view_service::list_filtered_entries`).
+    (PropertyType::Formula, COMPUTED_OPERATORS),
+    (PropertyType::Rollup, COMPUTED_OPERATORS),
+    // Disabled type — empty allow-list. `validate_new_property`
+    // prevents it from appearing in a schema, so any filter against it
+    // is rejected as "incompatible operator" further upstream.
     (PropertyType::ApiEmbed, &[]),
 ];
 
@@ -384,6 +401,18 @@ impl Filter {
                 }
             }
             return Ok(());
+        }
+
+        // Computed columns have no declared value type: any scalar is a
+        // valid operand, compared at evaluation time.
+        if property_type.is_computed() {
+            if value.is_string() || value.is_number() || value.is_boolean() {
+                return Ok(());
+            }
+            return Err(format!(
+                "Operator '{}' requires a text, number or boolean value",
+                self.operator.as_str()
+            ));
         }
 
         // Every other value-taking operator: validate the value
@@ -610,8 +639,8 @@ mod tests {
                 &[Equals, NotEquals, IsEmpty, IsNotEmpty],
                 &[Contains, Gt, ContainsAny],
             ),
-            (Formula, &[], &[Equals, Contains, Gt]),
-            (Rollup, &[], &[Equals, Contains, Gt]),
+            (Formula, &[Equals, Contains, Gt, IsEmpty], &[ContainsAny, Before]),
+            (Rollup, &[Equals, Contains, Gt, IsEmpty], &[ContainsAny, Before]),
             (ApiEmbed, &[], &[Equals, Contains, Gt]),
         ];
 

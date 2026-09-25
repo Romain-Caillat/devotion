@@ -84,6 +84,13 @@ async fn read_gate_single(ctx: &Context<'_>, block_id: Uuid) -> async_graphql::R
         .map_err(app_error_to_gql)
 }
 
+/// compute-columns — the caller as a reader of computed columns.
+fn viewer_from_ctx(ctx: &Context<'_>) -> async_graphql::Result<crate::services::compute_service::Viewer> {
+    let caller = require_caller(ctx)?.clone();
+    let graph = permission_graph_from_ctx(ctx)?.clone();
+    Ok(crate::services::compute_service::Viewer::new(graph, caller))
+}
+
 /// Read filter for a LIST of blocks: what the caller cannot read is
 /// dropped, never reported.
 async fn read_filter_blocks(
@@ -158,6 +165,13 @@ impl QueryRoot {
         let row = blocks::get_block(pool, uuid)
             .await
             .map_err(app_error_to_gql)?;
+        let row = crate::services::compute_service::with_computed_values(
+            pool,
+            &viewer_from_ctx(ctx)?,
+            row,
+        )
+        .await
+        .map_err(app_error_to_gql)?;
         Ok(row.into())
     }
 
@@ -195,10 +209,55 @@ impl QueryRoot {
 
         read_gate_single(ctx, uuid).await?;
         let config = to_view_config(filters, sorts, group_by);
-        let rows = crate::services::view_service::list_filtered_entries(pool, uuid, &config)
+        let viewer = viewer_from_ctx(ctx)?;
+        let rows =
+            crate::services::view_service::list_filtered_entries(pool, &viewer, uuid, &config)
+                .await
+                .map_err(app_error_to_gql)?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// compute-columns — footer totals of a collection's Table view:
+    /// `{ "<column>": <value> }` for every column that declares a total,
+    /// computed over the rows `filters` keep.
+    async fn collection_totals(
+        &self,
+        ctx: &Context<'_>,
+        collection_id: ID,
+        #[graphql(default)] filters: Vec<FilterInputGql>,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        let pool = ctx.data::<PgPool>()?;
+        let uuid = collection_id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        read_gate_single(ctx, uuid).await?;
+        let config = to_view_config(filters, vec![], None);
+        let viewer = viewer_from_ctx(ctx)?;
+        let totals =
+            crate::services::view_service::collection_totals(pool, &viewer, uuid, config.filters)
+                .await
+                .map_err(app_error_to_gql)?;
+        Ok(async_graphql::Json(serde_json::Value::Object(totals)))
+    }
+
+    /// compute-columns — the databases the caller can read that hold a
+    /// Relation column pointing at this collection: the sources a Rollup
+    /// can aggregate. Unreadable databases are simply absent.
+    async fn incoming_relations(
+        &self,
+        ctx: &Context<'_>,
+        collection_id: ID,
+    ) -> async_graphql::Result<Vec<BlockObject>> {
+        let pool = ctx.data::<PgPool>()?;
+        let uuid = collection_id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        read_gate_single(ctx, uuid).await?;
+        let rows = crate::services::collection_service::list_collections_linking_to(pool, uuid)
             .await
             .map_err(app_error_to_gql)?;
-        Ok(rows.into_iter().map(Into::into).collect())
+        let blocks: Vec<BlockObject> = rows.into_iter().map(Into::into).collect();
+        read_filter_blocks(ctx, blocks).await
     }
 
     /// Story 2.4: get-or-create the default `collection-view` for a
