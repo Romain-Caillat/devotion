@@ -11,7 +11,7 @@ use crate::error::AppError;
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct RevisionRow {
     pub id: Uuid,
-    pub author_id: Option<Uuid>,
+    pub authors: Vec<Uuid>,
     pub properties: serde_json::Value,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -21,8 +21,9 @@ pub struct RevisionRow {
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct RevisionSummaryRow {
     pub id: Uuid,
-    pub author_id: Option<Uuid>,
-    pub author_email: Option<String>,
+    /// `[{id, email}]` in order of first save; `email` is null for an
+    /// author that is not a user (a device) or no longer exists.
+    pub authors: serde_json::Value,
     pub title: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -52,18 +53,18 @@ pub async fn latest_in_tx(
 pub async fn insert_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     block_id: Uuid,
-    author_id: Option<Uuid>,
+    author: Option<Uuid>,
     properties: &serde_json::Value,
     at: Option<DateTime<Utc>>,
 ) -> Result<(), AppError> {
     sqlx::query(
         r#"
-        INSERT INTO block_revisions (block_id, author_id, properties, created_at, updated_at)
+        INSERT INTO block_revisions (block_id, authors, properties, created_at, updated_at)
         VALUES ($1, $2, $3, COALESCE($4, now()), COALESCE($4, now()))
         "#,
     )
     .bind(block_id)
-    .bind(author_id)
+    .bind(author.into_iter().collect::<Vec<Uuid>>())
     .bind(properties)
     .bind(at)
     .execute(&mut **tx)
@@ -71,17 +72,31 @@ pub async fn insert_in_tx(
     Ok(())
 }
 
-/// Replace a revision's state and mark it current as of now.
+/// Replace a revision's state, mark it current as of now, and add
+/// `author` to its authors if not already there.
 pub async fn update_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
     properties: &serde_json::Value,
+    author: Option<Uuid>,
 ) -> Result<(), AppError> {
-    sqlx::query("UPDATE block_revisions SET properties = $2, updated_at = now() WHERE id = $1")
-        .bind(id)
-        .bind(properties)
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query(
+        r#"
+        UPDATE block_revisions
+        SET properties = $2,
+            updated_at = now(),
+            authors = CASE
+                WHEN $3::uuid IS NULL OR $3::uuid = ANY(authors) THEN authors
+                ELSE array_append(authors, $3::uuid)
+            END
+        WHERE id = $1
+        "#,
+    )
+    .bind(id)
+    .bind(properties)
+    .bind(author)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 
@@ -89,10 +104,15 @@ pub async fn update_in_tx(
 pub async fn list(pool: &PgPool, block_id: Uuid) -> Result<Vec<RevisionSummaryRow>, AppError> {
     let rows = sqlx::query_as::<_, RevisionSummaryRow>(
         r#"
-        SELECT r.id, r.author_id, u.email AS author_email,
+        SELECT r.id,
+               COALESCE(
+                   (SELECT jsonb_agg(jsonb_build_object('id', a.id, 'email', u.email) ORDER BY a.ord)
+                    FROM unnest(r.authors) WITH ORDINALITY AS a(id, ord)
+                    LEFT JOIN users u ON u.id = a.id),
+                   '[]'::jsonb
+               ) AS authors,
                r.properties->>'title' AS title, r.created_at, r.updated_at
         FROM block_revisions r
-        LEFT JOIN users u ON u.id = r.author_id
         WHERE r.block_id = $1
         ORDER BY r.created_at DESC, r.id DESC
         "#,

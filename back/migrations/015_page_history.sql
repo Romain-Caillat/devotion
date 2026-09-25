@@ -6,14 +6,15 @@
 -- or changing its width is not an edit worth a version.
 --
 -- `block_id` cascades: a page deleted for good takes its history with
--- it. `author_id` has no foreign key, like `blocks.created_by`: the
--- author may be a device or a since-removed user, and the history must
--- survive either.
+-- it. `authors` lists everyone whose saves went into the version, in
+-- order; empty for the state kept from before history was recorded.
+-- No foreign key, like `blocks.created_by`: an author may be a device
+-- or a since-removed user, and the history must survive either.
 
 CREATE TABLE block_revisions (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     block_id    UUID NOT NULL REFERENCES blocks(id) ON DELETE CASCADE,
-    author_id   UUID,
+    authors     UUID[] NOT NULL DEFAULT '{}',
     properties  JSONB NOT NULL,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()

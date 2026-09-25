@@ -8,13 +8,18 @@ long after the tab was closed. Nothing has to be exported beforehand.
 
 - The title, the body and, for a database entry, its property values.
   Icon, cover, width and favourites are not versioned.
-- One version per person per editing session: saves by the same person
-  within ten minutes of the version's start extend it. A long session
-  therefore still leaves a version every ten minutes.
+- One version per editing session: saves within ten minutes of the
+  version's start extend it, whoever makes them, and the version lists
+  everyone who took part. A long session therefore still leaves a
+  version every ten minutes, and two people editing together share one
+  version instead of splitting it at every turn.
 - The first edit of a page that predates this feature first keeps the
   page as it was, marked as an earlier version with no author.
 - Saves that change nothing (every open editor re-saves what it
-  receives from the others) do not create a version.
+  receives from the others) do not create a version and credit no one.
+  Known limit: when someone merely has the page open and their copy of
+  a change reaches the server before the author's own save, they are
+  the one credited.
 
 ## Who sees what
 

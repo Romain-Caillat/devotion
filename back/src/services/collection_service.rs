@@ -567,14 +567,16 @@ pub async fn update_entry_values(
     raw_values: serde_json::Map<String, serde_json::Value>,
     author: Option<Uuid>,
 ) -> Result<BlockRow, AppError> {
-    // Locked so the merge below reads the values it overwrites (two
-    // cells edited at once must both survive), and so the page-history
-    // version commits with the write.
-    let mut tx = pool.begin().await?;
-    // A collection id is refused here with the same 404 as a missing
-    // entry, so the caller cannot distinguish "wrong id" from "wrong type".
-    let entry = blocks::lock_block_in_tx(&mut tx, entry_id, BlockType::Page).await?;
-    let parent_id = entry.parent_id.ok_or_else(|| {
+    // Validation reads happen before the transaction: no pool
+    // connection may be taken while the row lock is held, or concurrent
+    // saves starve the pool waiting for each other.
+    let unlocked = blocks::get_block(pool, entry_id).await?;
+    if unlocked.block_type != BlockType::Page {
+        // A collection id lands here; return the same 404 shape so the
+        // caller cannot distinguish "wrong id" from "wrong type".
+        return Err(AppError::NotFound(format!("Entry {entry_id} not found")));
+    }
+    let parent_id = unlocked.parent_id.ok_or_else(|| {
         AppError::NotFound(format!(
             "Entry {entry_id} not found (page has no parent collection)"
         ))
@@ -586,6 +588,16 @@ pub async fn update_entry_values(
     let schema: Vec<Property> = parse_schema(&parent.properties)?;
 
     let canonical = validate_and_canonicalize_values(&schema, raw_values)?;
+
+    // Locked so the merge below reads the values it overwrites (two
+    // cells edited at once must both survive), and so the page-history
+    // version commits with the write.
+    let mut tx = pool.begin().await?;
+    let entry = blocks::lock_block_in_tx(&mut tx, entry_id, BlockType::Page).await?;
+    if entry.parent_id != Some(parent_id) {
+        // Moved out of this database since it was validated.
+        return Err(AppError::NotFound(format!("Entry {entry_id} not found")));
+    }
 
     // Start from the existing values map (or empty) and apply the merge:
     // - Null → delete the key

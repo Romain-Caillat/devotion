@@ -85,6 +85,15 @@ async fn history(pool: &PgPool, id: Uuid) -> Vec<serde_json::Value> {
     json["data"].as_array().unwrap().clone()
 }
 
+fn author_ids(revision: &serde_json::Value) -> Vec<String> {
+    revision["authors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
 fn titles(revisions: &[serde_json::Value]) -> Vec<&str> {
     revisions.iter().map(|r| r["title"].as_str().unwrap_or("")).collect()
 }
@@ -122,8 +131,8 @@ async fn saves_in_one_sitting_make_one_version_after_the_original() {
 
     let revisions = history(&pool, id).await;
     assert_eq!(titles(&revisions), ["Draft", "Untitled"], "the edit, then the page as it was");
-    assert_eq!(revisions[0]["authorId"], TEST_USER_ID.to_string());
-    assert!(revisions[1]["authorId"].is_null());
+    assert_eq!(author_ids(&revisions[0]), [TEST_USER_ID.to_string()]);
+    assert!(author_ids(&revisions[1]).is_empty());
 
     let (_, detail) = fetch(
         app(pool.clone()),
@@ -148,24 +157,34 @@ async fn yesterdays_state_is_kept_once_editing_resumes() {
 }
 
 #[tokio::test]
-async fn an_echoed_save_is_not_a_version_but_a_real_edit_is_credited() {
+async fn editing_together_shares_a_version_but_an_echoed_save_credits_nobody() {
     let Some(pool) = connect_pool("history").await else { return };
     let id = new_page(&pool).await;
     let partner = Uuid::new_v4();
     grant(&pool, id, "editor", partner).await;
     let as_partner = || as_caller(&pool, common::user_identity(partner));
+    let me = TEST_USER_ID.to_string();
 
     patch(app(pool.clone()), id, json!({ "title": "Mine" })).await;
     // A second open editor saves the body it just received.
     assert_eq!(patch(as_partner(), id, json!({ "title": "Mine" })).await, StatusCode::OK);
     let revisions = history(&pool, id).await;
     assert_eq!(titles(&revisions), ["Mine", "Untitled"]);
-    assert_eq!(revisions[0]["authorId"], TEST_USER_ID.to_string());
+    assert_eq!(author_ids(&revisions[0]), [me.clone()]);
 
+    // A real edit in the same sitting joins the version.
+    patch(as_partner(), id, json!({ "title": "Ours" })).await;
+    let revisions = history(&pool, id).await;
+    assert_eq!(titles(&revisions), ["Ours", "Untitled"]);
+    assert_eq!(author_ids(&revisions[0]), [me.clone(), partner.to_string()]);
+    assert_eq!(revisions[0]["authors"][0]["email"], serde_json::Value::Null, "not a users row");
+
+    // Later on, it is a version of its own.
+    age(&pool, id, 60).await;
     patch(as_partner(), id, json!({ "title": "Theirs" })).await;
     let revisions = history(&pool, id).await;
-    assert_eq!(titles(&revisions), ["Theirs", "Mine", "Untitled"]);
-    assert_eq!(revisions[0]["authorId"], partner.to_string());
+    assert_eq!(titles(&revisions), ["Theirs", "Ours", "Untitled"]);
+    assert_eq!(author_ids(&revisions[0]), [partner.to_string()]);
 }
 
 #[tokio::test]

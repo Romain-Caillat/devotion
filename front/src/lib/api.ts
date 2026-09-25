@@ -1159,11 +1159,17 @@ export async function getBackupStatus(): Promise<BackupStatus> {
 // the ordinary saves (see PageView).
 // =====================================================================
 
+export interface PageRevisionAuthor {
+  id: string
+  /** Null when the author is not (or no longer) a user. */
+  email: string | null
+}
+
 export interface PageRevisionSummary {
   id: string
-  /** Null for the state kept from before history was recorded. */
-  authorId: string | null
-  authorEmail: string | null
+  /** Everyone whose saves went into this version, in order. Empty for
+   *  the state kept from before history was recorded. */
+  authors: PageRevisionAuthor[]
   title: string | null
   createdAt: string
   updatedAt: string
@@ -1178,7 +1184,7 @@ export interface PageRevisionProperties {
 
 export interface PageRevision {
   id: string
-  authorId: string | null
+  authors: string[]
   createdAt: string
   updatedAt: string
   properties: PageRevisionProperties

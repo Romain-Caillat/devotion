@@ -168,8 +168,7 @@ describe('PageView', () => {
     const oldContent = [{ type: 'p', children: [{ text: 'The paragraph I deleted' }] }]
     const summary = (id: string, title: string) => ({
       id,
-      authorId: 'u1',
-      authorEmail: 'me@home',
+      authors: [{ id: 'u1', email: 'me@home' }],
       title,
       createdAt: '2026-09-24T10:00:00Z',
       updatedAt: '2026-09-24T10:05:00Z',
@@ -177,7 +176,7 @@ describe('PageView', () => {
     mockListPageHistory.mockResolvedValue([summary('rev-now', 'My Test Page'), summary('rev-old', 'Yesterday')])
     mockGetPageRevision.mockImplementation(async (_page: string, rev: string) => ({
       id: rev,
-      authorId: 'u1',
+      authors: ['u1'],
       createdAt: '2026-09-24T10:00:00Z',
       updatedAt: '2026-09-24T10:05:00Z',
       properties:

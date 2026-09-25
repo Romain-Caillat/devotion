@@ -40,9 +40,9 @@ export function formatWhen(iso: string, now: Date = new Date()): string {
   return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-function authorLabel(r: { authorId: string | null; authorEmail?: string | null }): string {
-  if (!r.authorId) return 'Earlier version'
-  return r.authorEmail ?? 'Someone'
+function authorLabel(r: PageRevisionSummary): string {
+  if (r.authors.length === 0) return 'Earlier version'
+  return r.authors.map((a) => a.email ?? 'Someone').join(', ')
 }
 
 /**
