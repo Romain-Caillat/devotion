@@ -108,6 +108,19 @@ describe('PageView', () => {
     })
   })
 
+  // editor/never-lose-a-pending-edit — leaving within the debounce
+  // window used to drop the rename.
+  it('sends a pending title as soon as the page is left', async () => {
+    const { unmount } = renderPageView()
+    const input = await screen.findByDisplayValue('My Test Page')
+    fireEvent.change(input, { target: { value: 'Renamed' } })
+    expect(mockUpdateBlock).not.toHaveBeenCalled()
+    unmount()
+    await waitFor(() => {
+      expect(mockUpdateBlock).toHaveBeenCalledWith('test-uuid-1', { title: 'Renamed' })
+    })
+  })
+
   it('shows error when page load fails', async () => {
     mockGetPage.mockRejectedValue(new Error('Network error'))
     renderPageView()

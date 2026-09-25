@@ -205,10 +205,11 @@ describe('DashboardView (Story 3.1 base + Story 3.2 widget composition)', () => 
     vi.useRealTimers()
   })
 
-  it('rolls back the title on PATCH failure', async () => {
+  it('rolls back the title when the server refuses it', async () => {
     vi.useFakeTimers()
     vi.mocked(getPage).mockResolvedValue(makeDashboard())
-    vi.mocked(updateBlock).mockRejectedValue(new Error('boom'))
+    // A refusal (4xx) rolls back; a network failure would be retried.
+    vi.mocked(updateBlock).mockRejectedValue(Object.assign(new Error('boom'), { status: 400 }))
 
     renderAt('/dashboard/dash-1')
 

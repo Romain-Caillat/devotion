@@ -16,6 +16,8 @@ import { ShareDialog, useEffectiveRole } from '@/features/permissions'
 import { Button } from '@/components/ui/button'
 import { effectiveAtLeast } from '@/lib/types'
 import { toast } from 'sonner'
+import { flush, queueSave, serializeField } from '@/lib/saveQueue'
+import { SaveIndicator } from './SaveIndicator'
 import type { Value } from 'platejs'
 
 const AUTOSAVE_DELAY = 500
@@ -223,29 +225,46 @@ export function PageView({
     onPageUpdatedRef.current = onPageUpdated
   }, [onPageUpdated])
 
+  // Keyed by the loaded page, not the route: while the next page loads,
+  // `id` already points at it but `title` still belongs to this one.
+  const pageId = page?.id
+  const currentPageIdRef = useRef(pageId)
+  currentPageIdRef.current = pageId
   useEffect(() => {
-    if (readOnly) return
-    if (!id || !page) return
+    if (readOnly || !pageId) return
     const currentTitle = title
     if (currentTitle === lastSavedTitle.current) return
-
-    const timer = setTimeout(() => {
-      updateBlock(id, { title: currentTitle })
-        .then((updated) => {
-          lastSavedTitle.current = currentTitle
-          setPage(updated)
+    queueSave(
+      {
+        blockId: pageId,
+        field: 'title',
+        value: currentTitle,
+        base: serializeField('title', lastSavedTitle.current),
+      },
+      {
+        delay: AUTOSAVE_DELAY,
+        onSaved: (updated) => {
+          if (currentPageIdRef.current === updated.id) {
+            lastSavedTitle.current = currentTitle
+            setPage(updated)
+          }
           // Read the latest callback through the ref — avoids stale
           // closure on `onPageUpdated` without forcing the effect to
           // restart when the parent re-renders.
           onPageUpdatedRef.current?.(updated)
-        })
-        .catch(() => {
-          toast.error('Failed to save', { duration: Infinity })
-        })
-    }, AUTOSAVE_DELAY)
+        },
+      },
+    )
+  }, [pageId, title, readOnly])
 
-    return () => clearTimeout(timer)
-  }, [id, title, page, readOnly])
+  // Leaving the page (or switching to another) sends a pending rename
+  // at once, so the sidebar shows it and nothing is lost.
+  useEffect(() => {
+    if (!pageId) return
+    return () => {
+      void flush(pageId, 'title')
+    }
+  }, [pageId])
 
   // Listen for sub-page creation from slash menu. `movePage` is now a
   // static import at the top of this file rather than a dynamic
@@ -414,6 +433,7 @@ export function PageView({
             }}
           />
           <div className="flex items-center gap-1">
+            {!readOnly && <SaveIndicator />}
             {canShare && id && (
               <Button
                 variant="ghost"

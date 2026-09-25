@@ -1,0 +1,330 @@
+/**
+ * editor/never-lose-a-pending-edit — the one place page titles and
+ * bodies are saved from.
+ *
+ * - Edits are debounced per block + field, but the timer lives here,
+ *   not in a component: leaving a page never cancels a pending save,
+ *   and callers flush on unmount to send it right away.
+ * - Every unsaved edit is mirrored in localStorage (per user, since a
+ *   household shares a browser) until the server confirms it. Closing
+ *   the tab fires a best-effort `keepalive` request; whatever did not
+ *   make it is replayed at the next sign-in or when the network returns.
+ * - Replay is guarded by the value the edit started from (`base`): if
+ *   the server moved on in the meantime, nothing is overwritten and the
+ *   user is offered to restore their version instead.
+ */
+import { toast } from 'sonner'
+import { getPage, updateBlock, type ApiError } from './api'
+import type { Block } from './types'
+
+export type SaveField = 'title' | 'content'
+export type SaveState = 'idle' | 'saving' | 'saved' | 'retrying' | 'error'
+
+interface PendingEdit {
+  blockId: string
+  field: SaveField
+  value: unknown
+  /** Serialized server value this edit was made on top of. */
+  base: string
+  at: number
+}
+
+interface QueueOptions {
+  delay?: number
+  /** Called with the server's copy once this block + field is saved. */
+  onSaved?: (block: Block, sentValue: unknown) => void
+  /** Called when the server refuses the edit for good (4xx). */
+  onRejected?: (error: unknown) => void
+}
+
+export interface SaveSnapshot {
+  state: SaveState
+  lastSavedAt: number | null
+}
+
+const DEFAULT_DELAY = 500
+const MAX_RETRY_DELAY = 60_000
+
+type Key = string
+const keyOf = (blockId: string, field: SaveField): Key => `${blockId}:${field}`
+
+/** Canonical form used to compare values across devices and reloads. */
+export function serializeField(field: SaveField, value: unknown): string {
+  return JSON.stringify(value ?? (field === 'content' ? [] : ''))
+}
+
+let userId: string | null = null
+const pending = new Map<Key, PendingEdit>()
+const inflight = new Map<Key, { edit: PendingEdit; done: Promise<void> }>()
+const timers = new Map<Key, ReturnType<typeof setTimeout>>()
+const callbacks = new Map<Key, QueueOptions>()
+let failing = false
+let rejected = false
+let lastSavedAt: number | null = null
+let retryTimer: ReturnType<typeof setTimeout> | null = null
+let retryDelay = 2_000
+let snapshot: SaveSnapshot = { state: 'idle', lastSavedAt: null }
+const listeners = new Set<() => void>()
+
+function computeState(): SaveState {
+  if (inflight.size > 0) return 'saving'
+  if (pending.size > 0) return failing ? 'retrying' : 'saving'
+  if (rejected) return 'error'
+  return lastSavedAt ? 'saved' : 'idle'
+}
+
+function notify() {
+  const state = computeState()
+  if (state !== snapshot.state || lastSavedAt !== snapshot.lastSavedAt) {
+    snapshot = { state, lastSavedAt }
+    listeners.forEach((l) => l())
+  }
+}
+
+function storageKey(): string | null {
+  return userId ? `devotion:pending-edits:${userId}` : null
+}
+
+function readStored(): Record<Key, PendingEdit> {
+  const k = storageKey()
+  if (!k) return {}
+  try {
+    return JSON.parse(localStorage.getItem(k) ?? '{}') as Record<Key, PendingEdit>
+  } catch {
+    return {}
+  }
+}
+
+/** Mirror every edit the server has not confirmed yet. Entries from an
+ *  earlier session that are still waiting for replay are kept. */
+function persist() {
+  const k = storageKey()
+  if (!k) return
+  const stored = readStored()
+  for (const key of Object.keys(stored)) {
+    if (!pending.has(key) && !inflight.has(key) && !awaitingReplay.has(key)) delete stored[key]
+  }
+  for (const { edit } of inflight.values()) stored[keyOf(edit.blockId, edit.field)] = edit
+  for (const [key, edit] of pending) stored[key] = edit
+  try {
+    if (Object.keys(stored).length === 0) localStorage.removeItem(k)
+    else localStorage.setItem(k, JSON.stringify(stored))
+  } catch {
+    // Quota exceeded or storage blocked: the in-memory queue still
+    // retries, only the survive-a-closed-tab guarantee is lost.
+  }
+}
+
+/** Keys read from storage whose replay has not settled yet. */
+const awaitingReplay = new Set<Key>()
+
+/** A 4xx the server will keep giving (validation, gone, forbidden).
+ *  Auth expiry, timeouts and rate limits are worth retrying. */
+function isPermanent(err: unknown): boolean {
+  const status = (err as Partial<ApiError> | null)?.status
+  return typeof status === 'number' && status >= 400 && status < 500 && ![401, 408, 429].includes(status)
+}
+
+function scheduleRetry() {
+  if (retryTimer) return
+  retryTimer = setTimeout(() => {
+    retryTimer = null
+    void flushAll()
+  }, retryDelay)
+  retryDelay = Math.min(retryDelay * 2, MAX_RETRY_DELAY)
+}
+
+/** Queue an edit; it is sent after `delay` ms of quiet, or on flush. */
+export function queueSave(
+  edit: { blockId: string; field: SaveField; value: unknown; base: string },
+  opts: QueueOptions = {},
+): void {
+  const key = keyOf(edit.blockId, edit.field)
+  const inflightEdit = inflight.get(key)?.edit
+  // The base is what the server held before the first unsaved change.
+  const base =
+    pending.get(key)?.base ??
+    (inflightEdit ? serializeField(edit.field, inflightEdit.value) : edit.base)
+  pending.set(key, { ...edit, base, at: Date.now() })
+  callbacks.set(key, opts)
+  persist()
+  const existing = timers.get(key)
+  if (existing) clearTimeout(existing)
+  timers.set(
+    key,
+    setTimeout(() => void flush(edit.blockId, edit.field), opts.delay ?? DEFAULT_DELAY),
+  )
+  notify()
+}
+
+/** Send the pending edit for this block + field now, if any. */
+export async function flush(
+  blockId: string,
+  field: SaveField,
+  opts: { keepalive?: boolean } = {},
+): Promise<void> {
+  const key = keyOf(blockId, field)
+  const timer = timers.get(key)
+  if (timer) {
+    clearTimeout(timer)
+    timers.delete(key)
+  }
+  // Keep writes to one block + field in order.
+  const running = inflight.get(key)
+  if (running) {
+    if (opts.keepalive) return
+    await running.done
+    return flush(blockId, field, opts)
+  }
+  const edit = pending.get(key)
+  if (!edit) return
+  pending.delete(key)
+  const done = send(key, edit, opts.keepalive ?? false)
+  inflight.set(key, { edit, done })
+  notify()
+  await done
+}
+
+async function send(key: Key, edit: PendingEdit, keepalive: boolean): Promise<void> {
+  try {
+    const patch = { [edit.field]: edit.value }
+    const block = await (keepalive
+      ? updateBlock(edit.blockId, patch, { keepalive: true })
+      : updateBlock(edit.blockId, patch))
+    inflight.delete(key)
+    failing = [...pending.values()].length > 0 && failing
+    rejected = false
+    retryDelay = 2_000
+    lastSavedAt = Date.now()
+    persist()
+    callbacks.get(key)?.onSaved?.(block, edit.value)
+  } catch (err) {
+    inflight.delete(key)
+    if (isPermanent(err)) {
+      rejected = true
+      persist()
+      const onRejected = callbacks.get(key)?.onRejected
+      if (onRejected) onRejected(err)
+      else toast.error('Failed to save', { duration: Infinity })
+    } else {
+      // Offline or server down: keep it (locally too) and try again.
+      const newer = pending.get(key)
+      pending.set(key, newer ? { ...newer, base: edit.base } : edit)
+      failing = true
+      persist()
+      scheduleRetry()
+    }
+  } finally {
+    notify()
+  }
+}
+
+/** Send everything that is waiting. */
+export async function flushAll(opts: { keepalive?: boolean } = {}): Promise<void> {
+  const keys = new Set([...pending.keys(), ...timers.keys()])
+  await Promise.all(
+    [...keys].map((key) => {
+      const [blockId, field] = key.split(':') as [string, SaveField]
+      return flush(blockId, field, opts)
+    }),
+  )
+}
+
+export function hasUnsavedEdits(): boolean {
+  return pending.size > 0 || inflight.size > 0
+}
+
+/**
+ * Re-send edits a previous session could not deliver. Each one is
+ * applied only if the server still holds the value it was made on;
+ * otherwise the user decides.
+ */
+export async function replayStored(): Promise<void> {
+  const stored = readStored()
+  await Promise.all(
+    Object.entries(stored).map(async ([key, edit]) => {
+      if (pending.has(key) || inflight.has(key) || awaitingReplay.has(key)) return
+      awaitingReplay.add(key)
+      try {
+        const block = await getPage(edit.blockId)
+        const current = serializeField(edit.field, block.properties[edit.field])
+        awaitingReplay.delete(key)
+        if (current === serializeField(edit.field, edit.value)) {
+          persist()
+          return
+        }
+        if (current === edit.base) {
+          queueSave(edit, { delay: 0 })
+          return
+        }
+        persist()
+        const name = typeof block.properties.title === 'string' && block.properties.title
+        toast.warning(
+          `Changes to “${name || 'Untitled'}” made on this device were not saved, and the page has changed since.`,
+          {
+            duration: Infinity,
+            action: {
+              label: 'Restore mine',
+              onClick: () => queueSave({ ...edit, base: current }, { delay: 0 }),
+            },
+          },
+        )
+      } catch (err) {
+        awaitingReplay.delete(key)
+        // Gone for good (deleted, no access): nothing left to save into.
+        if (isPermanent(err)) persist()
+        // Otherwise keep it stored; the next `online` event retries.
+      }
+    }),
+  )
+}
+
+/** Scope the local copy to the signed-in user and replay their leftovers. */
+export function setSaveQueueUser(id: string | null): void {
+  if (id === userId) return
+  userId = id
+  if (id) void replayStored()
+}
+
+export function subscribeSaveState(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export function getSaveSnapshot(): SaveSnapshot {
+  return snapshot
+}
+
+/** Test-only: forget all state between tests. */
+export function resetSaveQueueForTests(): void {
+  timers.forEach(clearTimeout)
+  timers.clear()
+  pending.clear()
+  inflight.clear()
+  callbacks.clear()
+  awaitingReplay.clear()
+  if (retryTimer) clearTimeout(retryTimer)
+  retryTimer = null
+  retryDelay = 2_000
+  failing = false
+  rejected = false
+  lastSavedAt = null
+  userId = null
+  snapshot = { state: 'idle', lastSavedAt: null }
+}
+
+if (typeof window !== 'undefined') {
+  // Last chance while the tab closes: the local copy is already written,
+  // the keepalive request usually lands before the page dies.
+  window.addEventListener('pagehide', () => void flushAll({ keepalive: true }))
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') void flushAll({ keepalive: true })
+  })
+  window.addEventListener('beforeunload', (e) => {
+    if (hasUnsavedEdits()) e.preventDefault()
+  })
+  window.addEventListener('online', () => {
+    void flushAll()
+    void replayStored()
+  })
+}

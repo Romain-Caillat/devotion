@@ -137,12 +137,15 @@ export async function logoutRequest(): Promise<void> {
 export class ApiError extends Error {
   readonly code: string
   readonly orphanProperty?: string
+  /** HTTP status, when the server answered at all. */
+  readonly status?: number
 
-  constructor(message: string, code = 'UNKNOWN_ERROR', orphanProperty?: string) {
+  constructor(message: string, code = 'UNKNOWN_ERROR', orphanProperty?: string, status?: number) {
     super(message)
     this.name = 'ApiError'
     this.code = code
     this.orphanProperty = orphanProperty
+    this.status = status
   }
 }
 
@@ -303,6 +306,8 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
       throw new ApiError(
         `Request failed (${response.status})${text ? `: ${text.slice(0, 200)}` : ''}`,
         'HTTP_ERROR',
+        undefined,
+        response.status,
       )
     }
     throw new ApiError(
@@ -324,7 +329,7 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
     if (code === 'INVALID_SHARE_TOKEN') {
       onShareTokenInvalid?.()
     }
-    throw new ApiError(message, code, orphan)
+    throw new ApiError(message, code, orphan, response.status)
   }
   return (json?.data ?? (json as unknown)) as T
 }
@@ -518,10 +523,14 @@ export function getPage(id: string): Promise<Block> {
 export function updateBlock(
   id: string,
   properties: Record<string, unknown>,
+  /** `keepalive` lets the request outlive a closing tab (the browser
+   *  caps such bodies at ~64 KB; larger ones just fail). */
+  opts: { keepalive?: boolean } = {},
 ): Promise<Block> {
   return request<Block>(`/blocks/${id}`, {
     method: 'PATCH',
     body: { properties },
+    ...(opts.keepalive ? { keepalive: true } : {}),
   })
 }
 

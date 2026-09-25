@@ -15,6 +15,7 @@ import {
   registerAuthBridge,
   type AuthUser,
 } from './api'
+import { setSaveQueueUser } from './saveQueue'
 
 interface AuthState {
   /** The current user, or null when not authenticated. */
@@ -65,6 +66,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [],
   )
+
+  // Unsaved edits are kept per user; once signed in, replay whatever a
+  // previous session on this browser could not deliver.
+  const userId = state.user?.id ?? null
+  useEffect(() => {
+    setSaveQueueUser(userId)
+  }, [userId])
 
   const login = useCallback(
     async (email: string, password: string) => {

@@ -1,0 +1,112 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+const mockUpdateBlock = vi.fn()
+const mockGetPage = vi.fn()
+vi.mock('./api', () => ({
+  updateBlock: (...args: unknown[]) => mockUpdateBlock(...args),
+  getPage: (...args: unknown[]) => mockGetPage(...args),
+}))
+const mockToastWarning = vi.fn()
+vi.mock('sonner', () => ({
+  toast: { error: vi.fn(), warning: (...a: unknown[]) => mockToastWarning(...a) },
+}))
+
+import {
+  flush,
+  getSaveSnapshot,
+  queueSave,
+  replayStored,
+  serializeField,
+  setSaveQueueUser,
+} from './saveQueue'
+
+const STORE = 'devotion:pending-edits:user-1'
+const stored = () => JSON.parse(localStorage.getItem(STORE) ?? '{}')
+const block = (properties: Record<string, unknown>) => ({ id: 'p1', properties })
+
+describe('saveQueue', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    mockUpdateBlock.mockReset()
+    mockGetPage.mockReset()
+    mockToastWarning.mockReset()
+    mockGetPage.mockResolvedValue(block({ title: 'Old' }))
+    setSaveQueueUser('user-1')
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('keeps an edit on this device until the server confirms it', async () => {
+    let resolve!: (b: unknown) => void
+    mockUpdateBlock.mockReturnValue(new Promise((r) => (resolve = r)))
+    queueSave({ blockId: 'p1', field: 'title', value: 'New', base: serializeField('title', 'Old') })
+    expect(stored()['p1:title'].value).toBe('New')
+
+    const done = flush('p1', 'title')
+    expect(stored()['p1:title'].value).toBe('New')
+    resolve(block({ title: 'New' }))
+    await done
+    expect(localStorage.getItem(STORE)).toBeNull()
+    expect(getSaveSnapshot().state).toBe('saved')
+  })
+
+  it('flush sends at once instead of waiting for the debounce', async () => {
+    mockUpdateBlock.mockResolvedValue(block({ title: 'New' }))
+    queueSave({ blockId: 'p1', field: 'title', value: 'New', base: '"Old"' }, { delay: 10_000 })
+    await flush('p1', 'title')
+    expect(mockUpdateBlock).toHaveBeenCalledWith('p1', { title: 'New' })
+  })
+
+  it('a network failure keeps the edit and the online event resends it', async () => {
+    mockUpdateBlock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    queueSave({ blockId: 'p1', field: 'content', value: [{ text: 'hi' }], base: '[]' })
+    await flush('p1', 'content')
+    expect(getSaveSnapshot().state).toBe('retrying')
+    expect(stored()['p1:content'].value).toEqual([{ text: 'hi' }])
+
+    mockUpdateBlock.mockResolvedValue(block({ content: [{ text: 'hi' }] }))
+    mockGetPage.mockResolvedValue(block({ content: [] }))
+    window.dispatchEvent(new Event('online'))
+    await vi.waitFor(() => expect(mockUpdateBlock).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(localStorage.getItem(STORE)).toBeNull())
+  })
+
+  it('a refusal is dropped, not retried forever', async () => {
+    const onRejected = vi.fn()
+    mockUpdateBlock.mockRejectedValue(Object.assign(new Error('bad'), { status: 400 }))
+    queueSave({ blockId: 'p1', field: 'title', value: 'x', base: '"Old"' }, { onRejected })
+    await flush('p1', 'title')
+    expect(onRejected).toHaveBeenCalled()
+    expect(getSaveSnapshot().state).toBe('error')
+    expect(localStorage.getItem(STORE)).toBeNull()
+  })
+
+  it('replays a stored edit when the server still holds its base', async () => {
+    localStorage.setItem(
+      STORE,
+      JSON.stringify({ 'p1:title': { blockId: 'p1', field: 'title', value: 'New', base: '"Old"', at: 1 } }),
+    )
+    mockUpdateBlock.mockResolvedValue(block({ title: 'New' }))
+    await replayStored()
+    await vi.runAllTimersAsync()
+    expect(mockUpdateBlock).toHaveBeenCalledWith('p1', { title: 'New' })
+  })
+
+  it('never overwrites newer server content on replay; offers to restore instead', async () => {
+    localStorage.setItem(
+      STORE,
+      JSON.stringify({ 'p1:title': { blockId: 'p1', field: 'title', value: 'Mine', base: '"Old"', at: 1 } }),
+    )
+    mockGetPage.mockResolvedValue(block({ title: 'Changed elsewhere' }))
+    await replayStored()
+    await vi.runAllTimersAsync()
+    expect(mockUpdateBlock).not.toHaveBeenCalled()
+    expect(mockToastWarning).toHaveBeenCalled()
+    expect(localStorage.getItem(STORE)).toBeNull()
+  })
+
+  it('keeps one user’s unsaved edits away from another user', () => {
+    queueSave({ blockId: 'p1', field: 'title', value: 'A', base: '"Old"' })
+    expect(localStorage.getItem('devotion:pending-edits:user-1')).not.toBeNull()
+    expect(localStorage.getItem('devotion:pending-edits:user-2')).toBeNull()
+  })
+})

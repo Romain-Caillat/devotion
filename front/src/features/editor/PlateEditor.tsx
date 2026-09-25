@@ -2,14 +2,11 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 
 import { Plate, usePlateEditor } from 'platejs/react';
 import { MarkdownPlugin } from '@platejs/markdown';
 import type { Value } from 'platejs';
-import { toast } from 'sonner';
 
 import { Editor, EditorContainer } from '@/components/ui/editor';
-import { updateBlock } from '@/lib/api';
+import { flush, queueSave } from '@/lib/saveQueue';
 import { DevotionEditorKit } from './plate-editor-kit';
 import { YjsPlugin, buildProviderConfig } from './CollabKit';
-
-const AUTOSAVE_DELAY = 500;
 
 const EMPTY_VALUE: Value = [
   { type: 'p', children: [{ text: '' }] },
@@ -21,15 +18,10 @@ export interface PlateEditorHandle {
   replaceWithMarkdown: (markdown: string) => void
   replaceWithHtml: (html: string) => void
   /**
-   * `databases/nest-in-pages` — forces an immediate save of the current
-   * body, bypassing the 500ms autosave debounce. A caller that inserts a
-   * `database_view` marker and then lets the user navigate away within
-   * the debounce window would otherwise lose that insert (the unmount
-   * cleanup only clears the pending timer, it doesn't flush it) — the
-   * collection would then exist with no marker pointing at it. Call this
-   * right after a programmatic insert that must survive an immediate
-   * navigation; it is not a fix for the general debounce-loses-edits gap
-   * (tracked separately as `editor/never-lose-a-pending-edit`).
+   * Forces an immediate save of the current body, bypassing the 500ms
+   * autosave debounce. Unmounting already flushes; this is for callers
+   * that need the save to have landed before they continue (a
+   * `database_view` marker must exist before its collection is shown).
    */
   flushSave: () => Promise<void>
 }
@@ -47,7 +39,6 @@ interface PlateEditorProps {
 
 export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
   function PlateEditor({ pageId, initialContent, readOnly = false }, ref) {
-    const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const lastSavedRef = useRef<string>('');
 
     // YjsPlugin is disabled in tests (Vitest / jsdom): setting up a real
@@ -162,52 +153,46 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
       },
       flushSave: async () => {
         if (readOnly) return
-        if (saveTimerRef.current) {
-          clearTimeout(saveTimerRef.current)
-          saveTimerRef.current = null
-        }
         const value = editor.children as Value
-        const serialized = JSON.stringify(value)
-        if (serialized === lastSavedRef.current) return
-        try {
-          await updateBlock(pageId, { content: value })
-          lastSavedRef.current = serialized
-        } catch {
-          toast.error('Failed to save', { duration: Infinity })
+        if (JSON.stringify(value) !== lastSavedRef.current) {
+          queueContent(value)
         }
+        await flush(pageId, 'content')
       },
     }))
+
+    // Saves go through the shared queue: its timer outlives this
+    // component, so switching pages never drops the last keystrokes.
+    const queueContent = useCallback(
+      (value: Value) => {
+        queueSave(
+          { blockId: pageId, field: 'content', value, base: lastSavedRef.current },
+          {
+            onSaved: (_block, sent) => {
+              lastSavedRef.current = JSON.stringify(sent);
+            },
+          },
+        );
+      },
+      [pageId],
+    );
 
     const handleChange = useCallback(
       ({ value }: { value: Value }) => {
         // Story 4.4 — never persist from the read-only guest surface.
         if (readOnly) return;
-        const serialized = JSON.stringify(value);
-        if (serialized === lastSavedRef.current) return;
-
-        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = setTimeout(() => {
-          updateBlock(pageId, { content: value })
-            .then(() => {
-              lastSavedRef.current = serialized;
-            })
-            .catch(() => {
-              // Match the title autosave contract: a sticky toast the
-              // user has to dismiss, so silent drops of editor content
-              // cannot go unnoticed.
-              toast.error('Failed to save', { duration: Infinity });
-            });
-        }, AUTOSAVE_DELAY);
+        if (JSON.stringify(value) === lastSavedRef.current) return;
+        queueContent(value);
       },
-      [pageId, readOnly],
+      [readOnly, queueContent],
     );
 
-    // Cleanup timer on unmount
+    // Leaving the page sends what is pending right away.
     useEffect(() => {
       return () => {
-        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+        void flush(pageId, 'content');
       };
-    }, []);
+    }, [pageId]);
 
     return (
       <Plate editor={editor} onChange={handleChange}>

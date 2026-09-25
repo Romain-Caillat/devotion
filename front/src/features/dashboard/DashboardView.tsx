@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LayoutGrid, Plus } from 'lucide-react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
-import { ApiError, getBlocksByIds, getPage, patchLayout, updateBlock } from '@/lib/api'
+import { ApiError, getBlocksByIds, getPage, patchLayout } from '@/lib/api'
 import {
   parseDashboardLayout,
   type Block,
@@ -10,7 +10,7 @@ import {
 } from '@/lib/types'
 import { blockTitle, errorMessage } from '@/lib/utils'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
-import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
+import { flush, queueSave, serializeField } from '@/lib/saveQueue'
 import { DashboardGrid } from './DashboardGrid'
 import { EditLayoutToolbar } from './EditLayoutToolbar'
 import { WidgetPicker } from './WidgetPicker'
@@ -165,41 +165,54 @@ export function DashboardView({
     }
   }, [loading, location.state, wallMode])
 
-  // Debounced title autosave. Mirrors PageView's pattern verbatim:
-  // optimistic local state, PATCH on debounce settle, optimistic
-  // rollback (revert to lastSavedTitle) on failure.
-  useDebouncedEffect(
-    () => {
-      // Story 3.6 — wall surface has no title input; the autosave
-      // would never naturally fire because `title` state stays at the
-      // initial value, but defence-in-depth so a future input that
-      // ever sets `setTitle(...)` cannot accidentally PATCH from a
-      // wall route.
-      if (wallMode) return
-      if (!id || !block) return
-      // Guard against the navigation race: when the user types into
-      // dashboard A's title then navigates to dashboard B before the
-      // 500 ms debounce settles, `id` (from useParams) updates
-      // synchronously but `block` (from state) lingers on A until B's
-      // getPage resolves. Without this check we'd PATCH B with A's
-      // edited title.
-      if (block.id !== id) return
-      const current = title
-      if (current === lastSavedTitle.current) return
-      updateBlock(id, { title: current })
-        .then((updated) => {
-          lastSavedTitle.current = current
-          setBlock(updated)
+  // Title autosave through the shared save queue (same contract as
+  // PageView): debounced, flushed when leaving, kept and retried while
+  // offline, rolled back only when the server refuses it.
+  //
+  // Keyed by the loaded block, not the route: when the user types into
+  // dashboard A's title then navigates to B before the debounce
+  // settles, `id` (from useParams) updates synchronously but `block`
+  // lingers on A until B's getPage resolves — the rename stays on A.
+  const loadedId = block?.id
+  const currentLoadedIdRef = useRef(loadedId)
+  currentLoadedIdRef.current = loadedId
+  useEffect(() => {
+    // Story 3.6 — wall surface has no title input; defence-in-depth so
+    // a future input that ever sets `setTitle(...)` cannot PATCH from a
+    // wall route.
+    if (wallMode || !loadedId) return
+    const current = title
+    if (current === lastSavedTitle.current) return
+    queueSave(
+      {
+        blockId: loadedId,
+        field: 'title',
+        value: current,
+        base: serializeField('title', lastSavedTitle.current),
+      },
+      {
+        delay: TITLE_AUTOSAVE_DELAY,
+        onSaved: (updated) => {
+          if (currentLoadedIdRef.current === updated.id) {
+            lastSavedTitle.current = current
+            setBlock(updated)
+          }
           onPageUpdatedRef.current?.(updated)
-        })
-        .catch(() => {
-          setTitle(lastSavedTitle.current)
+        },
+        onRejected: () => {
+          if (currentLoadedIdRef.current === loadedId) setTitle(lastSavedTitle.current)
           toast.error('Failed to rename dashboard', { duration: Infinity })
-        })
-    },
-    [id, title, block, wallMode],
-    TITLE_AUTOSAVE_DELAY,
-  )
+        },
+      },
+    )
+  }, [loadedId, title, wallMode])
+
+  useEffect(() => {
+    if (!loadedId) return
+    return () => {
+      void flush(loadedId, 'title')
+    }
+  }, [loadedId])
 
   // Story 3.2 — derive the typed entry list from the dashboard's
   // properties. Memoised on the block reference so unrelated re-renders
