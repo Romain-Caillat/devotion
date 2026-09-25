@@ -31,7 +31,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `capture` | 5 | Photo, voix, mail : la saisie sans saisie |
 | `intelligence` | 5 | Questions en langue naturelle et automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
-| `platform` | 10 | Sauvegarde, installation, reprise, langue, mobile |
+| `platform` | 9 | Sauvegarde, installation, reprise, langue, mobile |
 | `plugins` | 7 | Extension du produit par des modules métier |
 
 ---
@@ -735,38 +735,6 @@ utilisable, sans réglage.
 ---
 
 ## Épic `platform`
-
-### `platform/back-up-and-restore` · todo
-
-🔴 **Le manque le plus grave du produit aujourd'hui.**
-
-**Pourquoi** — Il n'existe aucune sauvegarde, et aucun moyen de
-restaurer. Ce n'est pas une hypothèse : le 10 septembre 2026, un
-disque plein a corrompu la base et tout le contenu a été perdu, sans
-recours. Le produit promet la souveraineté des données et de ne rien
-oublier ; héberger soi-même, sans sauvegarde, c'est prendre le risque
-de tout perdre sans même le filet d'un service en ligne. Tant que ce
-ticket n'est pas fait, on ne peut demander à personne d'y mettre ses
-vraies données.
-
-**Périmètre**
-- Sauvegarde automatique et régulière, sans intervention, fichiers
-  joints compris.
-- Restauration vérifiée : une procédure testée qui remonte une
-  sauvegarde sur une installation vierge.
-- Sauvegardes chiffrées, et déposables ailleurs que sur la machine
-  qui héberge — une sauvegarde sur le disque qui meurt ne sert à rien.
-- Rotation et durée de conservation réglables.
-- L'utilisateur voit quand la dernière sauvegarde a réussi, et est
-  averti quand elles s'arrêtent.
-- Vérification de l'espace disque avant écriture, et refus propre
-  plutôt que corruption quand il manque de la place.
-
-**Fini quand** — On efface volontairement l'installation, on restaure
-la dernière sauvegarde, et on retrouve tout : pages, bases, fichiers,
-droits.
-
-**Origine** — Bilan du 10 septembre 2026, après perte réelle de données
 
 ### `platform/deploy-self-hosted` · todo
 
