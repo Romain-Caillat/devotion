@@ -32,7 +32,7 @@ address to its signed form at render time (block from
 `FileScopeProvider`, set by the page editor), caches per block, refreshes
 a minute before expiry, and retries briefly when a block does not
 reference the file yet (a collaborator's insert not saved). A signed
-address must never be written back into content.
+address must never be written back into content. A started audio or video keeps its address (a `src` swap restarts it) until it fails to load, then resumes on a fresh one.
 
 ## Known limits
 
