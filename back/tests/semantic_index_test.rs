@@ -24,7 +24,7 @@ use common::{TEST_USER_ID, connect_pool, user_identity};
 
 async fn new_collection(pool: &PgPool, owner: Uuid) -> Uuid {
     let graph = PermissionGraph::empty();
-    collection_service::create_database(pool, Some(owner), Some(&graph), None)
+    collection_service::create_database(pool, owner, &graph, None)
         .await
         .unwrap()
         .id
@@ -55,7 +55,7 @@ async fn new_entry(pool: &PgPool, c: Uuid, values: serde_json::Value) -> Uuid {
         c,
         Some("Entry".into()),
         values.as_object().unwrap().clone(),
-        None,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
     )
     .await
     .unwrap()
@@ -63,7 +63,7 @@ async fn new_entry(pool: &PgPool, c: Uuid, values: serde_json::Value) -> Uuid {
 }
 
 async fn set_values(pool: &PgPool, id: Uuid, values: serde_json::Value) {
-    collection_service::update_entry_values(pool, id, values.as_object().unwrap().clone(), None)
+    collection_service::update_entry_values(pool, id, values.as_object().unwrap().clone(), uuid::Uuid::new_v4())
         .await
         .unwrap();
 }
@@ -148,10 +148,10 @@ async fn entry_writes_keep_the_index_in_step() {
     // Trash, restore, permanently delete.
     devotion_back::services::block_service::delete_block(&pool, e).await.unwrap();
     assert!(rows(&pool, &[e]).await.is_empty(), "a trashed entry leaves the index");
-    devotion_back::services::block_service::restore_page(&pool, e, None).await.unwrap();
+    devotion_back::services::block_service::restore_page(&pool, e, &devotion_back::services::permission_service::PermissionGraph::empty()).await.unwrap();
     assert_eq!(rows(&pool, &[e]).await.len(), 2, "a restored entry comes back");
     devotion_back::services::block_service::delete_block(&pool, e).await.unwrap();
-    devotion_back::services::block_service::permanent_delete_block(&pool, e, None)
+    devotion_back::services::block_service::permanent_delete_block(&pool, e, &devotion_back::services::permission_service::PermissionGraph::empty())
         .await
         .unwrap();
     assert!(rows(&pool, &[e]).await.is_empty());
@@ -189,7 +189,7 @@ async fn schema_changes_and_collection_trash_reindex_every_entry() {
     // restoring it.
     devotion_back::services::block_service::delete_block(&pool, c).await.unwrap();
     assert!(rows(&pool, &[a, b]).await.is_empty());
-    devotion_back::services::block_service::restore_page(&pool, c, None).await.unwrap();
+    devotion_back::services::block_service::restore_page(&pool, c, &devotion_back::services::permission_service::PermissionGraph::empty()).await.unwrap();
     assert_eq!(rows(&pool, &[a, b]).await.len(), 4);
 
     collection_service::update_property_tags(&pool, c, "When", vec![], vec![], vec![])

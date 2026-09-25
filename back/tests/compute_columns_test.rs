@@ -45,7 +45,7 @@ fn app(pool: PgPool) -> Router {
 }
 
 async fn database(pool: &PgPool, owner: Uuid) -> Uuid {
-    collection_service::create_database(pool, Some(owner), Some(&PermissionGraph::empty()), None)
+    collection_service::create_database(pool, owner, &PermissionGraph::empty(), None)
         .await
         .unwrap()
         .id
@@ -89,7 +89,7 @@ async fn entry(pool: &PgPool, coll: Uuid, title: &str, values: Value) -> Uuid {
         coll,
         Some(title.into()),
         values.as_object().cloned().unwrap_or_default(),
-        None,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
     )
     .await
     .unwrap()
@@ -212,7 +212,7 @@ async fn a_computed_column_cannot_be_written() {
         &pool,
         id,
         json!({ "One": 5 }).as_object().cloned().unwrap(),
-        None,
+        uuid::Uuid::new_v4(),
     )
     .await
     .unwrap_err();
@@ -239,7 +239,7 @@ async fn a_project_counts_its_open_tasks_and_follows_task_edits() {
         &pool,
         paint,
         json!({ "Done": true }).as_object().cloned().unwrap(),
-        None,
+        uuid::Uuid::new_v4(),
     )
     .await
     .unwrap();

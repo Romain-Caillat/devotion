@@ -59,7 +59,7 @@ async fn fresh_user(pool: &PgPool, admin: bool) -> (Uuid, String) {
 }
 
 async fn page_owned_by(pool: &PgPool, graph: &PermissionGraph, owner: Uuid) -> Uuid {
-    block_service::create_page(pool, Some(owner), Some(graph)).await.unwrap().id
+    block_service::create_page(pool, owner, graph).await.unwrap().id
 }
 
 fn app(pool: &PgPool, graph: &PermissionGraphExt, caller: CallerIdentity) -> Router {

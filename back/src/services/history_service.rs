@@ -72,8 +72,9 @@ pub async fn record_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     before: &BlockRow,
     after: &serde_json::Value,
-    author: Option<Uuid>,
+    author: Uuid,
 ) -> Result<(), AppError> {
+    let author = Some(author);
     let after = restorable(after);
     let Some(latest) = revisions::latest_in_tx(tx, before.id).await? else {
         let prior = restorable(&before.properties);

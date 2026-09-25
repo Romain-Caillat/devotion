@@ -829,23 +829,6 @@ async fn set_owner_on_create_grants_inheritance_to_children() {
 // ---------- AC7: block_service hooks ----------
 
 #[tokio::test]
-async fn create_page_with_no_caller_creates_block_without_tuple() {
-    let Some(pool) = setup_pool().await else {
-        return;
-    };
-    let block = devotion_back::services::block_service::create_page(&pool, None, None)
-        .await
-        .expect("create_page");
-    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM permissions WHERE object_id = $1")
-        .bind(block.id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(n, 0, "loose path must not insert any tuple");
-    cleanup_block(&pool, block.id).await;
-}
-
-#[tokio::test]
 async fn create_page_with_caller_creates_block_and_owner_tuple() {
     let Some(pool) = setup_pool().await else {
         return;
@@ -853,7 +836,7 @@ async fn create_page_with_caller_creates_block_and_owner_tuple() {
     let user = fresh_user(&pool).await;
     let graph = Arc::new(PermissionGraph::empty());
     let block =
-        devotion_back::services::block_service::create_page(&pool, Some(user), Some(&graph))
+        devotion_back::services::block_service::create_page(&pool, user, &graph)
             .await
             .expect("create_page");
     // SQL row exists.
@@ -880,7 +863,7 @@ async fn create_dashboard_with_caller_creates_owner_tuple() {
     let user = fresh_user(&pool).await;
     let graph = Arc::new(PermissionGraph::empty());
     let block =
-        devotion_back::services::block_service::create_dashboard(&pool, Some(user), Some(&graph))
+        devotion_back::services::block_service::create_dashboard(&pool, user, &graph)
             .await
             .expect("create_dashboard");
     let (n,): (i64,) = sqlx::query_as(
@@ -905,8 +888,8 @@ async fn create_database_with_caller_creates_owner_tuple() {
     let graph = Arc::new(PermissionGraph::empty());
     let block = devotion_back::services::collection_service::create_database(
         &pool,
-        Some(user),
-        Some(&graph),
+        user,
+        &graph,
         None,
     )
     .await
@@ -927,15 +910,15 @@ async fn move_page_with_graph_updates_parent_pointer() {
     let user = fresh_user(&pool).await;
     let graph = Arc::new(PermissionGraph::empty());
     let parent_a =
-        devotion_back::services::block_service::create_page(&pool, Some(user), Some(&graph))
+        devotion_back::services::block_service::create_page(&pool, user, &graph)
             .await
             .unwrap();
     let parent_b =
-        devotion_back::services::block_service::create_page(&pool, Some(user), Some(&graph))
+        devotion_back::services::block_service::create_page(&pool, user, &graph)
             .await
             .unwrap();
     let child =
-        devotion_back::services::block_service::create_page(&pool, Some(user), Some(&graph))
+        devotion_back::services::block_service::create_page(&pool, user, &graph)
             .await
             .unwrap();
     // Manually parent child under A via SQL + graph (the create_page
@@ -954,7 +937,7 @@ async fn move_page_with_graph_updates_parent_pointer() {
         child.id,
         Some(parent_b.id),
         0.0,
-        Some(&graph),
+        &graph,
     )
     .await
     .expect("move_page");
@@ -977,7 +960,7 @@ async fn permanent_delete_block_with_graph_removes_tuples_and_node() {
     let user = fresh_user(&pool).await;
     let graph = Arc::new(PermissionGraph::empty());
     let block =
-        devotion_back::services::block_service::create_page(&pool, Some(user), Some(&graph))
+        devotion_back::services::block_service::create_page(&pool, user, &graph)
             .await
             .unwrap();
     // Soft-delete first (matches the production lifecycle: trash → permanent).
@@ -986,7 +969,7 @@ async fn permanent_delete_block_with_graph_removes_tuples_and_node() {
         .execute(&pool)
         .await
         .unwrap();
-    devotion_back::services::block_service::permanent_delete_block(&pool, block.id, Some(&graph))
+    devotion_back::services::block_service::permanent_delete_block(&pool, block.id, &graph)
         .await
         .expect("permanent_delete_block");
     // Tuples gone from SQL.

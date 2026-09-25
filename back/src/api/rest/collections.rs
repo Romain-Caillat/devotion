@@ -35,9 +35,8 @@ pub struct CreateDatabaseBody {
 /// (Text) property in its schema. Returns 201 Created with the standard
 /// `{ data: Block }` envelope.
 ///
-/// Story 4.2 — when authenticated (CallerIdentity present), the
-/// creator is recorded as `owner` in the permission graph; otherwise
-/// the loose path is taken (no tuple).
+/// Story 4.2 — the creator is recorded as `owner` in the permission
+/// graph.
 ///
 /// `databases/nest-in-pages` — an optional `{ "parentId": "<uuid>" }`
 /// body nests the database under that page at creation time. A missing
@@ -49,13 +48,12 @@ pub async fn create_database(
     access: Access,
     body: Option<Json<CreateDatabaseBody>>,
 ) -> Result<impl IntoResponse, AppError> {
-    let created_by = Some(access.user_id()?);
-    let graph = Some(access.graph.as_ref());
+    let created_by = access.user_id()?;
     let parent_id = body.and_then(|Json(b)| b.parent_id);
     if let Some(parent) = parent_id {
         access.write(parent).await?;
     }
-    let block = collection_service::create_database(&pool, created_by, graph, parent_id).await?;
+    let block = collection_service::create_database(&pool, created_by, &access.graph, parent_id).await?;
     Ok(created(block))
 }
 
@@ -449,13 +447,12 @@ pub async fn create_entry(
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
     access.write(collection_id).await?;
-    let graph = Some(access.graph.as_ref());
     let block = collection_service::create_entry(
         &pool,
         collection_id,
         body.title,
         body.values,
-        graph,
+        &access.graph,
     )
     .await?;
     let block = access.hide_one(&pool, block).await?;
@@ -479,7 +476,7 @@ pub async fn update_entry_values(
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
     access.write(entry_id).await?;
-    let author = Some(access.caller.subject_id);
+    let author = access.caller.subject_id;
     let block =
         collection_service::update_entry_values(&pool, entry_id, body.values, author).await?;
     let block = access.hide_one(&pool, block).await?;

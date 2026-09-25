@@ -151,7 +151,7 @@ async fn create_database_with_parent_id_nests_under_page() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
+    let page = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
         .await
         .unwrap();
     let app = app(pool);
@@ -209,7 +209,7 @@ async fn create_database_with_non_page_parent_returns_404() {
     // rejected as a parent the same way a missing id is (404-on-deny,
     // never a 403 that would leak the block's existence/type).
     let other_collection =
-        devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+        devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
             .await
             .unwrap();
     let app = app(pool);
@@ -236,7 +236,7 @@ async fn add_property_round_trip_preserves_order() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
 
@@ -312,7 +312,7 @@ async fn graphql_block_query_returns_collection_schema() {
     };
 
     // Seed: collection with two properties (Title default + Amount).
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     devotion_back::services::collection_service::add_property(
@@ -382,7 +382,7 @@ async fn add_property_rejects_case_insensitive_duplicate() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
 
@@ -414,7 +414,7 @@ async fn add_property_rejects_empty_name() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
 
@@ -434,7 +434,7 @@ async fn add_property_rejects_unknown_type() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
 
@@ -458,7 +458,7 @@ async fn add_property_rejects_disabled_type() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
 
@@ -495,7 +495,7 @@ async fn add_property_returns_404_on_page_block() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
+    let page = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
         .await
         .unwrap();
 
@@ -531,7 +531,7 @@ async fn add_property_rejects_nul_bytes_in_name() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool);
@@ -559,7 +559,7 @@ async fn add_property_rejects_unicode_case_insensitive_duplicate() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool);
@@ -609,7 +609,7 @@ async fn add_property_rejects_when_schema_full() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
 
@@ -657,7 +657,7 @@ async fn add_property_concurrent_calls_serialize_via_for_update_lock() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let collection_id = collection.id;
@@ -720,7 +720,7 @@ async fn add_property_with_malformed_body_is_rejected() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool);
@@ -751,14 +751,14 @@ async fn schema_cannot_be_patched_through_generic_block_endpoint() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let result = devotion_back::services::block_service::update_block_properties(
         &pool,
         collection.id,
         serde_json::json!({ "schema": [{ "name": "Bypass", "type": "text" }] }),
-        None,
+        uuid::Uuid::new_v4(),
     )
     .await;
     assert!(matches!(
@@ -776,7 +776,7 @@ async fn create_property_with_semantic_tag_persists() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool);
@@ -827,7 +827,7 @@ async fn update_property_tags_round_trip() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     // Seed Due Date (no tags yet).
@@ -912,7 +912,7 @@ async fn update_property_tags_replaces_not_merges() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     // Seed Due Date with two semantic tags.
@@ -961,7 +961,7 @@ async fn update_property_tags_not_found() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
 
@@ -993,7 +993,7 @@ async fn update_property_tags_preserves_name_and_type() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     devotion_back::services::collection_service::add_property(
@@ -1057,7 +1057,7 @@ async fn create_property_rejects_unknown_semantic_tag() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool);
@@ -1099,7 +1099,7 @@ async fn update_property_rejects_unknown_tag() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool);
@@ -1130,7 +1130,7 @@ async fn create_property_deduplicates_tags() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool);
@@ -1166,7 +1166,7 @@ async fn create_property_backward_compat_no_tags() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool);
@@ -1205,7 +1205,7 @@ async fn update_property_tags_returns_404_on_soft_deleted_collection() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     // Soft-delete the collection via the block service.
@@ -1236,7 +1236,7 @@ async fn add_property_rejects_null_tag_field() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool);
@@ -1262,7 +1262,7 @@ async fn update_property_tags_rejects_unknown_field() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool);
@@ -1323,7 +1323,7 @@ fn patch_property_options(id: &str, body: serde_json::Value) -> Request<Body> {
 /// Provision a collection with Title (default) + Amount (number) +
 /// Due Date (date) + Paid (boolean). Returns the collection id.
 async fn setup_collection_with_schema(pool: &PgPool) -> uuid::Uuid {
-    let collection = devotion_back::services::collection_service::create_database(pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     for (name, ptype) in [
@@ -1739,7 +1739,7 @@ async fn update_entry_values_rejects_target_is_non_entry_page() {
     let app = app(pool.clone());
 
     // Regular page (no parent → not an entry).
-    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
+    let page = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
         .await
         .unwrap();
 
@@ -1786,7 +1786,7 @@ async fn list_entries_returns_direct_children_only() {
             collection_id,
             Some(title.to_string()),
             serde_json::Map::new(),
-            None,
+            &devotion_back::services::permission_service::PermissionGraph::empty(),
         )
         .await
         .unwrap();
@@ -1877,7 +1877,7 @@ fn patch_view_config(id: &str, body: serde_json::Value) -> Request<Body> {
 /// Provision a collection with a richer schema: Title, Amount (Number),
 /// Due (Date), Paid (Boolean), Status (Select), Tags (MultiSelect).
 async fn setup_rich_collection(pool: &PgPool) -> uuid::Uuid {
-    let collection = devotion_back::services::collection_service::create_database(pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     for (name, ptype) in [
@@ -1916,7 +1916,7 @@ async fn seed_entry(
         collection_id,
         Some(title.to_string()),
         map,
-        None,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
     )
     .await
     .unwrap();
@@ -1976,7 +1976,7 @@ async fn default_view_rejects_non_collection_parent() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
+    let page = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
         .await
         .unwrap();
     let err = default_view(&pool, page.id)
@@ -2774,7 +2774,7 @@ async fn update_view_config_rejects_page_id() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
+    let page = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
         .await
         .unwrap();
     let app = app(pool);
@@ -2903,7 +2903,7 @@ async fn perf_filter_10k_entries() {
 // ============================================================
 
 async fn setup_collection_with_select(pool: &PgPool) -> uuid::Uuid {
-    let collection = devotion_back::services::collection_service::create_database(pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     devotion_back::services::collection_service::add_property(
@@ -2925,7 +2925,7 @@ async fn setup_collection_with_select(pool: &PgPool) -> uuid::Uuid {
 /// Story 2.6 — collection with a single Date property "Due", used by
 /// the Calendar viewType integration tests.
 async fn setup_collection_with_date(pool: &PgPool) -> uuid::Uuid {
-    let collection = devotion_back::services::collection_service::create_database(pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     devotion_back::services::collection_service::add_property(
@@ -3504,7 +3504,7 @@ async fn default_collection_view_properties_use_camelcase_view_type() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let view =
@@ -3527,7 +3527,7 @@ async fn add_select_property_with_options_roundtrips() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool);
@@ -3564,7 +3564,7 @@ async fn add_property_rejects_options_on_non_select_type() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool);
@@ -4065,7 +4065,7 @@ async fn block_change_event_carries_parent_id_for_page() {
             collection_id,
             None,
             serde_json::Map::new(),
-            None,
+            &devotion_back::services::permission_service::PermissionGraph::empty(),
         )
         .await
         .unwrap();
@@ -4196,10 +4196,10 @@ async fn create_relation_property_round_trip() {
     };
     // Source collection (where we'll add the Relation property) + target
     // collection (the Person CRM database the relation points at).
-    let source = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let source = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
-    let target = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let target = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool);
@@ -4241,7 +4241,7 @@ async fn relation_target_must_be_alive_collection() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let source = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let source = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool.clone());
@@ -4266,7 +4266,7 @@ async fn relation_target_must_be_alive_collection() {
 
     // Case 2: target is a page (wrong type) → SAME error code (Gap #13:
     // never tell the client a wrong-type from a non-existent block).
-    let page = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
+    let page = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
         .await
         .unwrap();
     let response = app
@@ -4290,7 +4290,7 @@ async fn relation_property_rejects_when_target_field_omitted() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let source = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let source = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool);
@@ -4322,10 +4322,10 @@ async fn relation_target_field_rejected_on_non_relation_type() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let source = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let source = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
-    let target = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let target = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     let app = app(pool);
@@ -4360,7 +4360,7 @@ async fn search_collection_entries_returns_top_50_by_updated_at_desc() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let target = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let target = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
     // Insert 60 entries so the LIMIT 50 cap is exercised.
@@ -4371,7 +4371,7 @@ async fn search_collection_entries_returns_top_50_by_updated_at_desc() {
             target.id,
             Some(title),
             serde_json::Map::new(),
-            None,
+            &devotion_back::services::permission_service::PermissionGraph::empty(),
         )
         .await
         .unwrap();
@@ -4412,7 +4412,7 @@ async fn search_collection_entries_escapes_like_metacharacters() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let target = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let target = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
 
@@ -4422,7 +4422,7 @@ async fn search_collection_entries_escapes_like_metacharacters() {
         target.id,
         Some("100% complete".to_string()),
         Default::default(),
-        None,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
     )
     .await
     .unwrap();
@@ -4431,7 +4431,7 @@ async fn search_collection_entries_escapes_like_metacharacters() {
         target.id,
         Some("Anything else".to_string()),
         Default::default(),
-        None,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
     )
     .await
     .unwrap();
@@ -4464,7 +4464,7 @@ async fn search_collection_entries_excludes_self_id() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let target = devotion_back::services::collection_service::create_database(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()), None)
+    let target = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
         .await
         .unwrap();
 
@@ -4473,7 +4473,7 @@ async fn search_collection_entries_excludes_self_id() {
         target.id,
         Some("Me".to_string()),
         Default::default(),
-        None,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
     )
     .await
     .unwrap();
@@ -4482,7 +4482,7 @@ async fn search_collection_entries_excludes_self_id() {
         target.id,
         Some("Someone else".to_string()),
         Default::default(),
-        None,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
     )
     .await
     .unwrap();
@@ -4508,13 +4508,13 @@ async fn blocks_by_ids_returns_alive_only() {
         return;
     };
     // Create three pages, soft-delete one.
-    let p1 = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
+    let p1 = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
         .await
         .unwrap();
-    let p2 = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
+    let p2 = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
         .await
         .unwrap();
-    let p3 = devotion_back::services::block_service::create_page(&pool, Some(common::TEST_USER_ID), Some(&devotion_back::services::permission_service::PermissionGraph::empty()))
+    let p3 = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
         .await
         .unwrap();
     devotion_back::services::block_service::delete_block(&pool, p2.id)

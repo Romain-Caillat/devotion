@@ -145,7 +145,7 @@ async fn seed_calendar_in(
     parent: Option<Uuid>,
 ) -> (Uuid, Vec<Uuid>) {
     let graph = PermissionGraph::build_from_db(pool).await.unwrap();
-    let collection = collection_service::create_database(pool, Some(owner), Some(&graph), parent)
+    let collection = collection_service::create_database(pool, owner, &graph, parent)
         .await
         .unwrap();
     devotion_back::db::blocks::merge_block_properties(
@@ -170,7 +170,7 @@ async fn seed_calendar_in(
         if let Some(d) = due {
             values.insert("Due".into(), serde_json::json!(d));
         }
-        let e = collection_service::create_entry(pool, collection.id, Some(name.into()), values, None)
+        let e = collection_service::create_entry(pool, collection.id, Some(name.into()), values, &devotion_back::services::permission_service::PermissionGraph::empty())
             .await
             .unwrap();
         ids.push(e.id);
@@ -340,7 +340,7 @@ async fn calendar_app_discovers_and_reads_events() {
     let (_, _, before) = dav(&app, "PROPFIND", &cal_href, Some(&auth), Some("0"), PROPFIND_HOME).await;
     let mut patch = serde_json::Map::new();
     patch.insert("Due".into(), serde_json::json!("2026-06-01T00:00:00Z"));
-    collection_service::update_entry_values(&pool, entries[1], patch, Some(user)).await.unwrap();
+    collection_service::update_entry_values(&pool, entries[1], patch, user).await.unwrap();
     let (_, _, after) = dav(&app, "PROPFIND", &cal_href, Some(&auth), Some("0"), PROPFIND_HOME).await;
     assert_ne!(ctag(&before), ctag(&after));
 }
@@ -548,7 +548,7 @@ async fn trashing_the_page_around_a_database_removes_its_calendar() {
     let app = router(pool.clone());
     let (user, email) = seed_user(&pool).await;
     let graph = PermissionGraph::build_from_db(&pool).await.unwrap();
-    let page = devotion_back::services::block_service::create_page(&pool, Some(user), Some(&graph))
+    let page = devotion_back::services::block_service::create_page(&pool, user, &graph)
         .await
         .unwrap();
     let (collection, _) = seed_calendar_in(&pool, user, "Nested", Some(page.id)).await;
