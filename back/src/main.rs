@@ -21,6 +21,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let config = config::Config::from_env()?;
+    let backup_config =
+        services::backup_service::BackupConfig::from_env(&config.database_url, config.token_hmac_key.clone());
+
+    // One-shot maintenance commands; without one, the server starts.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        None => {}
+        Some("backup") => return cli_backup(&backup_config).await,
+        Some("restore") => return cli_restore(&backup_config, &args[1..]).await,
+        Some(other) => {
+            return Err(format!(
+                "unknown command '{other}' — expected `backup` or `restore <archive> [--force]`"
+            )
+            .into());
+        }
+    }
 
     // Bound query duration server-side so a client that disconnects in
     // the middle of `with_schema_locked` (or any other transactional
@@ -81,6 +97,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
+    services::backup_service::spawn_scheduler(pool.clone(), backup_config.clone());
+
     // Spawn PostgreSQL LISTEN background task and get the broadcast sender
     let event_sender = events::spawn_block_change_listener(pool.clone());
 
@@ -126,6 +144,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/auth/logout", post(api::rest::auth::logout))
         .route("/api/health", get(api::rest::health::health))
         .route("/api/ready", get(api::rest::health::ready))
+        .route("/api/backups/status", get(api::rest::backups::status))
         .route("/api/graphql", {
             // Only expose the GraphiQL playground in debug builds. Release
             // builds serve a 404 on GET /api/graphql so the playground
@@ -325,6 +344,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             middleware::auth::caller_identity_middleware,
         ))
         .layer(axum::Extension(auth_state))
+        .layer(axum::Extension(backup_config))
         // Story 4.2 — `Arc<PermissionGraph>` extension. Handlers that
         // create / move / permanent-delete blocks extract this as
         // `Option<Extension<PermissionGraphExt>>` and forward it into
@@ -347,6 +367,48 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     axum::serve(listener, app).await?;
 
+    Ok(())
+}
+
+/// `devotion-server backup` — one backup now, same code path as the
+/// scheduler (status file included).
+async fn cli_backup(
+    cfg: &services::backup_service::BackupConfig,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = PgPoolOptions::new().max_connections(1).connect(&cfg.database_url).await?;
+    let outcome = services::backup_service::run_backup(&pool, cfg).await?;
+    println!("Backup written: {} ({} bytes)", outcome.archive.display(), outcome.size_bytes);
+    Ok(())
+}
+
+/// `devotion-server restore <archive> [--force]` — run with the server
+/// stopped. The passphrase comes from DEVOTION_BACKUP_PASSPHRASE.
+async fn cli_restore(
+    cfg: &services::backup_service::BackupConfig,
+    args: &[String],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let force = args.iter().any(|a| a == "--force");
+    let archive = args
+        .iter()
+        .find(|a| !a.starts_with("--"))
+        .ok_or("usage: devotion-server restore <archive> [--force]")?;
+    let passphrase = cfg
+        .passphrase
+        .as_deref()
+        .ok_or("set DEVOTION_BACKUP_PASSPHRASE to the passphrase the backup was made with")?;
+    let report =
+        services::backup_service::restore(cfg, std::path::Path::new(archive), passphrase, force).await?;
+    println!(
+        "Restored the backup of {} ({} uploaded files). Start the server to use it.",
+        report.created_at, report.file_count
+    );
+    if let Some(key) = report.hmac_key_to_install {
+        eprintln!(
+            "WARNING: this backup was made with a different DEVOTION_TOKEN_HMAC_KEY.\n\
+             Share links and sessions from the backup only work once you set:\n\
+             DEVOTION_TOKEN_HMAC_KEY={key}"
+        );
+    }
     Ok(())
 }
 

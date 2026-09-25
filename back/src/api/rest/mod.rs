@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod backups;
 pub mod blocks;
 pub mod collections;
 pub mod files;
