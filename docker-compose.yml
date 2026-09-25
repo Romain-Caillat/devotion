@@ -35,7 +35,9 @@ services:
     environment:
       DATABASE_URL: postgres://devotion:${POSTGRES_PASSWORD}@postgres:5432/devotion
       PORT: "3333"
-      ALLOWED_ORIGINS: https://${DEVOTION_DOMAIN:?set DEVOTION_DOMAIN in .env}
+      # The web app itself, plus the desktop and phone apps
+      # (DEVOTION_APP_ORIGINS; set it empty to refuse them).
+      ALLOWED_ORIGINS: https://${DEVOTION_DOMAIN:?set DEVOTION_DOMAIN in .env},${DEVOTION_APP_ORIGINS-tauri://localhost,http://tauri.localhost}
       DEVOTION_FRONTEND_ORIGIN: https://${DEVOTION_DOMAIN}
       DEVOTION_TOKEN_HMAC_KEY: ${DEVOTION_TOKEN_HMAC_KEY:?set DEVOTION_TOKEN_HMAC_KEY in .env (openssl rand -base64 32)}
       # Optional: the code the setup screen asks for on first start.
