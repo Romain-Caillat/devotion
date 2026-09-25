@@ -76,15 +76,27 @@ pub(crate) async fn find_active_by_hash(
 }
 
 /// Best-effort `last_used_at` touch. Failure is non-fatal (the caller
-/// logs and continues) — this is the partial audit trail until the
-/// Story 4.8 audit log lands.
-pub(crate) async fn touch_last_used(pool: &PgPool, id: Uuid) -> Result<(), AppError> {
-    sqlx::query("UPDATE share_tokens SET last_used_at = now() WHERE id = $1")
-        .bind(id)
-        .execute(pool)
-        .await
-        .map_err(|e| AppError::InternalError(format!("touch_last_used: {e}")))?;
-    Ok(())
+/// logs and continues). Returns true when this use starts a new visit:
+/// the link was never used, or not for `idle_secs`. The previous value
+/// is read under the row lock, so concurrent first requests of one
+/// visit report it once.
+pub(crate) async fn touch_last_used(pool: &PgPool, id: Uuid, idle_secs: i64) -> Result<bool, AppError> {
+    let row: Option<(bool,)> = sqlx::query_as(
+        r#"
+        WITH prev AS (SELECT last_used_at FROM share_tokens WHERE id = $1 FOR UPDATE)
+        UPDATE share_tokens s SET last_used_at = now()
+        FROM prev
+        WHERE s.id = $1
+        RETURNING (prev.last_used_at IS NULL
+                   OR prev.last_used_at < now() - make_interval(secs => $2))
+        "#,
+    )
+    .bind(id)
+    .bind(idle_secs as f64)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| AppError::InternalError(format!("touch_last_used: {e}")))?;
+    Ok(row.is_some_and(|(new_visit,)| new_visit))
 }
 
 /// List active (non-revoked, non-expired) share tokens for an object —

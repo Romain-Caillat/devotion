@@ -929,7 +929,7 @@ pub async fn permanent_delete_block(
     pool: &PgPool,
     id: Uuid,
     permission_graph: Option<&PermissionGraph>,
-) -> Result<(), AppError> {
+) -> Result<Vec<Uuid>, AppError> {
     let deleted = blocks::permanent_delete_block(pool, id).await?;
     for &gone in &deleted {
         if let Some(graph) = permission_graph {
@@ -950,7 +950,7 @@ pub async fn permanent_delete_block(
             );
         }
     }
-    Ok(())
+    Ok(deleted)
 }
 
 /// How many results a page search returns, counted after the caller's

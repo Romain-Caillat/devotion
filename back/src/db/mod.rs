@@ -1,3 +1,4 @@
+pub mod audit;
 pub mod blocks;
 pub mod files;
 pub mod permissions;

@@ -66,6 +66,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     services::auth::bootstrap_from_env(&pool, &config)
         .await
         .map_err(|e| format!("auth bootstrap failed: {e:?}"))?;
+    // access/build-audit-log — someone must be able to read the journal.
+    services::audit_service::ensure_an_admin(&pool)
+        .await
+        .map_err(|e| format!("audit admin check failed: {e:?}"))?;
     let auth_state = services::auth::AuthState {
         pool: pool.clone(),
         hmac_key: services::auth::resolve_hmac_key(&config),
@@ -101,6 +105,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     services::history_service::spawn_purge(
         pool.clone(),
         services::history_service::HistoryConfig::from_env(),
+    );
+
+    services::audit_service::spawn_purge(
+        pool.clone(),
+        services::audit_service::AuditConfig::from_env(),
     );
 
     // Spawn PostgreSQL LISTEN background task and get the broadcast sender
@@ -157,6 +166,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/backups/status", get(api::rest::backups::status))
         // platform/export-data — zip of everything the caller owns.
         .route("/api/export", get(api::rest::export::export_all))
+        // access/build-audit-log — read-only, administrators only.
+        .route("/api/audit", get(api::rest::audit::list))
         .route("/api/graphql", {
             // Only expose the GraphiQL playground in debug builds. Release
             // builds serve a 404 on GET /api/graphql so the playground
@@ -449,6 +460,7 @@ async fn cli_restore(
         .ok_or("set DEVOTION_BACKUP_PASSPHRASE to the passphrase the backup was made with")?;
     let report =
         services::backup_service::restore(cfg, std::path::Path::new(archive), passphrase, force).await?;
+    services::audit_service::record_restore(&cfg.database_url, report.created_at, report.file_count, force).await;
     println!(
         "Restored the backup of {} ({} uploaded files). Start the server to use it.",
         report.created_at, report.file_count

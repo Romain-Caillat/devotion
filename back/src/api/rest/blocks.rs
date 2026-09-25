@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::access::Access;
 use super::response::{created, ok};
 use crate::error::AppError;
+use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::{block_service, compute_service, widget_service};
 
 pub async fn create_page(
@@ -143,7 +144,17 @@ pub async fn permanent_delete_block(
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
     access.own(id).await?;
-    block_service::permanent_delete_block(&pool, id, Some(access.graph.as_ref())).await?;
+    let deleted = block_service::permanent_delete_block(&pool, id, Some(access.graph.as_ref())).await?;
+    // access/build-audit-log — ids only: the journal must not keep the
+    // content (a title) the deletion was meant to remove.
+    audit_service::record(
+        &pool,
+        AuditEvent::PermanentlyDeleted,
+        Actor::caller(&access.caller),
+        Some(id),
+        serde_json::json!({ "deletedIds": deleted }),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 

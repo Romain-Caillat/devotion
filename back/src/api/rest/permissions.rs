@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use crate::error::AppError;
 use crate::middleware::auth::caller_or_unauthorized;
+use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::CallerIdentity;
 use crate::services::permission_service::{
     self, PermissionGraphExt, PermissionRow, PermissionSubjectType, Relation,
@@ -194,11 +195,14 @@ pub async fn add_member(
     Path(group_id): Path<Uuid>,
     Json(body): Json<AddMemberBody>,
 ) -> Result<Response, AppError> {
-    let _caller = caller_or_unauthorized(caller)?;
+    let caller = caller_or_unauthorized(caller)?;
     let graph = require_graph(graph)?;
     let inserted =
         permission_service::add_household_member(&pool, graph.as_ref(), group_id, body.user_id)
             .await?;
+    if inserted {
+        record_membership(&pool, &caller, AuditEvent::GroupMemberAdded, group_id, body.user_id).await;
+    }
     Ok((
         StatusCode::CREATED,
         Json(json!({ "data": { "inserted": inserted } })),
@@ -216,7 +220,7 @@ pub async fn remove_member(
     caller: Option<Extension<CallerIdentity>>,
     Path((group_id, user_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Response, AppError> {
-    let _caller = caller_or_unauthorized(caller)?;
+    let caller = caller_or_unauthorized(caller)?;
     let graph = require_graph(graph)?;
     let removed =
         permission_service::remove_household_member(&pool, graph.as_ref(), group_id, user_id)
@@ -224,7 +228,29 @@ pub async fn remove_member(
     if !removed {
         return Err(AppError::NotFound("Group membership not found".into()));
     }
+    record_membership(&pool, &caller, AuditEvent::GroupMemberRemoved, group_id, user_id).await;
     Ok((StatusCode::NO_CONTENT, ()).into_response())
+}
+
+/// access/build-audit-log — a membership change is a permission change
+/// (every grant to the group follows the member).
+async fn record_membership(
+    pool: &PgPool,
+    caller: &CallerIdentity,
+    event: AuditEvent,
+    group_id: Uuid,
+    user_id: Uuid,
+) {
+    let member = crate::db::permissions::find_user_email_by_id(pool, user_id).await.ok().flatten();
+    let group = crate::db::permissions::find_group_name_by_id(pool, group_id).await.ok().flatten();
+    audit_service::record(
+        pool,
+        event,
+        Actor::caller(caller),
+        None,
+        json!({ "groupId": group_id, "groupName": group, "userId": user_id, "userLabel": member }),
+    )
+    .await;
 }
 
 // =====================================================================

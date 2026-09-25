@@ -36,6 +36,7 @@ use uuid::Uuid;
 use crate::db::blocks::{self, BlockRow};
 use crate::db::files;
 use crate::error::AppError;
+use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::export_markdown::{self, LinkResolver};
 use crate::services::file_service;
 use crate::services::permission_service::{PermissionGraph, Relation};
@@ -213,19 +214,23 @@ pub async fn export_owned(
             let _ = std::fs::remove_file(&tmp_path);
         })?;
 
-    tracing::info!(
-        target: "audit",
-        event = "data_export",
-        %user_id,
-        pages = summary.pages,
-        databases = summary.databases,
-        entries = summary.entries,
-        files = summary.files,
-        missing_files = summary.missing_files,
-        protected = summary.protected,
-        size_bytes,
-        "data exported"
-    );
+    audit_service::record(
+        pool,
+        AuditEvent::DataExported,
+        Actor::user(user_id),
+        None,
+        serde_json::json!({
+            "pages": summary.pages,
+            "databases": summary.databases,
+            "entries": summary.entries,
+            "dashboards": summary.dashboards,
+            "files": summary.files,
+            "missingFiles": summary.missing_files,
+            "protected": summary.protected,
+            "sizeBytes": size_bytes,
+        }),
+    )
+    .await;
 
     Ok(ExportArchive {
         file,
