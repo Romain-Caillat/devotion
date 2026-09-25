@@ -11,7 +11,7 @@ use axum::body::Body;
 use axum::extract::Request;
 use axum::http::{StatusCode, header};
 use axum::middleware::Next;
-use axum::routing::{any, delete, post};
+use axum::routing::{delete, post};
 use base64::Engine;
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -27,33 +27,36 @@ use devotion_back::services::permission_service::{
 const HMAC_KEY: [u8; 32] = [7u8; 32];
 const PASSWORD: &str = "correctbatteryhorsestaple";
 
+/// Mirrors `main.rs`: the API behind the CORS layer, the DAV routes
+/// merged after it (CORS would swallow their OPTIONS).
 fn router(pool: PgPool) -> Router {
-    let graph_pool = pool.clone();
-    Router::new()
+    let with_identity = |r: Router<PgPool>, pool: PgPool| -> Router {
+        let graph_pool = pool.clone();
+        r.with_state(pool.clone())
+            .layer(axum::middleware::from_fn(
+                devotion_back::middleware::auth::caller_identity_middleware,
+            ))
+            .layer(axum::Extension(AuthState { pool, hmac_key: HMAC_KEY.to_vec() }))
+            // A graph rebuilt per request, so grants made by the test are seen.
+            .layer(axum::middleware::from_fn(move |mut req: Request, next: Next| {
+                let pool = graph_pool.clone();
+                async move {
+                    let graph = PermissionGraph::build_from_db(&pool).await.expect("graph");
+                    req.extensions_mut().insert::<PermissionGraphExt>(Arc::new(graph));
+                    next.run(req).await
+                }
+            }))
+    };
+    let api = Router::new()
         .route(
             "/api/app-passwords",
             post(devotion_back::api::rest::app_passwords::create)
                 .get(devotion_back::api::rest::app_passwords::list),
         )
-        .route("/api/app-passwords/{id}", delete(devotion_back::api::rest::app_passwords::revoke))
-        .route("/.well-known/caldav", any(devotion_back::api::dav::well_known))
-        .route("/dav", any(devotion_back::api::dav::handler))
-        .route("/dav/", any(devotion_back::api::dav::handler))
-        .route("/dav/{*path}", any(devotion_back::api::dav::handler))
-        .with_state(pool.clone())
-        .layer(axum::middleware::from_fn(
-            devotion_back::middleware::auth::caller_identity_middleware,
-        ))
-        .layer(axum::Extension(AuthState { pool, hmac_key: HMAC_KEY.to_vec() }))
-        // A graph rebuilt per request, so grants made by the test are seen.
-        .layer(axum::middleware::from_fn(move |mut req: Request, next: Next| {
-            let pool = graph_pool.clone();
-            async move {
-                let graph = PermissionGraph::build_from_db(&pool).await.expect("graph");
-                req.extensions_mut().insert::<PermissionGraphExt>(Arc::new(graph));
-                next.run(req).await
-            }
-        }))
+        .route("/api/app-passwords/{id}", delete(devotion_back::api::rest::app_passwords::revoke));
+    with_identity(api, pool.clone())
+        .layer(tower_http::cors::CorsLayer::new().allow_methods([axum::http::Method::GET]))
+        .merge(with_identity(devotion_back::api::dav::routes(), pool))
 }
 
 async fn seed_user(pool: &PgPool) -> (Uuid, String) {
@@ -132,8 +135,17 @@ async fn dav(
 /// A database owned by `owner` with a "Due" Date column and two dated
 /// entries (one all-day, one timed) plus an undated one.
 async fn seed_calendar(pool: &PgPool, owner: Uuid, title: &str) -> (Uuid, Vec<Uuid>) {
+    seed_calendar_in(pool, owner, title, None).await
+}
+
+async fn seed_calendar_in(
+    pool: &PgPool,
+    owner: Uuid,
+    title: &str,
+    parent: Option<Uuid>,
+) -> (Uuid, Vec<Uuid>) {
     let graph = PermissionGraph::build_from_db(pool).await.unwrap();
-    let collection = collection_service::create_database(pool, Some(owner), Some(&graph), None)
+    let collection = collection_service::create_database(pool, Some(owner), Some(&graph), parent)
         .await
         .unwrap();
     devotion_back::db::blocks::merge_block_properties(
@@ -507,5 +519,28 @@ async fn each_reader_sees_only_what_they_may_read() {
     // Trashed database: gone for everyone.
     devotion_back::db::blocks::soft_delete_block(&pool, collection).await.unwrap();
     let (s, _, _) = dav(&app, "PROPFIND", &alice_cal, Some(&alice_auth), Some("0"), "").await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn trashing_the_page_around_a_database_removes_its_calendar() {
+    let Some(pool) = connect_pool("caldav").await else { return };
+    let app = router(pool.clone());
+    let (user, email) = seed_user(&pool).await;
+    let graph = PermissionGraph::build_from_db(&pool).await.unwrap();
+    let page = devotion_back::services::block_service::create_page(&pool, Some(user), Some(&graph))
+        .await
+        .unwrap();
+    let (collection, _) = seed_calendar_in(&pool, user, "Nested", Some(page.id)).await;
+    let auth = basic(&email, &mint_app_password(&app, &bearer_for(&pool, &email).await).await);
+    let home = format!("/dav/calendars/{user}/");
+
+    let (_, _, body) = dav(&app, "PROPFIND", &home, Some(&auth), Some("1"), PROPFIND_HOME).await;
+    let cal = hrefs(&body).into_iter().find(|h| h.contains(&collection.to_string())).expect("listed");
+
+    devotion_back::services::block_service::delete_block(&pool, page.id).await.unwrap();
+    let (_, _, body) = dav(&app, "PROPFIND", &home, Some(&auth), Some("1"), PROPFIND_HOME).await;
+    assert!(!body.contains(&collection.to_string()), "{body}");
+    let (s, _, _) = dav(&app, "GET", &cal, Some(&auth), None, "").await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }

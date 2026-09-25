@@ -51,6 +51,20 @@ const NS_CS: &str = "http://calendarserver.org/ns/";
 const DAV_HEADER: &str = "1, calendar-access";
 const ALLOW_HEADER: &str = "OPTIONS, GET, HEAD, PROPFIND, REPORT";
 
+/// The CalDAV routes. The server mounts them OUTSIDE its CORS layer:
+/// tower-http answers every `OPTIONS` itself as a CORS preflight, which
+/// would hide the `DAV` capability header calendar apps probe for. No
+/// browser calls these routes, so they need no CORS.
+pub fn routes() -> axum::Router<PgPool> {
+    use axum::routing::any;
+    axum::Router::new()
+        .route("/.well-known/caldav", any(well_known))
+        .route("/dav", any(handler))
+        .route("/dav/", any(handler))
+        .route("/dav/{*path}", any(handler))
+        .layer(axum::extract::DefaultBodyLimit::max(MAX_DAV_BODY))
+}
+
 /// `/.well-known/caldav` (RFC 6764): send the client to the service root.
 pub async fn well_known() -> Response {
     Response::builder()
@@ -353,7 +367,9 @@ fn prop_value(ctx: &Ctx<'_>, node: &Node<'_>, prop: &PropName) -> Option<String>
             Some("text/calendar; charset=utf-8; component=VEVENT".into())
         }
         (Node::Event(e), "getcontentlength") if dav => Some(e.ics.len().to_string()),
-        (Node::Event(e), "calendar-data") if caldav => Some(xml_escape(&e.ics)),
+        // CR as a character reference, or XML parsers turn the CRLF
+        // line endings iCalendar requires into LF.
+        (Node::Event(e), "calendar-data") if caldav => Some(xml_escape(&e.ics).replace('\r', "&#13;")),
         _ => None,
     }
 }

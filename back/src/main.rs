@@ -112,6 +112,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `graph.can_access(...)` directly.
     let schema = api::graphql::build_schema(pool.clone(), event_sender, permission_graph.clone());
 
+    // calendar-server/serve-caldav — the CalDAV surface. Same identity
+    // middleware (which lets these paths through: the handler checks
+    // Basic + app password itself) and permission graph as the API, but
+    // merged after the CORS layer so OPTIONS reaches the handler.
+    let dav_router: Router = api::dav::routes()
+        .with_state(pool.clone())
+        .layer(axum::middleware::from_fn(
+            middleware::auth::caller_identity_middleware,
+        ))
+        .layer(axum::Extension(auth_state.clone()))
+        .layer(axum::Extension(permission_graph.clone()))
+        .layer(TraceLayer::new_for_http());
+
     // Real-time collaboration hub — one y-sync BroadcastGroup per page
     let collab_hub = collab::CollabHub::new();
 
@@ -384,9 +397,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::routing::delete(api::rest::share_tokens::revoke),
         )
         // calendar-server/serve-caldav — per-app passwords for calendar
-        // apps (private, user-only), and the CalDAV surface itself. The
-        // DAV routes authenticate themselves (Basic + app password); the
-        // middleware lets them through for that reason only.
+        // apps (private, user-only). The CalDAV routes themselves are
+        // mounted below, outside the CORS layer.
         .route(
             "/api/app-passwords",
             post(api::rest::app_passwords::create).get(api::rest::app_passwords::list),
@@ -395,10 +407,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/app-passwords/{id}",
             axum::routing::delete(api::rest::app_passwords::revoke),
         )
-        .route("/.well-known/caldav", axum::routing::any(api::dav::well_known))
-        .route("/dav", axum::routing::any(api::dav::handler))
-        .route("/dav/", axum::routing::any(api::dav::handler))
-        .route("/dav/{*path}", axum::routing::any(api::dav::handler))
         .with_state(pool)
         .merge(collab_router)
         .layer(axum::Extension(schema))
@@ -427,7 +435,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Child spans emitted by handlers automatically hang off this
         // parent so a 3am investigation can walk the full request tree
         // from a single trace id.
-        .layer(TraceLayer::new_for_http());
+        .layer(TraceLayer::new_for_http())
+        .merge(dav_router);
 
     let addr = format!("0.0.0.0:{}", config.port);
     tracing::info!("Server listening on {addr}");
