@@ -1362,3 +1362,26 @@ export function listPageHistory(pageId: string): Promise<PageRevisionSummary[]> 
 export function getPageRevision(pageId: string, revisionId: string): Promise<PageRevision> {
   return request<PageRevision>(`/blocks/${pageId}/history/${revisionId}`)
 }
+
+// =====================================================================
+// global-query/rebuild-index — rebuild the search index, follow progress.
+// =====================================================================
+
+export interface SemanticIndexStatus {
+  running: boolean
+  /** 0 to 1. */
+  progress: number
+  startedAt: string | null
+  finishedAt: string | null
+  /** The last run failed (details in the server log). */
+  failed: boolean
+}
+
+export function getSemanticIndexStatus(): Promise<SemanticIndexStatus> {
+  return request<SemanticIndexStatus>('/semantic-index/status')
+}
+
+/** Starts a rebuild, or joins the one already running. */
+export function rebuildSemanticIndex(): Promise<SemanticIndexStatus> {
+  return request<SemanticIndexStatus>('/semantic-index/rebuild', { method: 'POST' })
+}
