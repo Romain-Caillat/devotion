@@ -80,6 +80,9 @@ async fn setup() -> Option<Env> {
             "/api/blocks/{id}/values",
             axum::routing::patch(rest::collections::update_entry_values),
         )
+        .route("/api/blocks/trash", get(rest::blocks::list_trashed_pages))
+        .route("/api/blocks/{id}/history", get(rest::history::list))
+        .route("/api/share-tokens", post(rest::share_tokens::create))
         .route(
             "/api/permissions/by-object/{object_id}",
             get(rest::permissions::list_by_object),
@@ -272,10 +275,25 @@ async fn restricted_device_sees_its_allowlist_only_and_loses_everything_on_revok
     for hidden in [c.finances, c.salary, c.diary] {
         assert!(!ids.contains(&hidden.to_string().as_str()), "tree leaks {hidden}");
     }
-    let (s, found, _) = call(&env, dev(), "GET", &format!("/api/blocks/pages/search?q={}", c.tag), None).await;
-    assert_eq!(s, StatusCode::OK);
-    let found: Vec<&str> = found["data"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap()).collect();
-    assert_eq!(found, vec![c.milk.to_string().as_str()], "search must only find the allowed entry");
+    let search = |who| {
+        let uri = format!("/api/blocks/pages/search?q={}", c.tag);
+        let env = &env;
+        async move {
+            let (s, found, _) = call(env, who, "GET", &uri, None).await;
+            assert_eq!(s, StatusCode::OK);
+            found["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|b| b["id"].as_str().unwrap().to_string())
+                .collect::<Vec<String>>()
+        }
+    };
+    // The owner's search finds both entries; the device's only the allowed one.
+    let owner_found = search(As::User(&token)).await;
+    assert!(owner_found.contains(&c.salary.to_string()) && owner_found.contains(&c.milk.to_string()));
+    let device_found = search(dev()).await;
+    assert_eq!(device_found, vec![c.milk.to_string()], "search must only find the allowed entry");
 
     // GraphQL: a batch read keeps only the allowed id; the owner's role
     // does not transfer to the device.
@@ -301,14 +319,13 @@ async fn restricted_device_sees_its_allowlist_only_and_loses_everything_on_revok
         assert_eq!(body["error"]["code"], "READONLY_DEVICE", "{method} {uri}: {body}");
     }
 
-    // Administration is invisible.
+    // Administration is invisible (every route here is mounted and would
+    // answer something else without the device gate).
     for (method, uri) in [
         ("GET", "/api/devices".to_string()),
         ("POST", "/api/devices".to_string()),
         ("GET", format!("/api/permissions/by-object/{}", c.groceries)),
         ("POST", "/api/share-tokens".to_string()),
-        ("GET", "/api/export".to_string()),
-        ("GET", "/api/backups/status".to_string()),
         ("GET", "/api/blocks/trash".to_string()),
         ("GET", format!("/api/blocks/{}/history", c.milk)),
     ] {
@@ -575,8 +592,10 @@ async fn device_subscription_filters_by_scope_and_ends_on_revoke() {
         parent_id: None,
         collection_id: None,
     };
-    // Give the subscription time to attach to the channel.
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    // The resolver subscribes to the channel on the first poll: poll once
+    // (nothing to deliver yet) before sending anything.
+    let idle = tokio::time::timeout(std::time::Duration::from_millis(200), stream.next()).await;
+    assert!(idle.is_err(), "no event was sent yet");
     env.events.send(event(c.salary)).unwrap();
     env.events.send(event(c.milk)).unwrap();
     let first = tokio::time::timeout(std::time::Duration::from_secs(5), stream.next())

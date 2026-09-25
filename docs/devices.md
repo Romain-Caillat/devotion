@@ -48,7 +48,9 @@ No QR image yet: the owner copies the link to the device.
   - any other content write → 403 `READONLY_DEVICE`;
   - everything else — sharing, permissions, members, devices, backups,
     export, history, trash, uploads, live editing, **and any route added
-    later** → 404.
+    later** → 404. The list is closed on purpose: a new read route a wall
+    needs (say, a signed file URL outside `/api/files/`) must be added to
+    `device_route` explicitly.
 - **Object gate.** The token is resolved on every request; the owner's
   current access is intersected there and stored in the identity:
   `scoped_blocks` = readable anchors (allowed databases + dashboards the
