@@ -67,4 +67,29 @@ describe('PlateEditor', () => {
     expect(mockUpdateBlock.mock.calls[0][0]).toBe('test-page')
     vi.useRealTimers()
   })
+
+  it('hints on a blank page that "/" opens the insert menu', async () => {
+    const { container } = render(<PlateEditor pageId="test-page" />)
+    await waitFor(() => {
+      expect(container.textContent).toContain("Type '/' for commands")
+    })
+  })
+
+  it('does not show the insert hint on a read-only page', async () => {
+    const { container } = render(<PlateEditor pageId="test-page" readOnly />)
+    // Give the placeholder the same chance to appear as in the test above.
+    await new Promise((r) => setTimeout(r, 50))
+    expect(container.textContent).not.toContain("Type '/' for commands")
+  })
+
+  it('offers an "Add block below" button in the gutter of each block', () => {
+    const content = [
+      { type: 'h1', children: [{ text: 'One' }] },
+      { type: 'p', children: [{ text: 'Two' }] },
+    ]
+    const { getAllByRole } = render(
+      <PlateEditor pageId="test-page" initialContent={content} />,
+    )
+    expect(getAllByRole('button', { name: 'Add block below' })).toHaveLength(2)
+  })
 })
