@@ -357,6 +357,22 @@ pub(crate) async fn insert_group_member(
     Ok(result.rows_affected() > 0)
 }
 
+/// Whether `user_id` belongs to `group_id`.
+pub(crate) async fn is_group_member(
+    pool: &PgPool,
+    group_id: Uuid,
+    user_id: Uuid,
+) -> Result<bool, AppError> {
+    let row: Option<(i32,)> =
+        sqlx::query_as("SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2")
+            .bind(group_id)
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(|e| AppError::InternalError(format!("is_group_member: {e}")))?;
+    Ok(row.is_some())
+}
+
 /// Remove a group membership. Returns true if a row was deleted.
 pub(crate) async fn delete_group_member(
     pool: &PgPool,

@@ -278,6 +278,8 @@ take the access token as `?access_token=` because the browser API
 cannot send headers. The frontend renews the 15-minute token every
 10 minutes so reconnects stay valid.
 
+**Group membership:** only `users.is_admin` adds/removes members (`ensure_group_access`, before body validation: non-member 404, member 403 `INSUFFICIENT_ROLE_TO_MANAGE_GROUP`); `/api/permissions*`, `/api/groups*`, `/api/users` are user-only (guests/devices 401); revoke is capped at the caller's own role like grant.
+
 ### Ordering constraint at boot
 
 `PermissionGraph::build_from_db` must run **before** the orphan-owner

@@ -1,39 +1,29 @@
 //! Story 4.3 — `/api/permissions/*` + `/api/groups/*` REST handlers.
 //!
-//! Every handler in this module is strict-auth: a missing
-//! `Authorization` header results in `401 INVALID_ACCESS_TOKEN` via
-//! `caller_or_unauthorized`. The permission graph extension is also
-//! required (the service layer needs it for `effective_relation`,
-//! mirror writes, etc.); a missing graph extension is a wiring bug
-//! and surfaces as `500 INTERNAL_ERROR`.
+//! Every handler in this module takes the `Access` extractor and
+//! requires a signed-in user (`Access::user_id`): a share-link guest or
+//! a device is refused with `401 INVALID_ACCESS_TOKEN`, like a missing
+//! token. Object-level rules (role on the block, group management)
+//! live in `permission_service`.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::Json;
 use axum::response::{IntoResponse, Response};
-use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::error::AppError;
-use crate::middleware::auth::caller_or_unauthorized;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::CallerIdentity;
 use crate::services::permission_service::{
-    self, PermissionGraphExt, PermissionRow, PermissionSubjectType, Relation,
-    HOUSEHOLD_GROUP_NAME,
+    self, PermissionRow, PermissionSubjectType, Relation, HOUSEHOLD_GROUP_NAME,
 };
 
+use super::access::Access;
 use super::response::{created, ok};
-
-fn require_graph(
-    graph: Option<Extension<PermissionGraphExt>>,
-) -> Result<PermissionGraphExt, AppError> {
-    graph
-        .map(|Extension(g)| g)
-        .ok_or_else(|| AppError::InternalError("permission graph not mounted".into()))
-}
 
 // =====================================================================
 // POST /api/permissions
@@ -55,12 +45,10 @@ struct GrantOutput {
 
 pub async fn grant(
     State(pool): State<PgPool>,
-    graph: Option<Extension<PermissionGraphExt>>,
-    caller: Option<Extension<CallerIdentity>>,
+    access: Access,
     Json(body): Json<GrantBody>,
 ) -> Result<Response, AppError> {
-    let caller = caller_or_unauthorized(caller)?;
-    let graph = require_graph(graph)?;
+    let caller_id = access.user_id()?;
 
     let relation = Relation::from_wire_str(&body.relation).ok_or_else(|| {
         AppError::ValidationError(format!("Invalid relation '{}'", body.relation))
@@ -71,8 +59,8 @@ pub async fn grant(
 
     let tuple_id = permission_service::grant(
         &pool,
-        graph.as_ref(),
-        caller.subject_id,
+        &access.graph,
+        caller_id,
         body.object_id,
         relation,
         subject_type,
@@ -89,14 +77,12 @@ pub async fn grant(
 
 pub async fn revoke(
     State(pool): State<PgPool>,
-    graph: Option<Extension<PermissionGraphExt>>,
-    caller: Option<Extension<CallerIdentity>>,
+    access: Access,
     Path(tuple_id): Path<Uuid>,
 ) -> Result<Response, AppError> {
-    let caller = caller_or_unauthorized(caller)?;
-    let graph = require_graph(graph)?;
+    let caller_id = access.user_id()?;
     let _outcome =
-        permission_service::revoke(&pool, graph.as_ref(), caller.subject_id, tuple_id).await?;
+        permission_service::revoke(&pool, &access.graph, caller_id, tuple_id).await?;
     Ok((StatusCode::NO_CONTENT, ()).into_response())
 }
 
@@ -106,14 +92,12 @@ pub async fn revoke(
 
 pub async fn list_by_object(
     State(pool): State<PgPool>,
-    graph: Option<Extension<PermissionGraphExt>>,
-    caller: Option<Extension<CallerIdentity>>,
+    access: Access,
     Path(object_id): Path<Uuid>,
 ) -> Result<Response, AppError> {
-    let caller = caller_or_unauthorized(caller)?;
-    let graph = require_graph(graph)?;
+    let caller_id = access.user_id()?;
     let rows: Vec<PermissionRow> =
-        permission_service::list_by_object(&pool, graph.as_ref(), caller.subject_id, object_id)
+        permission_service::list_by_object(&pool, &access.graph, caller_id, object_id)
             .await?;
     Ok(ok(rows).into_response())
 }
@@ -131,14 +115,12 @@ struct HouseholdOutput {
 
 pub async fn create_household(
     State(pool): State<PgPool>,
-    graph: Option<Extension<PermissionGraphExt>>,
-    caller: Option<Extension<CallerIdentity>>,
+    access: Access,
 ) -> Result<Response, AppError> {
-    let _caller = caller_or_unauthorized(caller)?;
-    let graph = require_graph(graph)?;
+    access.user_id()?;
     let id = permission_service::get_or_create_household_group(
         &pool,
-        graph.as_ref(),
+        &access.graph,
         HOUSEHOLD_GROUP_NAME,
     )
     .await?;
@@ -162,15 +144,13 @@ struct MemberRow {
 
 pub async fn list_household_members(
     State(pool): State<PgPool>,
-    graph: Option<Extension<PermissionGraphExt>>,
-    caller: Option<Extension<CallerIdentity>>,
+    access: Access,
 ) -> Result<Response, AppError> {
-    let _caller = caller_or_unauthorized(caller)?;
-    let _graph = require_graph(graph)?;
+    let caller_id = access.user_id()?;
     let group_id =
-        permission_service::get_or_create_household_group(&pool, _graph.as_ref(), HOUSEHOLD_GROUP_NAME)
+        permission_service::get_or_create_household_group(&pool, &access.graph, HOUSEHOLD_GROUP_NAME)
             .await?;
-    let rows = permission_service::list_household_members(&pool, group_id).await?;
+    let rows = permission_service::list_household_members(&pool, caller_id, group_id).await?;
     let out: Vec<MemberRow> = rows
         .into_iter()
         .map(|(user_id, email)| MemberRow { user_id, email })
@@ -190,18 +170,16 @@ pub struct AddMemberBody {
 
 pub async fn add_member(
     State(pool): State<PgPool>,
-    graph: Option<Extension<PermissionGraphExt>>,
-    caller: Option<Extension<CallerIdentity>>,
+    access: Access,
     Path(group_id): Path<Uuid>,
     Json(body): Json<AddMemberBody>,
 ) -> Result<Response, AppError> {
-    let caller = caller_or_unauthorized(caller)?;
-    let graph = require_graph(graph)?;
+    let caller_id = access.user_id()?;
     let inserted =
-        permission_service::add_household_member(&pool, graph.as_ref(), group_id, body.user_id)
+        permission_service::add_household_member(&pool, &access.graph, caller_id, group_id, body.user_id)
             .await?;
     if inserted {
-        record_membership(&pool, &caller, AuditEvent::GroupMemberAdded, group_id, body.user_id).await;
+        record_membership(&pool, &access.caller, AuditEvent::GroupMemberAdded, group_id, body.user_id).await;
     }
     Ok((
         StatusCode::CREATED,
@@ -216,19 +194,17 @@ pub async fn add_member(
 
 pub async fn remove_member(
     State(pool): State<PgPool>,
-    graph: Option<Extension<PermissionGraphExt>>,
-    caller: Option<Extension<CallerIdentity>>,
+    access: Access,
     Path((group_id, user_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Response, AppError> {
-    let caller = caller_or_unauthorized(caller)?;
-    let graph = require_graph(graph)?;
+    let caller_id = access.user_id()?;
     let removed =
-        permission_service::remove_household_member(&pool, graph.as_ref(), group_id, user_id)
+        permission_service::remove_household_member(&pool, &access.graph, caller_id, group_id, user_id)
             .await?;
     if !removed {
         return Err(AppError::NotFound("Group membership not found".into()));
     }
-    record_membership(&pool, &caller, AuditEvent::GroupMemberRemoved, group_id, user_id).await;
+    record_membership(&pool, &access.caller, AuditEvent::GroupMemberRemoved, group_id, user_id).await;
     Ok((StatusCode::NO_CONTENT, ()).into_response())
 }
 
@@ -266,9 +242,9 @@ struct UserRow {
 
 pub async fn list_users(
     State(pool): State<PgPool>,
-    caller: Option<Extension<CallerIdentity>>,
+    access: Access,
 ) -> Result<Response, AppError> {
-    let _caller = caller_or_unauthorized(caller)?;
+    access.user_id()?;
     let rows = crate::db::permissions::list_users(&pool).await?;
     let out: Vec<UserRow> = rows
         .into_iter()
