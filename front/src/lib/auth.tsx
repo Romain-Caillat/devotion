@@ -149,7 +149,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((res) => {
         setSession(res.user, res.access_token)
       })
-      .catch(() => {
+      .catch(async () => {
+        // POC convenience: in dev builds only, sign in with the account
+        // from `front/.env.local` instead of showing the login screen.
+        // `import.meta.env.DEV` is statically false in production, so
+        // this branch and the credentials are stripped from the bundle.
+        const devEmail = import.meta.env.VITE_DEV_LOGIN_EMAIL
+        const devPassword = import.meta.env.VITE_DEV_LOGIN_PASSWORD
+        if (import.meta.env.DEV && import.meta.env.MODE !== 'test' && devEmail && devPassword) {
+          try {
+            const res = await loginRequest(devEmail, devPassword)
+            setSession(res.user, res.access_token)
+            return
+          } catch {
+            // Fall through to the regular login screen.
+          }
+        }
         // No valid session — leave user null, stop the spinner.
         setState({ user: null, isAuthenticating: false, error: null })
       })
