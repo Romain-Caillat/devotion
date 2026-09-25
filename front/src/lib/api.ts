@@ -1,12 +1,15 @@
 import type {
+  Aggregate,
   BehavioralTag,
   Block,
+  Filter,
   Decorator,
   EffectiveRole,
   PermissionSubjectType,
   PermissionTuple,
   PropertyType,
   Relation,
+  RollupConfig,
   SelectOption,
   SemanticTag,
   ViewConfig,
@@ -18,6 +21,8 @@ import {
   BLOCK_QUERY,
   BLOCKS_BY_IDS_QUERY,
   COLLECTION_ENTRIES_QUERY,
+  COLLECTION_TOTALS_QUERY,
+  INCOMING_RELATIONS_QUERY,
   COLLECTION_VIEW_BY_VIEW_TYPE_QUERY,
   COLLECTION_VIEWS_QUERY,
   DEFAULT_COLLECTION_VIEW_QUERY,
@@ -499,6 +504,10 @@ export interface PropertyTagOptions {
    * backend's `validate_new_property` enforces both rules.
    */
   targetCollectionId?: string
+  /** compute-columns — REQUIRED on `formula` properties, omitted elsewhere. */
+  formula?: string
+  /** compute-columns — REQUIRED on `rollup` properties, omitted elsewhere. */
+  rollup?: RollupConfig
 }
 
 export function addProperty(
@@ -519,6 +528,8 @@ export function addProperty(
   if (options?.targetCollectionId) {
     body.targetCollectionId = options.targetCollectionId
   }
+  if (options?.formula !== undefined) body.formula = options.formula
+  if (options?.rollup) body.rollup = options.rollup
 
   return request<Block>(`/blocks/${collectionId}/properties`, {
     method: 'POST',
@@ -891,6 +902,65 @@ export function updatePropertyOptions(
     method: 'PATCH',
     body: { name, options },
   })
+}
+
+/**
+ * `databases/compute-columns` — change a column's formula, rollup or
+ * footer total. `total: null` removes the total; an omitted key leaves
+ * that part untouched.
+ */
+export function updatePropertyCalculation(
+  collectionId: string,
+  name: string,
+  change: { formula?: string; rollup?: RollupConfig; total?: Aggregate | null },
+): Promise<Block> {
+  return request<Block>(`/blocks/${collectionId}/property-calculation`, {
+    method: 'PATCH',
+    body: { name, ...change },
+  })
+}
+
+/** `databases/compute-columns` — footer totals keyed by column name. */
+export async function getCollectionTotals(
+  collectionId: string,
+  filters: Filter[],
+): Promise<Record<string, unknown>> {
+  const variables = {
+    collectionId,
+    filters: filters.map((f) => ({
+      property: f.property,
+      operator: f.operator.toUpperCase(),
+      value: f.value === undefined ? null : f.value,
+    })),
+  }
+  const result = await graphqlClient
+    .query(COLLECTION_TOTALS_QUERY, variables, { requestPolicy: 'network-only' })
+    .toPromise()
+  if (result.error) {
+    const d = graphqlErrorDetails(result.error)
+    throw new ApiError(d.message, d.code, d.orphanProperty)
+  }
+  const totals = result.data?.collectionTotals
+  if (typeof totals !== 'object' || totals === null || Array.isArray(totals)) {
+    throw new ApiError('collectionTotals: unexpected shape', 'UNEXPECTED_RESPONSE')
+  }
+  return totals as Record<string, unknown>
+}
+
+/** `databases/compute-columns` — databases with a relation pointing here. */
+export async function getIncomingRelations(collectionId: string): Promise<Block[]> {
+  const result = await graphqlClient
+    .query(INCOMING_RELATIONS_QUERY, { collectionId }, { requestPolicy: 'network-only' })
+    .toPromise()
+  if (result.error) {
+    const d = graphqlErrorDetails(result.error)
+    throw new ApiError(d.message, d.code, d.orphanProperty)
+  }
+  const blocks = result.data?.incomingRelations
+  if (!Array.isArray(blocks)) {
+    throw new ApiError('incomingRelations: unexpected shape', 'UNEXPECTED_RESPONSE')
+  }
+  return blocks as Block[]
 }
 
 export function movePage(

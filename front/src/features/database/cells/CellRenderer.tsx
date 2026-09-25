@@ -6,6 +6,8 @@ import { BooleanCell } from './BooleanCell'
 import { PlaceholderCell } from './PlaceholderCell'
 import { SelectCell } from './SelectCell'
 import { RelationCell } from './RelationCell'
+import { ComputedCell, formatComputed } from './ComputedCell'
+import { computedError, isComputedType } from '@/lib/types'
 import { Link2 } from 'lucide-react'
 import { OPTION_COLOR_CLASSES } from '../optionColors'
 
@@ -134,6 +136,11 @@ export function CellRenderer({
           alwaysEditing={alwaysEditing}
         />
       )
+    case 'formula':
+    case 'rollup':
+      // compute-columns — server-computed, read-only everywhere
+      // (Table, entry header, inline new row, filter operands excluded).
+      return <ComputedCell value={value} ariaLabel={ariaLabel} />
     default:
       return <PlaceholderCell propertyType={t} value={value} ariaLabel={ariaLabel} />
   }
@@ -161,6 +168,10 @@ interface CardPreviewCellProps {
 function CardPreviewCell({ property, value, ariaLabel }: CardPreviewCellProps) {
   if (value == null || value === '') return <span aria-label={ariaLabel} />
   const t = property.type
+  if (isComputedType(t)) {
+    if (computedError(value)) return <span aria-label={ariaLabel} />
+    return <span aria-label={ariaLabel}>{formatComputed(value)}</span>
+  }
   if (t === 'boolean') {
     const checked = !!value
     return (

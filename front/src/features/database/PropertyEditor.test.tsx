@@ -8,6 +8,32 @@ vi.mock('@/lib/api', () => ({
   addProperty: vi.fn(),
   updatePropertyTags: vi.fn(),
   updatePropertyOptions: vi.fn(),
+  updatePropertyCalculation: vi.fn(),
+  // compute-columns — RollupField lists the databases linking here.
+  getIncomingRelations: vi.fn().mockResolvedValue([
+    {
+      id: 'tasks-db',
+      type: 'collection',
+      parentId: null,
+      sortOrder: 0,
+      version: 1,
+      properties: {
+        title: 'Tasks',
+        schema: [
+          { name: 'Title', type: 'text' },
+          { name: 'Project', type: 'relation', targetCollectionId: 'collection-uuid-1' },
+          { name: 'Done', type: 'boolean' },
+          { name: 'Other rollup', type: 'rollup' },
+        ],
+      },
+      encryptionTier: 4,
+      alive: true,
+      createdBy: null,
+      updatedBy: null,
+      createdAt: '2026-04-28T00:00:00Z',
+      updatedAt: '2026-04-28T00:00:00Z',
+    },
+  ]),
   // Story 2.10 — RelationTargetPicker fetches collections.
   listPageTree: vi.fn().mockResolvedValue([
     {
@@ -27,7 +53,7 @@ vi.mock('@/lib/api', () => ({
   ]),
 }))
 
-import { addProperty, updatePropertyTags } from '@/lib/api'
+import { addProperty, updatePropertyCalculation, updatePropertyTags } from '@/lib/api'
 
 const collectionId = 'collection-uuid-1'
 const baseSchema: Property[] = [{ name: 'Title', type: 'text' }]
@@ -100,9 +126,7 @@ describe('PropertyEditor', () => {
       ]),
     )
     const disabled = Array.from(select.options).filter((o) => o.disabled)
-    expect(disabled.map((o) => o.value)).toEqual(
-      expect.arrayContaining(['formula', 'rollup', 'api-embed']),
-    )
+    expect(disabled.map((o) => o.value)).toEqual(['api-embed'])
   })
 
   it('submits a valid name + type and calls addProperty', async () => {
@@ -166,13 +190,13 @@ describe('PropertyEditor', () => {
     renderEditor()
     fireEvent.click(screen.getByRole('button', { name: 'Add property' }))
     const select = (await screen.findByLabelText('Property type')) as HTMLSelectElement
-    const formula = Array.from(select.options).find((o) => o.value === 'formula')
-    expect(formula?.disabled).toBe(true)
+    const embed = Array.from(select.options).find((o) => o.value === 'api-embed')
+    expect(embed?.disabled).toBe(true)
     // Wording was "Coming in a later story" prior to the
     // 2026-04-25 audit (MEDIUM-8: internal BMad lingo leaked into UI).
     // The hint is now "Coming soon".
-    expect(formula?.title).toBe('Coming soon')
-    expect(formula?.text).toContain('Coming soon')
+    expect(embed?.title).toBe('Coming soon')
+    expect(embed?.text).toContain('Coming soon')
   })
 
   it('caps the name input at 128 chars via maxLength', async () => {
@@ -448,6 +472,85 @@ describe('PropertyEditor', () => {
     })
     await waitFor(() => {
       expect(onPropertyAdded).toHaveBeenCalledWith(updatedBlock)
+    })
+  })
+
+  it('creates a formula column with its expression and refuses an empty one', async () => {
+    vi.mocked(addProperty).mockResolvedValueOnce(updatedBlock)
+    renderEditor()
+    fireEvent.click(screen.getByRole('button', { name: 'Add property' }))
+    fireEvent.change(await screen.findByPlaceholderText('Property name'), {
+      target: { value: 'Total' },
+    })
+    fireEvent.change(screen.getByLabelText('Property type'), { target: { value: 'formula' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/write a formula/i)
+    expect(addProperty).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText('Formula'), {
+      target: { value: ' prop("Price") * 2 ' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    await waitFor(() => {
+      expect(addProperty).toHaveBeenCalledWith(
+        collectionId,
+        'Total',
+        'formula',
+        expect.objectContaining({ formula: 'prop("Price") * 2' }),
+      )
+    })
+  })
+
+  it('creates a rollup counting the open linked tasks', async () => {
+    vi.mocked(addProperty).mockResolvedValueOnce(updatedBlock)
+    renderEditor()
+    fireEvent.click(screen.getByRole('button', { name: 'Add property' }))
+    fireEvent.change(await screen.findByPlaceholderText('Property name'), {
+      target: { value: 'Open tasks' },
+    })
+    fireEvent.change(screen.getByLabelText('Property type'), { target: { value: 'rollup' } })
+    const linked = (await screen.findByLabelText('Linked entries')) as HTMLSelectElement
+    fireEvent.change(linked, { target: { value: 'tasks-db::Project' } })
+    fireEvent.change(screen.getByLabelText('Rollup calculation'), {
+      target: { value: 'count_unchecked' },
+    })
+    const column = screen.getByLabelText('Rollup column') as HTMLSelectElement
+    // A rollup never reads another rollup.
+    expect(Array.from(column.options).map((o) => o.value)).not.toContain('Other rollup')
+    fireEvent.change(column, { target: { value: 'Done' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    await waitFor(() => {
+      expect(addProperty).toHaveBeenCalledWith(
+        collectionId,
+        'Open tasks',
+        'rollup',
+        expect.objectContaining({
+          rollup: {
+            sourceCollectionId: 'tasks-db',
+            relationProperty: 'Project',
+            targetProperty: 'Done',
+            function: 'count_unchecked',
+          },
+        }),
+      )
+    })
+  })
+
+  it('saves an edited formula', async () => {
+    vi.mocked(updatePropertyTags).mockResolvedValueOnce(updatedBlock)
+    vi.mocked(updatePropertyCalculation).mockResolvedValueOnce(updatedBlock)
+    renderEditor({
+      editingProperty: { name: 'Total', type: 'formula', formula: '1 + 1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Edit property Total/ }))
+    const field = (await screen.findByLabelText('Formula')) as HTMLTextAreaElement
+    expect(field.value).toBe('1 + 1')
+    fireEvent.change(field, { target: { value: '2 + 2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => {
+      expect(updatePropertyCalculation).toHaveBeenCalledWith(collectionId, 'Total', {
+        formula: '2 + 2',
+      })
     })
   })
 

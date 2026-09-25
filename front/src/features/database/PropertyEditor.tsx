@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { addProperty, updatePropertyOptions, updatePropertyTags } from '@/lib/api'
+import {
+  addProperty,
+  updatePropertyCalculation,
+  updatePropertyOptions,
+  updatePropertyTags,
+} from '@/lib/api'
 import { errorMessage } from '@/lib/utils'
 import {
   ALL_BEHAVIORAL_TAGS,
@@ -20,6 +25,7 @@ import {
   type Decorator,
   type Property,
   type PropertyType,
+  type RollupConfig,
   type SelectOption,
   type SemanticTag,
 } from '@/lib/types'
@@ -27,6 +33,7 @@ import { Plus, Tag } from 'lucide-react'
 import { TagChipField } from './TagChipField'
 import { SelectOptionsEditor } from './SelectOptionsEditor'
 import { RelationTargetPicker } from './RelationTargetPicker'
+import { FormulaField, RollupField, isRollupComplete } from './ComputedPropertyFields'
 
 interface PropertyEditorProps {
   collectionId: string
@@ -59,8 +66,9 @@ function buildHeaderAccessibleName(property: Property): string {
  *
  * Inline validation (non-empty name + case-insensitive duplicate check)
  * is for UX snappiness; the backend remains the authority for both rules.
- * Disabled property types (Formula, Rollup, ApiEmbed) are visible in the
- * picker but cannot be selected.
+ * The disabled property type (ApiEmbed) is visible in the picker but
+ * cannot be selected. Formula and Rollup columns carry their definition
+ * (expression / linked database + calculation), editable afterwards.
  *
  * The Advanced section is implemented as a controlled `<details>` pair
  * so React 19's rerender cycle does not snap the section back open after
@@ -89,6 +97,9 @@ export function PropertyEditor({
   const [targetCollectionId, setTargetCollectionId] = useState<
     string | undefined
   >(undefined)
+  // compute-columns — definition of a Formula / Rollup column.
+  const [formula, setFormula] = useState('')
+  const [rollup, setRollup] = useState<RollupConfig | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const submittingRef = useRef(false)
@@ -111,6 +122,8 @@ export function PropertyEditor({
       // Story 2.10 — surface the existing target on edit (read-only:
       // re-targeting is destroy-and-recreate per AC7).
       setTargetCollectionId(editingProperty.targetCollectionId)
+      setFormula(editingProperty.formula ?? '')
+      setRollup(editingProperty.rollup)
       // Auto-expand Advanced only when the property has at least one
       // advanced field set; otherwise keep it folded so Edit and Add
       // modes look consistent (audit 2026-04-25 MEDIUM-9).
@@ -127,6 +140,8 @@ export function PropertyEditor({
       setBehavioralTags([])
       setOptions([])
       setTargetCollectionId(undefined)
+      setFormula('')
+      setRollup(undefined)
       setAdvancedOpen(false)
     }
     setError(null)
@@ -136,8 +151,16 @@ export function PropertyEditor({
     }
   }, [open, editingProperty])
 
+  const validateComputed = (): string | null => {
+    if (type === 'formula' && !formula.trim()) return 'Write a formula.'
+    if (type === 'rollup' && !isRollupComplete(rollup)) {
+      return 'Choose the linked entries and what to calculate.'
+    }
+    return null
+  }
+
   const validateLocal = (value: string): string | null => {
-    if (isEditMode) return null
+    if (isEditMode) return validateComputed()
     const trimmed = value.trim()
     if (!trimmed) return 'Name is required'
     const duplicate = existingSchema.some(
@@ -150,7 +173,7 @@ export function PropertyEditor({
     if (type === 'relation' && !targetCollectionId) {
       return 'Pick a target database for this relation.'
     }
-    return null
+    return validateComputed()
   }
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -187,6 +210,21 @@ export function PropertyEditor({
             options,
           )
         }
+        // compute-columns — save a changed definition.
+        if (type === 'formula' && formula.trim() !== (editingProperty.formula ?? '')) {
+          updated = await updatePropertyCalculation(collectionId, editingProperty.name, {
+            formula: formula.trim(),
+          })
+        }
+        if (
+          type === 'rollup' &&
+          rollup &&
+          JSON.stringify(rollup) !== JSON.stringify(editingProperty.rollup)
+        ) {
+          updated = await updatePropertyCalculation(collectionId, editingProperty.name, {
+            rollup,
+          })
+        }
       } else {
         updated = await addProperty(collectionId, name.trim(), type, {
           semanticTags,
@@ -200,6 +238,8 @@ export function PropertyEditor({
           // branch only fires the field for Relation properties.
           targetCollectionId:
             type === 'relation' ? targetCollectionId : undefined,
+          ...(type === 'formula' ? { formula: formula.trim() } : {}),
+          ...(type === 'rollup' && rollup ? { rollup } : {}),
         })
         // Story 2.5: pre-fill options on creation via the dedicated
         // endpoint. Empty option list → skip the second call.
@@ -313,7 +353,7 @@ export function PropertyEditor({
           */}
           {!isEditMode && (
             <p className="text-[11px] text-muted-foreground">
-              Formula, Rollup, and API/Embed types are coming soon.
+              The API/Embed type is coming soon.
             </p>
           )}
           {type === 'select' && (
@@ -322,6 +362,25 @@ export function PropertyEditor({
               onChange={setOptions}
               onValidityChange={setOptionsHasErrors}
               propertyName={name}
+            />
+          )}
+          {type === 'formula' && (
+            <FormulaField
+              value={formula}
+              onChange={(v) => {
+                setFormula(v)
+                if (error) setError(null)
+              }}
+            />
+          )}
+          {type === 'rollup' && (
+            <RollupField
+              collectionId={collectionId}
+              value={rollup}
+              onChange={(v) => {
+                setRollup(v)
+                if (error) setError(null)
+              }}
             />
           )}
           {type === 'relation' && (

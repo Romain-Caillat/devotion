@@ -46,6 +46,21 @@ export function parseSchema(properties: Record<string, unknown>): SchemaParseRes
   return { kind: 'ok', value: schema as Property[] }
 }
 
+/**
+ * `databases/compute-columns` — the databases this schema's rollups
+ * read. A change to one of their entries changes our computed values,
+ * so views refetch on realtime events coming from them too.
+ */
+export function rollupSourceIds(schema: readonly Property[]): ReadonlySet<string> {
+  const out = new Set<string>()
+  for (const p of schema) {
+    if (p.type === 'rollup' && p.rollup?.sourceCollectionId) {
+      out.add(p.rollup.sourceCollectionId)
+    }
+  }
+  return out
+}
+
 function isBadTagField(value: unknown): boolean {
   if (value === undefined) return false
   if (!Array.isArray(value)) return true

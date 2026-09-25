@@ -11,11 +11,11 @@ interface SortPopoverProps {
   onOpenChange: (open: boolean) => void
 }
 
-/** Property types excluded from the sort-property picker — derived
- *  columns and resource links have no total ordering that maps
- *  cleanly onto a SQL `ORDER BY`.
+/** Property types excluded from the sort-property picker — resource
+ *  links have no total ordering. Computed columns (formula, rollup)
+ *  are sorted by the server in memory.
  */
-const UNSORTABLE_TYPES = new Set(['formula', 'rollup', 'api-embed'])
+const UNSORTABLE_TYPES = new Set(['api-embed'])
 
 /**
  * Sort popover — multi-sort list with direction toggle and up/down

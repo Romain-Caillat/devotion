@@ -28,7 +28,8 @@ import { DatabaseToolbar } from './DatabaseToolbar'
 import { ActiveFilterChips } from './ActiveFilterChips'
 import { InlineNewRow } from './InlineNewRow'
 import { TitleCell } from './TitleCell'
-import { parseSchema } from './schema'
+import { parseSchema, rollupSourceIds } from './schema'
+import { TableFooter } from './TableFooter'
 
 interface TableViewProps {
   collection: Block
@@ -249,6 +250,13 @@ export function TableView({
     return out
   }, [schemaResult])
 
+  // compute-columns — rollups read other databases: their writes change
+  // our values, so their events refetch too.
+  const rollupSources = useMemo(
+    () => (schemaResult.kind === 'ok' ? rollupSourceIds(schemaResult.value) : new Set<string>()),
+    [schemaResult],
+  )
+
   // Story 2.10 — virtualization scroll-container ref. Set on a
   // dedicated wrapper around the `<table>` (NOT the outer page scroll)
   // so the virtualizer's scrollMargin calculations stay simple.
@@ -338,14 +346,18 @@ export function TableView({
         // Story 2.9 — filter at the client edge. Closes the N×M
         // fan-out where every page write in any database refetched
         // every open view in every other database.
-        if (event.collectionId && event.collectionId !== collection.id) {
+        if (
+          event.collectionId &&
+          event.collectionId !== collection.id &&
+          !rollupSources.has(event.collectionId)
+        ) {
           return
         }
         if (event.blockType === 'page') {
           void refetchEntries()
         }
       },
-      [collection.id, refetchEntries, relationTargetCollectionIds],
+      [collection.id, refetchEntries, relationTargetCollectionIds, rollupSources],
     ),
   )
 
@@ -826,6 +838,14 @@ export function TableView({
                 </tr>
               )}
             </tbody>
+            <TableFooter
+              collection={collection}
+              schema={schema}
+              filters={viewConfig.filters}
+              entries={entries}
+              onCollectionUpdated={onCollectionUpdated}
+              readOnly={readOnly}
+            />
           </table>
         </div>
       </div>

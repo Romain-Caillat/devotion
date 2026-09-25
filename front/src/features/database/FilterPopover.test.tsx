@@ -11,7 +11,8 @@ function schema(): Property[] {
     { name: 'Amount', type: 'number' },
     { name: 'Due', type: 'date' },
     { name: 'Status', type: 'select' },
-    { name: 'Formula', type: 'formula' }, // disabled — must NOT appear
+    { name: 'Formula', type: 'formula' },
+    { name: 'Embed', type: 'api-embed' }, // disabled — must NOT appear
   ]
 }
 
@@ -38,7 +39,8 @@ describe('FilterPopover', () => {
     expect(options).toContain('Title')
     expect(options).toContain('Amount')
     expect(options).toContain('Status')
-    expect(options).not.toContain('Formula')
+    expect(options).toContain('Formula')
+    expect(options).not.toContain('Embed')
   })
 
   it('operator picker adapts to the selected property type (Number)', () => {

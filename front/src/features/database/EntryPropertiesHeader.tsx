@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Tag } from 'lucide-react'
 import { toast } from 'sonner'
-import { getBlocksByIds, updateEntryValues } from '@/lib/api'
+import { getBlocksByIds, getPage, updateEntryValues } from '@/lib/api'
+import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import {
   SEMANTIC_TAG_LABELS,
+  isComputedType,
   type Block,
   type EntryValues,
   type Property,
 } from '@/lib/types'
 import { blockTitle, errorMessage } from '@/lib/utils'
 import { CellRenderer } from './cells'
+import { rollupSourceIds } from './schema'
 
 interface EntryPropertiesHeaderProps {
   entry: Block
@@ -38,11 +41,42 @@ export function EntryPropertiesHeader({
     return Array.isArray(raw) ? (raw as Property[]) : []
   }, [parent.properties.schema])
 
+  // compute-columns — fresher computed values fetched after a change in
+  // a database our rollups read. Dropped as soon as the entry prop
+  // itself changes (it then carries values at least as fresh).
+  const [liveComputed, setLiveComputed] = useState<EntryValues | null>(null)
+  useEffect(() => {
+    setLiveComputed(null)
+  }, [entry])
+  const rollupSources = useMemo(() => rollupSourceIds(schema), [schema])
+  useBlockChangeSubscription(
+    useCallback(
+      (event) => {
+        if (!event.collectionId || !rollupSources.has(event.collectionId)) return
+        getPage(entry.id)
+          .then((fresh) => {
+            const raw = fresh.properties.values
+            const freshValues =
+              typeof raw === 'object' && raw !== null ? (raw as EntryValues) : {}
+            const computed: EntryValues = {}
+            for (const p of schema) {
+              if (isComputedType(p.type)) computed[p.name] = freshValues[p.name] ?? null
+            }
+            setLiveComputed(computed)
+          })
+          .catch(() => {
+            // Keep the last computed values; the next load refreshes them.
+          })
+      },
+      [rollupSources, entry.id, schema],
+    ),
+  )
+
   const values = useMemo(() => {
     const raw = entry.properties.values
-    if (typeof raw !== 'object' || raw === null) return {}
-    return raw as EntryValues
-  }, [entry.properties.values])
+    const base = typeof raw !== 'object' || raw === null ? {} : (raw as EntryValues)
+    return liveComputed ? { ...base, ...liveComputed } : base
+  }, [entry.properties.values, liveComputed])
 
   const handleCellCommit = async (propertyName: string, value: unknown) => {
     try {

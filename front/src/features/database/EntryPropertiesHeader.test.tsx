@@ -8,6 +8,10 @@ vi.mock('@/lib/api', () => ({
   updateEntryValues: vi.fn(),
 }))
 
+vi.mock('@/lib/useBlockChangeSubscription', () => ({
+  useBlockChangeSubscription: vi.fn(),
+}))
+
 import { updateEntryValues } from '@/lib/api'
 
 function makeEntry(values: Record<string, unknown> = {}): Block {

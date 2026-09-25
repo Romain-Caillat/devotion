@@ -238,6 +238,39 @@ export const FILTERED_COLLECTION_ENTRIES_QUERY = gql`
 
 
 /**
+ * `databases/compute-columns` — footer totals of a Table view, computed
+ * by the server over the rows `filters` keep.
+ */
+export const COLLECTION_TOTALS_QUERY = gql`
+  query CollectionTotals($collectionId: ID!, $filters: [FilterInput!]! = []) {
+    collectionTotals(collectionId: $collectionId, filters: $filters)
+  }
+`
+
+/**
+ * `databases/compute-columns` — the databases (readable by the caller)
+ * holding a relation column that points at this one: rollup sources.
+ */
+export const INCOMING_RELATIONS_QUERY = gql`
+  query IncomingRelations($collectionId: ID!) {
+    incomingRelations(collectionId: $collectionId) {
+      id
+      type
+      parentId
+      sortOrder
+      version
+      properties
+      encryptionTier
+      alive
+      createdBy
+      updatedBy
+      createdAt
+      updatedAt
+    }
+  }
+`
+
+/**
  * Story 4.3 — direct-attached permission tuples for a block. Caller
  * must have ≥ Viewer; otherwise the server returns NOT_FOUND.
  */

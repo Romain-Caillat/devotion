@@ -19,7 +19,7 @@ import {
 } from '@/lib/types'
 import { blockTitle, errorMessage } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
-import { parseSchema } from './schema'
+import { parseSchema, rollupSourceIds } from './schema'
 import { DatabaseToolbar } from './DatabaseToolbar'
 import { ActiveFilterChips } from './ActiveFilterChips'
 import { PropertyEditor } from './PropertyEditor'
@@ -93,6 +93,11 @@ export function GalleryView({
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
     [collection.properties],
+  )
+  // compute-columns — refetch when a database our rollups read changes.
+  const rollupSources = useMemo(
+    () => (schemaResult.kind === 'ok' ? rollupSourceIds(schemaResult.value) : new Set<string>()),
+    [schemaResult],
   )
 
   // Story 2.9 — viewBlock is parent-owned. Seed local viewConfig
@@ -186,13 +191,18 @@ export function GalleryView({
     useCallback(
       (event) => {
         // Story 2.9 — filter at the client edge; closes the N×M fan-out.
-        if (event.collectionId && event.collectionId !== collection.id) return
+        if (
+          event.collectionId &&
+          event.collectionId !== collection.id &&
+          !rollupSources.has(event.collectionId)
+        )
+          return
         if (event.blockType === 'page') {
           if (localDirty.current) return
           void refetchEntries()
         }
       },
-      [collection.id, refetchEntries],
+      [collection.id, refetchEntries, rollupSources],
     ),
   )
 

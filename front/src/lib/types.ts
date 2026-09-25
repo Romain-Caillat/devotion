@@ -143,8 +143,8 @@ const PROPERTY_TYPE_DEFS = [
   { id: 'multi-select', label: 'Multi-select', disabled: false },
   { id: 'relation', label: 'Relation', disabled: false },
   { id: 'file', label: 'File', disabled: false },
-  { id: 'formula', label: 'Formula', disabled: true },
-  { id: 'rollup', label: 'Rollup', disabled: true },
+  { id: 'formula', label: 'Formula', disabled: false },
+  { id: 'rollup', label: 'Rollup', disabled: false },
   { id: 'api-embed', label: 'API / Embed', disabled: true },
 ] as const
 
@@ -342,6 +342,66 @@ export interface Property {
    * (Story 2.10 AC7).
    */
   targetCollectionId?: string
+  /** `databases/compute-columns` — expression of a `formula` column. */
+  formula?: string
+  /** `databases/compute-columns` — definition of a `rollup` column. */
+  rollup?: RollupConfig
+  /** `databases/compute-columns` — footer total shown in the Table view. */
+  total?: Aggregate
+}
+
+/**
+ * `databases/compute-columns` — how a list of values collapses into one.
+ * Mirrors the Rust `Aggregate` enum (snake_case on the wire). Used by
+ * rollups (over the linked entries) and footer totals (over the rows).
+ */
+const AGGREGATE_DEFS = [
+  { id: 'count', label: 'Count all', needsProperty: false },
+  { id: 'count_values', label: 'Count values', needsProperty: true },
+  { id: 'count_empty', label: 'Count empty', needsProperty: true },
+  { id: 'count_checked', label: 'Count checked', needsProperty: true },
+  { id: 'count_unchecked', label: 'Count unchecked', needsProperty: true },
+  { id: 'sum', label: 'Sum', needsProperty: true },
+  { id: 'average', label: 'Average', needsProperty: true },
+  { id: 'min', label: 'Min', needsProperty: true },
+  { id: 'max', label: 'Max', needsProperty: true },
+] as const
+
+export type Aggregate = (typeof AGGREGATE_DEFS)[number]['id']
+
+export const ALL_AGGREGATES: readonly Aggregate[] = AGGREGATE_DEFS.map((d) => d.id)
+
+export const AGGREGATE_LABELS: Record<Aggregate, string> = Object.fromEntries(
+  AGGREGATE_DEFS.map((d) => [d.id, d.label]),
+) as Record<Aggregate, string>
+
+/** `false` only for the plain entry count, which reads no column. */
+export function aggregateNeedsProperty(a: Aggregate): boolean {
+  return AGGREGATE_DEFS.find((d) => d.id === a)?.needsProperty ?? true
+}
+
+/**
+ * `databases/compute-columns` — a rollup aggregates the entries of
+ * `sourceCollectionId` whose relation column `relationProperty` points
+ * at the entry being displayed.
+ */
+export interface RollupConfig {
+  sourceCollectionId: string
+  relationProperty: string
+  targetProperty?: string
+  function: Aggregate
+}
+
+/** Formula and rollup values are computed by the server, never edited. */
+export function isComputedType(t: PropertyType): boolean {
+  return t === 'formula' || t === 'rollup'
+}
+
+/** A computed cell that failed carries `{ error: "…" }` instead of a value. */
+export function computedError(value: unknown): string | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const e = (value as Record<string, unknown>).error
+  return typeof e === 'string' ? e : null
 }
 
 /**
@@ -466,9 +526,10 @@ export const OPERATORS_BY_TYPE: Record<PropertyType, readonly FilterOperator[]> 
   'multi-select': ['contains_any', 'contains_all', 'is_empty', 'is_not_empty'],
   relation: ['equals', 'not_equals', 'is_empty', 'is_not_empty'],
   file: ['equals', 'not_equals', 'is_empty', 'is_not_empty'],
-  // Disabled types — never filterable (schema creation blocks them).
-  formula: [],
-  rollup: [],
+  // Computed columns: any scalar result, compared by the server.
+  formula: ['equals', 'not_equals', 'contains', 'not_contains', 'gt', 'gte', 'lt', 'lte', 'is_empty', 'is_not_empty'],
+  rollup: ['equals', 'not_equals', 'contains', 'not_contains', 'gt', 'gte', 'lt', 'lte', 'is_empty', 'is_not_empty'],
+  // Disabled type — never filterable (schema creation blocks it).
   'api-embed': [],
 }
 
