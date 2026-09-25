@@ -142,9 +142,8 @@ export function TableView({
   // pushes a fresh `viewBlock` prop (initial mount + cross-tab realtime
   // updates). Skip when the user has an in-flight edit (`localDirty`)
   // so a slow-arriving subscription event doesn't clobber what the
-  // user just typed. Force viewType to 'table' (the parent's dispatch
-  // decision wins over the persisted value during the brief window
-  // where the activeViewType PATCH is in flight).
+  // user just typed. Force viewType to 'table': this component only
+  // ever renders table views.
   useEffect(() => {
     if (localDirty.current) return
     const parsed = parseViewConfig(viewBlock.properties)

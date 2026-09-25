@@ -841,10 +841,12 @@ pub async fn list_blocks_by_ids(
     Ok(rows)
 }
 
-/// Replace the `filters` / `sorts` / `groupBy` keys on a view block's
-/// `properties` JSONB atomically.
+/// Replace the configuration keys (`filters` / `sorts` / `groupBy` /
+/// `viewType` / `hiddenProperties`) on a view block's `properties`
+/// JSONB atomically. The view's `name` is not a configuration key and
+/// is preserved.
 ///
-/// The three keys are stripped first (`- 'k1' - 'k2' - 'k3'`) then
+/// The keys are stripped first (`- 'k1' - 'k2' - 'k3'`) then
 /// merged with the new partial (`|| $2`). This is the correct pattern
 /// for "replace these keys, leave others alone" — a plain
 /// `properties || $2` would preserve stale keys when the user empties
@@ -886,7 +888,7 @@ pub async fn set_view_config(
 /// mutation — it simply lets the caller observe the target block
 /// under a row-level lock so subsequent inserts/updates on related
 /// blocks serialize against concurrent callers. Primary use case:
-/// Story 2.4's `get_or_create_default_view`, where two concurrent
+/// `view_service::list_views`' lazy default view, where two concurrent
 /// first-loads must not both INSERT a default view — locking the
 /// parent collection before the conditional insert closes that race.
 ///
