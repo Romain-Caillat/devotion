@@ -23,7 +23,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | Épic | Tickets | Ce que ça apporte |
 | --- | --- | --- |
 | `databases` | 4 | Corrections sur l’existant : imbrication, vues, calculs |
-| `editor` | 5 | Fiabilité de la saisie, mise en page, découverte |
+| `editor` | 4 | Fiabilité de la saisie, historique, découverte |
 | `dashboards` | 1 | Le tableau de bord devient l'écran d'accueil |
 | `access` | 7 | Appareils, chiffrement, audit, fichiers signés |
 | `global-query` | 5 | Chercher et voir à travers toutes les bases |
@@ -199,27 +199,6 @@ pas pouvoir effacer du texte en silence.
 
 **Fini quand** — On coupe le serveur en pleine frappe sur deux
 appareils, on le relance, et les deux textes sont là, fusionnés.
-
-**Origine** — Revue de l'éditeur du 10 septembre 2026
-
-### `editor/align-the-page-body-with-its-title` · todo
-
-**Pourquoi** — Le texte de la page ne commence pas au même endroit
-que son titre : il est décalé d'une bonne soixantaine de pixels vers
-la droite, et sa colonne est plus étroite. L'espace est réservé à la
-poignée de déplacement, qui devrait vivre dans la marge, en dehors
-du texte. Résultat, la page paraît bancale dès l'ouverture, et sur un
-écran étroit la colonne utile se réduit encore. MESURÉ : titre et
-corps de texte n'ont pas le même bord gauche.
-
-**Périmètre**
-- Titre et texte partagent le même bord gauche et la même largeur.
-- La poignée de déplacement et le bouton d'ajout vivent dans la
-  marge, sans rogner le texte.
-- Choix de la largeur de page, normale ou pleine largeur.
-
-**Fini quand** — Titre, paragraphes, images et tableaux sont alignés
-sur un seul bord gauche, à toutes les largeurs de fenêtre.
 
 **Origine** — Revue de l'éditeur du 10 septembre 2026
 

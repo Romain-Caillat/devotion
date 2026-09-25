@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router'
 import { createDatabase, createPage, getBlockGql, getPage, movePage, updateBlock } from '@/lib/api'
-import { blockContent, blockCover, blockIcon, type Block } from '@/lib/types'
+import { blockContent, blockCover, blockIcon, blockPageWidth, type Block } from '@/lib/types'
 import { EntryPropertiesHeader } from '@/features/database/EntryPropertiesHeader'
 import { blockTitle, errorMessage, toastError } from '@/lib/utils'
 import { PlateEditor, type PlateEditorHandle } from './PlateEditor'
@@ -366,8 +366,10 @@ export function PageView({
     )
   }
 
+  const pageWidth = blockPageWidth(page)
+
   return (
-    <div className="flex-1 overflow-y-auto px-4 py-8 md:px-12 md:py-12">
+    <div className="flex-1 overflow-y-auto px-4 py-8 md:px-24 md:py-12">
       {pagePicker && (
         <PagePicker
           pages={pages}
@@ -376,7 +378,7 @@ export function PageView({
           onClose={() => setPagePicker(null)}
         />
       )}
-      <div className="mx-auto max-w-[720px]">
+      <div className={pageWidth === 'normal' ? 'mx-auto max-w-[720px]' : 'w-full'}>
         {id && onSelectPage && (
           <Breadcrumbs pageId={id} pages={pages} onSelectPage={onSelectPage} />
         )}
@@ -428,6 +430,18 @@ export function PageView({
               onExportHtml={() => editorRef.current?.serializeHtml() ?? ''}
               onImportMarkdown={(md) => editorRef.current?.replaceWithMarkdown(md)}
               onImportHtml={(html) => editorRef.current?.replaceWithHtml(html)}
+              pageWidth={readOnly ? undefined : pageWidth}
+              onPageWidthChange={(width) => {
+                if (!id) return
+                updateBlock(id, { pageWidth: width })
+                  .then((updated) => {
+                    setPage(updated)
+                    onPageUpdated?.(updated)
+                  })
+                  .catch(() => {
+                    toast.error('Failed to change page width', { duration: Infinity })
+                  })
+              }}
             />
           </div>
         </div>
@@ -440,7 +454,7 @@ export function PageView({
           />
         )}
         {readOnly ? (
-          <h1 className="w-full px-1 text-4xl font-bold tracking-tight text-foreground">
+          <h1 className="-mx-1 w-[calc(100%+0.5rem)] px-1 text-4xl font-bold tracking-tight text-foreground">
             {title || 'Untitled'}
           </h1>
         ) : (
@@ -452,7 +466,7 @@ export function PageView({
             // the update inline — no useCallback wrapper needed.
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Untitled"
-            className="w-full rounded-md border-none bg-transparent px-1 text-4xl font-bold tracking-tight text-foreground outline-none placeholder:text-muted-foreground focus:bg-muted/40"
+            className="-mx-1 w-[calc(100%+0.5rem)] rounded-md border-none bg-transparent px-1 text-4xl font-bold tracking-tight text-foreground outline-none placeholder:text-muted-foreground focus:bg-muted/40"
             aria-label="Page title"
           />
         )}
@@ -466,7 +480,10 @@ export function PageView({
             }}
           />
         )}
-        <div className="mt-6 min-h-[200px]">
+        {/* The editor's side padding hosts the drag handle and the
+         *  insert button; the negative margin pushes that padding into
+         *  the page gutter so the text lines up with the title. */}
+        <div className="-mx-4 mt-6 min-h-[200px] md:-mx-16">
           <PlateEditor
             key={id}
             ref={editorRef}

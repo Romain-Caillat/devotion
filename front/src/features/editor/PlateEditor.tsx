@@ -221,7 +221,12 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
           `content-visibility`.
         */}
         <EditorContainer style={{ contain: 'layout paint' }}>
-          <Editor variant="default" aria-label="Page content editor" readOnly={readOnly} />
+          <Editor
+            variant="none"
+            className="size-full px-4 pt-4 pb-72 text-base md:px-16"
+            aria-label="Page content editor"
+            readOnly={readOnly}
+          />
         </EditorContainer>
       </Plate>
     );

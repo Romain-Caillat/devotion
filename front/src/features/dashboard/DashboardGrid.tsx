@@ -150,35 +150,37 @@ export function DashboardGrid({
         ...editModeStyle,
       }}
     >
-      {entries.length === 0 ? (
-        <DashboardEmptyState
+      {entries.map((entry) => (
+        <WidgetFrame
+          key={entry.id}
+          entry={entry}
+          dataSource={
+            entry.dataSourceId ? dataSources?.get(entry.dataSourceId) ?? null : null
+          }
           dashboardId={dashboardId}
-          onWidgetAdded={onWidgetPatched}
+          onRemoved={onWidgetRemoved}
+          onPatched={onWidgetPatched}
+          editMode={editMode}
+          onGeometryChange={onGeometryChange}
           wallMode={wallMode}
         />
-      ) : (
-        entries.map((entry) => (
-          <WidgetFrame
-            key={entry.id}
-            entry={entry}
-            dataSource={
-              entry.dataSourceId ? dataSources?.get(entry.dataSourceId) ?? null : null
-            }
-            dashboardId={dashboardId}
-            onRemoved={onWidgetRemoved}
-            onPatched={onWidgetPatched}
-            editMode={editMode}
-            onGeometryChange={onGeometryChange}
-            wallMode={wallMode}
-          />
-        ))
-      )}
+      ))}
     </div>
   )
 
   return (
     <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
       {gridContent}
+      {/* The empty state sits outside the grid: `gridAutoRows` makes
+       *  the grid one 120 px row tall when empty, and `contain: paint`
+       *  would clip the centred CTA out of view. */}
+      {entries.length === 0 && (
+        <DashboardEmptyState
+          dashboardId={dashboardId}
+          onWidgetAdded={onWidgetPatched}
+          wallMode={wallMode}
+        />
+      )}
     </DndContext>
   )
 }

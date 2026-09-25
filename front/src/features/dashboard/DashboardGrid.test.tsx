@@ -64,6 +64,15 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
     expect(cta).toHaveAttribute('aria-describedby', 'add-widget-hint')
   })
 
+  it('renders the empty state outside the grid so contain: paint cannot clip the CTA', () => {
+    const { container } = render(
+      <DashboardGrid entries={[]} dashboardId={DASHBOARD_ID} />,
+    )
+    const grid = container.querySelector('[data-testid="dashboard-grid"]') as HTMLElement
+    const region = screen.getByRole('region', { name: /empty dashboard/i })
+    expect(grid.contains(region)).toBe(false)
+  })
+
   it('applies contain: layout paint inline on the grid wrapper', () => {
     const { container } = render(
       <DashboardGrid entries={[]} dashboardId={DASHBOARD_ID} />,

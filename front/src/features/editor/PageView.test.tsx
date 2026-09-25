@@ -65,6 +65,21 @@ describe('PageView', () => {
     expect(await screen.findByDisplayValue('My Test Page')).toBeInTheDocument()
   })
 
+  it('spans the full width by default and caps the column when pageWidth is normal', async () => {
+    const { unmount } = renderPageView()
+    const title = await screen.findByDisplayValue('My Test Page')
+    expect(title.closest('.max-w-\\[720px\\]')).toBeNull()
+    unmount()
+
+    mockGetPage.mockResolvedValue({
+      ...testPage,
+      properties: { ...testPage.properties, pageWidth: 'normal' },
+    })
+    renderPageView()
+    const narrow = await screen.findByDisplayValue('My Test Page')
+    expect(narrow.closest('.max-w-\\[720px\\]')).not.toBeNull()
+  })
+
   it('shows skeleton while loading', () => {
     mockGetPage.mockReturnValue(new Promise(() => {}))
     renderPageView()

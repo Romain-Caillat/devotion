@@ -123,7 +123,7 @@ fn validate_property_keys(obj: &PropMap) -> Result<(), AppError> {
     for key in obj.keys() {
         match key.as_str() {
             "title" | "rich_text" | "level" | "language" | "icon" | "content"
-            | "favoritedAt" | "cover" | "layout" => {}
+            | "favoritedAt" | "cover" | "layout" | "pageWidth" => {}
             "schema" => {
                 return Err(AppError::ValidationError(
                     "Schema cannot be updated through PATCH /api/blocks/{id}; use POST /api/blocks/{id}/properties".into(),
@@ -159,6 +159,7 @@ fn validate_type_constraints(obj: &PropMap, block: &BlockRow) -> Result<(), AppE
     // PATCH cannot smuggle dashboard semantics onto a page or
     // collection.
     check("layout", BlockType::Dashboard)?;
+    check("pageWidth", BlockType::Page)?;
     Ok(())
 }
 
@@ -207,6 +208,14 @@ fn validate_field_values(obj: &PropMap) -> Result<(), AppError> {
     // round-trips unchanged.
     if let Some(layout) = obj.get("layout") {
         validate_layout_value(layout)?;
+    }
+    // Page body width. Absent means full width (the default).
+    if let Some(width) = obj.get("pageWidth")
+        && !matches!(width.as_str(), Some("normal" | "full"))
+    {
+        return Err(AppError::ValidationError(
+            "pageWidth must be \"normal\" or \"full\"".into(),
+        ));
     }
     Ok(())
 }
@@ -474,6 +483,19 @@ mod tests {
             created_at: Utc::now(),
             updated_at: Utc::now(),
         }
+    }
+
+    #[test]
+    fn page_width_is_page_only_and_enumerated() {
+        let mut props = serde_json::Map::new();
+        props.insert("pageWidth".into(), serde_json::json!("normal"));
+        assert!(validate_property_keys(&props).is_ok());
+        assert!(validate_type_constraints(&props, &fake_block(BlockType::Page)).is_ok());
+        assert!(validate_type_constraints(&props, &fake_block(BlockType::Dashboard)).is_err());
+        assert!(validate_field_values(&props).is_ok());
+
+        props.insert("pageWidth".into(), serde_json::json!("wide"));
+        assert!(validate_field_values(&props).is_err());
     }
 
     /// Story 3.1 — `layout` is dashboard-only. Setting it on any other

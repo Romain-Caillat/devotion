@@ -38,7 +38,7 @@ export function DashboardEmptyState({
     <section
       role="region"
       aria-label="Empty dashboard"
-      className="col-span-full flex min-h-[60vh] items-center justify-center"
+      className="flex min-h-[60vh] items-center justify-center"
     >
       <div className="flex flex-col items-center gap-4 text-center">
         <LayoutDashboard size={48} className="text-muted-foreground" />

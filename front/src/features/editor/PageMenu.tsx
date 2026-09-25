@@ -1,7 +1,8 @@
-import { MoreHorizontal, Download, Upload } from 'lucide-react'
+import { MoreHorizontal, Download, Upload, MoveHorizontal } from 'lucide-react'
 import { useRef } from 'react'
 import { toast } from 'sonner'
 import { errorMessage } from '@/lib/utils'
+import type { PageWidth } from '@/lib/types'
 import { escapeHtml } from './PlateEditor'
 import {
   DropdownMenu,
@@ -11,6 +12,7 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator,
   DropdownMenuLabel,
+  DropdownMenuCheckboxItem,
 } from '@/components/ui/dropdown-menu'
 
 interface PageMenuProps {
@@ -19,6 +21,9 @@ interface PageMenuProps {
   onExportHtml: () => string
   onImportMarkdown: (markdown: string) => void
   onImportHtml: (html: string) => void
+  /** Omitted → the width toggle is hidden (read-only pages). */
+  pageWidth?: PageWidth
+  onPageWidthChange?: (width: PageWidth) => void
 }
 
 /**
@@ -32,6 +37,8 @@ export function PageMenu({
   onExportHtml,
   onImportMarkdown,
   onImportHtml,
+  pageWidth,
+  onPageWidthChange,
 }: PageMenuProps) {
   const importInputRef = useRef<HTMLInputElement>(null)
 
@@ -123,7 +130,21 @@ ${html}
         >
           <MoreHorizontal size={18} />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align="end" className="min-w-48">
+          {pageWidth && onPageWidthChange && (
+            <>
+              <DropdownMenuGroup>
+                <DropdownMenuCheckboxItem
+                  checked={pageWidth === 'full'}
+                  onCheckedChange={(checked) => onPageWidthChange(checked ? 'full' : 'normal')}
+                >
+                  <MoveHorizontal size={14} className="mr-2" />
+                  Full width
+                </DropdownMenuCheckboxItem>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+            </>
+          )}
           <DropdownMenuGroup>
             <DropdownMenuLabel>Export</DropdownMenuLabel>
             <DropdownMenuItem onClick={handleExportMarkdown}>

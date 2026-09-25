@@ -27,3 +27,4 @@ abandonnée), artefacts détaillés dans `archive/bmad/implementation-artifacts/
 | `editor/embed-media` | Images, fichiers et contenus embarqués | 1.15 |
 | `editor/add-advanced-blocks` | Blocs avancés : tableaux, dépliants, colonnes | 1.16 |
 | `editor/operate-on-blocks` | Dupliquer, déplacer, supprimer, restaurer | 1.17 |
+| `editor/align-the-page-body-with-its-title` | Titre et texte sur un seul bord gauche, poignée dans la marge ; pages en pleine largeur par défaut, largeur normale au choix par page | — |

@@ -103,6 +103,12 @@ export function blockCover(block: Pick<Block, 'properties'>): string | null {
   return typeof cover === 'string' && cover ? cover : null
 }
 
+/** Page body width. Absent or unknown → `'full'` (the default). */
+export type PageWidth = 'normal' | 'full'
+export function blockPageWidth(block: Pick<Block, 'properties'>): PageWidth {
+  return block.properties.pageWidth === 'normal' ? 'normal' : 'full'
+}
+
 /** Typed accessor for `properties.content` — returns `undefined` unless it's an array. */
 export function blockContent<T = unknown>(
   block: Pick<Block, 'properties'>,
