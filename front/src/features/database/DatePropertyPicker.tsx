@@ -32,6 +32,7 @@ export function DatePropertyPicker({
         Choose a date property
       </PopoverTrigger>
       <PopoverContent
+        sheet
         align="start"
         sideOffset={4}
         className="w-64 p-3"

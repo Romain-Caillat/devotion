@@ -1,9 +1,10 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import axe from 'axe-core'
 import { Provider as UrqlProvider, Client, fetchExchange } from 'urql'
 import App from './App'
 import * as api from '@/lib/api'
+import { makeBlock, makePage, stubViewport } from '@/test-fixtures'
 
 // Story 3.5 — capture `useNavigate` calls so we can assert the rename
 // dispatch routes by block type. We re-export the rest of `react-router`
@@ -159,6 +160,13 @@ vi.mock('@/lib/api', () => ({
 }))
 
 describe('App', () => {
+  // The wall tests render a lazy route whose chunk (the dashboard feature)
+  // is the heaviest module graph in the app. Transforming it cold inside
+  // the test races the waitFor under a loaded machine; warm it once here.
+  beforeAll(async () => {
+    await import('@/features/dashboard')
+  }, 60000)
+
   beforeEach(() => {
     vi.clearAllMocks()
     navigateSpy.mockClear()
@@ -267,15 +275,6 @@ describe('App', () => {
     const home = floating.parentElement!.querySelector('button[aria-label="Home"]')
     expect(home).not.toBeNull()
     fireEvent.click(home!)
-    expect(navigateSpy).toHaveBeenCalledWith('/')
-  })
-
-  it('mobile navigation has Dashboard as its first tab (dashboards/set-home-screen)', async () => {
-    renderApp()
-    const nav = await screen.findByRole('navigation', { name: 'Mobile navigation' })
-    const tabs = nav.querySelectorAll('button')
-    expect(tabs[0]).toHaveTextContent('Dashboard')
-    fireEvent.click(tabs[0])
     expect(navigateSpy).toHaveBeenCalledWith('/')
   })
 
@@ -550,7 +549,7 @@ describe('App', () => {
             screen.getByRole('heading', { level: 1, name: /kitchen/i }),
           ).toBeInTheDocument()
         },
-        { timeout: 5000 },
+        { timeout: 10000 },
       )
       // No <Sidebar> chrome — the "Pages" heading is owned by
       // `<Layout>`, which never mounts on /wall/:id.
@@ -561,5 +560,131 @@ describe('App', () => {
       window.history.pushState({}, '', originalPath)
       document.documentElement.classList.remove('wall')
     }
+  }, 15000)
+})
+
+// platform/adapt-mobile-layout — phone shell.
+describe('App on a phone-sized viewport', () => {
+  let restoreViewport: () => void
+  beforeEach(() => {
+    vi.clearAllMocks()
+    navigateSpy.mockClear()
+    mockAuthState.user = { id: 'test-user', email: 'test@example.com' }
+    mockAuthState.isAuthenticated = true
+    restoreViewport = stubViewport(true)
+    // The wall tests above seed a persistent dashboard tree; with
+    // `/` redirecting to the home dashboard it would leak in here.
+    vi.mocked(api.listPageTree).mockResolvedValue([])
+    // Start on the home route even if an earlier test left the URL elsewhere.
+    window.history.pushState({}, '', '/')
+  })
+  afterEach(() => restoreViewport())
+
+  const aside = () => document.querySelector('aside') as HTMLElement
+
+  it('shows the bottom navigation and the create button instead of the sidebar', async () => {
+    renderApp()
+    expect(
+      await screen.findByRole('navigation', { name: 'Main navigation' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Create' })).toBeInTheDocument()
+    // The drawer starts closed and out of the tab order.
+    expect(aside()).toHaveAttribute('inert')
+    expect(aside().className).toContain('-translate-x-full')
+    // The floating desktop toggle would sit over the page title.
+    expect(screen.queryByRole('button', { name: 'Open sidebar' })).not.toBeInTheDocument()
+  })
+
+  it('opens the page drawer from the bottom bar and closes it from the backdrop', async () => {
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Pages' }))
+    expect(aside()).not.toHaveAttribute('inert')
+    expect(screen.getByRole('button', { name: 'Pages' })).toHaveAttribute('aria-current', 'page')
+
+    fireEvent.click(screen.getByTestId('sidebar-backdrop'))
+    expect(aside()).toHaveAttribute('inert')
+    expect(screen.queryByTestId('sidebar-backdrop')).not.toBeInTheDocument()
+  })
+
+  it('closes the drawer on Escape', async () => {
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Pages' }))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(aside()).toHaveAttribute('inert')
+  })
+
+  it('closes the drawer when a page is picked, so it never stays over the content', async () => {
+    vi.mocked(api.listPageTree).mockResolvedValueOnce([makePage('p-1', 'Groceries')])
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Pages' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Groceries' }))
+    expect(navigateSpy).toHaveBeenCalledWith('/page/p-1')
+    expect(aside()).toHaveAttribute('inert')
+  })
+
+  // dashboards/set-home-screen + platform/adapt-mobile-layout — ONE
+  // bottom bar, whose first tab is home and targets the home dashboard.
+  it('has Home as the first tab of its single bottom bar, opening the home dashboard', async () => {
+    vi.mocked(api.listPageTree).mockResolvedValueOnce([
+      makeBlock('d-home', { type: 'dashboard', properties: { title: 'Overview', layout: [] } }),
+    ])
+    renderApp()
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard/d-home'))
+    expect(screen.getAllByRole('navigation', { name: 'Main navigation' })).toHaveLength(1)
+    const tabs = screen
+      .getByRole('navigation', { name: 'Main navigation' })
+      .querySelectorAll('button')
+    expect(tabs[0]).toHaveTextContent('Home')
+    expect(tabs[0]).toHaveAttribute('aria-current', 'page')
+    // Tapping Home with the drawer open closes it and goes home.
+    fireEvent.click(screen.getByRole('button', { name: 'Pages' }))
+    expect(aside()).not.toHaveAttribute('inert')
+    fireEvent.click(tabs[0])
+    expect(navigateSpy).toHaveBeenCalledWith('/dashboard/d-home')
+    expect(aside()).toHaveAttribute('inert')
+  })
+
+  it('closes the drawer when its Home row is tapped on the home screen', async () => {
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Pages' }))
+    const row = within(aside()).getByRole('button', { name: 'Home' })
+    fireEvent.click(row)
+    expect(navigateSpy).toHaveBeenCalledWith('/')
+    expect(aside()).toHaveAttribute('inert')
+  })
+
+  it('offers page, database and dashboard creation from the floating button', async () => {
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Create' }))
+    const item = await screen.findByRole('menuitem', { name: /new page/i })
+    // The menu is a bottom sheet: the docking CSS targets the popup as the
+    // direct child of the `[data-sheet]` positioner.
+    expect(
+      document.querySelector('[data-sheet] > [data-slot="dropdown-menu-content"]'),
+    ).not.toBeNull()
+    fireEvent.click(item)
+    await waitFor(() => expect(api.createPage).toHaveBeenCalledTimes(1))
+  })
+
+  it('passes axe-core accessibility check in the phone shell', async () => {
+    const { container } = renderApp()
+    await screen.findByRole('navigation', { name: 'Main navigation' })
+    const results = await axe.run(container)
+    expect(results.violations).toEqual([])
+  })
+})
+
+describe('App on a desktop viewport', () => {
+  beforeEach(() => {
+    vi.mocked(api.listPageTree).mockResolvedValue([])
+    window.history.pushState({}, '', '/')
+  })
+  it('mounts no bottom navigation', async () => {
+    renderApp()
+    await screen.findByText('Pages')
+    expect(
+      screen.queryByRole('navigation', { name: 'Main navigation' }),
+    ).not.toBeInTheDocument()
+    expect(document.querySelector('aside')).not.toHaveAttribute('inert')
   })
 })

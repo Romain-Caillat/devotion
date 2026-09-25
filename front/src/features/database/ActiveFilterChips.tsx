@@ -37,7 +37,7 @@ export function ActiveFilterChips({ filters, onRemove }: ActiveFilterChipsProps)
             type="button"
             onClick={() => onRemove(idx)}
             aria-label={ariaText}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs pointer-coarse:min-h-11 pointer-coarse:px-3 text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
           >
             <span>{displayText}</span>
             <X size={12} aria-hidden />

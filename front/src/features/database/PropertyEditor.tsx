@@ -269,7 +269,7 @@ export function PropertyEditor({
       {isEditMode ? (
         <PopoverTrigger
           type="button"
-          className="inline-flex w-full items-center gap-1 px-3 py-1.5 text-left text-xs font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+          className="inline-flex w-full items-center gap-1 px-3 py-1.5 text-left text-xs pointer-coarse:min-h-11 font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
           aria-label={buildHeaderAccessibleName(editingProperty)}
         >
           <span>{editingProperty.name}</span>
@@ -280,14 +280,14 @@ export function PropertyEditor({
       ) : (
         <PopoverTrigger
           type="button"
-          className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium pointer-coarse:min-h-11 text-muted-foreground hover:bg-muted hover:text-foreground"
           aria-label="Add property"
         >
           <Plus size={12} aria-hidden="true" />
           Add property
         </PopoverTrigger>
       )}
-      <PopoverContent className="w-80" align="start" aria-label={triggerLabel}>
+      <PopoverContent sheet className="w-80" align="start" aria-label={triggerLabel}>
         <form onSubmit={handleSubmit} className="flex flex-col gap-2.5">
           <label className="flex flex-col gap-1 text-xs">
             <span className="font-medium text-foreground">Name</span>
@@ -302,7 +302,7 @@ export function PropertyEditor({
               placeholder="Property name"
               maxLength={128}
               readOnly={isEditMode}
-              className="rounded border border-input bg-background px-2 py-1 text-sm read-only:bg-muted/40 read-only:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+              className="rounded border border-input bg-background px-2 py-1 text-sm pointer-coarse:min-h-11 read-only:bg-muted/40 read-only:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
               aria-invalid={error != null}
               aria-describedby={error ? 'property-editor-error' : undefined}
             />
@@ -320,7 +320,7 @@ export function PropertyEditor({
                 if (next !== 'relation') setTargetCollectionId(undefined)
               }}
               disabled={isEditMode}
-              className="rounded border border-input bg-background px-2 py-1 text-sm disabled:bg-muted/40 disabled:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+              className="rounded border border-input bg-background px-2 py-1 text-sm pointer-coarse:min-h-11 disabled:bg-muted/40 disabled:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
               aria-label="Property type"
             >
               {ALL_PROPERTY_TYPES.map((t) => {
@@ -440,14 +440,14 @@ export function PropertyEditor({
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="rounded px-2 py-1 text-xs pointer-coarse:min-h-11 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="rounded bg-primary px-2 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="rounded bg-primary px-2 py-1 text-xs font-medium pointer-coarse:min-h-11 text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {submitting ? `${submitLabel}...` : submitLabel}
             </button>

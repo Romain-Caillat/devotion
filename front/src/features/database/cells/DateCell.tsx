@@ -72,7 +72,7 @@ export function DateCell({ value, onCommit, ariaLabel, alwaysEditing }: DateCell
         <CalendarIcon className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
         {displayLabel ?? <span className="text-muted-foreground">—</span>}
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="start">
+      <PopoverContent sheet className="w-auto p-0" align="start">
         <Calendar
           mode="single"
           selected={currentDate ?? undefined}

@@ -34,7 +34,7 @@ export function GroupPopover({
   if (disabled) {
     return (
       <span
-        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground opacity-50"
+        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground pointer-coarse:min-h-11 opacity-50"
         aria-disabled="true"
         title={disabledReason}
       >
@@ -47,13 +47,13 @@ export function GroupPopover({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
-        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground pointer-coarse:min-h-11 hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
         aria-label="Group by"
       >
         <GroupIcon size={14} aria-hidden />
         <span>Group{groupBy ? `: ${groupBy}` : ''}</span>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-64 p-3" aria-label="Group by">
+      <PopoverContent sheet align="start" className="w-64 p-3" aria-label="Group by">
         {selectProperties.length === 0 ? (
           <p className="text-xs text-muted-foreground">
             Add a Select column to enable grouping.
@@ -61,7 +61,7 @@ export function GroupPopover({
         ) : (
           <select
             aria-label="Group by property"
-            className="w-full rounded border border-border bg-background px-2 py-1 text-xs"
+            className="w-full rounded border border-border bg-background px-2 py-1 text-xs pointer-coarse:min-h-11"
             value={groupBy ?? ''}
             onChange={(e) => onChange(e.target.value ? e.target.value : null)}
           >

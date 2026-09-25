@@ -1,72 +1,137 @@
-import { Home, PanelLeft, Plus, Search } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useLocation } from 'react-router'
+import {
+  Database,
+  FileText,
+  Home,
+  LayoutDashboard,
+  PanelLeft,
+  Plus,
+  Search,
+  Trash2,
+} from 'lucide-react'
+import type { ComponentType } from 'react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+
+/**
+ * Height the bottom navigation takes from the viewport, safe area
+ * included. The main content area reserves exactly this much at its
+ * bottom so the last row of a list is never hidden behind the bar.
+ */
+export const MOBILE_NAV_INSET = 'calc(4rem + env(safe-area-inset-bottom))'
 
 interface MobileNavProps {
-  /** True when the current screen is the home dashboard. */
-  onHome: boolean
+  /** The page drawer (the sidebar, on a phone) is currently open. */
+  pagesOpen: boolean
+  /**
+   * `dashboards/set-home-screen` — the current screen is home (the
+   * home dashboard, or `/` when there is none yet).
+   */
+  homeActive: boolean
+  /** Go to the home dashboard (resolved by `<Layout>`). */
   onGoHome: () => void
+  onOpenPages: () => void
   onOpenSearch: () => void
+  onOpenTrash: () => void
   onCreatePage: () => void
-  onToggleSidebar: () => void
+  onCreateDatabase: () => void
+  onCreateDashboard: () => void
 }
 
 /**
- * `dashboards/set-home-screen` — bottom navigation on narrow screens
- * (hidden from `md` up, where the sidebar carries the same entries).
- * Dashboard is deliberately the FIRST tab: home is one tap away from
- * every screen. Mounted only by `<Layout>`, so the chromeless routes
- * (wall, share, login) never show it.
+ * `platform/adapt-mobile-layout` — phone chrome. Replaces the always-on
+ * sidebar with a bottom bar reachable by the thumb (Home, Pages, Search,
+ * Trash) and a floating "create" button that opens a bottom sheet.
+ *
+ * `dashboards/set-home-screen` — Home is deliberately the FIRST tab and
+ * opens the home dashboard: home is one tap away from every screen.
+ *
+ * Only mounted by `<Layout>` below the `md` breakpoint (see
+ * `useIsMobile`), so desktop never carries a second copy of these
+ * controls and the chromeless routes (wall, share, login) never show it.
  */
 export function MobileNav({
-  onHome,
+  pagesOpen,
+  homeActive,
   onGoHome,
+  onOpenPages,
   onOpenSearch,
+  onOpenTrash,
   onCreatePage,
-  onToggleSidebar,
+  onCreateDatabase,
+  onCreateDashboard,
 }: MobileNavProps) {
+  const { pathname } = useLocation()
   return (
-    <nav
-      aria-label="Mobile navigation"
-      className="fixed inset-x-0 bottom-0 z-20 flex border-t border-border bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
-    >
-      <Tab label="Dashboard" active={onHome} onClick={onGoHome}>
-        <Home size={20} />
-      </Tab>
-      <Tab label="Search" onClick={onOpenSearch}>
-        <Search size={20} />
-      </Tab>
-      <Tab label="New" onClick={onCreatePage}>
-        <Plus size={20} />
-      </Tab>
-      <Tab label="Menu" onClick={onToggleSidebar}>
-        <PanelLeft size={20} />
-      </Tab>
-    </nav>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          aria-label="Create"
+          className="fixed right-4 z-40 flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          style={{ bottom: `calc(${MOBILE_NAV_INSET} + 1rem)` }}
+        >
+          <Plus size={24} aria-hidden />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent sheet side="top" align="end">
+          <DropdownMenuItem onClick={onCreatePage}>
+            <FileText size={16} className="mr-2" />
+            New page
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={onCreateDatabase}>
+            <Database size={16} className="mr-2" />
+            New database
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={onCreateDashboard}>
+            <LayoutDashboard size={16} className="mr-2" />
+            New dashboard
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <nav
+        aria-label="Main navigation"
+        className="fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-background"
+        style={{ height: MOBILE_NAV_INSET, paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        <NavButton label="Home" icon={Home} active={homeActive && !pagesOpen} onClick={onGoHome} />
+        <NavButton label="Pages" icon={PanelLeft} active={pagesOpen} onClick={onOpenPages} />
+        <NavButton label="Search" icon={Search} active={false} onClick={onOpenSearch} />
+        <NavButton
+          label="Trash"
+          icon={Trash2}
+          active={pathname.startsWith('/trash') && !pagesOpen}
+          onClick={onOpenTrash}
+        />
+      </nav>
+    </>
   )
 }
 
-function Tab({
+function NavButton({
   label,
-  active = false,
+  icon: Icon,
+  active,
   onClick,
-  children,
 }: {
   label: string
-  active?: boolean
+  icon: ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
+  active: boolean
   onClick: () => void
-  children: ReactNode
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
-      className={`flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs ${
+      className={`flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 text-xs focus:outline-none focus-visible:bg-muted ${
         active ? 'text-foreground' : 'text-muted-foreground'
       }`}
     >
-      {children}
-      <span>{label}</span>
+      <Icon size={20} aria-hidden />
+      {label}
     </button>
   )
 }

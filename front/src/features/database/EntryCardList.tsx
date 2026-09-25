@@ -1,0 +1,155 @@
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { ChevronDown, ChevronRight, Plus } from 'lucide-react'
+import type { Block, Property } from '@/lib/types'
+import { blockTitle } from '@/lib/utils'
+import { CellRenderer } from './cells'
+import { pickPreviews } from './cardPreviews'
+
+interface EntryCardListProps {
+  entries: Block[]
+  /** Group-by buckets, in display order; `null` renders one flat list. */
+  groups: { value: string; entries: Block[] }[] | null
+  schema: Property[]
+  loading: boolean
+  error: string | null
+  /** Omitted on the read-only guest surface: no create button. */
+  onCreate?: () => Promise<void>
+}
+
+/**
+ * `platform/adapt-mobile-layout` — the Table view on a phone.
+ *
+ * A table with a column per property only fits a phone by scrolling
+ * sideways and aiming at 30px-high cells. Each entry becomes a
+ * full-width card instead — title plus its first filled properties —
+ * that opens the entry page on tap, where every property is editable
+ * with a finger. Filters, sorts and grouping are the table's own, so
+ * switching between phone and desktop shows the same entries in the
+ * same order.
+ */
+export function EntryCardList({
+  entries,
+  groups,
+  schema,
+  loading,
+  error,
+  onCreate,
+}: EntryCardListProps) {
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const [creating, setCreating] = useState(false)
+
+  const toggle = (value: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev)
+      if (next.has(value)) next.delete(value)
+      else next.add(value)
+      return next
+    })
+
+  const handleCreate = async () => {
+    if (!onCreate || creating) return
+    setCreating(true)
+    try {
+      await onCreate()
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  return (
+    // Bottom padding keeps the last card clear of the floating create button.
+    <div className="flex flex-col gap-2 pb-20">
+      {loading && entries.length === 0 && (
+        <p className="px-1 py-2 text-sm text-muted-foreground">Loading entries…</p>
+      )}
+      {error && (
+        <p role="alert" className="px-1 py-2 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {groups === null ? (
+        <CardList entries={entries} schema={schema} />
+      ) : (
+        groups.map((group) => {
+          const expanded = !collapsed.has(group.value)
+          return (
+            <section key={group.value} className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => toggle(group.value)}
+                aria-expanded={expanded}
+                aria-label={`Toggle group ${group.value}`}
+                className="flex min-h-11 items-center gap-1.5 rounded-md px-1 text-left text-sm font-medium text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {expanded ? (
+                  <ChevronDown size={16} aria-hidden />
+                ) : (
+                  <ChevronRight size={16} aria-hidden />
+                )}
+                <span>{group.value}</span>
+                <span className="text-muted-foreground">· {group.entries.length}</span>
+              </button>
+              {expanded && <CardList entries={group.entries} schema={schema} />}
+            </section>
+          )
+        })
+      )}
+      {onCreate && (
+        <button
+          type="button"
+          onClick={handleCreate}
+          disabled={creating}
+          aria-label="Create new entry"
+          className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-dashed border-border text-sm text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        >
+          <Plus size={16} aria-hidden />
+          New entry
+        </button>
+      )}
+    </div>
+  )
+}
+
+function CardList({ entries, schema }: { entries: Block[]; schema: Property[] }) {
+  if (entries.length === 0) return null
+  return (
+    <ul className="flex flex-col gap-2">
+      {entries.map((entry) => {
+        const title = blockTitle(entry, 'Untitled')
+        const previews = pickPreviews(entry, schema, { cap: 4 })
+        return (
+          <li key={entry.id}>
+            <Link
+              to={`/page/${entry.id}`}
+              aria-label={`Open entry ${title}`}
+              className="flex min-h-11 flex-col gap-1 rounded-lg border border-border bg-background px-3 py-2.5 text-left shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="truncate text-sm font-medium text-foreground">{title}</span>
+              {previews.length > 0 && (
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                  {previews.map(({ property, value }) => (
+                    <div key={property.name} className="contents">
+                      <dt className="truncate">{property.name}</dt>
+                      <dd className="min-w-0 truncate">
+                        <CellRenderer
+                          property={property}
+                          value={value}
+                          onCommit={NOOP}
+                          ariaLabel={`${property.name}: preview`}
+                          variant="card"
+                        />
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </Link>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+const NOOP = () => {}

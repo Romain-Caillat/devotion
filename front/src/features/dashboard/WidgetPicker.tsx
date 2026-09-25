@@ -169,6 +169,7 @@ export function WidgetPicker({
         {triggerLabel}
       </PopoverTrigger>
       <PopoverContent
+        sheet
         align="start"
         className="w-80 p-3"
         // Review patch (P11) — explicit dialog semantics so SR users

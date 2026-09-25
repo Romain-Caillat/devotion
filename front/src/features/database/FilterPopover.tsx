@@ -88,13 +88,14 @@ export function FilterPopover({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
-        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground pointer-coarse:min-h-11 hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
         aria-label="Filter"
       >
         <FilterIcon size={14} aria-hidden />
         <span>Filter{count > 0 ? ` · ${count}` : ''}</span>
       </PopoverTrigger>
       <PopoverContent
+        sheet
         align="start"
         className="w-[min(28rem,calc(100vw-2rem))] p-3"
         aria-label="Filters"
@@ -119,7 +120,7 @@ export function FilterPopover({
                 </legend>
                 <select
                   aria-label="Filter property"
-                  className="rounded border border-border bg-background px-1.5 py-1 text-xs"
+                  className="rounded border border-border bg-background px-1.5 py-1 text-xs pointer-coarse:min-h-11"
                   value={filter.property}
                   onChange={(e) => updateFilter(idx, { property: e.target.value })}
                 >
@@ -131,7 +132,7 @@ export function FilterPopover({
                 </select>
                 <select
                   aria-label="Filter operator"
-                  className="rounded border border-border bg-background px-1.5 py-1 text-xs"
+                  className="rounded border border-border bg-background px-1.5 py-1 text-xs pointer-coarse:min-h-11"
                   value={filter.operator}
                   onChange={(e) => {
                     const newOp = e.target.value as FilterOperator
@@ -168,7 +169,7 @@ export function FilterPopover({
                 )}
                 <button
                   type="button"
-                  className="ml-auto inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="ml-auto inline-flex h-6 w-6 items-center justify-center rounded pointer-coarse:h-11 pointer-coarse:w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                   aria-label={`Remove filter: ${filter.property} ${filter.operator}`}
                   onClick={() => removeFilter(idx)}
                 >
@@ -179,7 +180,7 @@ export function FilterPopover({
           })}
           <button
             type="button"
-            className="self-start rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            className="self-start rounded px-2 py-1 text-xs pointer-coarse:min-h-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             onClick={addFilter}
             disabled={filterable.length === 0}
           >

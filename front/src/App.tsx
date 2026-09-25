@@ -1,6 +1,15 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router'
-import { MobileNav, Sidebar, SidebarToggle } from '@/features/sidebar'
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router'
+import { MobileNav, MOBILE_NAV_INSET, Sidebar, SidebarToggle } from '@/features/sidebar'
+import { useIsMobile } from '@/hooks/use-is-mobile'
 import { EmptyState } from '@/features/editor/EmptyState'
 import { LoginRoute, RequireAuth } from '@/features/auth'
 import { AUTH_REDIRECT_EVENT, useAuth } from '@/lib/auth'
@@ -56,27 +65,29 @@ const GuestView = lazy(() =>
   import('@/features/guest').then((m) => ({ default: m.GuestView })),
 )
 
-/** Below Tailwind's `md` breakpoint, where the mobile bottom nav shows. */
-function isNarrowScreen(): boolean {
-  try {
-    return window.matchMedia?.('(max-width: 767px)').matches ?? false
-  } catch {
-    return false
-  }
-}
-
 function Layout() {
   const [pages, setPages] = useState<Block[]>([])
   const [pagesLoading, setPagesLoading] = useState(true)
   const [creating, setCreating] = useState(false)
-  // `dashboards/set-home-screen` — on a phone the 240px sidebar would
-  // leave the home dashboard a sliver; start folded there (the bottom
-  // nav's Menu tab opens it).
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(isNarrowScreen)
+  // Desktop collapse state only. On a phone the sidebar is a drawer,
+  // closed by default (see `drawerOpenedAt` below), so the home
+  // dashboard gets the whole screen (`dashboards/set-home-screen`).
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const navigate = useNavigate()
   const params = useParams()
+  const { pathname } = useLocation()
+  // `platform/adapt-mobile-layout` — on a phone the sidebar is a drawer,
+  // closed by default and independent from the desktop collapse state.
+  // It remembers the path it was opened on: any navigation (a page picked
+  // in the tree, the search palette, the bottom bar) closes it without an
+  // effect, so it can never stay open over the page the user went to.
+  const isMobile = useIsMobile()
+  const [drawerOpenedAt, setDrawerOpenedAt] = useState<string | null>(null)
+  const drawerOpen = isMobile && drawerOpenedAt === pathname
+  const openDrawer = useCallback(() => setDrawerOpenedAt(pathname), [pathname])
+  const closeDrawer = useCallback(() => setDrawerOpenedAt(null), [])
   // The catch-all `/*` route exposes the trailing path as `params['*']`.
   // Strip the `page/`, `database/`, or `dashboard/` prefix only at the
   // START of the string (anchored regex) so a stray segment mid-path
@@ -408,31 +419,55 @@ function Layout() {
   )
   useBlockChangeSubscription(handleBlockChange)
 
+  // Picking the page already open does not change the path, so the
+  // drawer is closed explicitly as well.
+  const handleSidebarSelect = useCallback(
+    (target: Block) => {
+      closeDrawer()
+      handleSelectPage(target)
+    },
+    [closeDrawer, handleSelectPage],
+  )
+  const handleSidebarRename = useCallback(
+    (id: string) => {
+      closeDrawer()
+      handleRenamePage(id)
+    },
+    [closeDrawer, handleRenamePage],
+  )
+  // Home while already home does not change the path either.
+  const handleSidebarGoHome = useCallback(() => {
+    closeDrawer()
+    handleGoHome()
+  }, [closeDrawer, handleGoHome])
+
   return (
-    // Bottom padding on narrow screens reserves the mobile nav's height
-    // so it never covers content (`md` and up: no bar, no padding).
-    <div className="flex h-screen bg-background pb-[calc(3.5rem+env(safe-area-inset-bottom))] text-foreground md:pb-0">
+    <div className="flex h-screen supports-[height:100dvh]:h-dvh bg-background text-foreground">
       <Sidebar
         pages={pages}
         activePage={activePageId}
-        collapsed={sidebarCollapsed}
+        collapsed={isMobile ? !drawerOpen : sidebarCollapsed}
+        mobile={isMobile}
         loading={pagesLoading}
         favorites={favorites}
         recent={recent}
         onCreatePage={handleCreatePage}
         onCreateDatabase={handleCreateDatabase}
         onCreateDashboard={handleCreateDashboard}
-        onSelectPage={handleSelectPage}
+        onSelectPage={handleSidebarSelect}
         onMovePage={handleMovePage}
         onDeletePage={handleDeletePage}
         onDuplicatePage={handleDuplicatePage}
         onToggleFavorite={toggleFavorite}
         isFavorite={isFavorite}
-        onRenamePage={handleRenamePage}
-        onOpenTrash={() => navigate('/trash')}
-        onGoHome={handleGoHome}
+        onRenamePage={handleSidebarRename}
+        onOpenTrash={() => {
+          closeDrawer()
+          navigate('/trash')
+        }}
+        onGoHome={handleSidebarGoHome}
         homeId={homeDashboard?.id}
-        onToggleCollapse={handleToggleCollapse}
+        onToggleCollapse={isMobile ? closeDrawer : handleToggleCollapse}
         footer={
           <>
             <BackupStatusIndicator />
@@ -440,16 +475,42 @@ function Layout() {
           </>
         }
       />
-      {sidebarCollapsed && (
+      {/* The floating "open sidebar" button sits over the page title; on a
+          phone the bottom bar's "Pages" entry replaces it. */}
+      {!isMobile && sidebarCollapsed && (
         <SidebarToggle onClick={handleToggleCollapse} onGoHome={handleGoHome} />
       )}
-      <MobileNav
-        onHome={onHome}
-        onGoHome={handleGoHome}
-        onOpenSearch={() => setSearchOpen(true)}
-        onCreatePage={handleCreatePage}
-        onToggleSidebar={handleToggleCollapse}
-      />
+      {/* One bottom bar on phones, carrying both tickets: home first
+          (`dashboards/set-home-screen`), then the touch shell's page
+          drawer, search, trash and create sheet
+          (`platform/adapt-mobile-layout`). */}
+      {isMobile && (
+        <MobileNav
+          pagesOpen={drawerOpen}
+          homeActive={onHome}
+          onGoHome={handleSidebarGoHome}
+          onOpenPages={drawerOpen ? closeDrawer : openDrawer}
+          onOpenSearch={() => {
+            closeDrawer()
+            setSearchOpen(true)
+          }}
+          onOpenTrash={() => {
+            closeDrawer()
+            navigate('/trash')
+          }}
+          onCreatePage={handleCreatePage}
+          onCreateDatabase={handleCreateDatabase}
+          onCreateDashboard={handleCreateDashboard}
+        />
+      )}
+      {/* Every route renders inside this column. It is a row flex, like the
+          shell was before it, so each view still stretches to the full
+          height and keeps its own scroll area. On a phone it stops above
+          the fixed bottom bar, so nothing scrolls underneath it. */}
+      <main
+        className="flex min-h-0 min-w-0 flex-1"
+        style={isMobile ? { paddingBottom: MOBILE_NAV_INSET } : undefined}
+      >
       {loadError && (
         <div className="flex flex-1 items-center justify-center text-muted-foreground">
           <p>{loadError}</p>
@@ -483,11 +544,15 @@ function Layout() {
                     // first-run copy (audit MEDIUM-3); offer the missing
                     // home screen instead.
                     <div className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
-                      <p>Select a page, database, or dashboard from the sidebar.</p>
+                      <p>
+                        {isMobile
+                          ? 'Tap Pages below to open a page, database, or dashboard.'
+                          : 'Select a page, database, or dashboard from the sidebar.'}
+                      </p>
                       <button
                         type="button"
                         onClick={handleCreateDashboard}
-                        className="rounded-md border border-border px-3 py-1.5 text-foreground hover:bg-muted"
+                        className="rounded-md border border-border px-3 py-1.5 text-foreground hover:bg-muted pointer-coarse:min-h-11"
                       >
                         Create your home dashboard
                       </button>
@@ -545,6 +610,7 @@ function Layout() {
           </Routes>
         </Suspense>
       )}
+      </main>
       <SearchPalette
         open={searchOpen}
         onClose={() => setSearchOpen(false)}

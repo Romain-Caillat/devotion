@@ -152,3 +152,58 @@
 html.wall {
   font-size: 24px;
 }
+
+/* platform/adapt-mobile-layout — a quick second tap is a tap, not a
+ * double-tap zoom. Pinch-zoom stays available (the viewport meta sets
+ * no `maximum-scale`). */
+html {
+  touch-action: manipulation;
+}
+
+/* platform/adapt-mobile-layout — phone rules (< 768px, Tailwind `md`).
+ * The breakpoint must stay in sync with `MOBILE_QUERY` in
+ * `hooks/use-is-mobile.ts`. */
+@media (max-width: 767px) {
+  /* iOS Safari zooms the whole page when a field under 16px takes
+   * focus. Every form field is at least 16px on a phone so tapping one
+   * never zooms. */
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+
+  /* Opt-in bottom sheets (`sheet` prop on PopoverContent /
+   * DropdownMenuContent). base-ui writes the floating position as inline
+   * styles on the positioner, hence `!important`: the popup is docked to
+   * the bottom edge, full width, within thumb reach. */
+  [data-sheet] {
+    position: fixed !important;
+    inset: auto 0 0 0 !important;
+    transform: none !important;
+    width: auto !important;
+    height: auto !important;
+  }
+  [data-sheet] > * {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    max-height: 70vh !important;
+    max-height: 70dvh !important;
+    overflow-y: auto;
+    border-radius: 1rem 1rem 0 0 !important;
+    padding-bottom: calc(0.5rem + env(safe-area-inset-bottom)) !important;
+    /* Dims the page behind the sheet. A shadow is not hit-tested, so
+     * tapping outside still dismisses the sheet. */
+    box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.3) !important;
+  }
+
+  /* Dashboard widgets carry their 12-column desktop placement as inline
+   * styles. On the single-column phone grid that placement would create
+   * implicit columns and push widgets off-screen; stack them instead,
+   * keeping each widget's height (its row span). */
+  [data-widget-frame] {
+    grid-column: 1 / -1 !important;
+    grid-row-start: auto !important;
+  }
+}

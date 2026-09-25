@@ -94,7 +94,7 @@ export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: Vie
   return (
     <div className="flex min-w-0 items-center gap-0.5">
       <Tabs value={activeViewId} onValueChange={(v) => onSelect(String(v))}>
-        <TabsList variant="line" className="h-8" aria-label="Database views">
+        <TabsList variant="line" className="h-8 max-w-full overflow-x-auto pointer-coarse:h-11" aria-label="Database views">
           {views.map((view) => {
             const viewType = parseViewConfig(view.properties).viewType
             const Icon = VIEW_TYPE_ICONS[viewType]

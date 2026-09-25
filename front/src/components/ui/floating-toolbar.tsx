@@ -17,6 +17,8 @@ import {
   usePluginOption,
 } from 'platejs/react';
 
+import { useIsMobile } from '@/hooks/use-is-mobile';
+import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
 import { cn } from '@/lib/utils';
 
 import { Toolbar } from './toolbar';
@@ -66,7 +68,28 @@ export function FloatingToolbar({
 
   const ref = useComposedRef<HTMLDivElement>(props.ref, floatingRef);
 
+  // platform/adapt-mobile-layout — on a phone the toolbar does not float
+  // over the selection (where the OS's own copy/paste bubble and the
+  // finger already are): it docks full-width at the bottom of the
+  // screen, above the on-screen keyboard, with finger-sized buttons.
+  const isMobile = useIsMobile();
+  const keyboardInset = useKeyboardInset(isMobile && !hidden);
+
   if (hidden) return null;
+
+  const dockedStyle: React.CSSProperties | undefined = isMobile
+    ? {
+        ...rootProps.style,
+        position: 'fixed',
+        top: 'auto',
+        left: 0,
+        right: 0,
+        bottom: keyboardInset,
+        transform: 'none',
+        maxWidth: 'none',
+        paddingBottom: keyboardInset > 0 ? undefined : 'calc(0.25rem + env(safe-area-inset-bottom))',
+      }
+    : undefined;
 
   return (
     <div ref={clickOutsideRef}>
@@ -74,9 +97,13 @@ export function FloatingToolbar({
         {...props}
         {...rootProps}
         ref={ref}
+        data-docked={isMobile || undefined}
+        style={dockedStyle ?? rootProps.style}
         className={cn(
           'scrollbar-hide absolute z-50 overflow-x-auto whitespace-nowrap rounded-md border bg-popover p-1 opacity-100 shadow-md print:hidden',
           'max-w-[80vw]',
+          isMobile &&
+            'rounded-none border-x-0 border-b-0 [&_button]:min-h-11 [&_button]:min-w-11',
           className
         )}
       >

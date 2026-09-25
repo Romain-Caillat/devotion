@@ -53,7 +53,7 @@ export function PageCover({ cover, onChange }: PageCoverProps) {
           type="button"
           onClick={handleUploadClick}
           disabled={uploading}
-          className="absolute left-0 top-0 flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-muted disabled:opacity-50"
+          className="absolute left-0 top-0 flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100 hover:bg-muted disabled:opacity-50"
         >
           <ImagePlus size={14} />
           {uploading ? 'Uploading…' : 'Add cover'}
@@ -72,7 +72,7 @@ export function PageCover({ cover, onChange }: PageCoverProps) {
   return (
     <div className="group relative h-48 overflow-hidden rounded-md">
       <img src={cover} alt="" className="h-full w-full object-cover" />
-      <div className="absolute right-2 top-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+      <div className="absolute right-2 top-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100">
         <button
           type="button"
           onClick={handleUploadClick}
