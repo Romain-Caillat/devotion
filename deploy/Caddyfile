@@ -1,0 +1,61 @@
+# Devotion — the HTTPS front door (see docs/install.md).
+#
+# DEVOTION_DOMAIN  the address people type: a domain name
+#                  (devotion.example.org) or a home-network name / IP
+#                  (devotion.home, 192.168.1.20).
+# DEVOTION_TLS     where the certificate comes from:
+#                  - an email address: a free public certificate from
+#                    Let's Encrypt, renewed automatically. The domain must
+#                    point at this machine and ports 80 + 443 be reachable
+#                    from the internet;
+#                  - "internal": a certificate from Caddy's own local
+#                    authority, for a home network. Each device trusts that
+#                    authority once (docs/install.md explains how).
+
+{$DEVOTION_DOMAIN:localhost} {
+	tls {$DEVOTION_TLS:internal}
+
+	encode zstd gzip
+
+	header {
+		# Pages and share links must not leak their URL (a share link
+		# carries its token) to sites they link to.
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		-Server
+	}
+
+	# The API, live editing and realtime WebSockets. Caddy sets
+	# X-Forwarded-Proto, which the server reads to mark its session
+	# cookie Secure.
+	handle /api/* {
+		reverse_proxy server:3333
+	}
+
+	# Calendar apps (docs/caldav.md): the CalDAV routes live outside
+	# /api, discovery included (RFC 6764). Without this they would get
+	# the app shell below.
+	@caldav path /dav /dav/* /.well-known/caldav /.well-known/caldav/
+	handle @caldav {
+		reverse_proxy server:3333
+	}
+
+	# Built files with a content hash in their name never change.
+	# A missing one is a plain 404, not the app shell.
+	handle /assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# The app itself: index.html for every app route (/page/…, /setup,
+	# /share/…) so a reload or a pasted link works. Never cached, so an
+	# update reaches browsers at the next load.
+	handle {
+		root * /srv
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

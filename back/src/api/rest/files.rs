@@ -1,19 +1,33 @@
-use axum::extract::{Multipart, Path, State};
+use axum::Extension;
+use axum::extract::{Multipart, Path, RawQuery, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
+use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::access::Access;
-use super::response::created;
+use super::response::{created, ok};
+use crate::db::files::FileRow;
 use crate::error::AppError;
-use crate::services::file_service;
+use crate::services::auth::AuthState;
+use crate::services::{file_service, file_url_service};
 
-/// Signed-in users only. Serving (`get_file`) stays open for now:
-/// `<img>` tags send no Authorization header, and file ids are random
-/// v4 UUIDs. `access/sign-file-urls` closes that.
+/// The upload's metadata plus a signed address, so the uploader can
+/// show the file before the page that will reference it is saved.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UploadedFile {
+    #[serde(flatten)]
+    row: FileRow,
+    signed_url: String,
+    signed_url_expires_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Signed-in users only.
 pub async fn upload_file(
     State(pool): State<PgPool>,
+    Extension(auth): Extension<AuthState>,
     access: Access,
     mut multipart: Multipart,
 ) -> Result<impl IntoResponse, AppError> {
@@ -39,15 +53,46 @@ pub async fn upload_file(
             .await
             .map_err(|e| AppError::bad_request_hidden("Failed to read upload body", e))?;
         let row = file_service::store_file(&pool, &filename, &mime_type, &bytes).await?;
-        return Ok(created(row).into_response());
+        let exp = file_url_service::expiry_from_now();
+        let body = UploadedFile {
+            signed_url: file_url_service::signed_url(&auth.hmac_key, row.id, exp),
+            signed_url_expires_at: file_url_service::expires_at(exp),
+            row,
+        };
+        return Ok(created(body).into_response());
     }
     Err(AppError::ValidationError("No file field in upload".into()))
 }
 
+/// `GET /api/blocks/{id}/file-urls` — signed addresses for the uploads
+/// a block references (its body, its cover). 404 when the caller cannot
+/// read the block, exactly as for a missing one.
+pub async fn block_file_urls(
+    State(pool): State<PgPool>,
+    Extension(auth): Extension<AuthState>,
+    access: Access,
+    Path(block_id): Path<Uuid>,
+) -> Result<impl IntoResponse, AppError> {
+    access.read(block_id).await?;
+    let urls = file_url_service::signed_urls_for_block(&pool, &auth.hmac_key, block_id).await?;
+    Ok(ok(urls))
+}
+
+/// `GET /api/files/{id}?exp=…&sig=…` — signed requests only. The
+/// signature is checked here even for a signed-in caller: a session
+/// alone says nothing about which blocks reference this file.
 pub async fn get_file(
     State(pool): State<PgPool>,
+    Extension(auth): Extension<AuthState>,
     Path(id): Path<Uuid>,
+    RawQuery(query): RawQuery,
 ) -> Result<impl IntoResponse, AppError> {
+    let now = chrono::Utc::now().timestamp();
+    let (exp, sig) = file_url_service::parse_query(query.as_deref())
+        .ok_or_else(|| AppError::Unauthorized("INVALID_FILE_SIGNATURE".into()))?;
+    if !file_url_service::verify(&auth.hmac_key, id, exp, &sig, now) {
+        return Err(AppError::Unauthorized("INVALID_FILE_SIGNATURE".into()));
+    }
     let row = file_service::get_file_metadata(&pool, id).await?;
     let bytes = file_service::load_file(&row).await?;
     let mime = row.mime_type.clone();
@@ -74,6 +119,9 @@ pub async fn get_file(
             // any inline-served HTML that slips through — shouldn't happen
             // with the allowlist, but belt and suspenders)
             (header::X_FRAME_OPTIONS, "DENY".to_string()),
+            // The address itself expires: never cache past it, never in
+            // a shared cache.
+            (header::CACHE_CONTROL, format!("private, max-age={}", (exp - now).max(0))),
         ],
         bytes,
     ))

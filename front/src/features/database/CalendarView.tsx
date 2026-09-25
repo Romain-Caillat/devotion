@@ -26,12 +26,16 @@ import { DatabaseToolbar } from './DatabaseToolbar'
 import { ActiveFilterChips } from './ActiveFilterChips'
 import { PropertyEditor } from './PropertyEditor'
 import { CalendarGrid } from './CalendarGrid'
+import { EntryAgenda } from './EntryAgenda'
+import { useIsMobile } from '@/hooks/use-is-mobile'
 import { DatePropertyPicker } from './DatePropertyPicker'
 import {
   formatUtcDate,
   formatUtcDayKey,
+  isSameUtcMonth,
   utcAddMonths,
   utcStartOfCurrentMonth,
+  utcStartOfMonth,
 } from './calendarDate'
 
 interface CalendarViewProps {
@@ -122,6 +126,7 @@ export function CalendarView({
   }, [])
 
   const navigate = useNavigate()
+  const isMobile = useIsMobile()
 
   /** Entry point for user-initiated config edits (toolbar popovers,
    *  chip removal). Marks the config as dirty so the debounced PATCH
@@ -513,7 +518,7 @@ export function CalendarView({
                 <button
                   type="button"
                   onClick={() => goToMonth(utcStartOfCurrentMonth())}
-                  className="rounded border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="rounded border border-border bg-background px-2.5 py-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   Today
                 </button>
@@ -521,7 +526,7 @@ export function CalendarView({
                   type="button"
                   onClick={() => goToMonth(utcAddMonths(currentMonth, -1))}
                   aria-label="Previous month"
-                  className="rounded border border-border bg-background p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="rounded border border-border bg-background p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <ChevronLeft className="h-4 w-4" aria-hidden />
                 </button>
@@ -529,7 +534,7 @@ export function CalendarView({
                   type="button"
                   onClick={() => goToMonth(utcAddMonths(currentMonth, 1))}
                   aria-label="Next month"
-                  className="rounded border border-border bg-background p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="rounded border border-border bg-background p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <ChevronRight className="h-4 w-4" aria-hidden />
                 </button>
@@ -538,6 +543,24 @@ export function CalendarView({
 
             {loadingEntries && entries.length === 0 ? (
               <CalendarSkeleton />
+            ) : isMobile ? (
+              <EntryAgenda
+                entries={entries}
+                dateAxisProperty={dateAxisProperty}
+                schema={schema}
+                rangeStart={currentMonth}
+                rangeEnd={utcAddMonths(currentMonth, 1)}
+                bucket={calendarDayBucket}
+                todayKey={formatUtcDayKey(localToday())}
+                onOpen={handleChipClick}
+                onCreate={
+                  readOnly
+                    ? undefined
+                    : () => void handleCellClick(defaultCreateDay(currentMonth))
+                }
+                createLabel={`New entry on ${formatUtcDate(defaultCreateDay(currentMonth), 'd MMMM')}`}
+                emptyLabel="No entries this month"
+              />
             ) : (
               <CalendarGrid
                 entries={entries}
@@ -580,6 +603,26 @@ export function CalendarView({
       </div>
     </div>
   )
+}
+
+/** Phone agenda: one heading per day. */
+function calendarDayBucket(day: Date) {
+  return { key: formatUtcDayKey(day), label: formatUtcDate(day, 'EEEE d MMMM') }
+}
+
+/** Today's calendar day as the user sees it, at UTC midnight (the
+ *  storage convention of Date values). */
+function localToday(): Date {
+  const now = new Date()
+  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))
+}
+
+/** The phone "new entry" button creates on today when today is in the
+ *  month shown, else on the month's first day, so the entry lands in
+ *  the list the user is looking at. */
+function defaultCreateDay(month: Date): Date {
+  const today = localToday()
+  return isSameUtcMonth(today, month) ? today : utcStartOfMonth(month)
 }
 
 interface CalendarEmptyStateProps {

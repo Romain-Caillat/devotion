@@ -30,9 +30,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => {}
         Some("backup") => return cli_backup(&backup_config).await,
         Some("restore") => return cli_restore(&backup_config, &args[1..]).await,
+        Some("reindex") => return cli_reindex(&config.database_url).await,
         Some(other) => {
             return Err(format!(
-                "unknown command '{other}' — expected `backup` or `restore <archive> [--force]`"
+                "unknown command '{other}' — expected `backup`, `restore <archive> [--force]` or `reindex`"
             )
             .into());
         }
@@ -66,6 +67,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     services::auth::bootstrap_from_env(&pool, &config)
         .await
         .map_err(|e| format!("auth bootstrap failed: {e:?}"))?;
+    // access/build-audit-log — someone must be able to read the journal.
+    services::audit_service::ensure_an_admin(&pool)
+        .await
+        .map_err(|e| format!("audit admin check failed: {e:?}"))?;
+    // platform/deploy-self-hosted — a fresh install opens the setup
+    // screen, guarded by a one-time code printed here.
+    let setup_state = services::setup_service::SetupState::init(
+        &pool,
+        std::env::var("DEVOTION_SETUP_TOKEN").ok(),
+    )
+    .await
+    .map_err(|e| format!("setup state failed: {e:?}"))?;
+    if let Some(token) = setup_state.token() {
+        tracing::warn!(
+            "No account yet. Create the owner account at {}/setup?token={token} (setup code: {token})",
+            config.resolve_frontend_origin()
+        );
+    }
     let auth_state = services::auth::AuthState {
         pool: pool.clone(),
         hmac_key: services::auth::resolve_hmac_key(&config),
@@ -103,6 +122,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         services::history_service::HistoryConfig::from_env(),
     );
 
+    services::audit_service::spawn_purge(
+        pool.clone(),
+        services::audit_service::AuditConfig::from_env(),
+    );
+
     // Spawn PostgreSQL LISTEN background task and get the broadcast sender
     let event_sender = events::spawn_block_change_listener(pool.clone());
 
@@ -111,6 +135,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // gating + the `block_changed` subscription filter can call
     // `graph.can_access(...)` directly.
     let schema = api::graphql::build_schema(pool.clone(), event_sender, permission_graph.clone());
+
+    // calendar-server/serve-caldav — the CalDAV surface. Same identity
+    // middleware (which lets these paths through: the handler checks
+    // Basic + app password itself) and permission graph as the API, but
+    // merged after the CORS layer so OPTIONS reaches the handler.
+    let dav_router: Router = api::dav::routes()
+        .with_state(pool.clone())
+        .layer(axum::middleware::from_fn(
+            middleware::auth::caller_identity_middleware,
+        ))
+        .layer(axum::Extension(auth_state.clone()))
+        .layer(axum::Extension(permission_graph.clone()))
+        .layer(TraceLayer::new_for_http());
 
     // Real-time collaboration hub — one y-sync BroadcastGroup per page
     let collab_hub = collab::CollabHub::new();
@@ -152,11 +189,43 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/auth/login", post(api::rest::auth::login))
         .route("/api/auth/refresh", post(api::rest::auth::refresh))
         .route("/api/auth/logout", post(api::rest::auth::logout))
+        // platform/deploy-self-hosted — first-start owner creation.
+        .route(
+            "/api/setup",
+            get(api::rest::setup::status)
+                .post(api::rest::setup::complete)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
         .route("/api/health", get(api::rest::health::health))
         .route("/api/ready", get(api::rest::health::ready))
         .route("/api/backups/status", get(api::rest::backups::status))
+        // global-query/rebuild-index — rebuild the derived semantic
+        // index and follow its progress (signed-in users only).
+        .route(
+            "/api/semantic-index/status",
+            get(api::rest::semantic_index::status),
+        )
+        .route(
+            "/api/semantic-index/rebuild",
+            post(api::rest::semantic_index::rebuild),
+        )
         // platform/export-data — zip of everything the caller owns.
         .route("/api/export", get(api::rest::export::export_all))
+        // access/build-audit-log — read-only, administrators only.
+        .route("/api/audit", get(api::rest::audit::list))
+        // platform/import-existing-data — preview, then run, an import
+        // (Notion export, zip of notes, Markdown or CSV). Large body:
+        // the upload is streamed to disk under its own cap.
+        .route(
+            "/api/import/preview",
+            post(api::rest::import::preview)
+                .layer(axum::extract::DefaultBodyLimit::max(api::rest::import::BODY_LIMIT)),
+        )
+        .route(
+            "/api/import",
+            post(api::rest::import::run)
+                .layer(axum::extract::DefaultBodyLimit::max(api::rest::import::BODY_LIMIT)),
+        )
         .route("/api/graphql", {
             // Only expose the GraphiQL playground in debug builds. Release
             // builds serve a 404 on GET /api/graphql so the playground
@@ -331,7 +400,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(api::rest::files::upload_file)
                 .layer(axum::extract::DefaultBodyLimit::max(50 * 1024 * 1024)),
         )
+        // access/sign-file-urls — bytes only at a signed address; the
+        // addresses are handed out per block, to its readers.
         .route("/api/files/{id}", get(api::rest::files::get_file))
+        .route("/api/blocks/{id}/file-urls", get(api::rest::files::block_file_urls))
         .route("/api/unfurl", get(api::rest::unfurl::unfurl_url))
         // Story 4.3 — permission grant / revoke / list endpoints.
         // Strict-auth: every handler resolves `caller_or_unauthorized`
@@ -383,6 +455,35 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/share-tokens/{token_id}",
             axum::routing::delete(api::rest::share_tokens::revoke),
         )
+        // access/register-devices — the owner's devices, pairing (public:
+        // the new device has no identity yet) and a device's own view.
+        .route(
+            "/api/devices",
+            get(api::rest::devices::list).post(api::rest::devices::create),
+        )
+        .route("/api/devices/pair", post(api::rest::devices::pair))
+        .route("/api/devices/unpair", post(api::rest::devices::unpair))
+        .route("/api/devices/me", get(api::rest::devices::me))
+        .route(
+            "/api/devices/{id}",
+            axum::routing::patch(api::rest::devices::rename)
+                .delete(api::rest::devices::revoke),
+        )
+        .route(
+            "/api/devices/{id}/pairing",
+            post(api::rest::devices::renew_pairing),
+        )
+        // calendar-server/serve-caldav — per-app passwords for calendar
+        // apps (private, user-only). The CalDAV routes themselves are
+        // mounted below, outside the CORS layer.
+        .route(
+            "/api/app-passwords",
+            post(api::rest::app_passwords::create).get(api::rest::app_passwords::list),
+        )
+        .route(
+            "/api/app-passwords/{id}",
+            axum::routing::delete(api::rest::app_passwords::revoke),
+        )
         .with_state(pool)
         .merge(collab_router)
         .layer(axum::Extension(schema))
@@ -395,7 +496,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             middleware::auth::caller_identity_middleware,
         ))
         .layer(axum::Extension(auth_state))
+        .layer(axum::Extension(setup_state))
         .layer(axum::Extension(backup_config))
+        .layer(axum::Extension(services::semantic_index_service::RebuildTracker::new()))
         // Story 4.2 — `Arc<PermissionGraph>` extension. Handlers that
         // create / move / permanent-delete blocks extract this as
         // `Option<Extension<PermissionGraphExt>>` and forward it into
@@ -411,7 +514,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Child spans emitted by handlers automatically hang off this
         // parent so a 3am investigation can walk the full request tree
         // from a single trace id.
-        .layer(TraceLayer::new_for_http());
+        .layer(TraceLayer::new_for_http())
+        .merge(dav_router);
 
     let addr = format!("0.0.0.0:{}", config.port);
     tracing::info!("Server listening on {addr}");
@@ -432,6 +536,29 @@ async fn cli_backup(
     Ok(())
 }
 
+/// `devotion-server reindex` — rebuild the semantic index from the
+/// blocks. Safe while the server runs: the index is never emptied.
+async fn cli_reindex(database_url: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = PgPoolOptions::new().max_connections(2).connect(database_url).await?;
+    sqlx::migrate!("./migrations").run(&pool).await?;
+    let mut last = -1i64;
+    let report = services::semantic_index_service::rebuild(&pool, |p| {
+        let pct = (p * 100.0).floor() as i64;
+        if pct / 10 != last / 10 {
+            last = pct;
+            println!("Rebuilding semantic index… {pct}%");
+        }
+        async {}
+    })
+    .await
+    .map_err(|e| format!("semantic index rebuild failed: {e:?}"))?;
+    println!(
+        "Semantic index rebuilt: {} entries, {} stale rows removed.",
+        report.entries, report.removed
+    );
+    Ok(())
+}
+
 /// `devotion-server restore <archive> [--force]` — run with the server
 /// stopped. The passphrase comes from DEVOTION_BACKUP_PASSPHRASE.
 async fn cli_restore(
@@ -449,6 +576,7 @@ async fn cli_restore(
         .ok_or("set DEVOTION_BACKUP_PASSPHRASE to the passphrase the backup was made with")?;
     let report =
         services::backup_service::restore(cfg, std::path::Path::new(archive), passphrase, force).await?;
+    services::audit_service::record_restore(&cfg.database_url, report.created_at, report.file_count, force).await;
     println!(
         "Restored the backup of {} ({} uploaded files). Start the server to use it.",
         report.created_at, report.file_count

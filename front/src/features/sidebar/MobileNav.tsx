@@ -71,8 +71,11 @@ export function MobileNav({
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label="Create"
-          className="fixed right-4 z-40 flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          style={{ bottom: `calc(${MOBILE_NAV_INSET} + 1rem)` }}
+          className="fixed z-40 flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          style={{
+            bottom: `calc(${MOBILE_NAV_INSET} + 1rem)`,
+            right: 'calc(1rem + env(safe-area-inset-right))',
+          }}
         >
           <Plus size={24} aria-hidden />
         </DropdownMenuTrigger>
@@ -94,7 +97,12 @@ export function MobileNav({
       <nav
         aria-label="Main navigation"
         className="fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-background"
-        style={{ height: MOBILE_NAV_INSET, paddingBottom: 'env(safe-area-inset-bottom)' }}
+        style={{
+          height: MOBILE_NAV_INSET,
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          paddingLeft: 'env(safe-area-inset-left)',
+          paddingRight: 'env(safe-area-inset-right)',
+        }}
       >
         <NavButton label="Home" icon={Home} active={homeActive && !pagesOpen} onClick={onGoHome} />
         <NavButton label="Pages" icon={PanelLeft} active={pagesOpen} onClick={onOpenPages} />

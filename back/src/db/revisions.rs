@@ -100,6 +100,34 @@ pub async fn update_in_tx(
     Ok(())
 }
 
+/// Rewrite, in every revision of every child of `parent_id`, the value
+/// stored at `values.<key>` through `renames` (a JSON object old → new).
+/// One statement, so chained renames (A→B with B→C) never compound.
+/// Timestamps are left alone: a relabel is not an edit, and must not
+/// shift grouping or retention.
+pub async fn rename_values_of_children_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    parent_id: Uuid,
+    key: &str,
+    renames: &serde_json::Value,
+) -> Result<u64, AppError> {
+    let result = sqlx::query(
+        r#"
+        UPDATE block_revisions
+        SET properties = jsonb_set(properties, ARRAY['values', $2], $3 -> (properties -> 'values' ->> $2), false)
+        WHERE block_id IN (SELECT id FROM blocks WHERE parent_id = $1)
+          AND jsonb_typeof(properties -> 'values' -> $2) = 'string'
+          AND $3 ? (properties -> 'values' ->> $2)
+        "#,
+    )
+    .bind(parent_id)
+    .bind(key)
+    .bind(renames)
+    .execute(&mut **tx)
+    .await?;
+    Ok(result.rows_affected())
+}
+
 /// Every revision of a block, newest first, without its content.
 pub async fn list(pool: &PgPool, block_id: Uuid) -> Result<Vec<RevisionSummaryRow>, AppError> {
     let rows = sqlx::query_as::<_, RevisionSummaryRow>(

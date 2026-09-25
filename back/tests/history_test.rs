@@ -434,3 +434,155 @@ async fn entry_versions_hold_no_computed_value_and_hide_unreadable_links() {
     let (_, latest) = fetch(app(pool.clone()), get_uri(latest[0]["id"].as_str().unwrap())).await;
     assert!(latest["data"]["properties"]["values"].get("Double").is_none());
 }
+
+/// A database with a Select column "Status" (options Open, Done) and a
+/// Text column "Note". Returns the collection and the option ids.
+async fn status_database(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
+    use devotion_back::services::collection_service;
+    use devotion_shared::models::property::SelectOption;
+    let graph = PermissionGraph::empty();
+    let collection = collection_service::create_database(pool, Some(TEST_USER_ID), Some(&graph), None)
+        .await
+        .unwrap()
+        .id;
+    let open = SelectOption::new("Open", None);
+    let done = SelectOption::new("Done", None);
+    let (open_id, done_id) = (open.id, done.id);
+    collection_service::add_property(
+        pool, collection, "Status", "select", vec![], vec![], vec![], vec![open, done], None, None, None,
+    )
+    .await
+    .unwrap();
+    collection_service::add_property(
+        pool, collection, "Note", "text", vec![], vec![], vec![], vec![], None, None, None,
+    )
+    .await
+    .unwrap();
+    (collection, open_id, done_id)
+}
+
+async fn new_entry(pool: &PgPool, collection: Uuid, status: &str) -> Uuid {
+    let mut values = serde_json::Map::new();
+    values.insert("Status".into(), json!(status));
+    devotion_back::services::collection_service::create_entry(
+        pool,
+        collection,
+        Some("Row".into()),
+        values,
+        Some(&PermissionGraph::empty()),
+    )
+    .await
+    .unwrap()
+    .id
+}
+
+async fn set_values(pool: &PgPool, entry: Uuid, values: serde_json::Value) {
+    devotion_back::services::collection_service::update_entry_values(
+        pool,
+        entry,
+        values.as_object().unwrap().clone(),
+        Some(TEST_USER_ID),
+    )
+    .await
+    .unwrap();
+}
+
+async fn rename_options(pool: &PgPool, collection: Uuid, options: &[(Uuid, &str)]) {
+    use devotion_shared::models::property::SelectOption;
+    let options = options
+        .iter()
+        .map(|(id, name)| SelectOption { id: *id, name: name.to_string(), color: None })
+        .collect();
+    devotion_back::services::collection_service::update_property_options(pool, collection, "Status", options)
+        .await
+        .unwrap();
+}
+
+async fn version_values(pool: &PgPool, entry: Uuid) -> Vec<serde_json::Value> {
+    let mut out = Vec::new();
+    for summary in history_service::list(pool, entry).await.unwrap() {
+        let detail = history_service::get(pool, entry, summary.id).await.unwrap();
+        out.push(detail.properties["values"].clone());
+    }
+    out
+}
+
+async fn current_values(pool: &PgPool, entry: Uuid) -> serde_json::Value {
+    let (raw,): (serde_json::Value,) = sqlx::query_as("SELECT properties FROM blocks WHERE id = $1")
+        .bind(entry)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    raw["values"].clone()
+}
+
+/// Renaming a Select option relabels the entries' past versions too, so
+/// restoring a version from before the rename is accepted.
+#[tokio::test]
+async fn a_version_from_before_an_option_rename_can_still_be_restored() {
+    let Some(pool) = connect_pool("history").await else { return };
+    let (collection, open, done) = status_database(&pool).await;
+    let entry = new_entry(&pool, collection, "Open").await;
+    set_values(&pool, entry, json!({ "Status": "Done" })).await;
+
+    rename_options(&pool, collection, &[(open, "To do"), (done, "Done")]).await;
+
+    let versions = version_values(&pool, entry).await;
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[1]["Status"], json!("To do"), "the old version follows the rename");
+
+    // Restore it the way the client does: the version's values, PATCHed.
+    let res = app(pool.clone())
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/blocks/{entry}/values"))
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "values": { "Status": versions[1]["Status"] } }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(current_values(&pool, entry).await["Status"], json!("To do"));
+}
+
+/// The entry's newest version stays equal to what the entry holds: the
+/// rename does not show up as a change nobody made.
+#[tokio::test]
+async fn an_option_rename_leaves_no_phantom_change_in_history() {
+    let Some(pool) = connect_pool("history").await else { return };
+    let (collection, open, done) = status_database(&pool).await;
+    let entry = new_entry(&pool, collection, "Open").await;
+    set_values(&pool, entry, json!({ "Note": "started" })).await;
+
+    rename_options(&pool, collection, &[(open, "To do"), (done, "Done")]).await;
+
+    let versions = version_values(&pool, entry).await;
+    assert_eq!(versions.len(), 2, "a relabel is not a new version");
+    assert_eq!(versions[0], current_values(&pool, entry).await);
+    assert_eq!(versions[0]["Status"], json!("To do"));
+}
+
+/// Swapping two option names swaps them everywhere; no entry or version
+/// is renamed twice and ends up merged into the other option.
+#[tokio::test]
+async fn swapping_two_option_names_does_not_merge_them() {
+    let Some(pool) = connect_pool("history").await else { return };
+    let (collection, open, done) = status_database(&pool).await;
+    let was_open = new_entry(&pool, collection, "Open").await;
+    let was_done = new_entry(&pool, collection, "Done").await;
+    set_values(&pool, was_open, json!({ "Note": "a" })).await;
+    set_values(&pool, was_done, json!({ "Note": "b" })).await;
+
+    rename_options(&pool, collection, &[(open, "Done"), (done, "Open")]).await;
+
+    assert_eq!(current_values(&pool, was_open).await["Status"], json!("Done"));
+    assert_eq!(current_values(&pool, was_done).await["Status"], json!("Open"));
+    for v in version_values(&pool, was_open).await {
+        assert_eq!(v["Status"], json!("Done"), "{v}");
+    }
+    for v in version_values(&pool, was_done).await {
+        assert_eq!(v["Status"], json!("Open"), "{v}");
+    }
+}

@@ -1,0 +1,820 @@
+//! calendar-server/serve-caldav — the CalDAV surface (RFC 4791, the
+//! read-only subset calendar apps need).
+//!
+//! These routes sit outside `/api` and are public in the middleware
+//! (`middleware::auth::is_self_authenticated`) ONLY because they
+//! authenticate themselves: HTTP Basic, the account email as username
+//! and an app password (`services::app_password_service`) as password.
+//! Every read then goes through `Access` for that user, exactly like the
+//! REST routes: a database or entry the user cannot read is absent from
+//! listings and answers 404, the same as one that does not exist.
+//!
+//! URL layout (hrefs are absolute paths):
+//! - `/dav/`                                    service root
+//! - `/dav/principals/{user}/`                  the signed-in user
+//! - `/dav/calendars/{user}/`                   calendar home
+//! - `/dav/calendars/{user}/{calendar}/`        one database × Date column
+//! - `/dav/calendars/{user}/{calendar}/{entry}.ics`
+//!
+//! `{user}` must be the caller: another user's home is a 404. Writes
+//! (PUT, DELETE, PROPPATCH, MKCALENDAR…) answer 403 on anything the
+//! caller can read, 404 otherwise.
+
+use axum::body::Body;
+use axum::extract::{Request, State};
+use axum::http::{HeaderValue, Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::Extension;
+use chrono::{DateTime, Utc};
+use quick_xml::events::Event as XmlEvent;
+use quick_xml::name::{Namespace, ResolveResult};
+use quick_xml::reader::NsReader;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::api::rest::access::Access;
+use crate::db::blocks::{self, BlockRow};
+use crate::error::AppError;
+use crate::services::app_password_service;
+use crate::services::auth::AuthState;
+use crate::services::caldav_service::{self, Calendar, Event};
+use crate::services::permission_service::PermissionGraphExt;
+
+/// Request bodies are small XML documents; a multiget of a few hundred
+/// hrefs stays far below this.
+pub const MAX_DAV_BODY: usize = 256 * 1024;
+
+const NS_DAV: &str = "DAV:";
+const NS_CALDAV: &str = "urn:ietf:params:xml:ns:caldav";
+const NS_CS: &str = "http://calendarserver.org/ns/";
+
+const DAV_HEADER: &str = "1, calendar-access";
+const ALLOW_HEADER: &str = "OPTIONS, GET, HEAD, PROPFIND, REPORT";
+
+/// The CalDAV routes. The server mounts them OUTSIDE its CORS layer:
+/// tower-http answers every `OPTIONS` itself as a CORS preflight, which
+/// would hide the `DAV` capability header calendar apps probe for. No
+/// browser calls these routes, so they need no CORS.
+pub fn routes() -> axum::Router<PgPool> {
+    use axum::routing::any;
+    axum::Router::new()
+        .route("/.well-known/caldav", any(well_known))
+        .route("/dav", any(handler))
+        .route("/dav/", any(handler))
+        .route("/dav/{*path}", any(handler))
+        .layer(axum::extract::DefaultBodyLimit::max(MAX_DAV_BODY))
+}
+
+/// `/.well-known/caldav` (RFC 6764): send the client to the service root.
+pub async fn well_known() -> Response {
+    Response::builder()
+        .status(StatusCode::MOVED_PERMANENTLY)
+        .header(header::LOCATION, "/dav/")
+        .body(Body::empty())
+        .expect("static response")
+}
+
+pub async fn handler(
+    State(pool): State<PgPool>,
+    Extension(auth_state): Extension<AuthState>,
+    graph: Option<Extension<PermissionGraphExt>>,
+    req: Request,
+) -> Response {
+    match handle(pool, auth_state, graph, req).await {
+        Ok(r) => r,
+        Err(AppError::NotFound(_)) => status_only(StatusCode::NOT_FOUND),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn handle(
+    pool: PgPool,
+    auth_state: AuthState,
+    graph: Option<Extension<PermissionGraphExt>>,
+    req: Request,
+) -> Result<Response, AppError> {
+    let method = req.method().clone();
+    // Capability probe: answered without credentials, reveals nothing.
+    if method == Method::OPTIONS {
+        return Ok(Response::builder()
+            .status(StatusCode::OK)
+            .header("DAV", DAV_HEADER)
+            .header(header::ALLOW, ALLOW_HEADER)
+            .body(Body::empty())
+            .expect("static response"));
+    }
+
+    let Some(auth_header) = req.headers().get(header::AUTHORIZATION).and_then(|h| h.to_str().ok())
+    else {
+        return Ok(unauthorized());
+    };
+    let Some((caller, email)) =
+        app_password_service::identity_for_basic(&pool, &auth_state.hmac_key, auth_header).await?
+    else {
+        return Ok(unauthorized());
+    };
+    let graph = graph
+        .map(|Extension(g)| g)
+        .ok_or_else(|| AppError::internal("permission graph missing", "extension not mounted"))?;
+    let user_id = caller.subject_id;
+    let access = Access { caller, graph };
+    let ctx = Ctx { pool: &pool, access: &access, user_id, email };
+
+    let path = req.uri().path().to_string();
+    let depth = depth_of(&req);
+    let Some(resource) = parse_path(&path, user_id) else {
+        return Err(AppError::NotFound("Not found".into()));
+    };
+    let body = axum::body::to_bytes(req.into_body(), MAX_DAV_BODY)
+        .await
+        .map_err(|_| AppError::ValidationError("Request body too large".into()))?;
+
+    match method.as_str() {
+        "PROPFIND" => propfind(&ctx, &resource, depth, &body).await,
+        "REPORT" => report(&ctx, &resource, &body).await,
+        "GET" | "HEAD" => get(&ctx, &resource).await,
+        _ => {
+            // Read-only calendars: refuse writes on what the caller can
+            // see, 404 on what they cannot (no existence leak).
+            ctx.ensure_exists_for_write(&resource).await?;
+            Ok(dav_error(StatusCode::FORBIDDEN, "<d:need-privileges/>"))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------
+// Resources
+// ---------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Resource {
+    Root,
+    Principal,
+    Home,
+    Calendar(String),
+    Event(String, Uuid),
+}
+
+/// Map a request path (or an href) to a resource of the caller's tree.
+/// `None` for anything else, including another user's tree.
+fn parse_path(path: &str, user_id: Uuid) -> Option<Resource> {
+    let rest = path.strip_prefix("/dav")?;
+    if !(rest.is_empty() || rest.starts_with('/')) {
+        return None;
+    }
+    let segs: Vec<&str> = rest.split('/').filter(|s| !s.is_empty()).collect();
+    let is_me = |s: &str| Uuid::parse_str(s).ok() == Some(user_id);
+    match segs.as_slice() {
+        [] => Some(Resource::Root),
+        ["principals", u] if is_me(u) => Some(Resource::Principal),
+        ["calendars", u] if is_me(u) => Some(Resource::Home),
+        ["calendars", u, cal] if is_me(u) => Some(Resource::Calendar(cal.to_string())),
+        ["calendars", u, cal, file] if is_me(u) => {
+            let id = Uuid::parse_str(file.strip_suffix(".ics")?).ok()?;
+            Some(Resource::Event(cal.to_string(), id))
+        }
+        _ => None,
+    }
+}
+
+/// An href from a request body: an absolute path or a full URL.
+fn href_path(href: &str) -> &str {
+    let href = href.trim();
+    if let Some(after_scheme) = href.split_once("://").map(|(_, r)| r) {
+        return after_scheme.find('/').map(|i| &after_scheme[i..]).unwrap_or("/");
+    }
+    href
+}
+
+struct Ctx<'a> {
+    pool: &'a PgPool,
+    access: &'a Access,
+    user_id: Uuid,
+    email: String,
+}
+
+impl Ctx<'_> {
+    fn principal_href(&self) -> String {
+        format!("/dav/principals/{}/", self.user_id)
+    }
+    fn home_href(&self) -> String {
+        format!("/dav/calendars/{}/", self.user_id)
+    }
+    fn calendar_href(&self, segment: &str) -> String {
+        format!("/dav/calendars/{}/{}/", self.user_id, segment)
+    }
+    fn event_href(&self, segment: &str, entry_id: Uuid) -> String {
+        format!("/dav/calendars/{}/{}/{}.ics", self.user_id, segment, entry_id)
+    }
+
+    /// Every calendar the caller may read.
+    async fn calendars(&self) -> Result<Vec<Calendar>, AppError> {
+        let collections = caldav_service::candidate_collections(self.pool).await?;
+        let readable = self.access.visible(collections, |c| c.id).await;
+        Ok(readable.iter().flat_map(caldav_service::calendars_of).collect())
+    }
+
+    /// The calendar named by `segment`, if the caller may read it.
+    async fn calendar(&self, segment: &str) -> Result<Calendar, AppError> {
+        let not_found = || AppError::NotFound("Calendar not found".into());
+        let cal = caldav_service::calendar_by_segment(self.pool, segment).await?.ok_or_else(not_found)?;
+        self.access.read(cal.collection.id).await.map_err(|_| not_found())?;
+        Ok(cal)
+    }
+
+    /// The calendar's entries the caller may read.
+    async fn visible_entries(&self, cal: &Calendar) -> Result<Vec<BlockRow>, AppError> {
+        let entries = caldav_service::entries_of(self.pool, cal).await?;
+        Ok(self.access.visible(entries, |e| e.id).await)
+    }
+
+    async fn events(&self, cal: &Calendar) -> Result<(Vec<Event>, String), AppError> {
+        let entries = self.visible_entries(cal).await?;
+        let ctag = caldav_service::ctag(cal, &entries);
+        Ok((entries.iter().filter_map(|e| caldav_service::event_of(cal, e)).collect(), ctag))
+    }
+
+    /// One event, if its calendar and entry are readable and the entry
+    /// has a date in that calendar's column.
+    async fn event(&self, segment: &str, entry_id: Uuid) -> Result<(Calendar, Event), AppError> {
+        let not_found = || AppError::NotFound("Event not found".into());
+        let cal = self.calendar(segment).await?;
+        let entry = match blocks::get_block(self.pool, entry_id).await {
+            Ok(b) => b,
+            Err(AppError::NotFound(_)) => return Err(not_found()),
+            Err(e) => return Err(e),
+        };
+        if entry.parent_id != Some(cal.collection.id)
+            || entry.block_type != devotion_shared::models::block::BlockType::Page
+        {
+            return Err(not_found());
+        }
+        self.access.read(entry.id).await.map_err(|_| not_found())?;
+        let event = caldav_service::event_of(&cal, &entry).ok_or_else(not_found)?;
+        Ok((cal, event))
+    }
+
+    async fn ensure_exists_for_write(&self, resource: &Resource) -> Result<(), AppError> {
+        match resource {
+            Resource::Calendar(seg) | Resource::Event(seg, _) => self.calendar(seg).await.map(|_| ()),
+            _ => Ok(()),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------
+// Properties
+// ---------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PropName {
+    ns: String,
+    local: String,
+}
+
+impl PropName {
+    fn new(ns: &str, local: &str) -> Self {
+        Self { ns: ns.to_string(), local: local.to_string() }
+    }
+    fn is(&self, ns: &str, local: &str) -> bool {
+        self.ns == ns && self.local == local
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PropRequest {
+    AllProp,
+    PropName,
+    Props(Vec<PropName>),
+}
+
+/// What a PROPFIND or REPORT response describes.
+enum Node<'a> {
+    Root,
+    Principal,
+    Home,
+    Calendar(&'a Calendar, &'a str),
+    Event(&'a Event),
+}
+
+impl Node<'_> {
+    /// The properties listed by `allprop` / `propname`.
+    fn default_props(&self) -> Vec<PropName> {
+        let d = |l| PropName::new(NS_DAV, l);
+        let c = |l| PropName::new(NS_CALDAV, l);
+        let mut props = vec![d("resourcetype"), d("current-user-principal"), d("current-user-privilege-set")];
+        match self {
+            Node::Root => props.extend([d("displayname"), c("calendar-home-set")]),
+            Node::Principal => props.extend([
+                d("displayname"),
+                d("principal-URL"),
+                c("calendar-home-set"),
+                c("calendar-user-address-set"),
+            ]),
+            Node::Home => props.extend([d("displayname"), d("owner")]),
+            Node::Calendar(..) => props.extend([
+                d("displayname"),
+                d("owner"),
+                d("supported-report-set"),
+                c("supported-calendar-component-set"),
+                PropName::new(NS_CS, "getctag"),
+            ]),
+            Node::Event(_) => props.extend([d("getetag"), d("getcontenttype"), d("getcontentlength")]),
+        }
+        props
+    }
+}
+
+/// The value (inner XML) of `prop` on `node`, or `None` when the node
+/// has no such property (reported in a 404 propstat).
+fn prop_value(ctx: &Ctx<'_>, node: &Node<'_>, prop: &PropName) -> Option<String> {
+    let href = |h: String| format!("<d:href>{}</d:href>", xml_escape(&h));
+    let dav = prop.ns == NS_DAV;
+    let caldav = prop.ns == NS_CALDAV;
+    match (node, prop.local.as_str()) {
+        (Node::Root | Node::Home | Node::Principal, "resourcetype") if dav => Some(match node {
+            Node::Principal => "<d:principal/>".into(),
+            _ => "<d:collection/>".into(),
+        }),
+        (Node::Calendar(..), "resourcetype") if dav => Some("<d:collection/><c:calendar/>".into()),
+        (Node::Event(_), "resourcetype") if dav => Some(String::new()),
+        (_, "current-user-principal") if dav => Some(href(ctx.principal_href())),
+        (_, "current-user-privilege-set") if dav => Some(
+            "<d:privilege><d:read/></d:privilege><d:privilege><d:read-current-user-privilege-set/></d:privilege>"
+                .into(),
+        ),
+        (Node::Root, "displayname") if dav => Some("Devotion".into()),
+        (Node::Principal, "displayname") if dav => Some(xml_escape(&ctx.email)),
+        (Node::Home, "displayname") if dav => Some("Calendars".into()),
+        (Node::Calendar(cal, _), "displayname") if dav => Some(xml_escape(&cal.display_name)),
+        (Node::Principal, "principal-URL") if dav => Some(href(ctx.principal_href())),
+        (Node::Home | Node::Calendar(..), "owner") if dav => Some(href(ctx.principal_href())),
+        (Node::Root | Node::Principal, "calendar-home-set") if caldav => Some(href(ctx.home_href())),
+        (Node::Principal, "calendar-user-address-set") if caldav => {
+            Some(href(format!("mailto:{}", ctx.email)))
+        }
+        (Node::Calendar(..), "supported-report-set") if dav => Some(
+            "<d:supported-report><d:report><c:calendar-query/></d:report></d:supported-report>\
+             <d:supported-report><d:report><c:calendar-multiget/></d:report></d:supported-report>"
+                .into(),
+        ),
+        (Node::Calendar(..), "supported-calendar-component-set") if caldav => {
+            Some("<c:comp name=\"VEVENT\"/>".into())
+        }
+        (Node::Calendar(_, ctag), "getctag") if prop.ns == NS_CS => Some(xml_escape(ctag)),
+        (Node::Event(e), "getetag") if dav => Some(xml_escape(&e.etag)),
+        (Node::Event(_), "getcontenttype") if dav => {
+            Some("text/calendar; charset=utf-8; component=VEVENT".into())
+        }
+        (Node::Event(e), "getcontentlength") if dav => Some(e.ics.len().to_string()),
+        // CR as a character reference, or XML parsers turn the CRLF
+        // line endings iCalendar requires into LF.
+        (Node::Event(e), "calendar-data") if caldav => Some(xml_escape(&e.ics).replace('\r', "&#13;")),
+        _ => None,
+    }
+}
+
+fn response_for(ctx: &Ctx<'_>, href: &str, node: &Node<'_>, request: &PropRequest) -> String {
+    let (names, values_wanted) = match request {
+        PropRequest::AllProp => (node.default_props(), true),
+        PropRequest::PropName => (node.default_props(), false),
+        PropRequest::Props(p) => (p.clone(), true),
+    };
+    let mut found = String::new();
+    let mut missing = String::new();
+    for (i, name) in names.iter().enumerate() {
+        match prop_value(ctx, node, name) {
+            Some(v) if values_wanted => found.push_str(&element(name, i, &v)),
+            Some(_) => found.push_str(&element(name, i, "")),
+            None => missing.push_str(&element(name, i, "")),
+        }
+    }
+    let mut out = format!("<d:response><d:href>{}</d:href>", xml_escape(href));
+    if !found.is_empty() {
+        out.push_str(&format!(
+            "<d:propstat><d:prop>{found}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>"
+        ));
+    }
+    if !missing.is_empty() {
+        out.push_str(&format!(
+            "<d:propstat><d:prop>{missing}</d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>"
+        ));
+    }
+    out.push_str("</d:response>");
+    out
+}
+
+/// `<prefix:local>value</prefix:local>`, declaring the namespace inline
+/// when it is not one of the three the multistatus root declares.
+fn element(name: &PropName, i: usize, value: &str) -> String {
+    let prefix = match name.ns.as_str() {
+        NS_DAV => Some("d"),
+        NS_CALDAV => Some("c"),
+        NS_CS => Some("cs"),
+        _ => None,
+    };
+    let local = &name.local;
+    match prefix {
+        Some(p) if value.is_empty() => format!("<{p}:{local}/>"),
+        Some(p) => format!("<{p}:{local}>{value}</{p}:{local}>"),
+        None => {
+            let ns = xml_escape(&name.ns);
+            format!("<x{i}:{local} xmlns:x{i}=\"{ns}\">{value}</x{i}:{local}>")
+        }
+    }
+}
+
+fn not_found_response(href: &str) -> String {
+    format!(
+        "<d:response><d:href>{}</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>",
+        xml_escape(href)
+    )
+}
+
+fn multistatus(responses: &[String]) -> Response {
+    let body = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:multistatus xmlns:d=\"DAV:\" \
+         xmlns:c=\"{NS_CALDAV}\" xmlns:cs=\"{NS_CS}\">{}</d:multistatus>",
+        responses.concat()
+    );
+    Response::builder()
+        .status(StatusCode::MULTI_STATUS)
+        .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
+        .header("DAV", DAV_HEADER)
+        .body(Body::from(body))
+        .expect("static response")
+}
+
+// ---------------------------------------------------------------------
+// Methods
+// ---------------------------------------------------------------------
+
+async fn propfind(ctx: &Ctx<'_>, resource: &Resource, depth: u8, body: &[u8]) -> Result<Response, AppError> {
+    let parsed = parse_body(body)?;
+    let request = parsed.props;
+    let mut out = Vec::new();
+    match resource {
+        Resource::Root => out.push(response_for(ctx, "/dav/", &Node::Root, &request)),
+        Resource::Principal => out.push(response_for(ctx, &ctx.principal_href(), &Node::Principal, &request)),
+        Resource::Home => {
+            out.push(response_for(ctx, &ctx.home_href(), &Node::Home, &request));
+            if depth > 0 {
+                for cal in ctx.calendars().await? {
+                    let (_, ctag) = ctx.events(&cal).await?;
+                    let node = Node::Calendar(&cal, &ctag);
+                    out.push(response_for(ctx, &ctx.calendar_href(&cal.segment), &node, &request));
+                }
+            }
+        }
+        Resource::Calendar(seg) => {
+            let cal = ctx.calendar(seg).await?;
+            let (events, ctag) = ctx.events(&cal).await?;
+            out.push(response_for(ctx, &ctx.calendar_href(&cal.segment), &Node::Calendar(&cal, &ctag), &request));
+            if depth > 0 {
+                for e in &events {
+                    out.push(response_for(ctx, &ctx.event_href(&cal.segment, e.entry_id), &Node::Event(e), &request));
+                }
+            }
+        }
+        Resource::Event(seg, id) => {
+            let (cal, e) = ctx.event(seg, *id).await?;
+            out.push(response_for(ctx, &ctx.event_href(&cal.segment, e.entry_id), &Node::Event(&e), &request));
+        }
+    }
+    Ok(multistatus(&out))
+}
+
+async fn report(ctx: &Ctx<'_>, resource: &Resource, body: &[u8]) -> Result<Response, AppError> {
+    let parsed = parse_body(body)?;
+    let request = match parsed.props {
+        // A REPORT without <prop> asks for the event data.
+        PropRequest::AllProp => PropRequest::Props(vec![
+            PropName::new(NS_DAV, "getetag"),
+            PropName::new(NS_CALDAV, "calendar-data"),
+        ]),
+        other => other,
+    };
+    let root = parsed.root.unwrap_or_else(|| PropName::new("", ""));
+    if root.is(NS_CALDAV, "calendar-multiget") {
+        // Checked first so an unreadable calendar 404s as a whole.
+        if let Resource::Calendar(seg) = resource {
+            ctx.calendar(seg).await?;
+        }
+        let mut out = Vec::new();
+        for href in &parsed.hrefs {
+            let path = href_path(href);
+            let found = match parse_path(path, ctx.user_id) {
+                Some(Resource::Event(seg, id)) => match ctx.event(&seg, id).await {
+                    Ok((cal, e)) => Some((cal, e)),
+                    Err(AppError::NotFound(_)) => None,
+                    Err(e) => return Err(e),
+                },
+                _ => None,
+            };
+            out.push(match found {
+                Some((cal, e)) => {
+                    response_for(ctx, &ctx.event_href(&cal.segment, e.entry_id), &Node::Event(&e), &request)
+                }
+                None => not_found_response(href),
+            });
+        }
+        return Ok(multistatus(&out));
+    }
+    if root.is(NS_CALDAV, "calendar-query") {
+        let Resource::Calendar(seg) = resource else {
+            ctx.ensure_exists_for_write(resource).await?;
+            return Ok(dav_error(StatusCode::FORBIDDEN, "<d:supported-report/>"));
+        };
+        let cal = ctx.calendar(seg).await?;
+        let (events, _) = ctx.events(&cal).await?;
+        let (from, to) = parsed.time_range;
+        let out: Vec<String> = events
+            .iter()
+            .filter(|e| e.start.overlaps(from, to))
+            .map(|e| response_for(ctx, &ctx.event_href(&cal.segment, e.entry_id), &Node::Event(e), &request))
+            .collect();
+        return Ok(multistatus(&out));
+    }
+    // sync-collection and the rest: not offered (not in
+    // supported-report-set), so clients fall back to getctag polling.
+    ctx.ensure_exists_for_write(resource).await?;
+    Ok(dav_error(StatusCode::FORBIDDEN, "<d:supported-report/>"))
+}
+
+async fn get(ctx: &Ctx<'_>, resource: &Resource) -> Result<Response, AppError> {
+    let (ics, etag) = match resource {
+        Resource::Event(seg, id) => {
+            let (_, e) = ctx.event(seg, *id).await?;
+            (e.ics, Some(e.etag))
+        }
+        Resource::Calendar(seg) => {
+            let cal = ctx.calendar(seg).await?;
+            let (events, ctag) = ctx.events(&cal).await?;
+            (caldav_service::feed(&cal, &events), Some(ctag))
+        }
+        _ => {
+            return Ok(Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                .body(Body::from("Devotion CalDAV server. Add this address to your calendar app.\n"))
+                .expect("static response"));
+        }
+    };
+    let mut resp = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/calendar; charset=utf-8")
+        .body(Body::from(ics))
+        .expect("static response");
+    if let Some(tag) = etag.and_then(|t| HeaderValue::from_str(&t).ok()) {
+        resp.headers_mut().insert(header::ETAG, tag);
+    }
+    Ok(resp)
+}
+
+// ---------------------------------------------------------------------
+// Request parsing
+// ---------------------------------------------------------------------
+
+fn depth_of(req: &Request) -> u8 {
+    match req.headers().get("depth").and_then(|v| v.to_str().ok()).map(str::trim) {
+        Some("0") => 0,
+        // "1", "infinity" and absent: one level is all this tree has
+        // below any collection that lists children.
+        _ => 1,
+    }
+}
+
+#[derive(Debug, Default)]
+struct ParsedBody {
+    root: Option<PropName>,
+    props: Option<PropRequest>,
+    hrefs: Vec<String>,
+    time_range: (Option<DateTime<Utc>>, Option<DateTime<Utc>>),
+}
+
+struct Parsed {
+    root: Option<PropName>,
+    props: PropRequest,
+    hrefs: Vec<String>,
+    time_range: (Option<DateTime<Utc>>, Option<DateTime<Utc>>),
+}
+
+/// Parse a PROPFIND / REPORT body. Namespace prefixes vary by client
+/// (`D:`, `d:`, default namespace…), so names are resolved, never
+/// matched on their prefix. An empty body means `allprop`.
+fn parse_body(body: &[u8]) -> Result<Parsed, AppError> {
+    let bad = |_| AppError::ValidationError("Malformed XML body".into());
+    let mut out = ParsedBody::default();
+    let mut props: Vec<PropName> = Vec::new();
+    let mut saw_prop = false;
+    if !body.iter().all(u8::is_ascii_whitespace) {
+        let mut reader = NsReader::from_reader(body);
+        reader.config_mut().trim_text(true);
+        let mut stack: Vec<PropName> = Vec::new();
+        let mut current_href: Option<String> = None;
+        loop {
+            let (res, ev) = reader.read_resolved_event().map_err(bad)?;
+            let ns = match res {
+                ResolveResult::Bound(Namespace(n)) => String::from_utf8_lossy(n).into_owned(),
+                _ => String::new(),
+            };
+            match ev {
+                XmlEvent::Start(ref e) | XmlEvent::Empty(ref e) => {
+                    let name = PropName {
+                        ns,
+                        local: String::from_utf8_lossy(e.local_name().as_ref()).into_owned(),
+                    };
+                    let depth = stack.len();
+                    if depth == 0 {
+                        out.root = Some(name.clone());
+                    } else if depth == 1 && name.is(NS_DAV, "allprop") {
+                        out.props = Some(PropRequest::AllProp);
+                    } else if depth == 1 && name.is(NS_DAV, "propname") {
+                        out.props = Some(PropRequest::PropName);
+                    } else if depth == 1 && name.is(NS_DAV, "prop") {
+                        saw_prop = true;
+                    } else if depth == 2 && stack[1].is(NS_DAV, "prop") {
+                        props.push(name.clone());
+                    } else if depth == 1 && name.is(NS_DAV, "href") {
+                        current_href = Some(String::new());
+                    }
+                    if name.is(NS_CALDAV, "time-range") {
+                        for attr in e.attributes().flatten() {
+                            let key = attr.key.local_name();
+                            let value = attr.unescape_value().map_err(|_| {
+                                AppError::ValidationError("Malformed XML body".into())
+                            })?;
+                            match key.as_ref() {
+                                b"start" => out.time_range.0 = caldav_service::parse_ical_utc(&value),
+                                b"end" => out.time_range.1 = caldav_service::parse_ical_utc(&value),
+                                _ => {}
+                            }
+                        }
+                    }
+                    let is_empty = matches!(ev, XmlEvent::Empty(_));
+                    if is_empty {
+                        if let Some(h) = current_href.take().filter(|_| depth == 1) {
+                            out.hrefs.push(h);
+                        }
+                    } else {
+                        stack.push(name);
+                    }
+                }
+                XmlEvent::End(_) => {
+                    if let Some(top) = stack.pop()
+                        && stack.len() == 1
+                        && top.is(NS_DAV, "href")
+                        && let Some(h) = current_href.take()
+                    {
+                        out.hrefs.push(h);
+                    }
+                }
+                XmlEvent::Text(t) => {
+                    if let Some(h) = current_href.as_mut() {
+                        h.push_str(&t.decode().map_err(|_| AppError::ValidationError("Malformed XML body".into()))?);
+                    }
+                }
+                XmlEvent::GeneralRef(r) => {
+                    if let Some(h) = current_href.as_mut() {
+                        let c = if r.is_char_ref() {
+                            r.resolve_char_ref().ok().flatten()
+                        } else {
+                            let name: &[u8] = &r;
+                            match name {
+                                b"amp" => Some('&'),
+                                b"lt" => Some('<'),
+                                b"gt" => Some('>'),
+                                b"quot" => Some('"'),
+                                b"apos" => Some('\''),
+                                _ => None,
+                            }
+                        };
+                        if let Some(c) = c {
+                            h.push(c);
+                        }
+                    }
+                }
+                XmlEvent::Eof => break,
+                _ => {}
+            }
+        }
+    }
+    let props = if saw_prop { PropRequest::Props(props) } else { out.props.unwrap_or(PropRequest::AllProp) };
+    Ok(Parsed { root: out.root, props, hrefs: out.hrefs, time_range: out.time_range })
+}
+
+// ---------------------------------------------------------------------
+// Small responses
+// ---------------------------------------------------------------------
+
+fn unauthorized() -> Response {
+    Response::builder()
+        .status(StatusCode::UNAUTHORIZED)
+        .header(header::WWW_AUTHENTICATE, "Basic realm=\"Devotion\", charset=\"UTF-8\"")
+        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+        .body(Body::from(
+            "Sign in with your account email and an app password created in Devotion.\n",
+        ))
+        .expect("static response")
+}
+
+fn status_only(status: StatusCode) -> Response {
+    Response::builder().status(status).body(Body::empty()).expect("static response")
+}
+
+fn dav_error(status: StatusCode, condition: &str) -> Response {
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
+        .body(Body::from(format!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:error xmlns:d=\"DAV:\">{condition}</d:error>"
+        )))
+        .expect("static response")
+}
+
+fn xml_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_path_only_serves_the_callers_tree() {
+        let me = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        assert_eq!(parse_path("/dav", me), Some(Resource::Root));
+        assert_eq!(parse_path("/dav/", me), Some(Resource::Root));
+        assert_eq!(parse_path(&format!("/dav/principals/{me}/"), me), Some(Resource::Principal));
+        assert_eq!(parse_path(&format!("/dav/calendars/{other}/"), me), None);
+        assert_eq!(parse_path("/davx", me), None);
+        let id = Uuid::new_v4();
+        assert_eq!(
+            parse_path(&format!("/dav/calendars/{me}/seg/{id}.ics"), me),
+            Some(Resource::Event("seg".into(), id))
+        );
+        assert_eq!(parse_path(&format!("/dav/calendars/{me}/seg/{id}"), me), None);
+    }
+
+    #[test]
+    fn href_path_strips_scheme_and_host() {
+        assert_eq!(href_path("https://h.example:8443/dav/x/"), "/dav/x/");
+        assert_eq!(href_path(" /dav/x/ "), "/dav/x/");
+    }
+
+    #[test]
+    fn parse_body_resolves_prefixes() {
+        let body = br#"<?xml version="1.0"?>
+            <A:propfind xmlns:A="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+              <A:prop><A:displayname/><C:calendar-home-set/><X:odd xmlns:X="urn:x"/></A:prop>
+            </A:propfind>"#;
+        let p = parse_body(body).unwrap();
+        assert!(p.root.unwrap().is(NS_DAV, "propfind"));
+        assert_eq!(
+            p.props,
+            PropRequest::Props(vec![
+                PropName::new(NS_DAV, "displayname"),
+                PropName::new(NS_CALDAV, "calendar-home-set"),
+                PropName::new("urn:x", "odd"),
+            ])
+        );
+    }
+
+    #[test]
+    fn parse_body_reads_multiget_hrefs_and_time_range() {
+        let body = br#"<c:calendar-multiget xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+              <d:prop><d:getetag/><c:calendar-data/></d:prop>
+              <d:href>/dav/a.ics</d:href><d:href>/dav/b&amp;c.ics</d:href>
+            </c:calendar-multiget>"#;
+        let p = parse_body(body).unwrap();
+        assert_eq!(p.hrefs, vec!["/dav/a.ics".to_string(), "/dav/b&c.ics".to_string()]);
+
+        let q = br#"<C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+              <D:prop><D:getetag/></D:prop>
+              <C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="VEVENT">
+                <C:time-range start="20260101T000000Z" end="20260201T000000Z"/>
+              </C:comp-filter></C:comp-filter></C:filter>
+            </C:calendar-query>"#;
+        let p = parse_body(q).unwrap();
+        assert!(p.time_range.0.is_some() && p.time_range.1.is_some());
+        assert!(p.hrefs.is_empty());
+    }
+
+    #[test]
+    fn empty_body_is_allprop_and_garbage_is_rejected() {
+        assert_eq!(parse_body(b"").unwrap().props, PropRequest::AllProp);
+        assert!(parse_body(b"<a><b></a>").is_err());
+    }
+}

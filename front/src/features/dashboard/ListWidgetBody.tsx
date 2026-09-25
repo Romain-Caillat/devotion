@@ -19,6 +19,9 @@ interface ListWidgetBodyProps {
    * `<QuickAddInput>` gains a `min-h-[66px]` floor so the touch
    * target meets the 66 px wall standard. Default `false`. */
   wallMode?: boolean
+  /** access/register-devices — a read-only wall display: no quick-add
+   *  input, the server would refuse the entry. Default `false`. */
+  readOnly?: boolean
 }
 
 /** Hard cap on visible rows. A widget is a glance affordance — past
@@ -48,6 +51,7 @@ function ListWidgetBodyImpl({
   entry,
   dataSource,
   wallMode = false,
+  readOnly = false,
 }: ListWidgetBodyProps) {
   const navigate = useNavigate()
   const [entries, setEntries] = useState<Block[] | null>(null)
@@ -197,12 +201,14 @@ function ListWidgetBodyImpl({
           ))}
         </ul>
       )}
-      <QuickAddInput
-        onCommit={handleQuickAdd}
-        placeholder="Add an entry…"
-        ariaLabel={`Add an entry to ${blockTitle(dataSource, 'Untitled database')}`}
-        wallMode={wallMode}
-      />
+      {!readOnly && (
+        <QuickAddInput
+          onCommit={handleQuickAdd}
+          placeholder="Add an entry…"
+          ariaLabel={`Add an entry to ${blockTitle(dataSource, 'Untitled database')}`}
+          wallMode={wallMode}
+        />
+      )}
     </div>
   )
 }
@@ -216,7 +222,8 @@ export const ListWidgetBody = memo(
   (prev, next) =>
     prev.entry === next.entry &&
     (prev.dataSource?.id ?? null) === (next.dataSource?.id ?? null) &&
-    (prev.wallMode ?? false) === (next.wallMode ?? false),
+    (prev.wallMode ?? false) === (next.wallMode ?? false) &&
+    (prev.readOnly ?? false) === (next.readOnly ?? false),
 )
 
 // Test export — internal MAX cap surfaces in test fixtures.

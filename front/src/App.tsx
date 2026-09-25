@@ -11,7 +11,7 @@ import {
 import { MobileNav, MOBILE_NAV_INSET, Sidebar, SidebarToggle } from '@/features/sidebar'
 import { useIsMobile } from '@/hooks/use-is-mobile'
 import { EmptyState } from '@/features/editor/EmptyState'
-import { LoginRoute, RequireAuth } from '@/features/auth'
+import { LoginRoute, RequireAuth, SetupRoute } from '@/features/auth'
 import { AUTH_REDIRECT_EVENT, useAuth } from '@/lib/auth'
 import {
   createDashboard,
@@ -34,6 +34,12 @@ import { rememberReadableBlocks } from '@/lib/readableBlocks'
 import { RouteFallback } from '@/components/RouteFallback'
 import { BackupStatusIndicator } from '@/features/backups/BackupStatusIndicator'
 import { ExportDataButton } from '@/features/export/ExportDataButton'
+import { DeviceHome, DevicesButton, DeviceWall, PairDeviceRoute } from '@/features/devices'
+import { getPairedDevice } from '@/lib/pairedDevice'
+import { AuditLogButton } from '@/features/audit/AuditLogButton'
+import { RebuildIndexButton } from '@/features/semantic-index/RebuildIndexButton'
+import { ImportDataButton } from '@/features/import/ImportDataButton'
+import { CalendarAppsButton } from '@/features/calendar-apps/CalendarAppsButton'
 
 // Story 3.1 (AC6) — route-level code-splitting. The four heaviest views
 // (PageView pulls Plate, DatabaseView pulls @tanstack/react-virtual + 5
@@ -52,6 +58,10 @@ const DashboardView = lazy(() =>
 )
 const TrashView = lazy(() =>
   import('@/features/trash').then((m) => ({ default: m.TrashView })),
+)
+// access/build-audit-log — administrators only; rarely opened.
+const AuditLogView = lazy(() =>
+  import('@/features/audit/AuditLogView').then((m) => ({ default: m.AuditLogView })),
 )
 // Story 3.6 — wall display mode. Lazy chunk pulls `<DashboardView>`'s
 // already-eager-on-`/dashboard/:id` chunk; visiting `/wall/{x}` cold
@@ -471,7 +481,17 @@ function Layout() {
         footer={
           <>
             <BackupStatusIndicator />
+            <ImportDataButton />
             <ExportDataButton />
+            <DevicesButton pages={pages} />
+            <AuditLogButton
+              onOpen={() => {
+                closeDrawer()
+                navigate('/audit')
+              }}
+            />
+            <RebuildIndexButton />
+            <CalendarAppsButton />
           </>
         }
       />
@@ -509,7 +529,18 @@ function Layout() {
           the fixed bottom bar, so nothing scrolls underneath it. */}
       <main
         className="flex min-h-0 min-w-0 flex-1"
-        style={isMobile ? { paddingBottom: MOBILE_NAV_INSET } : undefined}
+        // With `viewport-fit=cover` the page runs under the status bar
+        // and notch; the top and side insets keep headers readable.
+        style={
+          isMobile
+            ? {
+                paddingBottom: MOBILE_NAV_INSET,
+                paddingTop: 'env(safe-area-inset-top)',
+                paddingLeft: 'env(safe-area-inset-left)',
+                paddingRight: 'env(safe-area-inset-right)',
+              }
+            : undefined
+        }
       >
       {loadError && (
         <div className="flex flex-1 items-center justify-center text-muted-foreground">
@@ -607,6 +638,14 @@ function Layout() {
                 </RequireAuth>
               }
             />
+            <Route
+              path="audit"
+              element={
+                <RequireAuth>
+                  <AuditLogView />
+                </RequireAuth>
+              }
+            />
           </Routes>
         </Suspense>
       )}
@@ -628,6 +667,18 @@ function Layout() {
   )
 }
 
+/** `/wall/:id`: through the device's access on a paired display,
+ *  through the signed-in user's everywhere else. */
+function WallRoute() {
+  const wall = (readOnly: boolean) => (
+    <Suspense fallback={<RouteFallback />}>
+      <WallView readOnly={readOnly} />
+    </Suspense>
+  )
+  if (getPairedDevice()) return <DeviceWall wall={wall} />
+  return <RequireAuth>{wall(false)}</RequireAuth>
+}
+
 function App() {
   return (
     <BrowserRouter>
@@ -636,23 +687,21 @@ function App() {
          *  user can reach it without mounting <Layout> (which would
          *  redirect them right back via <RequireAuth>). */}
         <Route path="/login" element={<LoginRoute />} />
+        {/* platform/deploy-self-hosted — first-start owner creation,
+         *  chromeless like /login. */}
+        <Route path="/setup" element={<SetupRoute />} />
         {/* Story 3.6 — sibling route bypasses <Layout> entirely so
          *  <Sidebar> / <SearchPalette> / Cmd+/+K key handlers never
          *  mount on the wall surface. Route specificity wins; the
          *  catch-all `/*` below still owns every other path.
-         *  The server refuses anonymous reads, so the wall asks for a
-         *  sign-in (once: the refresh cookie lasts 90 days) until
-         *  access/register-devices gives it a device token. */}
-        <Route
-          path="/wall/:id"
-          element={
-            <RequireAuth>
-              <Suspense fallback={<RouteFallback />}>
-                <WallView />
-              </Suspense>
-            </RequireAuth>
-          }
-        />
+         *  A paired wall display opens it with its own device access
+         *  (access/register-devices); anyone else signs in. */}
+        <Route path="/wall/:id" element={<WallRoute />} />
+        {/* access/register-devices — chromeless and public: the new
+         *  device opens the owner's pairing link; a paired display's
+         *  home picks its dashboard. */}
+        <Route path="/pair/:code" element={<PairDeviceRoute />} />
+        <Route path="/device" element={<DeviceHome />} />
         {/* Story 4.4 — PUBLIC guest surface (no <RequireAuth>): no
          *  account needed to open a shared link. Sibling-of-`/*` so
          *  <Layout>'s sidebar / search / auth-redirect never mount.

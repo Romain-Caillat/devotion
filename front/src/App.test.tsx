@@ -57,6 +57,8 @@ function renderApp() {
 // Mock the API module
 vi.mock('@/lib/api', () => ({
   getBackupStatus: vi.fn().mockRejectedValue(new Error('not in tests')),
+  listAuditEvents: vi.fn().mockRejectedValue(new Error('not in tests')),
+  getSetupStatus: vi.fn().mockResolvedValue({ needs_setup: false }),
   listPageTree: vi.fn().mockResolvedValue([]),
   createPage: vi.fn().mockResolvedValue({
     id: 'test-uuid-1',
@@ -149,6 +151,11 @@ vi.mock('@/lib/api', () => ({
   // `dashboards/set-home-screen` — `/` redirects to the home dashboard,
   // so any test seeding a dashboard now mounts `<DashboardView>`.
   getEffectiveRoleOnBlock: vi.fn().mockResolvedValue('owner'),
+  // access/register-devices — the paired-display wall.
+  setDeviceMode: vi.fn(),
+  getDeviceSelf: vi.fn(),
+  unpairDevice: vi.fn().mockResolvedValue(undefined),
+  listDevices: vi.fn().mockResolvedValue([]),
   ApiError: class ApiError extends Error {
     code: string
     constructor(message: string, code = 'VALIDATION_ERROR') {
@@ -480,9 +487,70 @@ describe('App', () => {
     }
   })
 
+  // access/register-devices — a paired wall display needs no sign-in:
+  // it reads through its own device access.
+  describe('on a paired wall display', () => {
+    const kitchen = {
+      id: 'wall-dash',
+      type: 'dashboard',
+      parentId: null,
+      sortOrder: 0,
+      version: 1,
+      properties: { title: 'Kitchen', layout: [] },
+      encryptionTier: 4,
+      alive: true,
+      createdBy: null,
+      updatedBy: null,
+      createdAt: '2026-04-29T00:00:00Z',
+      updatedAt: '2026-04-29T00:00:00Z',
+    }
+    beforeEach(() => {
+      mockAuthState.user = null
+      mockAuthState.isAuthenticated = false
+      localStorage.setItem(
+        'devotion.pairedDevice',
+        JSON.stringify({ id: 'dev-1', name: 'Kitchen wall' }),
+      )
+      window.history.pushState({}, '', '/wall/wall-dash')
+    })
+    afterEach(() => {
+      localStorage.removeItem('devotion.pairedDevice')
+      document.documentElement.classList.remove('wall')
+    })
+
+    it('opens its dashboard without asking anyone to log in', async () => {
+      vi.mocked(api.getDeviceSelf).mockResolvedValue({
+        id: 'dev-1',
+        name: 'Kitchen wall',
+        allowedActions: [],
+        dashboards: [{ id: 'wall-dash', title: 'Kitchen' }],
+      })
+      vi.mocked(api.getPage).mockResolvedValue(kitchen as never)
+      renderApp()
+      expect(
+        await screen.findByRole('heading', { level: 1, name: /kitchen/i }, { timeout: 10000 }),
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^log in$/i })).not.toBeInTheDocument()
+    }, 15000)
+
+    it('goes blank once the device is revoked', async () => {
+      vi.mocked(api.getDeviceSelf).mockRejectedValue(
+        new api.ApiError('revoked', 'INVALID_DEVICE_TOKEN'),
+      )
+      vi.mocked(api.getPage).mockResolvedValue(kitchen as never)
+      renderApp()
+      expect(
+        await screen.findByRole('heading', { name: /no longer connected/i }),
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: /kitchen/i })).not.toBeInTheDocument()
+      // This browser forgets it was a device.
+      expect(localStorage.getItem('devotion.pairedDevice')).toBeNull()
+    }, 15000)
+  })
+
   // access/enforce-write-authorization — the server refuses anonymous
-  // reads, so a signed-out wall goes through the login screen (until
-  // access/register-devices gives walls a device token).
+  // reads, so a signed-out wall that is not a paired display goes
+  // through the login screen.
   it('/wall/:id asks a signed-out visitor to log in', async () => {
     mockAuthState.user = null
     mockAuthState.isAuthenticated = false
@@ -610,6 +678,22 @@ describe('App on a phone-sized viewport', () => {
     renderApp()
     fireEvent.click(await screen.findByRole('button', { name: 'Pages' }))
     fireEvent.keyDown(window, { key: 'Escape' })
+    expect(aside()).toHaveAttribute('inert')
+  })
+
+  it('closes the drawer on a quick leftward swipe, not on a scroll', async () => {
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Pages' }))
+    const el = aside()
+    // A vertical scroll through the tree keeps it open.
+    fireEvent.touchStart(el, { touches: [{ clientX: 200, clientY: 100 }] })
+    fireEvent.touchMove(el, { touches: [{ clientX: 195, clientY: 200 }] })
+    fireEvent.touchEnd(el, { changedTouches: [{ clientX: 190, clientY: 300 }] })
+    expect(aside()).not.toHaveAttribute('inert')
+    // A swipe to the left closes it.
+    fireEvent.touchStart(el, { touches: [{ clientX: 250, clientY: 100 }] })
+    fireEvent.touchMove(el, { touches: [{ clientX: 200, clientY: 105 }] })
+    fireEvent.touchEnd(el, { changedTouches: [{ clientX: 120, clientY: 110 }] })
     expect(aside()).toHaveAttribute('inert')
   })
 

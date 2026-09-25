@@ -4,11 +4,15 @@ import { toast } from 'sonner'
 import {
   DndContext,
   DragOverlay,
+  pointerWithin,
+  rectIntersection,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core'
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { useDragSensors } from '@/hooks/use-drag-sensors'
+import { useIsMobile } from '@/hooks/use-is-mobile'
 import { LayoutPanelTop } from 'lucide-react'
 import {
   createEntry,
@@ -23,6 +27,7 @@ import {
   type Block,
   type EntryValues,
   type Property,
+  type SelectOption,
   type ViewConfig,
 } from '@/lib/types'
 import { blockTitle, errorMessage } from '@/lib/utils'
@@ -32,6 +37,7 @@ import { ActiveFilterChips } from './ActiveFilterChips'
 import { KanbanColumn } from './KanbanColumn'
 import { KanbanCard } from './KanbanCard'
 import { KanbanColumnPicker } from './KanbanColumnPicker'
+import { KanbanColumnTabs } from './KanbanColumnTabs'
 import { InlineNewCard } from './InlineNewCard'
 import { PropertyEditor } from './PropertyEditor'
 
@@ -233,6 +239,10 @@ export function KanbanView({
   // the board scrolls it instead of moving the card under the thumb.
   const sensors = useDragSensors({ keyboard: sortableKeyboardCoordinates })
 
+  const isMobile = useIsMobile()
+  const boardRef = useRef<HTMLDivElement>(null)
+  const [activeColumn, setActiveColumn] = useState(0)
+
   // Derive the group property — resolved BEFORE the schema-error early
   // return so the rules-of-hooks invariant holds across renders.
   const groupProperty: Property | null = useMemo(() => {
@@ -418,6 +428,92 @@ export function KanbanView({
 
   const activeEntry = activeDrag ? entries.find((e) => e.id === activeDrag) ?? null : null
 
+  // Board columns in display order: one per option, then "(no value)"
+  // and the orphan values. Shared by the board and the phone tabs.
+  interface BoardColumn {
+    key: string
+    option: SelectOption | null
+    label: string
+    entries: Block[]
+    orphan?: boolean
+    slotOpen: boolean
+    onAddEntry: () => void
+  }
+  const columns: BoardColumn[] = []
+  if (groups) {
+    for (const option of groups.options) {
+      columns.push({
+        key: option.id,
+        option,
+        label: option.name,
+        entries: groups.byOption.get(option.id) ?? [],
+        slotOpen: inlineNewSlot?.kind === 'option' && inlineNewSlot.optionId === option.id,
+        onAddEntry: () => {
+          setInlineNewSlot({ kind: 'option', optionId: option.id, columnValue: option.name })
+          setInlineNewError(null)
+        },
+      })
+    }
+    // The "(no value)" column is only meaningful when at least one
+    // entry lacks a value, OR when the user is creating a new card in
+    // it (so we don't yank the column out from under them). Otherwise
+    // hide it to declutter (audit MEDIUM-14).
+    if (groups.noValue.length > 0 || inlineNewSlot?.kind === 'no_value') {
+      columns.push({
+        key: 'no-value',
+        option: null,
+        label: '(no value)',
+        entries: groups.noValue,
+        slotOpen: inlineNewSlot?.kind === 'no_value',
+        onAddEntry: () => {
+          setInlineNewSlot({ kind: 'no_value' })
+          setInlineNewError(null)
+        },
+      })
+    }
+    for (const [value, es] of groups.byOrphan.entries()) {
+      columns.push({
+        key: `orphan-${value}`,
+        option: null,
+        label: `(orphan: ${value})`,
+        entries: es,
+        orphan: true,
+        slotOpen: false,
+        onAddEntry: () => {},
+      })
+    }
+  }
+
+  // `platform/adapt-mobile-layout` — phone board: which column is
+  // snapped into view, and jumping to one from its tab.
+  const columnElements = (): HTMLElement[] =>
+    Array.from(boardRef.current?.querySelectorAll<HTMLElement>('[data-kanban-column]') ?? [])
+  const handleBoardScroll = () => {
+    const board = boardRef.current
+    const cols = columnElements()
+    if (!board || cols.length === 0) return
+    const origin = cols[0].offsetLeft
+    let best = 0
+    let bestDistance = Infinity
+    cols.forEach((col, i) => {
+      const distance = Math.abs(col.offsetLeft - origin - board.scrollLeft)
+      if (distance < bestDistance) {
+        best = i
+        bestDistance = distance
+      }
+    })
+    if (best !== activeColumn) setActiveColumn(best)
+  }
+  const scrollToColumn = (index: number) => {
+    setActiveColumn(index)
+    // jsdom has no `scrollIntoView`.
+    columnElements()[index]?.scrollIntoView?.({
+      behavior: 'smooth',
+      block: 'nearest',
+      inline: 'start',
+    })
+  }
+
   return (
     <div
         className={
@@ -481,65 +577,46 @@ export function KanbanView({
         ) : (
           <DndContext
             sensors={sensors}
+            collisionDetection={isMobile ? pointerFirst : undefined}
             onDragStart={handleDragStart}
             onDragEnd={handleDragEnd}
             onDragCancel={handleDragCancel}
           >
             <section role="region" aria-label="Kanban board">
-              <div className="flex gap-3 overflow-x-auto pb-2">
-                {groups?.options.map((option) => {
-                  const optionEntries = groups.byOption.get(option.id) ?? []
-                  const slotOpen =
-                    inlineNewSlot?.kind === 'option' && inlineNewSlot.optionId === option.id
-                  return (
-                    <KanbanColumn
-                      key={option.id}
-                      option={option}
-                      label={option.name}
-                      entries={optionEntries}
-                      schema={schema}
-                      groupProperty={groupProperty}
-                      onAddEntry={() => {
-                        setInlineNewSlot({
-                          kind: 'option',
-                          optionId: option.id,
-                          columnValue: option.name,
-                        })
-                        setInlineNewError(null)
-                      }}
-                      isInlineNewOpen={slotOpen}
-                      inlineNewSlot={
-                        slotOpen ? (
-                          <InlineNewCard
-                            onCommit={(title) => handleInlineCommit(inlineNewSlot, title)}
-                            onCancel={() => setInlineNewSlot(null)}
-                            error={inlineNewError}
-                          />
-                        ) : null
-                      }
-                    />
-                  )
-                })}
-                {/* The "(no value)" column is only meaningful when at
-                    least one entry lacks a value, OR when the user is
-                    creating a new card in it (so we don't yank the
-                    column out from under them). Otherwise hide it to
-                    declutter (audit MEDIUM-14). */}
-                {(groups?.noValue.length ?? 0) > 0 ||
-                inlineNewSlot?.kind === 'no_value' ? (
+              {isMobile && (
+                <KanbanColumnTabs
+                  columns={columns.map((c) => ({
+                    option: c.option,
+                    label: c.label,
+                    count: c.entries.length,
+                    orphan: c.orphan,
+                  }))}
+                  activeIndex={Math.min(activeColumn, columns.length - 1)}
+                  onPick={scrollToColumn}
+                />
+              )}
+              <div
+                ref={boardRef}
+                onScroll={isMobile ? handleBoardScroll : undefined}
+                className={`flex gap-3 overflow-x-auto pb-2 ${
+                  // Mandatory snapping fights dnd-kit's auto-scroll while a
+                  // card is held, so it is lifted for the length of a drag.
+                  isMobile && !activeDrag ? 'snap-x snap-mandatory' : ''
+                }`}
+              >
+                {columns.map((column) => (
                   <KanbanColumn
-                    option={null}
-                    label="(no value)"
-                    entries={groups?.noValue ?? []}
+                    key={column.key}
+                    option={column.option}
+                    label={column.label}
+                    entries={column.entries}
                     schema={schema}
                     groupProperty={groupProperty}
-                    onAddEntry={() => {
-                      setInlineNewSlot({ kind: 'no_value' })
-                      setInlineNewError(null)
-                    }}
-                    isInlineNewOpen={inlineNewSlot?.kind === 'no_value'}
+                    onAddEntry={column.onAddEntry}
+                    orphan={column.orphan}
+                    isInlineNewOpen={column.slotOpen}
                     inlineNewSlot={
-                      inlineNewSlot?.kind === 'no_value' ? (
+                      column.slotOpen ? (
                         <InlineNewCard
                           onCommit={(title) => handleInlineCommit(inlineNewSlot, title)}
                           onCancel={() => setInlineNewSlot(null)}
@@ -547,21 +624,9 @@ export function KanbanView({
                         />
                       ) : null
                     }
+                    mobile={isMobile}
                   />
-                ) : null}
-                {groups &&
-                  Array.from(groups.byOrphan.entries()).map(([value, es]) => (
-                    <KanbanColumn
-                      key={`orphan-${value}`}
-                      option={null}
-                      label={`(orphan: ${value})`}
-                      entries={es}
-                      schema={schema}
-                      groupProperty={groupProperty}
-                      onAddEntry={() => {}}
-                      orphan
-                    />
-                  ))}
+                ))}
               </div>
               {/* AC11 — single SR-only live region announces drag-pickup,
                *  drop, and cancel without disturbing visual layout. */}
@@ -592,6 +657,17 @@ export function KanbanView({
       </div>
     </div>
   )
+}
+
+/**
+ * `platform/adapt-mobile-layout` — on a phone the held card is nearly as
+ * wide as the screen, so over the column tabs it overlaps several at
+ * once; the target is the one under the finger. Falls back to overlap
+ * for the keyboard sensor, which has no pointer position.
+ */
+const pointerFirst: CollisionDetection = (args) => {
+  const hits = pointerWithin(args)
+  return hits.length > 0 ? hits : rectIntersection(args)
 }
 
 function readEntryValue(entry: Block, propertyName: string): unknown {

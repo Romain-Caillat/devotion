@@ -7,6 +7,7 @@ import { Editor, EditorContainer } from '@/components/ui/editor';
 import { flush, queueSave, serializeField } from '@/lib/saveQueue';
 import { DevotionEditorKit } from './plate-editor-kit';
 import { YjsPlugin, buildProviderConfig } from './CollabKit';
+import { FileScopeProvider } from '@/lib/fileUrls';
 
 /** Hint on a blank page: the slash menu is the way to every block type. */
 const EMPTY_PAGE_PLACEHOLDER = "Type '/' for commands, or just start writing";
@@ -217,6 +218,8 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
     }, [pageId]);
 
     return (
+      // Uploads in the body are served at addresses signed for this page.
+      <FileScopeProvider blockId={pageId}>
       <Plate editor={editor} onChange={handleChange}>
         {/*
           Story 3.1 (AC7): scope layout/paint recalc to the editor
@@ -240,6 +243,7 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
           />
         </EditorContainer>
       </Plate>
+      </FileScopeProvider>
     );
   },
 );

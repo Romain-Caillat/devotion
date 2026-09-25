@@ -196,6 +196,23 @@ html {
     /* Dims the page behind the sheet. A shadow is not hit-tested, so
      * tapping outside still dismisses the sheet. */
     box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.3) !important;
+    /* A pull-down at the top of the sheet closes it (see
+     * `useSwipeToClose`); it must not reach the page behind as a
+     * pull-to-refresh or a scroll. */
+    overscroll-behavior: contain;
+  }
+  /* Grabber: tells the thumb the sheet can be pulled down. */
+  [data-sheet] > *::before {
+    content: '';
+    display: block;
+    flex-shrink: 0;
+    align-self: center;
+    width: 2.5rem;
+    height: 0.25rem;
+    margin: 0 auto 0.25rem;
+    border-radius: 9999px;
+    background: currentColor;
+    opacity: 0.25;
   }
 
   /* Dashboard widgets carry their 12-column desktop placement as inline

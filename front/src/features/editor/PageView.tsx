@@ -463,6 +463,7 @@ export function PageView({
           <Breadcrumbs pageId={id} pages={pages} onSelectPage={onSelectPage} />
         )}
         <PageCover
+          pageId={page.id}
           cover={blockCover(page)}
           onChange={(newCover) => {
             if (!id) return

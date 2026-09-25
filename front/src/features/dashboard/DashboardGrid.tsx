@@ -50,6 +50,9 @@ interface DashboardGridProps {
    * Mutually exclusive with `editMode` in practice (wall mode hides
    * the entry point). Default `false`. */
   wallMode?: boolean
+  /** access/register-devices — forwarded to every `<WidgetFrame>`.
+   *  Default `false`. */
+  readOnly?: boolean
 }
 
 /**
@@ -77,6 +80,7 @@ export function DashboardGrid({
   editMode = false,
   onGeometryChange,
   wallMode = false,
+  readOnly = false,
 }: DashboardGridProps) {
   const gridRef = useRef<HTMLDivElement | null>(null)
   const geometry = useGridGeometry(gridRef)
@@ -176,6 +180,7 @@ export function DashboardGrid({
           editMode={editMode}
           onGeometryChange={onGeometryChange}
           wallMode={wallMode}
+          readOnly={readOnly}
         />
       ))}
     </div>

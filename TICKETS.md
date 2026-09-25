@@ -25,13 +25,13 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `databases` | 2 | Corrections sur l’existant : imbrication, vues, calculs |
 | `editor` | 1 | Fiabilité de la saisie, historique, découverte |
 | `dashboards` | 0 | Le tableau de bord devient l'écran d'accueil |
-| `access` | 6 | Appareils, chiffrement, audit, fichiers signés |
-| `global-query` | 5 | Chercher et voir à travers toutes les bases |
+| `access` | 3 | Chiffrement, limitation des essais, nettoyage |
+| `global-query` | 3 | Chercher et voir à travers toutes les bases |
 | `calendar-server` | 3 | Devotion vu comme un serveur d'agenda et de contacts |
 | `capture` | 5 | Photo, voix, mail : la saisie sans saisie |
 | `intelligence` | 5 | Questions en langue naturelle et automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
-| `platform` | 8 | Sauvegarde, installation, reprise, langue, mobile |
+| `platform` | 7 | Installation (fin), langue, mobile (fin), hors-ligne |
 | `plugins` | 7 | Extension du produit par des modules métier |
 
 ---
@@ -99,39 +99,6 @@ appareils, on le relance, et les deux textes sont là, fusionnés.
 Prolonge le travail déjà livré sur l'authentification, les permissions
 et le partage par lien.
 
-### `access/register-devices` · todo
-
-**Pourquoi** — Un écran mural dans la cuisine ne doit pas donner accès
-aux mêmes données que le portable de son propriétaire.
-
-**Périmètre** — Enregistrer un appareil, soit de confiance (appairage
-par QR code), soit restreint (formulaire qui liste les bases, tableaux
-de bord et actions autorisés). Liste des appareils avec nom, type et
-dernière activité. La révocation coupe l'accès immédiatement.
-
-**Fini quand** — Un appareil restreint voit ce qui lui est permis,
-reçoit un « introuvable » sur le reste, et perd tout accès à la
-seconde où on le révoque.
-
-**Origine** — `epics.md` Story 4.5
-
-### `access/enforce-device-scope` · todo
-
-**Pourquoi** — Déclarer une liste d'autorisations ne sert à rien si le
-serveur ne la fait pas respecter.
-
-**Périmètre** — Le contrôle d'accès combine trois filtres : ce que
-l'utilisateur a le droit de voir, ce que l'appareil a le droit de
-voir, et le niveau de chiffrement de la donnée. Une action interdite
-sur un appareil en lecture seule est refusée explicitement ; les
-écrans d'administration sont invisibles.
-
-**Fini quand** — Depuis un appareil restreint, aucun chemin — page,
-recherche, lien direct, requête — ne laisse fuir une donnée hors
-périmètre.
-
-**Origine** — `epics.md` Story 4.6 · dépend de `access/register-devices`
-
 ### `access/enforce-encryption-tiers` · todo
 
 **Pourquoi** — La colonne qui porte le niveau de chiffrement existe en
@@ -149,37 +116,10 @@ déchiffré sur l'appareil après validation biométrique, et jamais servi
 illisible côté serveur, et redevient lisible sur un appareil de
 confiance après authentification biométrique.
 
+Reprend le troisième filtre des appareils restreints (le niveau de
+chiffrement), prévu mais pas appliqué par `access/enforce-device-scope`.
+
 **Origine** — `epics.md` Story 4.7 · `MEMORY.md` (report « niveaux de chiffrement »)
-
-### `access/build-audit-log` · todo
-
-**Pourquoi** — Aujourd'hui les événements sensibles partent dans les
-journaux techniques. Rien n'est consultable ni opposable.
-
-**Périmètre** — Un journal d'audit consultable comme une base à part
-entière : accès aux données auditées, changements de permission,
-événements d'appareil, ouvertures de lien invité. Immuable — ni
-modification ni suppression, même par un administrateur. Filtrable,
-visible des seuls administrateurs.
-
-**Fini quand** — Une action auditée apparaît dans le journal, les
-filtres fonctionnent, et toute tentative de suppression échoue.
-
-**Origine** — `epics.md` Story 4.8 · `MEMORY.md` (report « journal d'audit »)
-
-### `access/sign-file-urls` · todo
-
-**Pourquoi** — Une adresse de fichier devinable est un fichier public.
-
-**Périmètre** — Chaque fichier n'est servi que par une adresse signée,
-valable quinze minutes, délivrée après vérification des droits.
-Adresse expirée ou modifiée : refusée. Les images et téléchargements
-de l'interface passent par ce mécanisme.
-
-**Fini quand** — Une adresse copiée puis réutilisée après expiration ne
-donne plus rien.
-
-**Origine** — `epics.md` Story 4.9
 
 ### `access/drop-optional-auth-plumbing` · todo
 
@@ -198,6 +138,25 @@ routes et les services, et les tests passent.
 
 **Origine** — Reste de `access/enforce-write-authorization`
 
+### `access/rate-limit-sign-in` · todo
+
+**Pourquoi** — Rien ne freine les essais de mot de passe. Depuis le
+journal de sécurité, chaque échec y est aussi écrit : quelqu'un qui
+enchaîne les tentatives peut à la fois deviner un mot de passe faible
+et remplir le journal sans limite.
+
+**Périmètre** — Ralentir puis bloquer temporairement les essais
+répétés, par compte et par adresse ; mêmes règles pour le code de
+mise en route, le jumelage d'appareil et les mots de passe d'appli
+calendrier. Le blocage se voit dans le journal, sans une ligne par
+essai.
+
+**Fini quand** — Cent essais ratés en une minute n'aboutissent pas et
+laissent une trace courte dans le journal.
+
+**Origine** — Relecture de `access/build-audit-log`, 25 sept. 2026 ·
+`MEMORY.md` (report « limitation de débit »)
+
 ---
 
 ## Épic `global-query`
@@ -205,33 +164,6 @@ routes et les services, et les tests passent.
 Chercher à travers toutes les bases, et en tirer des vues unifiées.
 C'est ici que se trouve la fonctionnalité la plus attendue du produit :
 l'agenda global.
-
-### `global-query/maintain-semantic-index` · todo
-
-**Pourquoi** — Interroger toutes les bases en parcourant les blocs ne
-passera pas l'échelle. Il faut un index tenu à jour en continu.
-
-**Périmètre** — Un index dérivé, mis à jour dans la même transaction
-que l'écriture du bloc, alimenté par les étiquettes sémantiques du
-schéma, et nettoyé à la suppression.
-
-**Fini quand** — Une interrogation sur cent mille entrées répond en
-moins d'une demi-seconde, et l'index ne diverge jamais du contenu.
-
-**Origine** — `epics.md` Story 5.1
-
-### `global-query/rebuild-index` · todo
-
-**Pourquoi** — Un index dérivé finit toujours par diverger un jour.
-
-**Périmètre** — Une reconstruction complète déclenchée par un
-administrateur, avec avancement visible, et un service qui reste
-utilisable pendant l'opération.
-
-**Fini quand** — Une reconstruction produit exactement le même index,
-et les recherches restent correctes pendant qu'elle tourne.
-
-**Origine** — `epics.md` Story 5.2 · dépend de `global-query/maintain-semantic-index`
 
 ### `global-query/query-across-databases` · todo
 
@@ -283,7 +215,13 @@ résultat, et se met à jour quand une entrée concernée change.
 
 ## Épic `calendar-server`
 
-### `calendar-server/serve-caldav` · todo
+### `calendar-server/serve-caldav` · doing
+
+✅ Livré le 25 septembre 2026 : chaque colonne date d'une base devient
+un calendrier en lecture seule, avec des mots de passe d'application
+révocables. **Reste** : qu'une vraie application calendrier (iPhone,
+Mac, DAVx⁵) s'y connecte, ce qui n'a jamais été essayé ; l'adresse
+affichée dans l'application native n'est sans doute pas la bonne.
 
 **Pourquoi** — Voir son agenda Devotion dans l'application calendrier
 native du téléphone, sans passer par le navigateur.
@@ -571,7 +509,17 @@ utilisable, sans réglage.
 
 ## Épic `platform`
 
-### `platform/deploy-self-hosted` · todo
+### `platform/deploy-self-hosted` · doing
+
+✅ Livré le 25 septembre 2026 : script d'installation, HTTPS (Let's
+Encrypt ou autorité locale), aucun mot de passe par défaut, écran de
+mise en route protégé par un code à usage unique, vérification de
+santé, redémarrage automatique, guide d'installation, de mise à jour
+et de retour arrière (`docs/install.md`). **Reste** : construire
+l'image du serveur et faire une installation complète de bout en bout
+sur une machine neuve (jamais faite) ; faire tourner le serveur sans
+droits d'administrateur dans son conteneur ; laisser les applications
+de bureau et de téléphone parler à un serveur auto-hébergé.
 
 **Pourquoi** — Le produit s'installe aujourd'hui comme un projet de
 développement, pas comme un logiciel qu'on héberge chez soi. Pas de
@@ -599,29 +547,6 @@ nouvelle machine.
 accessible en HTTPS avec un compte protégé.
 
 **Origine** — Bilan du 10 septembre 2026
-
-### `platform/import-existing-data` · todo
-
-**Pourquoi** — Rien ne permet de faire entrer des données. Il y a un
-ticket pour exporter, aucun pour importer. Personne ne recommence sa
-vie de zéro dans un nouvel outil : sans reprise de l'existant, le
-produit reste un deuxième endroit à tenir à jour en plus de l'ancien,
-et c'est exactement la fragmentation qu'il prétend supprimer.
-
-**Périmètre**
-- Reprise d'un export Notion : pages, hiérarchie, bases, colonnes et
-  types, fichiers joints.
-- Reprise de fichiers tabulaires simples vers une base, avec choix des
-  colonnes et de leur type.
-- Aperçu avant validation, et rapport de ce qui n'a pas pu être
-  repris.
-- Import rejouable sans créer de doublons.
-
-**Fini quand** — Un espace Notion existant se retrouve dans Devotion,
-navigable, avec ses bases exploitables.
-
-**Origine** — Bilan du 10 septembre 2026
-
 
 ### `platform/translate-the-interface` · todo
 
@@ -712,11 +637,13 @@ profond ouvre la bonne page.
 création flottant, panneaux qui remontent du bas, cibles tactiles,
 appui long dans l'arborescence. Reste ci-dessous.
 
-**Reste** — Kanban, calendrier et frise pensés pour le téléphone ;
-fermeture des panneaux par glissement ; zone sûre de l'iPhone (barre
-du bas sous l'indicateur d'accueil) ; pagination des listes et
-chargement progressif de l'arborescence ; vérification sur un vrai
-téléphone.
+✅ Livré ensuite, le même jour : Kanban une colonne à la fois, calendrier
+et frise en liste chronologique, panneaux fermés d'un glissement, zone
+sûre de l'iPhone.
+
+**Reste** — Pagination des listes et chargement progressif de
+l'arborescence (aussi pour qu'un gros import ne fasse pas recharger
+l'arbre des milliers de fois) ; vérification sur un vrai téléphone.
 
 **Pourquoi** — La moitié des usages de capture sont mobiles, et
 l'interface est aujourd'hui pensée pour un grand écran.

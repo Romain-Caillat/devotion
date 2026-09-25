@@ -35,6 +35,7 @@ import { PropertyEditor } from './PropertyEditor'
 import { DatePropertyPicker } from './DatePropertyPicker'
 import {
   formatUtcDate,
+  formatUtcDayKey,
   utcAddDays,
   utcAddMonths,
   utcAddQuarters,
@@ -49,6 +50,8 @@ import {
   toIso,
   type TimelineZoom,
 } from './TimelineGrid'
+import { EntryAgenda, type AgendaBucket } from './EntryAgenda'
+import { useIsMobile } from '@/hooks/use-is-mobile'
 
 const ZOOM_LEVELS: readonly TimelineZoom[] = ['day', 'week', 'month', 'quarter'] as const
 
@@ -138,6 +141,10 @@ export function TimelineView({
   }, [])
 
   const navigate = useNavigate()
+  const isMobile = useIsMobile()
+  // Phone agenda headings follow the zoom unit (stable per zoom so the
+  // agenda's grouping is not recomputed on every render).
+  const agendaBucket = useMemo(() => timelineBucket(zoom), [zoom])
 
   /** Entry point for user-initiated config edits (toolbar popovers,
    *  chip removal). Marks the config as dirty so the debounced PATCH
@@ -643,7 +650,7 @@ export function TimelineView({
                   type="button"
                   onClick={() => shiftViewport(-1)}
                   aria-label={`Previous ${zoom}`}
-                  className="rounded border border-border bg-background p-1.5 text-muted-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="rounded border border-border bg-background p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-muted-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <ChevronLeft className="h-4 w-4" aria-hidden />
                 </button>
@@ -651,7 +658,7 @@ export function TimelineView({
                   type="button"
                   onClick={goToToday}
                   aria-label="Today"
-                  className="rounded border border-border bg-background px-2 py-1 text-xs text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="rounded border border-border bg-background px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   Today
                 </button>
@@ -659,7 +666,7 @@ export function TimelineView({
                   type="button"
                   onClick={() => shiftViewport(1)}
                   aria-label={`Next ${zoom}`}
-                  className="rounded border border-border bg-background p-1.5 text-muted-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="rounded border border-border bg-background p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-muted-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <ChevronRight className="h-4 w-4" aria-hidden />
                 </button>
@@ -677,7 +684,7 @@ export function TimelineView({
                     role="radio"
                     aria-checked={zoom === z}
                     onClick={() => goToZoom(z)}
-                    className={`rounded px-2 py-1 text-xs hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring ${
+                    className={`rounded px-2 py-1 text-xs pointer-coarse:min-h-11 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring ${
                       zoom === z ? 'bg-muted text-foreground' : 'text-muted-foreground'
                     }`}
                   >
@@ -698,6 +705,24 @@ export function TimelineView({
               <TimelineSkeleton />
             ) : (
               <>
+                {isMobile ? (
+                  <EntryAgenda
+                    entries={entries}
+                    dateAxisProperty={dateAxisProperty}
+                    schema={schema}
+                    rangeStart={viewportStart}
+                    rangeEnd={addZoomUnits(viewportEnd, zoom, 1)}
+                    bucket={agendaBucket}
+                    todayKey={agendaBucket(localToday()).key}
+                    onOpen={handleBarClick}
+                    onCreate={
+                      readOnly ? undefined : () => void handleLaneClick(toIso(localToday()))
+                    }
+                    createLabel="New entry today"
+                    emptyLabel="No entries in this period"
+                  />
+                ) : (
+                <>
                 {entries.length === 0 && (
                   <p
                     role="status"
@@ -720,6 +745,8 @@ export function TimelineView({
                   onLaneClick={handleLaneClick}
                   onViewportShift={shiftViewport}
                 />
+                </>
+                )}
               </>
             )}
 
@@ -750,6 +777,34 @@ export function TimelineView({
       </div>
     </div>
   )
+}
+
+/** Today's calendar day as the user sees it, at UTC midnight (the
+ *  storage convention of Date values). */
+function localToday(): Date {
+  const now = new Date()
+  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))
+}
+
+/** Phone agenda: one heading per zoom unit (day, week, month, quarter). */
+function timelineBucket(zoom: TimelineZoom): (day: Date) => AgendaBucket {
+  return (day) => {
+    const start = snapToZoom(day, zoom)
+    const key = formatUtcDayKey(start)
+    switch (zoom) {
+      case 'day':
+        return { key, label: formatUtcDate(start, 'EEEE d MMMM yyyy') }
+      case 'week':
+        return { key, label: `Week of ${formatUtcDate(start, 'd MMMM yyyy')}` }
+      case 'month':
+        return { key, label: formatUtcDate(start, 'LLLL yyyy') }
+      case 'quarter':
+        return {
+          key,
+          label: `Q${Math.floor(start.getUTCMonth() / 3) + 1} ${start.getUTCFullYear()}`,
+        }
+    }
+  }
 }
 
 interface TimelineEmptyStateProps {

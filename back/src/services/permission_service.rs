@@ -31,13 +31,15 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::PgPool;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use crate::db;
 use crate::error::AppError;
-use crate::services::auth::{CallerIdentity, SubjectType};
+use crate::services::audit_service::{self, Actor, AuditEvent};
+use crate::services::auth::{CallerIdentity, DeviceLevel, SubjectType};
 
 const MAX_DEPTH: usize = 64;
 
@@ -653,6 +655,20 @@ pub async fn grant(
         Some(caller_id),
     )
     .await?;
+    audit_service::record(
+        pool,
+        AuditEvent::PermissionGranted,
+        Actor::user(caller_id),
+        Some(object_id),
+        json!({
+            "tupleId": tuple_id,
+            "relation": relation.as_wire_str(),
+            "subjectType": subject_type.as_wire_str(),
+            "subjectId": subject_id,
+            "subjectLabel": subject_label(pool, subject_type, subject_id).await,
+        }),
+    )
+    .await;
     graph
         .add_tuple(
             object_id,
@@ -691,6 +707,11 @@ pub async fn revoke(
     };
     if caller_role < Relation::Admin {
         return Err(AppError::Forbidden("INSUFFICIENT_ROLE_TO_REVOKE".into()));
+    }
+    // Mirror of grant's GRANT_RELATION_EXCEEDS_OWN: an Admin cannot
+    // strip a co-owner's Owner tuple.
+    if target_relation.is_some_and(|r| r > caller_role) {
+        return Err(AppError::Forbidden("REVOKE_RELATION_EXCEEDS_OWN".into()));
     }
 
     // Last-owner protection (direct level — at the tuple's object_id):
@@ -767,10 +788,44 @@ pub async fn revoke(
         graph.remove_tuple_by_id(*cid).await;
     }
 
+    let subject_type = PermissionSubjectType::from_wire_str(&target.subject_type);
+    audit_service::record(
+        pool,
+        AuditEvent::PermissionRevoked,
+        Actor::user(caller_id),
+        Some(target.object_id),
+        json!({
+            "tupleId": target.id,
+            "relation": target.relation,
+            "subjectType": target.subject_type,
+            "subjectId": target.subject_id,
+            "subjectLabel": match subject_type {
+                Some(st) => subject_label(pool, st, target.subject_id).await,
+                None => None,
+            },
+            "cascadedIds": cascaded_ids,
+        }),
+    )
+    .await;
+
     Ok(RevokeOutcome {
         primary_id: target.id,
         cascaded_ids,
     })
+}
+
+/// Email or group name of a grant's subject, for the audit journal.
+/// `None` when it cannot be read (never fails the grant).
+async fn subject_label(
+    pool: &PgPool,
+    subject_type: PermissionSubjectType,
+    subject_id: Uuid,
+) -> Option<String> {
+    let found = match subject_type {
+        PermissionSubjectType::User => db::permissions::find_user_email_by_id(pool, subject_id).await,
+        PermissionSubjectType::Group => db::permissions::find_group_name_by_id(pool, subject_id).await,
+    };
+    found.ok().flatten()
 }
 
 // ---------------- List ----------------
@@ -847,17 +902,57 @@ pub async fn get_or_create_household_group(
     db::permissions::find_or_create_group_by_name(pool, name).await
 }
 
+/// access/gate-group-membership — who may see and change a group's
+/// membership. Every grant made to a group follows its members, so
+/// adding someone is a permission grant on everything the group holds.
+///
+/// Groups carry no owner of their own; the managers are the instance
+/// administrators (`users.is_admin`). Order is load-bearing, and runs
+/// before any validation of the request body:
+/// - unknown group → 404;
+/// - administrator → allowed;
+/// - member without the right → 403 `INSUFFICIENT_ROLE_TO_MANAGE_GROUP`
+///   (for `Manage`), allowed (for `View`);
+/// - anyone else → the same 404 as an unknown group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupAccess {
+    View,
+    Manage,
+}
+
+pub async fn ensure_group_access(
+    pool: &PgPool,
+    caller_id: Uuid,
+    group_id: Uuid,
+    needed: GroupAccess,
+) -> Result<(), AppError> {
+    let not_found = || AppError::NotFound("Group not found".into());
+    if !db::permissions::find_group_by_id(pool, group_id).await? {
+        return Err(not_found());
+    }
+    if db::audit::is_admin(pool, caller_id).await? {
+        return Ok(());
+    }
+    if !db::permissions::is_group_member(pool, group_id, caller_id).await? {
+        return Err(not_found());
+    }
+    match needed {
+        GroupAccess::View => Ok(()),
+        GroupAccess::Manage => Err(AppError::Forbidden("INSUFFICIENT_ROLE_TO_MANAGE_GROUP".into())),
+    }
+}
+
 /// Add `(group_id, user_id)` to the membership table AND mirror into
-/// the in-memory graph. Returns true if the membership was new.
+/// the in-memory graph, if `caller_id` manages the group. Returns true
+/// if the membership was new.
 pub async fn add_household_member(
     pool: &PgPool,
     graph: &PermissionGraph,
+    caller_id: Uuid,
     group_id: Uuid,
     user_id: Uuid,
 ) -> Result<bool, AppError> {
-    if !db::permissions::find_group_by_id(pool, group_id).await? {
-        return Err(AppError::NotFound("Group not found".into()));
-    }
+    ensure_group_access(pool, caller_id, group_id, GroupAccess::Manage).await?;
     if !db::permissions::find_user_by_id(pool, user_id).await? {
         return Err(AppError::ValidationError("User not found".into()));
     }
@@ -867,27 +962,29 @@ pub async fn add_household_member(
 }
 
 /// Remove `(group_id, user_id)` from the membership table AND mirror
-/// into the in-memory graph. Returns true if a row was removed.
+/// into the in-memory graph, if `caller_id` manages the group. Returns
+/// true if a row was removed.
 pub async fn remove_household_member(
     pool: &PgPool,
     graph: &PermissionGraph,
+    caller_id: Uuid,
     group_id: Uuid,
     user_id: Uuid,
 ) -> Result<bool, AppError> {
+    ensure_group_access(pool, caller_id, group_id, GroupAccess::Manage).await?;
     let removed = db::permissions::delete_group_member(pool, group_id, user_id).await?;
     graph.remove_group_member(group_id, user_id).await;
     Ok(removed)
 }
 
-/// List a group's members for the household roster surface. Returns
-/// `(user_id, email)` pairs.
+/// List a group's members for the household roster surface, for its
+/// members and the administrators. Returns `(user_id, email)` pairs.
 pub async fn list_household_members(
     pool: &PgPool,
+    caller_id: Uuid,
     group_id: Uuid,
 ) -> Result<Vec<(Uuid, String)>, AppError> {
-    if !db::permissions::find_group_by_id(pool, group_id).await? {
-        return Err(AppError::NotFound("Group not found".into()));
-    }
+    ensure_group_access(pool, caller_id, group_id, GroupAccess::View).await?;
     db::permissions::list_group_members(pool, group_id).await
 }
 
@@ -943,9 +1040,11 @@ pub async fn backfill_orphan_owners(
 ///   (`can_guest_access`) AND a defence-in-depth expiry re-check (the
 ///   request could straddle the token's expiry boundary even though
 ///   the middleware already rejected expired tokens).
-/// - `Device` → fail-closed `false` (the Device arm lands in 4.5;
-///   until then a device-typed caller is denied, never silently
-///   granted).
+/// - `Device` (access/enforce-device-scope) → a restricted device's
+///   readable scope: the same parents walk over `scoped_blocks`, which
+///   `device_service::identity_for_device_token` fills with the
+///   device's allowlist already intersected with what its owner may
+///   read. A device without a scope reads nothing.
 ///
 /// Returns `Ok(())` on access; `AppError::NotFound("Block not found")`
 /// on deny (Gap #13 — a guest navigating outside scope sees the same
@@ -967,7 +1066,7 @@ pub async fn ensure_can_read(
                 .unwrap_or(false);
             in_scope && not_expired
         }
-        SubjectType::Device => false,
+        SubjectType::Device => device_can_read(graph, caller, block_id).await,
     };
     if allowed {
         Ok(())
@@ -976,10 +1075,32 @@ pub async fn ensure_can_read(
     }
 }
 
+async fn device_can_read(graph: &PermissionGraph, caller: &CallerIdentity, block_id: Uuid) -> bool {
+    caller.device_level == DeviceLevel::Restricted
+        && graph
+            .can_guest_access(caller.scoped_blocks.as_deref().unwrap_or(&[]), block_id)
+            .await
+}
+
+/// A restricted device writes only inside its writable databases
+/// (`allowed_databases`, already intersected with the databases its
+/// owner may edit) and only when it holds a write action. Which action
+/// a route needs is the middleware's job (`middleware::auth`); this is
+/// the object-level half.
+async fn device_can_write(graph: &PermissionGraph, caller: &CallerIdentity, block_id: Uuid) -> bool {
+    caller.device_level == DeviceLevel::Restricted
+        && caller.allowed_actions.as_ref().is_some_and(|a| !a.is_empty())
+        && graph
+            .can_guest_access(caller.allowed_databases.as_deref().unwrap_or(&[]), block_id)
+            .await
+}
+
 /// Role gate for any relation, with the Gap #13 discriminator: a user
 /// who can at least see the block learns it exists (403
 /// `INSUFFICIENT_ROLE`); anyone else gets the same 404 as a stranger.
-/// Guests only ever read (`Viewer`), inside their share scope.
+/// Guests only ever read (`Viewer`), inside their share scope. A
+/// restricted device may reach `Editor` inside its writable databases;
+/// elsewhere in its scope it gets 403 `READONLY_DEVICE`, outside 404.
 pub async fn ensure_role(
     graph: &PermissionGraph,
     caller: &CallerIdentity,
@@ -999,14 +1120,24 @@ pub async fn ensure_role(
                 Err(AppError::NotFound("Block not found".into()))
             }
         }
-        SubjectType::Guest | SubjectType::Device => Err(AppError::NotFound("Block not found".into())),
+        SubjectType::Device => {
+            if required <= Relation::Editor && device_can_write(graph, caller, block_id).await {
+                Ok(())
+            } else if device_can_read(graph, caller, block_id).await {
+                Err(AppError::Forbidden("READONLY_DEVICE".into()))
+            } else {
+                Err(AppError::NotFound("Block not found".into()))
+            }
+        }
+        SubjectType::Guest => Err(AppError::NotFound("Block not found".into())),
     }
 }
 
 /// Write-side authorization gate. `User` → `can_access(.., Editor)`.
 /// `Guest` → ALWAYS denied (read-only links, FR38) — returns the
 /// invisible-denial 404, never a 403 that would confirm existence.
-/// `Device` → fail-closed (4.5). Same 404-on-deny posture.
+/// `Device` → only inside its writable databases. Same 404-on-deny
+/// posture.
 #[allow(dead_code)]
 pub async fn ensure_can_write(
     graph: &PermissionGraph,
@@ -1016,7 +1147,7 @@ pub async fn ensure_can_write(
     let allowed = match caller.subject_type {
         SubjectType::User => graph.can_access(caller.subject_id, block_id, Relation::Editor).await,
         SubjectType::Guest => false,
-        SubjectType::Device => false,
+        SubjectType::Device => device_can_write(graph, caller, block_id).await,
     };
     if allowed {
         Ok(())

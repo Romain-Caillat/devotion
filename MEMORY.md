@@ -165,7 +165,9 @@ through `view_service::list_filtered_entries(pool, viewer, …)` or
 `compute_service::with_computed_values`, **after** hidden relations are
 stripped for that reader: a path that skips it drops the cells, a path
 that computes before stripping leaks rollup counts of entries the
-reader cannot see. Export and page history store raw values only.
+reader cannot see. Page history stores raw values only; the export's
+CSV carries the values computed for the exporting reader, its
+`devotion-blocks.json` stays raw.
 
 ### Backups outlive the database they protect
 
@@ -180,6 +182,14 @@ reader cannot see. Export and page history store raw values only.
   lists backups must ignore `.partial` and `.staging-*`.
 - Restore replaces a blank install (no blocks, no uploads) freely and
   needs `--force` otherwise; old uploads are moved aside, not deleted.
+
+### Semantic index lock order
+
+Collection row → entry rows (id order) → collection advisory lock →
+the entry's index rows; only the holder of an entry's row lock writes
+its `semantic_index` rows, and `semantic_index` has no FK to `blocks`
+(an FK's hidden `FOR KEY SHARE` deadlocked cell saves). Migration 016,
+"Concurrency", has the why; never break it from a new write path.
 
 ---
 
@@ -254,9 +264,12 @@ guest.
 
 The middleware (`middleware/auth.rs`) refuses any request without a
 valid identity unless its route is on `is_public` (auth, health
-probes, `GET /api/files/{id}`, GraphiQL in debug). **A new route is
-private unless added there.** Serving files is open only because
-`<img>` sends no header; `access/sign-file-urls` closes it.
+probes, first-run setup, device pairing, CalDAV (which authenticates
+itself with app passwords), GraphiQL in debug). **A new route is
+private unless added there.** Files are no longer public: they are
+served only through a short-lived signed URL (`docs/file-urls.md`).
+A restricted device reaches only the closed list in `device_route`:
+a new read route a wall needs must be added there too.
 
 Handlers take the `api::rest::access::Access` extractor and call
 `read` / `write` / `own` on the target block (plus `write` on a new
@@ -269,6 +282,8 @@ The two WebSocket routes (`/api/collab/{id}`, `/api/graphql/ws`)
 take the access token as `?access_token=` because the browser API
 cannot send headers. The frontend renews the 15-minute token every
 10 minutes so reconnects stay valid.
+
+**Group membership:** only `users.is_admin` adds/removes members (`ensure_group_access`, before body validation: non-member 404, member 403 `INSUFFICIENT_ROLE_TO_MANAGE_GROUP`); `/api/permissions*`, `/api/groups*`, `/api/users` are user-only (guests/devices 401); revoke is capped at the caller's own role like grant.
 
 ### Ordering constraint at boot
 

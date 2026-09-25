@@ -54,6 +54,28 @@ pub async fn create_page(
     Ok(block)
 }
 
+/// platform/import-existing-data — a page created directly under
+/// `parent_id` (a page, or a database entry, which is a page too), owned
+/// by its creator like any page. The parent must be an alive page;
+/// anything else is `NotFound`. Type check only: the caller has already
+/// checked it may write under the parent.
+pub async fn create_child_page(
+    pool: &PgPool,
+    parent_id: Uuid,
+    created_by: Uuid,
+    permission_graph: &PermissionGraph,
+) -> Result<BlockRow, AppError> {
+    let parent = blocks::get_block(pool, parent_id).await?;
+    if parent.block_type != BlockType::Page {
+        return Err(AppError::NotFound(format!("Block {parent_id} not found")));
+    }
+    let properties = BlockType::Page.default_properties();
+    let block = blocks::create_block(pool, "page", Some(parent_id), properties, DEFAULT_ENCRYPTION_TIER)
+        .await?;
+    maybe_set_owner(pool, Some(permission_graph), &block, Some(created_by)).await;
+    Ok(block)
+}
+
 /// Story 3.1 — create a top-level dashboard block. Mirrors `create_page`
 /// (single-line wrapper around `blocks::create_block` with the type
 /// string and default properties seed). Dashboards live in the unified
@@ -929,7 +951,7 @@ pub async fn permanent_delete_block(
     pool: &PgPool,
     id: Uuid,
     permission_graph: Option<&PermissionGraph>,
-) -> Result<(), AppError> {
+) -> Result<Vec<Uuid>, AppError> {
     let deleted = blocks::permanent_delete_block(pool, id).await?;
     for &gone in &deleted {
         if let Some(graph) = permission_graph {
@@ -950,7 +972,7 @@ pub async fn permanent_delete_block(
             );
         }
     }
-    Ok(())
+    Ok(deleted)
 }
 
 /// How many results a page search returns, counted after the caller's

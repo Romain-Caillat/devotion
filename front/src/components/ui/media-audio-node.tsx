@@ -8,12 +8,15 @@ import { useMediaState } from '@platejs/media/react';
 import { ResizableProvider } from '@platejs/resizable';
 import { PlateElement, withHOC } from 'platejs/react';
 
+import { useSignedMediaUrl } from '@/lib/fileUrls';
+
 import { Caption, CaptionTextarea } from './caption';
 
 export const AudioElement = withHOC(
   ResizableProvider,
   function AudioElement(props: PlateElementProps<TAudioElement>) {
     const { align = 'center', readOnly, unsafeUrl } = useMediaState();
+    const audio = useSignedMediaUrl<HTMLAudioElement>(unsafeUrl);
 
     return (
       <PlateElement {...props} className="mb-1">
@@ -22,7 +25,7 @@ export const AudioElement = withHOC(
           contentEditable={false}
         >
           <div className="h-16">
-            <audio className="size-full" src={unsafeUrl} controls />
+            <audio className="size-full" {...audio} controls />
           </div>
 
           <Caption style={{ width: '100%' }} align={align}>

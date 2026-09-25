@@ -1,7 +1,14 @@
 target
-node_modules
-front
+**/node_modules
+front/dist
+front/.vite
+front/.env*
 src-tauri
 uploads
 backups
 .env
+.env.*
+!.env.production.example
+.git
+.claude
+archive

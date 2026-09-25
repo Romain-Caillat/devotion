@@ -9,6 +9,7 @@ import { Image, ImagePlugin, useMediaState } from '@platejs/media/react';
 import { ResizableProvider, useResizableValue } from '@platejs/resizable';
 import { PlateElement, withHOC } from 'platejs/react';
 
+import { useSignedFileUrl } from '@/lib/fileUrls';
 import { cn } from '@/lib/utils';
 
 import { Caption, CaptionTextarea } from './caption';
@@ -24,6 +25,7 @@ export const ImageElement = withHOC(
   function ImageElement(props: PlateElementProps<TImageElement>) {
     const { align = 'center', focused, readOnly, selected } = useMediaState();
     const width = useResizableValue('width');
+    const src = useSignedFileUrl(props.element.url);
 
     const { isDragging, handleRef } = useDraggable({
       element: props.element,
@@ -46,6 +48,7 @@ export const ImageElement = withHOC(
               />
               <Image
                 ref={handleRef}
+                src={src}
                 className={cn(
                   'block w-full max-w-full cursor-pointer object-cover px-0',
                   'rounded-sm',

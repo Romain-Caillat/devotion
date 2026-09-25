@@ -16,7 +16,7 @@ import type {
   ViewType,
   WidgetType,
 } from './types'
-import { graphqlClient, setGuestToken } from './graphql'
+import { graphqlClient, setDeviceMode as setGraphqlDeviceMode, setGuestToken } from './graphql'
 import {
   BLOCK_QUERY,
   BLOCKS_BY_IDS_QUERY,
@@ -112,7 +112,24 @@ export function beginSessionRestore(): () => void {
   return () => end()
 }
 export async function waitForSession(): Promise<void> {
-  if (sessionRestore && !guestToken) await sessionRestore
+  if (sessionRestore && !guestToken && !deviceMode) await sessionRestore
+}
+
+/**
+ * access/register-devices — device mode. On a paired wall display the
+ * credential is an HttpOnly cookie script cannot read; requests opt into
+ * it with `X-Device: 1` and carry nothing else: never the user's Bearer
+ * (a signed-in owner on the same browser must not turn the wall into
+ * themselves), never a share token, and no refresh-and-retry on 401 (a
+ * 401 here means the device was revoked). `onInvalid` fires on
+ * `INVALID_DEVICE_TOKEN` so the wall can go blank.
+ */
+let deviceMode = false
+let onDeviceTokenInvalid: (() => void) | null = null
+export function setDeviceMode(on: boolean, onInvalid?: () => void): void {
+  deviceMode = on
+  onDeviceTokenInvalid = on ? (onInvalid ?? null) : null
+  setGraphqlDeviceMode(on)
 }
 let onShareTokenInvalid: (() => void) | null = null
 export function registerGuestToken(
@@ -161,6 +178,25 @@ export async function refreshRequest(
 
 export async function logoutRequest(): Promise<void> {
   await request<void>('/auth/logout', { method: 'POST' })
+}
+
+// ----------- platform/deploy-self-hosted — first-start setup ------------
+
+/** True on a fresh install: no account exists yet. */
+export async function getSetupStatus(): Promise<{ needs_setup: boolean }> {
+  return request<{ needs_setup: boolean }>('/setup')
+}
+
+/** Create the owner account with the one-time setup code. */
+export async function completeSetupRequest(
+  token: string,
+  email: string,
+  password: string,
+): Promise<{ user: AuthUser }> {
+  return request<{ user: AuthUser }>('/setup', {
+    method: 'POST',
+    body: { token, email, password },
+  })
 }
 
 /**
@@ -212,6 +248,9 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
    * the appropriate Content-Type with boundary).
    */
   body?: BodyInit | Record<string, unknown> | unknown[] | null
+  /** Send no credential at all (pairing a device: the code is the
+   *  grant, and a stale access token would only get it refused). */
+  anonymous?: boolean
 }
 
 /**
@@ -252,7 +291,7 @@ async function rawFetch(
   options: RequestOptions,
   accessTokenOverride?: string | null,
 ): Promise<Response> {
-  const { body: rawBody, headers: rawHeaders, ...rest } = options
+  const { body: rawBody, headers: rawHeaders, anonymous, ...rest } = options
   const headers = new Headers(rawHeaders)
   let body: BodyInit | null | undefined
 
@@ -265,6 +304,18 @@ async function rawFetch(
     if (!headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json')
     }
+  }
+  if (anonymous) {
+    return fetch(`${API_BASE}${url}`, { credentials: 'include', ...rest, headers, body })
+  }
+  if (deviceMode) {
+    headers.set('X-Device', '1')
+    return fetch(`${API_BASE}${url}`, {
+      credentials: 'include',
+      ...rest,
+      headers,
+      body,
+    })
   }
   const accessToken =
     accessTokenOverride !== undefined
@@ -365,8 +416,10 @@ async function fetchWithRefresh(url: string, options: RequestOptions): Promise<R
   // refresh promise so concurrent 401s share ONE refresh round-trip.
   // Defends against the N-parallel-refresh stampede where single-use
   // rotation would false-logout N-1 callers.
-  const isAuthEndpoint = url.startsWith('/auth/')
-  if (response.status === 401 && !isAuthEndpoint && authBridge) {
+  // Pairing is a sign-in of its own: a refused code is not an expired
+  // session, and a device has no session to refresh.
+  const isAuthEndpoint = url.startsWith('/auth/') || url === '/devices/pair'
+  if (response.status === 401 && !isAuthEndpoint && !deviceMode && authBridge) {
     const bridge = authBridge
     if (!inflightRefresh) {
       inflightRefresh = bridge.refresh().finally(() => {
@@ -430,6 +483,9 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
     // Signal `<GuestView>` so it can flip to the expired surface.
     if (code === 'INVALID_SHARE_TOKEN') {
       onShareTokenInvalid?.()
+    }
+    if (code === 'INVALID_DEVICE_TOKEN' && deviceMode) {
+      onDeviceTokenInvalid?.()
     }
     throw new ApiError(message, code, orphan, response.status)
   }
@@ -1081,6 +1137,9 @@ export interface FileMetadata {
   storagePath: string
   uploadedBy: string | null
   createdAt: string
+  /** Short-lived address to show the upload before a page references it. */
+  signedUrl: string
+  signedUrlExpiresAt: string
 }
 
 export function uploadFile(file: File): Promise<FileMetadata> {
@@ -1092,8 +1151,21 @@ export function uploadFile(file: File): Promise<FileMetadata> {
   })
 }
 
+/** The canonical address stored in content. Never served as is: render
+ *  through `useSignedFileUrl` (lib/fileUrls.ts). */
 export function fileUrl(id: string): string {
   return `${API_BASE}/files/${id}`
+}
+
+export interface BlockFileUrls {
+  /** File id → signed address. */
+  urls: Record<string, string>
+  expiresAt: string
+}
+
+/** Signed addresses for the uploads a block references. */
+export function blockFileUrls(blockId: string): Promise<BlockFileUrls> {
+  return request<BlockFileUrls>(`/blocks/${blockId}/file-urls`)
 }
 
 // =====================================================================
@@ -1317,6 +1389,100 @@ export async function downloadDataExport(): Promise<DataExport> {
 }
 
 // =====================================================================
+// platform/import-existing-data — bring a Notion export, a zip of notes,
+// a Markdown or a CSV file in. Preview first (nothing written), then run
+// with the column choices; the file is sent both times.
+// =====================================================================
+
+export type ImportColumnType =
+  | 'text'
+  | 'number'
+  | 'date'
+  | 'boolean'
+  | 'select'
+  | 'multi-select'
+  | 'file'
+
+export interface ImportColumnPreview {
+  index: number
+  name: string
+  inferredType: ImportColumnType
+  /** What the import will do with the options sent: a type, or skip. */
+  type: ImportColumnType | 'skip'
+  samples: string[]
+}
+
+export interface ImportDatabasePreview {
+  key: string
+  title: string
+  path: string
+  rows: number
+  titleColumn: number
+  columns: ImportColumnPreview[]
+}
+
+export interface ImportTreeNode {
+  title: string
+  kind: 'page' | 'database'
+  rows: number
+  children: ImportTreeNode[]
+}
+
+export interface ImportProblem {
+  path: string
+  message: string
+}
+
+export interface ImportPreview {
+  format: 'notion' | 'archive' | 'markdown' | 'csv'
+  pages: number
+  entries: number
+  files: number
+  alreadyImported: number
+  tree: ImportTreeNode[]
+  treeTruncated: boolean
+  databases: ImportDatabasePreview[]
+  problems: ImportProblem[]
+}
+
+export interface ImportOptions {
+  databases: Record<
+    string,
+    {
+      titleColumn?: number
+      columns: { index: number; type: ImportColumnType | 'skip' }[]
+    }
+  >
+}
+
+export interface ImportReport {
+  created: { pages: number; databases: number; entries: number; files: number }
+  alreadyImported: number
+  problems: ImportProblem[]
+  moreProblems: number
+  /** Top-level pages and databases of the import. */
+  roots: string[]
+}
+
+function importForm(file: File, options?: ImportOptions): FormData {
+  const form = new FormData()
+  if (options) form.append('options', JSON.stringify(options))
+  form.append('file', file)
+  return form
+}
+
+export function previewImport(file: File, options?: ImportOptions): Promise<ImportPreview> {
+  return request<ImportPreview>('/import/preview', {
+    method: 'POST',
+    body: importForm(file, options),
+  })
+}
+
+export function runImport(file: File, options: ImportOptions): Promise<ImportReport> {
+  return request<ImportReport>('/import', { method: 'POST', body: importForm(file, options) })
+}
+
+// =====================================================================
 // editor/restore-page-history — earlier versions of a page or entry.
 // Restoring has no endpoint of its own: it goes through the editor and
 // the ordinary saves (see PageView).
@@ -1361,4 +1527,190 @@ export function listPageHistory(pageId: string): Promise<PageRevisionSummary[]> 
 
 export function getPageRevision(pageId: string, revisionId: string): Promise<PageRevision> {
   return request<PageRevision>(`/blocks/${pageId}/history/${revisionId}`)
+}
+
+// ----------- access/register-devices ------------
+
+export type DeviceKind = 'trusted' | 'restricted'
+/** Write actions a restricted device may hold on its databases. */
+export type DeviceAction = 'create_entry' | 'update_entry'
+
+export interface Device {
+  id: string
+  name: string
+  kind: DeviceKind
+  allowedDatabases: string[]
+  allowedDashboards: string[]
+  allowedActions: DeviceAction[]
+  /** `pending` — waiting for its link; `expired` — the link ran out. */
+  status: 'pending' | 'expired' | 'paired'
+  pairingExpiresAt: string | null
+  lastSeenAt: string | null
+  createdAt: string
+}
+
+export interface NewDeviceInput {
+  name: string
+  kind: DeviceKind
+  allowedDatabases?: string[]
+  allowedDashboards?: string[]
+  allowedActions?: DeviceAction[]
+}
+
+export interface DevicePairing {
+  device: Device
+  /** Open on the new device; shown once. */
+  pairingUrl: string
+  pairingExpiresAt: string | null
+}
+
+export function listDevices(): Promise<Device[]> {
+  return request<Device[]>('/devices')
+}
+
+export function registerDevice(input: NewDeviceInput): Promise<DevicePairing> {
+  return request<DevicePairing>('/devices', { method: 'POST', body: { ...input } })
+}
+
+export function renameDevice(id: string, name: string): Promise<Device> {
+  return request<Device>(`/devices/${id}`, { method: 'PATCH', body: { name } })
+}
+
+export function revokeDevice(id: string): Promise<void> {
+  return request<void>(`/devices/${id}`, { method: 'DELETE' })
+}
+
+export function renewDevicePairing(id: string): Promise<DevicePairing> {
+  return request<DevicePairing>(`/devices/${id}/pairing`, { method: 'POST' })
+}
+
+export type PairResult =
+  | ({ kind: 'trusted' } & LoginResponse)
+  | { kind: 'restricted'; deviceId: string; name: string }
+
+/** Exchange a pairing code for this device's credential. A trusted
+ *  device gets a normal session (refresh cookie); a restricted one its
+ *  device cookie. */
+export function pairDevice(code: string): Promise<PairResult> {
+  return request<PairResult>('/devices/pair', {
+    method: 'POST',
+    body: { code },
+    anonymous: true,
+  })
+}
+
+/** Forget this browser's device cookie. Revokes nothing. */
+export function unpairDevice(): Promise<void> {
+  return request<void>('/devices/unpair', { method: 'POST', anonymous: true })
+}
+
+export interface DeviceSelf {
+  id: string
+  name: string
+  allowedActions: DeviceAction[]
+  dashboards: { id: string; title: string }[]
+}
+
+/** The paired device's own view of itself (device mode only). */
+export function getDeviceSelf(): Promise<DeviceSelf> {
+  return request<DeviceSelf>('/devices/me')
+}
+
+// =====================================================================
+// access/build-audit-log — the security journal (administrators only;
+// anyone else gets 404).
+// =====================================================================
+
+export type AuditCategory = 'sign_in' | 'permissions' | 'sharing' | 'data' | 'system' | 'devices'
+
+export interface AuditEntry {
+  id: number
+  occurredAt: string
+  event: string
+  category: AuditCategory | null
+  /** 'user' | 'guest' | 'device' | 'system' | 'anonymous' (failed sign-in). */
+  actorType: string
+  actorId: string | null
+  actorLabel: string | null
+  objectId: string | null
+  /** Present only for an object the reader may open. */
+  objectTitle: string | null
+  details: Record<string, unknown>
+}
+
+export interface AuditPage {
+  entries: AuditEntry[]
+  /** Cursor for the next (older) page; null at the end. */
+  nextBefore: number | null
+}
+
+export interface AuditFilters {
+  category?: AuditCategory
+  actor?: string
+  object?: string
+  /** ISO timestamps; `to` is exclusive. */
+  from?: string
+  to?: string
+  before?: number
+  limit?: number
+}
+
+export function listAuditEvents(filters: AuditFilters = {}): Promise<AuditPage> {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== '') params.set(key, String(value))
+  }
+  const qs = params.toString()
+  return request<AuditPage>(`/audit${qs ? `?${qs}` : ''}`)
+}
+
+// =====================================================================
+// global-query/rebuild-index — rebuild the search index, follow progress.
+// =====================================================================
+
+export interface SemanticIndexStatus {
+  running: boolean
+  /** 0 to 1. */
+  progress: number
+  startedAt: string | null
+  finishedAt: string | null
+  /** The last run failed (details in the server log). */
+  failed: boolean
+}
+
+export function getSemanticIndexStatus(): Promise<SemanticIndexStatus> {
+  return request<SemanticIndexStatus>('/semantic-index/status')
+}
+
+/** Starts a rebuild, or joins the one already running. */
+export function rebuildSemanticIndex(): Promise<SemanticIndexStatus> {
+  return request<SemanticIndexStatus>('/semantic-index/rebuild', { method: 'POST' })
+}
+
+// =====================================================================
+// calendar-server/serve-caldav — app passwords for calendar apps.
+// =====================================================================
+
+export interface AppPassword {
+  id: string
+  name: string
+  createdAt: string
+  lastUsedAt: string | null
+}
+
+/** Returned once at creation: `password` cannot be read again. */
+export interface CreatedAppPassword extends AppPassword {
+  password: string
+}
+
+export function listAppPasswords(): Promise<AppPassword[]> {
+  return request<AppPassword[]>('/app-passwords')
+}
+
+export function createAppPassword(name: string): Promise<CreatedAppPassword> {
+  return request<CreatedAppPassword>('/app-passwords', { method: 'POST', body: { name } })
+}
+
+export function revokeAppPassword(id: string): Promise<void> {
+  return request<void>(`/app-passwords/${id}`, { method: 'DELETE' })
 }
