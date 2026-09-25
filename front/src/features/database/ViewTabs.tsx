@@ -78,92 +78,90 @@ function presentationHint(viewType: ViewType, schema: Property[]): string | unde
  * `databases/manage-named-views` — the strip of named views of one
  * database. One tab per view, in the database's order; any number of
  * views, several of the same presentation included. The "+" menu adds a
- * view in any presentation; each tab's menu renames, duplicates, moves
- * and deletes it.
+ * view in any presentation; the options menu renames, duplicates, moves
+ * and deletes the open view (double-clicking a tab also renames it).
  */
 export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: ViewTabsProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<Block | null>(null)
+  const activeIndex = views.findIndex((v) => v.id === activeViewId)
+  const active = activeIndex >= 0 ? views[activeIndex] : null
+  const renaming = renamingId ? (views.find((v) => v.id === renamingId) ?? null) : null
 
+  // The tab list holds tabs only (ARIA: a tablist owns nothing but
+  // tabs); the options menu, the rename field and "+" sit after it and
+  // act on the open view.
   return (
     <div className="flex min-w-0 items-center gap-0.5">
       <Tabs value={activeViewId} onValueChange={(v) => onSelect(String(v))}>
         <TabsList variant="line" className="h-8" aria-label="Database views">
-          {views.map((view, index) => {
+          {views.map((view) => {
             const viewType = parseViewConfig(view.properties).viewType
             const Icon = VIEW_TYPE_ICONS[viewType]
-            const name = viewName(view)
-            if (renamingId === view.id && actions) {
-              return (
-                <RenameInput
-                  key={view.id}
-                  initial={name}
-                  onDone={(next) => {
-                    setRenamingId(null)
-                    if (next !== null && next !== name) actions.onRename(view, next)
-                  }}
-                />
-              )
-            }
             return (
-              <span key={view.id} className="group/tab inline-flex items-center">
-                <TabsTrigger
-                  value={view.id}
-                  title={presentationHint(viewType, schema)}
-                  className="gap-1.5 px-2.5 text-xs"
-                  onDoubleClick={actions ? () => setRenamingId(view.id) : undefined}
-                >
-                  <Icon size={13} aria-hidden />
-                  <span className="max-w-[160px] truncate">{name}</span>
-                </TabsTrigger>
-                {actions && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      type="button"
-                      aria-label={`Options for view ${name}`}
-                      className={
-                        view.id === activeViewId
-                          ? 'rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring'
-                          : 'rounded p-0.5 text-muted-foreground opacity-0 hover:bg-muted hover:text-foreground focus:opacity-100 focus:outline-none focus:ring-1 focus:ring-ring group-hover/tab:opacity-100'
+              <TabsTrigger
+                key={view.id}
+                value={view.id}
+                title={presentationHint(viewType, schema)}
+                className="gap-1.5 px-2.5 text-xs"
+                onDoubleClick={
+                  actions
+                    ? () => {
+                        onSelect(view.id)
+                        setRenamingId(view.id)
                       }
-                    >
-                      <MoreHorizontal size={13} aria-hidden />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start" className="min-w-[160px]">
-                      <DropdownMenuItem onClick={() => setRenamingId(view.id)}>
-                        Rename
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => actions.onDuplicate(view)}>
-                        Duplicate
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        disabled={index === 0}
-                        onClick={() => actions.onMove(view, -1)}
-                      >
-                        Move left
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        disabled={index === views.length - 1}
-                        onClick={() => actions.onMove(view, 1)}
-                      >
-                        Move right
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        variant="destructive"
-                        disabled={views.length <= 1}
-                        onClick={() => setPendingDelete(view)}
-                      >
-                        Delete
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-              </span>
+                    : undefined
+                }
+              >
+                <Icon size={13} aria-hidden />
+                <span className="max-w-[160px] truncate">{viewName(view)}</span>
+              </TabsTrigger>
             )
           })}
         </TabsList>
       </Tabs>
+      {actions && renaming && (
+        <RenameInput
+          key={renaming.id}
+          initial={viewName(renaming)}
+          onDone={(next) => {
+            setRenamingId(null)
+            if (next !== null && next !== viewName(renaming)) actions.onRename(renaming, next)
+          }}
+        />
+      )}
+      {actions && active && !renaming && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            type="button"
+            aria-label={`Options for view ${viewName(active)}`}
+            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+          >
+            <MoreHorizontal size={14} aria-hidden />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="min-w-[160px]">
+            <DropdownMenuItem onClick={() => setRenamingId(active.id)}>Rename</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => actions.onDuplicate(active)}>Duplicate</DropdownMenuItem>
+            <DropdownMenuItem disabled={activeIndex === 0} onClick={() => actions.onMove(active, -1)}>
+              Move left
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={activeIndex === views.length - 1}
+              onClick={() => actions.onMove(active, 1)}
+            >
+              Move right
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={views.length <= 1}
+              onClick={() => setPendingDelete(active)}
+            >
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       {actions && (
         <DropdownMenu>
           <DropdownMenuTrigger
