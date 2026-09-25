@@ -1,7 +1,8 @@
 //! global-query/maintain-semantic-index — SQL adapter for the derived
 //! `semantic_index` table. The table is maintained by a trigger on
 //! `blocks` (migration 016, which documents the extraction rule); this
-//! module only reads it and drives the rebuild, one batch at a time.
+//! module reads it (global-query/query-across-databases) and drives the
+//! rebuild, one batch at a time.
 
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, QueryBuilder};
@@ -9,13 +10,8 @@ use uuid::Uuid;
 
 use crate::error::AppError;
 
-// Items marked `allow(dead_code)` form the read path. It has no HTTP
-// caller until global-query/query-across-databases, so the binary
-// target sees them unused; the library and its tests use them.
-
 /// One indexed value. `value_number` is the NUMERIC rendered as text so
 /// no float ever touches an amount.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
 pub struct IndexRow {
     pub block_id: Uuid,
@@ -27,73 +23,151 @@ pub struct IndexRow {
     pub value_date: Option<DateTime<Utc>>,
 }
 
-/// Bounds on the typed value columns. Every bound is optional; the
-/// caller has already validated them.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Default)]
-pub struct ValueBounds {
-    pub date_from: Option<DateTime<Utc>>,
-    pub date_before: Option<DateTime<Utc>>,
-    /// Decimal strings, cast to NUMERIC in SQL.
-    pub number_min: Option<String>,
-    pub number_max: Option<String>,
-    pub text_equals: Option<String>,
+/// A comparison on an ordered value column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CmpOp {
+    Eq,
+    Ne,
+    Lt,
+    Lte,
+    Gt,
+    Gte,
 }
 
-#[allow(dead_code)]
+impl CmpOp {
+    fn sql(self) -> &'static str {
+        match self {
+            CmpOp::Eq => " = ",
+            CmpOp::Ne => " <> ",
+            CmpOp::Lt => " < ",
+            CmpOp::Lte => " <= ",
+            CmpOp::Gt => " > ",
+            CmpOp::Gte => " >= ",
+        }
+    }
+}
+
+/// A comparison on the text column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextOp {
+    Eq,
+    Ne,
+    /// Case-insensitive substring.
+    Contains,
+}
+
+/// One condition on the typed value of an index row. A condition on a
+/// column only matches rows that hold a value in that column: a date
+/// condition never matches an amount. Every condition of a query must
+/// hold. The caller has already validated the values.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Condition {
+    Date(CmpOp, DateTime<Utc>),
+    /// Decimal string, cast to NUMERIC in SQL.
+    Number(CmpOp, String),
+    Text(TextOp, String),
+}
+
 const ROW_COLUMNS: &str = "block_id, collection_id, property, tag, value_text, \
      value_number::text AS value_number, value_date";
 
-/// Index rows for `tag` inside `collections`, matching `bounds`, in a
-/// stable order, at most `limit`.
-#[allow(dead_code)]
+/// Index rows for any of `tags` inside `collections`, matching every
+/// condition, in a stable order (date, then number, then text), at
+/// most `limit`.
 pub async fn query<'e, E>(
     executor: E,
-    tag: &str,
+    tags: &[&str],
     collections: &[Uuid],
-    bounds: &ValueBounds,
+    conditions: &[Condition],
     limit: i64,
 ) -> Result<Vec<IndexRow>, AppError>
 where
     E: sqlx::PgExecutor<'e>,
 {
     let mut qb: QueryBuilder<Postgres> = QueryBuilder::new(format!(
-        "SELECT {ROW_COLUMNS} FROM semantic_index WHERE tag = "
+        "SELECT {ROW_COLUMNS} FROM semantic_index WHERE tag = ANY("
     ));
-    qb.push_bind(tag);
-    qb.push(" AND collection_id = ANY(");
+    qb.push_bind(tags.iter().map(|t| t.to_string()).collect::<Vec<_>>());
+    qb.push(") AND collection_id = ANY(");
     qb.push_bind(collections);
     qb.push(")");
-    if let Some(from) = bounds.date_from {
-        qb.push(" AND value_date >= ").push_bind(from);
-    }
-    if let Some(before) = bounds.date_before {
-        qb.push(" AND value_date < ").push_bind(before);
-    }
-    if let Some(min) = &bounds.number_min {
-        qb.push(" AND value_number >= ").push_bind(min.clone()).push("::numeric");
-    }
-    if let Some(max) = &bounds.number_max {
-        qb.push(" AND value_number <= ").push_bind(max.clone()).push("::numeric");
-    }
-    if let Some(text) = &bounds.text_equals {
-        // The prefix comparison lets the planner use the text index;
-        // the full comparison keeps the match exact.
-        qb.push(" AND left(value_text, 200) = left(")
-            .push_bind(text.clone())
-            .push(", 200) AND value_text = ")
-            .push_bind(text.clone());
+    for c in conditions {
+        match c {
+            Condition::Date(op, v) => {
+                qb.push(" AND value_date").push(op.sql()).push_bind(*v);
+            }
+            Condition::Number(op, v) => {
+                qb.push(" AND value_number")
+                    .push(op.sql())
+                    .push_bind(v.clone())
+                    .push("::numeric");
+            }
+            Condition::Text(TextOp::Eq, v) => {
+                // The prefix comparison lets the planner use the text
+                // index; the full comparison keeps the match exact.
+                qb.push(" AND left(value_text, 200) = left(")
+                    .push_bind(v.clone())
+                    .push(", 200) AND value_text = ")
+                    .push_bind(v.clone());
+            }
+            Condition::Text(TextOp::Ne, v) => {
+                qb.push(" AND value_text <> ").push_bind(v.clone());
+            }
+            Condition::Text(TextOp::Contains, v) => {
+                // Same escaping as `db::blocks::search_pages` (MEMORY,
+                // "LIKE escaping must be mirrored exactly"): `100%`
+                // matches a literal `%`, it never widens the match.
+                let escaped = v.replace('\\', r"\\").replace('%', r"\%").replace('_', r"\_");
+                qb.push(" AND value_text ILIKE ")
+                    .push_bind(format!("%{escaped}%"))
+                    .push(" ESCAPE '\\'");
+            }
+        }
     }
     qb.push(
         " ORDER BY value_date ASC NULLS LAST, value_number ASC NULLS LAST, \
-         value_text ASC NULLS LAST, block_id, property LIMIT ",
+         value_text ASC NULLS LAST, block_id, property, tag LIMIT ",
     );
     qb.push_bind(limit);
     Ok(qb.build_query_as::<IndexRow>().fetch_all(executor).await?)
 }
 
+/// `(id, parent id, title)` of the alive blocks among `ids`. No batch
+/// cap: an internal lookup for a response its caller filters.
+pub async fn alive_titles(
+    pool: &PgPool,
+    ids: &[Uuid],
+) -> Result<Vec<(Uuid, Option<Uuid>, Option<String>)>, AppError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as(
+        "SELECT id, parent_id, properties->>'title' FROM blocks WHERE id = ANY($1) AND alive",
+    )
+    .bind(ids)
+    .fetch_all(pool)
+    .await?)
+}
+
+/// `(id, properties)` of these alive collections, in id order.
+pub async fn alive_collection_properties(
+    pool: &PgPool,
+    ids: &[Uuid],
+) -> Result<Vec<(Uuid, serde_json::Value)>, AppError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as(
+        "SELECT id, properties FROM blocks \
+         WHERE id = ANY($1) AND type = 'collection' AND alive ORDER BY id",
+    )
+    .bind(ids)
+    .fetch_all(pool)
+    .await?)
+}
+
 /// Every row of the index for these entries, in a canonical order.
-#[allow(dead_code)]
+#[allow(dead_code)] // tests and diagnostics only
 pub async fn rows_for_blocks(pool: &PgPool, block_ids: &[Uuid]) -> Result<Vec<IndexRow>, AppError> {
     Ok(sqlx::query_as::<_, IndexRow>(&format!(
         "SELECT {ROW_COLUMNS} FROM semantic_index WHERE block_id = ANY($1) \
