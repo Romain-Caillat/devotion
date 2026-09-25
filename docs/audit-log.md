@@ -17,6 +17,9 @@ events, readable by instance administrators only.
 | `permanently_deleted` | a trashed item is hard-deleted (all deleted ids in `details`) | the caller | the root id |
 | `backup_restored` | `devotion-server restore` succeeds | `system` | — |
 | `audit_purged` | the retention purge removed events | `system` | — |
+| `device_registered` / `device_revoked` | the owner registers / revokes a device (name, kind, actions in `details`) | the user | the device id |
+| `device_paired` | a pairing code is used; a trusted device is a sign-in of its owner | `device` (restricted) or the owner (trusted) | the device id (restricted) |
+| `app_password_created` / `app_password_revoked` | a calendar app password is minted (name only) / revoked | the user | the app password id |
 
 Refresh-token rotations are not recorded (one every ten minutes per
 open tab). Device events are not recorded yet.
