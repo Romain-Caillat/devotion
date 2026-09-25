@@ -39,6 +39,9 @@ interface DashboardViewProps {
    * `false`; existing `/dashboard/:id` callers keep their behaviour.
    */
   wallMode?: boolean
+  /** access/register-devices — a read-only wall display: no quick-add
+   *  in list widgets. Default `false`. */
+  readOnly?: boolean
   /** Story 4.4 — block id override for the guest surface (no `:id`
    *  route param under `/share/:token`). */
   blockId?: string
@@ -68,6 +71,7 @@ interface DashboardViewProps {
 export function DashboardView({
   onPageUpdated,
   wallMode = false,
+  readOnly = false,
   blockId,
 }: DashboardViewProps = {}) {
   const { id: routeId } = useParams<{ id: string }>()
@@ -561,6 +565,7 @@ export function DashboardView({
           editMode={editMode}
           onGeometryChange={handleGeometryChange}
           wallMode={wallMode}
+          readOnly={readOnly}
         />
         {id && !wallMode && (
           <ShareDialog

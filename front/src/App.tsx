@@ -34,6 +34,8 @@ import { rememberReadableBlocks } from '@/lib/readableBlocks'
 import { RouteFallback } from '@/components/RouteFallback'
 import { BackupStatusIndicator } from '@/features/backups/BackupStatusIndicator'
 import { ExportDataButton } from '@/features/export/ExportDataButton'
+import { DeviceHome, DevicesButton, DeviceWall, PairDeviceRoute } from '@/features/devices'
+import { getPairedDevice } from '@/lib/pairedDevice'
 
 // Story 3.1 (AC6) — route-level code-splitting. The four heaviest views
 // (PageView pulls Plate, DatabaseView pulls @tanstack/react-virtual + 5
@@ -472,6 +474,7 @@ function Layout() {
           <>
             <BackupStatusIndicator />
             <ExportDataButton />
+            <DevicesButton pages={pages} />
           </>
         }
       />
@@ -628,6 +631,18 @@ function Layout() {
   )
 }
 
+/** `/wall/:id`: through the device's access on a paired display,
+ *  through the signed-in user's everywhere else. */
+function WallRoute() {
+  const wall = (readOnly: boolean) => (
+    <Suspense fallback={<RouteFallback />}>
+      <WallView readOnly={readOnly} />
+    </Suspense>
+  )
+  if (getPairedDevice()) return <DeviceWall wall={wall} />
+  return <RequireAuth>{wall(false)}</RequireAuth>
+}
+
 function App() {
   return (
     <BrowserRouter>
@@ -640,19 +655,14 @@ function App() {
          *  <Sidebar> / <SearchPalette> / Cmd+/+K key handlers never
          *  mount on the wall surface. Route specificity wins; the
          *  catch-all `/*` below still owns every other path.
-         *  The server refuses anonymous reads, so the wall asks for a
-         *  sign-in (once: the refresh cookie lasts 90 days) until
-         *  access/register-devices gives it a device token. */}
-        <Route
-          path="/wall/:id"
-          element={
-            <RequireAuth>
-              <Suspense fallback={<RouteFallback />}>
-                <WallView />
-              </Suspense>
-            </RequireAuth>
-          }
-        />
+         *  A paired wall display opens it with its own device access
+         *  (access/register-devices); anyone else signs in. */}
+        <Route path="/wall/:id" element={<WallRoute />} />
+        {/* access/register-devices — chromeless and public: the new
+         *  device opens the owner's pairing link; a paired display's
+         *  home picks its dashboard. */}
+        <Route path="/pair/:code" element={<PairDeviceRoute />} />
+        <Route path="/device" element={<DeviceHome />} />
         {/* Story 4.4 — PUBLIC guest surface (no <RequireAuth>): no
          *  account needed to open a shared link. Sibling-of-`/*` so
          *  <Layout>'s sidebar / search / auth-redirect never mount.
