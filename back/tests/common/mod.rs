@@ -18,11 +18,16 @@ use sqlx::PgPool;
 /// is generous.
 pub const MAX_TEST_BODY: usize = 1024 * 1024;
 
-/// Connect to the test database, run migrations, and hand back a pool.
-/// Returns `None` when `DATABASE_URL` is not set so CI environments
-/// without a Postgres instance can mark the suite as *skipped* rather
-/// than failed. The `suite_name` only affects the skip log line so a
-/// human reading CI output knows which file reported the skip.
+/// Connect to the dedicated test database, run migrations, and hand
+/// back a pool. The URL comes from `TEST_DATABASE_URL` only — never
+/// `DATABASE_URL` — so a `cargo test` run with the dev `.env` loaded
+/// (bacon's test job, a shell that sourced it) cannot write into the
+/// developer's workspace. The database is created on first use.
+///
+/// Returns `None` when `TEST_DATABASE_URL` is not set so environments
+/// without a Postgres instance mark the suite as *skipped* rather than
+/// failed. The `suite_name` only affects the skip log line so a human
+/// reading the output knows which file reported the skip.
 ///
 /// File-specific cleanup (`DELETE FROM blocks WHERE ...`) is NOT done
 /// here: blocks_test uses a DELETE-based isolation strategy, whereas
@@ -30,23 +35,38 @@ pub const MAX_TEST_BODY: usize = 1024 * 1024;
 /// wipe in-flight concurrent rows. Each test file handles its own
 /// cleanup after calling `connect_pool`.
 pub async fn connect_pool(suite_name: &str) -> Option<PgPool> {
-    let database_url = match std::env::var("DATABASE_URL") {
+    let database_url = match std::env::var("TEST_DATABASE_URL") {
         Ok(url) => url,
         Err(_) => {
-            eprintln!("⚠ DATABASE_URL not set — SKIPPING {} integration tests", suite_name);
+            eprintln!("⚠ TEST_DATABASE_URL not set — SKIPPING {} integration tests", suite_name);
             return None;
         }
     };
+    ensure_database(&database_url).await;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&database_url)
         .await
-        .expect("Failed to connect to database");
+        .expect("Failed to connect to test database");
     sqlx::migrate!("./migrations")
         .run(&pool)
         .await
         .expect("Failed to run migrations");
     Some(pool)
+}
+
+/// Create the test database if it does not exist yet. Tests inside one
+/// binary run in parallel, so a concurrent creator may win the race:
+/// a failed CREATE is fine as long as the database exists afterwards.
+async fn ensure_database(url: &str) {
+    use sqlx::migrate::MigrateDatabase;
+    if sqlx::Postgres::database_exists(url).await.unwrap_or(false) {
+        return;
+    }
+    if let Err(e) = sqlx::Postgres::create_database(url).await {
+        let exists = sqlx::Postgres::database_exists(url).await.unwrap_or(false);
+        assert!(exists, "Failed to create test database: {e}");
+    }
 }
 
 /// Consume an axum response's body and decode it as JSON. Uses
