@@ -4,7 +4,7 @@ import { MarkdownPlugin } from '@platejs/markdown';
 import type { Value } from 'platejs';
 
 import { Editor, EditorContainer } from '@/components/ui/editor';
-import { flush, queueSave } from '@/lib/saveQueue';
+import { flush, queueSave, serializeField } from '@/lib/saveQueue';
 import { DevotionEditorKit } from './plate-editor-kit';
 import { YjsPlugin, buildProviderConfig } from './CollabKit';
 
@@ -166,7 +166,12 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
     const queueContent = useCallback(
       (value: Value) => {
         queueSave(
-          { blockId: pageId, field: 'content', value, base: lastSavedRef.current },
+          {
+            blockId: pageId,
+            field: 'content',
+            value,
+            base: serializeField('content', JSON.parse(lastSavedRef.current || '[]')),
+          },
           {
             onSaved: (_block, sent) => {
               lastSavedRef.current = JSON.stringify(sent);

@@ -24,6 +24,14 @@ const STORE = 'devotion:pending-edits:user-1'
 const stored = () => JSON.parse(localStorage.getItem(STORE) ?? '{}')
 const block = (properties: Record<string, unknown>) => ({ id: 'p1', properties })
 
+describe('serializeField', () => {
+  it('ignores key order, which the database does not keep', () => {
+    expect(serializeField('content', [{ type: 'p', id: 'x' }])).toBe(
+      serializeField('content', [{ id: 'x', type: 'p' }]),
+    )
+  })
+})
+
 describe('saveQueue', () => {
   beforeEach(() => {
     vi.useFakeTimers()

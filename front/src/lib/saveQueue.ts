@@ -48,9 +48,19 @@ const MAX_RETRY_DELAY = 60_000
 type Key = string
 const keyOf = (blockId: string, field: SaveField): Key => `${blockId}:${field}`
 
+/** JSON with object keys sorted: PostgreSQL's JSONB reorders keys, so
+ *  what the server sends back must compare equal to what was sent. */
+function stableStringify(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  )
+}
+
 /** Canonical form used to compare values across devices and reloads. */
 export function serializeField(field: SaveField, value: unknown): string {
-  return JSON.stringify(value ?? (field === 'content' ? [] : ''))
+  return stableStringify(value ?? (field === 'content' ? [] : ''))
 }
 
 let userId: string | null = null
