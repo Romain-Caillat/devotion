@@ -151,7 +151,54 @@ sidebar shows when the last one succeeded. Details, and how to restore:
   fails does not help.
 - Make one now: `docker compose exec server devotion-server backup`.
 
-## 7. Update to a new version
+## 7. Folders the server writes to
+
+The server does not run as an administrator inside its container: it
+runs as a dedicated user, **uid 10001**. It writes to two places only:
+
+- the `uploads` volume (uploaded files), which Docker manages;
+- the backup folder (`./backups`, or `DEVOTION_BACKUP_HOST_DIR`), a
+  folder of this machine.
+
+The install script hands both to that user. To do it by hand (after a
+manual install, after pointing `DEVOTION_BACKUP_HOST_DIR` at a new
+folder, or once when updating from a version that ran as root):
+
+```bash
+docker compose run --rm --no-deps --user root --entrypoint chown server \
+  -R 10001:10001 /data/uploads /backups
+docker compose up -d
+```
+
+- Symptoms that it is needed: uploads fail, the sidebar says the backup
+  failed, or `docker compose logs server` shows `Permission denied`.
+- **Network share (NAS, SMB, NFS)** as backup folder: it may refuse the
+  command above. Mount it so uid 10001 can write, e.g. with the
+  `uid=10001,gid=10001` options of an SMB mount, or give the folder to
+  uid 10001 on the NAS itself.
+- The backup files then belong to uid 10001. Copy them elsewhere with
+  `sudo cp`, or let the NAS or the sync tool do it. They are encrypted
+  either way.
+
+## 8. Desktop and phone apps
+
+The Devotion apps for macOS, Windows, Linux, iOS and Android talk to
+your server directly. On first launch they ask for the server address:
+type the same address as in the browser (`devotion.example.org`). The
+app checks that a Devotion server answers there, then shows the sign-in
+screen. *Change server* on the sign-in screen goes back to that
+question.
+
+- The address must be `https://`. On a home network, the device must
+  trust the local certificate first (step 5).
+- The server accepts the apps because `DEVOTION_APP_ORIGINS` in `.env`
+  lists them (the default). Leave it empty to allow the web app only.
+  This opens nothing by itself: every request still needs a signed-in
+  account, and the apps never receive the browser's session cookie.
+- The app keeps its sign-in on the device, so it stays signed in after a
+  restart. *Sign out* ends that session on the server as well.
+
+## 9. Update to a new version
 
 Updates keep your data: pages, files and settings live in Docker
 volumes that survive rebuilds. The database is upgraded automatically
@@ -174,7 +221,11 @@ docker compose up -d --build --wait
 
 Then check that `https://<address>/api/ready` shows the new version.
 
-## 8. Roll back
+Coming from a version whose server ran as root (before the server got
+its own user)? Run the command of "Folders the server writes to" once,
+after step 4.
+
+## 10. Roll back
 
 A new version may change the database format, and an older version
 refuses to start on a database a newer one has changed. So rolling back
@@ -198,7 +249,7 @@ If the old images were removed (or `DEVOTION_VERSION` was left at
 `local`), `docker compose up -d --build --wait` rebuilds them from the
 checked-out version.
 
-## 9. Everyday commands
+## 11. Everyday commands
 
 | To… | Run |
 |---|---|
@@ -216,7 +267,7 @@ removes the volumes). Plain `docker compose down` is safe.
 | Service | Role | Reachable from |
 |---|---|---|
 | `web` (Caddy) | HTTPS, certificates, serves the app, forwards `/api` to the server | outside, ports 80 and 443 |
-| `server` | the Devotion API, live editing, backups | the private network only |
+| `server` | the Devotion API, live editing, backups; runs as uid 10001, not root | the private network only |
 | `postgres` | the database | the private network only |
 
 | Volume / folder | Holds |

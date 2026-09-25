@@ -629,3 +629,27 @@ async fn a_signed_in_user_starts_a_rebuild_and_sees_it_finish_and_a_guest_cannot
     assert_eq!(last["progress"], 1.0);
     assert!(last["finishedAt"].is_string());
 }
+
+/// A rebuild that had to give up on an entry a writer kept locked must
+/// not report success: the entry's rows may be stale.
+#[tokio::test]
+async fn a_rebuild_that_skips_a_locked_entry_reports_failure() {
+    let Some(pool) = connect_pool("semantic_index").await else { return };
+    let c = new_collection(&pool, TEST_USER_ID).await;
+    add_prop(&pool, c, "Due", "date", vec![SemanticTag::IsDeadline]).await;
+    let e = new_entry(&pool, c, json!({ "Due": "2026-03-01T00:00:00Z" })).await;
+
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM blocks WHERE id = $1 FOR UPDATE")
+        .bind(e)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let outcome = semantic_index_service::rebuild_with_retries(&pool, 2, |_| async {}).await;
+    tx.rollback().await.unwrap();
+    assert!(outcome.is_err(), "a rebuild that left an entry behind claimed success");
+
+    semantic_index_service::rebuild(&pool, |_| async {})
+        .await
+        .expect("once the writer is gone the rebuild succeeds");
+}
