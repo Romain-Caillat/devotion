@@ -1,9 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Routes, Route } from 'react-router'
 import { Toaster } from 'sonner'
 import { DatabaseView } from './DatabaseView'
-import type { Block } from '@/lib/types'
+import type { Block, ViewType } from '@/lib/types'
 
 const { ApiError } = vi.hoisted(() => {
   class ApiError extends Error {
@@ -25,9 +25,13 @@ vi.mock('@/lib/api', () => ({
   createEntry: vi.fn(),
   updateEntryValues: vi.fn(),
   listFilteredCollectionEntries: vi.fn(async () => []),
-  getDefaultCollectionView: vi.fn(),
-  getOrCreateCollectionViewByViewType: vi.fn(),
-  setActiveViewType: vi.fn(),
+  getCollectionViews: vi.fn(),
+  setActiveView: vi.fn(),
+  createView: vi.fn(),
+  renameView: vi.fn(),
+  duplicateView: vi.fn(),
+  deleteView: vi.fn(),
+  reorderViews: vi.fn(),
   getBlockGql: vi.fn(),
   updateViewConfig: vi.fn(),
   // Story 4.3 — `<DatabaseView>` mounts `<ShareDialog>` and reads the
@@ -43,15 +47,18 @@ vi.mock('@/lib/useBlockChangeSubscription', () => ({
 }))
 
 import {
+  createView,
   getBlockGql,
-  getOrCreateCollectionViewByViewType,
+  getCollectionViews,
+  getEffectiveRoleOnBlock,
   listFilteredCollectionEntries,
-  setActiveViewType,
+  setActiveView,
+  updateViewConfig,
 } from '@/lib/api'
 
 function makeCollection(
   schema?: Array<{ name: string; type: string; options?: unknown[] }>,
-  activeViewType?: 'table' | 'kanban' | 'calendar' | 'gallery' | 'timeline',
+  activeViewId?: string,
 ): Block {
   return {
     id: 'collection-uuid-1',
@@ -66,10 +73,7 @@ function makeCollection(
           { name: 'Title', type: 'text' },
           { name: 'Status', type: 'select', options: [{ id: 'a', name: 'To do', color: 'gray' }] },
         ],
-      // Story 2.9 — `activeViewType` drives the parent's dispatch.
-      // Tests that don't pass this default to a missing key (which
-      // clamps to 'table' via parseActiveViewType).
-      ...(activeViewType ? { activeViewType } : {}),
+      ...(activeViewId ? { activeViewId } : {}),
     },
     encryptionTier: 4,
     alive: true,
@@ -81,15 +85,16 @@ function makeCollection(
 }
 
 function makeView(
-  viewType: 'table' | 'kanban' | 'calendar' | 'gallery' | 'timeline',
+  viewType: ViewType,
+  overrides: { id?: string; name?: string; sortOrder?: number; props?: Record<string, unknown> } = {},
 ): Block {
   return {
-    id: 'view-uuid-1',
+    id: overrides.id ?? 'view-uuid-1',
     type: 'collection-view',
     parentId: 'collection-uuid-1',
-    sortOrder: 0,
+    sortOrder: overrides.sortOrder ?? 0,
     version: 1,
-    properties: { viewType },
+    properties: { viewType, ...(overrides.name ? { name: overrides.name } : {}), ...overrides.props },
     encryptionTier: 4,
     alive: true,
     createdBy: null,
@@ -99,28 +104,7 @@ function makeView(
   }
 }
 
-function withRouter(
-  viewType: 'table' | 'kanban' | 'calendar' | 'gallery' | 'timeline',
-  collection?: Block,
-) {
-  // Story 2.9 — the parent dispatches off `properties.activeViewType`,
-  // not off the view block's `viewType`. Inject the active key so the
-  // test exercises the full parent → child path. If the caller passed
-  // a custom collection (e.g. a custom schema), splice the active key
-  // onto it so the dispatch still picks `viewType`.
-  const collectionForTest: Block = collection
-    ? {
-        ...collection,
-        properties: {
-          ...collection.properties,
-          activeViewType: viewType,
-        },
-      }
-    : makeCollection(undefined, viewType)
-  vi.mocked(getBlockGql).mockResolvedValue(collectionForTest)
-  vi.mocked(getOrCreateCollectionViewByViewType).mockResolvedValue(makeView(viewType))
-  vi.mocked(setActiveViewType).mockResolvedValue(collectionForTest)
-  vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
+function routed() {
   return (
     <MemoryRouter initialEntries={['/database/collection-uuid-1']}>
       <main>
@@ -133,15 +117,25 @@ function withRouter(
   )
 }
 
+function withRouter(viewType: ViewType, collection?: Block) {
+  vi.mocked(getBlockGql).mockResolvedValue(collection ?? makeCollection())
+  vi.mocked(getCollectionViews).mockResolvedValue([makeView(viewType)])
+  vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
+  return routed()
+}
+
 beforeEach(() => {
   vi.mocked(getBlockGql).mockReset()
-  vi.mocked(getOrCreateCollectionViewByViewType).mockReset()
-  vi.mocked(setActiveViewType).mockReset()
+  vi.mocked(getCollectionViews).mockReset()
+  vi.mocked(setActiveView).mockReset()
+  vi.mocked(createView).mockReset()
+  vi.mocked(updateViewConfig).mockReset()
   vi.mocked(listFilteredCollectionEntries).mockReset()
+  vi.mocked(getEffectiveRoleOnBlock).mockResolvedValue('none')
 })
 
 describe('DatabaseView dispatch (Story 2.5 review M4)', () => {
-  it('renders KanbanView when stored viewType is kanban', async () => {
+  it('renders KanbanView when the open view is a kanban', async () => {
     render(withRouter('kanban'))
     await waitFor(() =>
       expect(screen.getByRole('region', { name: /Kanban board/i })).toBeInTheDocument(),
@@ -151,7 +145,7 @@ describe('DatabaseView dispatch (Story 2.5 review M4)', () => {
     expect(screen.queryByRole('table', { name: /Database table view/i })).toBeNull()
   })
 
-  it('renders TableView when stored viewType is table', async () => {
+  it('renders TableView when the open view is a table', async () => {
     render(withRouter('table'))
     await waitFor(() =>
       expect(screen.getByRole('table', { name: /Database table view/i })).toBeInTheDocument(),
@@ -159,7 +153,7 @@ describe('DatabaseView dispatch (Story 2.5 review M4)', () => {
     expect(screen.queryByRole('region', { name: /Kanban board/i })).toBeNull()
   })
 
-  it('renders GalleryView when stored viewType is gallery (Story 2.7)', async () => {
+  it('renders GalleryView when the open view is a gallery (Story 2.7)', async () => {
     render(withRouter('gallery'))
     await waitFor(() =>
       expect(screen.getByLabelText(/Gallery of \d+ entries/i)).toBeInTheDocument(),
@@ -168,7 +162,7 @@ describe('DatabaseView dispatch (Story 2.5 review M4)', () => {
     expect(screen.queryByRole('region', { name: /Kanban board/i })).toBeNull()
   })
 
-  it('renders TimelineView when stored viewType is timeline (Story 2.8)', async () => {
+  it('renders TimelineView when the open view is a timeline (Story 2.8)', async () => {
     const collectionWithDate = makeCollection([
       { name: 'Title', type: 'text' },
       { name: 'Due', type: 'date' },
@@ -181,6 +175,119 @@ describe('DatabaseView dispatch (Story 2.5 review M4)', () => {
     )
     expect(screen.queryByRole('table', { name: /Database table view/i })).toBeNull()
     expect(screen.queryByRole('region', { name: /Kanban board/i })).toBeNull()
+  })
+})
+
+/**
+ * `databases/manage-named-views` — several named views of the same
+ * database, including two of the same presentation.
+ */
+describe('DatabaseView — named views', () => {
+  const thisWeek = makeView('table', {
+    id: 'view-week',
+    name: 'This week',
+    props: { filters: [{ property: 'Status', operator: 'equals', value: 'To do' }] },
+  })
+  const archived = makeView('table', {
+    id: 'view-archived',
+    name: 'Archived',
+    sortOrder: 1,
+    props: { filters: [{ property: 'Status', operator: 'is_empty' }] },
+  })
+
+  function setup(activeViewId?: string) {
+    vi.mocked(getBlockGql).mockResolvedValue(makeCollection(undefined, activeViewId))
+    vi.mocked(getCollectionViews).mockResolvedValue([thisWeek, archived])
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
+    vi.mocked(updateViewConfig).mockImplementation(async (id) =>
+      id === thisWeek.id ? thisWeek : archived,
+    )
+    return render(routed())
+  }
+
+  function lastEntriesQueryFilters() {
+    const calls = vi.mocked(listFilteredCollectionEntries).mock.calls
+    return calls[calls.length - 1][1].filters
+  }
+
+  it('reopens the remembered view, each table with its own name and filters', async () => {
+    setup('view-archived')
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Archived' })).toHaveAttribute('aria-selected', 'true'),
+    )
+    expect(screen.getByRole('tab', { name: 'This week' })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(lastEntriesQueryFilters()).toEqual([{ property: 'Status', operator: 'is_empty' }]),
+    )
+
+    fireEvent.click(screen.getByRole('tab', { name: 'This week' }))
+    await waitFor(() =>
+      expect(lastEntriesQueryFilters()).toEqual([
+        { property: 'Status', operator: 'equals', value: 'To do' },
+      ]),
+    )
+  })
+
+  it('falls back to the first view when the remembered one is gone', async () => {
+    setup('view-deleted-elsewhere')
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'This week' })).toHaveAttribute('aria-selected', 'true'),
+    )
+  })
+
+  it('an edit pending on one table is saved to that table, never to the one switched to', async () => {
+    setup('view-week')
+    const chip = await screen.findByRole('button', { name: /Remove filter: Status/i })
+    // Edit "This week" (drop its filter) and switch before the 400 ms
+    // save debounce fires.
+    fireEvent.click(chip)
+    fireEvent.click(screen.getByRole('tab', { name: 'Archived' }))
+
+    await waitFor(() =>
+      expect(updateViewConfig).toHaveBeenCalledWith(
+        'view-week',
+        expect.objectContaining({ filters: [] }),
+      ),
+    )
+    // Give the debounce time to (wrongly) fire on the other view.
+    await new Promise((r) => setTimeout(r, 600))
+    expect(vi.mocked(updateViewConfig).mock.calls.some(([id]) => id === 'view-archived')).toBe(false)
+  })
+
+  it('remembers the view an editor switches to', async () => {
+    vi.mocked(getEffectiveRoleOnBlock).mockResolvedValue('editor')
+    vi.mocked(setActiveView).mockResolvedValue(makeCollection(undefined, 'view-archived'))
+    setup('view-week')
+    fireEvent.click(await screen.findByRole('tab', { name: 'Archived' }))
+    await waitFor(() =>
+      expect(setActiveView).toHaveBeenCalledWith('collection-uuid-1', 'view-archived'),
+    )
+  })
+
+  it('does not try to save the open view for someone who cannot edit', async () => {
+    setup('view-week')
+    fireEvent.click(await screen.findByRole('tab', { name: 'Archived' }))
+    await new Promise((r) => setTimeout(r, 600))
+    expect(setActiveView).not.toHaveBeenCalled()
+    // Nor offer to manage views.
+    expect(screen.queryByRole('button', { name: 'Add a view' })).toBeNull()
+  })
+
+  it('adds a second table next to the others and opens it', async () => {
+    vi.mocked(getEffectiveRoleOnBlock).mockResolvedValue('editor')
+    vi.mocked(setActiveView).mockResolvedValue(makeCollection())
+    vi.mocked(createView).mockResolvedValue(
+      makeView('table', { id: 'view-new', name: 'Table', sortOrder: 2 }),
+    )
+    setup('view-week')
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a view' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Table' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Table' })).toHaveAttribute('aria-selected', 'true'),
+    )
+    expect(createView).toHaveBeenCalledWith('collection-uuid-1', 'table')
+    expect(screen.getAllByRole('tab')).toHaveLength(3)
   })
 })
 

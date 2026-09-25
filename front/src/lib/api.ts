@@ -18,9 +18,7 @@ import {
   BLOCK_QUERY,
   BLOCKS_BY_IDS_QUERY,
   COLLECTION_ENTRIES_QUERY,
-  COLLECTION_VIEW_BY_VIEW_TYPE_QUERY,
   COLLECTION_VIEWS_QUERY,
-  DEFAULT_COLLECTION_VIEW_QUERY,
   EFFECTIVE_ROLE_ON_BLOCK_QUERY,
   FILTERED_COLLECTION_ENTRIES_QUERY,
   PERMISSIONS_BY_OBJECT_QUERY,
@@ -660,28 +658,6 @@ export async function listCollectionEntries(collectionId: string): Promise<Block
 }
 
 /**
- * Story 2.4: fetch (or lazy-create) the default `collection-view`
- * block for a collection. Persistent filter/sort/groupBy lives on
- * this block's `properties`.
- */
-export async function getDefaultCollectionView(collectionId: string): Promise<Block> {
-  const result = await graphqlClient
-    .query(
-      DEFAULT_COLLECTION_VIEW_QUERY,
-      { collectionId },
-      { requestPolicy: 'network-only' },
-    )
-    .toPromise()
-  if (result.error) {
-    const d = graphqlErrorDetails(result.error)
-    throw new ApiError(d.message, d.code, d.orphanProperty)
-  }
-  const view = result.data?.defaultCollectionView
-  if (!view) throw new ApiError('defaultCollectionView: unexpected shape', 'UNEXPECTED_RESPONSE')
-  return view as Block
-}
-
-/**
  * Story 2.4: fetch entries with filter / sort / group-by applied
  * server-side. Always sends `filters` and `sorts` as arrays (empty
  * when no config is active) so the GraphQL operation's `$filters: [
@@ -742,13 +718,15 @@ export function updateViewConfig(viewId: string, config: ViewConfig): Promise<Bl
       filters: config.filters,
       sorts: config.sorts,
       groupBy: config.groupBy,
+      hiddenProperties: config.hiddenProperties,
     },
   })
 }
 
 /**
- * Story 2.9 — list every alive `collection-view` block under a
- * collection. Drives the `<ViewSwitcher>` tabs.
+ * Every view of a collection, in tab order. The server creates a
+ * default "Table" view when the collection has none, so the list is
+ * never empty for a readable collection.
  */
 export async function getCollectionViews(collectionId: string): Promise<Block[]> {
   const result = await graphqlClient
@@ -765,49 +743,49 @@ export async function getCollectionViews(collectionId: string): Promise<Block[]>
   return views as Block[]
 }
 
-/**
- * Story 2.9 — get-or-create the `collection-view` block for a given
- * (collection, viewType) pair. Idempotent under concurrency: two
- * parallel callers converge on a single backend INSERT.
- *
- * The GraphQL enum is UPPER_SNAKE_CASE on the wire (async-graphql
- * default). Frontend canonical is snake_case (`'kanban'` etc.) — we
- * uppercase here to match the schema-level enum.
- */
-export async function getOrCreateCollectionViewByViewType(
+/** Append a new view to a database; `name` defaults to the
+ *  presentation's label. */
+export function createView(
   collectionId: string,
   viewType: ViewType,
+  name?: string,
 ): Promise<Block> {
-  const result = await graphqlClient
-    .query(
-      COLLECTION_VIEW_BY_VIEW_TYPE_QUERY,
-      { collectionId, viewType: viewType.toUpperCase() },
-      { requestPolicy: 'network-only' },
-    )
-    .toPromise()
-  if (result.error) {
-    const d = graphqlErrorDetails(result.error)
-    throw new ApiError(d.message, d.code, d.orphanProperty)
-  }
-  const view = result.data?.collectionViewByViewType
-  if (!view) {
-    throw new ApiError(
-      'collectionViewByViewType: unexpected shape',
-      'UNEXPECTED_RESPONSE',
-    )
-  }
-  return view as Block
+  return request<Block>(`/blocks/${collectionId}/views`, {
+    method: 'POST',
+    body: name === undefined ? { viewType } : { viewType, name },
+  })
 }
 
-/**
- * Story 2.9 — persist the user's last-active view tab on the parent
- * collection. The backend's strip-then-merge preserves every other
- * `properties` key (schema, etc) — only `activeViewType` is rewritten.
- */
-export function setActiveViewType(collectionId: string, viewType: ViewType): Promise<Block> {
+export function renameView(viewId: string, name: string): Promise<Block> {
+  return request<Block>(`/blocks/${viewId}/view-name`, {
+    method: 'PATCH',
+    body: { name },
+  })
+}
+
+/** Copy a view (presentation + settings), placed right after it. */
+export function duplicateView(viewId: string): Promise<Block> {
+  return request<Block>(`/blocks/${viewId}/view-duplicate`, { method: 'POST' })
+}
+
+/** The server refuses to delete the last view of a database. */
+export function deleteView(viewId: string): Promise<void> {
+  return request<void>(`/blocks/${viewId}/view`, { method: 'DELETE' })
+}
+
+/** `viewIds` must list every view of the database, in the new order. */
+export function reorderViews(collectionId: string, viewIds: string[]): Promise<Block[]> {
+  return request<Block[]>(`/blocks/${collectionId}/view-order`, {
+    method: 'PATCH',
+    body: { viewIds },
+  })
+}
+
+/** Remember the open view on the collection for the next visit. */
+export function setActiveView(collectionId: string, viewId: string): Promise<Block> {
   return request<Block>(`/blocks/${collectionId}/active-view`, {
     method: 'PATCH',
-    body: { activeViewType: viewType },
+    body: { activeViewId: viewId },
   })
 }
 

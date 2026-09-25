@@ -1,21 +1,26 @@
-import { useState } from 'react'
-import type { Property, ViewConfig, ViewType } from '@/lib/types'
+import { useState, type ReactNode } from 'react'
+import type { Property, ViewConfig } from '@/lib/types'
 import { FilterPopover } from './FilterPopover'
 import { SortPopover } from './SortPopover'
 import { GroupPopover } from './GroupPopover'
-import { ViewSwitcher } from './ViewSwitcher'
+import { ColumnsPopover } from './ColumnsPopover'
 
 interface DatabaseToolbarProps {
   schema: Property[]
   config: ViewConfig
   onConfigChange: (next: ViewConfig) => void
+  /** `databases/manage-named-views` — the strip of named views, owned
+   *  by `DatabaseView` and rendered at the head of the toolbar. */
+  viewTabs?: ReactNode
+  /** Show the column-visibility picker (views that display columns). */
+  showColumns?: boolean
   /** When the view block failed to load we cannot persist edits —
    *  disable the whole toolbar so users don't type into a void. */
   disabled?: boolean
   disabledReason?: string
 }
 
-type OpenPopover = 'filter' | 'sort' | 'group' | null
+type OpenPopover = 'filter' | 'sort' | 'group' | 'columns' | null
 
 /**
  * Story 2.4: toolbar hosting the Filter, Sort, and Group popovers.
@@ -26,6 +31,8 @@ export function DatabaseToolbar({
   schema,
   config,
   onConfigChange,
+  viewTabs,
+  showColumns = false,
   disabled,
   disabledReason,
 }: DatabaseToolbarProps) {
@@ -34,15 +41,6 @@ export function DatabaseToolbar({
   const toggle = (which: OpenPopover) => (isOpen: boolean) => {
     if (disabled) return
     setOpenPopover(isOpen ? which : null)
-  }
-
-  // Story 2.9 — view-type changes are now driven by the ViewSwitcher
-  // component (no-op when the user clicks the already-active tab is
-  // handled inside `<Tabs>` — onValueChange only fires on a real change).
-  const setViewType = (viewType: ViewType) => {
-    if (disabled) return
-    if (viewType === config.viewType) return
-    onConfigChange({ ...config, viewType })
   }
 
   // Story 2.6/2.8: Calendar and Timeline reuse `groupBy` for the date
@@ -63,71 +61,65 @@ export function DatabaseToolbar({
           : undefined
 
   if (disabled) {
-    // Render the ViewSwitcher in disabled mode so a SR user hears the
-    // same `tablist` semantics under both states (no layout shift).
     // Filter / Sort / Group remain inert spans — they don't have a
     // first-class disabled affordance.
     return (
-      <div
-        role="toolbar"
-        aria-label="Database view controls (disabled)"
-        aria-disabled="true"
-        title={disabledReason}
-        className="flex items-center gap-1 opacity-50 pointer-events-none"
-      >
-        <ViewSwitcher
-          schema={schema}
-          activeViewType={config.viewType}
-          onChange={() => {}}
-          disabled
-        />
-        <span className="mx-1 h-4 w-px bg-border" aria-hidden />
-        <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Filter</span>
-        <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Sort</span>
-        <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Group by</span>
+      <div className="flex items-center gap-1">
+        {viewTabs}
+        <div
+          role="toolbar"
+          aria-label="Database view controls (disabled)"
+          aria-disabled="true"
+          title={disabledReason}
+          className="flex items-center gap-1 opacity-50 pointer-events-none"
+        >
+          <span className="mx-1 h-4 w-px bg-border" aria-hidden />
+          <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Filter</span>
+          <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Sort</span>
+          <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Group by</span>
+        </div>
       </div>
     )
   }
 
   return (
-    <div
-      role="toolbar"
-      aria-label="Database view controls"
-      className="flex items-center gap-1"
-    >
-      {/* Story 2.9: ViewSwitcher tablist replaces the Story 2.5
-          radiogroup. Same precondition hints; same ARIA surface for
-          users; per-viewType state isolation is enforced one layer up
-          (DatabaseView's per-viewType view block model). */}
-      <ViewSwitcher
-        schema={schema}
-        activeViewType={config.viewType}
-        onChange={setViewType}
-      />
-      <span className="mx-1 h-4 w-px bg-border" aria-hidden />
-      <FilterPopover
-        schema={schema}
-        filters={config.filters}
-        onChange={(filters) => onConfigChange({ ...config, filters })}
-        open={openPopover === 'filter'}
-        onOpenChange={toggle('filter')}
-      />
-      <SortPopover
-        schema={schema}
-        sorts={config.sorts}
-        onChange={(sorts) => onConfigChange({ ...config, sorts })}
-        open={openPopover === 'sort'}
-        onOpenChange={toggle('sort')}
-      />
-      <GroupPopover
-        schema={schema}
-        groupBy={config.groupBy}
-        onChange={(groupBy) => onConfigChange({ ...config, groupBy })}
-        open={openPopover === 'group'}
-        onOpenChange={toggle('group')}
-        disabled={groupDisabled}
-        disabledReason={groupDisabledReason}
-      />
+    <div className="flex items-center gap-1">
+      {viewTabs}
+      <div role="toolbar" aria-label="Database view controls" className="flex items-center gap-1">
+        {viewTabs && <span className="mx-1 h-4 w-px bg-border" aria-hidden />}
+        <FilterPopover
+          schema={schema}
+          filters={config.filters}
+          onChange={(filters) => onConfigChange({ ...config, filters })}
+          open={openPopover === 'filter'}
+          onOpenChange={toggle('filter')}
+        />
+        <SortPopover
+          schema={schema}
+          sorts={config.sorts}
+          onChange={(sorts) => onConfigChange({ ...config, sorts })}
+          open={openPopover === 'sort'}
+          onOpenChange={toggle('sort')}
+        />
+        <GroupPopover
+          schema={schema}
+          groupBy={config.groupBy}
+          onChange={(groupBy) => onConfigChange({ ...config, groupBy })}
+          open={openPopover === 'group'}
+          onOpenChange={toggle('group')}
+          disabled={groupDisabled}
+          disabledReason={groupDisabledReason}
+        />
+        {showColumns && (
+          <ColumnsPopover
+            schema={schema}
+            hiddenProperties={config.hiddenProperties}
+            onChange={(hiddenProperties) => onConfigChange({ ...config, hiddenProperties })}
+            open={openPopover === 'columns'}
+            onOpenChange={toggle('columns')}
+          />
+        )}
+      </div>
     </div>
   )
 }

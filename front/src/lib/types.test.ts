@@ -3,8 +3,6 @@ import {
   ALL_WIDGET_TYPES,
   blockRoutePath,
   blockRouteSegment,
-  emptyViewConfig,
-  parseActiveViewType,
   parseCalendarConfig,
   parseDashboardLayout,
   parseMetricsConfig,
@@ -33,15 +31,6 @@ describe('parseViewConfig (Story 2.5 review M5)', () => {
   it('returns table when viewType is missing entirely', () => {
     const out = parseViewConfig({})
     expect(out.viewType).toBe('table')
-  })
-
-  it('emptyViewConfig() returns the default Table shape', () => {
-    expect(emptyViewConfig()).toEqual({
-      viewType: 'table',
-      filters: [],
-      sorts: [],
-      groupBy: null,
-    })
   })
 
   // Story 2.6 — `'calendar'` is now a recognized variant; explicit
@@ -84,32 +73,6 @@ describe('parseViewConfig (Story 2.5 review M5)', () => {
   it('falls back to legacy snake_case view_type=timeline', () => {
     const out = parseViewConfig({ view_type: 'timeline' })
     expect(out.viewType).toBe('timeline')
-  })
-})
-
-describe('parseActiveViewType (Story 2.9)', () => {
-  it('reads canonical activeViewType for each variant', () => {
-    expect(parseActiveViewType({ activeViewType: 'table' })).toBe('table')
-    expect(parseActiveViewType({ activeViewType: 'kanban' })).toBe('kanban')
-    expect(parseActiveViewType({ activeViewType: 'calendar' })).toBe('calendar')
-    expect(parseActiveViewType({ activeViewType: 'gallery' })).toBe('gallery')
-    expect(parseActiveViewType({ activeViewType: 'timeline' })).toBe('timeline')
-  })
-
-  it('clamps an unknown activeViewType string to table', () => {
-    expect(parseActiveViewType({ activeViewType: 'foobar' })).toBe('table')
-    expect(parseActiveViewType({ activeViewType: 'TABLE' })).toBe('table')
-  })
-
-  it('clamps a missing activeViewType to table (pre-2.9 collection)', () => {
-    expect(parseActiveViewType({})).toBe('table')
-    expect(parseActiveViewType({ schema: [] })).toBe('table')
-  })
-
-  it('clamps a non-string activeViewType to table', () => {
-    expect(parseActiveViewType({ activeViewType: 42 })).toBe('table')
-    expect(parseActiveViewType({ activeViewType: null })).toBe('table')
-    expect(parseActiveViewType({ activeViewType: { kind: 'kanban' } })).toBe('table')
   })
 })
 

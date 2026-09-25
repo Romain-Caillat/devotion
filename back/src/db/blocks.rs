@@ -621,75 +621,9 @@ pub async fn has_alive_child_of_type(
 // Story 2.4: Collection view config persistence + filtered entry list
 // ============================================================
 
-/// Return the first `collection-view` block that is a direct child of
-/// the given collection (ordered by `sort_order ASC, created_at ASC`),
-/// or `None` if no view exists yet.
-///
-/// Unlike `get_block`, this does NOT return `NotFound` when absent —
-/// the service layer's lazy-create path uses `None` as the signal to
-/// insert a default view.
-pub async fn find_first_collection_view(
-    pool: &PgPool,
-    parent_id: Uuid,
-) -> Result<Option<BlockRow>, AppError> {
-    let row = sqlx::query_as::<_, BlockRow>(
-        r#"
-        SELECT * FROM blocks
-        WHERE parent_id = $1
-          AND type = 'collection-view'
-          AND alive = true
-        ORDER BY sort_order ASC, created_at ASC
-        LIMIT 1
-        "#,
-    )
-    .bind(parent_id)
-    .fetch_optional(pool)
-    .await?;
-    Ok(row)
-}
-
-/// Story 2.9 — find the alive `collection-view` child of a collection
-/// whose `properties.viewType` matches the given canonical wire string
-/// (`"table"` / `"kanban"` / `"calendar"` / `"gallery"` / `"timeline"`).
-///
-/// Returns `Ok(None)` when no matching view exists — the service-layer
-/// caller (`get_or_create_collection_view_by_view_type`) uses `None` as
-/// the signal to lazy-create the per-viewType view block.
-///
-/// Layer-respecting: this primitive takes the wire string (`&str`) and
-/// knows nothing about the `ViewType` enum — `db/` stays kind-agnostic
-/// per CLAUDE.md §Layering rule. The enum-to-string mapping lives in
-/// `view_service::view_type_wire_str`.
-pub async fn find_collection_view_by_view_type(
-    pool: &PgPool,
-    parent_id: Uuid,
-    view_type: &str,
-) -> Result<Option<BlockRow>, AppError> {
-    let row = sqlx::query_as::<_, BlockRow>(
-        r#"
-        SELECT * FROM blocks
-        WHERE parent_id = $1
-          AND type = 'collection-view'
-          AND alive = true
-          AND properties->>'viewType' = $2
-        ORDER BY sort_order ASC, created_at ASC
-        LIMIT 1
-        "#,
-    )
-    .bind(parent_id)
-    .bind(view_type)
-    .fetch_optional(pool)
-    .await?;
-    Ok(row)
-}
-
-/// Story 2.9 — list every alive `collection-view` child of a collection,
-/// ordered by `created_at ASC` (deterministic — `created_at` is a non-
-/// null `TIMESTAMPTZ DEFAULT NOW()`). Returns an empty `Vec` when no
-/// views exist.
-///
-/// Used by the GraphQL `collectionViews(collectionId)` resolver to drive
-/// the `<ViewSwitcher>` tabs.
+/// List every alive `collection-view` child of a collection in tab
+/// order (`sort_order`, then `created_at` as a deterministic tie-break).
+/// Returns an empty `Vec` when no views exist.
 pub async fn list_collection_views(
     pool: &PgPool,
     parent_id: Uuid,
@@ -700,13 +634,114 @@ pub async fn list_collection_views(
         WHERE parent_id = $1
           AND type = 'collection-view'
           AND alive = true
-        ORDER BY created_at ASC
+        ORDER BY sort_order ASC, created_at ASC, id ASC
         "#,
     )
     .bind(parent_id)
     .fetch_all(pool)
     .await?;
     Ok(rows)
+}
+
+/// `list_collection_views` read through an open transaction, so the
+/// result is consistent with a `FOR UPDATE` lock the caller holds on
+/// the parent collection.
+pub async fn list_collection_views_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    parent_id: Uuid,
+) -> Result<Vec<BlockRow>, AppError> {
+    let rows = sqlx::query_as::<_, BlockRow>(
+        r#"
+        SELECT * FROM blocks
+        WHERE parent_id = $1
+          AND type = 'collection-view'
+          AND alive = true
+        ORDER BY sort_order ASC, created_at ASC, id ASC
+        "#,
+    )
+    .bind(parent_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows)
+}
+
+/// Rewrite `sort_order` so the given ids take positions `0..n` in the
+/// given order. Runs inside the caller's transaction; the caller is
+/// responsible for having locked the parent and validated the id set.
+pub async fn set_sort_orders_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ordered_ids: &[Uuid],
+) -> Result<(), AppError> {
+    for (pos, id) in ordered_ids.iter().enumerate() {
+        sqlx::query(
+            "UPDATE blocks SET sort_order = $2, version = version + 1 \
+             WHERE id = $1 AND alive = true AND sort_order <> $2",
+        )
+        .bind(id)
+        .bind(pos as f64)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Place one block at an explicit `sort_order` inside the caller's
+/// transaction and return the updated row.
+pub async fn set_block_sort_order_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+    sort_order: f64,
+) -> Result<BlockRow, AppError> {
+    let row = sqlx::query_as::<_, BlockRow>(
+        "UPDATE blocks SET sort_order = $2, version = version + 1 \
+         WHERE id = $1 AND alive = true RETURNING *",
+    )
+    .bind(id)
+    .bind(sort_order)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))?;
+    Ok(row)
+}
+
+/// Soft-delete ONE block inside the caller's transaction, without the
+/// descendant cascade of `soft_delete_block`. Only for blocks that
+/// cannot have children (a collection view).
+pub async fn soft_delete_leaf_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+) -> Result<(), AppError> {
+    let result = sqlx::query(
+        "UPDATE blocks SET alive = false, version = version + 1 WHERE id = $1 AND alive = true",
+    )
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::NotFound(format!("Block {id} not found")));
+    }
+    Ok(())
+}
+
+/// Remove `key` from a block's `properties` only while it still holds
+/// `expected` (a string). Leaves every other key alone; a no-op when the
+/// key has since moved on.
+pub async fn remove_property_key_if_equals_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+    key: &str,
+    expected: &str,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE blocks SET properties = properties - $2::text, version = version + 1 \
+         WHERE id = $1 AND alive = true AND properties->>$2 = $3",
+    )
+    .bind(id)
+    .bind(key)
+    .bind(expected)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Story 2.10 — title-prefix search over the alive page-typed children
@@ -828,7 +863,7 @@ pub async fn set_view_config(
     let row = sqlx::query_as::<_, BlockRow>(
         r#"
         UPDATE blocks
-        SET properties = (properties - 'filters' - 'sorts' - 'groupBy' - 'viewType') || $2,
+        SET properties = (properties - 'filters' - 'sorts' - 'groupBy' - 'viewType' - 'hiddenProperties') || $2,
             version = version + 1
         WHERE id = $1 AND alive = true
         RETURNING *
@@ -912,43 +947,14 @@ pub async fn create_block_in_tx(
     Ok(row)
 }
 
-/// Find the first `collection-view` child of a collection inside an
-/// open transaction. Same semantics as `find_first_collection_view`
-/// but reads through the transaction so the result is consistent
-/// with the `FOR UPDATE` lock held on the parent.
-pub async fn find_first_collection_view_in_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    parent_id: Uuid,
-) -> Result<Option<BlockRow>, AppError> {
-    let row = sqlx::query_as::<_, BlockRow>(
-        r#"
-        SELECT * FROM blocks
-        WHERE parent_id = $1
-          AND type = 'collection-view'
-          AND alive = true
-        ORDER BY sort_order ASC, created_at ASC
-        LIMIT 1
-        "#,
-    )
-    .bind(parent_id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    Ok(row)
-}
-
-/// Story 2.9 — atomic strip-then-merge of `activeViewType` on a
-/// collection's `properties` JSONB. Mirrors `set_view_config`'s pattern
-/// (lines 423-443): strip the key first so a future caller passing
-/// `null` actually deletes it, merge with the new partial, bump
-/// `version`. The strip list is `'activeViewType'` — strip the same
-/// superset you write, never more, or you risk silent data loss on
-/// other `properties` keys.
+/// Atomic strip-then-merge of the open-view marker on a collection's
+/// `properties`. Strips both `activeViewId` and the pre-named-views
+/// `activeViewType` (so a stale legacy key can never outlive the new
+/// one), then merges `partial`. Every other key is preserved.
 ///
-/// Kind-agnostic at this layer: the SQL does NOT check `type =
-/// 'collection'`. The caller (`view_service::set_collection_active_view_type`)
-/// performs the type check via `get_block` to surface a Gap-#13-shaped
-/// `NotFound` for any other block type.
-pub async fn set_collection_active_view_type_raw(
+/// Kind-agnostic at this layer: the caller
+/// (`view_service::set_active_view`) performs the type checks.
+pub async fn set_collection_active_view_raw(
     pool: &PgPool,
     collection_id: Uuid,
     partial: serde_json::Value,
@@ -956,7 +962,7 @@ pub async fn set_collection_active_view_type_raw(
     let row = sqlx::query_as::<_, BlockRow>(
         r#"
         UPDATE blocks
-        SET properties = (properties - 'activeViewType') || $2,
+        SET properties = (properties - 'activeViewType' - 'activeViewId') || $2,
             version = version + 1
         WHERE id = $1 AND alive = true
         RETURNING *
@@ -967,35 +973,6 @@ pub async fn set_collection_active_view_type_raw(
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| AppError::NotFound(format!("Block {collection_id} not found")))?;
-    Ok(row)
-}
-
-/// Story 2.9 — transactional variant of
-/// `find_collection_view_by_view_type`. Reads through the open
-/// transaction so the result is consistent with the `FOR UPDATE` lock
-/// held on the parent collection by `lock_block_in_tx`. Used by
-/// `view_service::get_or_create_collection_view_by_view_type` to close
-/// the lazy-create race for per-viewType view blocks.
-pub async fn find_collection_view_by_view_type_in_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    parent_id: Uuid,
-    view_type: &str,
-) -> Result<Option<BlockRow>, AppError> {
-    let row = sqlx::query_as::<_, BlockRow>(
-        r#"
-        SELECT * FROM blocks
-        WHERE parent_id = $1
-          AND type = 'collection-view'
-          AND alive = true
-          AND properties->>'viewType' = $2
-        ORDER BY sort_order ASC, created_at ASC
-        LIMIT 1
-        "#,
-    )
-    .bind(parent_id)
-    .bind(view_type)
-    .fetch_optional(&mut **tx)
-    .await?;
     Ok(row)
 }
 

@@ -513,10 +513,30 @@ export interface ViewConfig {
   filters: Filter[]
   sorts: Sort[]
   groupBy: string | null
+  /** `databases/manage-named-views` — columns this view hides. The
+   *  title column is never hidden. */
+  hiddenProperties: string[]
 }
 
 export function emptyViewConfig(): ViewConfig {
-  return { viewType: 'table', filters: [], sorts: [], groupBy: null }
+  return { viewType: 'table', filters: [], sorts: [], groupBy: null, hiddenProperties: [] }
+}
+
+/** Label of each presentation, also the default name of a new view. */
+export const VIEW_TYPE_LABELS: Record<ViewType, string> = {
+  table: 'Table',
+  kanban: 'Kanban',
+  calendar: 'Calendar',
+  gallery: 'Gallery',
+  timeline: 'Timeline',
+}
+
+/** Display name of a view block (`properties.name`), falling back to
+ *  its presentation's label. */
+export function viewName(view: Block): string {
+  const raw = view.properties.name
+  if (typeof raw === 'string' && raw.trim()) return raw
+  return VIEW_TYPE_LABELS[parseViewConfig(view.properties).viewType]
 }
 
 /**
@@ -529,20 +549,14 @@ export function emptyViewConfig(): ViewConfig {
  * clamp to `'table'` so a stale row never breaks the dispatch layer.
  */
 /**
- * Story 2.9 — read the active view tab from the parent collection's
- * `properties.activeViewType`. Missing / malformed → `'table'` (the
- * graceful-degradation default, matching `parseViewConfig`'s clamp
- * rule and Story 2.5's wire discipline).
- *
- * Used by `DatabaseView` to decide which `<TableView/KanbanView/...>`
- * to dispatch on first paint, before any user interaction with the
- * `<ViewSwitcher>` tabs.
+ * `databases/manage-named-views` — id of the view the collection
+ * remembers as open (`properties.activeViewId`), or `null`. The caller
+ * checks it against the current view list: a view deleted since falls
+ * back to the first one.
  */
-export function parseActiveViewType(properties: Record<string, unknown>): ViewType {
-  const raw = properties.activeViewType
-  return typeof raw === 'string' && (ALL_VIEW_TYPES as readonly string[]).includes(raw)
-    ? (raw as ViewType)
-    : 'table'
+export function parseActiveViewId(properties: Record<string, unknown>): string | null {
+  const raw = properties.activeViewId
+  return typeof raw === 'string' && raw ? raw : null
 }
 
 export function parseViewConfig(properties: Record<string, unknown>): ViewConfig {
@@ -575,7 +589,12 @@ export function parseViewConfig(properties: Record<string, unknown>): ViewConfig
       ? (viewTypeRaw as ViewType)
       : 'table'
 
-  return { viewType, filters, sorts, groupBy }
+  const hiddenRaw = properties.hiddenProperties
+  const hiddenProperties: string[] = Array.isArray(hiddenRaw)
+    ? hiddenRaw.filter((h): h is string => typeof h === 'string')
+    : []
+
+  return { viewType, filters, sorts, groupBy, hiddenProperties }
 }
 
 /**

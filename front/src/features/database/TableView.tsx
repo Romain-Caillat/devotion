@@ -19,7 +19,6 @@ import {
   type EntryValues,
   type Property,
   type ViewConfig,
-  type ViewType,
 } from '@/lib/types'
 import { blockTitle, errorMessage } from '@/lib/utils'
 import { PropertyEditor } from './PropertyEditor'
@@ -38,10 +37,9 @@ interface TableViewProps {
    *  bubbles PATCH-success blocks back up via `onViewBlockChanged`. */
   viewBlock: Block
   onCollectionUpdated: (block: Block) => void
-  /** Story 2.5: notifies the parent DatabaseView immediately when the
-   *  user toggles the view type via the toolbar, so the dispatch flips
-   *  before the debounced PATCH + subscription roundtrip lands. */
-  onViewTypeChange?: (next: ViewType) => void
+  /** `databases/manage-named-views` — the strip of named views,
+   *  owned by `DatabaseView` and rendered at the head of the toolbar. */
+  viewTabs?: ReactNode
   /** Story 2.9: bubble the latest view block to the parent so its
    *  per-viewType cache stays coherent. Without this, a tab flip away
    *  and back would silently restore the pre-edit config from cache. */
@@ -82,7 +80,7 @@ export function TableView({
   collection,
   viewBlock,
   onCollectionUpdated,
-  onViewTypeChange,
+  viewTabs,
   onViewBlockChanged,
   onEntryCreated,
   readOnly = false,
@@ -134,25 +132,11 @@ export function TableView({
 
   /** Entry point for user-initiated config edits (toolbar popovers,
    *  chip removal). Marks the config as dirty so the debounced PATCH
-   *  can fire. Also notifies the parent DatabaseView when the user
-   *  flipped the view type so the dispatch can swap immediately
-   *  rather than wait for the debounced PATCH + subscription cycle. */
-  const prevViewTypeRef = useRef<ViewConfig['viewType']>('table')
-  const userChangeViewConfig = useCallback(
-    (next: ViewConfig) => {
-      localDirty.current = true
-      // Notify parent OUTSIDE the setState updater — calling a parent
-      // setter from inside the updater triggers React's "Cannot update
-      // a component while rendering a different component" warning AND
-      // silently drops the parent state update under StrictMode.
-      if (next.viewType !== prevViewTypeRef.current) {
-        prevViewTypeRef.current = next.viewType
-        onViewTypeChange?.(next.viewType)
-      }
-      setViewConfig(next)
-    },
-    [onViewTypeChange],
-  )
+   *  can fire. */
+  const userChangeViewConfig = useCallback((next: ViewConfig) => {
+    localDirty.current = true
+    setViewConfig(next)
+  }, [])
 
   // Story 2.9 — sync the local `viewConfig` buffer when the parent
   // pushes a fresh `viewBlock` prop (initial mount + cross-tab realtime
@@ -383,6 +367,7 @@ export function TableView({
     },
     [viewConfig, viewBlock, onViewBlockChanged],
     400,
+    { flushOnUnmount: true },
   )
 
   /** AC7 spec-literal orphan recovery. Removes every filter/sort
@@ -401,6 +386,7 @@ export function TableView({
         snapshot.groupBy && orphans.has(snapshot.groupBy.toLowerCase())
           ? null
           : snapshot.groupBy,
+      hiddenProperties: snapshot.hiddenProperties,
     }
     // Local-only update — NO localDirty flag, NO debounced PATCH.
     setViewConfig(cleaned)
@@ -521,6 +507,10 @@ export function TableView({
   }
 
   const schema = schemaResult.value
+  // `databases/manage-named-views` — the columns this view shows. The
+  // first column (the entry title) is never hidden.
+  const hiddenColumns = new Set(viewConfig.hiddenProperties.map((n) => n.toLowerCase()))
+  const columns = schema.filter((p, i) => i === 0 || !hiddenColumns.has(p.name.toLowerCase()))
 
   const handleCellCommit = async (
     entry: Block,
@@ -597,6 +587,8 @@ export function TableView({
               schema={schema}
               config={viewConfig}
               onConfigChange={userChangeViewConfig}
+              viewTabs={viewTabs}
+              showColumns
             />
             <PropertyEditor
               collectionId={collection.id}
@@ -659,7 +651,7 @@ export function TableView({
                     : 'border-b border-border bg-muted/30'
                 }
               >
-                {schema.map((property: Property) => (
+                {columns.map((property: Property) => (
                   <th
                     key={property.name}
                     scope="col"
@@ -679,7 +671,7 @@ export function TableView({
               {loadingEntries && entries.length === 0 && (
                 <tr>
                   <td
-                    colSpan={schema.length}
+                    colSpan={columns.length}
                     className="px-3 py-2 text-xs text-muted-foreground"
                   >
                     Loading entries…
@@ -689,7 +681,7 @@ export function TableView({
               {entriesError && (
                 <tr>
                   <td
-                    colSpan={schema.length}
+                    colSpan={columns.length}
                     className="px-3 py-2 text-xs text-destructive"
                   >
                     {entriesError}
@@ -700,13 +692,13 @@ export function TableView({
                 <>
                   {paddingTop > 0 && (
                     <tr aria-hidden="true">
-                      <td colSpan={schema.length} style={{ height: paddingTop }} />
+                      <td colSpan={columns.length} style={{ height: paddingTop }} />
                     </tr>
                   )}
                   {virtualItems.map((vi) =>
                     renderRow(
                       entries[vi.index],
-                      schema,
+                      columns,
                       handleCellCommit,
                       resolvedRelations,
                       collection.id,
@@ -719,7 +711,7 @@ export function TableView({
                   )}
                   {paddingBottom > 0 && (
                     <tr aria-hidden="true">
-                      <td colSpan={schema.length} style={{ height: paddingBottom }} />
+                      <td colSpan={columns.length} style={{ height: paddingBottom }} />
                     </tr>
                   )}
                 </>
@@ -727,7 +719,7 @@ export function TableView({
                 entries.map((entry, idx) =>
                   renderRow(
                     entry,
-                    schema,
+                    columns,
                     handleCellCommit,
                     resolvedRelations,
                     collection.id,
@@ -753,7 +745,7 @@ export function TableView({
                           className="border-t border-border bg-muted/20"
                         >
                           <th
-                            colSpan={schema.length}
+                            colSpan={columns.length}
                             className="px-3 py-1.5 text-left text-xs font-medium text-foreground"
                           >
                             <button
@@ -780,7 +772,7 @@ export function TableView({
                             runningIdx += 1
                             return renderRow(
                               entry,
-                              schema,
+                              columns,
                               handleCellCommit,
                               resolvedRelations,
                               collection.id,
@@ -797,7 +789,7 @@ export function TableView({
               {readOnly ? null : inlineRowOpen ? (
                 <InlineNewRow
                   key={inlineRowKey}
-                  schema={schema}
+                  schema={columns}
                   onCommit={handleInlineCommit}
                   onCancel={() => {
                     setInlineRowOpen(false)
@@ -808,7 +800,7 @@ export function TableView({
               ) : (
                 <tr>
                   <td
-                    colSpan={schema.length}
+                    colSpan={columns.length}
                     className="px-3 py-2 text-left text-xs text-muted-foreground"
                   >
                     <button

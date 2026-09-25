@@ -28,7 +28,6 @@ vi.mock('@/lib/api', () => ({
   // we use directly in CalendarView and any indirect re-imports the
   // helper layer might add later.
   listFilteredCollectionEntries: vi.fn(async () => []),
-  getDefaultCollectionView: vi.fn(),
   updateViewConfig: vi.fn(),
 }))
 
@@ -47,7 +46,6 @@ vi.mock('react-router', async () => {
 
 import {
   createEntry,
-  getDefaultCollectionView,
   listFilteredCollectionEntries,
   updateEntryValues,
   updateViewConfig,
@@ -130,7 +128,6 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   vi.setSystemTime(new Date('2026-04-15T12:00:00Z'))
   vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
-  vi.mocked(getDefaultCollectionView).mockResolvedValue(makeView())
   vi.mocked(updateViewConfig).mockResolvedValue(makeView())
   vi.mocked(createEntry).mockReset()
   vi.mocked(updateEntryValues).mockReset()
@@ -230,9 +227,6 @@ describe('CalendarView', () => {
       { name: 'Due', type: 'date' },
       { name: 'Reminder', type: 'date' },
     ])
-    vi.mocked(getDefaultCollectionView).mockResolvedValue(
-      makeView({ groupBy: undefined }),
-    )
     render(
       withRouter(
         <CalendarView collection={col} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />,

@@ -30,7 +30,6 @@ vi.mock('@/lib/api', () => ({
   createEntry: vi.fn(),
   updateEntryValues: vi.fn(),
   listFilteredCollectionEntries: vi.fn(async () => []),
-  getDefaultCollectionView: vi.fn(),
   updateViewConfig: vi.fn(),
   updateBlock: vi.fn(),
 }))
@@ -43,7 +42,6 @@ vi.mock('@/lib/useBlockChangeSubscription', () => ({
 
 import {
   createEntry,
-  getDefaultCollectionView,
   listFilteredCollectionEntries,
   updateEntryValues,
   updateViewConfig,
@@ -111,7 +109,6 @@ function makeEntry(id: string, title: string, values: Record<string, unknown> = 
 
 beforeEach(() => {
   vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
-  vi.mocked(getDefaultCollectionView).mockResolvedValue(makeView())
   vi.mocked(updateViewConfig).mockResolvedValue(makeView())
   vi.mocked(createEntry).mockReset()
   vi.mocked(updateEntryValues).mockReset()
