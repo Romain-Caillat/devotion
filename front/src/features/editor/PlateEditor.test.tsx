@@ -8,6 +8,7 @@ const mockUpdateBlock = vi.fn().mockResolvedValue({})
 
 vi.mock('@/lib/api', () => ({
   updateBlock: (...args: unknown[]) => mockUpdateBlock(...args),
+  getPage: () => new Promise(() => {}),
 }))
 
 describe('PlateEditor', () => {
@@ -91,5 +92,19 @@ describe('PlateEditor', () => {
       <PlateEditor pageId="test-page" initialContent={content} />,
     )
     expect(getAllByRole('button', { name: 'Add block below' })).toHaveLength(2)
+  })
+
+  it('exports synced blocks and template buttons to Markdown without throwing', () => {
+    const ref = createRef<PlateEditorHandle>()
+    const content = [
+      { type: 'p', children: [{ text: 'Before' }] },
+      { type: 'synced_block', sourcePageId: 'abc', children: [{ text: '' }] },
+      { type: 'template_button', label: 'Daily', template: [], children: [{ text: '' }] },
+      { type: 'p', children: [{ text: 'After' }] },
+    ]
+    render(<PlateEditor ref={ref} pageId="test-page" initialContent={content} />)
+    const md = ref.current!.serializeMarkdown()
+    expect(md).toContain('Before')
+    expect(md).toContain('After')
   })
 })
