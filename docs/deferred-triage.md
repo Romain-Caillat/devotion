@@ -42,6 +42,7 @@ Vérification : **vérifié** = lu dans le code ou mesuré ; **non vérifié**
 - Commentaires « à sécuriser quand l'authentification arrivera » restés sur des chemins désormais protégés, qui laissent croire à une faille → **Corrigé ici** · `api/graphql/mod.rs` `search_collection_entries`, `blocks_by_ids` ; `collab.rs` en-tête
 - Dépendance déclarée deux fois côté serveur, dont une inutilisée en production → **Corrigé ici** · `back/Cargo.toml` `tower`
 - Fonction utilitaire jamais appelée dans la grille des tableaux de bord → **Corrigé ici** · `useGridGeometry.ts` `useStateRef`
+- Hors listes, trouvé en route : deux tests de connexion échouaient au hasard, parce qu'ils révoquaient ou expiraient les sessions des autres tests lancés en parallèle → **Corrigé ici** · `back/tests/auth_test.rs`
 
 ---
 
