@@ -1,7 +1,12 @@
 'use client';
 
 import { createPlatePlugin } from 'platejs/react';
-import { PlateElement, type PlateElementProps, useEditorRef } from 'platejs/react';
+import {
+  PlateElement,
+  type PlateElementProps,
+  useEditorRef,
+  useReadOnly,
+} from 'platejs/react';
 import type { TElement } from 'platejs';
 import { Copy, Edit2 } from 'lucide-react';
 
@@ -22,6 +27,9 @@ export function TemplateButtonElement(
   props: PlateElementProps<TTemplateButtonElement>,
 ) {
   const editor = useEditorRef();
+  // A read-only page (e.g. opened through a share link) never saves, so
+  // inserting or editing there would only fake a change.
+  const readOnly = useReadOnly();
   const element = props.element;
   const label = element.label || 'Insert template';
   const template = element.template || [];
@@ -83,28 +91,33 @@ export function TemplateButtonElement(
       <button
         type="button"
         onClick={handleInsert}
-        className="inline-flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-1.5 text-sm font-medium text-primary hover:bg-primary/10"
+        disabled={readOnly}
+        className="inline-flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-1.5 text-sm font-medium text-primary hover:bg-primary/10 disabled:pointer-events-none disabled:opacity-60"
       >
         <Copy size={14} />
         {label}
       </button>
-      <button
-        type="button"
-        onClick={handleEditLabel}
-        className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-        aria-label="Edit label"
-        title="Edit label"
-      >
-        <Edit2 size={12} />
-      </button>
-      <button
-        type="button"
-        onClick={handleCaptureTemplate}
-        className="text-xs text-muted-foreground hover:text-foreground"
-        title="Capture the block below as template"
-      >
-        Set template
-      </button>
+      {!readOnly && (
+        <>
+          <button
+            type="button"
+            onClick={handleEditLabel}
+            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label="Edit label"
+            title="Edit label"
+          >
+            <Edit2 size={12} />
+          </button>
+          <button
+            type="button"
+            onClick={handleCaptureTemplate}
+            className="text-xs text-muted-foreground hover:text-foreground"
+            title="Capture the block below as template"
+          >
+            Set template
+          </button>
+        </>
+      )}
       {props.children}
     </PlateElement>
   );
