@@ -143,6 +143,20 @@ layer adding its own concerns on top. Until then: edit both.
 They exist to make a future parent-cycle bug non-fatal. Do not raise
 them to "fix" a symptom.
 
+### Backups outlive the database they protect
+
+`services/backup_service.rs` (see `docs/backup.md`):
+- Run status lives in `status.json` **next to the archives**, never in
+  a table: the sidebar must still tell the truth when the database is
+  what broke. Do not "move it into Postgres".
+- Every archive carries `DEVOTION_TOKEN_HMAC_KEY`. Tokens are stored
+  as HMACs, so a restore under a different key silently kills every
+  share link. Restore prints the key to install on mismatch.
+- Archives are written as `*.partial` and renamed last; anything that
+  lists backups must ignore `.partial` and `.staging-*`.
+- Restore replaces a blank install (no blocks, no uploads) freely and
+  needs `--force` otherwise; old uploads are moved aside, not deleted.
+
 ---
 
 ## 3. Data model
