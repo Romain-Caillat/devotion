@@ -24,7 +24,7 @@ import { WallClock } from './WallClock'
  * widget body subscriptions). Wall mode does not touch the
  * subscription pipe.
  */
-export function WallView() {
+export function WallView({ readOnly = false }: { readOnly?: boolean } = {}) {
   // **Review patch P1** — `useLayoutEffect` (not `useEffect`) so the
   // `wall` class is on `<html>` BEFORE the first browser paint. Without
   // this, the kiosk visibly flashes from 16 px to 24 px on every mount
@@ -38,7 +38,7 @@ export function WallView() {
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
       <WallClock />
-      <DashboardView wallMode />
+      <DashboardView wallMode readOnly={readOnly} />
     </div>
   )
 }

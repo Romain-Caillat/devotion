@@ -16,7 +16,7 @@ import type {
   ViewType,
   WidgetType,
 } from './types'
-import { graphqlClient, setGuestToken } from './graphql'
+import { graphqlClient, setDeviceMode as setGraphqlDeviceMode, setGuestToken } from './graphql'
 import {
   BLOCK_QUERY,
   BLOCKS_BY_IDS_QUERY,
@@ -112,7 +112,24 @@ export function beginSessionRestore(): () => void {
   return () => end()
 }
 export async function waitForSession(): Promise<void> {
-  if (sessionRestore && !guestToken) await sessionRestore
+  if (sessionRestore && !guestToken && !deviceMode) await sessionRestore
+}
+
+/**
+ * access/register-devices — device mode. On a paired wall display the
+ * credential is an HttpOnly cookie script cannot read; requests opt into
+ * it with `X-Device: 1` and carry nothing else: never the user's Bearer
+ * (a signed-in owner on the same browser must not turn the wall into
+ * themselves), never a share token, and no refresh-and-retry on 401 (a
+ * 401 here means the device was revoked). `onInvalid` fires on
+ * `INVALID_DEVICE_TOKEN` so the wall can go blank.
+ */
+let deviceMode = false
+let onDeviceTokenInvalid: (() => void) | null = null
+export function setDeviceMode(on: boolean, onInvalid?: () => void): void {
+  deviceMode = on
+  onDeviceTokenInvalid = on ? (onInvalid ?? null) : null
+  setGraphqlDeviceMode(on)
 }
 let onShareTokenInvalid: (() => void) | null = null
 export function registerGuestToken(
@@ -212,6 +229,9 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
    * the appropriate Content-Type with boundary).
    */
   body?: BodyInit | Record<string, unknown> | unknown[] | null
+  /** Send no credential at all (pairing a device: the code is the
+   *  grant, and a stale access token would only get it refused). */
+  anonymous?: boolean
 }
 
 /**
@@ -252,7 +272,7 @@ async function rawFetch(
   options: RequestOptions,
   accessTokenOverride?: string | null,
 ): Promise<Response> {
-  const { body: rawBody, headers: rawHeaders, ...rest } = options
+  const { body: rawBody, headers: rawHeaders, anonymous, ...rest } = options
   const headers = new Headers(rawHeaders)
   let body: BodyInit | null | undefined
 
@@ -265,6 +285,18 @@ async function rawFetch(
     if (!headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json')
     }
+  }
+  if (anonymous) {
+    return fetch(`${API_BASE}${url}`, { credentials: 'include', ...rest, headers, body })
+  }
+  if (deviceMode) {
+    headers.set('X-Device', '1')
+    return fetch(`${API_BASE}${url}`, {
+      credentials: 'include',
+      ...rest,
+      headers,
+      body,
+    })
   }
   const accessToken =
     accessTokenOverride !== undefined
@@ -365,8 +397,10 @@ async function fetchWithRefresh(url: string, options: RequestOptions): Promise<R
   // refresh promise so concurrent 401s share ONE refresh round-trip.
   // Defends against the N-parallel-refresh stampede where single-use
   // rotation would false-logout N-1 callers.
-  const isAuthEndpoint = url.startsWith('/auth/')
-  if (response.status === 401 && !isAuthEndpoint && authBridge) {
+  // Pairing is a sign-in of its own: a refused code is not an expired
+  // session, and a device has no session to refresh.
+  const isAuthEndpoint = url.startsWith('/auth/') || url === '/devices/pair'
+  if (response.status === 401 && !isAuthEndpoint && !deviceMode && authBridge) {
     const bridge = authBridge
     if (!inflightRefresh) {
       inflightRefresh = bridge.refresh().finally(() => {
@@ -430,6 +464,9 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
     // Signal `<GuestView>` so it can flip to the expired surface.
     if (code === 'INVALID_SHARE_TOKEN') {
       onShareTokenInvalid?.()
+    }
+    if (code === 'INVALID_DEVICE_TOKEN' && deviceMode) {
+      onDeviceTokenInvalid?.()
     }
     throw new ApiError(message, code, orphan, response.status)
   }
@@ -1361,4 +1398,91 @@ export function listPageHistory(pageId: string): Promise<PageRevisionSummary[]> 
 
 export function getPageRevision(pageId: string, revisionId: string): Promise<PageRevision> {
   return request<PageRevision>(`/blocks/${pageId}/history/${revisionId}`)
+}
+
+// ----------- access/register-devices ------------
+
+export type DeviceKind = 'trusted' | 'restricted'
+/** Write actions a restricted device may hold on its databases. */
+export type DeviceAction = 'create_entry' | 'update_entry'
+
+export interface Device {
+  id: string
+  name: string
+  kind: DeviceKind
+  allowedDatabases: string[]
+  allowedDashboards: string[]
+  allowedActions: DeviceAction[]
+  /** `pending` — waiting for its link; `expired` — the link ran out. */
+  status: 'pending' | 'expired' | 'paired'
+  pairingExpiresAt: string | null
+  lastSeenAt: string | null
+  createdAt: string
+}
+
+export interface NewDeviceInput {
+  name: string
+  kind: DeviceKind
+  allowedDatabases?: string[]
+  allowedDashboards?: string[]
+  allowedActions?: DeviceAction[]
+}
+
+export interface DevicePairing {
+  device: Device
+  /** Open on the new device; shown once. */
+  pairingUrl: string
+  pairingExpiresAt: string | null
+}
+
+export function listDevices(): Promise<Device[]> {
+  return request<Device[]>('/devices')
+}
+
+export function registerDevice(input: NewDeviceInput): Promise<DevicePairing> {
+  return request<DevicePairing>('/devices', { method: 'POST', body: { ...input } })
+}
+
+export function renameDevice(id: string, name: string): Promise<Device> {
+  return request<Device>(`/devices/${id}`, { method: 'PATCH', body: { name } })
+}
+
+export function revokeDevice(id: string): Promise<void> {
+  return request<void>(`/devices/${id}`, { method: 'DELETE' })
+}
+
+export function renewDevicePairing(id: string): Promise<DevicePairing> {
+  return request<DevicePairing>(`/devices/${id}/pairing`, { method: 'POST' })
+}
+
+export type PairResult =
+  | ({ kind: 'trusted' } & LoginResponse)
+  | { kind: 'restricted'; deviceId: string; name: string }
+
+/** Exchange a pairing code for this device's credential. A trusted
+ *  device gets a normal session (refresh cookie); a restricted one its
+ *  device cookie. */
+export function pairDevice(code: string): Promise<PairResult> {
+  return request<PairResult>('/devices/pair', {
+    method: 'POST',
+    body: { code },
+    anonymous: true,
+  })
+}
+
+/** Forget this browser's device cookie. Revokes nothing. */
+export function unpairDevice(): Promise<void> {
+  return request<void>('/devices/unpair', { method: 'POST', anonymous: true })
+}
+
+export interface DeviceSelf {
+  id: string
+  name: string
+  allowedActions: DeviceAction[]
+  dashboards: { id: string; title: string }[]
+}
+
+/** The paired device's own view of itself (device mode only). */
+export function getDeviceSelf(): Promise<DeviceSelf> {
+  return request<DeviceSelf>('/devices/me')
 }

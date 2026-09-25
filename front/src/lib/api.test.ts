@@ -182,6 +182,56 @@ describe('api — read-side queries are pinned to network-only', () => {
 // Story 4.1 — auth bridge + transparent refresh
 // ============================================================
 
+describe('api device mode (access/register-devices)', () => {
+  beforeEach(() => {
+    vi.resetModules()
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("speaks for the device and never sends the signed-in user's token", async () => {
+    const { registerAuthBridge, setDeviceMode, listPageTree } = await import('./api')
+    registerAuthBridge({
+      getAccessToken: () => 'owner-access-token',
+      refresh: vi.fn(),
+      onUnauthenticated: vi.fn(),
+    })
+    setDeviceMode(true)
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    await listPageTree()
+    const headers = new Headers((fetchSpy.mock.calls[0][1] as RequestInit).headers)
+    expect(headers.get('X-Device')).toBe('1')
+    expect(headers.get('Authorization')).toBeNull()
+    setDeviceMode(false)
+    registerAuthBridge(null)
+  })
+
+  it('a revoked device is told so, and never falls back to a user refresh', async () => {
+    const refresh = vi.fn().mockResolvedValue('owner-token')
+    const onRevoked = vi.fn()
+    const { registerAuthBridge, setDeviceMode, listPageTree } = await import('./api')
+    registerAuthBridge({ getAccessToken: () => null, refresh, onUnauthenticated: vi.fn() })
+    setDeviceMode(true, onRevoked)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: 'INVALID_DEVICE_TOKEN' } }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    await expect(listPageTree()).rejects.toThrow()
+    expect(onRevoked).toHaveBeenCalledTimes(1)
+    expect(refresh).not.toHaveBeenCalled()
+    setDeviceMode(false)
+    registerAuthBridge(null)
+  })
+})
+
 describe('api auth bridge (Story 4.1)', () => {
   beforeEach(() => {
     vi.resetModules()

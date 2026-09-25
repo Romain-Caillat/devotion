@@ -60,7 +60,7 @@ const REFRESH_COOKIE_MAX_AGE_SECS: i64 = 90 * 24 * 60 * 60; // 90 days
 // cross-site request, including the form-POST navigation, closing
 // the CSRF surface. Same-tab navigation from the user's own bookmark
 // or app shell is unaffected (still a same-site request).
-fn refresh_cookie_value(token: &str, secure: bool) -> String {
+pub(crate) fn refresh_cookie_value(token: &str, secure: bool) -> String {
     let secure_flag = if secure { "; Secure" } else { "" };
     format!(
         "{REFRESH_COOKIE_NAME}={token}; Path={REFRESH_COOKIE_PATH}; HttpOnly{secure_flag}; SameSite=Strict; Max-Age={REFRESH_COOKIE_MAX_AGE_SECS}"
@@ -79,7 +79,7 @@ fn clearing_cookie_value(secure: bool) -> String {
 /// (HTTPS) we keep it. We infer "is this HTTPS?" from the request's
 /// `x-forwarded-proto` header (typical reverse-proxy contract) or from
 /// the request URI scheme as a fallback.
-fn is_https_request(headers: &HeaderMap) -> bool {
+pub(crate) fn is_https_request(headers: &HeaderMap) -> bool {
     headers
         .get("x-forwarded-proto")
         .and_then(|v| v.to_str().ok())

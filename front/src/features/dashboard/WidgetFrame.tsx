@@ -55,6 +55,9 @@ interface WidgetFrameProps {
    * to `<QuickAddInput>` for the 66 px touch-target floor).
    * Default `false`. */
   wallMode?: boolean
+  /** access/register-devices — forwarded to `<ListWidgetBody>` (no
+   *  quick-add on a read-only device). Default `false`. */
+  readOnly?: boolean
 }
 
 /** Story 3.4 — clamp helpers shared by the keyboard arrow handlers. */
@@ -93,6 +96,7 @@ export function WidgetFrame({
   editMode = false,
   onGeometryChange,
   wallMode = false,
+  readOnly = false,
 }: WidgetFrameProps) {
   const [configOpen, setConfigOpen] = useState(false)
   const [removing, setRemoving] = useState(false)
@@ -334,6 +338,7 @@ export function WidgetFrame({
               entry={entry}
               dataSource={dataSource}
               wallMode={wallMode}
+              readOnly={readOnly}
             />
           ) : entry.type === 'metrics' ? (
             <MetricsWidgetBody entry={entry} dataSource={dataSource} />

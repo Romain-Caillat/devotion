@@ -12,6 +12,15 @@ export function setGuestToken(token: string | null): void {
   guestToken = token
 }
 
+// access/register-devices — set through `api.setDeviceMode`. A paired
+// wall's credential is an HttpOnly cookie the browser sends by itself;
+// requests only say they speak for the device, and never carry the
+// user's token.
+let deviceMode = false
+export function setDeviceMode(on: boolean): void {
+  deviceMode = on
+}
+
 // Build WebSocket URL from current location (works in dev with Vite proxy and prod)
 function buildWsUrl(): string {
   const base =
@@ -22,6 +31,7 @@ function buildWsUrl(): string {
   // (graphql-ws has no header channel; the upgrade is a GET the axum
   // middleware inspects).
   if (guestToken) return `${base}?st=${encodeURIComponent(guestToken)}`
+  if (deviceMode) return `${base}?device=1`
   // Signed-in users: the server refuses an unauthenticated upgrade.
   const token = currentAccessToken()
   return token ? `${base}?access_token=${encodeURIComponent(token)}` : base
@@ -49,6 +59,7 @@ export const graphqlClient = new Client({
   // Bearer path (their own tuples) would not grant.
   fetchOptions: (): RequestInit => {
     if (guestToken) return { headers: { 'X-Share-Token': guestToken } }
+    if (deviceMode) return { credentials: 'include', headers: { 'X-Device': '1' } }
     const token = currentAccessToken()
     return token ? { headers: { Authorization: `Bearer ${token}` } } : {}
   },
@@ -64,7 +75,7 @@ export const graphqlClient = new Client({
   // The guest surface has no refresh token: a 401 there means the link
   // expired or was revoked, which <GuestView> handles itself.
   fetch: (input, init) =>
-    guestToken ? fetch(input, init) : fetchWithRefreshOn401(input, init),
+    guestToken || deviceMode ? fetch(input, init) : fetchWithRefreshOn401(input, init),
   exchanges: [
     cacheExchange,
     fetchExchange,
