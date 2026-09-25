@@ -212,6 +212,7 @@ async fn a_computed_column_cannot_be_written() {
         &pool,
         id,
         json!({ "One": 5 }).as_object().cloned().unwrap(),
+        None,
     )
     .await
     .unwrap_err();
@@ -238,6 +239,7 @@ async fn a_project_counts_its_open_tasks_and_follows_task_edits() {
         &pool,
         paint,
         json!({ "Done": true }).as_object().cloned().unwrap(),
+        None,
     )
     .await
     .unwrap();

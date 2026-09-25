@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router'
-import { createDatabase, createPage, getBlockGql, getPage, movePage, updateBlock } from '@/lib/api'
+import {
+  createDatabase,
+  createPage,
+  getBlockGql,
+  getPage,
+  movePage,
+  updateBlock,
+  updateEntryValues,
+  type PageRevision,
+} from '@/lib/api'
+import { parseSchema } from '@/features/database/schema'
+import { PageHistoryDialog } from './PageHistoryDialog'
+import { restorableColumnNames, valuesRestorePatch } from './pageHistory'
 import { blockContent, blockCover, blockIcon, blockPageWidth, type Block } from '@/lib/types'
 import { EntryPropertiesHeader } from '@/features/database/EntryPropertiesHeader'
 import { blockTitle, errorMessage, toastError } from '@/lib/utils'
@@ -161,6 +173,8 @@ export function PageView({
   const [shareOpen, setShareOpen] = useState(false)
   const effectiveRole = useEffectiveRole(id ?? null)
   const canShare = effectiveAtLeast(effectiveRole, 'admin')
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const canRestore = !readOnly && effectiveAtLeast(effectiveRole, 'editor')
 
   useEffect(() => {
     if (!id) return
@@ -375,6 +389,43 @@ export function PageView({
     return () => window.removeEventListener('devotion:navigate-page', handler)
   }, [onSelectPage])
 
+  // editor/restore-page-history — a restore is an ordinary edit: the
+  // body is replaced in the live editor (peers see it, the save queue
+  // sends it), the title goes through its autosave, entry values
+  // through their usual PATCH. The state it replaces stays in history.
+  const handleRestore = useCallback(
+    async (revision: PageRevision) => {
+      if (!page) return
+      const restored = revision.properties
+      try {
+        // Save what is still pending first, so the state being replaced
+        // is itself in the history and the restore can be undone.
+        await Promise.all([flush(page.id, 'title'), editorRef.current?.flushSave()])
+        setTitle(restored.title ?? '')
+        editorRef.current?.replaceWithValue((restored.content ?? []) as Value)
+        await editorRef.current?.flushSave()
+        if (parentCollection) {
+          const schema = parseSchema(parentCollection.properties)
+          const names = schema.kind === 'ok' ? restorableColumnNames(schema.value) : []
+          const patch = valuesRestorePatch(
+            page.properties.values as Record<string, unknown> | undefined,
+            restored.values,
+            names,
+          )
+          if (Object.keys(patch).length > 0) {
+            const updated = await updateEntryValues(page.id, patch)
+            setPage(updated)
+            onPageUpdated?.(updated)
+          }
+        }
+        toast.success('Version restored')
+      } catch (err) {
+        toastError(errorMessage(err, 'Failed to restore this version'))
+      }
+    },
+    [page, parentCollection, onPageUpdated],
+  )
+
   if (loading) {
     return <PageSkeleton />
   }
@@ -461,6 +512,7 @@ export function PageView({
               onImportMarkdown={(md) => editorRef.current?.replaceWithMarkdown(md)}
               onImportHtml={(html) => editorRef.current?.replaceWithHtml(html)}
               pageWidth={readOnly ? undefined : pageWidth}
+              onOpenHistory={readOnly ? undefined : () => setHistoryOpen(true)}
               onPageWidthChange={(width) => {
                 if (!id) return
                 updateBlock(id, { pageWidth: width })
@@ -481,6 +533,15 @@ export function PageView({
             onOpenChange={setShareOpen}
             objectId={id}
             objectKindLabel="page"
+          />
+        )}
+        {!readOnly && historyOpen && (
+          <PageHistoryDialog
+            open={historyOpen}
+            onOpenChange={setHistoryOpen}
+            pageId={page.id}
+            canRestore={canRestore}
+            onRestore={handleRestore}
           />
         )}
         {readOnly ? (

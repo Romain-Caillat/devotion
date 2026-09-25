@@ -479,7 +479,9 @@ pub async fn update_entry_values(
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
     access.write(entry_id).await?;
-    let block = collection_service::update_entry_values(&pool, entry_id, body.values).await?;
+    let author = Some(access.caller.subject_id);
+    let block =
+        collection_service::update_entry_values(&pool, entry_id, body.values, author).await?;
     let block = access.hide_one(&pool, block).await?;
     let block = compute_service::with_computed_values(&pool, &access.viewer(), block).await?;
     Ok(ok(block))

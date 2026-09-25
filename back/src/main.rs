@@ -98,6 +98,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     services::backup_service::spawn_scheduler(pool.clone(), backup_config.clone());
+    services::history_service::spawn_purge(
+        pool.clone(),
+        services::history_service::HistoryConfig::from_env(),
+    );
 
     // Spawn PostgreSQL LISTEN background task and get the broadcast sender
     let event_sender = events::spawn_block_change_listener(pool.clone());
@@ -205,6 +209,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(api::rest::blocks::get_block)
                 .patch(api::rest::blocks::update_block)
                 .delete(api::rest::blocks::delete_block),
+        )
+        // editor/restore-page-history — a page's versions (read-only;
+        // restoring goes through the ordinary PATCH).
+        .route(
+            "/api/blocks/{id}/history",
+            get(api::rest::history::list),
+        )
+        .route(
+            "/api/blocks/{id}/history/{revision_id}",
+            get(api::rest::history::get),
         )
         .route(
             "/api/blocks/{id}/move",

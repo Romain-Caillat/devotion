@@ -89,16 +89,8 @@ pub async fn merge_block_properties(
 /// relies on the caller having already locked the row before calling.
 /// Same SQL body as `merge_block_properties` (JSONB `||` merge,
 /// version bump, `RETURNING *`) — only the connection target differs.
-///
-/// **Currently unused — kept for future stories.** Story 3.2 review
-/// (P1) collapsed `widget_service::write_layout_in_tx` from
-/// "strip-then-merge across two UPDATEs" to a single atomic UPDATE
-/// (mirroring `set_view_config`'s precedent), so the helper has no
-/// caller today. Retained because (a) it was part of Story 3.2's
-/// AC2.3 deliverable list and (b) Story 3.4 (drag/resize) and any
-/// future locked-tx mutation that doesn't need the strip step will
-/// reach for it.
-#[allow(dead_code)]
+/// Used by the page write path, which records a page-history version
+/// in the same transaction.
 pub async fn merge_block_properties_in_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     id: Uuid,
@@ -551,14 +543,11 @@ where
 /// kind-agnostic matches the existing `merge_block_properties` /
 /// `update_schema` style in this file.
 ///
-/// Concurrency: each call is a single `UPDATE ... RETURNING` statement
-/// which Postgres executes atomically per row — no transaction or
-/// `FOR UPDATE` wrapper is needed. See CLAUDE.md §Layering rule for why
-/// the `with_schema_locked` pattern is reserved for schema mutations
-/// (read-modify-write on the collection's `schema` array), not per-row
-/// value updates.
-pub async fn set_entry_values(
-    pool: &PgPool,
+/// Runs inside the caller's transaction: the service locks the entry
+/// (`lock_block_in_tx`) before reading the values it merges into, and
+/// records the page-history version in the same transaction.
+pub async fn set_entry_values_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     id: Uuid,
     new_values: Option<serde_json::Value>,
 ) -> Result<BlockRow, AppError> {
@@ -574,7 +563,7 @@ pub async fn set_entry_values(
         )
         .bind(id)
         .bind(map)
-        .fetch_optional(pool)
+        .fetch_optional(&mut **tx)
         .await?,
         None => sqlx::query_as::<_, BlockRow>(
             r#"
@@ -586,7 +575,7 @@ pub async fn set_entry_values(
             "#,
         )
         .bind(id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut **tx)
         .await?,
     };
     row.ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))
@@ -954,7 +943,7 @@ pub async fn list_distinct_child_values(
 ///
 /// Does NOT gate on `block_type = 'collection-view'` inside the SQL —
 /// the service layer already checks and surfaces a clearer error.
-/// Kind-agnostic policy matches `set_entry_values` (Story 2.3).
+/// Kind-agnostic policy matches `set_entry_values_in_tx` (Story 2.3).
 pub async fn set_view_config(
     pool: &PgPool,
     view_id: Uuid,

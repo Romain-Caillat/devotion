@@ -65,7 +65,8 @@ pub async fn update_block(
     Json(body): Json<UpdateBlockBody>,
 ) -> Result<impl IntoResponse, AppError> {
     access.write(id).await?;
-    let block = block_service::update_block_properties(&pool, id, body.properties).await?;
+    let author = Some(access.caller.subject_id);
+    let block = block_service::update_block_properties(&pool, id, body.properties, author).await?;
     // Strip hidden links first: formulas read what the reader sees.
     let block = access.hide_one(&pool, block).await?;
     let block = compute_service::with_computed_values(&pool, &access.viewer(), block).await?;

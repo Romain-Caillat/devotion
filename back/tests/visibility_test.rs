@@ -282,6 +282,7 @@ async fn search_never_returns_hidden_pages_and_they_do_not_crowd_results_out() {
             &pool,
             page.id,
             json!({ "title": format!("{} hidden {i}", f.marker) }),
+            None,
         )
         .await
         .unwrap();
@@ -423,6 +424,7 @@ async fn computed_columns_never_count_or_reveal_a_hidden_link() {
             &pool,
             task,
             json!({ "Project": project.to_string() }).as_object().cloned().unwrap(),
+            None,
         )
         .await
         .unwrap();
@@ -509,6 +511,7 @@ async fn computed_columns_never_count_or_reveal_a_hidden_link() {
         &pool,
         f.secret,
         json!({ "Task": f.linked_task.to_string() }).as_object().cloned().unwrap(),
+        None,
     )
     .await
     .unwrap();

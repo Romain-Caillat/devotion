@@ -17,7 +17,12 @@ vi.mock('@/lib/api', () => ({
   getEffectiveRoleOnBlock: vi.fn().mockResolvedValue('none'),
   listPermissionsByObjectGql: vi.fn().mockResolvedValue([]),
   listUsers: vi.fn().mockResolvedValue([]),
+  listPageHistory: (...args: unknown[]) => mockListPageHistory(...args),
+  getPageRevision: (...args: unknown[]) => mockGetPageRevision(...args),
 }))
+
+const mockListPageHistory = vi.fn()
+const mockGetPageRevision = vi.fn()
 
 const testPage = {
   id: 'test-uuid-1',
@@ -151,6 +156,54 @@ describe('PageView', () => {
     renderPageView()
     await screen.findByDisplayValue('My Test Page')
     expect(screen.queryByTestId('page-share-trigger')).not.toBeInTheDocument()
+  })
+
+  // editor/restore-page-history — the restored body is saved through the
+  // ordinary save path, title included.
+  it('restores an earlier version by saving its title and body', async () => {
+    const api = (await import('@/lib/api')) as unknown as {
+      getEffectiveRoleOnBlock: { mockResolvedValue: (v: unknown) => void }
+    }
+    api.getEffectiveRoleOnBlock.mockResolvedValue('editor')
+    const oldContent = [{ type: 'p', children: [{ text: 'The paragraph I deleted' }] }]
+    const summary = (id: string, title: string) => ({
+      id,
+      authors: [{ id: 'u1', email: 'me@home' }],
+      title,
+      createdAt: '2026-09-24T10:00:00Z',
+      updatedAt: '2026-09-24T10:05:00Z',
+    })
+    mockListPageHistory.mockResolvedValue([summary('rev-now', 'My Test Page'), summary('rev-old', 'Yesterday')])
+    mockGetPageRevision.mockImplementation(async (_page: string, rev: string) => ({
+      id: rev,
+      authors: ['u1'],
+      createdAt: '2026-09-24T10:00:00Z',
+      updatedAt: '2026-09-24T10:05:00Z',
+      properties:
+        rev === 'rev-old'
+          ? { title: 'Yesterday', content: oldContent }
+          : testPage.properties,
+      previousProperties: null,
+    }))
+
+    renderPageView()
+    await screen.findByDisplayValue('My Test Page')
+    fireEvent.click(screen.getByRole('button', { name: /page menu/i }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /page history/i }))
+    const versions = await screen.findAllByRole('button', { name: /me@home/ })
+    fireEvent.click(versions[1])
+    expect(await screen.findByText('The paragraph I deleted')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /restore this version/i }))
+
+    await waitFor(() => {
+      expect(mockUpdateBlock).toHaveBeenCalledWith('test-uuid-1', { content: oldContent })
+    })
+    await waitFor(
+      () => expect(mockUpdateBlock).toHaveBeenCalledWith('test-uuid-1', { title: 'Yesterday' }),
+      { timeout: 2000 },
+    )
+    api.getEffectiveRoleOnBlock.mockResolvedValue('none')
   })
 
   // databases/nest-in-pages
