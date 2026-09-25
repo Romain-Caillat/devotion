@@ -139,9 +139,21 @@ impl Actor {
     }
 
     /// Someone who failed to sign in, known only by what they typed.
+    /// Kept only when it looks like an email: people type their
+    /// password into the email field, and the journal must never hold
+    /// one.
     pub fn anonymous(typed_email: &str) -> Self {
-        let label: String = typed_email.trim().chars().take(MAX_LABEL_CHARS).collect();
-        Self { kind: "anonymous", id: None, label: Some(label) }
+        let typed = typed_email.trim();
+        let looks_like_email = typed.chars().count() <= MAX_LABEL_CHARS
+            && !typed.chars().any(char::is_whitespace)
+            && typed.matches('@').count() == 1
+            && typed.split('@').all(|part| !part.is_empty())
+            && typed.rsplit('@').next().is_some_and(|domain| domain.contains('.'));
+        Self {
+            kind: "anonymous",
+            id: None,
+            label: looks_like_email.then(|| typed.to_string()),
+        }
     }
 }
 

@@ -164,6 +164,8 @@ async fn only_administrators_read_the_journal() {
     let (user, _) = fresh_user(&pool, false).await;
     let (status, _) = get_audit(&pool, &graph, user_identity(user), "").await;
     assert_eq!(status, StatusCode::NOT_FOUND, "a non-admin must not learn the journal exists");
+    let (status, _) = get_audit(&pool, &graph, user_identity(user), "bogus=1&actor=x").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "not even through a malformed query");
 
     let guest = CallerIdentity {
         subject_id: Uuid::new_v4(),
@@ -329,6 +331,18 @@ async fn sign_ins_are_journaled_and_a_failure_names_no_user() {
             ("sign_in".into(), "user".into(), Some(user)),
         ]
     );
+
+    // A password typed into the email field is not kept.
+    let typed = format!("hunter2secret{}", Uuid::new_v4().simple());
+    assert_eq!(login(typed.clone(), PASSWORD).await, StatusCode::UNAUTHORIZED);
+    let (leaks,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM audit_events WHERE actor_label LIKE '%' || $1 || '%' OR details::text LIKE '%' || $1 || '%'",
+    )
+    .bind(&typed)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(leaks, 0);
 }
 
 #[tokio::test]

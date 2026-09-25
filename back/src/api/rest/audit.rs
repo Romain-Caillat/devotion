@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::response::IntoResponse;
 use chrono::{DateTime, Utc};
@@ -33,10 +34,13 @@ pub struct AuditParams {
 pub async fn list(
     State(pool): State<PgPool>,
     access: Access,
-    Query(p): Query<AuditParams>,
+    params: Result<Query<AuditParams>, QueryRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let user_id = access.user_id()?;
+    // Deny before validating: a non-admin must get the same 404 whatever
+    // the query string holds.
     audit_service::ensure_admin(&pool, user_id).await?;
+    let Query(p) = params.map_err(|e| AppError::ValidationError(e.body_text()))?;
     let mut page = audit_service::list(
         &pool,
         &ListQuery {
