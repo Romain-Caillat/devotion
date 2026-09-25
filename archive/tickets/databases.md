@@ -17,3 +17,5 @@ Référence d'origine : anciennes stories 2.1 à 2.10.
 | `databases/switch-views` | Bascule entre vues, chacune gardant ses réglages | 2.9 |
 | `databases/relate-across-databases` | Relations d'une base à l'autre | 2.10 |
 | `databases/nest-in-pages` | Créer une base à l'intérieur d'une page, coulée dans le texte, rangée sous elle et emportée avec elle à la corbeille | — |
+| `databases/manage-named-views` | Plusieurs vues nommées par base : créer, renommer, réordonner, supprimer, masquer des colonnes ; la dernière vue ouverte est retenue | 25 sept. 2026 |
+| `databases/compute-columns` | Colonnes formule et agrégat (rollup), totaux en pied de tableau ; jamais de comptage de ce que le lecteur ne voit pas | 25 sept. 2026 |

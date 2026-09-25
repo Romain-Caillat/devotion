@@ -22,8 +22,8 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 
 | Épic | Tickets | Ce que ça apporte |
 | --- | --- | --- |
-| `databases` | 4 | Corrections sur l’existant : imbrication, vues, calculs |
-| `editor` | 2 | Fiabilité de la saisie, historique, découverte |
+| `databases` | 2 | Corrections sur l’existant : imbrication, vues, calculs |
+| `editor` | 1 | Fiabilité de la saisie, historique, découverte |
 | `dashboards` | 0 | Le tableau de bord devient l'écran d'accueil |
 | `access` | 6 | Appareils, chiffrement, audit, fichiers signés |
 | `global-query` | 5 | Chercher et voir à travers toutes les bases |
@@ -40,32 +40,6 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 
 Corrections sur du déjà livré. Les vues et les bases existent, mais
 s'écartent de ce qu'on attend d'un outil de cette famille.
-
-### `databases/manage-named-views` · todo
-
-**Pourquoi** — Le sélecteur de vues propose aujourd'hui cinq
-présentations figées : tableau, colonnes, calendrier, vignettes,
-chronologie. Une seule de chaque, sans nom, sans possibilité d'en
-ajouter. Or l'usage réel est d'avoir *plusieurs* vues de la même base,
-nommées et réglées différemment : « Cette semaine », « Par client »,
-« Archivées ». La présentation n'est qu'un attribut de la vue, pas son
-identité.
-
-**Périmètre**
-- Créer autant de vues qu'on veut sur une base, dans n'importe quelle
-  présentation, y compris plusieurs de la même.
-- Chaque vue porte un nom, et garde ses propres filtres, tris,
-  regroupements et colonnes visibles.
-- Renommer, dupliquer, réordonner et supprimer une vue.
-- La vue ouverte est mémorisée d'une visite à l'autre.
-- ⚠️ Rupture avec l'existant : le stockage actuel associe une vue à
-  une présentation, une seule par base. Il faut prévoir la reprise des
-  bases déjà créées, sans perdre leurs réglages.
-
-**Fini quand** — On peut avoir deux tableaux différents sur la même
-base, chacun avec son nom et ses filtres, et les retrouver au retour.
-
-**Origine** — Revue produit du 10 septembre 2026
 
 ### `databases/embed-linked-views` · todo · à spécifier
 
@@ -86,70 +60,9 @@ l'autre.
 **Origine** — Revue produit du 10 septembre 2026 · dépend de
 `databases/nest-in-pages` et `databases/manage-named-views`
 
-### `databases/compute-columns` · todo
-
-**Pourquoi** — Aucune colonne ne sait calculer. Pas de total, pas de
-somme, pas de « combien d'entrées liées », pas de « jours restants ».
-Le produit accepte pourtant ces colonnes dans la définition d'une
-base, puis les refuse à la création : elles sont désactivées.
-Concrètement, un budget ne peut pas afficher son total, et une page de
-projet ne peut pas afficher le nombre de tâches qui lui restent. Une
-base sans calcul reste une liste : c'est ce qui sépare un tableur
-d'une vraie base.
-
-**Périmètre**
-- 🔴 Premier arbitrage, avant tout code : prendre une bibliothèque
-  existante pour évaluer les expressions et fournir le catalogue de
-  fonctions, plutôt que d'en réécrire une. Ne reste alors à notre
-  charge que la partie propre à notre modèle : qui dépend de qui,
-  quoi recalculer quand une entrée liée bouge, et le refus des
-  références circulaires. Critères de choix : licence compatible
-  GPL v3, évaluation côté serveur pour que les valeurs calculées
-  restent filtrables et triables, et projet vivant.
-- Colonnes calculées à partir des autres colonnes de l'entrée :
-  arithmétique, dates, texte, conditions.
-- Colonnes qui remontent une information des entrées liées : total,
-  moyenne, compte, minimum, maximum.
-- Totaux en pied de colonne dans la vue tableau.
-- Recalcul immédiat à la saisie, et à la modification d'une entrée
-  liée.
-- ⚠️ À cadrer : ce qui se passe quand une colonne utilisée par un
-  calcul est renommée ou supprimée, et comment on empêche un calcul de
-  se référencer lui-même.
-
-**Fini quand** — Une base de dépenses affiche son total, et une page
-de projet affiche le nombre de tâches ouvertes qui lui sont liées,
-sans intervention manuelle.
-
-**Origine** — Bilan du 10 septembre 2026
-
 ---
 
 ## Épic `editor`
-
-### `editor/restore-page-history` · todo
-
-**Pourquoi** — Rien ne garde l'état antérieur d'une page. Une
-suppression de paragraphe, un collage malheureux, une modification
-faite par une autre personne du foyer : c'est perdu dès que la
-fenêtre est fermée. Annuler ne survit pas à la session. La corbeille
-récupère une page entière supprimée, pas une phrase effacée dans une
-page vivante. La sérénité mentale promise suppose de pouvoir revenir
-en arrière.
-
-**Périmètre**
-- Une page garde ses états successifs, regroupés par plage de temps
-  plutôt qu'à chaque frappe.
-- Consulter un état antérieur, voir ce qui a changé, et le restaurer.
-- Qui a modifié quoi, et quand, sur les pages partagées.
-- Même chose pour une entrée de base.
-- ⚠️ Revers à assumer : conserver l'historique fait grossir la base.
-  Prévoir une durée de conservation réglable.
-
-**Fini quand** — On retrouve une page telle qu'elle était hier, et on
-la restaure, sans avoir rien exporté à l'avance.
-
-**Origine** — Bilan du 10 septembre 2026
 
 ### `editor/anchor-live-editing-server-side` · todo
 
@@ -793,7 +706,17 @@ profond ouvre la bonne page.
 
 **Origine** — `epics.md` Story 10.4
 
-### `platform/adapt-mobile-layout` · todo
+### `platform/adapt-mobile-layout` · doing
+
+✅ Livré le 25 septembre 2026 : barre de navigation basse, bouton de
+création flottant, panneaux qui remontent du bas, cibles tactiles,
+appui long dans l'arborescence. Reste ci-dessous.
+
+**Reste** — Kanban, calendrier et frise pensés pour le téléphone ;
+fermeture des panneaux par glissement ; zone sûre de l'iPhone (barre
+du bas sous l'indicateur d'accueil) ; pagination des listes et
+chargement progressif de l'arborescence ; vérification sur un vrai
+téléphone.
 
 **Pourquoi** — La moitié des usages de capture sont mobiles, et
 l'interface est aujourd'hui pensée pour un grand écran.

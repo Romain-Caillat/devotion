@@ -54,8 +54,8 @@ use the explicit-transaction primitives, each taking
 
 - `lock_block_in_tx` — locks a block row, checks its expected type
 - `create_block_in_tx`
-- `find_first_collection_view_in_tx`
-- `find_collection_view_by_view_type_in_tx`
+- `list_collection_views_in_tx`
+- `set_sort_orders_in_tx`
 - `merge_block_properties_in_tx`
 
 The closure form `with_block_locked(pool, id, expected_type, mutate)`
@@ -88,8 +88,9 @@ Any partial update of `blocks.properties` must strip the keys it owns
 and merge the rest back **preserving every other key**. Getting this
 wrong causes silent data loss on `title` or `schema`.
 
-Canonical implementations: `set_view_config`,
-`set_collection_active_view_type`, `write_layout_in_tx`.
+Canonical implementations: `set_view_config` (also strips
+`hiddenProperties`), `set_collection_active_view_raw`,
+`write_layout_in_tx`.
 
 ### 404 on deny, never 403 on read
 
@@ -155,6 +156,16 @@ values with `serializeField`: JSONB reorders keys, plain
 Live-editing rooms (`collab.rs`) are dropped when their last peer
 leaves. Keeping an empty room would hide a REST-saved (replayed) edit
 behind stale Yjs state at the next open.
+
+### Computed columns are never stored, and are computed per reader
+
+Formula and rollup values are recomputed on every read and never
+written to `blocks.properties`. Every path that returns entries goes
+through `view_service::list_filtered_entries(pool, viewer, …)` or
+`compute_service::with_computed_values`, **after** hidden relations are
+stripped for that reader: a path that skips it drops the cells, a path
+that computes before stripping leaks rollup counts of entries the
+reader cannot see. Export and page history store raw values only.
 
 ### Backups outlive the database they protect
 
