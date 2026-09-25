@@ -371,9 +371,11 @@ pub async fn update_property_calculation(
 /// - Total options capped at `MAX_SELECT_OPTIONS`.
 /// - Rename cascade: any option whose `id` stays the same but whose
 ///   `name` changed triggers a bulk UPDATE on every entry in the
-///   collection that still stores the old name as its Select value. The
-///   cascade runs inside the same transaction as the schema update so
-///   schema + values stay consistent.
+///   collection that still stores the old name as its Select value, and
+///   on every stored version of its entries (a rename is a relabel, so
+///   history shows the new name too). The cascade runs inside the same
+///   transaction as the schema update so schema, values and history
+///   stay consistent.
 /// - Legacy cells referencing removed options are NOT rewritten — they
 ///   become orphan (neutral chip + "(orphan: X)" column in Kanban). AC12.
 pub async fn update_property_options(
@@ -483,26 +485,36 @@ pub async fn update_property_options(
     .execute(&mut *tx)
     .await?;
 
-    // Rename cascade — same tx so atomic with the schema write.
-    for (old_name, new_name) in renames {
+    // Rename cascade — same tx so atomic with the schema write. One
+    // statement over an old → new map: a chained or swapped rename
+    // (A→B with B→C, or A↔B) must not rename an entry twice.
+    if !renames.is_empty() {
+        let map: serde_json::Map<String, serde_json::Value> = renames
+            .into_iter()
+            .map(|(old_name, new_name)| (old_name, serde_json::Value::String(new_name)))
+            .collect();
+        let map = serde_json::Value::Object(map);
         sqlx::query(
             r#"
             UPDATE blocks
-            SET properties = jsonb_set(properties, $4::text[], to_jsonb($3::text), false),
+            SET properties = jsonb_set(properties, ARRAY['values', $2], $3 -> (properties -> 'values' ->> $2), false),
                 version = version + 1
             WHERE parent_id = $1
               AND type = 'page'
               AND alive = true
-              AND properties -> 'values' ->> $2 = $5
+              AND jsonb_typeof(properties -> 'values' -> $2) = 'string'
+              AND $3 ? (properties -> 'values' ->> $2)
             "#,
         )
         .bind(collection_id)
         .bind(&canonical_name)
-        .bind(&new_name)
-        .bind(vec!["values".to_string(), canonical_name.clone()])
-        .bind(&old_name)
+        .bind(&map)
         .execute(&mut *tx)
         .await?;
+        // editor/restore-page-history — the entries' past versions follow
+        // the rename, or restoring one would send a name that no longer
+        // exists and be refused.
+        history_service::rename_option_in_tx(&mut tx, collection_id, &canonical_name, &map).await?;
     }
 
     // Return the updated collection block.
