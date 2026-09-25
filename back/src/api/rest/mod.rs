@@ -9,6 +9,7 @@ pub mod export;
 pub mod files;
 pub mod health;
 pub mod history;
+pub mod import;
 pub mod permissions;
 pub mod response;
 pub mod semantic_index;

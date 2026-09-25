@@ -40,6 +40,9 @@ tokio-util = { version = "0.7.19", features = ["io"] }
 # databases/compute-columns — sandboxed formula evaluator and exact sums.
 rhai = { version = "1.24", features = ["sync", "no_module", "no_custom_syntax", "no_function"] }
 rust_decimal = "1.41"
+# platform/import-existing-data — CSV reader and Markdown parser for imports.
+csv = "1"
+pulldown-cmark = { version = "0.13", default-features = false }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
