@@ -1,6 +1,6 @@
 import { Client, cacheExchange, fetchExchange, subscriptionExchange } from 'urql'
 import { createClient as createWSClient } from 'graphql-ws'
-import { currentAccessToken } from './api'
+import { currentAccessToken, fetchWithRefreshOn401 } from './api'
 
 // Story 4.4 — guest share-token registry. `<GuestView>` calls
 // `setGuestToken(raw)` on mount so every GraphQL request (HTTP + WS)
@@ -56,6 +56,11 @@ export const graphqlClient = new Client({
   // message is the raw GraphiQL HTML. Pinning `preferGetMethod: false`
   // keeps every query on the POST path where `graphql_handler` lives.
   preferGetMethod: false,
+  // Signed-in requests renew an expired access token once and retry.
+  // The guest surface has no refresh token: a 401 there means the link
+  // expired or was revoked, which <GuestView> handles itself.
+  fetch: (input, init) =>
+    guestToken ? fetch(input, init) : fetchWithRefreshOn401(input, init),
   exchanges: [
     cacheExchange,
     fetchExchange,

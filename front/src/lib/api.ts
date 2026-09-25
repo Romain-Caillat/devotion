@@ -280,6 +280,33 @@ export async function refreshAccessToken(): Promise<string | null> {
   return inflightRefresh
 }
 
+/**
+ * `fetch` for the GraphQL HTTP client, with the same one-shot
+ * refresh-on-401 as `request`: an access token that expired while the
+ * machine slept (the 10-minute renewal timer does not fire during
+ * sleep) is renewed once through the shared single-flight refresh, and
+ * the request retried with the new token. A failed refresh, or a retry
+ * still refused, signs out like the REST path does.
+ */
+export async function fetchWithRefreshOn401(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  const response = await fetch(input, init)
+  if (response.status !== 401 || !authBridge) return response
+  const bridge = authBridge
+  const token = await refreshAccessToken()
+  if (!token) {
+    bridge.onUnauthenticated()
+    return response
+  }
+  const headers = new Headers(init?.headers)
+  headers.set('Authorization', `Bearer ${token}`)
+  const retry = await fetch(input, { ...init, headers })
+  if (retry.status === 401) bridge.onUnauthenticated()
+  return retry
+}
+
 async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
   let response = await rawFetch(url, options)
 

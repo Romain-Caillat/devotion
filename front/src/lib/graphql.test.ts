@@ -133,6 +133,37 @@ describe('graphqlClient', () => {
       registerAuthBridge(null)
     })
 
+    it('renews an expired access token once and retries the query', async () => {
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(new Response('', { status: 401 }))
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ data: { block: { id: 'x', type: 'page' } } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/graphql-response+json' },
+          }),
+        )
+      const onUnauthenticated = vi.fn()
+      const { registerAuthBridge } = await import('./api')
+      registerAuthBridge({
+        getAccessToken: () => 'expired-token',
+        refresh: async () => 'fresh-token',
+        onUnauthenticated,
+      })
+      const { graphqlClient } = await import('./graphql')
+
+      const result = await graphqlClient
+        .query(Q, { id: 'x' }, { requestPolicy: 'network-only' })
+        .toPromise()
+
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+      const retryHeaders = new Headers(fetchSpy.mock.calls[1]![1]?.headers)
+      expect(retryHeaders.get('Authorization')).toBe('Bearer fresh-token')
+      expect(result.data).toEqual({ block: { id: 'x', type: 'page' } })
+      expect(onUnauthenticated).not.toHaveBeenCalled()
+      registerAuthBridge(null)
+    })
+
     it('sends only the share token on the guest surface, even when signed in', async () => {
       const fetchSpy = stubFetch()
       const { registerAuthBridge } = await import('./api')
