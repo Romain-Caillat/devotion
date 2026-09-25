@@ -406,10 +406,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/blocks/{id}/file-urls", get(api::rest::files::block_file_urls))
         .route("/api/unfurl", get(api::rest::unfurl::unfurl_url))
         // Story 4.3 — permission grant / revoke / list endpoints.
-        // Strict-auth: every handler resolves `caller_or_unauthorized`
-        // on entry. The `Arc<PermissionGraph>` extension is attached
-        // below at the router level so service calls can mirror SQL
-        // writes into the in-memory graph.
+        // Every handler takes `Access` (identity + permission graph),
+        // so service calls can mirror SQL writes into the in-memory
+        // graph.
         .route(
             "/api/permissions",
             post(api::rest::permissions::grant),
@@ -499,11 +498,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::Extension(setup_state))
         .layer(axum::Extension(backup_config))
         .layer(axum::Extension(services::semantic_index_service::RebuildTracker::new()))
-        // Story 4.2 — `Arc<PermissionGraph>` extension. Handlers that
-        // create / move / permanent-delete blocks extract this as
-        // `Option<Extension<PermissionGraphExt>>` and forward it into
-        // the service layer so the in-memory graph stays consistent
-        // with PostgreSQL after each lifecycle event.
+        // Story 4.2 — `Arc<PermissionGraph>` extension. Handlers read it
+        // through the `Access` extractor (a missing graph is a wiring
+        // bug → 500) and forward it into the service layer so the
+        // in-memory graph stays consistent with PostgreSQL after each
+        // lifecycle event.
         .layer(axum::Extension(permission_graph.clone()))
         // Story 4.4 — origin for building guest share-link URLs.
         .layer(axum::Extension(api::rest::share_tokens::FrontendOrigin(

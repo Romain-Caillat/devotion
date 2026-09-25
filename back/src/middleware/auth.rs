@@ -2,21 +2,13 @@
 //! access/enforce-write-authorization: a request without a valid
 //! identity is refused unless its route is on the public allowlist.
 //!
-//! Historical notes (the loose posture it replaced):
-//!
-//! - **No `Authorization` header**: the request proceeds WITHOUT a
-//!   `CallerIdentity` extension. This is the LOOSE posture that lets
-//!   Stories 1.x-3.x's existing tests keep passing.
-//! - **`Authorization: Bearer <token>` present + valid**: inject the
-//!   `CallerIdentity` extension so handlers can opt into requiring auth
-//!   via `Extension(caller): Extension<CallerIdentity>` (strict — 500
-//!   if absent) or `Option<Extension<CallerIdentity>>` (loose).
-//! - **`Authorization` present but token invalid / expired / revoked**:
-//!   return 401 immediately — a token that's PRESENT but bad is a
-//!   positive client error, not "I forgot to log in".
-//!
-//! Stories 4.2-4.6 incrementally add `Extension(caller)` to specific
-//! handlers (per-endpoint strict-auth gate).
+//! - **Valid identity** (Bearer token, share token, device cookie):
+//!   inject the `CallerIdentity` extension. Handlers read it through
+//!   the `api::rest::access::Access` extractor, never as an optional.
+//! - **Token present but invalid / expired / revoked**: 401 at once —
+//!   a token that is PRESENT but bad is a positive client error, not
+//!   "I forgot to log in".
+//! - **No identity**: only the `is_public` allowlist gets through.
 
 use axum::Extension;
 use axum::extract::Request;
@@ -29,19 +21,6 @@ use crate::services::auth::{self, AuthState, CallerIdentity};
 use crate::services::device_service;
 use crate::services::file_url_service;
 use crate::services::permission_service::PermissionGraphExt;
-
-/// Story 4.3 — convert an optional `Extension<CallerIdentity>` (from
-/// Story 4.1's loose middleware) into a required identity. Returns
-/// `Err(AppError::Unauthorized("INVALID_ACCESS_TOKEN"))` when the
-/// header was absent. Used by every `/api/permissions/*` and (in
-/// Story 4.3b) every `/api/blocks/*` handler that requires auth.
-pub fn caller_or_unauthorized(
-    caller: Option<Extension<CallerIdentity>>,
-) -> Result<CallerIdentity, AppError> {
-    caller
-        .map(|Extension(c)| c)
-        .ok_or_else(|| AppError::Unauthorized("INVALID_ACCESS_TOKEN".into()))
-}
 
 pub async fn caller_identity_middleware(
     Extension(state): Extension<AuthState>,

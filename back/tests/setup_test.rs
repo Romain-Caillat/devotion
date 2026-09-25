@@ -76,6 +76,11 @@ fn app(pool: PgPool, setup: SetupState) -> Router {
         ))
         .layer(axum::Extension(auth_state))
         .layer(axum::Extension(setup))
+        // A fresh database has no tuples: the empty graph is what boot
+        // would build from it.
+        .layer(axum::Extension(std::sync::Arc::new(
+            devotion_back::services::permission_service::PermissionGraph::empty(),
+        )))
 }
 
 fn post_setup(token: &str, email: &str, password: &str) -> Request<Body> {

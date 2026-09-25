@@ -77,7 +77,7 @@ pub async fn well_known() -> Response {
 pub async fn handler(
     State(pool): State<PgPool>,
     Extension(auth_state): Extension<AuthState>,
-    graph: Option<Extension<PermissionGraphExt>>,
+    Extension(graph): Extension<PermissionGraphExt>,
     req: Request,
 ) -> Response {
     match handle(pool, auth_state, graph, req).await {
@@ -90,7 +90,7 @@ pub async fn handler(
 async fn handle(
     pool: PgPool,
     auth_state: AuthState,
-    graph: Option<Extension<PermissionGraphExt>>,
+    graph: PermissionGraphExt,
     req: Request,
 ) -> Result<Response, AppError> {
     let method = req.method().clone();
@@ -113,9 +113,6 @@ async fn handle(
     else {
         return Ok(unauthorized());
     };
-    let graph = graph
-        .map(|Extension(g)| g)
-        .ok_or_else(|| AppError::internal("permission graph missing", "extension not mounted"))?;
     let user_id = caller.subject_id;
     let access = Access { caller, graph };
     let ctx = Ctx { pool: &pool, access: &access, user_id, email };

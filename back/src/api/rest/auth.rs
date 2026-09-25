@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
 use crate::services::audit_service::{self, Actor, AuditEvent};
-use crate::services::auth::{self, AuthState, CallerIdentity, UserPublic};
+use crate::services::auth::{self, AuthState, UserPublic};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -205,7 +205,6 @@ pub async fn refresh(
 pub async fn logout(
     Extension(auth_state): Extension<AuthState>,
     headers: HeaderMap,
-    _caller: Option<Extension<CallerIdentity>>,
 ) -> Result<Response, AppError> {
     if let Some(token) = parse_bearer_token(&headers) {
         auth::logout(&auth_state.pool, &auth_state.hmac_key, &token).await?;

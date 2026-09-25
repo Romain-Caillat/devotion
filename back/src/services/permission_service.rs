@@ -565,9 +565,8 @@ pub async fn set_owner_on_create(
     Ok(tuple_id)
 }
 
-/// Type alias for the axum extension shape — handlers extract
-/// `Option<axum::Extension<PermissionGraphExt>>` so the loose path
-/// (no extension mounted, e.g. in test routers) is a graceful no-op.
+/// Type alias for the axum extension shape. Handlers get it through
+/// the `Access` extractor, which refuses to run without it.
 pub type PermissionGraphExt = Arc<PermissionGraph>;
 
 // =====================================================================
