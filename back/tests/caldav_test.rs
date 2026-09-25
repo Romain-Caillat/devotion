@@ -434,6 +434,26 @@ async fn credentials_are_app_passwords_only() {
     assert_eq!(revoke(bearer.clone()).await, StatusCode::NO_CONTENT);
     let (s, _, _) = dav(&app, "PROPFIND", "/dav/", Some(&basic(&email, &password)), None, "").await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+    // Creation and revocation are journaled; the secret never is.
+    let id: Uuid = id.parse().unwrap();
+    let events: Vec<(String,)> =
+        sqlx::query_as("SELECT event FROM audit_events WHERE object_id = $1 ORDER BY id")
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        events,
+        vec![("app_password_created".to_string(),), ("app_password_revoked".to_string(),)]
+    );
+    let (n,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM audit_events WHERE details::text LIKE '%' || $1 || '%'")
+            .bind(&password)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(n, 0);
 }
 
 #[tokio::test]

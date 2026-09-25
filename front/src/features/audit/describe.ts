@@ -6,7 +6,7 @@ export const CATEGORY_LABELS: Record<AuditCategory, string> = {
   sharing: 'Share links',
   data: 'Exports & deletions',
   system: 'System',
-  devices: 'Devices',
+  devices: 'Devices & calendar apps',
 }
 
 const ROLE_LABELS: Record<string, string> = {
@@ -102,6 +102,10 @@ export function describeEvent(entry: AuditEntry): string {
         : `paired as the device ${str(d.name) ? `“${str(d.name)}”` : ''}`.trimEnd()
     case 'device_revoked':
       return 'revoked a device'
+    case 'app_password_created':
+      return `created the calendar app password ${str(d.name) ? `“${str(d.name)}”` : ''}`.trimEnd()
+    case 'app_password_revoked':
+      return 'revoked a calendar app password'
     default:
       return entry.event.replace(/_/g, ' ')
   }

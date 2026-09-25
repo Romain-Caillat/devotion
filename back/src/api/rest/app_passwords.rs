@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::api::rest::access::Access;
 use crate::error::AppError;
 use crate::services::app_password_service;
+use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::AuthState;
 
 use super::response::{created, ok};
@@ -33,6 +34,15 @@ pub async fn create(
 ) -> Result<Response, AppError> {
     let user_id = access.user_id()?;
     let minted = app_password_service::create(&pool, &auth_state.hmac_key, user_id, &body.name).await?;
+    // The name only: the password itself never reaches the journal.
+    audit_service::record(
+        &pool,
+        AuditEvent::AppPasswordCreated,
+        Actor::caller(&access.caller),
+        Some(minted.app_password.id),
+        serde_json::json!({ "name": minted.app_password.name }),
+    )
+    .await;
     Ok(created(minted).into_response())
 }
 
@@ -48,5 +58,13 @@ pub async fn revoke(
 ) -> Result<Response, AppError> {
     let user_id = access.user_id()?;
     app_password_service::revoke(&pool, user_id, id).await?;
+    audit_service::record(
+        &pool,
+        AuditEvent::AppPasswordRevoked,
+        Actor::caller(&access.caller),
+        Some(id),
+        serde_json::json!({}),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

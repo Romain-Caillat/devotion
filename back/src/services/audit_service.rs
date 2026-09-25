@@ -46,10 +46,12 @@ pub enum AuditEvent {
     DeviceRegistered,
     DevicePaired,
     DeviceRevoked,
+    AppPasswordCreated,
+    AppPasswordRevoked,
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 16] = [
+    pub const ALL: [AuditEvent; 18] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::PermissionGranted,
@@ -66,6 +68,8 @@ impl AuditEvent {
         Self::DeviceRegistered,
         Self::DevicePaired,
         Self::DeviceRevoked,
+        Self::AppPasswordCreated,
+        Self::AppPasswordRevoked,
     ];
 
     pub fn as_wire_str(self) -> &'static str {
@@ -86,6 +90,8 @@ impl AuditEvent {
             Self::DeviceRegistered => "device_registered",
             Self::DevicePaired => "device_paired",
             Self::DeviceRevoked => "device_revoked",
+            Self::AppPasswordCreated => "app_password_created",
+            Self::AppPasswordRevoked => "app_password_revoked",
         }
     }
 
@@ -104,7 +110,11 @@ impl AuditEvent {
             Self::ShareLinkCreated | Self::ShareLinkRevoked | Self::ShareLinkOpened => "sharing",
             Self::DataExported | Self::PermanentlyDeleted => "data",
             Self::BackupRestored | Self::AuditPurged => "system",
-            Self::DeviceRegistered | Self::DevicePaired | Self::DeviceRevoked => "devices",
+            Self::DeviceRegistered
+            | Self::DevicePaired
+            | Self::DeviceRevoked
+            | Self::AppPasswordCreated
+            | Self::AppPasswordRevoked => "devices",
         }
     }
 }
