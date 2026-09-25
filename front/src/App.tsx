@@ -406,7 +406,7 @@ function Layout() {
   )
 
   return (
-    <div className="flex h-dvh bg-background text-foreground">
+    <div className="flex h-screen supports-[height:100dvh]:h-dvh bg-background text-foreground">
       <Sidebar
         pages={pages}
         activePage={activePageId}
@@ -455,10 +455,12 @@ function Layout() {
           onCreateDashboard={handleCreateDashboard}
         />
       )}
-      {/* Every route renders inside this column. On a phone it stops above
+      {/* Every route renders inside this column. It is a row flex, like the
+          shell was before it, so each view still stretches to the full
+          height and keeps its own scroll area. On a phone it stops above
           the fixed bottom bar, so nothing scrolls underneath it. */}
       <main
-        className="flex min-h-0 min-w-0 flex-1 flex-col"
+        className="flex min-h-0 min-w-0 flex-1"
         style={isMobile ? { paddingBottom: MOBILE_NAV_INSET } : undefined}
       >
       {loadError && (

@@ -58,7 +58,8 @@ export function EntryCardList({
   }
 
   return (
-    <div className="flex flex-col gap-2" aria-label="Database entries">
+    // Bottom padding keeps the last card clear of the floating create button.
+    <div className="flex flex-col gap-2 pb-20">
       {loading && entries.length === 0 && (
         <p className="px-1 py-2 text-sm text-muted-foreground">Loading entries…</p>
       )}

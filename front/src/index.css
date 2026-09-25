@@ -188,6 +188,7 @@ html {
     width: 100% !important;
     min-width: 0 !important;
     max-width: none !important;
+    max-height: 70vh !important;
     max-height: 70dvh !important;
     overflow-y: auto;
     border-radius: 1rem 1rem 0 0 !important;

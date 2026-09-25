@@ -104,10 +104,10 @@ export function Sidebar({
   // closed drawer is `inert` so its links are neither tabbable nor
   // announced while off-screen.
   const asideClass = mobile
-    ? `fixed inset-y-0 left-0 z-50 flex h-dvh w-[85vw] max-w-80 flex-col border-r border-border bg-sidebar text-sidebar-foreground shadow-xl transition-transform duration-200 ${
+    ? `fixed inset-y-0 left-0 z-50 flex h-screen supports-[height:100dvh]:h-dvh w-[85vw] max-w-80 flex-col border-r border-border bg-sidebar text-sidebar-foreground shadow-xl transition-transform duration-200 ${
         collapsed ? '-translate-x-full' : 'translate-x-0'
       }`
-    : `flex h-dvh flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-all duration-200 ${
+    : `flex h-screen supports-[height:100dvh]:h-dvh flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-all duration-200 ${
         collapsed ? 'w-0 overflow-hidden border-r-0' : 'w-60'
       }`
   return (
