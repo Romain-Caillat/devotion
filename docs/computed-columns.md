@@ -6,14 +6,14 @@ and why they are built this way.
 ## Evaluator choice: Rhai
 
 The ticket asked for an existing library rather than a home-grown
-parser. Candidates weighed:
+parser. Chosen: **Rhai 1.24** — license `MIT OR Apache-2.0` (read from
+the crate manifest), pure Rust, evaluated in-process on the server,
+regular releases.
 
-| Library | License | Server-side | Alive | Verdict |
-|---|---|---|---|---|
-| **Rhai 1.24** | MIT OR Apache-2.0 | Rust, in-process | yes, regular releases | **chosen** |
-| evalexpr | AGPL-3.0 (since v12) | Rust | yes | license would push AGPL onto the server |
-| fasteval | MIT | Rust | unmaintained | no |
-| cel-interpreter | MIT | Rust | young | smaller function surface, no date type |
+Other Rust evaluators considered (evalexpr, fasteval, cel-interpreter)
+were **not re-checked here**: the build is offline and their license and
+maintenance status were not verified against their current manifests.
+Re-check them before revisiting the choice.
 
 Rhai is GPL-v3 compatible, evaluates in the backend (so computed
 values stay filterable and sortable server-side), and provides the
@@ -28,9 +28,13 @@ Formulas are untrusted input evaluated on the server
 (`services/compute_service.rs::build_engine`):
 
 - expression-only mode (`compile_expression`): no statements, no
-  loops, no function definitions, no `eval`, no modules;
-- caps on operations (20 000), expression depth, call depth, string,
-  array and map sizes;
+  loops, no `eval`, no modules;
+- no functions or closures at all (`no_function` feature): a closure
+  passed to a native `map` / `reduce` escapes the operation counter, so
+  nested ones could multiply work per row;
+- caps on operations (20 000), expression depth, string, array and map
+  sizes; the native text functions (`replace_all`, `join`) check their
+  output size before allocating;
 - `print` / `debug` are no-ops; unknown variables fail at compile time.
 
 Every column number enters a formula as a float, so `5 / 2` is `2.5`,

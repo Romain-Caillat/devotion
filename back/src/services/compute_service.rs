@@ -46,6 +46,10 @@ use crate::services::permission_service::{self, PermissionGraph};
 /// Longest formula accepted, in characters.
 pub const MAX_FORMULA_LEN: usize = 2_000;
 
+/// Largest text a formula may produce, in bytes (Rhai's own cap is set
+/// to the same value for its built-ins).
+const MAX_TEXT_BYTES: usize = 10_000;
+
 /// Who is reading. Rollups only see the linked entries this caller may
 /// read (users through their tuples, guests through their share scope).
 #[derive(Clone)]
@@ -212,9 +216,8 @@ fn build_engine() -> Engine {
     let mut e = Engine::new();
     // Sandbox: a formula is untrusted input evaluated on the server.
     e.set_max_operations(20_000);
-    e.set_max_expr_depths(40, 40);
-    e.set_max_call_levels(8);
-    e.set_max_string_size(10_000);
+    e.set_max_expr_depths(40);
+    e.set_max_string_size(MAX_TEXT_BYTES);
     e.set_max_array_size(1_000);
     e.set_max_map_size(100);
     e.set_max_strings_interned(0);
@@ -299,19 +302,28 @@ fn build_engine() -> Engine {
         }
         to_text(&a).to_lowercase().contains(&n)
     });
+    // Native functions are outside Rhai's size caps: compute the output
+    // size first so a crafted formula cannot allocate megabytes per row.
     e.register_fn("replace_all", |a: Dynamic, from: &str, to: &str| -> RhaiResult<String> {
         let s = to_text(&a);
         if from.is_empty() {
             return Ok(s);
         }
-        let out = s.replace(from, to);
-        if out.len() > 10_000 {
+        let hits = s.matches(from).count();
+        let size = s.len() - hits * from.len() + hits * to.len();
+        if size > MAX_TEXT_BYTES {
             return err("text too long");
         }
-        Ok(out)
+        Ok(s.replace(from, to))
     });
-    e.register_fn("join", |a: Array, sep: &str| -> String {
-        a.iter().map(to_text).collect::<Vec<_>>().join(sep)
+    e.register_fn("join", |a: Array, sep: &str| -> RhaiResult<String> {
+        let parts: Vec<String> = a.iter().map(to_text).collect();
+        let size = parts.iter().map(String::len).sum::<usize>()
+            + sep.len() * parts.len().saturating_sub(1);
+        if size > MAX_TEXT_BYTES {
+            return err("text too long");
+        }
+        Ok(parts.join(sep))
     });
 
     // Dates.
@@ -1299,14 +1311,39 @@ mod tests {
     }
 
     #[test]
-    fn runaway_expressions_are_stopped() {
+    fn closures_are_refused_so_work_stays_bounded_by_formula_length() {
+        // No loops in expression mode, but nested closures over array
+        // literals would multiply (401 × 401 calls, and Rhai does not
+        // count the operations of closures a native `reduce` invokes).
+        // Closures are therefore compiled out (`no_function`).
+        let arr = format!("[{}0]", "0,".repeat(400));
+        let src = format!("{arr}.reduce(|s, x| s + {arr}.reduce(|t, y| t + y, 0), 0)");
+        assert!(src.len() <= MAX_FORMULA_LEN);
+        let schema = vec![prop("Title", PropertyType::Text, None)];
+        assert!(validate_formula(&schema, "Loop", &src).is_err());
         let schema = vec![
             prop("Title", PropertyType::Text, None),
-            prop("Loop", PropertyType::Formula, Some(r#"join(range(0, 100000).map(|x| x), ",")"#)),
+            prop("Loop", PropertyType::Formula, Some(&src)),
         ];
         let mut e = entry(json!({}));
         run_local(&schema, &mut e);
         assert!(error_of(cell(&e, "Loop").unwrap()).is_some());
+    }
+
+    #[test]
+    fn native_text_functions_refuse_oversized_output() {
+        let schema = vec![
+            prop("Title", PropertyType::Text, None),
+            prop("A", PropertyType::Text, None),
+            prop("B", PropertyType::Text, None),
+            prop("Blow", PropertyType::Formula, Some(r#"replace_all(prop("A"), "a", prop("B"))"#)),
+            prop("Join", PropertyType::Formula, Some(r#"join([prop("A"), prop("A")], prop("B"))"#)),
+        ];
+        let big = "a".repeat(10_000);
+        let mut e = entry(json!({ "A": big, "B": big }));
+        run_local(&schema, &mut e);
+        assert!(error_of(cell(&e, "Blow").unwrap()).is_some());
+        assert!(error_of(cell(&e, "Join").unwrap()).is_some());
     }
 
     #[test]
