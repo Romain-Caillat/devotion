@@ -22,6 +22,10 @@ export default defineConfig({
         changeOrigin: true,
         ws: true,
       },
+      // calendar-server/serve-caldav — calendar apps talk to the CalDAV
+      // routes, which live outside /api (RFC 6764 discovery included).
+      '/dav': { target: 'http://localhost:3333', changeOrigin: true },
+      '/.well-known/caldav': { target: 'http://localhost:3333', changeOrigin: true },
     },
   },
 })
