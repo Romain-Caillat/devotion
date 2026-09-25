@@ -629,3 +629,37 @@ fn device_routes_are_read_only_and_hide_administration() {
     assert_eq!(device_route(&Method::POST, "/api/files/upload"), DeviceRoute::Hidden);
     assert_eq!(device_route(&Method::GET, "/api/collab/x"), DeviceRoute::Hidden);
 }
+
+#[tokio::test]
+async fn registering_pairing_and_revoking_a_device_are_journaled() {
+    let Some(env) = setup().await else { return };
+    let (owner, token) = sign_in(&env.pool).await;
+    let (_, reg, _) = call(&env, As::User(&token), "POST", "/api/devices", Some(json!({ "name": "Hall wall", "kind": "restricted" }))).await;
+    let id = id_of(&reg);
+    let (s, _, _) = call(&env, As::Nobody, "POST", "/api/devices/pair", Some(json!({ "code": code_of(&reg) }))).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _, _) = call(&env, As::User(&token), "DELETE", &format!("/api/devices/{id}"), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let rows: Vec<(String, String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT event, actor_type, actor_id FROM audit_events WHERE object_id = $1 ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            ("device_registered".to_string(), "user".to_string(), Some(owner)),
+            ("device_paired".to_string(), "device".to_string(), Some(id)),
+            ("device_revoked".to_string(), "user".to_string(), Some(owner)),
+        ]
+    );
+    // The pairing code never lands in the journal.
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM audit_events WHERE details::text LIKE '%' || $1 || '%'")
+        .bind(code_of(&reg))
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+}

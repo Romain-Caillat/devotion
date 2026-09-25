@@ -6,6 +6,7 @@ export const CATEGORY_LABELS: Record<AuditCategory, string> = {
   sharing: 'Share links',
   data: 'Exports & deletions',
   system: 'System',
+  devices: 'Devices',
 }
 
 const ROLE_LABELS: Record<string, string> = {
@@ -93,6 +94,14 @@ export function describeEvent(entry: AuditEntry): string {
       const n = typeof d.deleted === 'number' ? d.deleted : 0
       return `removed ${n} event${n === 1 ? '' : 's'} older than ${String(d.retentionDays ?? '?')} days from this log`
     }
+    case 'device_registered':
+      return `registered the device ${str(d.name) ? `“${str(d.name)}”` : ''}`.trimEnd()
+    case 'device_paired':
+      return d.kind === 'trusted'
+        ? 'signed in by pairing a trusted device'
+        : `paired as the device ${str(d.name) ? `“${str(d.name)}”` : ''}`.trimEnd()
+    case 'device_revoked':
+      return 'revoked a device'
     default:
       return entry.event.replace(/_/g, ' ')
   }

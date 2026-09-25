@@ -21,6 +21,7 @@ use super::response::{created, ok};
 use super::share_tokens::FrontendOrigin;
 use crate::error::AppError;
 use crate::middleware::auth::DEVICE_COOKIE;
+use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::AuthState;
 use crate::services::device_service::{self, DeviceKind, DeviceView, NewDevice, Paired, Registered};
 
@@ -99,6 +100,18 @@ pub async fn create(
         },
     )
     .await?;
+    audit_service::record(
+        &pool,
+        AuditEvent::DeviceRegistered,
+        Actor::caller(&access.caller),
+        Some(registered.device.id),
+        serde_json::json!({
+            "name": registered.device.name,
+            "kind": registered.device.kind,
+            "allowedActions": registered.device.allowed_actions,
+        }),
+    )
+    .await;
     Ok(created(registered_output(&origin, registered)).into_response())
 }
 
@@ -127,6 +140,14 @@ pub async fn revoke(
 ) -> Result<Response, AppError> {
     let owner = access.user_id()?;
     device_service::revoke(&pool, owner, id).await?;
+    audit_service::record(
+        &pool,
+        AuditEvent::DeviceRevoked,
+        Actor::caller(&access.caller),
+        Some(id),
+        serde_json::json!({}),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -177,6 +198,15 @@ pub async fn pair(
     let secure = is_https_request(&headers);
     match device_service::pair(&auth_state.pool, &auth_state.hmac_key, &body.code).await? {
         Paired::Trusted(login) => {
+            // A trusted device is a sign-in of its owner.
+            audit_service::record(
+                &auth_state.pool,
+                AuditEvent::DevicePaired,
+                Actor::user(login.user.id),
+                None,
+                serde_json::json!({ "kind": "trusted" }),
+            )
+            .await;
             let cookie = refresh_cookie_value(&login.refresh_token, secure);
             Ok((
                 StatusCode::OK,
@@ -191,6 +221,14 @@ pub async fn pair(
                 .into_response())
         }
         Paired::Restricted { device_id, name, raw_token } => {
+            audit_service::record(
+                &auth_state.pool,
+                AuditEvent::DevicePaired,
+                Actor::device(device_id),
+                Some(device_id),
+                serde_json::json!({ "kind": "restricted", "name": name }),
+            )
+            .await;
             // The token goes into an HttpOnly cookie only: script on the
             // kiosk can use the device while the page is open, never
             // carry its credential away.

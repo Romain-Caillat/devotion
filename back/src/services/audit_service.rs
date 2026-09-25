@@ -43,10 +43,13 @@ pub enum AuditEvent {
     PermanentlyDeleted,
     BackupRestored,
     AuditPurged,
+    DeviceRegistered,
+    DevicePaired,
+    DeviceRevoked,
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 13] = [
+    pub const ALL: [AuditEvent; 16] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::PermissionGranted,
@@ -60,6 +63,9 @@ impl AuditEvent {
         Self::PermanentlyDeleted,
         Self::BackupRestored,
         Self::AuditPurged,
+        Self::DeviceRegistered,
+        Self::DevicePaired,
+        Self::DeviceRevoked,
     ];
 
     pub fn as_wire_str(self) -> &'static str {
@@ -77,6 +83,9 @@ impl AuditEvent {
             Self::PermanentlyDeleted => "permanently_deleted",
             Self::BackupRestored => "backup_restored",
             Self::AuditPurged => "audit_purged",
+            Self::DeviceRegistered => "device_registered",
+            Self::DevicePaired => "device_paired",
+            Self::DeviceRevoked => "device_revoked",
         }
     }
 
@@ -95,11 +104,12 @@ impl AuditEvent {
             Self::ShareLinkCreated | Self::ShareLinkRevoked | Self::ShareLinkOpened => "sharing",
             Self::DataExported | Self::PermanentlyDeleted => "data",
             Self::BackupRestored | Self::AuditPurged => "system",
+            Self::DeviceRegistered | Self::DevicePaired | Self::DeviceRevoked => "devices",
         }
     }
 }
 
-pub const CATEGORIES: [&str; 5] = ["sign_in", "permissions", "sharing", "data", "system"];
+pub const CATEGORIES: [&str; 6] = ["sign_in", "permissions", "sharing", "data", "system", "devices"];
 
 /// Who did it.
 #[derive(Debug, Clone)]
@@ -127,6 +137,11 @@ impl Actor {
             SubjectType::Guest => "guest",
         };
         Self { kind, id: Some(caller.subject_id), label: None }
+    }
+
+    /// A restricted device acting with its own token.
+    pub fn device(device_id: Uuid) -> Self {
+        Self { kind: "device", id: Some(device_id), label: None }
     }
 
     pub fn guest(share_token_id: Uuid) -> Self {

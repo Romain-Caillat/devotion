@@ -1508,7 +1508,7 @@ export function getDeviceSelf(): Promise<DeviceSelf> {
 // anyone else gets 404).
 // =====================================================================
 
-export type AuditCategory = 'sign_in' | 'permissions' | 'sharing' | 'data' | 'system'
+export type AuditCategory = 'sign_in' | 'permissions' | 'sharing' | 'data' | 'system' | 'devices'
 
 export interface AuditEntry {
   id: number
