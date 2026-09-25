@@ -153,7 +153,7 @@ export function SearchPalette({
                   <Command.Item
                     value="new-page"
                     onSelect={() => handleCreateAction(onCreatePage)}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm aria-selected:bg-accent aria-selected:text-accent-foreground"
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm pointer-coarse:min-h-11 aria-selected:bg-accent aria-selected:text-accent-foreground"
                   >
                     <Plus size={14} className="shrink-0 text-muted-foreground" />
                     <FileText size={14} className="shrink-0 text-muted-foreground" />
@@ -164,7 +164,7 @@ export function SearchPalette({
                   <Command.Item
                     value="new-database"
                     onSelect={() => handleCreateAction(onCreateDatabase)}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm aria-selected:bg-accent aria-selected:text-accent-foreground"
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm pointer-coarse:min-h-11 aria-selected:bg-accent aria-selected:text-accent-foreground"
                   >
                     <Plus size={14} className="shrink-0 text-muted-foreground" />
                     <Database size={14} className="shrink-0 text-muted-foreground" />
@@ -175,7 +175,7 @@ export function SearchPalette({
                   <Command.Item
                     value="new-dashboard"
                     onSelect={() => handleCreateAction(onCreateDashboard)}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm aria-selected:bg-accent aria-selected:text-accent-foreground"
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm pointer-coarse:min-h-11 aria-selected:bg-accent aria-selected:text-accent-foreground"
                   >
                     <Plus size={14} className="shrink-0 text-muted-foreground" />
                     <LayoutDashboard size={14} className="shrink-0 text-muted-foreground" />
@@ -210,7 +210,7 @@ function ResultItem({ page, onSelect }: { page: Block; onSelect: (page: Block) =
     <Command.Item
       value={page.id}
       onSelect={() => onSelect(page)}
-      className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm aria-selected:bg-accent aria-selected:text-accent-foreground"
+      className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm pointer-coarse:min-h-11 aria-selected:bg-accent aria-selected:text-accent-foreground"
     >
       <BlockIcon block={page} />
       <span className="truncate">{blockTitle(page)}</span>

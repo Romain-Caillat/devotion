@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import axe from 'axe-core'
 import { Provider as UrqlProvider, Client, fetchExchange } from 'urql'
 import App from './App'
@@ -156,6 +156,13 @@ vi.mock('@/lib/api', () => ({
 }))
 
 describe('App', () => {
+  // The wall tests render a lazy route whose chunk (the dashboard feature)
+  // is the heaviest module graph in the app. Transforming it cold inside
+  // the test races the waitFor under a loaded machine; warm it once here.
+  beforeAll(async () => {
+    await import('@/features/dashboard')
+  }, 60000)
+
   beforeEach(() => {
     vi.clearAllMocks()
     navigateSpy.mockClear()
