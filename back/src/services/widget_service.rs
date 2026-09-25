@@ -668,13 +668,25 @@ mod tests {
     use crate::db::blocks as db_blocks;
     use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 
-    /// Test helper — stand up a Postgres pool against the local
-    /// `DATABASE_URL`. Mirrors the pattern used by `back/tests/blocks_test.rs`.
-    /// Returns `None` when the env var is missing so unit-test runs in
-    /// CI without a DB are skipped silently.
+    /// Test helper — stand up a Postgres pool against the dedicated
+    /// `TEST_DATABASE_URL` (never the dev `DATABASE_URL`). Mirrors
+    /// `back/tests/common::connect_pool`: creates the database on first
+    /// use and runs migrations, since unit tests run before any
+    /// integration binary. Returns `None` when the env var is missing
+    /// so unit-test runs without a DB are skipped silently.
     async fn try_pool() -> Option<PgPool> {
-        let url = std::env::var("DATABASE_URL").ok()?;
-        sqlx::PgPool::connect(&url).await.ok()
+        use sqlx::migrate::MigrateDatabase;
+        let url = std::env::var("TEST_DATABASE_URL").ok()?;
+        if !sqlx::Postgres::database_exists(&url).await.unwrap_or(false) {
+            // A parallel test may win the race; only its outcome matters.
+            let _ = sqlx::Postgres::create_database(&url).await;
+        }
+        let pool = sqlx::PgPool::connect(&url).await.ok()?;
+        sqlx::migrate!("./migrations")
+            .run(&pool)
+            .await
+            .expect("Failed to run migrations on test database");
+        Some(pool)
     }
 
     /// Story 3.3 — helper to insert a Collection block with a custom
@@ -705,9 +717,9 @@ mod tests {
         // Story 3.2 AC2 — Text widgets MUST NOT carry a data source.
         // The validation does not touch the DB for the Text branch, so
         // we can pass a synthetic pool and still exercise the rule. We
-        // skip if no DATABASE_URL — graceful in CI.
+        // skip if no TEST_DATABASE_URL — graceful in CI.
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let err = validate_new_widget(
@@ -732,7 +744,7 @@ mod tests {
     #[tokio::test]
     async fn validate_new_widget_list_rejects_missing_data_source() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let err = validate_new_widget(
@@ -757,7 +769,7 @@ mod tests {
     #[tokio::test]
     async fn validate_new_widget_list_rejects_non_collection_target() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let page = db_blocks::create_block(
@@ -792,7 +804,7 @@ mod tests {
     #[tokio::test]
     async fn validate_new_widget_list_rejects_soft_deleted_target() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let coll = db_blocks::create_block(
@@ -831,7 +843,7 @@ mod tests {
     #[tokio::test]
     async fn validate_new_widget_text_rejects_oversized_markdown() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let big = "x".repeat(MAX_TEXT_MARKDOWN_CHARS + 1);
@@ -851,7 +863,7 @@ mod tests {
     #[tokio::test]
     async fn validate_new_widget_text_rejects_extra_keys() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let cfg = serde_json::json!({ "markdown": "ok", "extra": "y" });
@@ -870,7 +882,7 @@ mod tests {
     #[tokio::test]
     async fn validate_new_widget_metrics_rejects_count_with_property() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let coll = insert_collection_with_schema(&pool, serde_json::json!([])).await.unwrap();
@@ -891,7 +903,7 @@ mod tests {
     #[tokio::test]
     async fn validate_new_widget_metrics_rejects_sum_without_property() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let coll = insert_collection_with_schema(&pool, serde_json::json!([])).await.unwrap();
@@ -912,7 +924,7 @@ mod tests {
     #[tokio::test]
     async fn validate_new_widget_metrics_rejects_unknown_property() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         // Schema with no Number column called "Amount".
@@ -934,7 +946,7 @@ mod tests {
     #[tokio::test]
     async fn validate_new_widget_metrics_rejects_non_number_property() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let schema = serde_json::json!([{
@@ -963,7 +975,7 @@ mod tests {
     #[tokio::test]
     async fn validate_new_widget_calendar_rejects_unknown_property() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let coll = insert_collection_with_schema(&pool, serde_json::json!([])).await.unwrap();
@@ -984,7 +996,7 @@ mod tests {
     #[tokio::test]
     async fn validate_new_widget_calendar_rejects_non_date_property() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let schema = serde_json::json!([{
@@ -1014,7 +1026,7 @@ mod tests {
     #[tokio::test]
     async fn validate_new_widget_list_rejects_non_empty_config() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let coll = insert_collection_with_schema(&pool, serde_json::json!([])).await.unwrap();
@@ -1035,7 +1047,7 @@ mod tests {
     #[tokio::test]
     async fn validate_new_widget_metrics_count_with_null_property_passes() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let coll = insert_collection_with_schema(&pool, serde_json::json!([])).await.unwrap();
@@ -1053,7 +1065,7 @@ mod tests {
         // widget pointing at coll_a (with Number column "Amount") should
         // FAIL when retargeted to coll_b that has no "Amount" column.
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let coll_a = insert_collection_with_schema(
@@ -1131,7 +1143,7 @@ mod tests {
     #[tokio::test]
     async fn patch_layout_moves_widget_geometry() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let (dashboard_id, widget_id) = add_text_widget(&pool).await;
@@ -1156,7 +1168,7 @@ mod tests {
     #[tokio::test]
     async fn patch_layout_resizes_widget() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let (dashboard_id, widget_id) = add_text_widget(&pool).await;
@@ -1176,7 +1188,7 @@ mod tests {
     #[tokio::test]
     async fn patch_layout_rejects_unknown_widget_id() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let (dashboard_id, _widget_id) = add_text_widget(&pool).await;
@@ -1201,7 +1213,7 @@ mod tests {
     #[tokio::test]
     async fn patch_layout_rejects_oversize_geometry() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let (dashboard_id, widget_id) = add_text_widget(&pool).await;
@@ -1225,7 +1237,7 @@ mod tests {
     #[tokio::test]
     async fn patch_layout_rejects_duplicate_body_ids() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let (dashboard_id, widget_id) = add_text_widget(&pool).await;
@@ -1252,7 +1264,7 @@ mod tests {
     #[tokio::test]
     async fn patch_layout_empty_widgets_array_is_noop() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let (dashboard_id, widget_id) = add_text_widget(&pool).await;
@@ -1272,7 +1284,7 @@ mod tests {
         // Add a List widget with a real source, patch geometry only,
         // assert dataSourceId + config + type round-trip verbatim.
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let coll = insert_collection_with_schema(&pool, serde_json::json!([])).await.unwrap();
@@ -1313,7 +1325,7 @@ mod tests {
     #[tokio::test]
     async fn patch_layout_bumps_version_exactly_once() {
         let Some(pool) = try_pool().await else {
-            eprintln!("DATABASE_URL not set; skipping");
+            eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
         let (dashboard_id, widget_id) = add_text_widget(&pool).await;

@@ -103,7 +103,7 @@ bun run build:tauri      # Build Tauri desktop app (all platforms)
 
 ```bash
 bun run test             # All tests (Rust + Frontend)
-bun run test:back        # Rust tests only (cargo test)
+bun run test:back        # Rust tests only (cargo test against devotion_test)
 bun run test:front       # Vitest frontend tests only
 ```
 
@@ -124,6 +124,9 @@ bun run db:reset         # Drop volumes + restart (WARNING: deletes all data)
 - First Tauri/iOS/Android build is slow (~5-10 min), subsequent builds are incremental.
 - Mobile dev requires the backend reachable: simulator uses localhost, physical devices need your LAN IP.
 - Backend needs `DATABASE_URL` env var — copy `.env.example` to `.env` on first setup.
+- Tests never touch the dev database. They read `TEST_DATABASE_URL` only (default in
+  `test:back`: `devotion_test` on the same server), create it on first use and apply
+  migrations. A bare `cargo test` without `TEST_DATABASE_URL` skips the DB-backed tests.
 
 ## Tickets and memory
 

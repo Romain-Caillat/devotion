@@ -1,28 +1,13 @@
+mod common;
+
 /// Integration test: verifies blocks table exists after migration.
-/// Requires a running PostgreSQL instance (set DATABASE_URL env var).
-/// Skipped (not failed) when DATABASE_URL is unset — CI must set it explicitly.
-/// Run with: DATABASE_URL=postgres://devotion:devotion_dev@localhost:5432/devotion cargo test --test migration_test
+/// Runs against the dedicated test database (`TEST_DATABASE_URL`);
+/// skipped (not failed) when it is unset. `bun run test:back` sets it.
 #[tokio::test]
 async fn blocks_table_exists_after_migration() {
-    let database_url = match std::env::var("DATABASE_URL") {
-        Ok(url) => url,
-        Err(_) => {
-            eprintln!("⚠ DATABASE_URL not set — SKIPPING migration_test (not a pass!)");
-            eprintln!("  Set DATABASE_URL to run this integration test.");
-            return;
-        }
+    let Some(pool) = common::connect_pool("migration_test").await else {
+        return;
     };
-
-    let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
-        .connect(&database_url)
-        .await
-        .expect("Failed to connect to database");
-
-    sqlx::migrate!("./migrations")
-        .run(&pool)
-        .await
-        .expect("Failed to run migrations");
 
     let row: (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'blocks')",
