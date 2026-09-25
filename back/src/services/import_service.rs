@@ -485,6 +485,23 @@ pub fn build_plan(src: &mut Source, options: &ImportOptions) -> Result<Plan, App
     for doc in &mut plan.docs {
         doc.loose_files.retain(|f| !referenced.contains(f));
     }
+
+    // Keys must be unique within an import, or two items would share one
+    // record and a replay would hang children under the wrong block.
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    let mut clashes = Vec::new();
+    for (i, doc) in plan.docs.iter_mut().enumerate() {
+        let n = seen.entry(doc.key.clone()).or_insert(0);
+        *n += 1;
+        if *n > 1 {
+            doc.key = format!("{}#dup{n}", doc.key);
+            clashes.push(i);
+        }
+    }
+    for i in clashes {
+        let path = plan.docs[i].path.clone();
+        plan.problem(path, "Shares its identifier with another item of the export: imported separately");
+    }
     Ok(plan)
 }
 
@@ -505,6 +522,10 @@ fn take_folder(dir: &mut Dir, file_stem: &str) -> Option<(String, Dir)> {
     if let Some(d) = dir.dirs.remove(file_stem) {
         return Some((file_stem.to_string(), d));
     }
+    take_folder_by_title(dir, file_stem)
+}
+
+fn take_folder_by_title(dir: &mut Dir, file_stem: &str) -> Option<(String, Dir)> {
     let title = title_of(file_stem);
     let matches: Vec<String> = dir.dirs.keys().filter(|k| title_of(k) == title).cloned().collect();
     if let [only] = matches.as_slice() {
@@ -545,10 +566,31 @@ fn walk(plan: &mut Plan, ctx: &mut Walk, mut dir: Dir, parent: Option<usize>) {
         }
     });
 
-    for f in pages {
-        if !plan.texts.contains_key(&f) {
-            continue;
+    // Pair folders by exact name first, then by title among the folders
+    // left: a page must never take the folder of a database that merely
+    // shares its title.
+    let pages: Vec<usize> = pages.into_iter().filter(|f| plan.texts.contains_key(f)).collect();
+    let mut stems: Vec<(usize, String)> =
+        pages.iter().map(|&f| (f, stem(&plan.file_paths[f]).to_string())).collect();
+    stems.extend(tables.iter().map(|&f| {
+        let st = stem(&plan.file_paths[f]);
+        (f, st.strip_suffix("_all").unwrap_or(st).to_string())
+    }));
+    let mut folders: HashMap<usize, Dir> = HashMap::new();
+    for (f, st) in &stems {
+        if let Some(d) = dir.dirs.remove(st) {
+            folders.insert(*f, d);
         }
+    }
+    for (f, st) in &stems {
+        if !folders.contains_key(f)
+            && let Some((_, d)) = take_folder_by_title(&mut dir, st)
+        {
+            folders.insert(*f, d);
+        }
+    }
+
+    for f in pages {
         let path = plan.file_paths[f].clone();
         let st = stem(&path).to_string();
         let title = page_title(plan, f).unwrap_or_else(|| title_of(&st));
@@ -566,7 +608,7 @@ fn walk(plan: &mut Plan, ctx: &mut Walk, mut dir: Dir, parent: Option<usize>) {
             loose_files: Vec::new(),
         });
         plan.by_path.insert(path, Resolved::Doc(id));
-        if let Some((_, folder)) = take_folder(&mut dir, &st) {
+        if let Some(folder) = folders.remove(&f) {
             walk(plan, ctx, folder, Some(id));
         }
     }
@@ -575,12 +617,19 @@ fn walk(plan: &mut Plan, ctx: &mut Walk, mut dir: Dir, parent: Option<usize>) {
         let Some(table) = ctx.csvs.remove(&f) else { continue };
         let path = plan.file_paths[f].clone();
         let st = stem(&path).strip_suffix("_all").unwrap_or(stem(&path)).to_string();
-        let key = if ctx.single { format!("file:{}", file_name(&path)) } else { key_for(&path.replace("_all.csv", ".csv"), &st) };
+        // A single table is keyed by its name and its columns: another
+        // file that happens to share the name is another database.
+        let key = if ctx.single {
+            let digest = Sha256::digest(table.headers.join("\u{1f}").as_bytes());
+            format!("file:{}#{}", file_name(&path), &hex(&digest)[..12])
+        } else {
+            key_for(&path.replace("_all.csv", ".csv"), &st)
+        };
         let db = add_database(plan, ctx, &key, &st, &path, table, parent);
         plan.by_path.insert(path.clone(), Resolved::Doc(db));
         let plain = format!("{}/{st}.csv", parent_dir(&path)).trim_start_matches('/').to_string();
         plan.by_path.insert(plain, Resolved::Doc(db));
-        if let Some((_, folder)) = take_folder(&mut dir, &st) {
+        if let Some(folder) = folders.remove(&f) {
             walk_database_folder(plan, ctx, folder, db, parent);
         }
     }
@@ -925,6 +974,8 @@ struct Runner<'a> {
     uploads: HashMap<usize, Option<Uploaded>>,
     /// Database schemas, read once per run.
     schemas: HashMap<Uuid, Vec<Property>>,
+    /// Columns of an existing database already reported as left out.
+    left_out: HashSet<(Uuid, String)>,
     /// Set after the disk filled up: no further upload is attempted.
     uploads_stopped: bool,
     counts: Counts,
@@ -1232,8 +1283,18 @@ impl Runner<'_> {
             let include: Vec<usize> =
                 (0..t.table.headers.len()).filter(|&c| c != t.title_column && t.chosen[c].is_some()).collect();
             for (col, name, _) in column_names(&t.table.headers, &include) {
-                let Some(prop) = schema.iter().find(|p| p.name.to_lowercase() == name.to_lowercase()) else { continue };
-                let Some(ty) = column_type_of(prop) else { continue };
+                let prop = schema.iter().find(|p| p.name.to_lowercase() == name.to_lowercase());
+                let Some((prop, ty)) = prop.and_then(|p| column_type_of(p).map(|t| (p, t))) else {
+                    // A database imported before, whose columns differ
+                    // from the file's now: say what is left out, once.
+                    // (A column this run failed to create is reported
+                    // where it failed.)
+                    if !self.created[db_doc] && self.left_out.insert((db_id, name.clone())) {
+                        let db_path = self.plan.docs[db_doc].path.clone();
+                        self.problem(db_path, format!("Column '{name}' is not in the database imported before: left out"));
+                    }
+                    continue;
+                };
                 let raw = t.table.rows[row][col].clone();
                 let value = if ty == ColumnType::File {
                     if raw.trim().is_empty() {
@@ -1394,6 +1455,7 @@ pub async fn run(
         created: vec![false; plan.docs.len()],
         uploads: HashMap::new(),
         schemas: HashMap::new(),
+        left_out: HashSet::new(),
         uploads_stopped: false,
         counts: Counts::default(),
         already: 0,
@@ -1470,6 +1532,56 @@ mod tests {
         assert!(matches!(classify_href("", "../../etc/passwd"), Href::Nothing));
         assert!(matches!(classify_href("", "javascript:alert(1)"), Href::Nothing));
         assert!(matches!(classify_href("", "https://example.com"), Href::External(_)));
+    }
+
+    fn plan_of(entries: &[(&str, &[u8])]) -> Plan {
+        use std::io::Write;
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut w = zip::ZipWriter::new(&mut buf);
+            for (name, bytes) in entries {
+                w.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                w.write_all(bytes).unwrap();
+            }
+            w.finish().unwrap();
+        }
+        let dir = std::env::temp_dir();
+        let staged = TempFile::new(&dir, ".zip");
+        std::fs::write(&staged.path, buf.into_inner()).unwrap();
+        let mut source = Source::open(&staged.path, "x.zip", &dir).unwrap();
+        build_plan(&mut source, &ImportOptions::default()).unwrap()
+    }
+
+    fn titled(plan: &Plan, title: &str) -> usize {
+        plan.docs.iter().position(|d| d.title == title).unwrap_or_else(|| panic!("no {title}"))
+    }
+
+    #[test]
+    fn a_page_never_takes_the_folder_of_a_database_sharing_its_title() {
+        let (p, d, r) = ("11111111111111111111111111111111", "22222222222222222222222222222222", "33333333333333333333333333333333");
+        let page = format!("Tasks {p}.md");
+        let csv = format!("Tasks {d}.csv");
+        let row = format!("Tasks {d}/Milk {r}.md");
+        let plan = plan_of(&[
+            (&page, b"# Tasks\n\nNotes about tasks.\n"),
+            (&csv, b"Name\nMilk\n"),
+            (&row, b"# Milk\n\nFrom the shop.\n"),
+        ]);
+        let milk = &plan.docs[titled(&plan, "Milk")];
+        assert_eq!(milk.kind, Kind::Entry, "the row body stays with its row");
+        assert!(milk.md.is_some());
+        let page = plan.docs.iter().find(|d| d.kind == Kind::Page).unwrap();
+        assert!(page.children.is_empty());
+    }
+
+    #[test]
+    fn two_items_carrying_one_id_keep_distinct_keys() {
+        let id = "44444444444444444444444444444444";
+        let (a, b) = (format!("A {id}.md"), format!("B {id}.md"));
+        let plan = plan_of(&[(&a, b"# A\n"), (&b, b"# B\n")]);
+        let keys: HashSet<&str> = plan.docs.iter().map(|d| d.key.as_str()).collect();
+        assert_eq!(keys.len(), 2);
+        assert!(plan.problems.iter().any(|p| p.message.contains("identifier")));
     }
 
     #[test]
