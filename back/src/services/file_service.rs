@@ -23,6 +23,15 @@ pub async fn ensure_storage_dir() -> Result<(), AppError> {
     Ok(())
 }
 
+/// Free space an upload must leave behind. PostgreSQL shares the disk in
+/// a typical self-hosted setup, and a full disk is what corrupted the
+/// database on 2026-09-10: refuse the upload before getting there.
+const MIN_FREE_AFTER_UPLOAD: u64 = 512 * 1024 * 1024;
+
+fn leaves_enough_room(available: u64, size: u64) -> bool {
+    available.saturating_sub(size) >= MIN_FREE_AFTER_UPLOAD
+}
+
 /// Maximum upload size — must match the Axum DefaultBodyLimit in main.rs.
 const MAX_SIZE: usize = 50 * 1024 * 1024;
 
@@ -153,6 +162,14 @@ pub async fn store_file(
     };
 
     ensure_storage_dir().await?;
+    let available = fs4::available_space(storage_root())
+        .map_err(|e| AppError::internal("Failed to read free disk space", e))?;
+    if !leaves_enough_room(available, bytes.len() as u64) {
+        tracing::error!(available, "upload refused: storage disk almost full");
+        return Err(AppError::ValidationError(
+            "The server is running out of disk space; the file was not saved".into(),
+        ));
+    }
 
     // Use a UUID-based storage filename to avoid collisions and keep original name in DB
     let id = Uuid::new_v4();
@@ -168,12 +185,16 @@ pub async fn store_file(
     let mut file = fs::File::create(&storage_path)
         .await
         .map_err(|e| AppError::internal("Failed to create upload file", e))?;
-    file.write_all(bytes)
-        .await
-        .map_err(|e| AppError::internal("Failed to write upload file", e))?;
-    file.flush()
-        .await
-        .map_err(|e| AppError::internal("Failed to flush upload file", e))?;
+    let written = async {
+        file.write_all(bytes).await?;
+        file.flush().await
+    }
+    .await;
+    if let Err(e) = written {
+        // Never leave a truncated file behind.
+        let _ = fs::remove_file(&storage_path).await;
+        return Err(AppError::internal("Failed to write upload file", e));
+    }
 
     // Store the storage filename (not full path) so we can relocate the root.
     // Note: we store the *effective* (detected or declared) MIME, not the raw
@@ -213,6 +234,15 @@ pub fn should_serve_inline(mime: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn upload_refused_when_it_would_leave_less_than_the_floor() {
+        let floor = MIN_FREE_AFTER_UPLOAD;
+        assert!(leaves_enough_room(floor + 10, 10));
+        assert!(!leaves_enough_room(floor + 10, 11));
+        assert!(!leaves_enough_room(5, 10));
+    }
+
     use super::*;
 
     #[test]
