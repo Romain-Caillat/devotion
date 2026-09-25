@@ -11,5 +11,6 @@ pub mod health;
 pub mod history;
 pub mod permissions;
 pub mod response;
+pub mod semantic_index;
 pub mod share_tokens;
 pub mod unfurl;

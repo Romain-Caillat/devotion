@@ -30,9 +30,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => {}
         Some("backup") => return cli_backup(&backup_config).await,
         Some("restore") => return cli_restore(&backup_config, &args[1..]).await,
+        Some("reindex") => return cli_reindex(&config.database_url).await,
         Some(other) => {
             return Err(format!(
-                "unknown command '{other}' — expected `backup` or `restore <archive> [--force]`"
+                "unknown command '{other}' — expected `backup`, `restore <archive> [--force]` or `reindex`"
             )
             .into());
         }
@@ -164,6 +165,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/health", get(api::rest::health::health))
         .route("/api/ready", get(api::rest::health::ready))
         .route("/api/backups/status", get(api::rest::backups::status))
+        // global-query/rebuild-index — rebuild the derived semantic
+        // index and follow its progress (signed-in users only).
+        .route(
+            "/api/semantic-index/status",
+            get(api::rest::semantic_index::status),
+        )
+        .route(
+            "/api/semantic-index/rebuild",
+            post(api::rest::semantic_index::rebuild),
+        )
         // platform/export-data — zip of everything the caller owns.
         .route("/api/export", get(api::rest::export::export_all))
         // access/build-audit-log — read-only, administrators only.
@@ -428,6 +439,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ))
         .layer(axum::Extension(auth_state))
         .layer(axum::Extension(backup_config))
+        .layer(axum::Extension(services::semantic_index_service::RebuildTracker::new()))
         // Story 4.2 — `Arc<PermissionGraph>` extension. Handlers that
         // create / move / permanent-delete blocks extract this as
         // `Option<Extension<PermissionGraphExt>>` and forward it into
@@ -461,6 +473,29 @@ async fn cli_backup(
     let pool = PgPoolOptions::new().max_connections(1).connect(&cfg.database_url).await?;
     let outcome = services::backup_service::run_backup(&pool, cfg).await?;
     println!("Backup written: {} ({} bytes)", outcome.archive.display(), outcome.size_bytes);
+    Ok(())
+}
+
+/// `devotion-server reindex` — rebuild the semantic index from the
+/// blocks. Safe while the server runs: the index is never emptied.
+async fn cli_reindex(database_url: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = PgPoolOptions::new().max_connections(2).connect(database_url).await?;
+    sqlx::migrate!("./migrations").run(&pool).await?;
+    let mut last = -1i64;
+    let report = services::semantic_index_service::rebuild(&pool, |p| {
+        let pct = (p * 100.0).floor() as i64;
+        if pct / 10 != last / 10 {
+            last = pct;
+            println!("Rebuilding semantic index… {pct}%");
+        }
+        async {}
+    })
+    .await
+    .map_err(|e| format!("semantic index rebuild failed: {e:?}"))?;
+    println!(
+        "Semantic index rebuilt: {} entries, {} stale rows removed.",
+        report.entries, report.removed
+    );
     Ok(())
 }
 
