@@ -59,6 +59,10 @@ const DashboardView = lazy(() =>
 const TrashView = lazy(() =>
   import('@/features/trash').then((m) => ({ default: m.TrashView })),
 )
+// global-query/build-global-calendar — every deadline and event.
+const GlobalCalendarView = lazy(() =>
+  import('@/features/global-calendar').then((m) => ({ default: m.GlobalCalendarView })),
+)
 // access/build-audit-log — administrators only; rarely opened.
 const AuditLogView = lazy(() =>
   import('@/features/audit/AuditLogView').then((m) => ({ default: m.AuditLogView })),
@@ -475,6 +479,10 @@ function Layout() {
           closeDrawer()
           navigate('/trash')
         }}
+        onOpenCalendar={() => {
+          closeDrawer()
+          navigate('/calendar')
+        }}
         onGoHome={handleSidebarGoHome}
         homeId={homeDashboard?.id}
         onToggleCollapse={isMobile ? closeDrawer : handleToggleCollapse}
@@ -635,6 +643,14 @@ function Layout() {
                       refreshPages()
                     }}
                   />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="calendar"
+              element={
+                <RequireAuth>
+                  <GlobalCalendarView onEntryCreated={handlePageCreated} />
                 </RequireAuth>
               }
             />
