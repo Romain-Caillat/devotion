@@ -25,6 +25,9 @@ const inFlight = new Set<string>()
 const listeners = new Set<() => void>()
 let scheduled = false
 let version = 0
+/** Bumped by `resetReadableBlocks`: answers to an older generation's
+ * requests (another account's) are dropped on arrival. */
+let generation = 0
 
 /** Server-side cap on `blocksByIds`. */
 const MAX_BATCH = 200
@@ -38,11 +41,13 @@ function flush() {
   scheduled = false
   const ids = Array.from(pending)
   pending.clear()
+  const gen = generation
   for (let i = 0; i < ids.length; i += MAX_BATCH) {
     const batch = ids.slice(i, i + MAX_BATCH)
     for (const id of batch) inFlight.add(id)
     getBlocksByIds(batch)
       .then((found) => {
+        if (gen !== generation) return
         const byId = new Map(found.map((b) => [b.id, b]))
         for (const id of batch) cache.set(id, byId.get(id) ?? null)
       })
@@ -51,6 +56,7 @@ function flush() {
         // the next mount asks again.
       })
       .finally(() => {
+        if (gen !== generation) return
         for (const id of batch) inFlight.delete(id)
         notify()
       })
@@ -95,8 +101,9 @@ export function rememberReadableBlocks(blocks: Block[]) {
   notify()
 }
 
-/** Test hook: forget everything. */
+/** Forget everything — on sign-in / sign-out, and between tests. */
 export function resetReadableBlocks() {
+  generation += 1
   cache.clear()
   pending.clear()
   inFlight.clear()

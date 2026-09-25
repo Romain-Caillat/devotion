@@ -16,6 +16,7 @@ import {
   registerAuthBridge,
   type AuthUser,
 } from './api'
+import { resetReadableBlocks } from './readableBlocks'
 import { setSaveQueueUser } from './saveQueue'
 
 interface AuthState {
@@ -73,6 +74,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const userId = state.user?.id ?? null
   useEffect(() => {
     setSaveQueueUser(userId)
+    // What one account may read says nothing about the next one.
+    resetReadableBlocks()
   }, [userId])
 
   const login = useCallback(
