@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import axe from 'axe-core'
 import { Provider as UrqlProvider, Client, fetchExchange } from 'urql'
 import App from './App'
@@ -145,6 +145,9 @@ vi.mock('@/lib/api', () => ({
   listFilteredCollectionEntries: vi.fn().mockResolvedValue([]),
   createEntry: vi.fn(),
   getBlockGql: vi.fn().mockResolvedValue(null),
+  // `dashboards/set-home-screen` — `/` redirects to the home dashboard,
+  // so any test seeding a dashboard now mounts `<DashboardView>`.
+  getEffectiveRoleOnBlock: vi.fn().mockResolvedValue('owner'),
   ApiError: class ApiError extends Error {
     code: string
     constructor(message: string, code = 'VALIDATION_ERROR') {
@@ -164,6 +167,116 @@ describe('App', () => {
     mockAuthState.isAuthenticating = false
     mockAuthState.isAuthenticated = true
     mockAuthState.error = null
+  })
+
+  // `dashboards/set-home-screen` — `/` now redirects (for real, through
+  // react-router's own `<Navigate>`, not the spied hook) to the home
+  // dashboard. Reset the URL so one test's redirect never leaks into
+  // the next test's starting route.
+  afterEach(() => {
+    window.history.pushState({}, '', '/')
+  })
+
+  const homeFixture = (id: string, type: 'page' | 'dashboard', title: string) =>
+    ({
+      id,
+      type,
+      parentId: null,
+      sortOrder: 0,
+      version: 1,
+      properties: type === 'dashboard' ? { title, layout: [] } : { title },
+      encryptionTier: 4,
+      alive: true,
+      createdBy: null,
+      updatedBy: null,
+      createdAt: '2026-09-25T00:00:00Z',
+      updatedAt: '2026-09-25T00:00:00Z',
+    }) as never
+
+  it('opens on the first dashboard of the sidebar (dashboards/set-home-screen)', async () => {
+    vi.mocked(api.listPageTree).mockResolvedValueOnce([
+      homeFixture('p-1', 'page', 'Notes'),
+      homeFixture('d-home', 'dashboard', 'Overview'),
+      homeFixture('d-other', 'dashboard', 'Kitchen'),
+    ])
+    renderApp()
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/dashboard/d-home')
+    })
+    // The sidebar marks Home as the current screen, and Home targets
+    // the home dashboard directly.
+    const home = screen.getAllByRole('button', { name: 'Home' })[0]
+    expect(home).toHaveAttribute('aria-current', 'page')
+    fireEvent.click(home)
+    expect(navigateSpy).toHaveBeenCalledWith('/dashboard/d-home')
+  })
+
+  it("opens on the viewer's own dashboard before a shared one (dashboards/set-home-screen)", async () => {
+    vi.mocked(api.listPageTree).mockResolvedValueOnce([
+      { ...(homeFixture('d-shared', 'dashboard', 'Family') as object), createdBy: 'other-user' } as never,
+      { ...(homeFixture('d-mine', 'dashboard', 'Mine') as object), createdBy: 'test-user' } as never,
+    ])
+    renderApp()
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/dashboard/d-mine')
+    })
+  })
+
+  it('offers a home dashboard when content exists but no dashboard (dashboards/set-home-screen)', async () => {
+    vi.mocked(api.listPageTree).mockResolvedValueOnce([
+      homeFixture('p-1', 'page', 'Notes'),
+    ])
+    renderApp()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Create your home dashboard' }),
+    )
+    // The new dashboard joins the tree, so it becomes home and `/`
+    // lands on it.
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/dashboard/test-dashboard-1')
+    })
+  })
+
+  it('does not flash the first-run screen while the tree is loading (dashboards/set-home-screen)', async () => {
+    let resolveTree: (v: never[]) => void = () => {}
+    vi.mocked(api.listPageTree).mockReturnValueOnce(
+      new Promise((r) => {
+        resolveTree = r
+      }),
+    )
+    renderApp()
+    await screen.findByText('Pages', { selector: 'span.text-sm' })
+    expect(screen.queryByText('Nothing here yet')).not.toBeInTheDocument()
+    resolveTree([homeFixture('d-home', 'dashboard', 'Overview')])
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/dashboard/d-home')
+    })
+    expect(screen.queryByText('Nothing here yet')).not.toBeInTheDocument()
+  })
+
+  it('the sidebar Home row goes back home in one click (dashboards/set-home-screen)', async () => {
+    renderApp()
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Home' }))[0])
+    expect(navigateSpy).toHaveBeenCalledWith('/')
+  })
+
+  it('keeps home one click away with the sidebar collapsed (dashboards/set-home-screen)', async () => {
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle sidebar' }))
+    const floating = await screen.findByRole('button', { name: 'Open sidebar' })
+    const home = floating.parentElement!.querySelector('button[aria-label="Home"]')
+    expect(home).not.toBeNull()
+    fireEvent.click(home!)
+    expect(navigateSpy).toHaveBeenCalledWith('/')
+  })
+
+  it('mobile navigation has Dashboard as its first tab (dashboards/set-home-screen)', async () => {
+    renderApp()
+    const nav = await screen.findByRole('navigation', { name: 'Mobile navigation' })
+    const tabs = nav.querySelectorAll('button')
+    expect(tabs[0]).toHaveTextContent('Dashboard')
+    fireEvent.click(tabs[0])
+    expect(navigateSpy).toHaveBeenCalledWith('/')
   })
 
   it('renders empty state when no pages', async () => {

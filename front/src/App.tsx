@@ -1,9 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { BrowserRouter, Route, Routes, useNavigate, useParams } from 'react-router'
-import { Sidebar, SidebarToggle } from '@/features/sidebar'
+import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router'
+import { MobileNav, Sidebar, SidebarToggle } from '@/features/sidebar'
 import { EmptyState } from '@/features/editor/EmptyState'
 import { LoginRoute, RequireAuth } from '@/features/auth'
-import { AUTH_REDIRECT_EVENT } from '@/lib/auth'
+import { AUTH_REDIRECT_EVENT, useAuth } from '@/lib/auth'
 import {
   createDashboard,
   createDatabase,
@@ -13,7 +13,7 @@ import {
   listPageTree,
   movePage,
 } from '@/lib/api'
-import { blockRoutePath, type Block } from '@/lib/types'
+import { blockRoutePath, findHomeDashboard, type Block } from '@/lib/types'
 import { blockNoun, errorMessage } from '@/lib/utils'
 import { toast } from 'sonner'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
@@ -55,11 +55,23 @@ const GuestView = lazy(() =>
   import('@/features/guest').then((m) => ({ default: m.GuestView })),
 )
 
+/** Below Tailwind's `md` breakpoint, where the mobile bottom nav shows. */
+function isNarrowScreen(): boolean {
+  try {
+    return window.matchMedia?.('(max-width: 767px)').matches ?? false
+  } catch {
+    return false
+  }
+}
+
 function Layout() {
   const [pages, setPages] = useState<Block[]>([])
   const [pagesLoading, setPagesLoading] = useState(true)
   const [creating, setCreating] = useState(false)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  // `dashboards/set-home-screen` — on a phone the 240px sidebar would
+  // leave the home dashboard a sliver; start folded there (the bottom
+  // nav's Menu tab opens it).
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(isNarrowScreen)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const navigate = useNavigate()
@@ -71,6 +83,8 @@ function Layout() {
   const activePageId = params['*']?.replace(/^(page|database|dashboard)\//, '')
   const { favorites, toggleFavorite, isFavorite, removeFavorite } = useFavorites()
   const { recent, track: trackRecent } = useRecentPages()
+  const { user } = useAuth()
+  const homeDashboard = findHomeDashboard(pages, user?.id)
 
   // Track recent on active page change
   useEffect(() => {
@@ -352,6 +366,18 @@ function Layout() {
     setSidebarCollapsed((prev) => !prev)
   }, [])
 
+  // `dashboards/set-home-screen` — every home affordance and the index
+  // route resolve home through `findHomeDashboard` on the live tree:
+  // one source of truth for "where is home". Going straight to the
+  // dashboard (rather than via `/` and its redirect) keeps a single
+  // history entry per click; `/` covers the no-dashboard case.
+  const homePath = homeDashboard ? blockRoutePath(homeDashboard) : '/'
+  const handleGoHome = useCallback(() => navigate(homePath), [navigate, homePath])
+  const onHome =
+    params['*'] === '' ||
+    params['*'] === undefined ||
+    (homeDashboard !== undefined && activePageId === homeDashboard.id)
+
   // Subscribe to real-time block changes via GraphQL subscription.
   // We only refresh the sidebar on structural changes (INSERT = new page,
   // DELETE = soft-delete to trash). Content UPDATEs fire on every keystroke
@@ -382,7 +408,9 @@ function Layout() {
   useBlockChangeSubscription(handleBlockChange)
 
   return (
-    <div className="flex h-screen bg-background text-foreground">
+    // Bottom padding on narrow screens reserves the mobile nav's height
+    // so it never covers content (`md` and up: no bar, no padding).
+    <div className="flex h-screen bg-background pb-[calc(3.5rem+env(safe-area-inset-bottom))] text-foreground md:pb-0">
       <Sidebar
         pages={pages}
         activePage={activePageId}
@@ -401,10 +429,21 @@ function Layout() {
         isFavorite={isFavorite}
         onRenamePage={handleRenamePage}
         onOpenTrash={() => navigate('/trash')}
+        onGoHome={handleGoHome}
+        homeId={homeDashboard?.id}
         onToggleCollapse={handleToggleCollapse}
         footer={<BackupStatusIndicator />}
       />
-      {sidebarCollapsed && <SidebarToggle onClick={handleToggleCollapse} />}
+      {sidebarCollapsed && (
+        <SidebarToggle onClick={handleToggleCollapse} onGoHome={handleGoHome} />
+      )}
+      <MobileNav
+        onHome={onHome}
+        onGoHome={handleGoHome}
+        onOpenSearch={() => setSearchOpen(true)}
+        onCreatePage={handleCreatePage}
+        onToggleSidebar={handleToggleCollapse}
+      />
       {loadError && (
         <div className="flex flex-1 items-center justify-center text-muted-foreground">
           <p>{loadError}</p>
@@ -417,18 +456,35 @@ function Layout() {
               index
               element={
                 <RequireAuth>
-                  {pages.length === 0 ? (
+                  {/* `dashboards/set-home-screen` — the app opens on the
+                   *  home dashboard. Nothing is decided before the first
+                   *  tree load lands: deciding on the empty initial list
+                   *  would flash the first-run screen at every user who
+                   *  has content. */}
+                  {pagesLoading ? (
+                    <RouteFallback />
+                  ) : homeDashboard ? (
+                    // `replace` so Back does not bounce through `/`.
+                    <Navigate to={blockRoutePath(homeDashboard)} replace />
+                  ) : pages.length === 0 ? (
                     <EmptyState
                       onCreatePage={handleCreatePage}
                       onCreateDatabase={handleCreateDatabase}
                       onCreateDashboard={handleCreateDashboard}
                     />
                   ) : (
-                    // Pages exist — don't show first-run welcome copy. A
-                    // neutral "Pick a page" hint avoids the misleading
-                    // "Nothing here yet" message (audit MEDIUM-3).
-                    <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+                    // Content exists but no dashboard yet — don't show
+                    // first-run copy (audit MEDIUM-3); offer the missing
+                    // home screen instead.
+                    <div className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
                       <p>Select a page, database, or dashboard from the sidebar.</p>
+                      <button
+                        type="button"
+                        onClick={handleCreateDashboard}
+                        className="rounded-md border border-border px-3 py-1.5 text-foreground hover:bg-muted"
+                      >
+                        Create your home dashboard
+                      </button>
                     </div>
                   )}
                 </RequireAuth>
