@@ -4,6 +4,9 @@ import { toast } from 'sonner'
 import {
   DndContext,
   DragOverlay,
+  pointerWithin,
+  rectIntersection,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core'
@@ -574,6 +577,7 @@ export function KanbanView({
         ) : (
           <DndContext
             sensors={sensors}
+            collisionDetection={isMobile ? pointerFirst : undefined}
             onDragStart={handleDragStart}
             onDragEnd={handleDragEnd}
             onDragCancel={handleDragCancel}
@@ -653,6 +657,17 @@ export function KanbanView({
       </div>
     </div>
   )
+}
+
+/**
+ * `platform/adapt-mobile-layout` — on a phone the held card is nearly as
+ * wide as the screen, so over the column tabs it overlaps several at
+ * once; the target is the one under the finger. Falls back to overlap
+ * for the keyboard sensor, which has no pointer position.
+ */
+const pointerFirst: CollisionDetection = (args) => {
+  const hits = pointerWithin(args)
+  return hits.length > 0 ? hits : rectIntersection(args)
 }
 
 function readEntryValue(entry: Block, propertyName: string): unknown {

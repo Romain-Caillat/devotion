@@ -67,9 +67,9 @@ describe('swipe down to close a bottom sheet', () => {
     const el = popup()
     fireEvent.touchStart(el, { touches: [{ clientX: 100, clientY: 100 }] })
     fireEvent.touchMove(el, { touches: [{ clientX: 100, clientY: 130 }] })
-    expect(el.style.transform).toBe('translateY(30px)')
+    expect(el.style.translate).toBe('0 30px')
     fireEvent.touchEnd(el, { touches: [] })
-    expect(el.style.transform).toBe('')
+    expect(el.style.translate).toBe('')
     expect(screen.getByText('Sheet body')).toBeInTheDocument()
   })
 
@@ -93,6 +93,24 @@ describe('swipe down to close a bottom sheet', () => {
     const el = popup()
     el.scrollTop = 40
     swipe(el, 100, 300)
+    expect(screen.getByText('Sheet body')).toBeInTheDocument()
+  })
+
+  it('leaves an inner list alone when it is scrolled down', async () => {
+    render(
+      <Popover>
+        <PopoverTrigger>Open</PopoverTrigger>
+        <PopoverContent sheet>
+          <div data-testid="inner-list" style={{ overflowY: 'auto' }}>
+            <p>Sheet body</p>
+          </div>
+        </PopoverContent>
+      </Popover>,
+    )
+    await openPopover()
+    const inner = screen.getByTestId('inner-list')
+    inner.scrollTop = 40
+    swipe(screen.getByText('Sheet body'), 100, 300)
     expect(screen.getByText('Sheet body')).toBeInTheDocument()
   })
 

@@ -53,8 +53,8 @@ export function useSwipeToClose(
   const gesture = useRef<Gesture | null>(null)
 
   const reset = (el: HTMLElement, animate: boolean) => {
-    el.style.transition = animate ? 'transform 150ms ease-out' : ''
-    el.style.transform = ''
+    el.style.transition = animate ? 'translate 150ms ease-out' : ''
+    el.style.translate = ''
   }
 
   const onTouchStart = useCallback(
@@ -70,7 +70,7 @@ export function useSwipeToClose(
         startX: touch.clientX,
         startY: touch.clientY,
         startTime: Date.now(),
-        tracking: el.scrollTop <= 0,
+        tracking: !scrolledBetween(e.target as Node, el),
         dragging: false,
         dy: 0,
       }
@@ -96,8 +96,11 @@ export function useSwipeToClose(
       }
     }
     g.dy = Math.max(0, dy)
+    // `translate`, not `transform`: the popup's exit animation drives
+    // `transform`, and the two compose, so a released sheet fades out
+    // where the finger left it instead of jumping back up first.
     g.el.style.transition = 'none'
-    g.el.style.transform = `translateY(${g.dy}px)`
+    g.el.style.translate = `0 ${g.dy}px`
   }, [])
 
   const finish = useCallback(
@@ -128,6 +131,21 @@ export function useSwipeToClose(
   const onTouchCancel = useCallback(() => finish(true), [finish])
 
   return { onTouchStart, onTouchMove, onTouchEnd, onTouchCancel }
+}
+
+/**
+ * True when the sheet, or any scrollable element between the touched
+ * node and the sheet, is scrolled away from its top: pulling down there
+ * scrolls that list back up rather than closing the sheet.
+ */
+function scrolledBetween(target: Node | null, sheet: HTMLElement): boolean {
+  let node: Node | null = target
+  while (node) {
+    if (node instanceof HTMLElement && node.scrollTop > 0) return true
+    if (node === sheet) return false
+    node = node.parentNode
+  }
+  return sheet.scrollTop > 0
 }
 
 /** Runs `ours` then the caller's own handler, if any. */
