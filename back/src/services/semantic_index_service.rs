@@ -23,7 +23,7 @@ use uuid::Uuid;
 use crate::db::semantic_index::{self as db, IndexRow, ValueBounds};
 use crate::error::AppError;
 use crate::services::compute_service::Viewer;
-use crate::services::permission_service;
+use crate::services::permission_service::{self, Relation};
 
 /// Entries refreshed per rebuild transaction: short enough that a
 /// write to the same collection waits milliseconds, not seconds.
@@ -79,7 +79,7 @@ pub async fn query(
     // under-returns, it never over-returns.
     let mut readable = Vec::new();
     for id in db::list_alive_collection_ids(pool).await? {
-        if permission_service::ensure_can_read(&viewer.graph, &viewer.caller, id)
+        if permission_service::ensure_role(&viewer.graph, &viewer.caller, id, Relation::Viewer)
             .await
             .is_ok()
         {
@@ -153,13 +153,19 @@ impl RebuildTracker {
         let tracker = self.clone();
         tokio::spawn(async move {
             let progress_tracker = tracker.clone();
-            let outcome = rebuild(&pool, move |p| {
-                let t = progress_tracker.clone();
-                async move {
-                    t.status.lock().await.progress = p;
-                }
+            // Run in its own task so a panic still ends the run as
+            // failed instead of leaving it "running" forever.
+            let outcome = tokio::spawn(async move {
+                rebuild(&pool, move |p| {
+                    let t = progress_tracker.clone();
+                    async move {
+                        t.status.lock().await.progress = p;
+                    }
+                })
+                .await
             })
-            .await;
+            .await
+            .unwrap_or_else(|e| Err(AppError::internal("semantic index rebuild panicked", e)));
             let mut s = tracker.status.lock().await;
             s.running = false;
             s.finished_at = Some(Utc::now());

@@ -84,6 +84,9 @@ through the `(tag, value_date)` index.
 The rebuild never empties the table. It recomputes each database's
 entries in batches of 1 000, each in a short transaction under the
 database's exclusive lock, then one statement sweeps the rows of
-entries that no longer qualify. At every moment an entry's rows are its
+entries that no longer qualify (that sweep, like a tag change on one
+database, is a single statement under the server's 30 s statement
+timeout: comfortable at household scale, to revisit near the ticket's
+500 000-entry target). At every moment an entry's rows are its
 old correct rows or its new correct rows, so queries stay correct during
 the rebuild.

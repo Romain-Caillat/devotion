@@ -456,6 +456,37 @@ async fn a_query_over_100k_entries_uses_the_index_and_is_fast() {
     tx.rollback().await.unwrap();
 }
 
+/// A cell save holds its entry's row lock before its trigger runs.
+/// Trashing the database at that moment must wait for the save, not
+/// deadlock against it.
+#[tokio::test]
+async fn trashing_a_database_during_a_cell_save_does_not_deadlock() {
+    let Some(pool) = connect_pool("semantic_index").await else { return };
+    let c = new_collection(&pool, TEST_USER_ID).await;
+    add_prop(&pool, c, "Due", "date", vec![SemanticTag::IsDeadline]).await;
+    let e = new_entry(&pool, c, json!({ "Due": "2026-03-01T00:00:00Z" })).await;
+
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM blocks WHERE id = $1 FOR UPDATE")
+        .bind(e)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let trash_pool = pool.clone();
+    let trash = tokio::spawn(async move {
+        devotion_back::services::block_service::delete_block(&trash_pool, c).await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    sqlx::query("UPDATE blocks SET properties = jsonb_set(properties, '{values,Due}', '\"2026-04-01T00:00:00Z\"') WHERE id = $1")
+        .bind(e)
+        .execute(&mut *tx)
+        .await
+        .expect("the cell save must not be the deadlock victim");
+    tx.commit().await.unwrap();
+    trash.await.unwrap().expect("the trash must not be the deadlock victim");
+    assert!(rows(&pool, &[e]).await.is_empty(), "the trashed entry left the index");
+}
+
 fn guest(scope: Vec<Uuid>) -> devotion_back::services::auth::CallerIdentity {
     use devotion_back::services::auth::{CallerIdentity, DeviceLevel, SubjectType};
     CallerIdentity {
