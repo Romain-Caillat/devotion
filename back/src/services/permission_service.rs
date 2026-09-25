@@ -708,6 +708,11 @@ pub async fn revoke(
     if caller_role < Relation::Admin {
         return Err(AppError::Forbidden("INSUFFICIENT_ROLE_TO_REVOKE".into()));
     }
+    // Mirror of grant's GRANT_RELATION_EXCEEDS_OWN: an Admin cannot
+    // strip a co-owner's Owner tuple.
+    if target_relation.is_some_and(|r| r > caller_role) {
+        return Err(AppError::Forbidden("REVOKE_RELATION_EXCEEDS_OWN".into()));
+    }
 
     // Last-owner protection (direct level — at the tuple's object_id):
     // if T is the only User-Owner tuple directly on its object, reject.
@@ -897,17 +902,57 @@ pub async fn get_or_create_household_group(
     db::permissions::find_or_create_group_by_name(pool, name).await
 }
 
+/// access/gate-group-membership — who may see and change a group's
+/// membership. Every grant made to a group follows its members, so
+/// adding someone is a permission grant on everything the group holds.
+///
+/// Groups carry no owner of their own; the managers are the instance
+/// administrators (`users.is_admin`). Order is load-bearing, and runs
+/// before any validation of the request body:
+/// - unknown group → 404;
+/// - administrator → allowed;
+/// - member without the right → 403 `INSUFFICIENT_ROLE_TO_MANAGE_GROUP`
+///   (for `Manage`), allowed (for `View`);
+/// - anyone else → the same 404 as an unknown group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupAccess {
+    View,
+    Manage,
+}
+
+pub async fn ensure_group_access(
+    pool: &PgPool,
+    caller_id: Uuid,
+    group_id: Uuid,
+    needed: GroupAccess,
+) -> Result<(), AppError> {
+    let not_found = || AppError::NotFound("Group not found".into());
+    if !db::permissions::find_group_by_id(pool, group_id).await? {
+        return Err(not_found());
+    }
+    if db::audit::is_admin(pool, caller_id).await? {
+        return Ok(());
+    }
+    if !db::permissions::is_group_member(pool, group_id, caller_id).await? {
+        return Err(not_found());
+    }
+    match needed {
+        GroupAccess::View => Ok(()),
+        GroupAccess::Manage => Err(AppError::Forbidden("INSUFFICIENT_ROLE_TO_MANAGE_GROUP".into())),
+    }
+}
+
 /// Add `(group_id, user_id)` to the membership table AND mirror into
-/// the in-memory graph. Returns true if the membership was new.
+/// the in-memory graph, if `caller_id` manages the group. Returns true
+/// if the membership was new.
 pub async fn add_household_member(
     pool: &PgPool,
     graph: &PermissionGraph,
+    caller_id: Uuid,
     group_id: Uuid,
     user_id: Uuid,
 ) -> Result<bool, AppError> {
-    if !db::permissions::find_group_by_id(pool, group_id).await? {
-        return Err(AppError::NotFound("Group not found".into()));
-    }
+    ensure_group_access(pool, caller_id, group_id, GroupAccess::Manage).await?;
     if !db::permissions::find_user_by_id(pool, user_id).await? {
         return Err(AppError::ValidationError("User not found".into()));
     }
@@ -917,27 +962,29 @@ pub async fn add_household_member(
 }
 
 /// Remove `(group_id, user_id)` from the membership table AND mirror
-/// into the in-memory graph. Returns true if a row was removed.
+/// into the in-memory graph, if `caller_id` manages the group. Returns
+/// true if a row was removed.
 pub async fn remove_household_member(
     pool: &PgPool,
     graph: &PermissionGraph,
+    caller_id: Uuid,
     group_id: Uuid,
     user_id: Uuid,
 ) -> Result<bool, AppError> {
+    ensure_group_access(pool, caller_id, group_id, GroupAccess::Manage).await?;
     let removed = db::permissions::delete_group_member(pool, group_id, user_id).await?;
     graph.remove_group_member(group_id, user_id).await;
     Ok(removed)
 }
 
-/// List a group's members for the household roster surface. Returns
-/// `(user_id, email)` pairs.
+/// List a group's members for the household roster surface, for its
+/// members and the administrators. Returns `(user_id, email)` pairs.
 pub async fn list_household_members(
     pool: &PgPool,
+    caller_id: Uuid,
     group_id: Uuid,
 ) -> Result<Vec<(Uuid, String)>, AppError> {
-    if !db::permissions::find_group_by_id(pool, group_id).await? {
-        return Err(AppError::NotFound("Group not found".into()));
-    }
+    ensure_group_access(pool, caller_id, group_id, GroupAccess::View).await?;
     db::permissions::list_group_members(pool, group_id).await
 }
 

@@ -50,6 +50,17 @@ async fn fresh_user(pool: &PgPool) -> Uuid {
     id
 }
 
+/// An instance administrator: the one who manages group membership.
+async fn fresh_admin(pool: &PgPool) -> Uuid {
+    let id = fresh_user(pool).await;
+    sqlx::query("UPDATE users SET is_admin = true WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await
+        .expect("promote admin");
+    id
+}
+
 async fn fresh_group(pool: &PgPool, name: &str) -> Uuid {
     let (id,): (Uuid,) = sqlx::query_as("INSERT INTO groups (name) VALUES ($1) RETURNING id")
         .bind(name)
@@ -1360,6 +1371,26 @@ async fn revoke_owner_when_co_owner_exists_succeeds() {
     cleanup_block(&pool, block).await;
 }
 
+#[tokio::test]
+async fn revoke_owner_tuple_as_admin_returns_403_revoke_relation_exceeds_own() {
+    let Some(pool) = setup_pool().await else { return };
+    let graph = PermissionGraph::empty();
+    let alice = fresh_user(&pool).await;
+    let bob = fresh_user(&pool).await;
+    let carol = fresh_user(&pool).await;
+    let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
+    let bob_owner = grant(&pool, &graph, alice, block, Relation::Owner,
+        PermissionSubjectType::User, bob).await.expect("grant bob owner");
+    grant(&pool, &graph, alice, block, Relation::Admin,
+        PermissionSubjectType::User, carol).await.expect("grant carol admin");
+    // Carol (Admin) tries to strip Bob (co-owner).
+    let err = revoke(&pool, &graph, carol, bob_owner).await.unwrap_err();
+    assert!(matches!(err, AppError::Forbidden(ref c) if c == "REVOKE_RELATION_EXCEEDS_OWN"),
+        "got {err:?}");
+    assert!(graph.can_access(bob, block, Relation::Owner).await, "bob is still an owner");
+    cleanup_block(&pool, block).await;
+}
+
 // ---------- AC6: list_by_object ----------
 
 #[tokio::test]
@@ -1444,9 +1475,10 @@ async fn add_household_member_mirrors_into_graph() {
     let Some(pool) = setup_pool().await else { return };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
+    let admin = fresh_admin(&pool).await;
     let name = format!("foyer-test-{}", Uuid::new_v4().simple());
     let group = get_or_create_household_group(&pool, &graph, &name).await.unwrap();
-    let inserted = add_household_member(&pool, &graph, group, alice).await.unwrap();
+    let inserted = add_household_member(&pool, &graph, admin, group, alice).await.unwrap();
     assert!(inserted);
     // Verify: a tuple on the group resolves via can_access for alice.
     let block = insert_block(&pool, "page", None).await;
@@ -1474,10 +1506,11 @@ async fn remove_household_member_mirrors_into_graph() {
     let Some(pool) = setup_pool().await else { return };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
+    let admin = fresh_admin(&pool).await;
     let name = format!("foyer-test-{}", Uuid::new_v4().simple());
     let group = get_or_create_household_group(&pool, &graph, &name).await.unwrap();
-    add_household_member(&pool, &graph, group, alice).await.unwrap();
-    let removed = remove_household_member(&pool, &graph, group, alice).await.unwrap();
+    add_household_member(&pool, &graph, admin, group, alice).await.unwrap();
+    let removed = remove_household_member(&pool, &graph, admin, group, alice).await.unwrap();
     assert!(removed);
     sqlx::query("DELETE FROM groups WHERE id = $1").bind(group).execute(&pool).await.unwrap();
 }
@@ -1487,10 +1520,11 @@ async fn list_household_members_returns_inserted_user() {
     let Some(pool) = setup_pool().await else { return };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
+    let admin = fresh_admin(&pool).await;
     let name = format!("foyer-test-{}", Uuid::new_v4().simple());
     let group = get_or_create_household_group(&pool, &graph, &name).await.unwrap();
-    add_household_member(&pool, &graph, group, alice).await.unwrap();
-    let rows = list_household_members(&pool, group).await.unwrap();
+    add_household_member(&pool, &graph, admin, group, alice).await.unwrap();
+    let rows = list_household_members(&pool, admin, group).await.unwrap();
     assert!(rows.iter().any(|(uid, _)| *uid == alice));
     sqlx::query("DELETE FROM group_members WHERE group_id = $1").bind(group).execute(&pool).await.unwrap();
     sqlx::query("DELETE FROM groups WHERE id = $1").bind(group).execute(&pool).await.unwrap();
