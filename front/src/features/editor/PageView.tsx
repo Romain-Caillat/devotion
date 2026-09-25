@@ -11,6 +11,7 @@ import { PageIcon } from './PageIcon'
 import { PageCover } from './PageCover'
 import { PageMenu } from './PageMenu'
 import type { DevotionEditor } from './plate-editor-kit'
+import type { PagePickerKind } from '@/components/ui/slash-node'
 import { Breadcrumbs } from '@/features/sidebar/Breadcrumbs'
 import { ShareDialog, useEffectiveRole } from '@/features/permissions'
 import { Button } from '@/components/ui/button'
@@ -309,9 +310,11 @@ export function PageView({
   }, [id, onPageCreated])
 
   // Listen for "Link to page" from slash menu
+  // (also "Synced block": same picker, different block inserted).
   const [pagePicker, setPagePicker] = useState<{
     editor: DevotionEditor
     position: { top: number; left: number }
+    kind: PagePickerKind
   } | null>(null)
 
   useEffect(() => {
@@ -319,8 +322,13 @@ export function PageView({
       const detail = (e as CustomEvent<{
         editor: DevotionEditor
         position: { top: number; left: number }
+        kind?: PagePickerKind
       }>).detail
-      setPagePicker({ editor: detail.editor, position: detail.position })
+      setPagePicker({
+        editor: detail.editor,
+        position: detail.position,
+        kind: detail.kind ?? 'page_link',
+      })
     }
     window.addEventListener('devotion:link-to-page', handler)
     return () => window.removeEventListener('devotion:link-to-page', handler)
@@ -329,7 +337,9 @@ export function PageView({
   const handlePagePicked = useCallback((pickedPage: Block) => {
     if (pagePicker?.editor) {
       pagePicker.editor.tf.insertNodes(
-        { type: 'page_link', pageId: pickedPage.id, title: blockTitle(pickedPage), children: [{ text: '' }] },
+        pagePicker.kind === 'synced_block'
+          ? { type: 'synced_block', sourcePageId: pickedPage.id, children: [{ text: '' }] }
+          : { type: 'page_link', pageId: pickedPage.id, title: blockTitle(pickedPage), children: [{ text: '' }] },
         { select: true },
       )
     }

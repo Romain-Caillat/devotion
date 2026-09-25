@@ -47,7 +47,7 @@ const InlineComboboxContext = React.createContext<InlineComboboxContextValue>(
   null as unknown as InlineComboboxContextValue
 );
 
-const defaultFilter: FilterFn = (
+export const defaultFilter: FilterFn = (
   { group, keywords = [], label, value },
   search
 ) => {

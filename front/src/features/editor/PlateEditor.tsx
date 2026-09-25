@@ -11,6 +11,9 @@ import { YjsPlugin, buildProviderConfig } from './CollabKit';
 
 const AUTOSAVE_DELAY = 500;
 
+/** Hint on a blank page: the slash menu is the way to every block type. */
+const EMPTY_PAGE_PLACEHOLDER = "Type '/' for commands, or just start writing";
+
 const EMPTY_VALUE: Value = [
   { type: 'p', children: [{ text: '' }] },
 ];
@@ -226,6 +229,10 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
             className="size-full px-4 pt-4 pb-72 text-base md:px-16"
             aria-label="Page content editor"
             readOnly={readOnly}
+            // Shown only while the whole page is empty; on an empty line
+            // of a non-empty page BlockPlaceholderKit takes over with the
+            // same hint, so the two never stack.
+            placeholder={readOnly ? undefined : EMPTY_PAGE_PLACEHOLDER}
           />
         </EditorContainer>
       </Plate>
