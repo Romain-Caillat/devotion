@@ -69,7 +69,7 @@ export function SortPopover({
         <ArrowDownUp size={14} aria-hidden />
         <span>Sort{count > 0 ? ` · ${count}` : ''}</span>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[24rem] p-3" aria-label="Sorts">
+      <PopoverContent sheet align="start" className="w-[24rem] p-3" aria-label="Sorts">
         <div className="flex flex-col gap-2">
           {sorts.length === 0 && (
             <p className="text-xs text-muted-foreground">No sorts yet.</p>

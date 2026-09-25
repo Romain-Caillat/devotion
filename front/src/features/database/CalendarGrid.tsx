@@ -771,6 +771,7 @@ function OverflowPill({
         + {entries.length} more
       </PopoverTrigger>
       <PopoverContent
+        sheet
         align="start"
         sideOffset={4}
         className="w-56 p-2"

@@ -94,6 +94,7 @@ export function FilterPopover({
         <span>Filter{count > 0 ? ` · ${count}` : ''}</span>
       </PopoverTrigger>
       <PopoverContent
+        sheet
         align="start"
         className="w-[min(28rem,calc(100vw-2rem))] p-3"
         aria-label="Filters"

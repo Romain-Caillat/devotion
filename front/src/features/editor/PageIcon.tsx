@@ -92,7 +92,7 @@ export function PageIcon({ icon, onChange, size = 'md', ariaLabel = 'Page icon' 
           <FileText size={iconSize} className="text-muted-foreground" />
         )}
       </PopoverTrigger>
-      <PopoverContent className="w-80 p-3" align="start">
+      <PopoverContent sheet className="w-80 p-3" align="start">
         <div className="mb-2 flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Pick an icon

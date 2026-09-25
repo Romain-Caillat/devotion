@@ -247,7 +247,7 @@ export function PropertyEditor({
           Add property
         </PopoverTrigger>
       )}
-      <PopoverContent className="w-80" align="start" aria-label={triggerLabel}>
+      <PopoverContent sheet className="w-80" align="start" aria-label={triggerLabel}>
         <form onSubmit={handleSubmit} className="flex flex-col gap-2.5">
           <label className="flex flex-col gap-1 text-xs">
             <span className="font-medium text-foreground">Name</span>

@@ -53,7 +53,7 @@ export function GroupPopover({
         <GroupIcon size={14} aria-hidden />
         <span>Group{groupBy ? `: ${groupBy}` : ''}</span>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-64 p-3" aria-label="Group by">
+      <PopoverContent sheet align="start" className="w-64 p-3" aria-label="Group by">
         {selectProperties.length === 0 ? (
           <p className="text-xs text-muted-foreground">
             Add a Select column to enable grouping.

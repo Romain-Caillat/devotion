@@ -37,6 +37,7 @@ export function KanbanColumnPicker({
         Choose a column
       </PopoverTrigger>
       <PopoverContent
+        sheet
         align="start"
         className="w-64 p-3"
         aria-label="Choose a column property"

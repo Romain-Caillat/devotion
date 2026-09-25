@@ -426,7 +426,7 @@ export function KanbanView({
         }
       >
       <div className={embedded ? 'w-full' : "mx-auto flex w-full max-w-[1440px] flex-col"}>
-        <div className={embedded ? 'mb-1 flex items-center justify-between gap-3' : 'mb-4 flex items-center justify-between gap-3'}>
+        <div className={embedded ? 'mb-1 flex items-center justify-between gap-3' : 'mb-4 flex flex-wrap items-center justify-between gap-3'}>
           <h1 className={embedded ? 'shrink-0 whitespace-nowrap text-sm font-medium text-foreground' : 'text-2xl font-semibold text-foreground'}>
             {blockTitle(collection, 'Untitled database')}
           </h1>
@@ -434,7 +434,7 @@ export function KanbanView({
             className={
               embedded
                 ? 'flex min-w-0 items-center gap-2 overflow-x-auto opacity-0 pointer-coarse:opacity-100 transition-opacity focus-within:opacity-100 group-hover/db:opacity-100 group-focus-within/db:opacity-100'
-                : 'flex items-center gap-2'
+                : 'flex flex-wrap items-center gap-2'
             }
           >
             {/* `nest-in-pages` — the "open as full page" affordance shares

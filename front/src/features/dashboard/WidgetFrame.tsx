@@ -303,7 +303,7 @@ export function WidgetFrame({
               >
                 <MoreVertical size={16} aria-hidden />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-[160px]">
+              <DropdownMenuContent sheet align="end" className="min-w-[160px]">
                 <DropdownMenuItem
                   onClick={() => setConfigOpen(true)}
                   aria-label="Configure widget"

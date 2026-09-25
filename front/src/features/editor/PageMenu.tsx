@@ -130,7 +130,7 @@ ${html}
         >
           <MoreHorizontal size={18} />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-48">
+        <DropdownMenuContent sheet align="end" className="min-w-48">
           {pageWidth && onPageWidthChange && (
             <>
               <DropdownMenuGroup>
