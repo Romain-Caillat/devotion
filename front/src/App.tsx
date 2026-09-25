@@ -22,6 +22,7 @@ import { useRecentPages } from '@/lib/useRecentPages'
 import { SearchPalette } from '@/features/search'
 import { setMentionablePages } from '@/lib/mentionablePages'
 import { RouteFallback } from '@/components/RouteFallback'
+import { BackupStatusIndicator } from '@/features/backups/BackupStatusIndicator'
 
 // Story 3.1 (AC6) — route-level code-splitting. The four heaviest views
 // (PageView pulls Plate, DatabaseView pulls @tanstack/react-virtual + 5
@@ -397,6 +398,7 @@ function Layout() {
         onRenamePage={handleRenamePage}
         onOpenTrash={() => navigate('/trash')}
         onToggleCollapse={handleToggleCollapse}
+        footer={<BackupStatusIndicator />}
       />
       {sidebarCollapsed && <SidebarToggle onClick={handleToggleCollapse} />}
       {loadError && (

@@ -1098,3 +1098,23 @@ export async function getShareTokenContext(): Promise<ShareTokenContext> {
   }
   return result.data.shareTokenContext
 }
+
+// =====================================================================
+// platform/back-up-and-restore — backup health for the sidebar.
+// =====================================================================
+
+export interface BackupStatus {
+  /** False when the server has no backup passphrase: nothing is saved. */
+  configured: boolean
+  intervalHours: number
+  keep: number
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastError: string | null
+  lastSizeBytes: number | null
+  archiveCount: number
+}
+
+export async function getBackupStatus(): Promise<BackupStatus> {
+  return request<BackupStatus>('/backups/status')
+}

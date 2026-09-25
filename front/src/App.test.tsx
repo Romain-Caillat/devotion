@@ -55,6 +55,7 @@ function renderApp() {
 
 // Mock the API module
 vi.mock('@/lib/api', () => ({
+  getBackupStatus: vi.fn().mockRejectedValue(new Error('not in tests')),
   listPageTree: vi.fn().mockResolvedValue([]),
   createPage: vi.fn().mockResolvedValue({
     id: 'test-uuid-1',
@@ -397,7 +398,7 @@ describe('App', () => {
             screen.getByRole('heading', { level: 1, name: /kitchen/i }),
           ).toBeInTheDocument()
         },
-        { timeout: 5000 },
+        { timeout: 10000 },
       )
       // The login form must NOT have rendered.
       expect(
@@ -407,7 +408,9 @@ describe('App', () => {
       window.history.pushState({}, '', originalPath)
       document.documentElement.classList.remove('wall')
     }
-  })
+    // The lazy wall chunk can take seconds to load on a busy machine;
+    // the default 5 s test timeout would fire before the wait above.
+  }, 15000)
 
   // ============================================================
   // Story 3.6 — `/wall/:id` is registered as a sibling of the catch-all

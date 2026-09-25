@@ -1,5 +1,5 @@
 import { useLocation } from 'react-router'
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { PageTree } from './PageTree'
 import { PageTreeSkeleton } from './PageTreeSkeleton'
 import { SidebarSection } from './SidebarSection'
@@ -46,6 +46,8 @@ interface SidebarProps {
   onRenamePage?: (id: string) => void
   onOpenTrash?: () => void
   onToggleCollapse: () => void
+  /** Status line pinned under the navigation (backup health). */
+  footer?: ReactNode
 }
 
 export function Sidebar({
@@ -67,6 +69,7 @@ export function Sidebar({
   onRenamePage,
   onOpenTrash,
   onToggleCollapse,
+  footer,
 }: SidebarProps) {
   const location = useLocation()
   const onTrashRoute = location.pathname.startsWith('/trash')
@@ -205,6 +208,7 @@ export function Sidebar({
                 Trash
               </button>
             )}
+            {footer}
           </>
         )}
       </nav>
