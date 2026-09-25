@@ -8,6 +8,7 @@ pub mod export_service;
 pub mod file_service;
 pub mod history_service;
 pub mod permission_service;
+pub mod semantic_index_service;
 pub mod share_token_service;
 pub mod view_service;
 pub mod visibility_service;
