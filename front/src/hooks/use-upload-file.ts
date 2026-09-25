@@ -2,6 +2,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import { uploadFile as apiUploadFile, fileUrl, type FileMetadata } from '@/lib/api'
 import { errorMessage } from '@/lib/utils'
+import { rememberUploadedFile } from '@/lib/fileUrls'
 
 export interface UploadedFile {
   key: string
@@ -35,6 +36,7 @@ export function useUploadFile({ onUploadComplete, onUploadError }: UseUploadFile
     try {
       const metadata: FileMetadata = await apiUploadFile(file)
       setProgress(100)
+      rememberUploadedFile(metadata.id, metadata.signedUrl, metadata.signedUrlExpiresAt)
       const result: UploadedFile = {
         key: metadata.id,
         url: fileUrl(metadata.id),

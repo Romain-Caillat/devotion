@@ -44,3 +44,12 @@ pub async fn get_file(pool: &PgPool, id: Uuid) -> Result<FileRow, AppError> {
         .await?
         .ok_or_else(|| AppError::NotFound(format!("File {id} not found")))
 }
+
+/// The subset of `ids` that exist as uploads.
+pub async fn existing_ids(pool: &PgPool, ids: &[Uuid]) -> Result<Vec<Uuid>, AppError> {
+    let rows: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM files WHERE id = ANY($1)")
+        .bind(ids)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.into_iter().map(|(id,)| id).collect())
+}

@@ -10,6 +10,7 @@ import { cva } from 'class-variance-authority';
 import { ArrowLeft, ArrowRight, Download, Minus, Plus, X } from 'lucide-react';
 import { useEditorRef } from 'platejs/react';
 
+import { useSignedFileUrl } from '@/lib/fileUrls';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva('rounded bg-[rgba(0,0,0,0.5)] px-1', {
@@ -31,6 +32,8 @@ export function MediaPreviewDialog() {
   const isOpen = useImagePreviewValue('isOpen', editor.id);
   const scale = useImagePreviewValue('scale');
   const isEditingScale = useImagePreviewValue('isEditingScale');
+  const currentPreview = useImagePreviewValue('currentPreview');
+  const previewSrc = useSignedFileUrl(currentPreview?.url);
   const {
     closeProps,
     currentUrlIndex,
@@ -60,6 +63,7 @@ export function MediaPreviewDialog() {
       <div className="absolute inset-0 flex items-center justify-center">
         <div className="relative flex max-h-screen w-full items-center">
           <PreviewImage
+            src={previewSrc}
             className={cn(
               'mx-auto block max-h-[calc(100vh-4rem)] w-auto object-contain transition-transform'
             )}

@@ -331,7 +331,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(api::rest::files::upload_file)
                 .layer(axum::extract::DefaultBodyLimit::max(50 * 1024 * 1024)),
         )
+        // access/sign-file-urls — bytes only at a signed address; the
+        // addresses are handed out per block, to its readers.
         .route("/api/files/{id}", get(api::rest::files::get_file))
+        .route("/api/blocks/{id}/file-urls", get(api::rest::files::block_file_urls))
         .route("/api/unfurl", get(api::rest::unfurl::unfurl_url))
         // Story 4.3 — permission grant / revoke / list endpoints.
         // Strict-auth: every handler resolves `caller_or_unauthorized`

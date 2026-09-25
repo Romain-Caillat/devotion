@@ -27,7 +27,7 @@ This document tracks all identified permission and security gaps. Before startin
 |---|-----|-------------|--------|
 | 1 | Who can modify permissions on an object | High | RESOLVED (Story 4.3) |
 | 13 | Error messages reveal existence of hidden objects | Low | RESOLVED (Story 4.3) |
-| 18 | File attachments accessible by URL without permission check | High | PARTIALLY-RESOLVED (Story 4.3 + 4.9) |
+| 18 | File attachments accessible by URL without permission check | High | RESOLVED (`access/sign-file-urls`) |
 | 20 | Two access paths (Tauri commands vs HTTP) must enforce permissions identically | High | PARTIALLY-RESOLVED (Story 4.3) |
 
 ### J2 — Global Views + CalDAV/CardDAV
@@ -76,9 +76,8 @@ This document tracks all identified permission and security gaps. Before startin
 > **Story 4.4 — guest links (2026-05-28):** Guest read access via signed
 > `share_tokens` is scope-gated through `can_guest_access` on the GraphQL
 > read surface (anchor + descendants only; out-of-scope → 404, Gap #13).
-> Guest **file/attachment** access remains URL-open until **Gap #18 /
-> Story 4.9** (signed URLs) — a shared page's image attachment is not yet
-> permission-checked for guests. Guest writes are blocked by UX + the
+> Guest **file/attachment** access goes through signed URLs since
+> `access/sign-file-urls` (Gap #18): see `docs/file-urls.md`. Guest writes are blocked by UX + the
 > `ensure_can_write`-returns-404-for-guests gate; server-side write
 > hardening on `/api/blocks/*` is the Story 4.3b' REST gate flip.
 
