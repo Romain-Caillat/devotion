@@ -253,6 +253,9 @@ export function WidgetFrame({
     <>
       <section
         ref={dragHandle.setNodeRef}
+        // Hook for the phone stacking rule in `index.css`: the inline grid
+        // placement below is desktop-only.
+        data-widget-frame=""
         role="region"
         aria-label={ariaLabel}
         aria-live={editMode ? 'polite' : undefined}

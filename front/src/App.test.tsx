@@ -1,9 +1,10 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import axe from 'axe-core'
 import { Provider as UrqlProvider, Client, fetchExchange } from 'urql'
 import App from './App'
 import * as api from '@/lib/api'
+import { makePage, stubViewport } from '@/test-fixtures'
 
 // Story 3.5 — capture `useNavigate` calls so we can assert the rename
 // dispatch routes by block type. We re-export the rest of `react-router`
@@ -407,7 +408,10 @@ describe('App', () => {
       window.history.pushState({}, '', originalPath)
       document.documentElement.classList.remove('wall')
     }
-  })
+    // The inner waitFor already allows 5 s for the lazy wall chunk; the
+    // test itself needs headroom above that or a loaded machine times it
+    // out before the assertion can pass.
+  }, 15000)
 
   // ============================================================
   // Story 3.6 — `/wall/:id` is registered as a sibling of the catch-all
@@ -471,5 +475,81 @@ describe('App', () => {
       window.history.pushState({}, '', originalPath)
       document.documentElement.classList.remove('wall')
     }
+  }, 15000)
+})
+
+// platform/adapt-mobile-layout — phone shell.
+describe('App on a phone-sized viewport', () => {
+  let restoreViewport: () => void
+  beforeEach(() => {
+    vi.clearAllMocks()
+    navigateSpy.mockClear()
+    mockAuthState.user = { id: 'test-user', email: 'test@example.com' }
+    mockAuthState.isAuthenticated = true
+    restoreViewport = stubViewport(true)
+    // Start on the home route even if an earlier test left the URL elsewhere.
+    window.history.pushState({}, '', '/')
+  })
+  afterEach(() => restoreViewport())
+
+  const aside = () => document.querySelector('aside') as HTMLElement
+
+  it('shows the bottom navigation and the create button instead of the sidebar', async () => {
+    renderApp()
+    expect(
+      await screen.findByRole('navigation', { name: 'Main navigation' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Create' })).toBeInTheDocument()
+    // The drawer starts closed and out of the tab order.
+    expect(aside()).toHaveAttribute('inert')
+    expect(aside().className).toContain('-translate-x-full')
+    // The floating desktop toggle would sit over the page title.
+    expect(screen.queryByRole('button', { name: 'Open sidebar' })).not.toBeInTheDocument()
+  })
+
+  it('opens the page drawer from the bottom bar and closes it from the backdrop', async () => {
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Pages' }))
+    expect(aside()).not.toHaveAttribute('inert')
+    expect(screen.getByRole('button', { name: 'Pages' })).toHaveAttribute('aria-current', 'page')
+
+    fireEvent.click(screen.getByTestId('sidebar-backdrop'))
+    expect(aside()).toHaveAttribute('inert')
+    expect(screen.queryByTestId('sidebar-backdrop')).not.toBeInTheDocument()
+  })
+
+  it('closes the drawer on Escape', async () => {
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Pages' }))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(aside()).toHaveAttribute('inert')
+  })
+
+  it('closes the drawer when a page is picked, so it never stays over the content', async () => {
+    vi.mocked(api.listPageTree).mockResolvedValueOnce([makePage('p-1', 'Groceries')])
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Pages' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Groceries' }))
+    expect(navigateSpy).toHaveBeenCalledWith('/page/p-1')
+    expect(aside()).toHaveAttribute('inert')
+  })
+
+  it('offers page, database and dashboard creation from the floating button', async () => {
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Create' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /new page/i }))
+    await waitFor(() => expect(api.createPage).toHaveBeenCalledTimes(1))
+  })
+})
+
+describe('App on a desktop viewport', () => {
+  beforeEach(() => window.history.pushState({}, '', '/'))
+  it('mounts no bottom navigation', async () => {
+    renderApp()
+    await screen.findByText('Pages')
+    expect(
+      screen.queryByRole('navigation', { name: 'Main navigation' }),
+    ).not.toBeInTheDocument()
+    expect(document.querySelector('aside')).not.toHaveAttribute('inert')
   })
 })

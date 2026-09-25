@@ -82,7 +82,13 @@ type PopoverContentProps = Omit<
     PopoverPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset"
   > &
-  IgnoredFocusProps
+  IgnoredFocusProps & {
+    /** On a phone, dock the popover to the bottom of the screen as a
+     *  sheet instead of floating it next to its trigger (see
+     *  `[data-sheet]` in `index.css`). Opt-in: Plate's toolbars anchor
+     *  popovers to editor nodes and must keep that position. */
+    sheet?: boolean
+  }
 
 function PopoverContent({
   className,
@@ -93,11 +99,13 @@ function PopoverContent({
   onOpenAutoFocus: _onOpenAutoFocus,
   onCloseAutoFocus: _onCloseAutoFocus,
   onEscapeKeyDown: _onEscapeKeyDown,
+  sheet = false,
   ...props
 }: PopoverContentProps) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
+        data-sheet={sheet || undefined}
         align={align}
         alignOffset={alignOffset}
         side={side}

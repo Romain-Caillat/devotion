@@ -43,6 +43,9 @@ createRoot(rootEl).render(
             position="bottom-right"
             richColors
             closeButton
+            // Phones: stack toasts above the bottom navigation bar and
+            // the floating create button instead of over them.
+            mobileOffset={{ bottom: 'calc(9rem + env(safe-area-inset-bottom))' }}
             toastOptions={{ duration: 3000 }}
           />
         </AuthProvider>

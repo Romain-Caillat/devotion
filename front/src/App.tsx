@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { BrowserRouter, Route, Routes, useNavigate, useParams } from 'react-router'
-import { Sidebar, SidebarToggle } from '@/features/sidebar'
+import { BrowserRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router'
+import { MobileNav, MOBILE_NAV_INSET, Sidebar, SidebarToggle } from '@/features/sidebar'
+import { useIsMobile } from '@/hooks/use-is-mobile'
 import { EmptyState } from '@/features/editor/EmptyState'
 import { LoginRoute, RequireAuth } from '@/features/auth'
 import { AUTH_REDIRECT_EVENT } from '@/lib/auth'
@@ -62,6 +63,17 @@ function Layout() {
   const [searchOpen, setSearchOpen] = useState(false)
   const navigate = useNavigate()
   const params = useParams()
+  const { pathname } = useLocation()
+  // `platform/adapt-mobile-layout` — on a phone the sidebar is a drawer,
+  // closed by default and independent from the desktop collapse state.
+  // It remembers the path it was opened on: any navigation (a page picked
+  // in the tree, the search palette, the bottom bar) closes it without an
+  // effect, so it can never stay open over the page the user went to.
+  const isMobile = useIsMobile()
+  const [drawerOpenedAt, setDrawerOpenedAt] = useState<string | null>(null)
+  const drawerOpen = isMobile && drawerOpenedAt === pathname
+  const openDrawer = useCallback(() => setDrawerOpenedAt(pathname), [pathname])
+  const closeDrawer = useCallback(() => setDrawerOpenedAt(null), [])
   // The catch-all `/*` route exposes the trailing path as `params['*']`.
   // Strip the `page/`, `database/`, or `dashboard/` prefix only at the
   // START of the string (anchored regex) so a stray segment mid-path
@@ -376,29 +388,79 @@ function Layout() {
   )
   useBlockChangeSubscription(handleBlockChange)
 
+  // Picking the page already open does not change the path, so the
+  // drawer is closed explicitly as well.
+  const handleSidebarSelect = useCallback(
+    (target: Block) => {
+      closeDrawer()
+      handleSelectPage(target)
+    },
+    [closeDrawer, handleSelectPage],
+  )
+  const handleSidebarRename = useCallback(
+    (id: string) => {
+      closeDrawer()
+      handleRenamePage(id)
+    },
+    [closeDrawer, handleRenamePage],
+  )
+
   return (
-    <div className="flex h-screen bg-background text-foreground">
+    <div className="flex h-dvh bg-background text-foreground">
       <Sidebar
         pages={pages}
         activePage={activePageId}
-        collapsed={sidebarCollapsed}
+        collapsed={isMobile ? !drawerOpen : sidebarCollapsed}
+        mobile={isMobile}
         loading={pagesLoading}
         favorites={favorites}
         recent={recent}
         onCreatePage={handleCreatePage}
         onCreateDatabase={handleCreateDatabase}
         onCreateDashboard={handleCreateDashboard}
-        onSelectPage={handleSelectPage}
+        onSelectPage={handleSidebarSelect}
         onMovePage={handleMovePage}
         onDeletePage={handleDeletePage}
         onDuplicatePage={handleDuplicatePage}
         onToggleFavorite={toggleFavorite}
         isFavorite={isFavorite}
-        onRenamePage={handleRenamePage}
-        onOpenTrash={() => navigate('/trash')}
-        onToggleCollapse={handleToggleCollapse}
+        onRenamePage={handleSidebarRename}
+        onOpenTrash={() => {
+          closeDrawer()
+          navigate('/trash')
+        }}
+        onToggleCollapse={isMobile ? closeDrawer : handleToggleCollapse}
       />
-      {sidebarCollapsed && <SidebarToggle onClick={handleToggleCollapse} />}
+      {/* The floating "open sidebar" button sits over the page title; on a
+          phone the bottom bar's "Pages" entry replaces it. */}
+      {!isMobile && sidebarCollapsed && <SidebarToggle onClick={handleToggleCollapse} />}
+      {isMobile && (
+        <MobileNav
+          pagesOpen={drawerOpen}
+          onHome={() => {
+            closeDrawer()
+            navigate('/')
+          }}
+          onOpenPages={drawerOpen ? closeDrawer : openDrawer}
+          onOpenSearch={() => {
+            closeDrawer()
+            setSearchOpen(true)
+          }}
+          onOpenTrash={() => {
+            closeDrawer()
+            navigate('/trash')
+          }}
+          onCreatePage={handleCreatePage}
+          onCreateDatabase={handleCreateDatabase}
+          onCreateDashboard={handleCreateDashboard}
+        />
+      )}
+      {/* Every route renders inside this column. On a phone it stops above
+          the fixed bottom bar, so nothing scrolls underneath it. */}
+      <main
+        className="flex min-h-0 min-w-0 flex-1 flex-col"
+        style={isMobile ? { paddingBottom: MOBILE_NAV_INSET } : undefined}
+      >
       {loadError && (
         <div className="flex flex-1 items-center justify-center text-muted-foreground">
           <p>{loadError}</p>
@@ -422,7 +484,11 @@ function Layout() {
                     // neutral "Pick a page" hint avoids the misleading
                     // "Nothing here yet" message (audit MEDIUM-3).
                     <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-                      <p>Select a page, database, or dashboard from the sidebar.</p>
+                      <p>
+                        {isMobile
+                          ? 'Tap Pages below to open a page, database, or dashboard.'
+                          : 'Select a page, database, or dashboard from the sidebar.'}
+                      </p>
                     </div>
                   )}
                 </RequireAuth>
@@ -477,6 +543,7 @@ function Layout() {
           </Routes>
         </Suspense>
       )}
+      </main>
       <SearchPalette
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
