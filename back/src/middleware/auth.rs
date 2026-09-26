@@ -205,10 +205,11 @@ fn device_cookie(req: &Request) -> Option<String> {
 
 /// Routes reachable without any identity. Keep this list short and
 /// explicit; a new route is private unless it is added here.
-/// - auth: signing in (password or passkey) / refreshing / signing out
+/// - auth: signing in with a passkey / refreshing / signing out
 ///   is how one gets an identity in the first place; so is asking a
 ///   trusted device to let this one in, and collecting the answer with
-///   the request's secret (access/sign-in-without-password);
+///   the request's secret, and redeeming a recovery link minted on the
+///   server's command line (access/sign-in-without-password);
 /// - health probes;
 /// - first-start setup (`platform/deploy-self-hosted`): no account
 ///   exists yet, so nobody can hold an identity; the one-time setup
@@ -225,13 +226,15 @@ fn is_public(method: &axum::http::Method, path: &str) -> bool {
     use axum::http::Method;
     match (method, path) {
         (_, p) if is_self_authenticated(p) => true,
-        (&Method::POST, "/api/auth/login" | "/api/auth/refresh" | "/api/auth/logout") => true,
+        (&Method::POST, "/api/auth/refresh" | "/api/auth/logout") => true,
         (
             &Method::POST,
             "/api/auth/passkey/options"
             | "/api/auth/passkey"
             | "/api/auth/device-requests"
-            | "/api/auth/device-requests/collect",
+            | "/api/auth/device-requests/collect"
+            | "/api/auth/recover/options"
+            | "/api/auth/recover",
         ) => true,
         (&Method::POST, "/api/devices/pair" | "/api/devices/unpair") => true,
         (&Method::GET, "/api/health" | "/api/ready") => true,

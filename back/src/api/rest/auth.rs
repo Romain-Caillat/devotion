@@ -1,8 +1,12 @@
 //! Story 4.1 — REST auth endpoints.
 //!
-//! `POST /api/auth/login`     → returns `{ user, access_token, refresh_token, ... }` + sets cookie.
 //! `POST /api/auth/refresh`   → single-use refresh-token rotation.
 //! `POST /api/auth/logout`    → revokes the current session.
+//!
+//! Sessions are opened elsewhere (access/sign-in-without-password):
+//! passkey sign-in, an approved new-device request, the first-run setup
+//! and a recovery link all answer with the same `LoginResponse` and
+//! refresh cookie defined here. There is no password sign-in.
 //!
 //! The `refresh_token` lives in BOTH the response body and an
 //! `HttpOnly Secure SameSite=Lax` cookie scoped to `/api/auth`. Browsers
@@ -15,18 +19,8 @@ use axum::{Extension, Json};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::throttle::Throttle;
 use crate::error::AppError;
-use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::{self, AuthState, UserPublic};
-use crate::services::throttle_service::{self, Surface};
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LoginBody {
-    pub email: String,
-    pub password: String,
-}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -122,69 +116,6 @@ fn parse_bearer_token(headers: &HeaderMap) -> Option<String> {
     } else {
         Some(token.to_string())
     }
-}
-
-// -------------------------- POST /api/auth/login --------------------------
-
-// Review patch [P6] — handlers take `Extension<AuthState>` only;
-// the `State<PgPool>` extractor was dead code (the pool lives inside
-// `AuthState.pool` already). Removing it avoids the misleading
-// "unused variable" prefix and the latent extractor-mismatch risk
-// when this module is mounted under a Router whose state was attached
-// at a different layer.
-pub async fn login(
-    Extension(auth_state): Extension<AuthState>,
-    throttle: Throttle,
-    headers: HeaderMap,
-    Json(body): Json<LoginBody>,
-) -> Result<Response, AppError> {
-    // access/rate-limit-sign-in — reserved before argon2 runs; a locked
-    // account or address is refused even with the right password.
-    let ticket = throttle.begin(Surface::SignIn, Some(&body.email))?;
-    let output = match auth::login(&auth_state.pool, &auth_state.hmac_key, &body.email, &body.password).await {
-        Ok(output) => {
-            ticket.succeeded();
-            output
-        }
-        Err(AppError::ValidationError(_)) => {
-            let lockouts = ticket.failed();
-            // Unknown email and wrong password record the same row (the
-            // typed email, no user id): no lookup, no timing difference.
-            audit_service::record(
-                &auth_state.pool,
-                AuditEvent::SignInFailed,
-                Actor::anonymous(&body.email),
-                None,
-                serde_json::json!({}),
-            )
-            .await;
-            throttle_service::record_lockouts(&auth_state.pool, lockouts).await;
-            return Err(AppError::Unauthorized("INVALID_CREDENTIALS".into()));
-        }
-        Err(other) => return Err(other),
-    };
-    audit_service::record(
-        &auth_state.pool,
-        AuditEvent::SignIn,
-        Actor::user(output.user.id),
-        None,
-        serde_json::json!({}),
-    )
-    .await;
-
-    let secure = is_https_request(&headers);
-    let cookie = refresh_cookie_value(&output.refresh_token, secure);
-    let response = (
-        StatusCode::OK,
-        [(header::SET_COOKIE, cookie)],
-        Json(LoginResponse {
-            user: output.user,
-            access_token: output.access_token,
-            refresh_token: output.refresh_token,
-            access_expires_at: output.access_expires_at,
-        }),
-    );
-    Ok(response.into_response())
 }
 
 // -------------------------- POST /api/auth/refresh --------------------------

@@ -174,7 +174,7 @@ pub async fn create_owner_with_passkey(
         // The owner is the first account, so the instance administrator
         // (access/build-audit-log) from the start. No password: the
         // passkey is the way in.
-        "INSERT INTO users (id, email, password_hash, is_admin) VALUES ($1, $2, NULL, true) RETURNING email",
+        "INSERT INTO users (id, email, is_admin) VALUES ($1, $2, true) RETURNING email",
     )
     .bind(verified.user_id)
     .bind(&verified.email)

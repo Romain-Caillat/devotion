@@ -18,7 +18,8 @@
 //! (default: the frontend origin and its host), see `docs/passkeys.md`.
 //! Passkeys are bound to that domain: changing it means registering them
 //! again. When the configuration is unusable passkeys are off (routes
-//! answer 404 `PASSKEYS_UNAVAILABLE`) and password sign-in still works.
+//! answer 404 `PASSKEYS_UNAVAILABLE`): only an already trusted device
+//! stays signed in, so the server logs a warning at boot.
 //!
 //! Registration asks for a **discoverable** credential (resident key),
 //! so signing in needs no email: the authenticator says whose it is.
@@ -63,6 +64,8 @@ enum CeremonyKind {
     Register { user_id: Uuid, state: PasskeyRegistration },
     /// The first-run setup creating the owner with a passkey.
     Setup { user_id: Uuid, email: String, state: PasskeyRegistration },
+    /// A recovery link letting a browser register a new passkey.
+    Recover { user_id: Uuid, link_id: Uuid, state: PasskeyRegistration },
     /// Signing in with a passkey (no email: discoverable).
     SignIn { state: DiscoverableAuthentication },
     /// A fresh assertion from a signed-in user, for one purpose.
@@ -169,7 +172,8 @@ impl PasskeyState {
 
     /// From `DEVOTION_WEBAUTHN_*`, falling back to the frontend origin.
     /// A bad configuration turns passkeys off with a warning; it never
-    /// stops the server (password sign-in still works in this stage).
+    /// stops the server (signed-in devices, CalDAV and backups keep
+    /// working while the address is fixed).
     pub fn from_config(config: &Config) -> Self {
         let origins = config.resolve_webauthn_origins();
         let rp_id = config.webauthn_rp_id.clone().or_else(|| {
@@ -361,20 +365,20 @@ pub async fn rename(pool: &PgPool, user_id: Uuid, id: Uuid, name: &str) -> Resul
         .ok_or_else(|| AppError::NotFound("Passkey not found".into()))
 }
 
-/// Remove a passkey. The last one goes only when the account has
-/// another way in (a password, in this stage): otherwise its owner
-/// would lock themselves out. Returns the removed passkey's name.
+/// Remove a passkey. The last one never goes: without it the account
+/// has no way in but a recovery link from the server's command line.
+/// Returns the removed passkey's name.
 pub async fn remove(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<String, AppError> {
     let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
     // Serialises removals on one account: two parallel deletes of its
     // last two passkeys cannot both see "one left".
-    let has_password = db::passkeys::lock_user_in_tx(&mut tx, user_id)
-        .await?
-        .ok_or_else(|| AppError::NotFound("Passkey not found".into()))?;
+    if !db::passkeys::lock_user_in_tx(&mut tx, user_id).await? {
+        return Err(AppError::NotFound("Passkey not found".into()));
+    }
     let name = db::passkeys::delete_in_tx(&mut tx, id, user_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Passkey not found".into()))?;
-    if !has_password && db::passkeys::count_in_tx(&mut tx, user_id).await? == 0 {
+    if db::passkeys::count_in_tx(&mut tx, user_id).await? == 0 {
         return Err(AppError::Forbidden("LAST_PASSKEY".into()));
     }
     tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
@@ -417,6 +421,43 @@ pub fn finish_setup(
         invalid_passkey()
     })?;
     Ok(SetupPasskey { user_id, email, passkey })
+}
+
+// ------------------------------------------------------------ recovery
+
+/// Start registering a new passkey through a recovery link. The link
+/// has been checked by the caller; it is spent only when the passkey
+/// comes back (`recovery_service::finish`).
+pub async fn begin_recovery(
+    pool: &PgPool,
+    state: &PasskeyState,
+    user_id: Uuid,
+    email: &str,
+    link_id: Uuid,
+) -> Result<Challenge<CreationChallengeResponse>, AppError> {
+    let webauthn = state.webauthn()?;
+    let exclude = user_passkeys(pool, user_id).await?.iter().map(|(_, p)| p.cred_id().clone()).collect();
+    let (options, reg) = creation_options(webauthn, user_id, email, exclude)?;
+    let ceremony_id = state.put(CeremonyKind::Recover { user_id, link_id, state: reg })?;
+    Ok(Challenge { ceremony_id, options })
+}
+
+/// The verified passkey of a recovery ceremony: `(user id, link id, passkey)`.
+pub fn finish_recovery(
+    state: &PasskeyState,
+    ceremony_id: &str,
+    credential: &RegisterPublicKeyCredential,
+) -> Result<(Uuid, Uuid, Passkey), AppError> {
+    let webauthn = state.webauthn()?;
+    let (user_id, link_id, reg) = match state.take(ceremony_id) {
+        Some(CeremonyKind::Recover { user_id, link_id, state }) => (user_id, link_id, state),
+        _ => return Err(invalid_passkey()),
+    };
+    let passkey = webauthn.finish_passkey_registration(credential, &reg).map_err(|e| {
+        tracing::info!("recovery passkey refused: {e}");
+        invalid_passkey()
+    })?;
+    Ok((user_id, link_id, passkey))
 }
 
 // ------------------------------------------------------------ sign-in

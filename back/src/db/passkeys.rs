@@ -112,19 +112,17 @@ pub(crate) async fn rename(
 
 /// Lock the user row, so two removals of one account's passkeys run
 /// one after the other (the last-passkey rule counts, then deletes).
-/// Returns whether the account has a password.
+/// Returns whether the account exists.
 pub(crate) async fn lock_user_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     user_id: Uuid,
-) -> Result<Option<bool>, AppError> {
-    let row: Option<(bool,)> = sqlx::query_as(
-        "SELECT password_hash IS NOT NULL FROM users WHERE id = $1 FOR UPDATE",
-    )
-    .bind(user_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(|e| internal("lock user", e))?;
-    Ok(row.map(|r| r.0))
+) -> Result<bool, AppError> {
+    let row: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+        .bind(user_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|e| internal("lock user", e))?;
+    Ok(row.is_some())
 }
 
 pub(crate) async fn count_in_tx(

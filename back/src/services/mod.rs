@@ -20,6 +20,7 @@ pub mod import_table;
 pub mod pagination;
 pub mod passkey_service;
 pub mod permission_service;
+pub mod recovery_service;
 pub mod semantic_index_service;
 pub mod setup_service;
 pub mod share_token_service;

@@ -56,10 +56,14 @@ pub enum AuditEvent {
     DeviceRequested,
     DeviceRequestApproved,
     DeviceRequestDenied,
+    /// access/sign-in-without-password — a recovery link was minted on
+    /// the server's command line, then redeemed.
+    RecoveryLinkIssued,
+    RecoveryLinkUsed,
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 24] = [
+    pub const ALL: [AuditEvent; 26] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -84,6 +88,8 @@ impl AuditEvent {
         Self::DeviceRequested,
         Self::DeviceRequestApproved,
         Self::DeviceRequestDenied,
+        Self::RecoveryLinkIssued,
+        Self::RecoveryLinkUsed,
     ];
 
     pub fn as_wire_str(self) -> &'static str {
@@ -112,6 +118,8 @@ impl AuditEvent {
             Self::DeviceRequested => "device_requested",
             Self::DeviceRequestApproved => "device_request_approved",
             Self::DeviceRequestDenied => "device_request_denied",
+            Self::RecoveryLinkIssued => "recovery_link_issued",
+            Self::RecoveryLinkUsed => "recovery_link_used",
         }
     }
 
@@ -126,7 +134,9 @@ impl AuditEvent {
             | Self::SignInFailed
             | Self::SignInLocked
             | Self::PasskeyAdded
-            | Self::PasskeyRemoved => "sign_in",
+            | Self::PasskeyRemoved
+            | Self::RecoveryLinkIssued
+            | Self::RecoveryLinkUsed => "sign_in",
             Self::PermissionGranted
             | Self::PermissionRevoked
             | Self::GroupMemberAdded
