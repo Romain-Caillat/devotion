@@ -1,0 +1,99 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  createExternalCalendar,
+  deleteExternalCalendar,
+  listExternalCalendars,
+  refreshExternalCalendar,
+  type ExternalCalendar,
+} from '@/lib/api'
+import { ExternalCalendarsDialog } from './ExternalCalendarsDialog'
+
+vi.mock('@/lib/api', () => ({
+  listExternalCalendars: vi.fn(),
+  createExternalCalendar: vi.fn(),
+  refreshExternalCalendar: vi.fn(),
+  deleteExternalCalendar: vi.fn(),
+}))
+
+const toastError = vi.fn()
+vi.mock('sonner', () => ({ toast: { error: (m: string) => toastError(m), success: vi.fn() } }))
+
+const WORK: ExternalCalendar = {
+  id: 'c1',
+  name: 'Work',
+  host: 'calendar.google.com',
+  createdAt: '2026-09-01T10:00:00Z',
+  lastSyncedAt: '2026-09-26T08:00:00Z',
+  lastAttemptAt: '2026-09-26T08:00:00Z',
+  lastError: null,
+  eventCount: 12,
+}
+
+function renderDialog(onChanged = vi.fn()) {
+  render(<ExternalCalendarsDialog open onOpenChange={() => {}} onChanged={onChanged} />)
+  return onChanged
+}
+
+describe('ExternalCalendarsDialog', () => {
+  beforeEach(() => {
+    vi.mocked(listExternalCalendars).mockReset()
+    vi.mocked(createExternalCalendar).mockReset()
+    vi.mocked(refreshExternalCalendar).mockReset()
+    vi.mocked(deleteExternalCalendar).mockReset()
+    toastError.mockReset()
+  })
+
+  it('adds a calendar by its address and lists it by host only', async () => {
+    vi.mocked(listExternalCalendars).mockResolvedValue([])
+    vi.mocked(createExternalCalendar).mockResolvedValue(WORK)
+    const onChanged = renderDialog()
+    expect(await screen.findByText('No external calendar yet.')).toBeInTheDocument()
+
+    const secret = 'webcal://calendar.google.com/calendar/ical/private-abc/basic.ics'
+    fireEvent.change(screen.getByLabelText('Calendar name'), { target: { value: ' Work ' } })
+    fireEvent.change(screen.getByLabelText('Calendar address'), { target: { value: ` ${secret} ` } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add calendar' }))
+
+    await waitFor(() => expect(createExternalCalendar).toHaveBeenCalledWith('Work', secret))
+    expect(await screen.findByText(/calendar\.google\.com · 12 events/)).toBeInTheDocument()
+    // The address is cleared, and never displayed.
+    expect(screen.getByLabelText('Calendar address')).toHaveValue('')
+    expect(screen.queryByText(/private-abc/)).toBeNull()
+    expect(onChanged).toHaveBeenCalled()
+  })
+
+  it('tells why an address was refused', async () => {
+    vi.mocked(listExternalCalendars).mockResolvedValue([])
+    vi.mocked(createExternalCalendar).mockRejectedValue(
+      new Error('Could not read this calendar: The address did not return a calendar'),
+    )
+    renderDialog()
+    await screen.findByText('No external calendar yet.')
+    fireEvent.change(screen.getByLabelText('Calendar name'), { target: { value: 'Oops' } })
+    fireEvent.change(screen.getByLabelText('Calendar address'), { target: { value: 'https://example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add calendar' }))
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/did not return a calendar/)))
+    expect(screen.getByText('No external calendar yet.')).toBeInTheDocument()
+  })
+
+  it('shows a failed update, refreshes and removes', async () => {
+    vi.mocked(listExternalCalendars).mockResolvedValue([
+      { ...WORK, lastError: 'The address answered with HTTP 404' },
+    ])
+    vi.mocked(refreshExternalCalendar).mockResolvedValue({ ...WORK, eventCount: 3 })
+    vi.mocked(deleteExternalCalendar).mockResolvedValue(undefined)
+    const onChanged = renderDialog()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 404')
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Work' }))
+    await waitFor(() => expect(refreshExternalCalendar).toHaveBeenCalledWith('c1'))
+    expect(await screen.findByText(/3 events/)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Work' }))
+    await waitFor(() => expect(deleteExternalCalendar).toHaveBeenCalledWith('c1'))
+    expect(await screen.findByText('No external calendar yet.')).toBeInTheDocument()
+    expect(onChanged).toHaveBeenCalledTimes(2)
+  })
+})

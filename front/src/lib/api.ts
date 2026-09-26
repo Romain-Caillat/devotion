@@ -1874,3 +1874,59 @@ export function createAppPassword(name: string): Promise<CreatedAppPassword> {
 export function revokeAppPassword(id: string): Promise<void> {
   return request<void>(`/app-passwords/${id}`, { method: 'DELETE' })
 }
+
+// =====================================================================
+// calendar-server/ingest-external-calendars — read-only subscriptions.
+// =====================================================================
+
+/** A subscription. Its address is a secret: only its host comes back. */
+export interface ExternalCalendar {
+  id: string
+  name: string
+  host: string
+  createdAt: string
+  lastSyncedAt: string | null
+  lastAttemptAt: string | null
+  /** Why the last fetch failed; null after a success. */
+  lastError: string | null
+  eventCount: number
+}
+
+export interface ExternalEvent {
+  calendarId: string
+  uid: string
+  title: string
+  location: string | null
+  start: string
+  end: string
+  allDay: boolean
+}
+
+export interface ExternalEvents {
+  calendars: { id: string; name: string }[]
+  events: ExternalEvent[]
+  truncated: boolean
+}
+
+export function listExternalCalendars(): Promise<ExternalCalendar[]> {
+  return request<ExternalCalendar[]>('/external-calendars')
+}
+
+/** The server fetches the address first and refuses it if it is not a calendar. */
+export function createExternalCalendar(name: string, url: string): Promise<ExternalCalendar> {
+  return request<ExternalCalendar>('/external-calendars', { method: 'POST', body: { name, url } })
+}
+
+export function refreshExternalCalendar(id: string): Promise<ExternalCalendar> {
+  return request<ExternalCalendar>(`/external-calendars/${id}/refresh`, { method: 'POST' })
+}
+
+export function deleteExternalCalendar(id: string): Promise<void> {
+  return request<void>(`/external-calendars/${id}`, { method: 'DELETE' })
+}
+
+export function listExternalEvents(from: string, to: string): Promise<ExternalEvents> {
+  return request<ExternalEvents>(
+    `/external-calendars/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+  )
+}
