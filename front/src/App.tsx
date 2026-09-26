@@ -16,6 +16,7 @@ import { AUTH_REDIRECT_EVENT, useAuth } from '@/lib/auth'
 import {
   createDashboard,
   createDatabase,
+  createGlobalView,
   createPage,
   deleteBlock,
   duplicatePage,
@@ -76,6 +77,10 @@ const GlobalCalendarView = lazy(() =>
 const AuditLogView = lazy(() =>
   import('@/features/audit/AuditLogView').then((m) => ({ default: m.AuditLogView })),
 )
+// global-query/save-global-views — a saved cross-database query.
+const GlobalViewPage = lazy(() =>
+  import('@/features/global-views').then((m) => ({ default: m.GlobalViewPage })),
+)
 // Story 3.6 — wall display mode. Lazy chunk pulls `<DashboardView>`'s
 // already-eager-on-`/dashboard/:id` chunk; visiting `/wall/{x}` cold
 // loads the small `<WallView>` wrapper + the dashboard chunk together.
@@ -112,10 +117,10 @@ function Layout() {
   const openDrawer = useCallback(() => setDrawerOpenedAt(pathname), [pathname])
   const closeDrawer = useCallback(() => setDrawerOpenedAt(null), [])
   // The catch-all `/*` route exposes the trailing path as `params['*']`.
-  // Strip the `page/`, `database/`, or `dashboard/` prefix only at the
+  // Strip the `page/`, `database/`, `dashboard/` or `view/` prefix only at the
   // START of the string (anchored regex) so a stray segment mid-path
   // can never accidentally be removed.
-  const activePageId = params['*']?.replace(/^(page|database|dashboard)\//, '')
+  const activePageId = params['*']?.replace(/^(page|database|dashboard|view)\//, '')
   const { favorites, toggleFavorite, isFavorite, removeFavorite } = useFavorites()
   const { recent, track: trackRecent } = useRecentPages()
   const { user } = useAuth()
@@ -253,6 +258,23 @@ function Layout() {
     }
   }, [creating, navigate])
 
+  // global-query/save-global-views — a new view starts with the
+  // calendar's question (deadlines and events), refined on its page.
+  const handleCreateView = useCallback(async () => {
+    if (creating) return
+    setCreating(true)
+    try {
+      const view = await createGlobalView()
+      setPages((prev) => [view, ...prev])
+      navigate(blockRoutePath(view), { state: { focusTitle: true } })
+      toast.success('View created')
+    } catch {
+      toast.error('Failed to create view', { duration: Infinity })
+    } finally {
+      setCreating(false)
+    }
+  }, [creating, navigate])
+
   // Branch on block type so collections route to /database/:id and pages
   // route to /page/:id. The sidebar / search palette pass the full block
   // when they have it (so the type is always known at navigation time),
@@ -312,6 +334,11 @@ function Layout() {
       // typed-noun bail as collections.
       if (block?.type === 'dashboard') {
         toast.error('Dashboards cannot be moved yet', { duration: 4000 })
+        refreshPages()
+        return
+      }
+      if (block?.type === 'global-view') {
+        toast.error('Views cannot be moved', { duration: 4000 })
         refreshPages()
         return
       }
@@ -378,6 +405,10 @@ function Layout() {
       const block = pages.find((p) => p.id === id)
       if (block?.type === 'dashboard') {
         toast.error('Dashboards cannot be duplicated yet', { duration: 4000 })
+        return
+      }
+      if (block?.type === 'global-view') {
+        toast.error('Views cannot be duplicated', { duration: 4000 })
         return
       }
       try {
@@ -449,7 +480,8 @@ function Layout() {
       if (
         event.blockType !== 'page' &&
         event.blockType !== 'collection' &&
-        event.blockType !== 'dashboard'
+        event.blockType !== 'dashboard' &&
+        event.blockType !== 'global-view'
       )
         return
       if (event.eventType === 'INSERT' || event.eventType === 'DELETE') {
@@ -495,6 +527,7 @@ function Layout() {
         onCreatePage={handleCreatePage}
         onCreateDatabase={handleCreateDatabase}
         onCreateDashboard={handleCreateDashboard}
+        onCreateView={handleCreateView}
         onSelectPage={handleSidebarSelect}
         onMovePage={handleMovePage}
         onDeletePage={handleDeletePage}
@@ -654,6 +687,14 @@ function Layout() {
               element={
                 <RequireAuth>
                   <DashboardView onPageUpdated={handlePageUpdated} />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="view/:id"
+              element={
+                <RequireAuth>
+                  <GlobalViewPage onPageUpdated={handlePageUpdated} />
                 </RequireAuth>
               }
             />

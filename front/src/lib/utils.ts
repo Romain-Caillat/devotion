@@ -28,6 +28,7 @@ export function blockTitle(block: Block, fallback = "Untitled"): string {
 export function blockNoun(block: Pick<Block, "type"> | undefined | null): string {
   if (block?.type === "collection") return "Database"
   if (block?.type === "dashboard") return "Dashboard"
+  if (block?.type === "global-view") return "View"
   return "Page"
 }
 

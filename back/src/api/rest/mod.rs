@@ -10,6 +10,7 @@ pub mod devices;
 pub mod export;
 pub mod files;
 pub mod global_query;
+pub mod global_views;
 pub mod health;
 pub mod history;
 pub mod import;

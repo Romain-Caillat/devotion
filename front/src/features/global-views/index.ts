@@ -1,0 +1,1 @@
+export { GlobalViewPage } from './GlobalViewPage'

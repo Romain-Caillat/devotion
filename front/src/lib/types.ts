@@ -20,6 +20,8 @@ export type BlockKind =
   | 'collection'
   | 'collection-view'
   | 'dashboard'
+  /** global-query/save-global-views — a saved cross-database query. */
+  | 'global-view'
 
 export interface Block {
   id: string
@@ -54,12 +56,14 @@ export interface Block {
  */
 export function blockRouteSegment(
   block: Pick<Block, 'type'>,
-): 'database' | 'page' | 'dashboard' {
+): 'database' | 'page' | 'dashboard' | 'view' {
   switch (block.type) {
     case 'collection':
       return 'database'
     case 'dashboard':
       return 'dashboard'
+    case 'global-view':
+      return 'view'
     case 'page':
     case 'text':
     case 'heading':

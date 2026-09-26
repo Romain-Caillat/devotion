@@ -1,4 +1,4 @@
-import { Database, FileText } from 'lucide-react'
+import { Database, FileText, ListFilter } from 'lucide-react'
 import { blockIcon, type Block } from '@/lib/types'
 
 interface BlockIconProps {
@@ -36,6 +36,15 @@ export function BlockIcon({ block, size = 14, className = '' }: BlockIconProps) 
         size={size}
         className={`shrink-0 text-muted-foreground ${className}`}
         aria-label="Database"
+      />
+    )
+  }
+  if (block.type === 'global-view') {
+    return (
+      <ListFilter
+        size={size}
+        className={`shrink-0 text-muted-foreground ${className}`}
+        aria-label="View"
       />
     )
   }

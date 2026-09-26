@@ -2001,6 +2001,38 @@ export function listGlobalQuerySources(tags: SemanticTag[]): Promise<GlobalQuery
 }
 
 // =====================================================================
+// global-query/save-global-views — a cross-database query saved as a
+// view. The view stores the question only; its answer is computed at
+// every open, with the reader's own access.
+// =====================================================================
+
+/** The saved question of a view (`properties.query`), or null when the
+ *  stored value is not one. */
+export function parseSavedQuery(properties: Record<string, unknown>): GlobalQuery | null {
+  const q = properties.query as Partial<GlobalQuery> | undefined
+  if (!q || typeof q !== 'object' || !Array.isArray(q.tags)) return null
+  return {
+    tags: q.tags,
+    conditions: Array.isArray(q.conditions) ? q.conditions : [],
+    ...(typeof q.limit === 'number' ? { limit: q.limit } : {}),
+  }
+}
+
+export function createGlobalView(
+  init: { title?: string; query?: GlobalQuery } = {},
+): Promise<Block> {
+  return request<Block>('/global-views', { method: 'POST', body: { ...init } })
+}
+
+export function getGlobalViewResults(id: string): Promise<GlobalQueryResult> {
+  return request<GlobalQueryResult>(`/global-views/${id}/results`)
+}
+
+export function setGlobalViewQuery(id: string, query: GlobalQuery): Promise<Block> {
+  return request<Block>(`/global-views/${id}/query`, { method: 'PUT', body: { ...query } })
+}
+
+// =====================================================================
 // calendar-server/serve-caldav — app passwords for calendar apps.
 // =====================================================================
 

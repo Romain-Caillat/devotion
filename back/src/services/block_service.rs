@@ -158,6 +158,14 @@ fn validate_property_keys(obj: &PropMap) -> Result<(), AppError> {
                     "Schema cannot be updated through PATCH /api/blocks/{id}; use POST /api/blocks/{id}/properties".into(),
                 ));
             }
+            // global-query/save-global-views — a saved view's query has
+            // one validated write path; a generic PATCH would store an
+            // unchecked one.
+            "query" => {
+                return Err(AppError::ValidationError(
+                    "A view's query cannot be updated through PATCH /api/blocks/{id}; use PUT /api/global-views/{id}/query".into(),
+                ));
+            }
             _ => {
                 return Err(AppError::ValidationError(format!("Unknown property: {key}")));
             }
