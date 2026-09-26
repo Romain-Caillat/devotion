@@ -27,6 +27,10 @@ pub enum BlockType {
     Collection,
     CollectionView,
     Dashboard,
+    /// global-query/save-global-views — a cross-database query saved
+    /// under a name. It stores the query only; the result is computed
+    /// every time the view is opened, for whoever opens it.
+    GlobalView,
 }
 
 impl std::fmt::Display for BlockType {
@@ -93,6 +97,11 @@ impl BlockType {
             BlockType::Dashboard => {
                 serde_json::json!({ "title": "Untitled dashboard", "layout": [] })
             }
+            // The global calendar's question, without a date window.
+            BlockType::GlobalView => serde_json::json!({
+                "title": "Untitled view",
+                "query": { "tags": ["is-deadline", "is-event"], "conditions": [] }
+            }),
         }
     }
 
@@ -104,6 +113,7 @@ impl BlockType {
                 | BlockType::Collection
                 | BlockType::CollectionView
                 | BlockType::Dashboard
+                | BlockType::GlobalView
         )
     }
 }

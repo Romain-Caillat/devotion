@@ -180,7 +180,7 @@ pub async fn soft_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> 
 // is out of scope for Story 2.1.
 pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     let rows = sqlx::query_as::<_, BlockRow>(
-        "SELECT * FROM blocks WHERE type IN ('page', 'collection', 'dashboard') AND alive = true ORDER BY parent_id NULLS FIRST, sort_order ASC",
+        "SELECT * FROM blocks WHERE type IN ('page', 'collection', 'dashboard', 'global-view') AND alive = true ORDER BY parent_id NULLS FIRST, sort_order ASC",
     )
     .fetch_all(pool)
     .await?;
@@ -200,7 +200,7 @@ pub async fn list_page_tree_after(
         None => (None, None, None),
     };
     let rows = sqlx::query_as::<_, BlockRow>(
-        "SELECT * FROM blocks WHERE type IN ('page', 'collection', 'dashboard') AND alive = true \
+        "SELECT * FROM blocks WHERE type IN ('page', 'collection', 'dashboard', 'global-view') AND alive = true \
          AND ($1::bool IS NULL OR (parent_id IS NOT NULL, sort_order, id) > ($1, $2::float8, $3::uuid)) \
          ORDER BY parent_id IS NOT NULL, sort_order ASC, id ASC LIMIT $4",
     )
@@ -316,7 +316,7 @@ pub async fn list_trashed_pages(
         None => (None, None),
     };
     let rows = sqlx::query_as::<_, BlockRow>(
-        "SELECT * FROM blocks WHERE type IN ('page', 'collection', 'dashboard') \
+        "SELECT * FROM blocks WHERE type IN ('page', 'collection', 'dashboard', 'global-view') \
          AND alive = false AND cascade_root_id IS NULL \
          AND ($1::timestamptz IS NULL OR (updated_at, id) < ($1, $2::uuid)) \
          ORDER BY updated_at DESC, id DESC LIMIT $3",

@@ -222,6 +222,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/global-query/sources",
             get(api::rest::global_query::sources),
         )
+        // global-query/save-global-views — saved cross-database
+        // queries, computed on open (private; hidden from walls).
+        .route("/api/global-views", post(api::rest::global_views::create))
+        .route(
+            "/api/global-views/{id}/results",
+            get(api::rest::global_views::results),
+        )
+        .route(
+            "/api/global-views/{id}/query",
+            axum::routing::put(api::rest::global_views::set_query),
+        )
         // platform/export-data — zip of everything the caller owns.
         .route("/api/export", get(api::rest::export::export_all))
         // access/build-audit-log — read-only, administrators only.
