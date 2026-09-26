@@ -30,6 +30,20 @@ vi.mock('@/lib/api', () => ({
   updateViewConfig: vi.fn(),
 }))
 
+// Records every drop target the board registers, so a test can check
+// which elements accept a held card.
+const droppableIds = vi.hoisted(() => new Set<string>())
+vi.mock('@dnd-kit/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@dnd-kit/core')>()
+  return {
+    ...actual,
+    useDroppable: (args: Parameters<typeof actual.useDroppable>[0]) => {
+      if (!args.disabled) droppableIds.add(String(args.id))
+      return actual.useDroppable(args)
+    },
+  }
+})
+
 vi.mock('@/lib/useBlockChangeSubscription', () => ({
   useBlockChangeSubscription: vi.fn(),
 }))
@@ -290,6 +304,29 @@ describe('KanbanView on a phone', () => {
     } finally {
       delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
     }
+  })
+
+  it('does not let a held card be dropped on a column tab', async () => {
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeEntry('e1', 'Buy milk', { Status: 'To do' }),
+      makeEntry('e3', 'File taxes', { Status: 'Done' }),
+    ])
+    droppableIds.clear()
+    render(
+      withRouter(
+        <KanbanView
+          collection={makeCollection()}
+          viewBlock={makeView()}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
+    const tabs = await screen.findByRole('group', { name: 'Kanban columns' })
+    await within(tabs).findByRole('button', { name: 'Done, 1 card' })
+    // The columns themselves still accept a card (long press, then carry).
+    expect(droppableIds).toContain(`col-${OPT_TODO.id}`)
+    expect(droppableIds).toContain(`col-${OPT_DONE.id}`)
+    expect([...droppableIds].filter((id) => id.startsWith('tab-'))).toEqual([])
   })
 })
 
