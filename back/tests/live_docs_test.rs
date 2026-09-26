@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use devotion_back::services::block_service;
 use devotion_back::services::live_doc_convert as convert;
+use devotion_back::services::auth::AccessSession;
 use devotion_back::services::live_doc_service::{LiveConfig, LiveDocs, Peer};
 use devotion_back::services::permission_service::{
     self, PermissionGraph, PermissionSubjectType, Relation,
@@ -203,7 +204,7 @@ impl Client {
 }
 
 fn peer(graph: &Arc<PermissionGraph>, user: Uuid) -> Peer {
-    Peer { caller: user_identity(user), graph: graph.clone() }
+    Peer { caller: user_identity(user), graph: graph.clone(), session: None }
 }
 
 async fn setup(body: &[Json]) -> Option<(PgPool, Arc<PermissionGraph>, Uuid, Uuid)> {
@@ -627,4 +628,39 @@ async fn a_malformed_update_is_refused_and_the_page_stays_writable() {
         .await
         .unwrap();
     assert_eq!(row.properties["content"], json!([p("rest")]));
+}
+
+#[tokio::test]
+async fn a_socket_ends_with_its_sign_in_session() {
+    let Some((pool, graph, owner, page)) = setup(&[p("text")]).await else { return };
+    let docs = Arc::new(LiveDocs::new(config()));
+
+    // Credentials that expire while connected: cut off, edit refused.
+    let mut short = user_identity(owner);
+    short.expires_at = Some(chrono::Utc::now() + chrono::Duration::milliseconds(300));
+    let mut a = Client::new();
+    a.connect(&docs, &pool, page, Peer { caller: short, graph: graph.clone(), session: None });
+    a.settle().await;
+    assert!(!a.server_closed());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    a.edit(&[p("text"), p("written after expiry")]);
+    a.settle().await;
+    assert!(a.server_closed(), "an expired caller is disconnected");
+    a.disconnect().await;
+
+    // Signed out (or revoked) while connected: cut off at the next check.
+    let key = b"live-docs-test-key".to_vec();
+    let login = devotion_back::services::auth::open_session(&pool, &key, owner, None).await.unwrap();
+    let session = AccessSession::of(&key, &login.access_token);
+    let mut b = Client::new();
+    b.connect(&docs, &pool, page, Peer { caller: user_identity(owner), graph: graph.clone(), session: Some(session) });
+    b.settle().await;
+    assert!(!b.server_closed(), "a live session keeps its socket");
+    devotion_back::services::auth::logout(&pool, &key, &login.access_token).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    b.settle().await;
+    assert!(b.server_closed(), "a signed-out session is disconnected");
+    b.disconnect().await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(stored_body(&pool, page).await, json!([p("text")]));
 }

@@ -317,6 +317,35 @@ pub async fn logout(pool: &PgPool, hmac_key: &[u8], access_token: &str) -> Resul
     Ok(())
 }
 
+/// The session an access token belongs to, remembered by a long-lived
+/// connection (a live-editing socket) so it can check later that the
+/// session still stands: HTTP requests are checked one by one, a socket
+/// only at its handshake. Holds the token's HMAC, never the token.
+#[derive(Clone, Debug)]
+pub struct AccessSession {
+    hash: String,
+}
+
+impl AccessSession {
+    pub fn of(hmac_key: &[u8], access_token: &str) -> Self {
+        Self { hash: hmac_token(hmac_key, access_token) }
+    }
+
+    /// False once the session is signed out, revoked (device removed,
+    /// token rotated by a refresh) or its access token expired.
+    pub async fn is_live(&self, pool: &PgPool) -> Result<bool, AppError> {
+        let live: Option<bool> = sqlx::query_scalar(
+            "SELECT revoked_at IS NULL AND access_expires_at > now()
+             FROM sessions WHERE access_token_hash = $1",
+        )
+        .bind(&self.hash)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| AppError::internal("session lookup", e))?;
+        Ok(live.unwrap_or(false))
+    }
+}
+
 /// Look up the user behind an access token. Returns `Ok(None)` if
 /// the token is missing/invalid; the caller decides whether that's a
 /// hard 401 (presented-but-bad token) or a soft pass (no token at

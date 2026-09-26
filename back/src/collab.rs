@@ -29,10 +29,15 @@ pub async fn collab_ws_handler(
     Path(page_id): Path<Uuid>,
     State(pool): State<PgPool>,
     access: crate::api::rest::access::Access,
+    session: Option<axum::Extension<crate::services::auth::AccessSession>>,
 ) -> Result<axum::response::Response, crate::error::AppError> {
     access.user_id()?;
     access.write(page_id).await?;
-    let peer = Peer { caller: access.caller.clone(), graph: access.graph.clone() };
+    let peer = Peer {
+        caller: access.caller.clone(),
+        graph: access.graph.clone(),
+        session: session.map(|s| s.0),
+    };
     Ok(ws
         .on_upgrade(move |socket| async move {
             let (sink, stream) = socket.split();

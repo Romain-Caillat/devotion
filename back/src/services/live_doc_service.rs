@@ -36,7 +36,9 @@
 //!
 //! **Permissions** are those of the page: joining takes write access,
 //! and it is checked again before every incoming change and every few
-//! seconds, so a revoked editor is disconnected.
+//! seconds, so a revoked editor is disconnected. The periodic check also
+//! ends a socket whose sign-in session expired, was signed out or was
+//! revoked, as every HTTP request would be refused.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -59,7 +61,7 @@ use yrs::{Doc, ReadTxn, StateVector, TextRef, Transact, Update};
 use crate::db::blocks::{self, BlockRow};
 use crate::db::live_docs;
 use crate::error::AppError;
-use crate::services::auth::CallerIdentity;
+use crate::services::auth::{AccessSession, CallerIdentity};
 use crate::services::history_service;
 use crate::services::live_doc_convert as convert;
 use crate::services::permission_service::{self, PermissionGraph, Relation};
@@ -92,13 +94,39 @@ impl Default for LiveConfig {
 pub struct Peer {
     pub caller: CallerIdentity,
     pub graph: Arc<PermissionGraph>,
+    /// The sign-in session the socket was opened with, when it was
+    /// opened with an access token.
+    pub session: Option<AccessSession>,
 }
 
 impl Peer {
+    /// Checked before every change: write access, and a caller whose
+    /// credentials have not expired. Cheap (in memory).
     async fn may_write(&self, page_id: Uuid) -> bool {
+        if self.caller.expires_at.is_some_and(|at| at <= chrono::Utc::now()) {
+            return false;
+        }
         permission_service::ensure_role(&self.graph, &self.caller, page_id, Relation::Editor)
             .await
             .is_ok()
+    }
+
+    /// Checked every few seconds: `may_write`, and a session that was
+    /// neither signed out nor revoked. A socket cut this way reconnects
+    /// by itself with the tab's current token, if it has one.
+    async fn still_allowed(&self, pool: &PgPool, page_id: Uuid) -> bool {
+        if !self.may_write(page_id).await {
+            return false;
+        }
+        match &self.session {
+            None => true,
+            Some(session) => session.is_live(pool).await.unwrap_or_else(|e| {
+                // A failed lookup does not cut anyone off; the next
+                // check decides.
+                tracing::warn!(%page_id, "live peer session check failed: {e:?}");
+                true
+            }),
+        }
     }
 }
 
@@ -688,7 +716,7 @@ where
                 Err(_) => break,
             },
             _ = recheck.tick() => {
-                if !peer.may_write(room.page_id).await {
+                if !peer.still_allowed(&room.pool, room.page_id).await {
                     break;
                 }
             }
