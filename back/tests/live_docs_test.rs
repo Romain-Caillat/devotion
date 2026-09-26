@@ -539,14 +539,18 @@ async fn typing_into_a_trashed_page_is_there_again_after_restore() {
     a.disconnect().await;
 
     block_service::delete_block(&pool, page).await.unwrap();
-    // An editor cut off by the trash keeps typing locally; its copy is
-    // merged once the page is back.
+    // An editor cut off by the trash keeps typing locally.
     a.edit(&[p("draft"), p("typed while it was trashed")]);
-    let room = docs.join(&pool, page).await;
-    assert!(room.is_err(), "a trashed page opens for nobody");
-    let restored = LiveDocs::new(config());
+    let stream = futures_util::stream::empty::<Result<Vec<u8>, std::io::Error>>();
+    assert!(
+        docs.serve(&pool, page, peer(&graph, owner), futures_util::sink::drain(), stream).await.is_err(),
+        "a trashed page opens for no editor"
+    );
+    // Its copy is sent back while the page is still in the trash (the
+    // tab comes back online): it is kept, not refused.
+    docs.push_update(&pool, page, &a.state(), owner).await.unwrap();
+    assert!(!docs.is_open(page));
     block_service::restore_page(&pool, page, &graph).await.unwrap();
-    restored.push_update(&pool, page, &a.state(), owner).await.unwrap();
     let merged = json!([p("draft"), p("typed while it was trashed")]);
     assert_eq!(stored_body(&pool, page).await, merged);
 

@@ -227,7 +227,9 @@ impl LiveDocs {
     /// Merge a Yjs update into the page's document and save it before
     /// returning: what a client typed offline, or everything it holds
     /// when it needs its edits stored now. Idempotent: an update the
-    /// server already has changes nothing.
+    /// server already has changes nothing. A trashed page takes it too:
+    /// what an editor typed before it noticed the trash is there again
+    /// when the page is restored.
     pub async fn push_update(
         &self,
         pool: &PgPool,
@@ -267,6 +269,9 @@ impl LiveDocs {
         if !peer.may_write(page_id).await {
             return Err(AppError::NotFound("Block not found".into()));
         }
+        // A trashed page is not edited live (a room a push opened on it
+        // must not let an editor in).
+        blocks::get_block(pool, page_id).await?;
         let room = self.join(pool, page_id).await?;
         run_peer(&room, &peer, &mut sink, &mut stream, &self.config).await;
         self.leave(page_id).await;
@@ -364,7 +369,10 @@ impl Room {
         let mut tx = pool.begin().await?;
         let row = live_docs::lock_row_in_tx(&mut tx, page_id)
             .await?
-            .filter(|r| r.alive && r.block_type == BlockType::Page)
+            // A trashed page opens too, for the pushes of editors it cut
+            // off (their offline copy must be kept until it is restored);
+            // editors themselves are refused by `serve`.
+            .filter(|r| r.block_type == BlockType::Page)
             .ok_or_else(|| AppError::NotFound("Block not found".into()))?;
         let mut stored = live_docs::list_in_tx(&mut tx, page_id).await?;
         if stored.is_empty() {
