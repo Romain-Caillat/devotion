@@ -40,6 +40,8 @@ fn make_config(email: Option<&str>, password: Option<&str>) -> Config {
         bootstrap_user_password: password.map(String::from),
         token_hmac_key: None,
         frontend_origin: None,
+        webauthn_origins: Vec::new(),
+        webauthn_rp_id: None,
     }
 }
 

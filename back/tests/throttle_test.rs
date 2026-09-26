@@ -53,7 +53,7 @@ fn small_address_budget(trusted: Option<&str>) -> SignInThrottle {
 fn app(pool: PgPool, throttle: SignInThrottle, peer: IpAddr) -> Router {
     Router::new()
         .route("/api/auth/login", post(devotion_back::api::rest::auth::login))
-        .route("/api/setup", post(devotion_back::api::rest::setup::complete))
+        .route("/api/setup/options", post(devotion_back::api::rest::setup::options))
         .route("/api/devices/pair", post(devotion_back::api::rest::devices::pair))
         .merge(devotion_back::api::dav::routes())
         .with_state(pool.clone())
@@ -63,6 +63,7 @@ fn app(pool: PgPool, throttle: SignInThrottle, peer: IpAddr) -> Router {
         .layer(axum::Extension(AuthState { pool, hmac_key: vec![7u8; 32] }))
         .layer(axum::Extension(throttle))
         .layer(axum::Extension(SetupState::open_with("the-real-setup-code-0123456789".into())))
+        .layer(axum::Extension(devotion_back::services::passkey_service::PasskeyState::disabled()))
         // The graph is a required extension on setup and CalDAV; these
         // tests only exercise throttling, so the empty graph suffices.
         .layer(axum::Extension(std::sync::Arc::new(
@@ -231,11 +232,11 @@ async fn wrong_setup_codes_are_throttled_per_address() {
     let Some(pool) = connect_pool("throttle").await else { return };
     let ip = random_ip();
     let app = app(pool.clone(), SignInThrottle::default(), ip);
-    let body = serde_json::json!({ "token": "a-wrong-guess", "email": "me@example.test", "password": "long enough pw" });
+    let body = serde_json::json!({ "token": "a-wrong-guess", "email": "me@example.test" });
     for _ in 0..20 {
-        assert_eq!(post_json(&app, "/api/setup", body.clone(), None).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(post_json(&app, "/api/setup/options", body.clone(), None).await.status(), StatusCode::FORBIDDEN);
     }
-    let res = post_json(&app, "/api/setup", body, None).await;
+    let res = post_json(&app, "/api/setup/options", body, None).await;
     assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(retry_after(&res) >= 1);
     let rows = lockouts_for(&pool, ip).await;

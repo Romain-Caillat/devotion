@@ -1,4 +1,5 @@
-//! platform/deploy-self-hosted — first-start setup.
+//! platform/deploy-self-hosted — first-start setup, which creates the
+//! owner with a passkey (access/sign-in-without-password).
 //!
 //! Setup only opens while the `users` table is empty, which the shared
 //! test database never is. Each test therefore runs against its own
@@ -7,16 +8,21 @@
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use axum::routing::get;
+use axum::routing::{get, post};
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::migrate::MigrateDatabase;
 use tower::ServiceExt;
 use uuid::Uuid;
+use webauthn_authenticator_rs::WebauthnAuthenticator;
+use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+use webauthn_rs::prelude::{CreationChallengeResponse, Url};
 
 mod common;
 use common::read_json;
 
 use devotion_back::services::auth::AuthState;
+use devotion_back::services::passkey_service::PasskeyState;
 use devotion_back::services::setup_service::SetupState;
 
 const CODE: &str = "setup-code-for-tests-0123456789";
@@ -53,21 +59,23 @@ async fn fresh_database() -> Option<Fresh> {
     Some(Fresh { pool, url })
 }
 
+const ORIGIN: &str = "http://localhost:3334";
+
 fn app(pool: PgPool, setup: SetupState) -> Router {
     let auth_state = AuthState {
         pool: pool.clone(),
         hmac_key: vec![7u8; 32],
     };
+    let passkeys = PasskeyState::new("localhost", &[ORIGIN.to_string()]).expect("relying party");
     Router::new()
         .route(
             "/api/setup",
             get(devotion_back::api::rest::setup::status)
                 .post(devotion_back::api::rest::setup::complete),
         )
-        .route(
-            "/api/auth/login",
-            axum::routing::post(devotion_back::api::rest::auth::login),
-        )
+        .route("/api/setup/options", post(devotion_back::api::rest::setup::options))
+        .route("/api/auth/refresh", post(devotion_back::api::rest::auth::refresh))
+        .route("/api/devices", get(devotion_back::api::rest::devices::list))
         .route("/api/ready", get(devotion_back::api::rest::health::ready))
         .route("/api/users", get(|| async { "private" }))
         .with_state(pool)
@@ -77,6 +85,7 @@ fn app(pool: PgPool, setup: SetupState) -> Router {
         .layer(axum::Extension(auth_state))
         .layer(axum::Extension(devotion_back::services::throttle_service::SignInThrottle::default()))
         .layer(axum::Extension(setup))
+        .layer(axum::Extension(passkeys))
         // A fresh database has no tuples: the empty graph is what boot
         // would build from it.
         .layer(axum::Extension(std::sync::Arc::new(
@@ -84,19 +93,49 @@ fn app(pool: PgPool, setup: SetupState) -> Router {
         )))
 }
 
-fn post_setup(token: &str, email: &str, password: &str) -> Request<Body> {
+fn post_json(uri: &str, body: Value) -> Request<Body> {
     Request::builder()
         .method("POST")
-        .uri("/api/setup")
+        .uri(uri)
         .header("content-type", "application/json")
-        .body(Body::from(
-            serde_json::json!({ "token": token, "email": email, "password": password }).to_string(),
-        ))
+        .body(Body::from(body.to_string()))
         .unwrap()
 }
 
 fn get_req(uri: &str) -> Request<Body> {
     Request::builder().uri(uri).body(Body::empty()).unwrap()
+}
+
+/// The owner's authenticator answering a registration challenge (the
+/// software passkey cannot store a discoverable credential; that flag
+/// is outside what the signature covers).
+fn register(options: &Value) -> Value {
+    let mut ccr: CreationChallengeResponse = serde_json::from_value(options.clone()).unwrap();
+    let sel = ccr.public_key.authenticator_selection.as_mut().expect("authenticator selection");
+    sel.require_resident_key = false;
+    sel.resident_key = None;
+    let mut key = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let reg = key.do_registration(Url::parse(ORIGIN).unwrap(), ccr).expect("register");
+    serde_json::to_value(&reg).unwrap()
+}
+
+/// Step 1 (code + email) then step 2 (the passkey), as the setup screen does.
+async fn begin(app: &Router, code: &str, email: &str) -> (StatusCode, Value) {
+    let res = app
+        .clone()
+        .oneshot(post_json("/api/setup/options", json!({ "token": code, "email": email })))
+        .await
+        .unwrap();
+    let status = res.status();
+    (status, read_json(res).await)
+}
+
+fn finish_req(challenge: &Value) -> Request<Body> {
+    let credential = register(&challenge["data"]["options"]);
+    post_json(
+        "/api/setup",
+        json!({ "ceremonyId": challenge["data"]["ceremonyId"], "credential": credential }),
+    )
 }
 
 #[tokio::test]
@@ -111,12 +150,14 @@ async fn fresh_install_reports_setup_needed_without_any_identity() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
-    assert_eq!(read_json(res).await["data"]["needs_setup"], true);
+    let json = read_json(res).await;
+    assert_eq!(json["data"]["needs_setup"], true);
+    assert_eq!(json["data"]["passkeys"], true);
     db.drop_db().await;
 }
 
 #[tokio::test]
-async fn setup_creates_the_owner_once_then_closes() {
+async fn setup_creates_the_owner_with_a_passkey_once_then_closes() {
     let Some(db) = fresh_database().await else {
         return;
     };
@@ -128,56 +169,62 @@ async fn setup_creates_the_owner_once_then_closes() {
     );
     let app = app(db.pool.clone(), setup.clone());
 
-    let res = app
-        .clone()
-        .oneshot(post_setup(
-            CODE,
-            "owner@example.test",
-            "correct horse battery",
-        ))
-        .await
-        .unwrap();
+    let (status, challenge) = begin(&app, CODE, "owner@example.test").await;
+    assert_eq!(status, StatusCode::OK, "{challenge}");
+    assert!(setup.token().is_some(), "the code is spent only once the passkey is in");
+    let res = app.clone().oneshot(finish_req(&challenge)).await.unwrap();
     assert_eq!(res.status(), StatusCode::CREATED);
-    assert_eq!(
-        read_json(res).await["data"]["user"]["email"],
-        "owner@example.test"
-    );
+    let cookie = res
+        .headers()
+        .get("set-cookie")
+        .expect("the owner is signed in")
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let json = read_json(res).await;
+    assert_eq!(json["user"]["email"], "owner@example.test");
     assert!(setup.token().is_none(), "the code is spent");
 
     // The owner administers the instance at once (audit log), no
-    // restart needed.
-    let is_admin: bool =
-        sqlx::query_scalar("SELECT is_admin FROM users WHERE email = 'owner@example.test'")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+    // restart needed, and has no password: the passkey is the way in.
+    let (is_admin, has_password): (bool, bool) = sqlx::query_as(
+        "SELECT is_admin, password_hash IS NOT NULL FROM users WHERE email = 'owner@example.test'",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
     assert!(is_admin);
+    assert!(!has_password);
 
-    // The new owner can sign in.
-    let login = Request::builder()
+    // The session is a real one: it refreshes, and this first browser
+    // is listed as a trusted device of the owner.
+    let refresh = Request::builder()
         .method("POST")
-        .uri("/api/auth/login")
-        .header("content-type", "application/json")
-        .body(Body::from(
-            r#"{"email":"owner@example.test","password":"correct horse battery"}"#,
-        ))
+        .uri("/api/auth/refresh")
+        .header("cookie", &cookie)
+        .body(Body::empty())
         .unwrap();
-    assert_eq!(
-        app.clone().oneshot(login).await.unwrap().status(),
-        StatusCode::OK
-    );
+    let res = app.clone().oneshot(refresh).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let access = read_json(res).await["access_token"].as_str().unwrap().to_string();
+    let devices = Request::builder()
+        .uri("/api/devices")
+        .header("authorization", format!("Bearer {access}"))
+        .body(Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(devices).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let list = read_json(res).await;
+    let list = list["data"].as_array().unwrap().clone();
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(list[0]["kind"], "trusted");
 
     // Setup is now gone, whatever the code.
-    let again = app
-        .clone()
-        .oneshot(post_setup(
-            CODE,
-            "intruder@example.test",
-            "another password",
-        ))
-        .await
-        .unwrap();
-    assert_eq!(again.status(), StatusCode::NOT_FOUND);
+    let (status, _) = begin(&app, CODE, "intruder@example.test").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let res = app.clone().oneshot(get_req("/api/setup")).await.unwrap();
     assert_eq!(read_json(res).await["data"]["needs_setup"], false);
 
@@ -188,7 +235,7 @@ async fn setup_creates_the_owner_once_then_closes() {
 }
 
 #[tokio::test]
-async fn wrong_code_and_bad_input_are_refused() {
+async fn wrong_code_bad_email_and_forged_passkeys_are_refused() {
     let Some(db) = fresh_database().await else {
         return;
     };
@@ -196,31 +243,23 @@ async fn wrong_code_and_bad_input_are_refused() {
     let code = setup.token().unwrap();
     let app = app(db.pool.clone(), setup);
 
-    let res = app
-        .clone()
-        .oneshot(post_setup(
-            "not-the-code",
-            "owner@example.test",
-            "correct horse battery",
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::FORBIDDEN);
-    assert_eq!(read_json(res).await["error"]["code"], "INVALID_SETUP_TOKEN");
+    let (status, json) = begin(&app, "not-the-code", "owner@example.test").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(json["error"]["code"], "INVALID_SETUP_TOKEN");
 
-    let res = app
-        .clone()
-        .oneshot(post_setup(&code, "not-an-email", "correct horse battery"))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let (status, _) = begin(&app, &code, "not-an-email").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 
+    // An answer to a challenge nobody issued creates nothing.
+    let (status, challenge) = begin(&app, &code, "owner@example.test").await;
+    assert_eq!(status, StatusCode::OK);
+    let credential = register(&challenge["data"]["options"]);
     let res = app
         .clone()
-        .oneshot(post_setup(&code, "owner@example.test", "short"))
+        .oneshot(post_json("/api/setup", json!({ "ceremonyId": "made-up", "credential": credential })))
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
         .fetch_one(&db.pool)
@@ -237,16 +276,10 @@ async fn concurrent_setups_create_exactly_one_owner() {
     };
     let setup = SetupState::init(&db.pool, Some(CODE.into())).await.unwrap();
     let app = app(db.pool.clone(), setup);
-    let a = app.clone().oneshot(post_setup(
-        CODE,
-        "first@example.test",
-        "correct horse battery",
-    ));
-    let b = app.clone().oneshot(post_setup(
-        CODE,
-        "second@example.test",
-        "correct horse battery",
-    ));
+    let (_, first) = begin(&app, CODE, "first@example.test").await;
+    let (_, second) = begin(&app, CODE, "second@example.test").await;
+    let a = app.clone().oneshot(finish_req(&first));
+    let b = app.clone().oneshot(finish_req(&second));
     let (a, b) = tokio::join!(a, b);
     let mut statuses = [a.unwrap().status(), b.unwrap().status()];
     statuses.sort();
