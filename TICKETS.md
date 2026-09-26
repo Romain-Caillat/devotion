@@ -27,7 +27,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `dashboards` | 0 | Le tableau de bord devient l'écran d'accueil |
 | `access` | 3 | Connexion sans mot de passe, foyer, niveaux de chiffrement |
 | `global-query` | 0 | Chercher et voir à travers toutes les bases |
-| `calendar-server` | 3 | Devotion vu comme un serveur d'agenda et de contacts |
+| `calendar-server` | 2 | Devotion vu comme un serveur d'agenda et de contacts |
 | `capture` | 5 | Photo, voix, mail : la saisie sans saisie |
 | `intelligence` | 5 | Questions en langue naturelle et automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
