@@ -4,6 +4,7 @@ pub mod blocks;
 pub mod devices;
 pub mod files;
 pub mod imports;
+pub mod live_docs;
 pub mod permissions;
 pub mod revisions;
 pub mod share_tokens;

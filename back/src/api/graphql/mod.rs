@@ -839,6 +839,11 @@ fn app_error_to_gql(err: crate::error::AppError) -> async_graphql::Error {
                 move |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", code),
             )
         }
+        crate::error::AppError::Conflict(code) => {
+            async_graphql::Error::new("The object changed; reload it.").extend_with(
+                move |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", code),
+            )
+        }
         crate::error::AppError::TooManyRequests { retry_after_secs } => {
             async_graphql::Error::new("Too many attempts. Try again later.").extend_with(
                 move |_, e: &mut async_graphql::ErrorExtensionValues| {
