@@ -46,6 +46,7 @@ pulldown-cmark = { version = "0.13", default-features = false }
 # calendar-server/serve-caldav — namespace-aware parsing of WebDAV request bodies.
 quick-xml = "0.38"
 rrule = "0.14.0"
+chrono-tz = "0.10"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

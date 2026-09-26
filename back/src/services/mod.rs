@@ -12,6 +12,7 @@ pub mod export_service;
 pub mod file_service;
 pub mod file_url_service;
 pub mod history_service;
+pub mod ics_feed;
 pub mod import_markdown;
 pub mod import_service;
 pub mod import_source;
