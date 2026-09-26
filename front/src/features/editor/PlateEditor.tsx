@@ -21,14 +21,17 @@ const EMPTY_VALUE: Value = [
 export interface PlateEditorHandle {
   serializeMarkdown: () => string
   serializeHtml: () => string
-  replaceWithMarkdown: (markdown: string) => void
-  replaceWithHtml: (html: string) => void
+  /** The body replacements wait, while the live document connects,
+   *  until the editor holds it: made earlier, they would be overwritten
+   *  by the server's copy when it arrives. */
+  replaceWithMarkdown: (markdown: string) => Promise<void>
+  replaceWithHtml: (html: string) => Promise<void>
   /**
    * Replace the whole body with `value` as an ordinary edit: peers in
    * the live-editing room receive it and it is saved like typing.
    * Used to restore an earlier version of the page.
    */
-  replaceWithValue: (value: Value) => void
+  replaceWithValue: (value: Value) => Promise<void>
   /**
    * Forces an immediate save of the current body, bypassing the 500ms
    * autosave debounce. Unmounting already flushes; this is for callers
@@ -66,6 +69,18 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
     const saveModeRef = useRef(saveMode)
     saveModeRef.current = saveMode
     const sessionRef = useRef<LiveSession | null>(null)
+    /** Run `change` once the editor holds the page's live document (at
+     *  once when it already does, or when live editing is off). */
+    const whenEditable = (change: () => void): Promise<void> => {
+      const session = sessionRef.current
+      if (!session || session.getMode() !== 'connecting') {
+        change()
+        return Promise.resolve()
+      }
+      return session.whenSettled().then(() => {
+        if (sessionRef.current === session) change()
+      })
+    }
     const editor = usePlateEditor({
       plugins: DevotionEditorKit,
       value: initialContent && initialContent.length > 0 ? initialContent : EMPTY_VALUE,
@@ -110,7 +125,12 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
             // editor may already be destroyed
           }
         },
-        onModeChange: setLiveMode,
+        onModeChange: (mode) => {
+          // Now, not at the next render: a change made right after
+          // (a restore waiting for the connection) must go the new way.
+          saveModeRef.current = contentSaveMode({ collab: mode !== 'fallback', readOnly })
+          setLiveMode(mode)
+        },
       })
       sessionRef.current = session
       session.start()
@@ -134,33 +154,37 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
         // which requires extra setup. This is a lightweight fallback.
         return valueToHtml(editor.children as Value)
       },
-      replaceWithMarkdown: (markdown: string) => {
-        try {
-          const nodes = editor.getApi(MarkdownPlugin).markdown.deserialize(markdown)
+      replaceWithMarkdown: (markdown: string) =>
+        whenEditable(() => {
+          try {
+            const nodes = editor.getApi(MarkdownPlugin).markdown.deserialize(markdown)
+            editor.tf.reset()
+            editor.tf.insertNodes(nodes, { at: [0] })
+          } catch {
+            // swallow — UI shows toast at call site
+          }
+        }),
+      replaceWithHtml: (html: string) =>
+        whenEditable(() => {
+          const nodes = htmlToValue(html)
           editor.tf.reset()
           editor.tf.insertNodes(nodes, { at: [0] })
-        } catch {
-          // swallow — UI shows toast at call site
-        }
-      },
-      replaceWithHtml: (html: string) => {
-        const nodes = htmlToValue(html)
-        editor.tf.reset()
-        editor.tf.insertNodes(nodes, { at: [0] })
-      },
-      replaceWithValue: (value: Value) => {
-        // Node operations, not `setValue`: only operations reach the
-        // Yjs document and `onChange` (hence the save queue).
-        editor.tf.replaceNodes(value.length > 0 ? value : EMPTY_VALUE, {
-          at: [],
-          children: true,
-        })
-      },
+        }),
+      replaceWithValue: (value: Value) =>
+        whenEditable(() => {
+          // Node operations, not `setValue`: only operations reach the
+          // Yjs document and `onChange` (hence the save queue).
+          editor.tf.replaceNodes(value.length > 0 ? value : EMPTY_VALUE, {
+            at: [],
+            children: true,
+          })
+        }),
       flushSave: async () => {
         if (saveModeRef.current === 'none') return
-        if (saveModeRef.current === 'live') {
+        const session = sessionRef.current
+        if (session && (await session.whenSettled()) === 'live') {
           // Offline, the edits are kept locally and sent later.
-          await sessionRef.current?.flush()
+          await session.flush()
           return
         }
         const value = editor.children as Value

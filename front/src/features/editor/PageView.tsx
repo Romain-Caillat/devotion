@@ -402,7 +402,7 @@ export function PageView({
         // is itself in the history and the restore can be undone.
         await Promise.all([flush(page.id, 'title'), editorRef.current?.flushSave()])
         setTitle(restored.title ?? '')
-        editorRef.current?.replaceWithValue((restored.content ?? []) as Value)
+        await editorRef.current?.replaceWithValue((restored.content ?? []) as Value)
         await editorRef.current?.flushSave()
         if (parentCollection) {
           const schema = parseSchema(parentCollection.properties)
@@ -510,8 +510,8 @@ export function PageView({
               title={title || 'Untitled'}
               onExportMarkdown={() => editorRef.current?.serializeMarkdown() ?? ''}
               onExportHtml={() => editorRef.current?.serializeHtml() ?? ''}
-              onImportMarkdown={(md) => editorRef.current?.replaceWithMarkdown(md)}
-              onImportHtml={(html) => editorRef.current?.replaceWithHtml(html)}
+              onImportMarkdown={(md) => void editorRef.current?.replaceWithMarkdown(md)}
+              onImportHtml={(html) => void editorRef.current?.replaceWithHtml(html)}
               pageWidth={readOnly ? undefined : pageWidth}
               onOpenHistory={readOnly ? undefined : () => setHistoryOpen(true)}
               onPageWidthChange={(width) => {
