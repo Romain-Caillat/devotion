@@ -325,6 +325,8 @@ logged-out state. A `cancelled` flag is **not** enough: the request
 is already in flight. Guard with a ref that survives the fake
 unmount/remount pair, so only the first invocation ever sends.
 
+**A signed-in route never answers 401 for a refused check** (a bad passkey, a spent ceremony): the client reads 401 as an expired session, refreshes, retries and signs the user out. Use 403 with a code.
+
 ### Chunk splitting duplicates module-level singletons
 
 Route-level `React.lazy` made the bundler emit two copies of `sonner`,
