@@ -107,8 +107,9 @@ You are signed in, and this browser is your first trusted device.
 - Lost the link? `docker compose logs server | grep setup` prints it
   again. If you left `DEVOTION_SETUP_TOKEN` empty, the code changes
   every time the server restarts.
-- A second device gets in by asking: it shows a two-digit number, and
-  a trusted device where Devotion is open approves it with its passkey.
+- A second device gets in by asking: it shows a four-digit number, which
+  you type on a trusted device where Devotion is open, then approve with
+  its passkey.
   A security key such as a YubiKey plugged into a new device signs in
   directly. See [passkeys](passkeys.md).
 - Wrong guesses are slowed down. Twenty wrong setup codes, pairing
