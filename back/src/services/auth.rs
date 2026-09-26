@@ -338,7 +338,10 @@ pub async fn login(
         ));
     }
 
-    let row: Option<(Uuid, String, String)> = sqlx::query_as(
+    // access/sign-in-without-password — an account created with a
+    // passkey has no password: it is refused like a wrong one, after the
+    // same dummy verify (no enumeration of passkey-only accounts).
+    let row: Option<(Uuid, String, Option<String>)> = sqlx::query_as(
         "SELECT id, email, password_hash FROM users WHERE LOWER(email) = LOWER($1)",
     )
     .bind(email)
@@ -347,7 +350,7 @@ pub async fn login(
     .map_err(|e| AppError::InternalError(format!("user lookup: {e}")))?;
 
     let (user_id, user_email) = match row {
-        Some((id, em, hash)) => {
+        Some((id, em, Some(hash))) => {
             if verify_password(password, &hash) {
                 (id, em)
             } else {
@@ -356,7 +359,7 @@ pub async fn login(
                 ));
             }
         }
-        None => {
+        Some((_, _, None)) | None => {
             // Constant-time: dummy-verify so this branch takes the
             // same wall time as a real-user wrong-password branch.
             dummy_verify_for_timing(password);

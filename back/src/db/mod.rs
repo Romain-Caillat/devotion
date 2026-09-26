@@ -1,9 +1,11 @@
 pub mod app_passwords;
 pub mod audit;
 pub mod blocks;
+pub mod device_requests;
 pub mod devices;
 pub mod files;
 pub mod imports;
+pub mod passkeys;
 pub mod permissions;
 pub mod revisions;
 pub mod share_tokens;

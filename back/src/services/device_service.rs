@@ -56,10 +56,18 @@ pub enum DeviceKind {
 }
 
 impl DeviceKind {
-    fn as_wire_str(self) -> &'static str {
+    pub fn as_wire_str(self) -> &'static str {
         match self {
             DeviceKind::Trusted => LEVEL_TRUSTED,
             DeviceKind::Restricted => LEVEL_RESTRICTED,
+        }
+    }
+
+    pub fn from_wire_str(s: &str) -> Option<Self> {
+        match s {
+            LEVEL_TRUSTED => Some(DeviceKind::Trusted),
+            LEVEL_RESTRICTED => Some(DeviceKind::Restricted),
+            _ => None,
         }
     }
 }
@@ -171,13 +179,25 @@ async fn check_allowlist(
     Ok(())
 }
 
-pub async fn register(
+/// A device description that passed every check: what `register` and
+/// an approved sign-in request (access/sign-in-without-password) store.
+#[derive(Debug, Clone)]
+pub struct ValidDevice {
+    pub name: String,
+    pub kind: DeviceKind,
+    pub allowed_databases: Vec<Uuid>,
+    pub allowed_dashboards: Vec<Uuid>,
+    pub allowed_actions: Vec<String>,
+}
+
+/// The rules of a new device: a clean name, a trusted device takes no
+/// allowlist, a restricted one needs one the owner can read.
+pub async fn validate_new_device(
     pool: &PgPool,
-    hmac_key: &[u8],
     graph: &PermissionGraph,
     owner: &CallerIdentity,
     input: NewDevice,
-) -> Result<Registered, AppError> {
+) -> Result<ValidDevice, AppError> {
     if owner.subject_type != SubjectType::User {
         return Err(AppError::Unauthorized("INVALID_ACCESS_TOKEN".into()));
     }
@@ -223,16 +243,33 @@ pub async fn register(
                 .await?;
         }
     }
+    Ok(ValidDevice {
+        name,
+        kind: input.kind,
+        allowed_databases: databases,
+        allowed_dashboards: dashboards,
+        allowed_actions: actions,
+    })
+}
+
+pub async fn register(
+    pool: &PgPool,
+    hmac_key: &[u8],
+    graph: &PermissionGraph,
+    owner: &CallerIdentity,
+    input: NewDevice,
+) -> Result<Registered, AppError> {
+    let valid = validate_new_device(pool, graph, owner, input).await?;
     let raw_code = random_token();
     let expires_at = Utc::now() + Duration::minutes(PAIRING_TTL_MINUTES);
     let row = db::devices::insert_device(
         pool,
         owner.subject_id,
-        &name,
-        input.kind.as_wire_str(),
-        &databases,
-        &dashboards,
-        &actions,
+        &valid.name,
+        valid.kind.as_wire_str(),
+        &valid.allowed_databases,
+        &valid.allowed_dashboards,
+        &valid.allowed_actions,
         &hmac_token(hmac_key, &raw_code),
         expires_at,
     )
@@ -315,6 +352,65 @@ pub enum Paired {
     Restricted { device_id: Uuid, name: String, raw_token: String },
 }
 
+/// The credential of a device that just paired: a session of its owner
+/// tagged with the device (trusted), or a permanent device token
+/// (restricted). `None` for an unknown stored level.
+async fn issue_credential_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    hmac_key: &[u8],
+    row: &DeviceRow,
+) -> Result<Option<Paired>, AppError> {
+    Ok(Some(match row.device_level.as_str() {
+        LEVEL_TRUSTED => {
+            let (access_token, refresh_token, access_expires_at, refresh_expires_at) =
+                auth::issue_session(tx, hmac_key, row.owner_id, Some(row.id)).await?;
+            let (email,): (String,) = sqlx::query_as("SELECT email FROM users WHERE id = $1")
+                .bind(row.owner_id)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(|e| AppError::InternalError(format!("user lookup: {e}")))?;
+            Paired::Trusted(LoginOutput {
+                user: UserPublic { id: row.owner_id, email },
+                access_token,
+                refresh_token,
+                access_expires_at,
+                refresh_expires_at,
+            })
+        }
+        LEVEL_RESTRICTED => {
+            let raw_token = random_token();
+            db::devices::set_token_hash_in_tx(tx, row.id, &hmac_token(hmac_key, &raw_token)).await?;
+            Paired::Restricted { device_id: row.id, name: row.name.clone(), raw_token }
+        }
+        _ => return Ok(None),
+    }))
+}
+
+/// access/sign-in-without-password — create an already-paired device
+/// for `owner_id` and hand over its credential, inside the caller's
+/// transaction (the one that closes the approved sign-in request).
+pub(crate) async fn create_paired_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    hmac_key: &[u8],
+    owner_id: Uuid,
+    device: &ValidDevice,
+) -> Result<(Uuid, Paired), AppError> {
+    let row = db::devices::insert_paired_in_tx(
+        tx,
+        owner_id,
+        &device.name,
+        device.kind.as_wire_str(),
+        &device.allowed_databases,
+        &device.allowed_dashboards,
+        &device.allowed_actions,
+    )
+    .await?;
+    let paired = issue_credential_in_tx(tx, hmac_key, &row)
+        .await?
+        .ok_or_else(|| AppError::internal("create paired device", "unknown device level"))?;
+    Ok((row.id, paired))
+}
+
 /// Exchange a pairing code (from the link the owner opened on the new
 /// device) for that device's credential. Single-use: the code is
 /// consumed under the same transaction that issues the credential.
@@ -330,31 +426,7 @@ pub async fn pair(pool: &PgPool, hmac_key: &[u8], raw_code: &str) -> Result<Pair
     let row = db::devices::take_pairing_code_in_tx(&mut tx, &hmac_token(hmac_key, raw_code))
         .await?
         .ok_or_else(invalid)?;
-    let paired = match row.device_level.as_str() {
-        LEVEL_TRUSTED => {
-            let (access_token, refresh_token, access_expires_at, refresh_expires_at) =
-                auth::issue_session(&mut tx, hmac_key, row.owner_id, Some(row.id)).await?;
-            let (email,): (String,) = sqlx::query_as("SELECT email FROM users WHERE id = $1")
-                .bind(row.owner_id)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(|e| AppError::InternalError(format!("user lookup: {e}")))?;
-            Paired::Trusted(LoginOutput {
-                user: UserPublic { id: row.owner_id, email },
-                access_token,
-                refresh_token,
-                access_expires_at,
-                refresh_expires_at,
-            })
-        }
-        LEVEL_RESTRICTED => {
-            let raw_token = random_token();
-            db::devices::set_token_hash_in_tx(&mut tx, row.id, &hmac_token(hmac_key, &raw_token))
-                .await?;
-            Paired::Restricted { device_id: row.id, name: row.name.clone(), raw_token }
-        }
-        _ => return Err(invalid()),
-    };
+    let paired = issue_credential_in_tx(&mut tx, hmac_key, &row).await?.ok_or_else(invalid)?;
     tx.commit()
         .await
         .map_err(|e| AppError::InternalError(format!("commit tx: {e}")))?;

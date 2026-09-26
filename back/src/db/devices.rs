@@ -63,6 +63,36 @@ pub(crate) async fn insert_device(
     .map_err(|e| internal("insert_device", e))
 }
 
+/// access/sign-in-without-password — a device created already paired
+/// (approved from a trusted device): no pairing code ever exists.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn insert_paired_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    owner_id: Uuid,
+    name: &str,
+    device_level: &str,
+    allowed_databases: &[Uuid],
+    allowed_dashboards: &[Uuid],
+    allowed_actions: &[String],
+) -> Result<DeviceRow, AppError> {
+    sqlx::query_as::<_, DeviceRow>(&format!(
+        "INSERT INTO devices
+           (owner_id, name, device_level, allowed_databases, allowed_dashboards,
+            allowed_actions, paired_at, last_seen_at)
+         VALUES ($1, $2, $3, $4, $5, $6, now(), now())
+         RETURNING {COLUMNS}"
+    ))
+    .bind(owner_id)
+    .bind(name)
+    .bind(device_level)
+    .bind(allowed_databases)
+    .bind(allowed_dashboards)
+    .bind(allowed_actions)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|e| internal("insert_paired_in_tx", e))
+}
+
 /// Live (non-revoked) devices of one owner, newest first.
 pub(crate) async fn list_active_by_owner(
     pool: &PgPool,
