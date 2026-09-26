@@ -440,15 +440,17 @@ Client-side aggregation reduces over JS doubles. Sums approaching
 Cross-cutting work consciously postponed, with the reason. These are
 *not* tickets; they are the answer to "why isn't this done".
 
-- **Rate limiting** — none on login, grant, or share-token mint.
-  Trusted-LAN posture for a self-hosted single-household install.
-  Required before any internet-exposed deployment.
-- **Pagination** — list endpoints are unbounded. Real-world
-  single-user caps (< 500 pages) make it safe today. The fix is one
-  shared `Pagination { cursor, limit }` shape applied uniformly, plus
-  lazy sidebar expansion — not per-endpoint patches.
-- **Audit log** — `tracing::info!` plus `last_used_at` columns only.
-  The write-protected queryable log is its own ticket.
+- **Rate limiting** — sign-in, setup code, device pairing and CalDAV
+  app passwords are throttled in-process (5 failures per account, 20
+  per address, lock doubling from 30 s to 15 min, one audit line per
+  lock). Grant and share-token mint are not throttled. Known trade-off:
+  anyone knowing the owner's email can keep that account locked;
+  already signed-in devices keep working.
+- **Pagination** — tree, trash, history and audit routes share one
+  `{ data, nextCursor }` shape (500 per page); callers must follow the
+  cursor. GraphQL collection entries and household-sized admin lists
+  (devices, users, permissions, share tokens, app passwords) are still
+  unbounded.
 - **Encryption tiers** — `encryption_tier` is a hint column, read by
   nothing. The 4-tier model does not exist yet.
 - **i18n** — French is hardcoded in places (`'fr-FR'` number

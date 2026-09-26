@@ -25,8 +25,8 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `databases` | 2 | Corrections sur l’existant : imbrication, vues, calculs |
 | `editor` | 1 | Fiabilité de la saisie, historique, découverte |
 | `dashboards` | 0 | Le tableau de bord devient l'écran d'accueil |
-| `access` | 3 | Chiffrement, limitation des essais, nettoyage |
-| `global-query` | 3 | Chercher et voir à travers toutes les bases |
+| `access` | 1 | Niveaux de chiffrement |
+| `global-query` | 1 | Chercher et voir à travers toutes les bases |
 | `calendar-server` | 3 | Devotion vu comme un serveur d'agenda et de contacts |
 | `capture` | 5 | Photo, voix, mail : la saisie sans saisie |
 | `intelligence` | 5 | Questions en langue naturelle et automatisations |
@@ -121,42 +121,6 @@ chiffrement), prévu mais pas appliqué par `access/enforce-device-scope`.
 
 **Origine** — `epics.md` Story 4.7 · `MEMORY.md` (report « niveaux de chiffrement »)
 
-### `access/drop-optional-auth-plumbing` · todo
-
-**Pourquoi** — Toutes les routes exigent désormais une identité, mais
-le code interne garde les chemins « sans identité » de l'ancienne
-période de migration : des fonctions acceptent encore l'absence
-d'utilisateur ou de graphe de droits. Ce n'est plus une faille (la
-porte d'entrée refuse), c'est un piège pour qui ajoute une route.
-
-**Périmètre** — Les services prennent un utilisateur et un graphe
-obligatoires ; les routes de droits et de liens de partage passent par
-le même contrôle que les autres ; les tests suivent.
-
-**Fini quand** — Plus aucun `Option` d'identité ou de graphe dans les
-routes et les services, et les tests passent.
-
-**Origine** — Reste de `access/enforce-write-authorization`
-
-### `access/rate-limit-sign-in` · todo
-
-**Pourquoi** — Rien ne freine les essais de mot de passe. Depuis le
-journal de sécurité, chaque échec y est aussi écrit : quelqu'un qui
-enchaîne les tentatives peut à la fois deviner un mot de passe faible
-et remplir le journal sans limite.
-
-**Périmètre** — Ralentir puis bloquer temporairement les essais
-répétés, par compte et par adresse ; mêmes règles pour le code de
-mise en route, le jumelage d'appareil et les mots de passe d'appli
-calendrier. Le blocage se voit dans le journal, sans une ligne par
-essai.
-
-**Fini quand** — Cent essais ratés en une minute n'aboutissent pas et
-laissent une trace courte dans le journal.
-
-**Origine** — Relecture de `access/build-audit-log`, 25 sept. 2026 ·
-`MEMORY.md` (report « limitation de débit »)
-
 ---
 
 ## Épic `global-query`
@@ -164,38 +128,6 @@ laissent une trace courte dans le journal.
 Chercher à travers toutes les bases, et en tirer des vues unifiées.
 C'est ici que se trouve la fonctionnalité la plus attendue du produit :
 l'agenda global.
-
-### `global-query/query-across-databases` · todo
-
-**Pourquoi** — Retrouver une échéance sans savoir dans quelle base elle
-a été rangée.
-
-**Périmètre** — Une interrogation par étiquette sémantique qui balaie
-toutes les bases accessibles, filtrée par les droits, avec les
-opérateurs de comparaison usuels sur les dates, les nombres et le
-texte.
-
-**Fini quand** — Une même question posée sur trois bases différentes
-rend un résultat unique et cohérent, amputé de ce que l'utilisateur
-n'a pas le droit de voir.
-
-**Origine** — `epics.md` Story 5.3
-
-### `global-query/build-global-calendar` · todo
-
-**Pourquoi** — La vue qui justifie tout le reste : une seule page où
-apparaissent toutes les dates de la vie, quelle que soit leur origine.
-
-**Périmètre** — Agrège les échéances et les événements de toutes les
-bases accessibles, une couleur par source, clic sur une entrée pour
-rejoindre sa page d'origine, clic sur une date vide pour choisir où
-créer. Mise à jour en direct.
-
-**Fini quand** — Deux bases contenant des dates apparaissent ensemble
-dans l'agenda global, et l'ajout d'une entrée s'y affiche sans
-recharger.
-
-**Origine** — `epics.md` Story 5.4
 
 ### `global-query/save-global-views` · todo
 
@@ -517,9 +449,11 @@ mise en route protégé par un code à usage unique, vérification de
 santé, redémarrage automatique, guide d'installation, de mise à jour
 et de retour arrière (`docs/install.md`). **Reste** : construire
 l'image du serveur et faire une installation complète de bout en bout
-sur une machine neuve (jamais faite) ; faire tourner le serveur sans
-droits d'administrateur dans son conteneur ; laisser les applications
-de bureau et de téléphone parler à un serveur auto-hébergé.
+sur une machine neuve (jamais faite), y compris vérifier que la
+limitation des essais voit la vraie adresse du visiteur derrière le
+serveur web fourni. Livré le 26 septembre : serveur sans droits
+d'administrateur dans son conteneur, applications de bureau et de
+téléphone capables de joindre un serveur auto-hébergé.
 
 **Pourquoi** — Le produit s'installe aujourd'hui comme un projet de
 développement, pas comme un logiciel qu'on héberge chez soi. Pas de
@@ -641,9 +575,12 @@ appui long dans l'arborescence. Reste ci-dessous.
 et frise en liste chronologique, panneaux fermés d'un glissement, zone
 sûre de l'iPhone.
 
-**Reste** — Pagination des listes et chargement progressif de
-l'arborescence (aussi pour qu'un gros import ne fasse pas recharger
-l'arbre des milliers de fois) ; vérification sur un vrai téléphone.
+✅ Livré le 26 septembre 2026 : listes chargées par pages (arborescence,
+corbeille, historique, journal), barre latérale affichée par morceaux,
+et un gros import ne fait plus recharger l'arbre qu'une fois par
+rafale.
+
+**Reste** — Vérification sur un vrai téléphone.
 
 **Pourquoi** — La moitié des usages de capture sont mobiles, et
 l'interface est aujourd'hui pensée pour un grand écran.
