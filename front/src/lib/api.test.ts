@@ -362,10 +362,12 @@ describe('api auth bridge (Story 4.1)', () => {
   })
 
   it('does not retry more than once (regression gate against retry loops)', async () => {
-    const refresh = vi.fn().mockResolvedValue('token-1')
+    // Like the real bridge: a refresh replaces the current token.
+    let current = 'token-0'
+    const refresh = vi.fn().mockImplementation(async () => (current = 'token-1'))
     const { registerAuthBridge, listPageTree } = await import('./api')
     registerAuthBridge({
-      getAccessToken: () => 'token-0',
+      getAccessToken: () => current,
       refresh,
       onUnauthenticated: vi.fn(),
     })
@@ -376,10 +378,222 @@ describe('api auth bridge (Story 4.1)', () => {
       }),
     )
     await expect(listPageTree()).rejects.toThrow()
-    // Exactly two fetch calls: original + one retry. No looping.
-    expect(fetchSpy).toHaveBeenCalledTimes(2)
-    expect(refresh).toHaveBeenCalledTimes(1)
+    // Bounded: original + one retry per refresh, two refreshes at most
+    // (the second covers another tab rotating the cookie in between).
+    expect(fetchSpy).toHaveBeenCalledTimes(3)
+    expect(refresh).toHaveBeenCalledTimes(2)
     registerAuthBridge(null)
+  })
+})
+
+// ============================================================
+// Refresh during a server restart, and across tabs
+// ============================================================
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+/** What `auth.tsx`'s `refresh` throws when the server did not answer. */
+function gatewayError(status: number): Error {
+  return Object.assign(new Error(`Request failed (${status})`), { status })
+}
+
+describe('refresh while the server restarts (a transient failure never signs out)', () => {
+  beforeEach(() => {
+    vi.resetModules()
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  /** A bridge whose refresh replays `script` (a token, null = refused,
+   *  an Error = no answer), updating the current token like auth.tsx. */
+  function scriptedBridge(script: (string | null | Error)[]) {
+    let current: string | null = 'stale'
+    const onUnauthenticated = vi.fn()
+    const refresh = vi.fn(async () => {
+      const step = script.shift()
+      if (step instanceof Error) throw step
+      if (step === undefined) throw gatewayError(502)
+      current = step
+      return step
+    })
+    return { bridge: { getAccessToken: () => current, refresh, onUnauthenticated }, refresh, onUnauthenticated }
+  }
+
+  /** 401 for any token but the given ones. */
+  function serverAccepting(...tokens: string[]) {
+    return vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const auth = new Headers((init as RequestInit | undefined)?.headers).get('Authorization')
+      return tokens.some((t) => auth === `Bearer ${t}`)
+        ? jsonResponse(200, [])
+        : jsonResponse(401, { error: { code: 'INVALID_ACCESS_TOKEN' } })
+    })
+  }
+
+  it('502 then 200 on refresh keeps the session and completes the request', async () => {
+    const api = await import('./api')
+    api.setRefreshRetryDelaysForTests([0, 0, 0])
+    const { bridge, refresh, onUnauthenticated } = scriptedBridge([gatewayError(502), 'fresh'])
+    api.registerAuthBridge(bridge)
+    serverAccepting('fresh')
+    await expect(api.listPageTree()).resolves.toEqual([])
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(onUnauthenticated).not.toHaveBeenCalled()
+    api.registerAuthBridge(null)
+  })
+
+  it('a server that never answers fails the request with 503 but keeps the session', async () => {
+    const api = await import('./api')
+    api.setRefreshRetryDelaysForTests([0, 0])
+    const { bridge, refresh, onUnauthenticated } = scriptedBridge([
+      new TypeError('Failed to fetch'),
+      gatewayError(503),
+      gatewayError(504),
+    ])
+    api.registerAuthBridge(bridge)
+    serverAccepting('never')
+    await expect(api.listPageTree()).rejects.toMatchObject({ status: 503, code: 'SESSION_UNAVAILABLE' })
+    expect(refresh).toHaveBeenCalledTimes(3)
+    expect(onUnauthenticated).not.toHaveBeenCalled()
+  })
+
+  it('concurrent 401s share one refresh, retries included', async () => {
+    const api = await import('./api')
+    api.setRefreshRetryDelaysForTests([5, 5])
+    const { bridge, refresh, onUnauthenticated } = scriptedBridge([gatewayError(502), 'fresh'])
+    api.registerAuthBridge(bridge)
+    serverAccepting('fresh')
+    await Promise.all([api.listPageTree(), api.listPageTree(), api.listPageTree()])
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(onUnauthenticated).not.toHaveBeenCalled()
+  })
+
+  it('a refused refresh (401 from a healthy server) still signs out', async () => {
+    const api = await import('./api')
+    const { bridge, onUnauthenticated } = scriptedBridge([null])
+    api.registerAuthBridge(bridge)
+    serverAccepting('never')
+    await expect(api.listPageTree()).rejects.toThrow()
+    expect(onUnauthenticated).toHaveBeenCalledTimes(1)
+  })
+
+  it('a 401 for a token renewed meanwhile retries with the current token, no refresh', async () => {
+    const api = await import('./api')
+    let current = 'old'
+    const refresh = vi.fn()
+    const onUnauthenticated = vi.fn()
+    api.registerAuthBridge({ getAccessToken: () => current, refresh, onUnauthenticated })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const auth = new Headers((init as RequestInit | undefined)?.headers).get('Authorization')
+      if (auth === 'Bearer new') return jsonResponse(200, [])
+      // The old token is refused, and meanwhile another refresh renewed it.
+      current = 'new'
+      return jsonResponse(401, { error: { code: 'INVALID_ACCESS_TOKEN' } })
+    })
+    await expect(api.listPageTree()).resolves.toEqual([])
+    expect(refresh).not.toHaveBeenCalled()
+    expect(onUnauthenticated).not.toHaveBeenCalled()
+  })
+
+  it('restore keeps trying while the server does not answer', async () => {
+    const api = await import('./api')
+    api.setRefreshRetryDelaysForTests([0])
+    const { bridge, refresh } = scriptedBridge([
+      gatewayError(502),
+      gatewayError(502),
+      gatewayError(502),
+      'fresh',
+    ])
+    api.registerAuthBridge(bridge)
+    await expect(api.restoreSessionUntilAnswered()).resolves.toBe('ok')
+    expect(refresh).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('two tabs of one browser refreshing at the same time', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    delete (navigator as any).locks
+  })
+
+  it('share the rotating cookie without signing either out', async () => {
+    // A minimal Web Locks shim: one queue per lock name, shared by the tabs.
+    const queues = new Map<string, Promise<unknown>>()
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: (name: string, fn: () => Promise<unknown>) => {
+          const run = (queues.get(name) ?? Promise.resolve()).then(fn)
+          queues.set(name, run.catch(() => {}))
+          return run
+        },
+      },
+    })
+
+    // The server: strict single-use rotation (no grace window, to prove
+    // the tabs never send a spent cookie) and one live access token per
+    // rotation, the previous one revoked.
+    let jar = 'c0'
+    let n = 0
+    const live = new Set<string>()
+    let reuse = 0
+    let lastAccess: string | null = null
+    async function serverRefresh(): Promise<string | null> {
+      const sent = jar
+      await new Promise((r) => setTimeout(r, 5))
+      if (sent !== jar) {
+        reuse += 1
+        return null
+      }
+      n += 1
+      jar = `c${n}`
+      if (lastAccess) live.delete(lastAccess)
+      lastAccess = `a${n}`
+      live.add(lastAccess)
+      return lastAccess
+    }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const auth = new Headers((init as RequestInit | undefined)?.headers).get('Authorization')
+      const token = auth?.replace(/^Bearer /, '')
+      return token && live.has(token)
+        ? jsonResponse(200, [])
+        : jsonResponse(401, { error: { code: 'INVALID_ACCESS_TOKEN' } })
+    })
+
+    async function openTab() {
+      vi.resetModules()
+      const api = await import('./api')
+      let current: string | null = 'expired'
+      const onUnauthenticated = vi.fn()
+      api.registerAuthBridge({
+        getAccessToken: () => current,
+        refresh: async () => {
+          const token = await serverRefresh()
+          if (token) current = token
+          return token
+        },
+        onUnauthenticated,
+      })
+      return { api, onUnauthenticated }
+    }
+    const tabA = await openTab()
+    const tabB = await openTab()
+
+    // Both tabs come back from the restart with an expired token at once.
+    await Promise.all([tabA.api.listPageTree(), tabB.api.listPageTree()])
+    // And keep working afterwards (each rotation revoked the other's token).
+    await Promise.all([tabA.api.listPageTree(), tabB.api.listPageTree()])
+    await tabA.api.listPageTree()
+
+    expect(reuse).toBe(0)
+    expect(tabA.onUnauthenticated).not.toHaveBeenCalled()
+    expect(tabB.onUnauthenticated).not.toHaveBeenCalled()
   })
 })
 
