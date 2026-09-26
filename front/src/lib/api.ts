@@ -946,6 +946,24 @@ export function updateBlock(
   })
 }
 
+/**
+ * editor/anchor-live-editing-server-side — send a page's Yjs state (an
+ * update, raw bytes). The server merges it into the page's live
+ * document and has stored it when this resolves; sending something it
+ * already holds changes nothing.
+ */
+export function pushLiveState(
+  id: string,
+  update: Uint8Array,
+  opts: { keepalive?: boolean } = {},
+): Promise<void> {
+  return request<void>(`/blocks/${id}/live-state`, {
+    method: 'POST',
+    body: new Blob([update as BlobPart], { type: 'application/octet-stream' }),
+    ...(opts.keepalive ? { keepalive: true } : {}),
+  })
+}
+
 export function deleteBlock(id: string): Promise<void> {
   return request<void>(`/blocks/${id}`, { method: 'DELETE' })
 }

@@ -15,12 +15,12 @@ import { currentAccessToken } from '@/lib/api'
  * `yrs-axum` and speaks the stock y-sync protocol, so this is vanilla Yjs
  * collaboration end-to-end.
  *
- * Usage from PlateEditor.tsx:
- *   1. Include `CollabKit` in the editor kit (via `DevotionEditorKit`)
- *   2. Before mount or in a useEffect, call
- *      `editor.setOption(YjsPlugin, 'providers', [buildProviderConfig(pageId)])`
- *   3. Call `editor.tf.yjs.init({ id: pageId, value: initialContent })`
- *   4. On unmount or pageId change, call `editor.tf.yjs.destroy()`
+ * The server holds the reference copy of the document
+ * (editor/anchor-live-editing-server-side). PlateEditor builds the
+ * provider itself (`createLiveProvider`), waits for the server's state
+ * (`liveSession.ts`), and only then attaches the editor with
+ * `yjs.init({ autoConnect: false, value: null })`: the client never
+ * seeds a document.
  */
 
 // ----- Custom y-websocket provider wrapper (implements UnifiedProvider) -----
@@ -42,7 +42,7 @@ interface ConstructorProps {
   onSyncChange?: (isSynced: boolean) => void
 }
 
-class DevotionWebsocketProvider {
+export class DevotionWebsocketProvider {
   public readonly type = 'websocket'
   public readonly awareness: Awareness
   public readonly document: Y.Doc
@@ -133,6 +133,21 @@ export const CollabKit = [
     },
   }),
 ]
+
+/** A connected-on-demand provider for `pageId`, on the editor's own document. */
+export function createLiveProvider(
+  pageId: string,
+  doc: Y.Doc,
+  awareness: Awareness,
+  callbacks: { onSyncChange: (isSynced: boolean) => void },
+): DevotionWebsocketProvider {
+  return new DevotionWebsocketProvider({
+    options: buildProviderConfig(pageId).options,
+    awareness,
+    doc,
+    onSyncChange: callbacks.onSyncChange,
+  })
+}
 
 /** Build the provider config object passed to YjsPlugin for a given page. */
 export function buildProviderConfig(pageId: string) {
