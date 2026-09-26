@@ -6,6 +6,7 @@ import {
   createEntry,
   listGlobalQuerySources,
   queryAcrossDatabases,
+  updateEntryValues,
   type GlobalMatch,
   type GlobalQueryResult,
   type GlobalQuerySource,
@@ -188,8 +189,31 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
   )
 
   const openEntry = (rowId: string) => {
-    const entryId = view.entryOf.get(rowId)
+    const entryId = view.entryOf.get(rowId)?.entryId
     if (entryId) navigate(`/page/${entryId}`)
+  }
+
+  // Phone agenda: a long press moves a date to another day, only in a
+  // database the user can write to.
+  const writable = useMemo(
+    () => new Set((sources ?? []).filter((s) => s.canWrite).map((s) => s.id)),
+    [sources],
+  )
+  const canReschedule = (row: Block) => {
+    const origin = view.entryOf.get(row.id)
+    return origin !== undefined && writable.has(origin.databaseId)
+  }
+  const reschedule = async (rowId: string, newIso: string) => {
+    const origin = view.entryOf.get(rowId)
+    if (!origin || !writable.has(origin.databaseId)) return
+    try {
+      await updateEntryValues(origin.entryId, { [origin.property]: newIso })
+      if (!mountedRef.current) return
+      toast.success(`Moved to ${formatUtcDate(new Date(newIso), 'd MMMM yyyy')}`)
+      void refetch()
+    } catch (err) {
+      toast.error(errorMessage(err, 'Failed to reschedule entry'))
+    }
   }
 
   const askWhereToCreate = (day: Date) => {
@@ -327,6 +351,8 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
             onCreate={targets.length > 0 ? () => askWhereToCreate(defaultCreateDay(month)) : undefined}
             createLabel={`New entry on ${formatUtcDate(defaultCreateDay(month), 'd MMMM')}`}
             emptyLabel="Nothing this month"
+            onReschedule={(rowId, newIso) => void reschedule(rowId, newIso)}
+            canReschedule={canReschedule}
           />
         ) : (
           <CalendarGrid
@@ -370,12 +396,18 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
   )
 }
 
+interface RowOrigin {
+  entryId: string
+  databaseId: string
+  property: string
+}
+
 interface CalendarRows {
   rows: Block[]
   schema: Property[]
   legend: SelectOption[]
-  /** Row id → entry id (an entry has one row per dated column). */
-  entryOf: Map<string, string>
+  /** Row id → its entry and date column (an entry has one row per dated column). */
+  entryOf: Map<string, RowOrigin>
 }
 
 /** One row per (entry, date column), whatever tags that column carries. */
@@ -405,14 +437,14 @@ function buildRows(
   })
 
   const rows: Block[] = []
-  const entryOf = new Map<string, string>()
+  const entryOf = new Map<string, RowOrigin>()
   for (const m of result?.matches ?? []) {
     if (!m.valueDate) continue
     const rowId = rowIdOf(m)
     if (entryOf.has(rowId)) continue
     const option = optionOf.get(m.databaseId)
     if (!option) continue
-    entryOf.set(rowId, m.entryId)
+    entryOf.set(rowId, { entryId: m.entryId, databaseId: m.databaseId, property: m.property })
     rows.push({
       id: rowId,
       type: 'page',
