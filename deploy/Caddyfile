@@ -10,10 +10,16 @@
 #                    from the internet;
 #                  - "internal": a certificate from Caddy's own local
 #                    authority, for a home network. Each device trusts that
-#                    authority once (docs/install.md explains how).
+#                    authority once (docs/install.md explains how);
+#                  - "files": certificate files obtained elsewhere, in
+#                    /etc/devotion/tls (cert.pem, key.pem), reloaded when
+#                    they change (docs/install.md, "Behind NetBird").
+#
+# deploy/web-entrypoint.sh turns DEVOTION_TLS into the `tls` line of
+# /etc/caddy/tls.caddy at start (a Caddyfile has no conditionals).
 
 {$DEVOTION_DOMAIN:localhost} {
-	tls {$DEVOTION_TLS:internal}
+	import /etc/caddy/tls.caddy
 
 	encode zstd gzip
 

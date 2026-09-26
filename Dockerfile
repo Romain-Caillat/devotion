@@ -15,9 +15,14 @@ RUN bun run build
 FROM caddy:2 AS web
 
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
+COPY --chmod=755 deploy/web-entrypoint.sh /usr/local/bin/devotion-web
 COPY --from=front-builder /app/front/dist /srv
-# Fail the build, not the first start, on a broken Caddyfile.
-RUN caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+# Fail the build, not the first start, on a broken Caddyfile. The start
+# script rewrites tls.caddy from DEVOTION_TLS; this is its default.
+RUN printf 'tls internal\n' > /etc/caddy/tls.caddy \
+ && caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+ENTRYPOINT ["/usr/local/bin/devotion-web"]
+CMD []
 
 # ---------------------------------------------------------------- backend
 FROM rust:1-bookworm AS builder

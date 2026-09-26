@@ -263,12 +263,27 @@ async fn pending(env: &Env, token: &str) -> Vec<Value> {
     r.body["data"].as_array().unwrap().clone()
 }
 
-/// The id of `p`'s pending request showing `number`.
+/// The id of `p`'s newest pending request showing `number`. Read from
+/// the database: the approving device is never told the number.
 async fn request_id(env: &Env, p: &Person, number: i64) -> Uuid {
+    let id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM device_requests WHERE user_id = $1 AND match_number = $2 AND status = 'pending'
+         ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(p.id)
+    .bind(number as i16)
+    .fetch_one(&env.pool)
+    .await
+    .expect("pending request");
     let list = pending(env, &p.token).await;
-    let found: Vec<&Value> = list.iter().filter(|r| r["matchNumber"] == number).collect();
-    assert_eq!(found.len(), 1, "{list:?}");
-    found[0]["id"].as_str().unwrap().parse().unwrap()
+    let row = list.iter().find(|r| r["id"] == id.to_string()).expect("listed to its owner");
+    assert!(row.get("matchNumber").is_none(), "the approver never sees the number: {row}");
+    id
+}
+
+/// The step-up request that approves `id`, with the number typed.
+fn approving(id: Uuid, number: i64) -> Value {
+    json!({ "purpose": "approve", "requestId": id, "number": number })
 }
 
 fn cookie_value(set_cookie: &str, name: &str) -> String {
@@ -382,7 +397,7 @@ async fn a_trusted_device_approves_a_new_one_which_signs_in_once() {
     let mut other = person(&env).await;
 
     let (secret, number) = ask(&env, &owner.email).await;
-    assert!((10..=99).contains(&number));
+    assert!((1000..=9999).contains(&number), "four digits, no leading zero: {number}");
     // An unknown account gets the same kind of answer.
     let (ghost_secret, _) = ask(&env, &format!("nobody-{}@example.test", Uuid::new_v4().simple())).await;
     assert_eq!(collect(&env, &secret).await.body["data"]["status"], "pending");
@@ -397,7 +412,7 @@ async fn a_trusted_device_approves_a_new_one_which_signs_in_once() {
     assert!(pending(&env, &other.token).await.iter().all(|r| r["id"] != id.to_string()));
 
     // Another account can neither get a challenge for it, nor decide it.
-    let r = call(&env, As::User(&other.token), "POST", "/api/passkeys/step-up", Some(json!({ "purpose": "approve", "requestId": id }))).await;
+    let r = call(&env, As::User(&other.token), "POST", "/api/passkeys/step-up", Some(approving(id, number))).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     let others_proof = step_up(&env, &mut other, json!({ "purpose": "add_passkey" })).await;
     let r = call(&env, As::User(&other.token), "POST", &format!("/api/devices/requests/{id}/approve"), Some(json!({ "stepUp": others_proof, "kind": "trusted" }))).await;
@@ -412,7 +427,7 @@ async fn a_trusted_device_approves_a_new_one_which_signs_in_once() {
     assert_eq!(collect(&env, &secret).await.body["data"]["status"], "pending");
 
     // A malformed description is refused before the Face ID is spent.
-    let proof = step_up(&env, &mut owner, json!({ "purpose": "approve", "requestId": id })).await;
+    let proof = step_up(&env, &mut owner, approving(id, number)).await;
     let r = call(&env, As::User(&owner.token), "POST", &format!("/api/devices/requests/{id}/approve"), Some(json!({ "stepUp": proof, "kind": "trusted", "allowedDatabases": [Uuid::new_v4()] }))).await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
     let r = call(&env, As::User(&owner.token), "POST", &format!("/api/devices/requests/{id}/approve"), Some(json!({ "stepUp": proof, "kind": "trusted" }))).await;
@@ -454,14 +469,14 @@ async fn denied_and_expired_requests_give_nothing() {
     let r = call(&env, As::User(&owner.token), "POST", &format!("/api/devices/requests/{id1}/deny"), None).await;
     assert_eq!(r.status, StatusCode::NO_CONTENT);
     assert_eq!(collect(&env, &denied).await.body["data"]["status"], "closed");
-    let r = call(&env, As::User(&owner.token), "POST", "/api/passkeys/step-up", Some(json!({ "purpose": "approve", "requestId": id1 }))).await;
+    let r = call(&env, As::User(&owner.token), "POST", "/api/passkeys/step-up", Some(approving(id1, n1))).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "a denied request cannot be approved");
     assert_eq!(audit_count(&env.pool, "device_request_denied", owner.id).await, 1);
 
     // Approved, but collected too late: nothing.
     let (late, n2) = ask(&env, &owner.email).await;
     let id2 = request_id(&env, &owner, n2).await;
-    let proof = step_up(&env, &mut owner, json!({ "purpose": "approve", "requestId": id2 })).await;
+    let proof = step_up(&env, &mut owner, approving(id2, n2)).await;
     let r = call(&env, As::User(&owner.token), "POST", &format!("/api/devices/requests/{id2}/approve"), Some(json!({ "stepUp": proof, "kind": "trusted" }))).await;
     assert_eq!(r.status, StatusCode::NO_CONTENT);
     sqlx::query("UPDATE device_requests SET expires_at = now() - interval '1 second' WHERE id = $1")
@@ -476,7 +491,7 @@ async fn denied_and_expired_requests_give_nothing() {
     // Expired while pending: invisible, and cannot be approved.
     let (_, n3) = ask(&env, &owner.email).await;
     let id3 = request_id(&env, &owner, n3).await;
-    let proof = step_up(&env, &mut owner, json!({ "purpose": "approve", "requestId": id3 })).await;
+    let proof = step_up(&env, &mut owner, approving(id3, n3)).await;
     sqlx::query("UPDATE device_requests SET expires_at = now() - interval '1 second' WHERE id = $1")
         .bind(id3)
         .execute(&env.pool)
@@ -501,7 +516,7 @@ async fn restricted_devices_and_guests_never_approve() {
     // Approve a wall as restricted, on the usual allowlist.
     let (secret, n) = ask(&env, &owner.email).await;
     let id = request_id(&env, &owner, n).await;
-    let proof = step_up(&env, &mut owner, json!({ "purpose": "approve", "requestId": id })).await;
+    let proof = step_up(&env, &mut owner, approving(id, n)).await;
     let r = call(
         &env,
         As::User(&owner.token),
@@ -528,7 +543,7 @@ async fn restricted_devices_and_guests_never_approve() {
         ("GET", "/api/devices/requests".to_string(), None),
         ("POST", format!("/api/devices/requests/{id2}/approve"), Some(json!({ "stepUp": { "ceremonyId": "x", "credential": {} }, "kind": "trusted" }))),
         ("POST", format!("/api/devices/requests/{id2}/deny"), None),
-        ("POST", "/api/passkeys/step-up".to_string(), Some(json!({ "purpose": "approve", "requestId": id2 }))),
+        ("POST", "/api/passkeys/step-up".to_string(), Some(approving(id2, n2))),
         ("GET", "/api/passkeys".to_string(), None),
     ] {
         let r = call(&env, As::Device(&cookie), method, &uri, body).await;
@@ -547,6 +562,61 @@ async fn restricted_devices_and_guests_never_approve() {
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "guest {method} {uri}");
     }
     assert_eq!(collect(&env, &secret2).await.body["data"]["status"], "pending", "still undecided");
+}
+
+#[tokio::test]
+async fn the_approver_types_the_number_and_three_wrong_ones_close_the_request() {
+    let Some(env) = setup().await else { return };
+    let mut owner = person(&env).await;
+    let other = person(&env).await;
+    let (secret, number) = ask(&env, &owner.email).await;
+    let id = request_id(&env, &owner, number).await;
+    let wrong = if number == 9999 { 1000 } else { number + 1 };
+    let step_up_with = |token: String, n: i64| {
+        let env = &env;
+        async move { call(env, As::User(&token), "POST", "/api/passkeys/step-up", Some(approving(id, n))).await }
+    };
+
+    // No number, no challenge.
+    let r = call(&env, As::User(&owner.token), "POST", "/api/passkeys/step-up", Some(json!({ "purpose": "approve", "requestId": id }))).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+
+    // Another account's tries are a 404 and cost the owner nothing.
+    for _ in 0..3 {
+        assert_eq!(step_up_with(other.token.clone(), wrong).await.status, StatusCode::NOT_FOUND);
+    }
+
+    // Two wrong numbers: refused (a 403, never a sign-out), still waiting.
+    for _ in 0..2 {
+        let r = step_up_with(owner.token.clone(), wrong).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+        assert_eq!(r.body["error"]["code"], "WRONG_APPROVAL_NUMBER");
+        assert!(r.body["data"].is_null(), "no challenge for a wrong number");
+    }
+    assert_eq!(collect(&env, &secret).await.body["data"]["status"], "pending");
+    // The right one still works before the last try.
+    let early = step_up(&env, &mut owner, approving(id, number)).await;
+
+    // The third wrong one closes the request for good.
+    let r = step_up_with(owner.token.clone(), wrong).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    assert_eq!(r.body["error"]["code"], "APPROVAL_NUMBER_EXHAUSTED");
+    assert_eq!(collect(&env, &secret).await.body["data"]["status"], "closed");
+    assert!(pending(&env, &owner.token).await.iter().all(|r| r["id"] != id.to_string()));
+    // Even the right number now gets nothing, and neither does the
+    // challenge handed out before the request closed.
+    assert_eq!(step_up_with(owner.token.clone(), number).await.status, StatusCode::NOT_FOUND);
+    let r = call(&env, As::User(&owner.token), "POST", &format!("/api/devices/requests/{id}/approve"), Some(json!({ "stepUp": early, "kind": "trusted" }))).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    assert_eq!(audit_count(&env.pool, "device_request_denied", owner.id).await, 1);
+
+    // A fresh request starts with a fresh budget and approves normally.
+    let (secret2, n2) = ask(&env, &owner.email).await;
+    let id2 = request_id(&env, &owner, n2).await;
+    let proof = step_up(&env, &mut owner, approving(id2, n2)).await;
+    let r = call(&env, As::User(&owner.token), "POST", &format!("/api/devices/requests/{id2}/approve"), Some(json!({ "stepUp": proof, "kind": "trusted" }))).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    assert_eq!(collect(&env, &secret2).await.body["data"]["status"], "approved");
 }
 
 #[tokio::test]

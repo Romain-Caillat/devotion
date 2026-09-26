@@ -26,13 +26,18 @@ import { DeviceScopeFields, EMPTY_SCOPE, scopeInput, scopeIsSet, type DeviceScop
 /** How often a trusted device looks for new sign-in requests. */
 export const REQUESTS_POLL_MS = 5000
 
+/** Digits the new device shows (access/type-approval-number). */
+const NUMBER_PATTERN = /^\d{4}$/
+
 /**
  * access/sign-in-without-password — on a trusted, signed-in device:
  * watches for sign-in requests from new devices of this account and
- * asks. The number is shown big: approve only if the new device shows
- * the same one. Approving takes a fresh passkey check here and an
- * explicit choice, trusted or restricted. Closing without deciding
- * hides that request on this device; it expires on its own.
+ * asks. This device never sees the number: the owner types the one the
+ * new device shows (a stranger's request shows it only to the
+ * stranger), then passes a fresh passkey check and makes an explicit
+ * choice, trusted or restricted. Three wrong numbers close the request.
+ * Closing without deciding hides that request on this device; it
+ * expires on its own.
  */
 export function DeviceRequestPrompt({ pages }: { pages: Block[] }) {
   const [requests, setRequests] = useState<PendingDeviceRequest[]>([])
@@ -89,6 +94,7 @@ function RequestDialog({
   pages: Block[]
   onClose: () => void
 }) {
+  const [number, setNumber] = useState('')
   const [name, setName] = useState(request.description)
   const [kind, setKind] = useState<DeviceKind | null>(null)
   const [scope, setScope] = useState<DeviceScope>(EMPTY_SCOPE)
@@ -97,7 +103,10 @@ function RequestDialog({
 
   const restricted = kind === 'restricted'
   const canApprove =
-    kind !== null && name.trim().length > 0 && (!restricted || scopeIsSet(scope))
+    NUMBER_PATTERN.test(number) &&
+    kind !== null &&
+    name.trim().length > 0 &&
+    (!restricted || scopeIsSet(scope))
 
   const gone = (e: unknown) => e instanceof ApiError && e.status === 404
 
@@ -106,7 +115,7 @@ function RequestDialog({
     setBusy(true)
     setError(null)
     try {
-      const check = await stepUpOptions('approve', request.id)
+      const check = await stepUpOptions('approve', request.id, Number(number))
       const stepUp = { ceremonyId: check.ceremonyId, credential: await getPasskey(check.options) }
       await approveDeviceRequest(request.id, {
         stepUp,
@@ -120,6 +129,16 @@ function RequestDialog({
       if (gone(e)) {
         toast.error('This request is no longer waiting.')
         onClose()
+        return
+      }
+      if (e instanceof ApiError && e.code === 'APPROVAL_NUMBER_EXHAUSTED') {
+        toast.error('Three wrong numbers: the request is closed. The new device can send a new one.')
+        onClose()
+        return
+      }
+      if (e instanceof ApiError && e.code === 'WRONG_APPROVAL_NUMBER') {
+        setNumber('')
+        setError('That is not the number shown on the new device. Check it and type it again.')
         return
       }
       setError(passkeyErrorMessage(e, 'Could not approve the request'))
@@ -150,17 +169,6 @@ function RequestDialog({
             {request.description} is asking to sign in to your account.
           </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col items-center gap-1 text-center">
-          <p
-            className="font-mono text-5xl font-bold tracking-widest"
-            aria-label={`Number ${request.matchNumber}`}
-          >
-            {request.matchNumber}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            Approve only if the new device shows this same number. If you did not ask, decline.
-          </p>
-        </div>
         <form
           className="flex flex-col gap-3"
           onSubmit={(e) => {
@@ -168,6 +176,22 @@ function RequestDialog({
             void approve()
           }}
         >
+          <label className="flex flex-col items-center gap-1 text-center">
+            <span className="font-medium">Number shown on the new device</span>
+            <Input
+              value={number}
+              onChange={(e) => setNumber(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              inputMode="numeric"
+              autoComplete="off"
+              autoFocus
+              maxLength={4}
+              placeholder="0000"
+              className="h-14 w-40 text-center font-mono text-3xl tracking-widest"
+            />
+            <span className="text-sm text-muted-foreground">
+              If you did not just ask to sign in on another device, decline.
+            </span>
+          </label>
           <label className="flex flex-col gap-1">
             <span className="font-medium">Name</span>
             <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />

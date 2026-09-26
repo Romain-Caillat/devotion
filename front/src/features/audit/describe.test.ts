@@ -30,6 +30,7 @@ describe('journal wording (access/sign-in-without-password)', () => {
       /approved from another one/,
     )
     expect(describeEvent(entry('device_request_denied', {}))).toMatch(/declined/)
+    expect(describeEvent(entry('device_request_denied', { reason: 'wrong_number' }))).toMatch(/three wrong numbers/)
   })
 
   it('names the recovery path, from the command line to the new passkey', () => {

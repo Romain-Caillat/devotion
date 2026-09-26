@@ -13,6 +13,8 @@
 //! middleware hides `/api/devices/*` from restricted devices; guests are
 //! refused by `Access::user_id`):
 //! - `GET  /api/devices/requests`;
+//!   (never the number: the approver types it to get the step-up
+//!   challenge, see `passkeys::step_up_options`);
 //! - `POST /api/devices/requests/{id}/approve` → `{ stepUp, kind, name?,
 //!   allowedDatabases?, allowedDashboards?, allowedActions? }`;
 //! - `POST /api/devices/requests/{id}/deny`.

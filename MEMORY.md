@@ -106,13 +106,22 @@ role* on a mutation (grant/revoke/share).
 Session tokens and share tokens are stored as **HMAC-SHA256** hashes
 (key from `DEVOTION_TOKEN_HMAC_KEY`; per-process random + warning if
 absent). A database dump must never yield a usable token.
-Passwords are **argon2id** (RFC 9106).
+There are no user-chosen passwords: pairing codes, recovery links, CalDAV app
+passwords and new-device request secrets are random and stored as the
+same HMAC; passkeys store only public keys.
 A token minted outside the server process (`devotion-server recover`) must refuse without `DEVOTION_TOKEN_HMAC_KEY`: each process's fallback key is random, so the server would never recognise it.
 
-### Constant-time auth paths
+### No account enumeration at the sign-in doors
 
-Login runs an argon2id verify against a stub hash even on the
-unknown-email path. No user enumeration via timing.
+Passkey sign-in names no account (the authenticator says whose
+credential it is). Asking a trusted device answers an unknown email
+exactly like a known one, with a request that can never be approved.
+
+### The approver types the new device's number
+
+The approving device never receives the new device's number: it types
+it to get the step-up challenge (four digits, three misses per request,
+counted under the row lock). Sending it back would make typing theatre.
 
 ### Refresh tokens are single-use
 
@@ -443,12 +452,13 @@ Client-side aggregation reduces over JS doubles. Sums approaching
 Cross-cutting work consciously postponed, with the reason. These are
 *not* tickets; they are the answer to "why isn't this done".
 
-- **Rate limiting** — sign-in, setup code, device pairing and CalDAV
-  app passwords are throttled in-process (5 failures per account, 20
-  per address, lock doubling from 30 s to 15 min, one audit line per
-  lock). Grant and share-token mint are not throttled. Known trade-off:
-  anyone knowing the owner's email can keep that account locked;
-  already signed-in devices keep working.
+- **Rate limiting** — setup code, pairing, passkey sign-in, recovery
+  links, new-device requests and CalDAV app passwords are throttled
+  in-process (20 per address; 5 per account where one is typed; lock
+  doubling from 30 s to 15 min, one audit line per lock). Grant and
+  share-token mint are not. Known trade-off: anyone knowing the owner's
+  email can block "ask a trusted device" (and CalDAV by username), but
+  not passkey sign-in, which names no account.
 - **Pagination** — tree, trash, history and audit routes share one
   `{ data, nextCursor }` shape (500 per page); callers must follow the
   cursor. GraphQL collection entries and household-sized admin lists
