@@ -648,15 +648,23 @@ async fn a_socket_ends_with_its_sign_in_session() {
     assert!(a.server_closed(), "an expired caller is disconnected");
     a.disconnect().await;
 
-    // Signed out (or revoked) while connected: cut off at the next check.
+    // A socket opened with an access token outlives the token: token
+    // renewals (this tab's or another's) keep it; sign-out ends it.
     let key = b"live-docs-test-key".to_vec();
     let login = devotion_back::services::auth::open_session(&pool, &key, owner, None).await.unwrap();
     let session = AccessSession::of(&key, &login.access_token);
     let mut b = Client::new();
     b.connect(&docs, &pool, page, Peer { caller: user_identity(owner), graph: graph.clone(), session: Some(session) });
     b.settle().await;
-    assert!(!b.server_closed(), "a live session keeps its socket");
-    devotion_back::services::auth::logout(&pool, &key, &login.access_token).await.unwrap();
+    assert!(!b.server_closed(), "a live sign-in keeps its socket");
+    let renewed = devotion_back::services::auth::refresh(&pool, &key, &login.refresh_token).await.unwrap();
+    // Distinct transaction timestamps between renewals.
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let renewed = devotion_back::services::auth::refresh(&pool, &key, &renewed.refresh_token).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    b.settle().await;
+    assert!(!b.server_closed(), "renewing the token does not end the socket");
+    devotion_back::services::auth::logout(&pool, &key, &renewed.access_token).await.unwrap();
     tokio::time::sleep(Duration::from_millis(200)).await;
     b.settle().await;
     assert!(b.server_closed(), "a signed-out session is disconnected");

@@ -41,8 +41,8 @@
 //! **Permissions** are those of the page: joining takes write access,
 //! and it is checked again before every incoming change and every few
 //! seconds, so a revoked editor is disconnected. The periodic check also
-//! ends a socket whose sign-in session expired, was signed out or was
-//! revoked, as every HTTP request would be refused.
+//! ends a socket whose sign-in is over (signed out, device revoked,
+//! refresh token expired); a token renewal does not end it.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -104,10 +104,12 @@ pub struct Peer {
 }
 
 impl Peer {
-    /// Checked before every change: write access, and a caller whose
-    /// credentials have not expired. Cheap (in memory).
+    /// Checked before every change: write access, and credentials that
+    /// have not expired. Cheap (in memory). A socket opened with an
+    /// access token outlives the token (15 minutes): its sign-in is
+    /// followed instead, by `still_allowed`.
     async fn may_write(&self, page_id: Uuid) -> bool {
-        if self.caller.expires_at.is_some_and(|at| at <= chrono::Utc::now()) {
+        if self.session.is_none() && self.caller.expires_at.is_some_and(|at| at <= chrono::Utc::now()) {
             return false;
         }
         permission_service::ensure_role(&self.graph, &self.caller, page_id, Relation::Editor)
@@ -115,9 +117,9 @@ impl Peer {
             .is_ok()
     }
 
-    /// Checked every few seconds: `may_write`, and a session that was
-    /// neither signed out nor revoked. A socket cut this way reconnects
-    /// by itself with the tab's current token, if it has one.
+    /// Checked every few seconds: `may_write`, and a sign-in that was
+    /// neither signed out nor revoked (token renewals keep it; see
+    /// `AccessSession`).
     async fn still_allowed(&self, pool: &PgPool, page_id: Uuid) -> bool {
         if !self.may_write(page_id).await {
             return false;

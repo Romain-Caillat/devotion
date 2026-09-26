@@ -317,10 +317,18 @@ pub async fn logout(pool: &PgPool, hmac_key: &[u8], access_token: &str) -> Resul
     Ok(())
 }
 
-/// The session an access token belongs to, remembered by a long-lived
+/// The sign-in an access token belongs to, remembered by a long-lived
 /// connection (a live-editing socket) so it can check later that the
-/// session still stands: HTTP requests are checked one by one, a socket
+/// sign-in still stands: HTTP requests are checked one by one, a socket
 /// only at its handshake. Holds the token's HMAC, never the token.
+///
+/// A sign-in is a chain of session rows: each refresh revokes its row
+/// and inserts the next one in the same transaction, so the successor
+/// was created at the very instant (`now()`, the transaction's time) its
+/// predecessor was revoked. Following that chain, a token renewal — by
+/// this tab or another one sharing the refresh cookie — keeps the
+/// connection, while a sign-out or a revoked device (a row revoked with
+/// no successor) or an expired refresh token ends it.
 #[derive(Clone, Debug)]
 pub struct AccessSession {
     hash: String,
@@ -331,15 +339,25 @@ impl AccessSession {
         Self { hash: hmac_token(hmac_key, access_token) }
     }
 
-    /// False once the session is signed out, revoked (device removed,
-    /// token rotated by a refresh) or its access token expired.
+    /// False once the sign-in is over (see the type doc).
     pub async fn is_live(&self, pool: &PgPool) -> Result<bool, AppError> {
         let live: Option<bool> = sqlx::query_scalar(
-            "SELECT revoked_at IS NULL AND access_expires_at > now()
-             FROM sessions WHERE access_token_hash = $1",
+            "WITH RECURSIVE chain AS (
+                 SELECT user_id, device_id, revoked_at, refresh_expires_at, 0 AS depth
+                 FROM sessions WHERE access_token_hash = $1
+                 UNION ALL
+                 SELECT s.user_id, s.device_id, s.revoked_at, s.refresh_expires_at, c.depth + 1
+                 FROM chain c
+                 JOIN sessions s
+                   ON s.user_id = c.user_id
+                  AND s.device_id IS NOT DISTINCT FROM c.device_id
+                  AND s.created_at = c.revoked_at
+                 WHERE c.depth < 100000
+             )
+             SELECT bool_or(revoked_at IS NULL AND refresh_expires_at > now()) FROM chain",
         )
         .bind(&self.hash)
-        .fetch_optional(pool)
+        .fetch_one(pool)
         .await
         .map_err(|e| AppError::internal("session lookup", e))?;
         Ok(live.unwrap_or(false))
