@@ -179,10 +179,20 @@ impl LiveDocs {
             .get_or_try_init(|| Room::open(pool.clone(), page_id, self.config.clone()))
             .await
             .cloned();
-        if opened.is_err() {
-            self.leave(page_id).await;
+        match opened {
+            // A closed room (page deleted for good, or a document that
+            // became unusable) takes nobody new: it is dropped once its
+            // last peer is out.
+            Ok(room) if room.is_closed() => {
+                self.leave(page_id).await;
+                Err(AppError::NotFound("Block not found".into()))
+            }
+            Err(e) => {
+                self.leave(page_id).await;
+                Err(e)
+            }
+            ok => ok,
         }
-        opened
     }
 
     /// Detach a peer. The last one out saves, and the room is dropped
@@ -587,7 +597,9 @@ impl Room {
         let (updates, authors, body, changes, full, now) = {
             let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
-            if pending.updates.is_empty() {
+            // Closed: the page is gone, or the document is unusable
+            // (its peers resend their edits to the next room).
+            if pending.updates.is_empty() || self.is_closed() {
                 return Ok(());
             }
             let txn = state.doc().transact();
