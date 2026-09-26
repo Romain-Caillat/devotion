@@ -16,6 +16,7 @@ pub mod import_markdown;
 pub mod import_service;
 pub mod import_source;
 pub mod import_table;
+pub mod outbound_http;
 pub mod pagination;
 pub mod permission_service;
 pub mod semantic_index_service;
