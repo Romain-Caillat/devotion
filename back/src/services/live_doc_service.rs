@@ -1,0 +1,661 @@
+//! editor/anchor-live-editing-server-side — the server holds the
+//! reference copy of every page body being edited live.
+//!
+//! **One write source.** Once a page has a live document (a row in
+//! `page_live_doc_updates`), its body changes only through that
+//! document: editors send Yjs updates over the WebSocket, and every
+//! other writer (a REST `content` PATCH, an import, a history restore
+//! sent over REST, a client pushing what it typed offline) is turned
+//! into a Yjs update applied to the same document. `blocks.properties
+//! .content` is *derived*: each save window writes the document's
+//! updates and the body read back from it in one transaction, with the
+//! page history recorded as before.
+//!
+//! **What a REST `content` PATCH does on a live page.** It is applied
+//! as a patch of the document: blocks equal on both sides are left
+//! alone (concurrent edits inside them survive), a changed paragraph
+//! is patched character by character, anything else is replaced.
+//! Between two writers touching the *same* block, the REST writer's
+//! version of that block wins. A page never edited live keeps the
+//! plain write path; its first opening converts the stored body once.
+//!
+//! **Rooms.** One in-memory room per page with at least one peer (an
+//! open editor, or a REST write in progress). Opening a room loads the
+//! stored updates under the page's row lock, or seeds the document
+//! from the stored body — deterministically, never from whichever
+//! client arrives first. The last peer out saves and drops the room;
+//! a room is only dropped with nothing left to save, so the next one
+//! always loads everything.
+//!
+//! **Permissions** are those of the page: joining takes write access,
+//! and it is checked again before every incoming change and every few
+//! seconds, so a revoked editor is disconnected.
+
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::Duration;
+
+use dashmap::DashMap;
+use futures_util::{Sink, SinkExt, Stream, StreamExt};
+use serde_json::Value as Json;
+use sqlx::PgPool;
+use tokio::sync::broadcast;
+use uuid::Uuid;
+use yrs::sync::{Awareness, AwarenessUpdate, Message, SyncMessage};
+use yrs::updates::decoder::Decode;
+use yrs::updates::encoder::Encode;
+use yrs::{ReadTxn, StateVector, TextRef, Transact, Update};
+
+use crate::db::blocks::{self, BlockRow};
+use crate::db::live_docs;
+use crate::error::AppError;
+use crate::services::auth::CallerIdentity;
+use crate::services::history_service;
+use crate::services::live_doc_convert as convert;
+use crate::services::permission_service::{self, PermissionGraph, Relation};
+use devotion_shared::models::block::BlockType;
+
+/// Tuning of the live documents.
+#[derive(Clone, Debug)]
+pub struct LiveConfig {
+    /// How long typing accumulates before it is saved.
+    pub save_delay: Duration,
+    /// Past this many stored updates, a page's rows are merged into one.
+    pub compact_after: i64,
+    /// How often a connected peer's write access is checked again.
+    pub recheck_every: Duration,
+}
+
+impl Default for LiveConfig {
+    fn default() -> Self {
+        Self {
+            save_delay: Duration::from_secs(1),
+            compact_after: 64,
+            recheck_every: Duration::from_secs(5),
+        }
+    }
+}
+
+/// Who is on the other end of a connection, and how to check they may
+/// still write.
+#[derive(Clone)]
+pub struct Peer {
+    pub caller: CallerIdentity,
+    pub graph: Arc<PermissionGraph>,
+}
+
+impl Peer {
+    async fn may_write(&self, page_id: Uuid) -> bool {
+        permission_service::ensure_role(&self.graph, &self.caller, page_id, Relation::Editor)
+            .await
+            .is_ok()
+    }
+}
+
+/// The registry of open rooms. The server uses [`LiveDocs::global`];
+/// tests build their own to play a restarted server.
+pub struct LiveDocs {
+    rooms: DashMap<Uuid, Arc<Slot>>,
+    config: LiveConfig,
+}
+
+struct Slot {
+    peers: AtomicUsize,
+    room: tokio::sync::OnceCell<Arc<Room>>,
+}
+
+impl LiveDocs {
+    pub fn new(config: LiveConfig) -> Self {
+        Self { rooms: DashMap::new(), config }
+    }
+
+    /// The server's registry.
+    pub fn global() -> &'static LiveDocs {
+        static GLOBAL: OnceLock<LiveDocs> = OnceLock::new();
+        GLOBAL.get_or_init(|| LiveDocs::new(LiveConfig::default()))
+    }
+
+    #[allow(dead_code)] // integration tests
+    pub fn is_open(&self, page_id: Uuid) -> bool {
+        self.rooms.contains_key(&page_id)
+    }
+
+    /// Attach a peer to the page's room, opening it if needed. Every
+    /// successful `join` must be paired with a `leave`.
+    pub async fn join(&self, pool: &PgPool, page_id: Uuid) -> Result<Arc<Room>, AppError> {
+        // Counted under the shard lock, so a concurrent last `leave`
+        // cannot drop the room between lookup and increment.
+        let slot = {
+            let entry = self.rooms.entry(page_id).or_insert_with(|| {
+                Arc::new(Slot { peers: AtomicUsize::new(0), room: tokio::sync::OnceCell::new() })
+            });
+            entry.peers.fetch_add(1, Ordering::SeqCst);
+            entry.clone()
+        };
+        let opened = slot
+            .room
+            .get_or_try_init(|| Room::open(pool.clone(), page_id, self.config.clone()))
+            .await
+            .cloned();
+        if opened.is_err() {
+            self.leave(page_id).await;
+        }
+        opened
+    }
+
+    /// Detach a peer. The last one out saves, and the room is dropped
+    /// once nothing is left to save.
+    pub async fn leave(&self, page_id: Uuid) {
+        let Some(slot) = self.rooms.get(&page_id).map(|s| s.clone()) else {
+            return;
+        };
+        if slot.peers.fetch_sub(1, Ordering::SeqCst) != 1 {
+            return;
+        }
+        let Some(room) = slot.room.get() else {
+            self.rooms
+                .remove_if(&page_id, |_, s| Arc::ptr_eq(s, &slot) && s.peers.load(Ordering::SeqCst) == 0);
+            return;
+        };
+        let _saving = room.save_lock.lock().await;
+        if let Err(e) = room.save_locked().await {
+            tracing::warn!(%page_id, "live document not saved on close: {e:?}");
+        }
+        // Removed under the save lock and only when nothing is pending:
+        // a room opened right after must find everything in the database.
+        let drained = room.pending_is_empty() || room.is_closed();
+        self.rooms.remove_if(&page_id, |_, s| {
+            Arc::ptr_eq(s, &slot) && s.peers.load(Ordering::SeqCst) == 0 && drained
+        });
+    }
+
+    /// Save now whatever an open room has not saved yet (no-op when
+    /// the page is not open). For readers that copy a body.
+    pub async fn save_if_open(&self, page_id: Uuid) -> Result<(), AppError> {
+        let room = self.rooms.get(&page_id).and_then(|s| s.room.get().cloned());
+        match room {
+            Some(room) => room.save().await,
+            None => Ok(()),
+        }
+    }
+
+    /// A body written by anything else than a live editor (REST PATCH,
+    /// import). See the module doc for what it does on a live page.
+    pub async fn write_body(
+        &self,
+        pool: &PgPool,
+        page_id: Uuid,
+        nodes: &[Json],
+        author: Uuid,
+    ) -> Result<BlockRow, AppError> {
+        let mut tx = pool.begin().await?;
+        let before = blocks::lock_block_in_tx(&mut tx, page_id, BlockType::Page).await?;
+        if !live_docs::has_any_in_tx(&mut tx, page_id).await? {
+            // Never edited live: the stored body is the reference; the
+            // first opening converts it (under this same row lock).
+            let updated = blocks::merge_block_properties_in_tx(
+                &mut tx,
+                page_id,
+                serde_json::json!({ "content": nodes }),
+            )
+            .await?;
+            history_service::record_in_tx(&mut tx, &before, &updated.properties, author).await?;
+            tx.commit().await?;
+            return Ok(updated);
+        }
+        tx.rollback().await?;
+        let room = self.join(pool, page_id).await?;
+        room.patch_body(author, nodes);
+        let saved = room.save().await;
+        self.leave(page_id).await;
+        saved?;
+        blocks::get_block(pool, page_id).await
+    }
+
+    /// Merge a Yjs update into the page's document and save it before
+    /// returning: what a client typed offline, or everything it holds
+    /// when it needs its edits stored now. Idempotent: an update the
+    /// server already has changes nothing.
+    pub async fn push_update(
+        &self,
+        pool: &PgPool,
+        page_id: Uuid,
+        update: &[u8],
+        author: Uuid,
+    ) -> Result<(), AppError> {
+        let unreadable = || AppError::ValidationError("Not a document update".into());
+        if Update::decode_v1(update).is_err() {
+            return Err(unreadable());
+        }
+        let room = self.join(pool, page_id).await?;
+        room.apply(SERVER_ORIGIN, Some(author), update);
+        let saved = room.save().await;
+        self.leave(page_id).await;
+        saved
+    }
+
+    /// Run one live-editing connection until it ends. Speaks y-sync:
+    /// the server opens with its state vector, so a reconnecting client
+    /// answers with everything it typed offline.
+    pub async fn serve<Si, St, E>(
+        &self,
+        pool: &PgPool,
+        page_id: Uuid,
+        peer: Peer,
+        mut sink: Si,
+        mut stream: St,
+    ) -> Result<(), AppError>
+    where
+        Si: Sink<Vec<u8>> + Unpin,
+        St: Stream<Item = Result<Vec<u8>, E>> + Unpin,
+    {
+        if !peer.may_write(page_id).await {
+            return Err(AppError::NotFound("Block not found".into()));
+        }
+        let room = self.join(pool, page_id).await?;
+        run_peer(&room, &peer, &mut sink, &mut stream, &self.config).await;
+        self.leave(page_id).await;
+        Ok(())
+    }
+}
+
+/// Origin of a change applied by the server itself (not a connection).
+const SERVER_ORIGIN: u64 = 0;
+
+fn next_peer_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// A message for the room's connections; `from` is skipped on send.
+#[derive(Clone)]
+struct Outgoing {
+    from: u64,
+    msg: Arc<Vec<u8>>,
+}
+
+#[derive(Default)]
+struct Pending {
+    updates: Vec<Vec<u8>>,
+    authors: Vec<Uuid>,
+}
+
+/// Who is applying a change right now (read by the update observer,
+/// which runs inside the apply).
+#[derive(Default, Clone, Copy)]
+struct Origin {
+    peer: u64,
+    author: Option<Uuid>,
+}
+
+/// One page being edited live.
+pub struct Room {
+    page_id: Uuid,
+    pool: PgPool,
+    config: LiveConfig,
+    state: Mutex<Awareness>,
+    root: TextRef,
+    origin: Mutex<Origin>,
+    pending: Mutex<Pending>,
+    save_scheduled: AtomicBool,
+    save_lock: tokio::sync::Mutex<()>,
+    out: broadcast::Sender<Outgoing>,
+    closed: tokio::sync::watch::Sender<bool>,
+    _doc_sub: yrs::Subscription,
+}
+
+// The awareness (and the document it owns) is only touched under
+// `state`; the root handle is only used under it too.
+unsafe impl Send for Room {}
+unsafe impl Sync for Room {}
+
+impl Room {
+    async fn open(pool: PgPool, page_id: Uuid, config: LiveConfig) -> Result<Arc<Room>, AppError> {
+        let mut tx = pool.begin().await?;
+        let row = live_docs::lock_row_in_tx(&mut tx, page_id)
+            .await?
+            .filter(|r| r.alive && r.block_type == BlockType::Page)
+            .ok_or_else(|| AppError::NotFound("Block not found".into()))?;
+        let mut stored = live_docs::list_in_tx(&mut tx, page_id).await?;
+        if stored.is_empty() {
+            let seed = convert::seed_update(page_id, row.properties.get("content"));
+            live_docs::append_in_tx(&mut tx, page_id, &seed).await?;
+            stored.push(seed);
+        }
+        tx.commit().await?;
+
+        let doc = convert::new_doc(None);
+        let root = convert::root(&doc);
+        {
+            let mut txn = doc.transact_mut();
+            for bytes in &stored {
+                let update = Update::decode_v1(bytes)
+                    .map_err(|e| AppError::internal("stored live document update unreadable", e))?;
+                txn.apply_update(update);
+            }
+        }
+        let (out, _) = broadcast::channel(512);
+        let (closed, _) = tokio::sync::watch::channel(false);
+        Ok(Arc::new_cyclic(|weak: &Weak<Room>| {
+            let weak = weak.clone();
+            let sub = doc
+                .observe_update_v1(move |_txn, event| {
+                    if let Some(room) = weak.upgrade() {
+                        room.on_update(event.update.clone());
+                    }
+                })
+                .expect("fresh document is not borrowed");
+            Room {
+                page_id,
+                pool,
+                config,
+                state: Mutex::new(Awareness::new(doc)),
+                root,
+                origin: Mutex::new(Origin::default()),
+                pending: Mutex::new(Pending::default()),
+                save_scheduled: AtomicBool::new(false),
+                save_lock: tokio::sync::Mutex::new(()),
+                out,
+                closed,
+                _doc_sub: sub,
+            }
+        }))
+    }
+
+    /// Runs inside every change of the document.
+    fn on_update(self: Arc<Self>, update: Vec<u8>) {
+        let origin = *self.origin.lock().unwrap();
+        let msg = Message::Sync(SyncMessage::Update(update.clone())).encode_v1();
+        let _ = self.out.send(Outgoing { from: origin.peer, msg: Arc::new(msg) });
+        {
+            let mut pending = self.pending.lock().unwrap();
+            pending.updates.push(update);
+            if let Some(author) = origin.author
+                && !pending.authors.contains(&author)
+            {
+                pending.authors.push(author);
+            }
+        }
+        self.schedule_save();
+    }
+
+    fn schedule_save(self: Arc<Self>) {
+        if self.save_scheduled.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            self.save_scheduled.store(false, Ordering::SeqCst);
+            return;
+        };
+        let weak = Arc::downgrade(&self);
+        let delay = self.config.save_delay;
+        handle.spawn(async move {
+            tokio::time::sleep(delay).await;
+            let Some(room) = weak.upgrade() else { return };
+            room.save_scheduled.store(false, Ordering::SeqCst);
+            if let Err(e) = room.save().await {
+                tracing::warn!(page_id = %room.page_id, "live document save failed, retrying: {e:?}");
+                room.clone().schedule_save();
+            }
+        });
+    }
+
+    /// Apply a change made by `peer` (credited to `author`). False when
+    /// the bytes are not an update.
+    fn apply(&self, peer: u64, author: Option<Uuid>, update: &[u8]) -> bool {
+        let Ok(update) = Update::decode_v1(update) else { return false };
+        let state = self.state.lock().unwrap();
+        *self.origin.lock().unwrap() = Origin { peer, author };
+        state.doc().transact_mut().apply_update(update);
+        *self.origin.lock().unwrap() = Origin::default();
+        true
+    }
+
+    /// Make the document hold `nodes` (see the module doc).
+    fn patch_body(&self, author: Uuid, nodes: &[Json]) {
+        let state = self.state.lock().unwrap();
+        *self.origin.lock().unwrap() = Origin { peer: SERVER_ORIGIN, author: Some(author) };
+        {
+            let mut txn = state.doc().transact_mut();
+            convert::patch_body(&mut txn, &self.root, nodes);
+        }
+        *self.origin.lock().unwrap() = Origin::default();
+    }
+
+    /// The body as the document holds it now.
+    #[allow(dead_code)] // integration tests
+    pub fn body(&self) -> Vec<Json> {
+        let state = self.state.lock().unwrap();
+        let txn = state.doc().transact();
+        convert::read_body(&txn, &self.root)
+    }
+
+    fn pending_is_empty(&self) -> bool {
+        self.pending.lock().unwrap().updates.is_empty()
+    }
+
+    fn is_closed(&self) -> bool {
+        *self.closed.borrow()
+    }
+
+    /// Store what is pending: the updates, the body derived from them
+    /// and the page history, in one transaction.
+    pub async fn save(&self) -> Result<(), AppError> {
+        let _saving = self.save_lock.lock().await;
+        self.save_locked().await
+    }
+
+    async fn save_locked(&self) -> Result<(), AppError> {
+        // Taken together under the document lock: the derived body is
+        // exactly the state of the updates being stored.
+        let (updates, authors, body, full) = {
+            let state = self.state.lock().unwrap();
+            let mut pending = self.pending.lock().unwrap();
+            if pending.updates.is_empty() {
+                return Ok(());
+            }
+            let txn = state.doc().transact();
+            let body = convert::read_body(&txn, &self.root);
+            let full = txn.encode_state_as_update_v1(&StateVector::default());
+            let taken = std::mem::take(&mut *pending);
+            (taken.updates, taken.authors, body, full)
+        };
+        match self.persist(&updates, &authors, body, &full).await {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                // Put them back in front of anything newer.
+                let mut pending = self.pending.lock().unwrap();
+                let newer = std::mem::replace(&mut pending.updates, updates);
+                pending.updates.extend(newer);
+                for a in authors {
+                    if !pending.authors.contains(&a) {
+                        pending.authors.push(a);
+                    }
+                }
+                Err(e)
+            }
+        }
+    }
+
+    async fn persist(
+        &self,
+        updates: &[Vec<u8>],
+        authors: &[Uuid],
+        body: Vec<Json>,
+        full: &[u8],
+    ) -> Result<(), AppError> {
+        let refs: Vec<&[u8]> = updates.iter().map(Vec::as_slice).collect();
+        let merged = yrs::merge_updates_v1(&refs)
+            .map_err(|e| AppError::internal("live document updates could not be merged", e))?;
+        let mut tx = self.pool.begin().await?;
+        let Some(before) = live_docs::lock_row_in_tx(&mut tx, self.page_id).await? else {
+            // Deleted for good: nothing left to save into.
+            self.close();
+            return Ok(());
+        };
+        live_docs::append_in_tx(&mut tx, self.page_id, &merged).await?;
+        if live_docs::count_in_tx(&mut tx, self.page_id).await? > self.config.compact_after {
+            live_docs::replace_all_in_tx(&mut tx, self.page_id, full).await?;
+        }
+        let body = Json::Array(body);
+        if before.properties.get("content") != Some(&body) {
+            let after = live_docs::set_content_in_tx(&mut tx, self.page_id, &body).await?;
+            history_service::record_by_in_tx(&mut tx, &before, &after.properties, authors).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Disconnect everyone (the page is gone).
+    fn close(&self) {
+        let _ = self.closed.send(true);
+    }
+}
+
+async fn send<Si: Sink<Vec<u8>> + Unpin>(sink: &mut Si, msg: Vec<u8>) -> bool {
+    sink.send(msg).await.is_ok()
+}
+
+/// One connection, until it closes, is revoked or the page is deleted.
+async fn run_peer<Si, St, E>(room: &Arc<Room>, peer: &Peer, sink: &mut Si, stream: &mut St, config: &LiveConfig)
+where
+    Si: Sink<Vec<u8>> + Unpin,
+    St: Stream<Item = Result<Vec<u8>, E>> + Unpin,
+{
+    let id = next_peer_id();
+    let author = peer.caller.subject_id;
+    let mut out = room.out.subscribe();
+    let mut closed = room.closed.subscribe();
+    let mut my_clients: HashSet<u64> = HashSet::new();
+
+    let opening = {
+        let state = room.state.lock().unwrap();
+        let sv = state.doc().transact().state_vector();
+        let mut msgs = vec![Message::Sync(SyncMessage::SyncStep1(sv)).encode_v1()];
+        if let Ok(update) = state.update()
+            && !update.clients.is_empty()
+        {
+            msgs.push(Message::Awareness(update).encode_v1());
+        }
+        msgs
+    };
+    for msg in opening {
+        if !send(sink, msg).await {
+            return;
+        }
+    }
+
+    let mut recheck = tokio::time::interval(config.recheck_every);
+    recheck.tick().await;
+    loop {
+        tokio::select! {
+            incoming = stream.next() => {
+                let Some(Ok(bytes)) = incoming else { break };
+                let Ok(msg) = Message::decode_v1(&bytes) else { break };
+                let reply = match msg {
+                    Message::Sync(SyncMessage::SyncStep1(sv)) => {
+                        let state = room.state.lock().unwrap();
+                        let update = state.doc().transact().encode_state_as_update_v1(&sv);
+                        Some(Message::Sync(SyncMessage::SyncStep2(update)).encode_v1())
+                    }
+                    Message::Sync(SyncMessage::SyncStep2(bytes) | SyncMessage::Update(bytes)) => {
+                        // Checked before every change: a peer whose
+                        // write access was revoked is cut off.
+                        if !peer.may_write(room.page_id).await {
+                            break;
+                        }
+                        if !room.apply(id, Some(author), &bytes) {
+                            break;
+                        }
+                        None
+                    }
+                    Message::Awareness(update) => {
+                        my_clients.extend(update.clients.keys().copied());
+                        apply_awareness(room, id, update);
+                        None
+                    }
+                    Message::AwarenessQuery => {
+                        let state = room.state.lock().unwrap();
+                        state.update().ok().map(|u| Message::Awareness(u).encode_v1())
+                    }
+                    Message::Auth(_) | Message::Custom(..) => None,
+                };
+                if let Some(reply) = reply
+                    && !send(sink, reply).await
+                {
+                    break;
+                }
+            }
+            msg = out.recv() => match msg {
+                Ok(Outgoing { from, msg }) => {
+                    if from != id && !send(sink, (*msg).clone()).await {
+                        break;
+                    }
+                }
+                // Too far behind to catch up message by message: drop
+                // the connection, the client resyncs on reconnect.
+                Err(_) => break,
+            },
+            _ = recheck.tick() => {
+                if !peer.may_write(room.page_id).await {
+                    break;
+                }
+            }
+            _ = closed.changed() => break,
+        }
+    }
+    let _ = sink.close().await;
+    remove_awareness(room, id, &my_clients);
+}
+
+fn apply_awareness(room: &Room, from: u64, update: AwarenessUpdate) {
+    let clients: Vec<u64> = update.clients.keys().copied().collect();
+    let mut state = room.state.lock().unwrap();
+    if state.apply_update(update).is_err() {
+        return;
+    }
+    if let Ok(update) = state.update_with_clients(clients) {
+        let _ = room.out.send(Outgoing { from, msg: Arc::new(Message::Awareness(update).encode_v1()) });
+    }
+}
+
+/// A closed connection's cursors disappear for the others.
+fn remove_awareness(room: &Room, from: u64, clients: &HashSet<u64>) {
+    if clients.is_empty() {
+        return;
+    }
+    let mut state = room.state.lock().unwrap();
+    for client in clients {
+        state.remove_state(*client);
+    }
+    if let Ok(update) = state.update_with_clients(clients.iter().copied()) {
+        let _ = room.out.send(Outgoing { from, msg: Arc::new(Message::Awareness(update).encode_v1()) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_config_saves_within_a_few_seconds() {
+        let c = LiveConfig::default();
+        assert!(c.save_delay <= Duration::from_secs(2));
+        assert!(c.compact_after > 1);
+    }
+
+    #[test]
+    fn peer_ids_are_never_the_server_origin() {
+        assert_ne!(next_peer_id(), SERVER_ORIGIN);
+    }
+}
+
+#[allow(dead_code)]
+fn _assert_send(pool: PgPool, peer: Peer) {
+    fn is_send<T: Send>(_: T) {}
+    is_send(LiveDocs::global().push_update(&pool, Uuid::nil(), &[], Uuid::nil()));
+    is_send(LiveDocs::global().write_body(&pool, Uuid::nil(), &[], Uuid::nil()));
+    let stream = futures_util::stream::empty::<Result<Vec<u8>, std::io::Error>>();
+    is_send(LiveDocs::global().serve(&pool, Uuid::nil(), peer, futures_util::sink::drain(), stream));
+}

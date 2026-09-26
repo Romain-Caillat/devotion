@@ -75,6 +75,25 @@ pub async fn update_block(
     Ok(ok(block))
 }
 
+/// editor/anchor-live-editing-server-side — merge a Yjs update (raw
+/// bytes) into the page's live document and store it before answering:
+/// an editor that must know its edits are saved (before a restore, or
+/// a database marker), or one sending what it typed offline. Replaying
+/// an update the server already holds changes nothing.
+pub async fn push_live_state(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    access: Access,
+    body: axum::body::Bytes,
+) -> Result<impl IntoResponse, AppError> {
+    let author = access.user_id()?;
+    access.write(id).await?;
+    crate::services::live_doc_service::LiveDocs::global()
+        .push_update(&pool, id, &body, author)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn delete_block(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,

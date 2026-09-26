@@ -4,7 +4,7 @@
 //! `services::live_doc_service`.
 //!
 //! Every writer here takes a transaction that already holds the page's
-//! row lock (see migration 030 for why).
+//! row lock (see migration 032 for why).
 
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
@@ -76,25 +76,38 @@ pub async fn replace_all_in_tx(
     append_in_tx(tx, page_id, data).await
 }
 
-/// Alive children of `parent_id` whose type is one of `types`, in
-/// sidebar order: `(id, title)`.
-pub async fn list_children_in_tx(
+pub async fn count_in_tx(
     tx: &mut Transaction<'_, Postgres>,
-    parent_id: Uuid,
-    types: &[&str],
-) -> Result<Vec<(Uuid, Option<String>)>, AppError> {
-    let types: Vec<String> = types.iter().map(|t| t.to_string()).collect();
-    let rows = sqlx::query_as(
+    page_id: Uuid,
+) -> Result<i64, AppError> {
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM page_live_doc_updates WHERE page_id = $1")
+        .bind(page_id)
+        .fetch_one(&mut **tx)
+        .await?;
+    Ok(n)
+}
+
+/// Write the derived body (`properties.content`) of a locked page,
+/// keeping every other key. Unlike `blocks::merge_block_properties_in_tx`
+/// it also writes a trashed page: what is typed into a page someone
+/// else just trashed is kept, and is there again when it is restored.
+pub async fn set_content_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    page_id: Uuid,
+    content: &serde_json::Value,
+) -> Result<BlockRow, AppError> {
+    let row = sqlx::query_as::<_, BlockRow>(
         r#"
-        SELECT id, properties->>'title'
-        FROM blocks
-        WHERE parent_id = $1 AND alive = true AND type = ANY($2)
-        ORDER BY sort_order, id
+        UPDATE blocks
+        SET properties = properties || jsonb_build_object('content', $2::jsonb),
+            version = version + 1
+        WHERE id = $1
+        RETURNING *
         "#,
     )
-    .bind(parent_id)
-    .bind(&types)
-    .fetch_all(&mut **tx)
+    .bind(page_id)
+    .bind(content)
+    .fetch_one(&mut **tx)
     .await?;
-    Ok(rows)
+    Ok(row)
 }

@@ -30,9 +30,6 @@ pub enum AppError {
     /// access/rate-limit-sign-in — too many failed attempts at a
     /// credential; retry after this many seconds (429 + `Retry-After`).
     TooManyRequests { retry_after_secs: u64 },
-    /// 409 — the write collides with the object's current state. The
-    /// body string IS the structured code (`PAGE_OPEN_FOR_LIVE_EDITING`).
-    Conflict(String),
 }
 
 /// Parsed details extracted from a validation-error message. The
@@ -243,10 +240,6 @@ impl IntoResponse for AppError {
             AppError::Forbidden(code) => (
                 StatusCode::FORBIDDEN,
                 json!({ "error": { "code": code, "message": "Insufficient role." } }),
-            ),
-            AppError::Conflict(code) => (
-                StatusCode::CONFLICT,
-                json!({ "error": { "code": code, "message": "The object changed; reload it." } }),
             ),
             AppError::TooManyRequests { retry_after_secs } => {
                 // The seconds are in the body too: a cross-origin client

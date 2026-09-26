@@ -453,11 +453,6 @@ fn is_low_surrogate(u: Option<u16>) -> bool {
     matches!(u, Some(0xDC00..=0xDFFF))
 }
 
-/// Plain text of the body, for tests and logs.
-pub fn plain_text<T: ReadTxn>(txn: &T, root: &TextRef) -> String {
-    root.get_string(txn)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

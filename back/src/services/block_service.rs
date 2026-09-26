@@ -1,6 +1,6 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
-use crate::services::history_service;
+use crate::services::{history_service, live_doc_service};
 use crate::services::permission_service::{self, PermissionGraph};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
@@ -127,7 +127,37 @@ pub async fn update_block_properties(
         validate_type_constraints(obj, &block)?;
         validate_field_values(obj)?;
     }
-    if block.block_type != BlockType::Page || !history_service::touches_history(&properties) {
+    // editor/anchor-live-editing-server-side — a page body has one
+    // write source: its live document once it has one
+    // (`live_doc_service::LiveDocs::write_body`). The other keys take
+    // the ordinary path first.
+    if block.block_type == BlockType::Page
+        && let Some(content) = properties.get("content").cloned()
+    {
+        let mut others = properties;
+        if let Some(obj) = others.as_object_mut() {
+            obj.remove("content");
+        }
+        if others.as_object().is_some_and(|o| !o.is_empty()) {
+            write_page_properties(pool, id, others, author).await?;
+        }
+        let nodes = content.as_array().cloned().unwrap_or_default();
+        return live_doc_service::LiveDocs::global().write_body(pool, id, &nodes, author).await;
+    }
+    if block.block_type != BlockType::Page {
+        return blocks::merge_block_properties(pool, id, properties).await;
+    }
+    write_page_properties(pool, id, properties, author).await
+}
+
+/// A page's properties other than its body.
+async fn write_page_properties(
+    pool: &PgPool,
+    id: Uuid,
+    properties: serde_json::Value,
+    author: Uuid,
+) -> Result<BlockRow, AppError> {
+    if !history_service::touches_history(&properties) {
         return blocks::merge_block_properties(pool, id, properties).await;
     }
     // editor/restore-page-history — the write and its version commit
@@ -1023,6 +1053,8 @@ pub async fn duplicate_page(
     created_by: Uuid,
     permission_graph: &PermissionGraph,
 ) -> Result<BlockRow, AppError> {
+    // The copy takes the body as stored: store what is still being typed.
+    live_doc_service::LiveDocs::global().save_if_open(id).await?;
     let original = blocks::get_block(pool, id).await?;
     if original.block_type != BlockType::Page {
         return Err(AppError::ValidationError(
