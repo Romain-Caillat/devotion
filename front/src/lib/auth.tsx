@@ -16,6 +16,7 @@ import {
   refreshRequest,
   registerAuthBridge,
   type AuthUser,
+  type LoginResponse,
 } from './api'
 import { resetReadableBlocks } from './readableBlocks'
 import { setSaveQueueUser } from './saveQueue'
@@ -32,6 +33,9 @@ interface AuthState {
 interface AuthContextValue extends AuthState {
   isAuthenticated: boolean
   login: (email: string, password: string) => Promise<void>
+  /** access/sign-in-without-password — take over a session another
+   *  sign-in path (a passkey) already opened on the server. */
+  adoptSession: (res: LoginResponse) => void
   logout: () => Promise<void>
 }
 
@@ -99,6 +103,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw err
       }
     },
+    [setSession],
+  )
+
+  const adoptSession = useCallback(
+    (res: LoginResponse) => setSession(res.user, res.access_token),
     [setSession],
   )
 
@@ -220,9 +229,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ...state,
       isAuthenticated: state.user !== null,
       login,
+      adoptSession,
       logout,
     }),
-    [state, login, logout],
+    [state, login, adoptSession, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

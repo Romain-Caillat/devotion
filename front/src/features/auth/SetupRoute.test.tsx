@@ -2,27 +2,41 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 
-const loginMock = vi.fn()
+const adoptSession = vi.fn()
 vi.mock('@/lib/auth', () => ({
   useAuth: () => ({
     user: null,
     isAuthenticating: false,
     isAuthenticated: false,
     error: null,
-    login: loginMock,
+    login: vi.fn(),
+    adoptSession,
     logout: vi.fn(),
   }),
 }))
 
 const getSetupStatus = vi.fn()
-const completeSetupRequest = vi.fn()
+const beginSetupRequest = vi.fn()
+const finishSetupRequest = vi.fn()
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return {
     ApiError: actual.ApiError,
     tooManyAttemptsMessage: actual.tooManyAttemptsMessage,
     getSetupStatus: (...a: unknown[]) => getSetupStatus(...a),
-    completeSetupRequest: (...a: unknown[]) => completeSetupRequest(...a),
+    beginSetupRequest: (...a: unknown[]) => beginSetupRequest(...a),
+    finishSetupRequest: (...a: unknown[]) => finishSetupRequest(...a),
+  }
+})
+
+const createPasskey = vi.fn()
+let supported = true
+vi.mock('@/lib/webauthn', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/webauthn')>()
+  return {
+    ...actual,
+    passkeysSupported: () => supported,
+    createPasskey: (...a: unknown[]) => createPasskey(...a),
   }
 })
 
@@ -47,66 +61,96 @@ function fill(label: RegExp, value: string) {
 }
 
 beforeEach(() => {
-  loginMock.mockReset()
+  adoptSession.mockReset()
   getSetupStatus.mockReset()
-  completeSetupRequest.mockReset()
-  getSetupStatus.mockResolvedValue({ needs_setup: true })
+  beginSetupRequest.mockReset()
+  finishSetupRequest.mockReset()
+  createPasskey.mockReset()
+  supported = true
+  getSetupStatus.mockResolvedValue({ needs_setup: true, passkeys: true })
 })
 
-describe('SetupRoute (platform/deploy-self-hosted)', () => {
-  it('prefills the code from the link, creates the owner and signs in', async () => {
-    completeSetupRequest.mockResolvedValue({ user: { id: 'u', email: 'me@example.com' } })
-    loginMock.mockResolvedValue(undefined)
+const session = {
+  user: { id: 'u', email: 'me@example.com' },
+  access_token: 'a',
+  refresh_token: 'r',
+  access_expires_at: '2026-01-01T00:00:00Z',
+}
+
+function submit() {
+  fireEvent.click(screen.getByRole('button', { name: /create the owner account/i }))
+}
+
+describe('SetupRoute (platform/deploy-self-hosted, access/sign-in-without-password)', () => {
+  it('prefills the code, creates the owner with a passkey and lands signed in', async () => {
+    beginSetupRequest.mockResolvedValue({ ceremonyId: 'c1', options: { publicKey: {} } })
+    createPasskey.mockResolvedValue({ id: 'cred' })
+    finishSetupRequest.mockResolvedValue(session)
     renderAt('/setup?token=abc123')
     expect(screen.getByLabelText(/setup code/i)).toHaveValue('abc123')
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument()
     fill(/^email/i, 'me@example.com')
-    fill(/^password/i, 'long enough pw')
-    fill(/confirm password/i, 'long enough pw')
-    fireEvent.click(screen.getByRole('button', { name: /create the owner account/i }))
+    submit()
     await waitFor(() => expect(screen.getByText('home')).toBeInTheDocument())
-    expect(completeSetupRequest).toHaveBeenCalledWith('abc123', 'me@example.com', 'long enough pw')
-    expect(loginMock).toHaveBeenCalledWith('me@example.com', 'long enough pw')
+    expect(beginSetupRequest).toHaveBeenCalledWith('abc123', 'me@example.com')
+    expect(finishSetupRequest).toHaveBeenCalledWith('c1', { id: 'cred' })
+    expect(adoptSession).toHaveBeenCalledWith(session)
   })
 
-  it('refuses mismatched passwords without calling the server', async () => {
+  it('a closed passkey prompt creates nothing and says how to retry', async () => {
+    beginSetupRequest.mockResolvedValue({ ceremonyId: 'c1', options: { publicKey: {} } })
+    createPasskey.mockRejectedValue(Object.assign(new Error('x'), { name: 'NotAllowedError' }))
     renderAt('/setup?token=abc123')
     fill(/^email/i, 'me@example.com')
-    fill(/^password/i, 'long enough pw')
-    fill(/confirm password/i, 'something else')
-    fireEvent.click(screen.getByRole('button', { name: /create the owner account/i }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(/do not match/i)
-    expect(completeSetupRequest).not.toHaveBeenCalled()
+    submit()
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(/no passkey was created/i),
+    )
+    expect(finishSetupRequest).not.toHaveBeenCalled()
+    expect(adoptSession).not.toHaveBeenCalled()
   })
 
   it('explains a wrong setup code', async () => {
-    completeSetupRequest.mockRejectedValue(
+    beginSetupRequest.mockRejectedValue(
       new ApiError('Insufficient role.', 'INVALID_SETUP_TOKEN', undefined, 403),
     )
     renderAt('/setup')
     fill(/setup code/i, 'wrong')
     fill(/^email/i, 'me@example.com')
-    fill(/^password/i, 'long enough pw')
-    fill(/confirm password/i, 'long enough pw')
-    fireEvent.click(screen.getByRole('button', { name: /create the owner account/i }))
+    submit()
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent(/setup code is not valid/i),
     )
-    expect(loginMock).not.toHaveBeenCalled()
+    expect(createPasskey).not.toHaveBeenCalled()
   })
 
   it('access/rate-limit-sign-in — too many wrong codes says when to retry', async () => {
-    completeSetupRequest.mockRejectedValue(
+    beginSetupRequest.mockRejectedValue(
       new ApiError('Too many attempts. Try again later.', 'TOO_MANY_ATTEMPTS', undefined, 429, 30),
     )
     renderAt('/setup')
     fill(/setup code/i, 'wrong')
     fill(/^email/i, 'me@example.com')
-    fill(/^password/i, 'long enough pw')
-    fill(/confirm password/i, 'long enough pw')
-    fireEvent.click(screen.getByRole('button', { name: /create the owner account/i }))
+    submit()
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent(/try again in 30 seconds/i),
     )
+  })
+
+  it('a server without passkeys says so instead of failing later', async () => {
+    getSetupStatus.mockResolvedValue({ needs_setup: true, passkeys: false })
+    renderAt('/setup?token=abc123')
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(/cannot use passkeys/i),
+    )
+    expect(screen.getByRole('button', { name: /create the owner account/i })).toBeDisabled()
+  })
+
+  it('a browser without passkeys (plain http address) is told why', async () => {
+    supported = false
+    renderAt('/setup?token=abc123')
+    expect(screen.getByRole('alert')).toHaveTextContent(/https:\/\//i)
+    expect(screen.getByRole('button', { name: /create the owner account/i })).toBeDisabled()
   })
 
   it('sends an already set-up server to the login screen', async () => {
