@@ -26,7 +26,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `editor` | 1 | Fiabilité de la saisie, historique, découverte |
 | `dashboards` | 0 | Le tableau de bord devient l'écran d'accueil |
 | `access` | 3 | Connexion sans mot de passe, foyer, niveaux de chiffrement |
-| `global-query` | 1 | Chercher et voir à travers toutes les bases |
+| `global-query` | 0 | Chercher et voir à travers toutes les bases |
 | `calendar-server` | 3 | Devotion vu comme un serveur d'agenda et de contacts |
 | `capture` | 5 | Photo, voix, mail : la saisie sans saisie |
 | `intelligence` | 5 | Questions en langue naturelle et automatisations |
@@ -100,6 +100,14 @@ Prolonge le travail déjà livré sur l'authentification, les permissions
 et le partage par lien.
 
 ### `access/sign-in-without-password` · doing
+
+✅ Livré le 26 septembre 2026 : connexion par Face ID, Touch ID ou
+YubiKey, premier démarrage sans mot de passe, autorisation d'un nouvel
+appareil depuis un appareil de confiance, lien de secours donné par
+une commande sur le serveur, plus aucun mot de passe de connexion.
+**Reste** : taper le nombre de contrôle au lieu de le comparer (en
+cours), et un premier essai avec une vraie clé sur le serveur
+auto-hébergé.
 
 **Pourquoi** — Un mot de passe se devine, se vole, s'oublie, et le
 blocage anti-essais permet à quiconque connaît l'e-mail de bloquer le
@@ -186,20 +194,6 @@ Chercher à travers toutes les bases, et en tirer des vues unifiées.
 C'est ici que se trouve la fonctionnalité la plus attendue du produit :
 l'agenda global.
 
-### `global-query/save-global-views` · todo
-
-**Pourquoi** — Une interrogation utile mérite d'être retrouvée sans la
-reformuler.
-
-**Périmètre** — Enregistrer une interrogation transversale comme une
-vue, qui apparaît dans la barre latérale. Choix entre un calcul à
-chaque ouverture ou un résultat maintenu en continu.
-
-**Fini quand** — Une vue enregistrée rouverte plus tard rend le même
-résultat, et se met à jour quand une entrée concernée change.
-
-**Origine** — `epics.md` Story 5.5
-
 ---
 
 ## Épic `calendar-server`
@@ -235,20 +229,6 @@ standard.
 contacts.
 
 **Origine** — `epics.md` Story 6.2
-
-### `calendar-server/ingest-external-calendars` · todo
-
-**Pourquoi** — Un agenda global amputé des agendas extérieurs n'est pas
-global.
-
-**Périmètre** — Abonnement en lecture seule à des agendas externes,
-relevés périodiquement, dont les événements deviennent des entrées
-identifiées comme extérieures. Événements récurrents gérés.
-
-**Fini quand** — Un agenda externe ajouté apparaît dans l'agenda
-global, marqué comme non modifiable.
-
-**Origine** — `epics.md` Story 6.3
 
 ---
 
