@@ -52,6 +52,8 @@ const LOCKED_DOORS: Record<string, string> = {
   setup: 'the setup screen',
   pairing: 'pairing a device',
   app_password: 'calendar apps',
+  passkey: 'signing in with a passkey',
+  device_request: 'asking a device to sign in',
 }
 
 /** What happened, as one sentence without the actor. */
@@ -59,9 +61,12 @@ export function describeEvent(entry: AuditEntry): string {
   const d = entry.details
   switch (entry.event) {
     case 'sign_in':
-      return 'signed in'
+      if (d.setup === true) return 'created the owner account and signed in with a passkey'
+      return d.method === 'passkey'
+        ? `signed in with the passkey ${str(d.passkey) ? `“${str(d.passkey)}”` : ''}`.trimEnd()
+        : 'signed in'
     case 'sign_in_failed':
-      return 'failed to sign in'
+      return d.method === 'passkey' ? 'failed to sign in with a passkey' : 'failed to sign in'
     case 'sign_in_locked': {
       // access/rate-limit-sign-in — one line per lockout, not per try.
       const door = LOCKED_DOORS[str(d.surface) ?? ''] ?? 'signing in'
@@ -113,10 +118,32 @@ export function describeEvent(entry: AuditEntry): string {
     }
     case 'device_registered':
       return `registered the device ${str(d.name) ? `“${str(d.name)}”` : ''}`.trimEnd()
-    case 'device_paired':
-      return d.kind === 'trusted'
-        ? 'signed in by pairing a trusted device'
-        : `paired as the device ${str(d.name) ? `“${str(d.name)}”` : ''}`.trimEnd()
+    case 'device_paired': {
+      const approved = d.via === 'approval'
+      if (d.kind === 'trusted') {
+        return approved
+          ? 'signed in on a new trusted device, approved from another one'
+          : 'signed in by pairing a trusted device'
+      }
+      const name = str(d.name) ? ` “${str(d.name)}”` : ''
+      return approved ? `joined as the approved device${name}` : `paired as the device${name}`
+    }
+    // access/sign-in-without-password
+    case 'passkey_added':
+      return `added the passkey ${str(d.name) ? `“${str(d.name)}”` : ''}`.trimEnd()
+    case 'passkey_removed':
+      return `removed the passkey ${str(d.name) ? `“${str(d.name)}”` : ''}`.trimEnd()
+    case 'device_requested': {
+      const what = str(d.description) ?? 'a new device'
+      return `asked to sign in from ${what}`
+    }
+    case 'device_request_approved': {
+      const as = d.kind === 'restricted' ? 'a restricted device' : 'a trusted device'
+      const name = str(d.name) ? ` “${str(d.name)}”` : ''
+      return `approved a sign-in request, as ${as}${name}`
+    }
+    case 'device_request_denied':
+      return 'declined a sign-in request from a new device'
     case 'device_revoked':
       return 'revoked a device'
     case 'app_password_created':

@@ -7,6 +7,8 @@ import { AskDeviceSignIn } from './AskDeviceSignIn'
 interface LoginFormProps {
   /** Called after a successful login. Defaults to a no-op. */
   onSuccess?: () => void
+  /** False when the server cannot use passkeys: no passkey button. */
+  passkeysAvailable?: boolean
 }
 
 const linkClass =
@@ -22,7 +24,7 @@ const linkClass =
  * without one asks a trusted device of the account to let it in.
  * The password stays, for accounts that still have one.
  */
-export function LoginForm({ onSuccess }: LoginFormProps = {}) {
+export function LoginForm({ onSuccess, passkeysAvailable = true }: LoginFormProps = {}) {
   const { login, adoptSession, isAuthenticating, error } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -30,7 +32,7 @@ export function LoginForm({ onSuccess }: LoginFormProps = {}) {
   const [usingPasskey, setUsingPasskey] = useState(false)
   const [askingDevice, setAskingDevice] = useState(false)
   const errorRef = useRef<HTMLDivElement>(null)
-  const canUsePasskey = passkeysSupported()
+  const canUsePasskey = passkeysAvailable && passkeysSupported()
 
   const submitting = isAuthenticating || usingPasskey
   const visibleError = localError ?? error
