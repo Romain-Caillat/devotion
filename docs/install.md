@@ -28,7 +28,7 @@ At the end you have:
 |---|---|---|
 | Reachable from the internet | a domain name pointing at this machine, e.g. `devotion.example.org`; ports **80** and **443** open to the internet | Let's Encrypt, free and renewed automatically |
 | Home network only | a local name (`devotion.home`) or the machine's IP (`192.168.1.20`) | made by the server itself; each device trusts it once (step 5) |
-| Private network (NetBird) | a name under your own domain, e.g. `devotion.example.org`, pointing at the NetBird address | Let's Encrypt through your DNS provider's API; see [Behind NetBird](#behind-netbird) |
+| Private network (NetBird) | a name under your own domain, e.g. `devotion.example.org`, that NetBird resolves to this machine | Let's Encrypt, obtained by another reverse proxy (Traefik) and copied here as files; see [Behind NetBird](#behind-netbird) |
 
 Pick the address for good before step 3: passkeys are bound to it (see
 [passkeys](passkeys.md)). Changing it later means registering every
@@ -328,163 +328,196 @@ docker compose exec server devotion-server recover you@example.org
 ## Behind NetBird
 
 [NetBird](https://netbird.io) puts your devices on a private network.
-Serving Devotion there only means nothing is open on your router, and
-nobody outside that network can even reach the sign-in screen.
+Serving Devotion there only means nobody outside that network can even
+reach the sign-in screen, while every device still gets a real
+certificate: no warning, nothing to install.
 
-What this gives you:
+The setup below fits a home with a Proxmox host, Devotion in one of
+its containers, and a Traefik that already answers on the internet for
+other services (on another host). Names and addresses are
+placeholders:
 
-- Devotion at `https://devotion.example.org` (a name under a domain you
-  own), with a real Let's Encrypt certificate, no warning, nothing to
-  install on each device;
-- reachable only from devices connected to NetBird;
-- ports 80 and 443 closed on the router.
+| Placeholder | Meaning |
+|---|---|
+| `devotion.example.org` | the name Devotion is opened under (a name under a domain you own) |
+| `203.0.113.10` | the home's public IP address |
+| `100.x.y.z` | the Devotion container's NetBird address (`netbird status`) |
+| `<devotion-ct>` / `<traefik-ct>` | the Proxmox ids of the Devotion and Traefik containers |
 
-### 1. A stable name
+```mermaid
+flowchart LR
+  LE[Let's Encrypt] -->|443, TLS challenge| T[Traefik<br/>certificate only, refuses every request]
+  T -->|acme.json, nightly| P[Proxmox host script]
+  P -->|cert.pem + key.pem| D[Devotion container<br/>Caddy on 100.x.y.z:443]
+  O[Owner's devices] -->|NetBird, TCP 443 only| D
+```
 
-Install NetBird on the server and join your network. `netbird status`
-shows its NetBird address, `100.x.y.z`.
-
-At your DNS provider, create an **A record** for the name you will use,
-pointing at that address: `devotion.example.org → 100.x.y.z`. The record
-is public, but the address is only reachable inside NetBird.
-
-Do not use the name NetBird gives the peer (`<peer>.netbird.cloud` or
-your self-hosted equivalent). It changes when the peer is renamed or
-set up again, and it cannot get a public certificate. Your own name
-stays yours whatever happens to the machine.
-
-### 2. Why the name must never change
+### 1. The name, and why it must never change
 
 Passkeys are bound to the name they were created on (the *relying
 party*, see [passkeys](passkeys.md)). If the name changes, every
 passkey stops working at once, on every device, and each account has to
 come back through a recovery link (step 12). So:
 
-- pick the name **before** creating the owner account (step 3);
-- move the server (new machine, new NetBird address) by changing the A
-  record, never the name;
-- an IP address can never hold passkeys: always use a name.
+- pick the name **before** creating the owner account (step 3), and
+  set `DEVOTION_DOMAIN=devotion.example.org` in `.env`;
+- move the server by changing where the name points, never the name;
+- an IP address can never hold passkeys; the name NetBird gives the
+  peer (`<peer>.netbird.cloud`) changes when the peer is renamed and
+  cannot get a public certificate. Use your own name.
 
-### 3. Certificates through the DNS provider (IONOS)
+### 2. The certificate: Traefik fetches it, and serves nothing
 
-Let's Encrypt usually checks a name by calling the server on port 80.
-Behind NetBird it cannot reach it, so the check goes through DNS
-instead (a *DNS-01 challenge*): Caddy writes a temporary TXT record
-with your DNS provider's API. With IONOS:
+At your DNS provider, a **public A record**: `devotion.example.org →
+203.0.113.10`, the home's public address, where the router already
+forwards TCP 443 to Traefik. Let's Encrypt checks the name by opening a
+TLS connection to it (the *TLS challenge*); Traefik answers that check
+itself, before any routing. No DNS API is involved.
 
-**Get the API key.** It is **not** in the IONOS control panel (Domains
-& SSL shows nothing about API keys). It is made on the separate
-developer portal:
-
-1. Open `https://developer.hosting.ionos.com/keys` (the portal also
-   exists as `.de`, and likely under your country's domain, e.g.
-   `.fr`) and sign in with your usual IONOS login.
-2. Click **Create new key** and give it a name.
-3. Copy the **public prefix** and the **secret**. The secret is shown
-   only once.
-4. The key Caddy needs is the two joined by a dot:
-   `<prefix>.<secret>`.
-
-If that page offers no way to create a key, or the key is refused, the
-DNS API is not active on your contract: IONOS presents it as a beta
-that its support may have to switch on. 🔴 These steps come from IONOS's
-public documentation and user reports, not from a run against a real
-account.
-
-The key can change **every DNS zone** of the IONOS account: keep it in
-`.env` (mode 600), nowhere else.
-
-**No key to be had?** Two ways around:
-
-- delegate only the challenge: a CNAME
-  `_acme-challenge.devotion.example.org` pointing at a zone hosted by a
-  provider with an easy API (deSEC is free), and Caddy's
-  `dns_challenge_override_domain` pointed at it, with that provider's
-  Caddy module instead of IONOS's;
-- or keep `DEVOTION_TLS=internal`: Caddy's own authority, trusted once
-  per device (step 5). It works fine inside NetBird.
-
-**Build the front door with the IONOS module.** The bundled `web` image
-is plain Caddy, without DNS providers. Three files beside the others,
-none of them tracked, so updates (`git pull`) never touch them:
-
-`deploy/Caddyfile.netbird`: a copy of `deploy/Caddyfile` where the line
-`tls {$DEVOTION_TLS:internal}` becomes:
-
-```caddyfile
-	tls {
-		dns ionos {env.IONOS_API_TOKEN}
-		# Ask a public resolver whether the TXT record is out, not the
-		# one NetBird hands the machine.
-		resolvers 1.1.1.1 9.9.9.9
-	}
-```
-
-`deploy/Dockerfile.netbird`: the regular front door (same app build as
-the `web` stage of `Dockerfile`), with a Caddy that knows IONOS:
-
-```dockerfile
-FROM oven/bun:1 AS front-builder
-WORKDIR /app/front
-COPY front/package.json front/bun.lock ./
-RUN bun install --frozen-lockfile
-COPY front/ ./
-RUN bun run build
-
-FROM caddy:2-builder AS caddy
-RUN xcaddy build --with github.com/caddy-dns/ionos
-
-FROM caddy:2
-COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
-COPY deploy/Caddyfile.netbird /etc/caddy/Caddyfile
-COPY --from=front-builder /app/front/dist /srv
-```
-
-`docker-compose.override.yml` (Compose reads it on its own; `!override`
-needs Docker Compose 2.24 or later, check with `docker compose version`):
+In Traefik, a router for that name only, which gets a certificate and
+refuses every real request. With the file provider (the certificate
+resolver, here `letsencrypt`, is the one you already use, with
+`tlsChallenge`):
 
 ```yaml
-services:
-  web:
-    build:
-      context: .
-      dockerfile: deploy/Dockerfile.netbird
-    image: devotion-web-netbird:${DEVOTION_VERSION:-local}
-    # Listen on the NetBird address only; nothing on the router, no
-    # port 80 (no challenge comes through it).
-    ports: !override
-      - "100.x.y.z:443:443"
-      - "100.x.y.z:443:443/udp"
-    environment:
-      IONOS_API_TOKEN: ${IONOS_API_TOKEN:?set IONOS_API_TOKEN in .env}
+http:
+  routers:
+    devotion-certificate:
+      rule: Host(`devotion.example.org`)
+      entryPoints: [websecure]
+      tls:
+        certResolver: letsencrypt
+      middlewares: [devotion-refuse]
+      service: noop@internal
+  middlewares:
+    devotion-refuse:
+      ipAllowList:            # ipWhiteList on Traefik v2
+        sourceRange: ["127.0.0.1/32"]
 ```
 
-When `deploy/Caddyfile` changes in an update, carry the change over to
-your copy.
+From the internet, `https://devotion.example.org` then answers 403
+from Traefik: Devotion is not behind it. The name itself is public
+anyway (every certificate is listed in public logs), which reveals
+nothing more than that.
 
-In `.env`: `DEVOTION_DOMAIN=devotion.example.org` and
-`IONOS_API_TOKEN=<prefix>.<secret>`. Then:
+### 3. Copy it into the Devotion container, every night
+
+Traefik keeps its certificates in `acme.json`. A script on the Proxmox
+host extracts this name's certificate and pushes it into the Devotion
+container as `/etc/devotion/tls/cert.pem` (full chain) and `key.pem`,
+only when it changed. `/usr/local/sbin/devotion-cert-sync` (needs `jq`
+and `openssl` on the host):
+
+```sh
+#!/bin/sh
+set -eu
+NAME=devotion.example.org
+RESOLVER=letsencrypt
+TRAEFIK_CT=<traefik-ct>
+ACME=/path/to/acme.json           # inside the Traefik container
+DEVOTION_CT=<devotion-ct>
+DEVOTION_DIR=/path/to/devotion    # where docker-compose.yml lives
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+pct exec "$TRAEFIK_CT" -- cat "$ACME" > "$work/acme.json"
+for field in certificate key; do
+  jq -er --arg r "$RESOLVER" --arg n "$NAME" \
+    ".[\$r].Certificates[] | select(.domain.main == \$n) | .$field" \
+    "$work/acme.json" | base64 -d > "$work/$field.pem"
+done
+cd "$work"
+# Refuse an expired certificate or a key that does not match it.
+openssl x509 -in certificate.pem -noout -checkend 0
+[ "$(openssl x509 -in certificate.pem -noout -pubkey | sha256sum)" = \
+  "$(openssl pkey -in key.pem -pubout | sha256sum)" ]
+
+old=$(pct exec "$DEVOTION_CT" -- cat /etc/devotion/tls/cert.pem 2>/dev/null | sha256sum || true)
+[ "$(sha256sum < certificate.pem)" = "$old" ] && exit 0
+
+pct exec "$DEVOTION_CT" -- mkdir -p /etc/devotion/tls
+pct push "$DEVOTION_CT" key.pem /etc/devotion/tls/key.pem.new --perms 600
+pct push "$DEVOTION_CT" certificate.pem /etc/devotion/tls/cert.pem.new --perms 644
+pct exec "$DEVOTION_CT" -- sh -c \
+  'cd /etc/devotion/tls && mv key.pem.new key.pem && mv cert.pem.new cert.pem'
+# Take it now rather than at the next check (within 5 minutes anyway).
+pct exec "$DEVOTION_CT" -- sh -c "cd $DEVOTION_DIR && docker compose exec -T web \
+  caddy reload --force --config /etc/caddy/Caddyfile --adapter caddyfile" || true
+```
+
+Run it once by hand, then every night (`crontab -e` on the host):
+`17 3 * * * /usr/local/sbin/devotion-cert-sync`. Traefik renews about
+a month before expiry, so a few missed nights do no harm.
+
+In `.env`, `DEVOTION_TLS=files`. The front door then loads the two
+files instead of getting a certificate itself, waits for them if they
+are not there yet, and reloads on its own when they change (checked
+every `DEVOTION_TLS_RELOAD_SECONDS`, 300 by default). A pair that does
+not load (a key that does not match) is ignored: the previous
+certificate keeps being served.
+
+### 4. Listen on the NetBird address only
+
+Copy `deploy/compose.netbird.example.yml` next to `docker-compose.yml`
+as `docker-compose.override.yml` (Compose reads it on its own) and put
+the container's NetBird address in it. It:
+
+- publishes the front door on `100.x.y.z:443` only: nothing on the LAN
+  address, nothing on port 80. Docker publishes ports around the host
+  firewall, so this address is what keeps the door closed elsewhere;
+- mounts `/etc/devotion/tls` read-only into the front door.
+
+The API server and the database publish no port at all: they are
+reachable only from the front door, on the stack's private network.
 
 ```bash
-docker compose up -d --build
-docker compose logs -f web   # "certificate obtained successfully"
+docker compose up -d
+docker compose logs web       # no "waiting for" line; no error
 ```
-
-Remove the port forwards for 80 and 443 on the router if you had any.
 
 ⚠️ Docker can only listen on `100.x.y.z` once NetBird is up. If `web`
 does not start after a reboot, make Docker wait for NetBird
 (`sudo systemctl edit docker`, then `[Unit]` `After=netbird.service`
 `Wants=netbird.service`), or run `docker compose up -d` again.
 
-🔴 This setup is written from the Caddy, Compose and IONOS
-documentation; it has not been run end to end yet.
+### 5. NetBird: the name, and who may connect
+
+In the NetBird dashboard:
+
+- **DNS**: a zone for exactly `devotion.example.org` (not the whole
+  domain, whose other names must keep resolving publicly), with an A
+  record to `100.x.y.z`, distributed to your devices' group. On NetBird,
+  the name leads to the container; anywhere else, to Traefik, which
+  refuses.
+- **Access control**: one policy from your devices' group to the
+  Devotion peer, **TCP 443 only**. Browsers try HTTP/3 (UDP) first and
+  fall back to TCP by themselves.
+
+Check from a device on NetBird: `https://devotion.example.org` opens
+with a valid certificate. From a phone on mobile data with NetBird off:
+Traefik's 403. From another machine on the LAN, the LAN address of the
+container on 443: nothing answers.
+
+🔴 This setup is written from the Caddy, Traefik, Proxmox and NetBird
+documentation; the Traefik router, the script and the NetBird labels
+have not been run end to end from this repository.
+
+### Other ways to get the certificate
+
+- **Local authority** (`DEVOTION_TLS=internal`): Caddy's own
+  certificate authority, trusted once per device (step 5). Nothing
+  public at all, and it works fine inside NetBird; the price is the
+  one-time install on every device.
+- **DNS challenge**: if your DNS provider has an API that Caddy
+  supports, Caddy can get the certificate itself through a temporary
+  TXT record (a custom front-door image with that provider's module).
+  Not every contract gives API access.
 
 ## What runs where
 
 | Service | Role | Reachable from |
 |---|---|---|
-| `web` (Caddy) | HTTPS, certificates, serves the app, forwards `/api` to the server | outside, ports 80 and 443 |
+| `web` (Caddy) | HTTPS, certificates, serves the app, forwards `/api` to the server | outside, ports 80 and 443 (behind NetBird: the NetBird address, 443 only) |
 | `server` | the Devotion API, live editing, backups; runs as uid 10001, not root | the private network only |
 | `postgres` | the database | the private network only |
 

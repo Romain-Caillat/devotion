@@ -1,0 +1,20 @@
+# Devotion behind NetBird, with certificate files (docs/install.md,
+# "Behind NetBird"). Copy it next to docker-compose.yml as
+# docker-compose.override.yml (Compose reads that file on its own), and
+# replace 100.x.y.z with this machine's NetBird address (`netbird status`).
+#
+# `!override` replaces the port list instead of adding to it; it needs
+# Docker Compose 2.24 or later (`docker compose version`).
+
+services:
+  web:
+    # Listen on the NetBird address only. Docker publishes ports around
+    # the host firewall, so this address is the one thing that keeps the
+    # front door off the LAN and the internet. No port 80: no certificate
+    # challenge comes through here, and the NetBird policy opens TCP 443
+    # only (browsers fall back from HTTP/3 to TCP on their own).
+    ports: !override
+      - "100.x.y.z:443:443"
+    volumes:
+      # cert.pem (full chain) and key.pem, copied here by the host.
+      - /etc/devotion/tls:/etc/devotion/tls:ro

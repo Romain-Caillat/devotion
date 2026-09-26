@@ -89,7 +89,10 @@ services:
       - "443:443/udp"
     environment:
       DEVOTION_DOMAIN: ${DEVOTION_DOMAIN}
+      # internal, an email address, or files (certificates copied into
+      # /etc/devotion/tls: see deploy/compose.netbird.example.yml).
       DEVOTION_TLS: ${DEVOTION_TLS:-internal}
+      DEVOTION_TLS_RELOAD_SECONDS: ${DEVOTION_TLS_RELOAD_SECONDS:-300}
     volumes:
       # Certificates (and the local authority's root, in "internal" mode).
       # Keep this volume: losing it means new certificates to trust.
