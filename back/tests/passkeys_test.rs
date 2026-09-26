@@ -98,6 +98,7 @@ impl Authenticator {
     }
 
     fn create(&mut self, options: &Value) -> Value {
+        assert_no_null(options);
         let mut ccr: CreationChallengeResponse = serde_json::from_value(options.clone()).unwrap();
         let sel = ccr.public_key.authenticator_selection.as_mut().expect("authenticator selection");
         assert!(sel.require_resident_key, "the server asks for a discoverable credential");
@@ -112,6 +113,7 @@ impl Authenticator {
     }
 
     fn get(&mut self, options: &Value) -> Value {
+        assert_no_null(options);
         let mut rcr: RequestChallengeResponse = serde_json::from_value(options.clone()).unwrap();
         assert_eq!(rcr.public_key.user_verification, UserVerificationPolicy::Required);
         let discoverable = rcr.public_key.allow_credentials.is_empty();
@@ -127,6 +129,17 @@ impl Authenticator {
         let handle = self.creds.iter().find(|(id, _)| *id == raw).unwrap().1.clone();
         cred.response.user_handle = Some(handle.into());
         serde_json::to_value(&cred).unwrap()
+    }
+}
+
+/// Browsers reject `null` where WebAuthn expects an enum or a list
+/// (a TypeError before any prompt); the challenge must never carry one.
+fn assert_no_null(v: &Value) {
+    match v {
+        Value::Null => panic!("a WebAuthn challenge carries a null"),
+        Value::Array(a) => a.iter().for_each(assert_no_null),
+        Value::Object(o) => o.values().for_each(assert_no_null),
+        _ => {}
     }
 }
 
