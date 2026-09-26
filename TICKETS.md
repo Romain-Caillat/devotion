@@ -64,7 +64,7 @@ l'autre.
 
 ## Épic `editor`
 
-### `editor/anchor-live-editing-server-side` · todo
+### `editor/anchor-live-editing-server-side` · doing
 
 **Pourquoi** — L'édition en direct passe par un relais qui ne garde
 rien : l'état partagé d'une page ne vit que dans la mémoire du
