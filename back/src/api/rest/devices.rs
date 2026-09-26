@@ -19,11 +19,13 @@ use super::access::Access;
 use super::auth::{is_https_request, refresh_cookie_value};
 use super::response::{created, ok};
 use super::share_tokens::FrontendOrigin;
+use super::throttle::Throttle;
 use crate::error::AppError;
 use crate::middleware::auth::DEVICE_COOKIE;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::AuthState;
 use crate::services::device_service::{self, DeviceKind, DeviceView, NewDevice, Paired, Registered};
+use crate::services::throttle_service::{self, Surface};
 
 /// Ten years: a wall display must not ask for anything, ever. Revoking
 /// the device is what ends it.
@@ -192,11 +194,25 @@ enum PairOutput {
 // POST /api/devices/pair — public.
 pub async fn pair(
     Extension(auth_state): Extension<AuthState>,
+    throttle: Throttle,
     headers: HeaderMap,
     Json(body): Json<PairBody>,
 ) -> Result<Response, AppError> {
     let secure = is_https_request(&headers);
-    match device_service::pair(&auth_state.pool, &auth_state.hmac_key, &body.code).await? {
+    // access/rate-limit-sign-in — per address: the code names no account.
+    let ticket = throttle.begin(Surface::Pairing, None)?;
+    let paired = match device_service::pair(&auth_state.pool, &auth_state.hmac_key, &body.code).await {
+        Ok(paired) => {
+            ticket.succeeded();
+            paired
+        }
+        Err(AppError::Unauthorized(code)) => {
+            throttle_service::record_lockouts(&auth_state.pool, ticket.failed()).await;
+            return Err(AppError::Unauthorized(code));
+        }
+        Err(other) => return Err(other),
+    };
+    match paired {
         Paired::Trusted(login) => {
             // A trusted device is a sign-in of its owner.
             audit_service::record(

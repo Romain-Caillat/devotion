@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use crate::db::audit::{self, AuditFilter, AuditRow};
 use crate::error::AppError;
+use crate::services::pagination::{Page, Pagination, page_of};
 use crate::services::auth::{CallerIdentity, SubjectType};
 
 /// What happened. Wire strings are stable: they are stored.
@@ -32,6 +33,8 @@ use crate::services::auth::{CallerIdentity, SubjectType};
 pub enum AuditEvent {
     SignIn,
     SignInFailed,
+    /// Too many failed attempts: a key is locked (once per episode).
+    SignInLocked,
     PermissionGranted,
     PermissionRevoked,
     GroupMemberAdded,
@@ -51,9 +54,10 @@ pub enum AuditEvent {
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 18] = [
+    pub const ALL: [AuditEvent; 19] = [
         Self::SignIn,
         Self::SignInFailed,
+        Self::SignInLocked,
         Self::PermissionGranted,
         Self::PermissionRevoked,
         Self::GroupMemberAdded,
@@ -76,6 +80,7 @@ impl AuditEvent {
         match self {
             Self::SignIn => "sign_in",
             Self::SignInFailed => "sign_in_failed",
+            Self::SignInLocked => "sign_in_locked",
             Self::PermissionGranted => "permission_granted",
             Self::PermissionRevoked => "permission_revoked",
             Self::GroupMemberAdded => "group_member_added",
@@ -102,7 +107,7 @@ impl AuditEvent {
     /// The filter families the viewer offers.
     pub fn category(self) -> &'static str {
         match self {
-            Self::SignIn | Self::SignInFailed => "sign_in",
+            Self::SignIn | Self::SignInFailed | Self::SignInLocked => "sign_in",
             Self::PermissionGranted
             | Self::PermissionRevoked
             | Self::GroupMemberAdded
@@ -243,7 +248,8 @@ pub struct ListQuery {
     pub object_id: Option<Uuid>,
     pub from: Option<DateTime<Utc>>,
     pub to: Option<DateTime<Utc>>,
-    pub before: Option<i64>,
+    /// Where to resume (the shared paging cursor; keyed on the event id).
+    pub cursor: Option<String>,
     pub limit: Option<i64>,
 }
 
@@ -263,22 +269,9 @@ pub struct AuditEntry {
     pub details: Value,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AuditPage {
-    pub entries: Vec<AuditEntry>,
-    /// Pass as `before` to get the next (older) page; absent at the end.
-    pub next_before: Option<i64>,
-}
-
 /// One page of the journal, newest first.
-pub async fn list(pool: &PgPool, q: &ListQuery) -> Result<AuditPage, AppError> {
-    let limit = q.limit.unwrap_or(DEFAULT_PAGE);
-    if !(1..=MAX_PAGE).contains(&limit) {
-        return Err(AppError::ValidationError(format!(
-            "limit must be between 1 and {MAX_PAGE}"
-        )));
-    }
+pub async fn list(pool: &PgPool, q: &ListQuery) -> Result<Page<AuditEntry>, AppError> {
+    let page = Pagination::<i64>::parse_with(q.cursor.as_deref(), q.limit, DEFAULT_PAGE, MAX_PAGE)?;
     let mut events: Option<Vec<String>> = None;
     if let Some(cat) = q.category.as_deref() {
         if !CATEGORIES.contains(&cat) {
@@ -308,17 +301,12 @@ pub async fn list(pool: &PgPool, q: &ListQuery) -> Result<AuditPage, AppError> {
         object_id: q.object_id,
         from: q.from,
         to: q.to,
-        before: q.before,
+        before: page.after,
     };
     // One extra row tells whether an older page exists.
-    let mut rows = audit::list(pool, &filter, limit + 1).await?;
-    let more = rows.len() as i64 > limit;
-    rows.truncate(limit as usize);
-    let next_before = if more { rows.last().map(|r| r.id) } else { None };
-    Ok(AuditPage {
-        entries: rows.into_iter().map(entry).collect(),
-        next_before,
-    })
+    let rows = audit::list(pool, &filter, page.limit + 1).await?;
+    let entries = rows.into_iter().map(entry).collect();
+    Ok(page_of(entries, page.limit, |e: &AuditEntry| e.id))
 }
 
 fn entry(r: AuditRow) -> AuditEntry {

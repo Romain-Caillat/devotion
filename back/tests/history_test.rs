@@ -7,6 +7,7 @@ use axum::http::{Request, StatusCode};
 use axum::routing::get;
 use devotion_back::services::auth::CallerIdentity;
 use devotion_back::services::history_service::{self, HistoryConfig};
+use devotion_back::services::pagination::Pagination;
 use devotion_back::services::permission_service::PermissionGraph;
 use serde_json::json;
 use sqlx::PgPool;
@@ -46,8 +47,8 @@ fn as_caller(pool: &PgPool, caller: CallerIdentity) -> Router {
 async fn new_page(pool: &PgPool) -> Uuid {
     devotion_back::services::block_service::create_page(
         pool,
-        Some(TEST_USER_ID),
-        Some(&PermissionGraph::empty()),
+        TEST_USER_ID,
+        &PermissionGraph::empty(),
     )
     .await
     .unwrap()
@@ -248,8 +249,8 @@ async fn editing_an_entry_value_is_a_version() {
     let graph = PermissionGraph::empty();
     let collection = devotion_back::services::collection_service::create_database(
         &pool,
-        Some(TEST_USER_ID),
-        Some(&graph),
+        TEST_USER_ID,
+        &graph,
         None,
     )
     .await
@@ -266,7 +267,7 @@ async fn editing_an_entry_value_is_a_version() {
         collection.id,
         Some("Row".into()),
         values,
-        Some(&graph),
+        &graph,
     )
     .await
     .unwrap();
@@ -277,12 +278,15 @@ async fn editing_an_entry_value_is_a_version() {
         &pool,
         entry.id,
         change,
-        Some(TEST_USER_ID),
+        TEST_USER_ID,
     )
     .await
     .unwrap();
 
-    let revisions = history_service::list(&pool, entry.id).await.unwrap();
+    let revisions = history_service::list(&pool, entry.id, &Pagination::parse(None, None).unwrap())
+        .await
+        .unwrap()
+        .items;
     assert_eq!(revisions.len(), 2);
     let newest = history_service::get(&pool, entry.id, revisions[0].id).await.unwrap();
     assert_eq!(newest.properties["values"]["Note"], "second");
@@ -329,11 +333,11 @@ async fn entry_versions_hold_no_computed_value_and_hide_unreadable_links() {
     use devotion_back::services::collection_service;
     let Some(pool) = connect_pool("history").await else { return };
     let graph = PermissionGraph::empty();
-    let tasks = collection_service::create_database(&pool, Some(TEST_USER_ID), Some(&graph), None)
+    let tasks = collection_service::create_database(&pool, TEST_USER_ID, &graph, None)
         .await
         .unwrap()
         .id;
-    let secrets = collection_service::create_database(&pool, Some(TEST_USER_ID), Some(&graph), None)
+    let secrets = collection_service::create_database(&pool, TEST_USER_ID, &graph, None)
         .await
         .unwrap()
         .id;
@@ -354,7 +358,7 @@ async fn entry_versions_hold_no_computed_value_and_hide_unreadable_links() {
     .await
     .unwrap();
     let secret = collection_service::create_entry(
-        &pool, secrets, Some("hidden".into()), Default::default(), Some(&graph),
+        &pool, secrets, Some("hidden".into()), Default::default(), &graph,
     )
     .await
     .unwrap()
@@ -362,7 +366,7 @@ async fn entry_versions_hold_no_computed_value_and_hide_unreadable_links() {
     let mut values = serde_json::Map::new();
     values.insert("Amount".into(), json!(1));
     values.insert("Link".into(), json!(secret.to_string()));
-    let entry = collection_service::create_entry(&pool, tasks, Some("Row".into()), values, Some(&graph))
+    let entry = collection_service::create_entry(&pool, tasks, Some("Row".into()), values, &graph)
         .await
         .unwrap()
         .id;
@@ -441,7 +445,7 @@ async fn status_database(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
     use devotion_back::services::collection_service;
     use devotion_shared::models::property::SelectOption;
     let graph = PermissionGraph::empty();
-    let collection = collection_service::create_database(pool, Some(TEST_USER_ID), Some(&graph), None)
+    let collection = collection_service::create_database(pool, TEST_USER_ID, &graph, None)
         .await
         .unwrap()
         .id;
@@ -469,7 +473,7 @@ async fn new_entry(pool: &PgPool, collection: Uuid, status: &str) -> Uuid {
         collection,
         Some("Row".into()),
         values,
-        Some(&PermissionGraph::empty()),
+        &PermissionGraph::empty(),
     )
     .await
     .unwrap()
@@ -481,7 +485,7 @@ async fn set_values(pool: &PgPool, entry: Uuid, values: serde_json::Value) {
         pool,
         entry,
         values.as_object().unwrap().clone(),
-        Some(TEST_USER_ID),
+        TEST_USER_ID,
     )
     .await
     .unwrap();
@@ -500,7 +504,7 @@ async fn rename_options(pool: &PgPool, collection: Uuid, options: &[(Uuid, &str)
 
 async fn version_values(pool: &PgPool, entry: Uuid) -> Vec<serde_json::Value> {
     let mut out = Vec::new();
-    for summary in history_service::list(pool, entry).await.unwrap() {
+    for summary in history_service::list(pool, entry, &Pagination::parse(None, None).unwrap()).await.unwrap().items {
         let detail = history_service::get(pool, entry, summary.id).await.unwrap();
         out.push(detail.properties["values"].clone());
     }

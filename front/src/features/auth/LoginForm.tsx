@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { tooManyAttemptsMessage } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 
 interface LoginFormProps {
@@ -38,8 +39,8 @@ export function LoginForm({ onSuccess }: LoginFormProps = {}) {
     try {
       await login(email, password)
       onSuccess?.()
-    } catch {
-      setLocalError('Invalid email or password.')
+    } catch (err) {
+      setLocalError(tooManyAttemptsMessage(err) ?? 'Invalid email or password.')
     }
   }
 

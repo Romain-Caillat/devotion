@@ -131,6 +131,12 @@ pub async fn identity_for_basic(
     Ok(Some((identity, email)))
 }
 
+/// The username of a Basic header (the account the throttle counts
+/// against), whatever the password.
+pub fn basic_username(header_value: &str) -> Option<String> {
+    parse_basic(header_value).map(|(user, _)| user)
+}
+
 /// `Basic base64(user:password)` → `(user, password)`.
 fn parse_basic(header_value: &str) -> Option<(String, String)> {
     let (scheme, encoded) = header_value.trim().split_once(' ')?;

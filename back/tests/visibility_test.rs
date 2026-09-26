@@ -62,7 +62,7 @@ async fn gql(pool: &PgPool, who: &CallerIdentity, query: &str) -> async_graphql:
     let (tx, _rx) = tokio::sync::broadcast::channel(16);
     let schema = devotion_back::api::graphql::build_schema(pool.clone(), tx, graph);
     schema
-        .execute(async_graphql::Request::new(query).data::<Option<CallerIdentity>>(Some(who.clone())))
+        .execute(async_graphql::Request::new(query).data(who.clone()))
         .await
 }
 
@@ -91,7 +91,7 @@ async fn share(pool: &PgPool, object: Uuid, relation: &str, user: Uuid) {
 }
 
 async fn new_database(pool: &PgPool) -> Uuid {
-    collection_service::create_database(pool, Some(TEST_USER_ID), Some(&PermissionGraph::empty()), None)
+    collection_service::create_database(pool, TEST_USER_ID, &PermissionGraph::empty(), None)
         .await
         .unwrap()
         .id
@@ -103,7 +103,7 @@ async fn new_entry(pool: &PgPool, collection: Uuid, title: &str, values: Value) 
         collection,
         Some(title.to_string()),
         values.as_object().cloned().unwrap_or_default(),
-        None,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
     )
     .await
     .unwrap()
@@ -279,14 +279,14 @@ async fn search_never_returns_hidden_pages_and_they_do_not_crowd_results_out() {
     let f = fixture(&pool, "viewer").await;
     // More hidden matches than one result page holds.
     for i in 0..(block_service::SEARCH_RESULT_LIMIT + 5) {
-        let page = block_service::create_page(&pool, Some(TEST_USER_ID), Some(&PermissionGraph::empty()))
+        let page = block_service::create_page(&pool, TEST_USER_ID, &PermissionGraph::empty())
             .await
             .unwrap();
         block_service::update_block_properties(
             &pool,
             page.id,
             json!({ "title": format!("{} hidden {i}", f.marker) }),
-            None,
+            uuid::Uuid::new_v4(),
         )
         .await
         .unwrap();
@@ -428,7 +428,7 @@ async fn computed_columns_never_count_or_reveal_a_hidden_link() {
             &pool,
             task,
             json!({ "Project": project.to_string() }).as_object().cloned().unwrap(),
-            None,
+            uuid::Uuid::new_v4(),
         )
         .await
         .unwrap();
@@ -515,7 +515,7 @@ async fn computed_columns_never_count_or_reveal_a_hidden_link() {
         &pool,
         f.secret,
         json!({ "Task": f.linked_task.to_string() }).as_object().cloned().unwrap(),
-        None,
+        uuid::Uuid::new_v4(),
     )
     .await
     .unwrap();

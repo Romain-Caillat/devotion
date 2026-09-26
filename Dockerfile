@@ -51,6 +51,18 @@ RUN apt-get update \
 
 COPY --from=builder /app/target/release/devotion_back /usr/local/bin/devotion-server
 
+# The server runs as an unprivileged user with a fixed uid, so a host
+# folder mounted for the backups can be handed to it once
+# (docs/install.md, "Folders the server writes to"). The upload and
+# backup directories are created here, owned by it: a fresh named volume
+# mounted on them inherits that ownership.
+RUN groupadd --system --gid 10001 devotion \
+    && useradd --system --uid 10001 --gid devotion \
+        --home-dir /var/lib/devotion --create-home --shell /usr/sbin/nologin devotion \
+    && install -d -o devotion -g devotion -m 0750 /data /data/uploads /backups
+WORKDIR /var/lib/devotion
+USER devotion:devotion
+
 ENV DEVOTION_FILE_STORAGE=/data/uploads \
     DEVOTION_BACKUP_DIR=/backups \
     PORT=3333

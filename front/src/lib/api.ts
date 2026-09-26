@@ -210,14 +210,54 @@ export class ApiError extends Error {
   readonly orphanProperty?: string
   /** HTTP status, when the server answered at all. */
   readonly status?: number
+  /** access/rate-limit-sign-in — seconds to wait after a 429. */
+  readonly retryAfterSeconds?: number
 
-  constructor(message: string, code = 'UNKNOWN_ERROR', orphanProperty?: string, status?: number) {
+  constructor(
+    message: string,
+    code = 'UNKNOWN_ERROR',
+    orphanProperty?: string,
+    status?: number,
+    retryAfterSeconds?: number,
+  ) {
     super(message)
     this.name = 'ApiError'
     this.code = code
     this.orphanProperty = orphanProperty
     this.status = status
+    this.retryAfterSeconds = retryAfterSeconds
   }
+}
+
+/**
+ * access/rate-limit-sign-in — the readable message for a refused
+ * attempt (429: too many failed tries at a password or a code), or
+ * null when `err` is something else.
+ */
+export function tooManyAttemptsMessage(err: unknown): string | null {
+  if (!(err instanceof ApiError) || (err.status !== 429 && err.code !== 'TOO_MANY_ATTEMPTS')) {
+    return null
+  }
+  const secs = err.retryAfterSeconds
+  let wait = 'a few minutes'
+  if (secs !== undefined && secs > 0) {
+    if (secs < 60) {
+      wait = secs === 1 ? '1 second' : `${secs} seconds`
+    } else {
+      const mins = Math.ceil(secs / 60)
+      wait = mins === 1 ? '1 minute' : `${mins} minutes`
+    }
+  }
+  return `Too many failed attempts. For your security, try again in ${wait}.`
+}
+
+/** Seconds from the body (`details.retryAfterSeconds`), else the header. */
+function retryAfterOf(response: Response, json: unknown): number | undefined {
+  const fromBody = (json as { error?: { details?: { retryAfterSeconds?: unknown } } } | null)?.error
+    ?.details?.retryAfterSeconds
+  if (typeof fromBody === 'number' && Number.isFinite(fromBody)) return fromBody
+  const header = Number(response.headers.get('retry-after'))
+  return Number.isFinite(header) && header > 0 ? header : undefined
 }
 
 /**
@@ -440,10 +480,64 @@ async function fetchWithRefresh(url: string, options: RequestOptions): Promise<R
 }
 
 async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
+  const json = await requestJson(url, options)
+  return (json?.data ?? (json as unknown)) as T
+}
+
+/**
+ * platform/adapt-mobile-layout — one page of a list route. List routes
+ * take `?cursor=&limit=` and answer `{ data: [...], nextCursor }`;
+ * `nextCursor` is null (or absent) on the last page.
+ */
+export interface ListPage<T> {
+  items: T[]
+  nextCursor: string | null
+}
+
+function withQuery(url: string, params: Record<string, string | number | undefined>): string {
+  const qs = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') qs.set(key, String(value))
+  }
+  const str = qs.toString()
+  if (!str) return url
+  return `${url}${url.includes('?') ? '&' : '?'}${str}`
+}
+
+async function requestPage<T>(url: string): Promise<ListPage<T>> {
+  const json = await requestJson(url, {})
+  const items = Array.isArray(json?.data) ? (json.data as T[]) : []
+  const next = typeof json?.nextCursor === 'string' ? json.nextCursor : null
+  return { items, nextCursor: next }
+}
+
+/**
+ * Every item of a list route, following its cursors. `onPage` sees the
+ * items gathered so far after each page but the last, so a caller can
+ * draw the first page while the rest arrives.
+ */
+async function requestAllPages<T>(
+  url: string,
+  onPage?: (soFar: T[]) => void,
+): Promise<T[]> {
+  const all: T[] = []
+  let cursor: string | undefined
+  for (;;) {
+    const page = await requestPage<T>(withQuery(url, { cursor }))
+    all.push(...page.items)
+    // A cursor that does not move would loop forever; stop instead.
+    if (!page.nextCursor || page.nextCursor === cursor) return all
+    cursor = page.nextCursor
+    onPage?.([...all])
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function requestJson(url: string, options: RequestOptions = {}): Promise<any> {
   const response = await fetchWithRefresh(url, options)
 
   if (response.status === 204) {
-    return undefined as T
+    return undefined
   }
 
   // Validate Content-Type before parsing: if the server returned HTML
@@ -463,6 +557,7 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
         'HTTP_ERROR',
         undefined,
         response.status,
+        retryAfterOf(response, null),
       )
     }
     throw new ApiError(
@@ -487,9 +582,9 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
     if (code === 'INVALID_DEVICE_TOKEN' && deviceMode) {
       onDeviceTokenInvalid?.()
     }
-    throw new ApiError(message, code, orphan, response.status)
+    throw new ApiError(message, code, orphan, response.status, retryAfterOf(response, json))
   }
-  return (json?.data ?? (json as unknown)) as T
+  return json
 }
 
 export function createPage(): Promise<Block> {
@@ -702,8 +797,13 @@ export function deleteBlock(id: string): Promise<void> {
   return request<void>(`/blocks/${id}`, { method: 'DELETE' })
 }
 
-export function listPageTree(): Promise<Block[]> {
-  return request<Block[]>('/blocks/pages/tree')
+/**
+ * The whole sidebar tree (every page the caller may read), roots first.
+ * `onProgress` receives the blocks loaded so far while later pages are
+ * still on their way (see `requestAllPages`).
+ */
+export function listPageTree(onProgress?: (soFar: Block[]) => void): Promise<Block[]> {
+  return requestAllPages<Block>('/blocks/pages/tree', onProgress)
 }
 
 // GraphQL query functions
@@ -1105,7 +1205,7 @@ export function searchPages(query: string): Promise<Block[]> {
 }
 
 export function listTrashedPages(): Promise<Block[]> {
-  return request<Block[]>('/blocks/trash')
+  return requestAllPages<Block>('/blocks/trash')
 }
 
 export function restorePage(id: string): Promise<Block> {
@@ -1522,7 +1622,7 @@ export interface PageRevision {
 }
 
 export function listPageHistory(pageId: string): Promise<PageRevisionSummary[]> {
-  return request<PageRevisionSummary[]>(`/blocks/${pageId}/history`)
+  return requestAllPages<PageRevisionSummary>(`/blocks/${pageId}/history`)
 }
 
 export function getPageRevision(pageId: string, revisionId: string): Promise<PageRevision> {
@@ -1641,7 +1741,7 @@ export interface AuditEntry {
 export interface AuditPage {
   entries: AuditEntry[]
   /** Cursor for the next (older) page; null at the end. */
-  nextBefore: number | null
+  nextCursor: string | null
 }
 
 export interface AuditFilters {
@@ -1651,17 +1751,14 @@ export interface AuditFilters {
   /** ISO timestamps; `to` is exclusive. */
   from?: string
   to?: string
-  before?: number
+  /** `nextCursor` of the previous page. */
+  cursor?: string
   limit?: number
 }
 
-export function listAuditEvents(filters: AuditFilters = {}): Promise<AuditPage> {
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(filters)) {
-    if (value !== undefined && value !== '') params.set(key, String(value))
-  }
-  const qs = params.toString()
-  return request<AuditPage>(`/audit${qs ? `?${qs}` : ''}`)
+export async function listAuditEvents(filters: AuditFilters = {}): Promise<AuditPage> {
+  const page = await requestPage<AuditEntry>(withQuery('/audit', { ...filters }))
+  return { entries: page.items, nextCursor: page.nextCursor }
 }
 
 // =====================================================================
@@ -1685,6 +1782,69 @@ export function getSemanticIndexStatus(): Promise<SemanticIndexStatus> {
 /** Starts a rebuild, or joins the one already running. */
 export function rebuildSemanticIndex(): Promise<SemanticIndexStatus> {
   return request<SemanticIndexStatus>('/semantic-index/rebuild', { method: 'POST' })
+}
+
+// =====================================================================
+// global-query/query-across-databases — one question over every
+// readable database, through the semantic index.
+// =====================================================================
+
+export type GlobalConditionKind = 'date' | 'number' | 'text'
+export type GlobalConditionOp = 'eq' | 'ne' | 'lt' | 'lte' | 'gt' | 'gte' | 'contains'
+
+export interface GlobalCondition {
+  kind: GlobalConditionKind
+  op: GlobalConditionOp
+  /** RFC 3339 for dates, a decimal string for numbers. */
+  value: string
+}
+
+export interface GlobalQuery {
+  tags: SemanticTag[]
+  conditions?: GlobalCondition[]
+  limit?: number
+}
+
+/** One value of one entry that answered the query. */
+export interface GlobalMatch {
+  entryId: string
+  entryTitle: string
+  databaseId: string
+  property: string
+  tag: SemanticTag
+  valueDate?: string
+  /** Decimal string: never a float. */
+  valueNumber?: string
+  valueText?: string
+}
+
+export interface GlobalQueryResult {
+  matches: GlobalMatch[]
+  databases: { id: string; title: string }[]
+  /** More values matched than the limit. */
+  truncated: boolean
+}
+
+export function queryAcrossDatabases(q: GlobalQuery): Promise<GlobalQueryResult> {
+  return request<GlobalQueryResult>('/global-query', {
+    method: 'POST',
+    body: { ...q },
+  })
+}
+
+/** A readable database whose indexed properties carry a requested tag. */
+export interface GlobalQuerySource {
+  id: string
+  title: string
+  /** The caller may add entries here. */
+  canWrite: boolean
+  properties: { name: string; type: PropertyType; tags: SemanticTag[] }[]
+}
+
+export function listGlobalQuerySources(tags: SemanticTag[]): Promise<GlobalQuerySource[]> {
+  return request<GlobalQuerySource[]>(
+    `/global-query/sources?tags=${encodeURIComponent(tags.join(','))}`,
+  )
 }
 
 // =====================================================================

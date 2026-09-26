@@ -129,7 +129,18 @@ pub async fn rename_values_of_children_in_tx(
 }
 
 /// Every revision of a block, newest first, without its content.
-pub async fn list(pool: &PgPool, block_id: Uuid) -> Result<Vec<RevisionSummaryRow>, AppError> {
+///
+/// Paged on `(created_at DESC, id DESC)`, resuming strictly after `after`.
+pub async fn list(
+    pool: &PgPool,
+    block_id: Uuid,
+    after: Option<(chrono::DateTime<chrono::Utc>, Uuid)>,
+    limit: i64,
+) -> Result<Vec<RevisionSummaryRow>, AppError> {
+    let (at, id) = match after {
+        Some((a, i)) => (Some(a), Some(i)),
+        None => (None, None),
+    };
     let rows = sqlx::query_as::<_, RevisionSummaryRow>(
         r#"
         SELECT r.id,
@@ -142,10 +153,15 @@ pub async fn list(pool: &PgPool, block_id: Uuid) -> Result<Vec<RevisionSummaryRo
                r.properties->>'title' AS title, r.created_at, r.updated_at
         FROM block_revisions r
         WHERE r.block_id = $1
+          AND ($2::timestamptz IS NULL OR (r.created_at, r.id) < ($2, $3::uuid))
         ORDER BY r.created_at DESC, r.id DESC
+        LIMIT $4
         "#,
     )
     .bind(block_id)
+    .bind(at)
+    .bind(id)
+    .bind(limit)
     .fetch_all(pool)
     .await?;
     Ok(rows)

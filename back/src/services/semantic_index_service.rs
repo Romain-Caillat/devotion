@@ -1,27 +1,33 @@
-//! global-query/maintain-semantic-index + global-query/rebuild-index.
+//! global-query/maintain-semantic-index + global-query/rebuild-index +
+//! global-query/query-across-databases.
 //!
 //! The semantic index is DERIVED data: a trigger on `blocks` keeps it
 //! in step with every write, in the write's own transaction (migration
 //! 016 holds the extraction rule and says why it is a trigger). This
-//! service owns the two things around it:
+//! service owns the things around it:
 //!
-//! - `query` — the only read path. It never returns anything from a
-//!   collection the reader cannot read: the permission graph picks the
-//!   readable collections first, and SQL only looks inside those.
+//! - `query` / `query_across_databases` — the only read path. It never
+//!   returns anything from a collection the reader cannot read: the
+//!   permission graph picks the readable collections first, and SQL
+//!   only looks inside those.
+//! - `list_sources` — the readable databases that carry a tag, so a
+//!   cross-database view knows where it could create an entry.
 //! - `rebuild` — recompute everything from `blocks`, without ever
 //!   emptying the table, so queries stay correct while it runs.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use devotion_shared::models::property::SemanticTag;
+use devotion_shared::models::property::{Decorator, PropertyType, SemanticTag};
 use serde::Serialize;
 use sqlx::PgPool;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use crate::db::semantic_index::{self as db, IndexRow, ValueBounds};
+use crate::db::semantic_index::{self as db, Condition, IndexRow};
 use crate::error::AppError;
+use crate::services::collection_service;
 use crate::services::compute_service::Viewer;
 use crate::services::permission_service::{self, Relation};
 
@@ -30,15 +36,16 @@ use crate::services::permission_service::{self, Relation};
 const REBUILD_BATCH: usize = 1000;
 
 /// Passes over entries skipped because a writer held them (about 30 s
-/// in total, backing off) before the rebuild moves on.
-const SKIPPED_RETRIES: u32 = 160;
+/// in total, backing off) before the rebuild gives up on them.
+pub const SKIPPED_RETRIES: u32 = 160;
 
 /// Hard cap on the rows one query returns.
-#[allow(dead_code)] // read path: see db::semantic_index
 pub const MAX_QUERY_LIMIT: i64 = 1000;
 
+/// Hard cap on the conditions of one query.
+pub const MAX_CONDITIONS: usize = 16;
+
 /// The wire string of a tag, as stored in schemas and in the index.
-#[allow(dead_code)] // read path: see db::semantic_index
 pub fn tag_wire_str(tag: SemanticTag) -> &'static str {
     match tag {
         SemanticTag::IsDeadline => "is-deadline",
@@ -50,37 +57,22 @@ pub fn tag_wire_str(tag: SemanticTag) -> &'static str {
     }
 }
 
-/// What to look for across every database.
-#[allow(dead_code)] // read path: see db::semantic_index
+/// What to look for across every database: values carrying any of
+/// `tags` that satisfy every condition.
 #[derive(Debug, Clone)]
 pub struct SemanticQuery {
-    pub tag: SemanticTag,
-    pub bounds: ValueBounds,
+    pub tags: Vec<SemanticTag>,
+    pub conditions: Vec<Condition>,
     pub limit: i64,
 }
 
-/// Index rows for the query, restricted to the collections `viewer`
-/// may read. Returns entry ids and raw values only: a caller that
-/// shows entries loads them through the usual per-reader path (hidden
-/// relations stripped, computed columns computed).
-#[allow(dead_code)] // read path: see db::semantic_index
-pub async fn query(
-    pool: &PgPool,
-    viewer: &Viewer,
-    q: &SemanticQuery,
-) -> Result<Vec<IndexRow>, AppError> {
-    if let Some(min) = &q.bounds.number_min {
-        parse_decimal(min)?;
-    }
-    if let Some(max) = &q.bounds.number_max {
-        parse_decimal(max)?;
-    }
-    let limit = q.limit.clamp(1, MAX_QUERY_LIMIT);
-
-    // Entries inherit their collection's access and carry no tuple of
-    // their own, so "readable collection" is exactly "readable entry".
-    // A grant made on a single entry is not honoured here: the query
-    // under-returns, it never over-returns.
+/// Alive collections `viewer` may read, in id order.
+///
+/// Entries inherit their collection's access and carry no tuple of
+/// their own, so "readable collection" is exactly "readable entry".
+/// A grant made on a single entry is not honoured here: the query
+/// under-returns, it never over-returns.
+async fn readable_collections(pool: &PgPool, viewer: &Viewer) -> Result<Vec<Uuid>, AppError> {
     let mut readable = Vec::new();
     for id in db::list_alive_collection_ids(pool).await? {
         if permission_service::ensure_role(&viewer.graph, &viewer.caller, id, Relation::Viewer)
@@ -90,13 +82,253 @@ pub async fn query(
             readable.push(id);
         }
     }
+    Ok(readable)
+}
+
+fn validate(q: &SemanticQuery) -> Result<(), AppError> {
+    if q.tags.is_empty() {
+        return Err(AppError::ValidationError("At least one semantic tag is required".into()));
+    }
+    if q.conditions.len() > MAX_CONDITIONS {
+        return Err(AppError::ValidationError(format!(
+            "At most {MAX_CONDITIONS} conditions per query"
+        )));
+    }
+    for c in &q.conditions {
+        if let Condition::Number(_, n) = c {
+            parse_decimal(n)?;
+        }
+    }
+    Ok(())
+}
+
+async fn query_rows(
+    pool: &PgPool,
+    viewer: &Viewer,
+    q: &SemanticQuery,
+    limit: i64,
+) -> Result<Vec<IndexRow>, AppError> {
+    validate(q)?;
+    let readable = readable_collections(pool, viewer).await?;
     if readable.is_empty() {
         return Ok(Vec::new());
     }
-    db::query(pool, tag_wire_str(q.tag), &readable, &q.bounds, limit).await
+    let mut tags: Vec<&str> = q.tags.iter().map(|t| tag_wire_str(*t)).collect();
+    tags.sort_unstable();
+    tags.dedup();
+    db::query(pool, &tags, &readable, &q.conditions, limit).await
 }
 
-#[allow(dead_code)] // read path: see db::semantic_index
+/// Index rows for the query, restricted to the collections `viewer`
+/// may read. Returns entry ids and raw values only.
+#[allow(dead_code)] // row-level read: tests and diagnostics
+pub async fn query(
+    pool: &PgPool,
+    viewer: &Viewer,
+    q: &SemanticQuery,
+) -> Result<Vec<IndexRow>, AppError> {
+    query_rows(pool, viewer, q, q.limit.clamp(1, MAX_QUERY_LIMIT)).await
+}
+
+/// One value of one entry that answered a cross-database query.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlobalMatch {
+    pub entry_id: Uuid,
+    pub entry_title: String,
+    pub database_id: Uuid,
+    pub property: String,
+    pub tag: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value_date: Option<DateTime<Utc>>,
+    /// Decimal string: no float ever touches an amount.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value_text: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseRef {
+    pub id: Uuid,
+    pub title: String,
+}
+
+/// One answer across every database: the matching values in query
+/// order, and the databases they come from.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlobalQueryResult {
+    pub matches: Vec<GlobalMatch>,
+    pub databases: Vec<DatabaseRef>,
+    /// More values matched than `limit`: narrow the query to see them.
+    pub truncated: bool,
+}
+
+impl GlobalQueryResult {
+    /// Keep only the databases some match still comes from (after the
+    /// caller filtered the matches further).
+    pub fn retain_referenced_databases(&mut self) {
+        let used: HashSet<Uuid> = self.matches.iter().map(|m| m.database_id).collect();
+        self.databases.retain(|d| used.contains(&d.id));
+    }
+}
+
+/// global-query/query-across-databases — the query, answered with what
+/// a list of results shows: each entry's title and its database's.
+///
+/// Carries no entry properties beyond the matched value (itself one
+/// the reader may see, from a readable collection), so no hidden
+/// relation or computed column can leak through it. An entry that
+/// moved or was trashed between the index read and the title read is
+/// dropped.
+pub async fn query_across_databases(
+    pool: &PgPool,
+    viewer: &Viewer,
+    q: &SemanticQuery,
+) -> Result<GlobalQueryResult, AppError> {
+    let limit = q.limit.clamp(1, MAX_QUERY_LIMIT);
+    let mut rows = query_rows(pool, viewer, q, limit + 1).await?;
+    let truncated = rows.len() as i64 > limit;
+    rows.truncate(limit as usize);
+
+    let entry_ids: Vec<Uuid> = unique(rows.iter().map(|r| r.block_id));
+    let entries: HashMap<Uuid, (Option<Uuid>, Option<String>)> = db::alive_titles(pool, &entry_ids)
+        .await?
+        .into_iter()
+        .map(|(id, parent, title)| (id, (parent, title)))
+        .collect();
+    let database_ids: Vec<Uuid> = unique(rows.iter().map(|r| r.collection_id));
+    let titles: HashMap<Uuid, Option<String>> = db::alive_titles(pool, &database_ids)
+        .await?
+        .into_iter()
+        .map(|(id, _, title)| (id, title))
+        .collect();
+
+    let matches: Vec<GlobalMatch> = rows
+        .into_iter()
+        .filter_map(|r| {
+            let (parent, title) = entries.get(&r.block_id)?;
+            if *parent != Some(r.collection_id) || !titles.contains_key(&r.collection_id) {
+                return None;
+            }
+            Some(GlobalMatch {
+                entry_id: r.block_id,
+                entry_title: title.clone().unwrap_or_default(),
+                database_id: r.collection_id,
+                property: r.property,
+                tag: r.tag,
+                value_date: r.value_date,
+                value_number: r.value_number,
+                value_text: r.value_text,
+            })
+        })
+        .collect();
+    let mut result = GlobalQueryResult {
+        matches,
+        databases: database_ids
+            .into_iter()
+            .filter_map(|id| {
+                let title = titles.get(&id)?;
+                Some(DatabaseRef { id, title: title.clone().unwrap_or_default() })
+            })
+            .collect(),
+        truncated,
+    };
+    result.retain_referenced_databases();
+    Ok(result)
+}
+
+/// A property of a source database that the index covers.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceProperty {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub property_type: PropertyType,
+    pub tags: Vec<SemanticTag>,
+}
+
+/// A readable database with at least one indexed property carrying
+/// one of the requested tags.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuerySource {
+    pub id: Uuid,
+    pub title: String,
+    /// The caller may add entries here.
+    pub can_write: bool,
+    pub properties: Vec<SourceProperty>,
+}
+
+/// Whether the index holds this property's values (migration 016,
+/// "What is indexed"): same types, same decorator exclusion.
+fn is_indexed(p: &devotion_shared::models::property::Property) -> bool {
+    matches!(
+        p.property_type,
+        PropertyType::Date
+            | PropertyType::Number
+            | PropertyType::Text
+            | PropertyType::Select
+            | PropertyType::MultiSelect
+            | PropertyType::Boolean
+    ) && !p.decorators.iter().any(|d| {
+        matches!(d, Decorator::ZeroKnowledge | Decorator::EncryptedServer | Decorator::EncryptedRest)
+    })
+}
+
+/// The readable databases whose indexed properties carry any of `tags`,
+/// in id order, each with those properties.
+pub async fn list_sources(
+    pool: &PgPool,
+    viewer: &Viewer,
+    tags: &[SemanticTag],
+) -> Result<Vec<QuerySource>, AppError> {
+    if tags.is_empty() {
+        return Err(AppError::ValidationError("At least one semantic tag is required".into()));
+    }
+    let readable = readable_collections(pool, viewer).await?;
+    let mut out = Vec::new();
+    for (id, properties) in db::alive_collection_properties(pool, &readable).await? {
+        // A malformed schema is that database's problem, not the
+        // whole list's: skip it.
+        let Ok(schema) = collection_service::parse_schema(&properties) else { continue };
+        let props: Vec<SourceProperty> = schema
+            .into_iter()
+            .filter(|p| is_indexed(p) && p.semantic_tags.iter().any(|t| tags.contains(t)))
+            .map(|p| SourceProperty {
+                name: p.name,
+                property_type: p.property_type,
+                tags: p.semantic_tags,
+            })
+            .collect();
+        if props.is_empty() {
+            continue;
+        }
+        let can_write =
+            permission_service::ensure_role(&viewer.graph, &viewer.caller, id, Relation::Editor)
+                .await
+                .is_ok();
+        out.push(QuerySource {
+            id,
+            title: properties
+                .get("title")
+                .and_then(|t| t.as_str())
+                .unwrap_or_default()
+                .to_string(),
+            can_write,
+            properties: props,
+        });
+    }
+    Ok(out)
+}
+
+fn unique(ids: impl Iterator<Item = Uuid>) -> Vec<Uuid> {
+    let mut seen = HashSet::new();
+    ids.filter(|id| seen.insert(*id)).collect()
+}
+
 fn parse_decimal(s: &str) -> Result<rust_decimal::Decimal, AppError> {
     s.parse::<rust_decimal::Decimal>()
         .map_err(|_| AppError::ValidationError(format!("Invalid number bound '{s}'")))
@@ -209,28 +441,46 @@ pub struct RebuildReport {
 /// moment each entry's rows are either its previous correct rows or
 /// its new correct rows, so queries run during a rebuild stay right.
 /// Idempotent, and safe to run while the server serves writes.
-pub async fn rebuild<F, Fut>(pool: &PgPool, mut on_progress: F) -> Result<RebuildReport, AppError>
+pub async fn rebuild<F, Fut>(pool: &PgPool, on_progress: F) -> Result<RebuildReport, AppError>
+where
+    F: FnMut(f64) -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    rebuild_with_retries(pool, SKIPPED_RETRIES, on_progress).await
+}
+
+/// `rebuild`, giving up on an entry a writer holds after `retries`
+/// passes. The run still covers every other entry and sweeps, then
+/// fails: an entry it could not recompute may carry stale rows (its
+/// writer only rewrites them if it commits a change), so the run must
+/// not claim the index is whole.
+pub async fn rebuild_with_retries<F, Fut>(
+    pool: &PgPool,
+    retries: u32,
+    mut on_progress: F,
+) -> Result<RebuildReport, AppError>
 where
     F: FnMut(f64) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
     let total = db::count_entries(pool).await?.max(1) as f64;
     let mut done = 0usize;
+    let mut locked = 0usize;
     for collection in db::list_alive_collection_ids(pool).await? {
         let entries = db::list_entry_ids(pool, collection).await?;
         for batch in entries.chunks(REBUILD_BATCH) {
             // An entry a writer holds is skipped by the batch (see
             // db::refresh_entries): come back for it once the writer is
-            // done. Its writer's own trigger rewrites it meanwhile.
+            // done.
             let mut pending = db::refresh_entries(pool, collection, batch).await?;
             let mut attempt = 0u32;
             while !pending.is_empty() {
-                if attempt == SKIPPED_RETRIES {
+                if attempt >= retries {
                     tracing::warn!(
-                        "Semantic index rebuild: {} entries of {collection} stayed locked; \
-                         their writers keep them indexed",
+                        "Semantic index rebuild: {} entries of {collection} stayed locked",
                         pending.len()
                     );
+                    locked += pending.len();
                     break;
                 }
                 attempt += 1;
@@ -244,12 +494,17 @@ where
         }
     }
     let removed = db::sweep_orphans(pool).await?;
+    if locked > 0 {
+        return Err(AppError::InternalError(format!(
+            "semantic index rebuild incomplete: {locked} entries stayed locked by a writer; run it again"
+        )));
+    }
     on_progress(1.0).await;
     Ok(RebuildReport { entries: done, removed })
 }
 
 /// The stored rows of these entries (tests and diagnostics).
-#[allow(dead_code)] // read path: see db::semantic_index
+#[allow(dead_code)] // no caller in the server binary
 pub async fn rows_for_entries(pool: &PgPool, ids: &[Uuid]) -> Result<Vec<IndexRow>, AppError> {
     db::rows_for_blocks(pool, ids).await
 }

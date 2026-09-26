@@ -1,10 +1,10 @@
 //! Story 4.4 — `/api/share-tokens/*` REST handlers.
 //!
-//! Strict-auth AND user-only: a missing `Authorization` header (or a
-//! guest share token) results in `401 INVALID_ACCESS_TOKEN`. A guest
-//! cannot mint / list / revoke links — only a logged-in user with
-//! `>= Admin` on the target can. The permission graph extension is
-//! required (a missing graph is a wiring bug → `500 INTERNAL_ERROR`).
+//! Every handler takes the `Access` extractor and requires a signed-in
+//! user (`Access::user_id`): a share-link guest or a device is refused
+//! with `401 INVALID_ACCESS_TOKEN`, like a missing token. Only a user
+//! with `>= Admin` on the target can mint / list / revoke links; that
+//! rule lives in `share_token_service`.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -16,36 +16,16 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::error::AppError;
-use crate::services::auth::{AuthState, CallerIdentity, SubjectType};
-use crate::services::permission_service::PermissionGraphExt;
+use crate::services::auth::AuthState;
 use crate::services::share_token_service::{self, ShareLinkRow};
 
+use super::access::Access;
 use super::response::{created, ok};
 
 /// Origin used to build the shareable URL. Mounted as an axum
 /// `Extension` in `main.rs` from `Config::resolve_frontend_origin`.
 #[derive(Clone)]
 pub struct FrontendOrigin(pub String);
-
-/// Strict-auth + user-only. A guest share-token identity is rejected
-/// (only a logged-in user mints/manages links).
-fn require_user(caller: Option<Extension<CallerIdentity>>) -> Result<CallerIdentity, AppError> {
-    let caller = caller
-        .map(|Extension(c)| c)
-        .ok_or_else(|| AppError::Unauthorized("INVALID_ACCESS_TOKEN".into()))?;
-    if caller.subject_type != SubjectType::User {
-        return Err(AppError::Unauthorized("INVALID_ACCESS_TOKEN".into()));
-    }
-    Ok(caller)
-}
-
-fn require_graph(
-    graph: Option<Extension<PermissionGraphExt>>,
-) -> Result<PermissionGraphExt, AppError> {
-    graph
-        .map(|Extension(g)| g)
-        .ok_or_else(|| AppError::InternalError("permission graph not mounted".into()))
-}
 
 // =====================================================================
 // POST /api/share-tokens
@@ -72,18 +52,16 @@ pub async fn create(
     State(pool): State<PgPool>,
     Extension(auth_state): Extension<AuthState>,
     Extension(origin): Extension<FrontendOrigin>,
-    graph: Option<Extension<PermissionGraphExt>>,
-    caller: Option<Extension<CallerIdentity>>,
+    access: Access,
     Json(body): Json<CreateShareTokenBody>,
 ) -> Result<Response, AppError> {
-    let caller = require_user(caller)?;
-    let graph = require_graph(graph)?;
+    let caller_id = access.user_id()?;
 
     let minted = share_token_service::mint(
         &pool,
         &auth_state.hmac_key,
-        graph.as_ref(),
-        caller.subject_id,
+        &access.graph,
+        caller_id,
         body.object_id,
         body.scoped_blocks,
         body.expires_in_seconds,
@@ -109,15 +87,12 @@ pub async fn create(
 
 pub async fn list_by_object(
     State(pool): State<PgPool>,
-    graph: Option<Extension<PermissionGraphExt>>,
-    caller: Option<Extension<CallerIdentity>>,
+    access: Access,
     Path(object_id): Path<Uuid>,
 ) -> Result<Response, AppError> {
-    let caller = require_user(caller)?;
-    let graph = require_graph(graph)?;
+    let caller_id = access.user_id()?;
     let rows: Vec<ShareLinkRow> =
-        share_token_service::list_by_object(&pool, graph.as_ref(), caller.subject_id, object_id)
-            .await?;
+        share_token_service::list_by_object(&pool, &access.graph, caller_id, object_id).await?;
     Ok(ok(rows).into_response())
 }
 
@@ -127,12 +102,10 @@ pub async fn list_by_object(
 
 pub async fn revoke(
     State(pool): State<PgPool>,
-    graph: Option<Extension<PermissionGraphExt>>,
-    caller: Option<Extension<CallerIdentity>>,
+    access: Access,
     Path(token_id): Path<Uuid>,
 ) -> Result<Response, AppError> {
-    let caller = require_user(caller)?;
-    let graph = require_graph(graph)?;
-    share_token_service::revoke(&pool, graph.as_ref(), caller.subject_id, token_id).await?;
+    let caller_id = access.user_id()?;
+    share_token_service::revoke(&pool, &access.graph, caller_id, token_id).await?;
     Ok((StatusCode::NO_CONTENT, ()).into_response())
 }

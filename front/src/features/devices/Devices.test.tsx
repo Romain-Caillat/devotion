@@ -22,6 +22,7 @@ vi.mock('@/lib/api', () => ({
   unpairDevice: vi.fn().mockResolvedValue(undefined),
   getDeviceSelf: vi.fn().mockReturnValue(new Promise(() => {})),
   setDeviceMode: vi.fn(),
+  tooManyAttemptsMessage: () => null,
   ApiError: class ApiError extends Error {
     code: string
     constructor(message: string, code = 'UNKNOWN_ERROR') {

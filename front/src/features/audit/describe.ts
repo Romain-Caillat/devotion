@@ -47,6 +47,13 @@ function objectName(entry: AuditEntry): string {
   return entry.objectTitle ? `“${entry.objectTitle}”` : 'an item you cannot open'
 }
 
+const LOCKED_DOORS: Record<string, string> = {
+  sign_in: 'signing in',
+  setup: 'the setup screen',
+  pairing: 'pairing a device',
+  app_password: 'calendar apps',
+}
+
 /** What happened, as one sentence without the actor. */
 export function describeEvent(entry: AuditEntry): string {
   const d = entry.details
@@ -55,6 +62,16 @@ export function describeEvent(entry: AuditEntry): string {
       return 'signed in'
     case 'sign_in_failed':
       return 'failed to sign in'
+    case 'sign_in_locked': {
+      // access/rate-limit-sign-in — one line per lockout, not per try.
+      const door = LOCKED_DOORS[str(d.surface) ?? ''] ?? 'signing in'
+      const failures = typeof d.failures === 'number' ? d.failures : null
+      const secs = typeof d.lockedSeconds === 'number' ? d.lockedSeconds : null
+      const from = str(d.address) ? ` from ${str(d.address)}` : ''
+      const tries = failures ? ` after ${failures} failed attempts` : ''
+      const wait = secs ? `, for ${secs < 60 ? `${secs} s` : `${Math.round(secs / 60)} min`}` : ''
+      return `was blocked from ${door}${tries}${from}${wait}`
+    }
     case 'permission_granted': {
       const role = ROLE_LABELS[str(d.relation) ?? ''] ?? str(d.relation) ?? 'access'
       const who = str(d.subjectLabel) ?? 'someone'

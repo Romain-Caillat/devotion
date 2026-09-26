@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useParams } from 'react-router'
 import { RouteFallback } from '@/components/RouteFallback'
 import {
   ApiError,
+  tooManyAttemptsMessage,
   getDeviceSelf,
   pairDevice,
   setDeviceMode,
@@ -180,9 +181,10 @@ export function PairDeviceRoute() {
       })
       .catch((e) => {
         setError(
-          e instanceof ApiError && e.code === 'INVALID_PAIRING_CODE'
+          tooManyAttemptsMessage(e) ??
+          (e instanceof ApiError && e.code === 'INVALID_PAIRING_CODE'
             ? 'This pairing link has expired or was already used. Ask for a new one.'
-            : 'Pairing failed. Check the connection and open the link again.',
+            : 'Pairing failed. Check the connection and open the link again.'),
         )
       })
   }, [code, navigate])

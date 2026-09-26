@@ -1,5 +1,6 @@
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use devotion_shared::models::widget::WidgetType;
@@ -8,17 +9,18 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::access::Access;
-use super::response::{created, ok};
+use super::response::{created, ok, ok_page};
 use crate::error::AppError;
 use crate::services::audit_service::{self, Actor, AuditEvent};
+use crate::services::pagination::{self, Pagination};
 use crate::services::{block_service, compute_service, widget_service};
 
 pub async fn create_page(
     State(pool): State<PgPool>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
-    let created_by = Some(access.user_id()?);
-    let block = block_service::create_page(&pool, created_by, Some(access.graph.as_ref())).await?;
+    let created_by = access.user_id()?;
+    let block = block_service::create_page(&pool, created_by, &access.graph).await?;
     Ok(created(block))
 }
 
@@ -35,9 +37,8 @@ pub async fn create_dashboard(
     State(pool): State<PgPool>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
-    let created_by = Some(access.user_id()?);
-    let graph = Some(access.graph.as_ref());
-    let block = block_service::create_dashboard(&pool, created_by, graph).await?;
+    let created_by = access.user_id()?;
+    let block = block_service::create_dashboard(&pool, created_by, &access.graph).await?;
     Ok(created(block))
 }
 
@@ -66,7 +67,7 @@ pub async fn update_block(
     Json(body): Json<UpdateBlockBody>,
 ) -> Result<impl IntoResponse, AppError> {
     access.write(id).await?;
-    let author = Some(access.caller.subject_id);
+    let author = access.caller.subject_id;
     let block = block_service::update_block_properties(&pool, id, body.properties, author).await?;
     // Strip hidden links first: formulas read what the reader sees.
     let block = access.hide_one(&pool, block).await?;
@@ -84,13 +85,42 @@ pub async fn delete_block(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// `?cursor=&limit=` on a list route (see `services::pagination`).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageParams {
+    pub cursor: Option<String>,
+    pub limit: Option<i64>,
+}
+
+fn page_params(
+    params: Result<Query<PageParams>, QueryRejection>,
+) -> Result<PageParams, AppError> {
+    params
+        .map(|Query(p)| p)
+        .map_err(|e| AppError::ValidationError(e.body_text()))
+}
+
+/// The sidebar tree, roots first, one page at a time: a client that
+/// shows the first page while it fetches the rest draws the top of the
+/// tree at once. Only readable blocks are listed and counted.
 pub async fn list_page_tree(
     State(pool): State<PgPool>,
     access: Access,
+    params: Result<Query<PageParams>, QueryRejection>,
 ) -> Result<impl IntoResponse, AppError> {
-    let pages = block_service::list_page_tree(&pool).await?;
-    let pages = access.visible(pages, |b| b.id).await;
-    Ok(ok(access.hide(&pool, pages).await?))
+    let p = page_params(params)?;
+    let page = Pagination::parse(p.cursor.as_deref(), p.limit)?;
+    let (pool_ref, access_ref) = (&pool, &access);
+    let mut page = pagination::fill_visible(
+        &page,
+        |after, n| block_service::list_page_tree_after(pool_ref, after, n),
+        |rows| access_ref.visible(rows, |b| b.id),
+        block_service::tree_key,
+    )
+    .await?;
+    page.items = access.hide(&pool, page.items).await?;
+    Ok(ok_page(page))
 }
 
 #[derive(Deserialize)]
@@ -121,10 +151,20 @@ pub async fn search_pages(
 pub async fn list_trashed_pages(
     State(pool): State<PgPool>,
     access: Access,
+    params: Result<Query<PageParams>, QueryRejection>,
 ) -> Result<impl IntoResponse, AppError> {
-    let pages = block_service::list_trashed_pages(&pool).await?;
-    let pages = access.visible(pages, |b| b.id).await;
-    Ok(ok(access.hide(&pool, pages).await?))
+    let p = page_params(params)?;
+    let page = Pagination::parse(p.cursor.as_deref(), p.limit)?;
+    let (pool_ref, access_ref) = (&pool, &access);
+    let mut page = pagination::fill_visible(
+        &page,
+        |after, n| block_service::list_trashed_pages(pool_ref, after, n),
+        |rows| access_ref.visible(rows, |b| b.id),
+        block_service::trash_key,
+    )
+    .await?;
+    page.items = access.hide(&pool, page.items).await?;
+    Ok(ok_page(page))
 }
 
 pub async fn restore_page(
@@ -133,7 +173,7 @@ pub async fn restore_page(
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
     access.write(id).await?;
-    let block = block_service::restore_page(&pool, id, Some(access.graph.as_ref())).await?;
+    let block = block_service::restore_page(&pool, id, &access.graph).await?;
     Ok(ok(access.hide_one(&pool, block).await?))
 }
 
@@ -144,7 +184,7 @@ pub async fn permanent_delete_block(
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
     access.own(id).await?;
-    let deleted = block_service::permanent_delete_block(&pool, id, Some(access.graph.as_ref())).await?;
+    let deleted = block_service::permanent_delete_block(&pool, id, &access.graph).await?;
     // access/build-audit-log — ids only: the journal must not keep the
     // content (a title) the deletion was meant to remove.
     audit_service::record(
@@ -164,10 +204,9 @@ pub async fn duplicate_page(
     Path(id): Path<Uuid>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
-    let created_by = Some(access.user_id()?);
+    let created_by = access.user_id()?;
     access.write(id).await?;
-    let block =
-        block_service::duplicate_page(&pool, id, created_by, Some(access.graph.as_ref())).await?;
+    let block = block_service::duplicate_page(&pool, id, created_by, &access.graph).await?;
     Ok(created(access.hide_one(&pool, block).await?))
 }
 
@@ -182,9 +221,8 @@ pub async fn move_page(
     if let Some(parent) = body.parent_id {
         access.write(parent).await?;
     }
-    let graph = Some(access.graph.as_ref());
     let block =
-        block_service::move_page(&pool, id, body.parent_id, body.sort_order, graph).await?;
+        block_service::move_page(&pool, id, body.parent_id, body.sort_order, &access.graph).await?;
     Ok(ok(access.hide_one(&pool, block).await?))
 }
 

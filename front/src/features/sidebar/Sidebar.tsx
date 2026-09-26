@@ -8,6 +8,7 @@ import type { Block } from '@/lib/types'
 import {
   Database,
   FileText,
+  CalendarDays,
   Home,
   LayoutDashboard,
   PanelLeftClose,
@@ -47,6 +48,9 @@ interface SidebarProps {
   isFavorite?: (id: string) => boolean
   onRenamePage?: (id: string) => void
   onOpenTrash?: () => void
+  /** global-query/build-global-calendar — opens the calendar of every
+   *  database; the row is shown only when provided. */
+  onOpenCalendar?: () => void
   /**
    * `dashboards/set-home-screen` — back to the home dashboard. When
    * provided, a Home row is pinned at the top of the sidebar.
@@ -83,6 +87,7 @@ export function Sidebar({
   isFavorite,
   onRenamePage,
   onOpenTrash,
+  onOpenCalendar,
   onGoHome,
   homeId,
   onToggleCollapse,
@@ -133,6 +138,7 @@ export function Sidebar({
     if (-dx >= 60 && -dx > Math.abs(dy)) onToggleCollapse()
   }
   const onTrashRoute = location.pathname.startsWith('/trash')
+  const onCalendarRoute = location.pathname === '/calendar'
   const onHome =
     location.pathname === '/' || (homeId !== undefined && activePage === homeId)
   // Story 3.1: dashboards live in the unified `pages` payload (because
@@ -241,6 +247,21 @@ export function Sidebar({
           >
             <Home size={14} />
             Home
+          </button>
+        )}
+        {onOpenCalendar && (
+          <button
+            type="button"
+            onClick={onOpenCalendar}
+            aria-current={onCalendarRoute ? 'page' : undefined}
+            className={`mb-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-sidebar-accent/50 pointer-coarse:min-h-11 ${
+              onCalendarRoute
+                ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                : 'text-sidebar-foreground'
+            }`}
+          >
+            <CalendarDays size={14} />
+            Calendar
           </button>
         )}
         {loading ? (

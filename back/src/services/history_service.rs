@@ -23,6 +23,7 @@ use uuid::Uuid;
 use crate::db::blocks::{self, BlockRow};
 use crate::db::revisions;
 use crate::error::AppError;
+use crate::services::pagination::{Page, Pagination, page_of};
 use devotion_shared::models::block::BlockType;
 
 /// Saves within this span of a revision's start extend it instead of
@@ -72,8 +73,9 @@ pub async fn record_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     before: &BlockRow,
     after: &serde_json::Value,
-    author: Option<Uuid>,
+    author: Uuid,
 ) -> Result<(), AppError> {
+    let author = Some(author);
     let after = restorable(after);
     let Some(latest) = revisions::latest_in_tx(tx, before.id).await? else {
         let prior = restorable(&before.properties);
@@ -144,10 +146,18 @@ async fn ensure_page(pool: &PgPool, block_id: Uuid) -> Result<(), AppError> {
     Ok(())
 }
 
-pub async fn list(pool: &PgPool, block_id: Uuid) -> Result<Vec<RevisionSummary>, AppError> {
+/// Sort key of a page's history (newest first).
+pub type HistoryKey = (DateTime<Utc>, Uuid);
+
+/// One page of a page's versions, newest first.
+pub async fn list(
+    pool: &PgPool,
+    block_id: Uuid,
+    page: &Pagination<HistoryKey>,
+) -> Result<Page<RevisionSummary>, AppError> {
     ensure_page(pool, block_id).await?;
-    let rows = revisions::list(pool, block_id).await?;
-    Ok(rows
+    let rows = revisions::list(pool, block_id, page.after, page.limit + 1).await?;
+    let rows = rows
         .into_iter()
         .map(|r| RevisionSummary {
             id: r.id,
@@ -156,7 +166,8 @@ pub async fn list(pool: &PgPool, block_id: Uuid) -> Result<Vec<RevisionSummary>,
             created_at: r.created_at,
             updated_at: r.updated_at,
         })
-        .collect())
+        .collect();
+    Ok(page_of(rows, page.limit, |r: &RevisionSummary| (r.created_at, r.id)))
 }
 
 pub async fn get(

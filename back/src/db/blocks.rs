@@ -187,6 +187,32 @@ pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
     Ok(rows)
 }
 
+/// One batch of the sidebar tree, roots first: ordered by
+/// `(parent_id IS NOT NULL, sort_order, id)` — a unique total order —
+/// and resuming strictly after `after` in that order.
+pub async fn list_page_tree_after(
+    pool: &PgPool,
+    after: Option<(bool, f64, Uuid)>,
+    limit: i64,
+) -> Result<Vec<BlockRow>, AppError> {
+    let (nested, sort, id) = match after {
+        Some((n, s, i)) => (Some(n), Some(s), Some(i)),
+        None => (None, None, None),
+    };
+    let rows = sqlx::query_as::<_, BlockRow>(
+        "SELECT * FROM blocks WHERE type IN ('page', 'collection', 'dashboard') AND alive = true \
+         AND ($1::bool IS NULL OR (parent_id IS NOT NULL, sort_order, id) > ($1, $2::float8, $3::uuid)) \
+         ORDER BY parent_id IS NOT NULL, sort_order ASC, id ASC LIMIT $4",
+    )
+    .bind(nested)
+    .bind(sort)
+    .bind(id)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 /// Alive blocks of wire type `block_type` whose `properties` JSONB
 /// contains `pattern` (Postgres `@>`). Kind-agnostic: the caller builds
 /// the pattern.
@@ -278,11 +304,26 @@ pub async fn is_descendant(
 /// `type IN (...)` filter instead"), and it satisfies contract point 1:
 /// `parent_id` is the single source of truth read by the sidebar *and*
 /// the trash.
-pub async fn list_trashed_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
+/// One batch of the trash, most recently trashed first, ordered by
+/// `(updated_at DESC, id DESC)` and resuming strictly after `after`.
+pub async fn list_trashed_pages(
+    pool: &PgPool,
+    after: Option<(chrono::DateTime<chrono::Utc>, Uuid)>,
+    limit: i64,
+) -> Result<Vec<BlockRow>, AppError> {
+    let (at, id) = match after {
+        Some((a, i)) => (Some(a), Some(i)),
+        None => (None, None),
+    };
     let rows = sqlx::query_as::<_, BlockRow>(
         "SELECT * FROM blocks WHERE type IN ('page', 'collection', 'dashboard') \
-         AND alive = false AND cascade_root_id IS NULL ORDER BY updated_at DESC",
+         AND alive = false AND cascade_root_id IS NULL \
+         AND ($1::timestamptz IS NULL OR (updated_at, id) < ($1, $2::uuid)) \
+         ORDER BY updated_at DESC, id DESC LIMIT $3",
     )
+    .bind(at)
+    .bind(id)
+    .bind(limit)
     .fetch_all(pool)
     .await?;
     Ok(rows)

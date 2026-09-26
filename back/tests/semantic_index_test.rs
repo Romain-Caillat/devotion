@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use devotion_back::db::semantic_index::{IndexRow, ValueBounds};
+use devotion_back::db::semantic_index::{CmpOp, Condition, IndexRow};
 use devotion_back::services::collection_service;
 use devotion_back::services::compute_service::Viewer;
 use devotion_back::services::permission_service::PermissionGraph;
@@ -24,7 +24,7 @@ use common::{TEST_USER_ID, connect_pool, user_identity};
 
 async fn new_collection(pool: &PgPool, owner: Uuid) -> Uuid {
     let graph = PermissionGraph::empty();
-    collection_service::create_database(pool, Some(owner), Some(&graph), None)
+    collection_service::create_database(pool, owner, &graph, None)
         .await
         .unwrap()
         .id
@@ -55,7 +55,7 @@ async fn new_entry(pool: &PgPool, c: Uuid, values: serde_json::Value) -> Uuid {
         c,
         Some("Entry".into()),
         values.as_object().unwrap().clone(),
-        None,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
     )
     .await
     .unwrap()
@@ -63,7 +63,7 @@ async fn new_entry(pool: &PgPool, c: Uuid, values: serde_json::Value) -> Uuid {
 }
 
 async fn set_values(pool: &PgPool, id: Uuid, values: serde_json::Value) {
-    collection_service::update_entry_values(pool, id, values.as_object().unwrap().clone(), None)
+    collection_service::update_entry_values(pool, id, values.as_object().unwrap().clone(), uuid::Uuid::new_v4())
         .await
         .unwrap();
 }
@@ -98,12 +98,11 @@ async fn viewer(pool: &PgPool, user: Uuid) -> Viewer {
 
 fn deadlines_between(from: &str, before: &str) -> SemanticQuery {
     SemanticQuery {
-        tag: SemanticTag::IsDeadline,
-        bounds: ValueBounds {
-            date_from: Some(date(from)),
-            date_before: Some(date(before)),
-            ..Default::default()
-        },
+        tags: vec![SemanticTag::IsDeadline],
+        conditions: vec![
+            Condition::Date(CmpOp::Gte, date(from)),
+            Condition::Date(CmpOp::Lt, date(before)),
+        ],
         limit: 1000,
     }
 }
@@ -148,10 +147,10 @@ async fn entry_writes_keep_the_index_in_step() {
     // Trash, restore, permanently delete.
     devotion_back::services::block_service::delete_block(&pool, e).await.unwrap();
     assert!(rows(&pool, &[e]).await.is_empty(), "a trashed entry leaves the index");
-    devotion_back::services::block_service::restore_page(&pool, e, None).await.unwrap();
+    devotion_back::services::block_service::restore_page(&pool, e, &devotion_back::services::permission_service::PermissionGraph::empty()).await.unwrap();
     assert_eq!(rows(&pool, &[e]).await.len(), 2, "a restored entry comes back");
     devotion_back::services::block_service::delete_block(&pool, e).await.unwrap();
-    devotion_back::services::block_service::permanent_delete_block(&pool, e, None)
+    devotion_back::services::block_service::permanent_delete_block(&pool, e, &devotion_back::services::permission_service::PermissionGraph::empty())
         .await
         .unwrap();
     assert!(rows(&pool, &[e]).await.is_empty());
@@ -189,7 +188,7 @@ async fn schema_changes_and_collection_trash_reindex_every_entry() {
     // restoring it.
     devotion_back::services::block_service::delete_block(&pool, c).await.unwrap();
     assert!(rows(&pool, &[a, b]).await.is_empty());
-    devotion_back::services::block_service::restore_page(&pool, c, None).await.unwrap();
+    devotion_back::services::block_service::restore_page(&pool, c, &devotion_back::services::permission_service::PermissionGraph::empty()).await.unwrap();
     assert_eq!(rows(&pool, &[a, b]).await.len(), 4);
 
     collection_service::update_property_tags(&pool, c, "When", vec![], vec![], vec![])
@@ -425,13 +424,12 @@ async fn a_query_over_100k_entries_uses_the_index_and_is_fast() {
     assert_eq!(count, 200_000);
     sqlx::query("ANALYZE semantic_index").execute(&mut *tx).await.unwrap();
 
-    let bounds = ValueBounds {
-        date_from: Some(date("2394-03-01T00:00:00Z")),
-        date_before: Some(date("2394-04-01T00:00:00Z")),
-        ..Default::default()
-    };
+    let bounds = [
+        Condition::Date(CmpOp::Gte, date("2394-03-01T00:00:00Z")),
+        Condition::Date(CmpOp::Lt, date("2394-04-01T00:00:00Z")),
+    ];
     let started = std::time::Instant::now();
-    let hits = devotion_back::db::semantic_index::query(&mut *tx, "is-deadline", &[c], &bounds, 1000)
+    let hits = devotion_back::db::semantic_index::query(&mut *tx, &["is-deadline"], &[c], &bounds, 1000)
         .await
         .unwrap();
     let query_ms = started.elapsed().as_millis();
@@ -439,7 +437,7 @@ async fn a_query_over_100k_entries_uses_the_index_and_is_fast() {
     assert!(hits.len() > 800 && hits.len() <= 1000, "got {}", hits.len());
 
     let plan: Vec<String> = sqlx::query_scalar(
-        "EXPLAIN SELECT block_id FROM semantic_index WHERE tag = 'is-deadline' \
+        "EXPLAIN SELECT block_id FROM semantic_index WHERE tag = ANY(ARRAY['is-deadline']) \
          AND collection_id = ANY($1) AND value_date >= $2 AND value_date < $3",
     )
     .bind(vec![c])
@@ -628,4 +626,28 @@ async fn a_signed_in_user_starts_a_rebuild_and_sees_it_finish_and_a_guest_cannot
     assert_eq!(last["failed"], false);
     assert_eq!(last["progress"], 1.0);
     assert!(last["finishedAt"].is_string());
+}
+
+/// A rebuild that had to give up on an entry a writer kept locked must
+/// not report success: the entry's rows may be stale.
+#[tokio::test]
+async fn a_rebuild_that_skips_a_locked_entry_reports_failure() {
+    let Some(pool) = connect_pool("semantic_index").await else { return };
+    let c = new_collection(&pool, TEST_USER_ID).await;
+    add_prop(&pool, c, "Due", "date", vec![SemanticTag::IsDeadline]).await;
+    let e = new_entry(&pool, c, json!({ "Due": "2026-03-01T00:00:00Z" })).await;
+
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM blocks WHERE id = $1 FOR UPDATE")
+        .bind(e)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let outcome = semantic_index_service::rebuild_with_retries(&pool, 2, |_| async {}).await;
+    tx.rollback().await.unwrap();
+    assert!(outcome.is_err(), "a rebuild that left an entry behind claimed success");
+
+    semantic_index_service::rebuild(&pool, |_| async {})
+        .await
+        .expect("once the writer is gone the rebuild succeeds");
 }

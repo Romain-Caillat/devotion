@@ -90,3 +90,8 @@ timeout: comfortable at household scale, to revisit near the ticket's
 500 000-entry target). At every moment an entry's rows are its
 old correct rows or its new correct rows, so queries stay correct during
 the rebuild.
+
+An entry a writer keeps locked is retried for about 30 s. If it is still
+locked after that, the rebuild finishes every other entry, then reports
+**failed** (the status shows it, `devotion-server reindex` exits with an
+error): that entry may keep stale rows, so run the rebuild again.

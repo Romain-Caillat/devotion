@@ -55,7 +55,7 @@ describe('AuditLogView', () => {
           objectTitle: 'Holiday plans',
         }),
       ],
-      nextBefore: null,
+      nextCursor: null,
     })
     render(<AuditLogView />)
 
@@ -67,8 +67,28 @@ describe('AuditLogView', () => {
     expect(screen.queryByRole('button', { name: /delete|remove|edit/i })).toBeNull()
   })
 
+  it('access/rate-limit-sign-in — a lockout reads as one sentence', async () => {
+    vi.mocked(listAuditEvents).mockResolvedValue({
+      entries: [
+        entry({
+          id: 4,
+          event: 'sign_in_locked',
+          actorType: 'anonymous',
+          actorId: null,
+          actorLabel: null,
+          details: { surface: 'pairing', scope: 'address', address: '203.0.113.9', failures: 20, lockedSeconds: 30 },
+        }),
+      ],
+      nextCursor: null,
+    })
+    render(<AuditLogView />)
+    expect(
+      await screen.findByText(/was blocked from pairing a device after 20 failed attempts from 203.0.113.9, for 30 s/),
+    ).toBeInTheDocument()
+  })
+
   it('asks the server again with the chosen filters', async () => {
-    vi.mocked(listAuditEvents).mockResolvedValue({ entries: [], nextBefore: null })
+    vi.mocked(listAuditEvents).mockResolvedValue({ entries: [], nextCursor: null })
     render(<AuditLogView />)
     await screen.findByText('Nothing recorded yet.')
 
@@ -95,14 +115,14 @@ describe('AuditLogView', () => {
 
   it('pages back in time and keeps what it already showed', async () => {
     vi.mocked(listAuditEvents)
-      .mockResolvedValueOnce({ entries: [entry({ id: 9 })], nextBefore: 9 })
-      .mockResolvedValueOnce({ entries: [entry({ id: 4, event: 'data_exported', category: 'data' })], nextBefore: null })
+      .mockResolvedValueOnce({ entries: [entry({ id: 9 })], nextCursor: 'c9' })
+      .mockResolvedValueOnce({ entries: [entry({ id: 4, event: 'data_exported', category: 'data' })], nextCursor: null })
     render(<AuditLogView />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Show older events' }))
     expect(await screen.findByText(/downloaded an export/)).toBeInTheDocument()
     expect(screen.getByText(/signed in/)).toBeInTheDocument()
-    expect(listAuditEvents).toHaveBeenLastCalledWith(expect.objectContaining({ before: 9 }))
+    expect(listAuditEvents).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'c9' }))
     expect(screen.queryByRole('button', { name: 'Show older events' })).toBeNull()
   })
 
@@ -126,7 +146,7 @@ describe('AuditLogButton', () => {
   })
 
   it('opens the log for an administrator', async () => {
-    vi.mocked(listAuditEvents).mockResolvedValue({ entries: [], nextBefore: null })
+    vi.mocked(listAuditEvents).mockResolvedValue({ entries: [], nextCursor: null })
     const onOpen = vi.fn()
     render(<AuditLogButton onOpen={onOpen} />)
     fireEvent.click(await screen.findByRole('button', { name: /audit log/i }))

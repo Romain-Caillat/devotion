@@ -20,6 +20,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return {
     ApiError: actual.ApiError,
+    tooManyAttemptsMessage: actual.tooManyAttemptsMessage,
     getSetupStatus: (...a: unknown[]) => getSetupStatus(...a),
     completeSetupRequest: (...a: unknown[]) => completeSetupRequest(...a),
   }
@@ -91,6 +92,21 @@ describe('SetupRoute (platform/deploy-self-hosted)', () => {
       expect(screen.getByRole('alert')).toHaveTextContent(/setup code is not valid/i),
     )
     expect(loginMock).not.toHaveBeenCalled()
+  })
+
+  it('access/rate-limit-sign-in — too many wrong codes says when to retry', async () => {
+    completeSetupRequest.mockRejectedValue(
+      new ApiError('Too many attempts. Try again later.', 'TOO_MANY_ATTEMPTS', undefined, 429, 30),
+    )
+    renderAt('/setup')
+    fill(/setup code/i, 'wrong')
+    fill(/^email/i, 'me@example.com')
+    fill(/^password/i, 'long enough pw')
+    fill(/confirm password/i, 'long enough pw')
+    fireEvent.click(screen.getByRole('button', { name: /create the owner account/i }))
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(/try again in 30 seconds/i),
+    )
   })
 
   it('sends an already set-up server to the login screen', async () => {
