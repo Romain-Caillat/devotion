@@ -1,0 +1,430 @@
+//! calendar-server/ingest-external-calendars — read-only subscriptions
+//! to external calendars.
+//!
+//! A user pastes an ICS / webcal address (a Google or iCloud public or
+//! secret address, an Outlook publish link…). The server fetches it at
+//! once — an address that does not answer with a calendar is refused —
+//! then again on a schedule. Each fetch replaces the stored occurrences,
+//! recurring events expanded from a year back to two years ahead. The
+//! global calendar shows them next to the databases' dates, marked
+//! external; nothing can edit them here.
+//!
+//! Ownership: a subscription belongs to the user who added it and is
+//! visible to that user only (not to share links, not to restricted
+//! devices, not to the rest of the household). The address is a secret:
+//! no response carries it (only its host), no log line prints it, and
+//! fetch errors are stored in a form that never contains it.
+//!
+//! Outbound fetches go through `outbound_http::fetch_public` (no private
+//! or loopback addresses unless `DEVOTION_EXTERNAL_CALENDARS_ALLOW_PRIVATE`
+//! is `true`, size and time capped).
+
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::db::external_calendars::{self as db, CalendarRow, NewEvent};
+use crate::error::AppError;
+use crate::services::ics_feed;
+use crate::services::outbound_http::{self, FetchError, FetchLimits};
+
+const MAX_NAME_CHARS: usize = 100;
+const MAX_URL_LEN: usize = 2048;
+/// Subscriptions per user.
+const MAX_PER_USER: i64 = 20;
+/// Occurrences stored per calendar.
+const MAX_OCCURRENCES: usize = 20_000;
+/// Occurrences returned by one events read.
+const MAX_EVENTS_PER_READ: i64 = 3_000;
+/// Longest range one events read may ask for.
+const MAX_READ_DAYS: i64 = 400;
+/// Expansion window around the fetch time.
+const WINDOW_PAST_DAYS: i64 = 366;
+const WINDOW_FUTURE_DAYS: i64 = 731;
+/// Calendars fetched per scheduler tick.
+const SYNC_BATCH: i64 = 20;
+
+/// Operator settings, read once at boot.
+#[derive(Debug, Clone)]
+pub struct ExternalCalendarConfig {
+    pub allow_private: bool,
+    pub refresh_every: Duration,
+    pub max_bytes: usize,
+    pub timeout: Duration,
+}
+
+impl Default for ExternalCalendarConfig {
+    fn default() -> Self {
+        Self {
+            allow_private: false,
+            refresh_every: Duration::from_secs(30 * 60),
+            max_bytes: 5 * 1024 * 1024,
+            timeout: Duration::from_secs(20),
+        }
+    }
+}
+
+impl ExternalCalendarConfig {
+    /// - `DEVOTION_EXTERNAL_CALENDARS_ALLOW_PRIVATE=true` — also fetch
+    ///   addresses on the local network (a self-hosted calendar server).
+    /// - `DEVOTION_EXTERNAL_CALENDARS_REFRESH_MINUTES` — default 30,
+    ///   at least 5.
+    pub fn from_env() -> Self {
+        let mut cfg = Self::default();
+        cfg.allow_private =
+            std::env::var("DEVOTION_EXTERNAL_CALENDARS_ALLOW_PRIVATE").as_deref() == Ok("true");
+        if let Some(minutes) = std::env::var("DEVOTION_EXTERNAL_CALENDARS_REFRESH_MINUTES")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+        {
+            cfg.refresh_every = Duration::from_secs(minutes.max(5) * 60);
+        }
+        cfg
+    }
+
+    fn limits(&self) -> FetchLimits {
+        FetchLimits {
+            allow_private: self.allow_private,
+            max_bytes: self.max_bytes,
+            timeout: self.timeout,
+            max_redirects: 5,
+            user_agent: "Devotion/1.0 calendar subscription",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalCalendar {
+    pub id: Uuid,
+    pub name: String,
+    /// The address's host only: the full address is a secret.
+    pub host: String,
+    pub created_at: DateTime<Utc>,
+    pub last_synced_at: Option<DateTime<Utc>>,
+    pub last_attempt_at: Option<DateTime<Utc>>,
+    pub last_error: Option<String>,
+    pub event_count: i32,
+}
+
+impl From<CalendarRow> for ExternalCalendar {
+    fn from(r: CalendarRow) -> Self {
+        Self {
+            id: r.id,
+            name: r.name,
+            host: r.host,
+            created_at: r.created_at,
+            last_synced_at: r.last_synced_at,
+            last_attempt_at: r.last_attempt_at,
+            last_error: r.last_error,
+            event_count: r.event_count,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalEvent {
+    pub calendar_id: Uuid,
+    pub uid: String,
+    pub title: String,
+    pub location: Option<String>,
+    pub start: DateTime<Utc>,
+    pub end: DateTime<Utc>,
+    pub all_day: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalCalendarRef {
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalEvents {
+    /// Every subscription of the caller, with or without events here.
+    pub calendars: Vec<ExternalCalendarRef>,
+    pub events: Vec<ExternalEvent>,
+    pub truncated: bool,
+}
+
+/// Check and canonicalise a pasted address: `webcal(s)://` becomes
+/// `https://`; only http(s), a host, and no credentials.
+pub fn normalize_url(raw: &str) -> Result<url::Url, AppError> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Err(AppError::ValidationError("Calendar address cannot be empty".into()));
+    }
+    if raw.len() > MAX_URL_LEN {
+        return Err(AppError::ValidationError("Calendar address is too long".into()));
+    }
+    let lower = raw.to_ascii_lowercase();
+    let rewritten = if lower.starts_with("webcal://") {
+        format!("https://{}", &raw["webcal://".len()..])
+    } else if lower.starts_with("webcals://") {
+        format!("https://{}", &raw["webcals://".len()..])
+    } else {
+        raw.to_string()
+    };
+    // The parser's message may quote the input: keep it out.
+    let url = url::Url::parse(&rewritten)
+        .map_err(|_| AppError::ValidationError("This is not a valid calendar address".into()))?;
+    if url.scheme() != "https" && url.scheme() != "http" {
+        return Err(AppError::ValidationError(
+            "Calendar address must start with https://, http:// or webcal://".into(),
+        ));
+    }
+    if url.host_str().is_none_or(str::is_empty) {
+        return Err(AppError::ValidationError("This is not a valid calendar address".into()));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(AppError::ValidationError(
+            "Calendar addresses with a user name or password are not supported".into(),
+        ));
+    }
+    Ok(url)
+}
+
+fn clean_name(name: &str) -> Result<String, AppError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(AppError::ValidationError("Calendar name cannot be empty".into()));
+    }
+    if name.chars().count() > MAX_NAME_CHARS {
+        return Err(AppError::ValidationError(format!(
+            "Calendar name exceeds {MAX_NAME_CHARS} characters"
+        )));
+    }
+    Ok(name.to_string())
+}
+
+/// Why a fetch did not produce a calendar. Safe to store and show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SyncError {
+    Fetch(FetchError),
+    NotACalendar,
+}
+
+impl std::fmt::Display for SyncError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Fetch(e) => e.fmt(f),
+            Self::NotACalendar => write!(f, "The address did not return a calendar"),
+        }
+    }
+}
+
+/// Fetch and expand a feed, without storing anything.
+async fn fetch_occurrences(
+    url: &url::Url,
+    cfg: &ExternalCalendarConfig,
+) -> Result<Vec<ics_feed::Occurrence>, SyncError> {
+    let body = outbound_http::fetch_public(url, &cfg.limits()).await.map_err(SyncError::Fetch)?;
+    let now = Utc::now();
+    let (from, to) = (
+        now - chrono::Duration::days(WINDOW_PAST_DAYS),
+        now + chrono::Duration::days(WINDOW_FUTURE_DAYS),
+    );
+    // Parsing and expansion are CPU work: keep them off the async workers.
+    tokio::task::spawn_blocking(move || {
+        let text = String::from_utf8_lossy(&body);
+        if !ics_feed::looks_like_calendar(&text) {
+            return Err(SyncError::NotACalendar);
+        }
+        Ok(ics_feed::expand(&ics_feed::parse_events(&text), from, to, MAX_OCCURRENCES))
+    })
+    .await
+    .unwrap_or(Err(SyncError::NotACalendar))
+}
+
+async fn store(pool: &PgPool, id: Uuid, occurrences: &[ics_feed::Occurrence]) -> Result<bool, AppError> {
+    let rows: Vec<NewEvent<'_>> = occurrences
+        .iter()
+        .map(|o| NewEvent {
+            uid: &o.uid,
+            title: &o.title,
+            location: o.location.as_deref(),
+            starts_at: o.starts_at,
+            ends_at: o.ends_at,
+            all_day: o.all_day,
+        })
+        .collect();
+    db::replace_events(pool, id, &rows).await
+}
+
+/// Subscribe: the address is fetched first, and refused when it does not
+/// answer with a calendar.
+pub async fn create(
+    pool: &PgPool,
+    cfg: &ExternalCalendarConfig,
+    user_id: Uuid,
+    name: &str,
+    raw_url: &str,
+) -> Result<ExternalCalendar, AppError> {
+    let name = clean_name(name)?;
+    let url = normalize_url(raw_url)?;
+    if db::count_for_user(pool, user_id).await? >= MAX_PER_USER {
+        return Err(AppError::ValidationError(format!(
+            "At most {MAX_PER_USER} external calendars; remove one first"
+        )));
+    }
+    let occurrences = fetch_occurrences(&url, cfg)
+        .await
+        .map_err(|e| AppError::ValidationError(format!("Could not read this calendar: {e}")))?;
+    let row = db::insert(pool, user_id, &name, url.as_str()).await?;
+    store(pool, row.id, &occurrences).await?;
+    let row = db::get_for_user(pool, user_id, row.id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("External calendar not found".into()))?;
+    Ok(row.into())
+}
+
+pub async fn list(pool: &PgPool, user_id: Uuid) -> Result<Vec<ExternalCalendar>, AppError> {
+    Ok(db::list_for_user(pool, user_id).await?.into_iter().map(Into::into).collect())
+}
+
+/// Another user's calendar and an unknown id both answer 404.
+pub async fn delete(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<(), AppError> {
+    if db::delete_for_user(pool, user_id, id).await? {
+        Ok(())
+    } else {
+        Err(AppError::NotFound("External calendar not found".into()))
+    }
+}
+
+/// Fetch now. A failed fetch keeps the previous events and is reported
+/// in `lastError`, not as an HTTP error.
+pub async fn refresh(
+    pool: &PgPool,
+    cfg: &ExternalCalendarConfig,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<ExternalCalendar, AppError> {
+    if db::get_for_user(pool, user_id, id).await?.is_none() {
+        return Err(AppError::NotFound("External calendar not found".into()));
+    }
+    sync_one(pool, cfg, id).await?;
+    db::get_for_user(pool, user_id, id)
+        .await?
+        .map(Into::into)
+        .ok_or_else(|| AppError::NotFound("External calendar not found".into()))
+}
+
+/// Fetch one calendar and store the result (events, or the error).
+pub async fn sync_one(pool: &PgPool, cfg: &ExternalCalendarConfig, id: Uuid) -> Result<(), AppError> {
+    let Some(raw) = db::url_of(pool, id).await? else { return Ok(()) };
+    let outcome = match normalize_url(&raw) {
+        Ok(url) => fetch_occurrences(&url, cfg).await,
+        Err(_) => Err(SyncError::NotACalendar),
+    };
+    match outcome {
+        Ok(occurrences) => {
+            store(pool, id, &occurrences).await?;
+        }
+        Err(e) => {
+            tracing::warn!(calendar_id = %id, "external calendar fetch failed: {e}");
+            db::mark_failed(pool, id, &e.to_string()).await?;
+        }
+    }
+    Ok(())
+}
+
+/// The caller's occurrences overlapping `[from, to)`.
+pub async fn events(
+    pool: &PgPool,
+    user_id: Uuid,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Result<ExternalEvents, AppError> {
+    if to <= from {
+        return Err(AppError::ValidationError("'to' must be after 'from'".into()));
+    }
+    if to - from > chrono::Duration::days(MAX_READ_DAYS) {
+        return Err(AppError::ValidationError(format!(
+            "A range of at most {MAX_READ_DAYS} days can be read at once"
+        )));
+    }
+    let calendars = db::list_for_user(pool, user_id)
+        .await?
+        .into_iter()
+        .map(|c| ExternalCalendarRef { id: c.id, name: c.name })
+        .collect();
+    let mut rows = db::list_events_for_user(pool, user_id, from, to, MAX_EVENTS_PER_READ + 1).await?;
+    let truncated = rows.len() as i64 > MAX_EVENTS_PER_READ;
+    rows.truncate(MAX_EVENTS_PER_READ as usize);
+    Ok(ExternalEvents {
+        calendars,
+        events: rows
+            .into_iter()
+            .map(|r| ExternalEvent {
+                calendar_id: r.calendar_id,
+                uid: r.uid,
+                title: r.title,
+                location: r.location,
+                start: r.starts_at,
+                end: r.ends_at,
+                all_day: r.all_day,
+            })
+            .collect(),
+        truncated,
+    })
+}
+
+/// Background refresh: every minute, fetch the calendars whose last
+/// attempt is older than the refresh interval, one at a time.
+pub fn spawn_scheduler(pool: PgPool, cfg: ExternalCalendarConfig) {
+    tokio::spawn(async move {
+        let start = tokio::time::Instant::now() + Duration::from_secs(30);
+        let mut tick = tokio::time::interval_at(start, Duration::from_secs(60));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            let before = Utc::now()
+                - chrono::Duration::from_std(cfg.refresh_every).unwrap_or(chrono::Duration::minutes(30));
+            let due = match db::list_due(&pool, before, SYNC_BATCH).await {
+                Ok(due) => due,
+                Err(e) => {
+                    tracing::warn!("external calendar schedule: {e:?}");
+                    continue;
+                }
+            };
+            for id in due {
+                if let Err(e) = sync_one(&pool, &cfg, id).await {
+                    tracing::warn!(calendar_id = %id, "external calendar sync failed: {e:?}");
+                }
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn webcal_becomes_https_and_bad_addresses_are_refused() {
+        assert_eq!(
+            normalize_url(" webcal://p01-caldav.icloud.com/published/2/abc ").unwrap().as_str(),
+            "https://p01-caldav.icloud.com/published/2/abc"
+        );
+        assert_eq!(
+            normalize_url("WEBCALS://example.com/a.ics").unwrap().as_str(),
+            "https://example.com/a.ics"
+        );
+        for bad in ["", "calendar.ics", "ftp://example.com/a.ics", "https://u:p@example.com/a.ics", "javascript:alert(1)"] {
+            assert!(normalize_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_refused_address_is_not_echoed_back() {
+        let secret = "https://exa mple.com/private-secret-token";
+        let AppError::ValidationError(msg) = normalize_url(secret).unwrap_err() else { panic!() };
+        assert!(!msg.contains("secret"));
+    }
+}

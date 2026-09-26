@@ -122,6 +122,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         services::audit_service::AuditConfig::from_env(),
     );
 
+    // calendar-server/ingest-external-calendars — periodic refresh of
+    // the external calendar subscriptions.
+    let external_calendar_config =
+        services::external_calendar_service::ExternalCalendarConfig::from_env();
+    services::external_calendar_service::spawn_scheduler(
+        pool.clone(),
+        external_calendar_config.clone(),
+    );
+
     // Spawn PostgreSQL LISTEN background task and get the broadcast sender
     let event_sender = events::spawn_block_change_listener(pool.clone());
 
@@ -549,6 +558,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/app-passwords/{id}",
             axum::routing::delete(api::rest::app_passwords::revoke),
         )
+        // calendar-server/ingest-external-calendars — read-only
+        // subscriptions to external calendars (private, user-only, owner
+        // only; hidden from restricted devices).
+        .route(
+            "/api/external-calendars",
+            get(api::rest::external_calendars::list)
+                .post(api::rest::external_calendars::create)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/external-calendars/events",
+            get(api::rest::external_calendars::events),
+        )
+        .route(
+            "/api/external-calendars/{id}",
+            axum::routing::delete(api::rest::external_calendars::delete),
+        )
+        .route(
+            "/api/external-calendars/{id}/refresh",
+            post(api::rest::external_calendars::refresh),
+        )
         .with_state(pool)
         .merge(collab_router)
         .layer(axum::Extension(schema))
@@ -565,6 +595,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::Extension(setup_state))
         .layer(axum::Extension(passkey_state))
         .layer(axum::Extension(backup_config))
+        .layer(axum::Extension(external_calendar_config))
         .layer(axum::Extension(services::semantic_index_service::RebuildTracker::new()))
         // Story 4.2 — `Arc<PermissionGraph>` extension. Handlers read it
         // through the `Access` extractor (a missing graph is a wiring

@@ -46,6 +46,8 @@ pulldown-cmark = { version = "0.13", default-features = false }
 quick-xml = "0.38"
 webauthn-rs = { version = "0.5", features = ["conditional-ui"] }
 webauthn-rs-proto = "0.5"
+rrule = "0.14.0"
+chrono-tz = "0.10"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

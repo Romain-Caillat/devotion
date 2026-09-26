@@ -8,6 +8,7 @@ pub mod collections;
 pub mod device_requests;
 pub mod devices;
 pub mod export;
+pub mod external_calendars;
 pub mod files;
 pub mod global_query;
 pub mod global_views;
