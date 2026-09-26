@@ -39,8 +39,11 @@ const API_BASE = '/api'
  * provider calls `registerAuthBridge` on mount with three functions:
  *
  *   - `getAccessToken()` returns the current access token (or null).
- *   - `refresh()` performs a refresh round-trip and returns the new
- *     access token (or null on failure).
+ *   - `refresh()` performs one refresh round-trip and returns the new
+ *     access token, `null` when the server refused it (a 401: the
+ *     session is over), and throws when the server could not answer
+ *     (network error, 502/503/504 while it restarts): the session is
+ *     kept and the refresh retried.
  *   - `onUnauthenticated()` is called when refresh fails — the
  *     provider clears its state + redirects to /login.
  *
@@ -65,11 +68,156 @@ let authBridge: AuthBridge | null = null
  * having succeeded. The single-flight memoised promise ensures every
  * concurrent caller awaits the same refresh round-trip.
  */
-let inflightRefresh: Promise<string | null> | null = null
+let inflightRefresh: Promise<RefreshOutcome> | null = null
 
+/**
+ * The single-flight promise is deliberately NOT reset here: a bridge
+ * re-registered while a refresh is in flight would otherwise let the
+ * next 401 start a second refresh on the same, about-to-be-rotated
+ * cookie.
+ */
 export function registerAuthBridge(bridge: AuthBridge | null): void {
   authBridge = bridge
-  inflightRefresh = null
+}
+
+/** What a refresh came to: a new token, a refusal (signed out), or no
+ *  answer from the server after the retries (still signed in). */
+export type RefreshOutcome =
+  | { kind: 'ok'; token: string }
+  | { kind: 'refused' }
+  | { kind: 'unavailable' }
+
+/** Pauses between refresh attempts while the server does not answer
+ *  (restart, deploy, offline). About 15 s in all before a request gives
+ *  up; the session restore keeps trying past that. */
+let refreshRetryDelaysMs = [500, 1000, 2000, 4000, 8000]
+export function setRefreshRetryDelaysForTests(delays: number[]): void {
+  refreshRetryDelaysMs = delays
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Tabs of one browser share the refresh cookie. Each refresh rotates it,
+ * so two tabs refreshing at once would send the same token twice. The
+ * Web Locks API serialises refreshes across every tab (and any duplicate
+ * copy of this module); without it, the server's grace window for a
+ * just-rotated token covers the race.
+ */
+const REFRESH_LOCK = 'devotion-auth-refresh'
+function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
+  if (!locks?.request) return fn()
+  return locks.request(REFRESH_LOCK, fn) as Promise<T>
+}
+
+/**
+ * Refresh the session, sharing any refresh already in flight (refresh
+ * tokens are single-use: two parallel refreshes would log the user
+ * out). `staleToken` is the access token a caller saw refused: when the
+ * current token already differs (another tab renewed it while this one
+ * waited for the lock), that token is the answer and no refresh is sent.
+ *
+ * Only a refusal from the server ends the session. A refresh the server
+ * could not answer is retried with backoff, then reported `unavailable`.
+ */
+export function refreshSession(staleToken?: string | null): Promise<RefreshOutcome> {
+  if (!authBridge) return Promise.resolve({ kind: 'refused' })
+  if (!inflightRefresh) {
+    const bridge = authBridge
+    inflightRefresh = withRefreshLock(() => runRefresh(bridge, staleToken)).finally(() => {
+      inflightRefresh = null
+    })
+  }
+  return inflightRefresh
+}
+
+async function runRefresh(
+  bridge: AuthBridge,
+  staleToken: string | null | undefined,
+): Promise<RefreshOutcome> {
+  const current = bridge.getAccessToken()
+  if (staleToken !== undefined && current && current !== staleToken) {
+    return { kind: 'ok', token: current }
+  }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const token = await bridge.refresh()
+      return token ? { kind: 'ok', token } : { kind: 'refused' }
+    } catch {
+      if (attempt >= refreshRetryDelaysMs.length) return { kind: 'unavailable' }
+      await sleep(refreshRetryDelaysMs[attempt])
+    }
+  }
+}
+
+/**
+ * The session restore on page load: like `refreshSession`, but never
+ * gives up while the server does not answer (a restart must not land
+ * the user on the sign-in screen). Resolves once the server has said
+ * yes or no.
+ */
+export async function restoreSessionUntilAnswered(): Promise<'ok' | 'refused'> {
+  for (;;) {
+    const outcome = await refreshSession()
+    if (outcome.kind !== 'unavailable') return outcome.kind
+    await sleep(refreshRetryDelaysMs[refreshRetryDelaysMs.length - 1] ?? 0)
+  }
+}
+
+/** Stands in for a request whose session could not be renewed because
+ *  the server did not answer: an outage, not a sign-out. */
+function sessionUnavailableResponse(): Response {
+  return new Response(
+    JSON.stringify({
+      error: { code: 'SESSION_UNAVAILABLE', message: 'The server is not answering. Retrying.' },
+    }),
+    { status: 503, headers: { 'Content-Type': 'application/json' } },
+  )
+}
+
+/**
+ * The one refresh-and-retry path for a request refused with 401 (REST
+ * and GraphQL). `sentWith` is the access token the refused request
+ * carried. In order:
+ *   - the token changed since (another request or tab renewed it):
+ *     retry with the current one, no refresh;
+ *   - otherwise refresh (shared) and retry with the new token. A second
+ *     refresh is allowed: another tab may rotate the cookie, revoking
+ *     the token just obtained, between this refresh and its retry;
+ *   - a refused refresh, or fresh tokens still refused, signs out;
+ *   - a server that does not answer keeps the session and fails the
+ *     request with a 503.
+ */
+async function retryAfter401(
+  response: Response,
+  sentWith: string | null,
+  bridge: AuthBridge,
+  send: (token: string) => Promise<Response>,
+): Promise<Response> {
+  let refreshes = 0
+  for (let round = 0; round < 4 && response.status === 401; round++) {
+    const current = bridge.getAccessToken()
+    let next: string
+    if (current && current !== sentWith) {
+      next = current
+    } else if (refreshes < 2) {
+      refreshes += 1
+      const outcome = await refreshSession(sentWith)
+      if (outcome.kind === 'refused') {
+        bridge.onUnauthenticated()
+        return response
+      }
+      if (outcome.kind === 'unavailable') return sessionUnavailableResponse()
+      next = outcome.token
+    } else {
+      break
+    }
+    sentWith = next
+    response = await send(next)
+  }
+  if (response.status === 401) bridge.onUnauthenticated()
+  return response
 }
 
 /**
@@ -160,9 +308,16 @@ export async function refreshRequest(
 ): Promise<LoginResponse> {
   // Browsers send the HttpOnly cookie automatically; native clients
   // pass the token via body fallback.
+  // A refresh hanging on a half-dead server would hold the cross-tab
+  // refresh lock: give up after 15 s, like any other outage.
+  const signal =
+    typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+      ? AbortSignal.timeout(15_000)
+      : undefined
   return request<LoginResponse>('/auth/refresh', {
     method: 'POST',
     body: refreshTokenFallback ? { refresh_token: refreshTokenFallback } : undefined,
+    signal,
   })
 }
 
@@ -545,19 +700,12 @@ export function currentAccessToken(): string | null {
 }
 
 /**
- * Refresh the access token, sharing any refresh already in flight
- * (refresh tokens are single-use: two parallel refreshes would log the
- * user out).
+ * Refresh the access token through the shared `refreshSession`. `null`
+ * when it was refused or the server did not answer.
  */
 export async function refreshAccessToken(): Promise<string | null> {
-  if (!authBridge) return null
-  const bridge = authBridge
-  if (!inflightRefresh) {
-    inflightRefresh = bridge.refresh().finally(() => {
-      inflightRefresh = null
-    })
-  }
-  return inflightRefresh
+  const outcome = await refreshSession()
+  return outcome.kind === 'ok' ? outcome.token : null
 }
 
 /**
@@ -580,36 +728,24 @@ export async function fetchWithRefreshOn401(
     initHeaders.set('Authorization', `Bearer ${restored}`)
     init = { ...init, headers: initHeaders }
   }
+  const sentWith = new Headers(init?.headers).get('Authorization')?.replace(/^Bearer /, '') ?? null
   const response = await fetch(input, init)
   if (response.status !== 401 || !authBridge) return response
-  const bridge = authBridge
-  const token = await refreshAccessToken()
-  if (!token) {
-    bridge.onUnauthenticated()
-    return response
-  }
-  const headers = new Headers(init?.headers)
-  headers.set('Authorization', `Bearer ${token}`)
-  const retry = await fetch(input, { ...init, headers })
-  if (retry.status === 401) bridge.onUnauthenticated()
-  return retry
+  return retryAfter401(response, sentWith, authBridge, (token) => {
+    const headers = new Headers(init?.headers)
+    headers.set('Authorization', `Bearer ${token}`)
+    return fetch(input, { ...init, headers })
+  })
 }
 
 /** `rawFetch` plus the one-shot refresh-and-retry on 401 (see below). */
 async function fetchWithRefresh(url: string, options: RequestOptions): Promise<Response> {
   if (!url.startsWith('/auth/')) await waitForSession()
-  let response = await rawFetch(url, options)
+  const sentWith = authBridge?.getAccessToken() ?? null
+  const response = await rawFetch(url, options)
 
-  // Story 4.1 — transparent refresh on 401. One-shot only: if the
-  // refresh succeeds we retry the original request once with the new
-  // access token; if the refresh fails OR the retry is still 401, we
-  // emit the redirect-to-login signal and throw. Auth endpoints
-  // themselves bypass this loop to avoid recursion.
-  //
-  // Review patch [P1] — `inflightRefresh` memoises the in-flight
-  // refresh promise so concurrent 401s share ONE refresh round-trip.
-  // Defends against the N-parallel-refresh stampede where single-use
-  // rotation would false-logout N-1 callers.
+  // Story 4.1 — transparent refresh on 401 (`retryAfter401`). Auth
+  // endpoints themselves bypass it to avoid recursion.
   // Pairing is a sign-in of its own: a refused code is not an expired
   // session, and a device has no session to refresh.
   // First-run setup has no session either: its 401 (a refused passkey)
@@ -617,21 +753,7 @@ async function fetchWithRefresh(url: string, options: RequestOptions): Promise<R
   const isAuthEndpoint =
     url.startsWith('/auth/') || url === '/devices/pair' || url === '/setup' || url === '/setup/options'
   if (response.status === 401 && !isAuthEndpoint && !deviceMode && authBridge) {
-    const bridge = authBridge
-    if (!inflightRefresh) {
-      inflightRefresh = bridge.refresh().finally(() => {
-        inflightRefresh = null
-      })
-    }
-    const newToken = await inflightRefresh
-    if (newToken) {
-      response = await rawFetch(url, options, newToken)
-      if (response.status === 401) {
-        bridge.onUnauthenticated()
-      }
-    } else {
-      bridge.onUnauthenticated()
-    }
+    return retryAfter401(response, sentWith, authBridge, (token) => rawFetch(url, options, token))
   }
   return response
 }

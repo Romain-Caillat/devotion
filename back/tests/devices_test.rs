@@ -538,6 +538,9 @@ async fn trusted_device_signs_in_as_its_owner_until_revoked() {
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     let (s, _, _) = call(&env, As::Nobody, "POST", "/api/auth/refresh", Some(json!({ "refresh_token": rotated_refresh }))).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
+    // The token rotated a moment ago gets no grace once the device is revoked.
+    let (s, _, _) = call(&env, As::Nobody, "POST", "/api/auth/refresh", Some(json!({ "refresh_token": refresh }))).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
     // The owner's own session is untouched.
     let (s, _, _) = call(&env, As::User(&token), "GET", &format!("/api/blocks/{}", c.diary), None).await;
     assert_eq!(s, StatusCode::OK);

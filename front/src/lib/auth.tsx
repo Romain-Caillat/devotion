@@ -14,6 +14,7 @@ import {
   refreshAccessToken,
   refreshRequest,
   registerAuthBridge,
+  restoreSessionUntilAnswered,
   type AuthUser,
   type LoginResponse,
 } from './api'
@@ -42,6 +43,7 @@ interface AuthContextValue extends AuthState {
 const AuthContext = createContext<AuthContextValue | null>(null)
 
 const REDIRECT_EVENT = 'auth-redirect-to-login'
+const SESSION_CHANNEL = 'devotion-auth-session'
 
 /**
  * Story 4.1 — central auth state for the React tree.
@@ -106,20 +108,51 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [setSession])
 
+  // Tabs of this browser share the refresh cookie, and each refresh
+  // revokes the access token it replaces. A tab that refreshed tells the
+  // others its new token, so they carry on with it instead of meeting a
+  // 401 and rotating the cookie once more.
+  const userIdRef = useRef<string | null>(null)
+  userIdRef.current = state.user?.id ?? null
+  const channelRef = useRef<BroadcastChannel | null>(null)
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return
+    const channel = new BroadcastChannel(SESSION_CHANNEL)
+    channel.onmessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string; userId?: string; accessToken?: string } | null
+      if (msg?.type !== 'refreshed' || !msg.accessToken) return
+      // Only a tab signed in as the same account adopts it.
+      if (userIdRef.current && msg.userId === userIdRef.current) {
+        accessTokenRef.current = msg.accessToken
+      }
+    }
+    channelRef.current = channel
+    return () => {
+      channelRef.current = null
+      channel.close()
+    }
+  }, [])
+
   const refresh = useCallback(async (): Promise<string | null> => {
     try {
       const res = await refreshRequest()
       setSession(res.user, res.access_token)
+      channelRef.current?.postMessage({
+        type: 'refreshed',
+        userId: res.user.id,
+        accessToken: res.access_token,
+      })
       return res.access_token
     } catch (err) {
-      // Only a refused refresh ends the session. A network failure (the
-      // server is restarting, the laptop is offline) keeps the user
-      // signed in; the next attempt will tell.
+      // Only a refusal from the server ends the session. Anything else
+      // (network error, 502/503/504 while the server restarts) keeps the
+      // user signed in: rethrown, it makes the caller retry.
       if ((err as { status?: number } | null)?.status === 401) {
         accessTokenRef.current = null
         setState({ user: null, isAuthenticating: false, error: null })
+        return null
       }
-      return null
+      throw err
     }
   }, [setSession])
 
@@ -184,8 +217,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })()
     async function restoreSession() {
       // `refresh` (via the bridge) sets the session itself on success.
-      const token = await refreshAccessToken()
-      if (token) return
+      // While the server does not answer, keep the spinner and the
+      // request gate closed and keep trying: a restart is not a sign-out.
+      const outcome = await restoreSessionUntilAnswered()
+      if (outcome === 'ok') return
       // No valid session — leave user null, stop the spinner.
       setState({ user: null, isAuthenticating: false, error: null })
     }
