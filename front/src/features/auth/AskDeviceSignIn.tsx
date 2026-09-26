@@ -124,7 +124,7 @@ export function AskDeviceSignIn({
       aria-busy={busy}
       noValidate
     >
-      <h1 className="text-2xl font-bold">Ask one of your devices</h1>
+      <h1 className="text-2xl font-bold">Ask a trusted device</h1>
 
       {step.kind === 'email' && (
         <>
