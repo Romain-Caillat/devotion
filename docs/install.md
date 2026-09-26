@@ -375,9 +375,9 @@ with your DNS provider's API. With IONOS:
 & SSL shows nothing about API keys). It is made on the separate
 developer portal:
 
-1. Open `https://developer.hosting.ionos.fr/keys` (or `.com`, `.de`,
-   the same portal in another language) and sign in with your usual
-   IONOS login.
+1. Open `https://developer.hosting.ionos.com/keys` (the portal also
+   exists as `.de`, and likely under your country's domain, e.g.
+   `.fr`) and sign in with your usual IONOS login.
 2. Click **Create new key** and give it a name.
 3. Copy the **public prefix** and the **secret**. The secret is shown
    only once.
@@ -439,7 +439,8 @@ COPY deploy/Caddyfile.netbird /etc/caddy/Caddyfile
 COPY --from=front-builder /app/front/dist /srv
 ```
 
-`docker-compose.override.yml` (Compose reads it on its own):
+`docker-compose.override.yml` (Compose reads it on its own; `!override`
+needs Docker Compose 2.24 or later, check with `docker compose version`):
 
 ```yaml
 services:

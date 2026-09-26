@@ -390,3 +390,34 @@ pub async fn caller_identity_for_share_token(
         expires_at: Some(ctx.expires_at),
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(key: Option<&str>) -> Config {
+        Config {
+            database_url: String::new(),
+            port: 0,
+            allowed_origins: Vec::new(),
+            token_hmac_key: key.map(String::from),
+            frontend_origin: None,
+            webauthn_origins: Vec::new(),
+            webauthn_rp_id: None,
+        }
+    }
+
+    /// `devotion-server recover` must never fall back to a random key:
+    /// the server would not recognise the link it prints.
+    #[test]
+    fn only_a_usable_configured_key_is_accepted() {
+        assert!(configured_hmac_key(&config(None)).is_err());
+        assert!(configured_hmac_key(&config(Some("not base64 !"))).is_err());
+        let short = base64::engine::general_purpose::STANDARD.encode([1u8; 16]);
+        assert!(configured_hmac_key(&config(Some(&short))).is_err());
+        let good = base64::engine::general_purpose::STANDARD.encode([7u8; 32]);
+        assert_eq!(configured_hmac_key(&config(Some(&good))).unwrap(), vec![7u8; 32]);
+        // The server itself keeps the same key as the command.
+        assert_eq!(resolve_hmac_key(&config(Some(&good))), vec![7u8; 32]);
+    }
+}
