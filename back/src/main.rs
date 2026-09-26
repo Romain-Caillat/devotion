@@ -406,10 +406,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/blocks/{id}/file-urls", get(api::rest::files::block_file_urls))
         .route("/api/unfurl", get(api::rest::unfurl::unfurl_url))
         // Story 4.3 — permission grant / revoke / list endpoints.
-        // Strict-auth: every handler resolves `caller_or_unauthorized`
-        // on entry. The `Arc<PermissionGraph>` extension is attached
-        // below at the router level so service calls can mirror SQL
-        // writes into the in-memory graph.
+        // Every handler takes `Access` (identity + permission graph),
+        // so service calls can mirror SQL writes into the in-memory
+        // graph.
         .route(
             "/api/permissions",
             post(api::rest::permissions::grant),
@@ -499,11 +498,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::Extension(setup_state))
         .layer(axum::Extension(backup_config))
         .layer(axum::Extension(services::semantic_index_service::RebuildTracker::new()))
-        // Story 4.2 — `Arc<PermissionGraph>` extension. Handlers that
-        // create / move / permanent-delete blocks extract this as
-        // `Option<Extension<PermissionGraphExt>>` and forward it into
-        // the service layer so the in-memory graph stays consistent
-        // with PostgreSQL after each lifecycle event.
+        // Story 4.2 — `Arc<PermissionGraph>` extension. Handlers read it
+        // through the `Access` extractor (a missing graph is a wiring
+        // bug → 500) and forward it into the service layer so the
+        // in-memory graph stays consistent with PostgreSQL after each
+        // lifecycle event.
         .layer(axum::Extension(permission_graph.clone()))
         // Story 4.4 — origin for building guest share-link URLs.
         .layer(axum::Extension(api::rest::share_tokens::FrontendOrigin(
@@ -593,16 +592,12 @@ async fn cli_restore(
 
 async fn graphql_handler(
     schema: axum::Extension<api::graphql::DevotionSchema>,
-    caller: Option<axum::Extension<services::auth::CallerIdentity>>,
+    axum::Extension(caller): axum::Extension<services::auth::CallerIdentity>,
     req: async_graphql_axum::GraphQLRequest,
 ) -> async_graphql_axum::GraphQLResponse {
-    // Story 4.3 — bridge the axum `CallerIdentity` extension (mounted
-    // by Story 4.1's loose middleware) into the GraphQL request as
-    // `Option<CallerIdentity>` context data so resolvers can read it.
-    let mut req = req.into_inner();
-    let caller_opt: Option<services::auth::CallerIdentity> = caller.map(|axum::Extension(c)| c);
-    req = req.data::<Option<services::auth::CallerIdentity>>(caller_opt);
-    schema.execute(req).await.into()
+    // Bridge the `CallerIdentity` the auth middleware attached into the
+    // GraphQL request context so resolvers can read it.
+    schema.execute(req.into_inner().data(caller)).await.into()
 }
 
 /// Subscriptions: the middleware authenticated the upgrade request
@@ -610,17 +605,16 @@ async fn graphql_handler(
 /// same way `graphql_handler` does, so `blockChanged` can filter events.
 async fn graphql_ws_handler(
     schema: axum::Extension<api::graphql::DevotionSchema>,
-    caller: Option<axum::Extension<services::auth::CallerIdentity>>,
+    axum::Extension(caller): axum::Extension<services::auth::CallerIdentity>,
     protocol: async_graphql_axum::GraphQLProtocol,
     upgrade: axum::extract::WebSocketUpgrade,
 ) -> axum::response::Response {
-    let caller_opt: Option<services::auth::CallerIdentity> = caller.map(|axum::Extension(c)| c);
     let schema = schema.0.clone();
     upgrade
         .protocols(async_graphql::http::ALL_WEBSOCKET_PROTOCOLS)
         .on_upgrade(move |stream| {
             let mut data = async_graphql::Data::default();
-            data.insert(caller_opt);
+            data.insert(caller);
             async_graphql_axum::GraphQLWebSocket::new(stream, schema, protocol)
                 .with_data(data)
                 .serve()

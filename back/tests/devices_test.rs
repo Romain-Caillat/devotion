@@ -43,10 +43,9 @@ struct Env {
 
 async fn graphql_handler(
     schema: axum::Extension<DevotionSchema>,
-    caller: Option<axum::Extension<CallerIdentity>>,
+    axum::Extension(caller): axum::Extension<CallerIdentity>,
     req: async_graphql_axum::GraphQLRequest,
 ) -> async_graphql_axum::GraphQLResponse {
-    let caller: Option<CallerIdentity> = caller.map(|axum::Extension(c)| c);
     schema.execute(req.into_inner().data(caller)).await.into()
 }
 
@@ -585,7 +584,7 @@ async fn device_subscription_filters_by_scope_and_ends_on_revoke() {
         .expect("device identity");
 
     let request = async_graphql::Request::new("subscription { blockChanged { id } }")
-        .data(Some(identity));
+        .data(identity);
     let mut stream = env.schema.execute_stream(request);
     let event = |id: Uuid| BlockChangeEvent {
         id: id.to_string(),

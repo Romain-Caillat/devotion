@@ -40,7 +40,7 @@ pub async fn status(
 pub async fn complete(
     Extension(auth_state): Extension<AuthState>,
     Extension(setup): Extension<SetupState>,
-    graph: Option<Extension<Arc<PermissionGraph>>>,
+    Extension(graph): Extension<Arc<PermissionGraph>>,
     Json(body): Json<SetupBody>,
 ) -> Result<impl IntoResponse, AppError> {
     let user = setup_service::create_owner(
@@ -55,8 +55,6 @@ pub async fn complete(
     // Pages created before any account existed (a restored or
     // pre-permissions database) go to the new owner, as they would
     // have at the next boot.
-    if let Some(Extension(graph)) = graph {
-        permission_service::backfill_orphan_owners(&auth_state.pool, &graph).await?;
-    }
+    permission_service::backfill_orphan_owners(&auth_state.pool, &graph).await?;
     Ok(response::created(json!({ "user": user })))
 }

@@ -22,9 +22,9 @@ use crate::services::permission_service::{
 pub type DevotionSchema = Schema<QueryRoot, EmptyMutation, SubscriptionRoot>;
 
 /// Story 4.3 — build the GraphQL schema with the permission graph
-/// injected as request-time context data. The `Option<CallerIdentity>`
-/// is attached per-request by `graphql_handler` (reads from the axum
-/// extension; None when the client has no Bearer token).
+/// injected as request-time context data. The `CallerIdentity` is
+/// attached per-request by `graphql_handler` (the auth middleware
+/// refuses `POST /api/graphql` and the socket without one).
 pub fn build_schema(
     pool: PgPool,
     event_sender: broadcast::Sender<BlockChangeEvent>,
@@ -43,18 +43,11 @@ pub fn build_schema(
         .finish()
 }
 
-/// Helper: pull the (optional) caller out of the GraphQL request context.
-/// Resolvers that REQUIRE authentication call `require_caller(ctx)?`
-/// instead; this one returns the option for resolvers that gracefully
-/// degrade (e.g. `block_changed` returns an empty stream).
-fn caller_from_ctx<'a>(ctx: &'a Context<'_>) -> Option<&'a CallerIdentity> {
-    ctx.data::<Option<CallerIdentity>>()
-        .ok()
-        .and_then(|c| c.as_ref())
-}
-
+/// The caller attached by `graphql_handler`. A schema executed without
+/// one (never the case behind the auth middleware) answers
+/// `INVALID_ACCESS_TOKEN`, like a missing token.
 fn require_caller<'a>(ctx: &'a Context<'_>) -> async_graphql::Result<&'a CallerIdentity> {
-    caller_from_ctx(ctx).ok_or_else(|| {
+    ctx.data::<CallerIdentity>().map_err(|_| {
         async_graphql::Error::new("Authentication required.").extend_with(
             |_, e: &mut async_graphql::ErrorExtensionValues| {
                 e.set("code", "INVALID_ACCESS_TOKEN")
@@ -730,7 +723,7 @@ impl SubscriptionRoot {
     ) -> async_graphql::Result<impl Stream<Item = BlockChangeEventObject>> {
         let tx = ctx.data::<broadcast::Sender<BlockChangeEvent>>()?;
         let rx = tx.subscribe();
-        let caller = caller_from_ctx(ctx).cloned();
+        let caller = require_caller(ctx)?.clone();
         let graph = permission_graph_from_ctx(ctx)?.clone();
         let pool = ctx.data::<PgPool>()?.clone();
         let stream = BroadcastStream::new(rx).then(move |res| {
@@ -742,8 +735,6 @@ impl SubscriptionRoot {
                     Some(e) => e,
                     None => return Step::Skip,
                 };
-                // Unauthenticated subscriber → no events at all.
-                let Some(caller) = caller else { return Step::Skip };
                 // access/register-devices — a revoked device loses its
                 // open subscription too, not only its next request: the
                 // stream ends at the first event after the revoke.
