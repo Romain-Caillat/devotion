@@ -25,7 +25,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `databases` | 2 | Corrections sur l’existant : imbrication, vues, calculs |
 | `editor` | 1 | Fiabilité de la saisie, historique, découverte |
 | `dashboards` | 0 | Le tableau de bord devient l'écran d'accueil |
-| `access` | 2 | Connexion sans mot de passe, niveaux de chiffrement |
+| `access` | 3 | Connexion sans mot de passe, foyer, niveaux de chiffrement |
 | `global-query` | 1 | Chercher et voir à travers toutes les bases |
 | `calendar-server` | 3 | Devotion vu comme un serveur d'agenda et de contacts |
 | `capture` | 5 | Photo, voix, mail : la saisie sans saisie |
@@ -138,6 +138,23 @@ un appareil de confiance où Devotion est ouvert.
 
 **Origine** — Décision du propriétaire, 26 sept. 2026, qui remplace la
 limitation des essais de mot de passe comme défense principale.
+
+### `access/manage-household` · todo
+
+**Pourquoi** — Seul l'administrateur peut ajouter ou retirer un membre
+du foyer, et seulement en appelant le serveur à la main.
+
+**Périmètre** — Un écran « Foyer » : l'administrateur ajoute une
+personne (nom, e-mail), la personne fait sa demande d'entrée depuis
+son appareil, et l'administrateur l'autorise par Face ID ou YubiKey
+depuis un appareil de confiance. Retirer un membre coupe ses sessions
+et ses appareils. Liste des membres visible des seuls membres.
+
+**Fini quand** — Une personne ajoutée entre sans mot de passe après
+autorisation de l'administrateur, et un membre retiré perd tout accès.
+
+**Origine** — Décision du propriétaire, 26 sept. 2026 · dépend de
+`access/sign-in-without-password`
 
 ### `access/enforce-encryption-tiers` · todo
 
