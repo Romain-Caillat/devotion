@@ -63,6 +63,11 @@ fn app(pool: PgPool, throttle: SignInThrottle, peer: IpAddr) -> Router {
         .layer(axum::Extension(AuthState { pool, hmac_key: vec![7u8; 32] }))
         .layer(axum::Extension(throttle))
         .layer(axum::Extension(SetupState::open_with("the-real-setup-code-0123456789".into())))
+        // The graph is a required extension on setup and CalDAV; these
+        // tests only exercise throttling, so the empty graph suffices.
+        .layer(axum::Extension(std::sync::Arc::new(
+            devotion_back::services::permission_service::PermissionGraph::empty(),
+        )))
         .layer(axum::middleware::from_fn(move |mut req: Request, next: Next| async move {
             req.extensions_mut().insert(ConnectInfo(SocketAddr::new(peer, 40000)));
             next.run(req).await
