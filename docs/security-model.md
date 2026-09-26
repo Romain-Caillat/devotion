@@ -164,7 +164,7 @@ The admin (master) can:
 
 ### Trusted Device (Desktop/Mobile)
 
-1. **First login:** Password (or QR code scan validated by master)
+1. **First login:** Passkey (Face ID / Touch ID / YubiKey), or approval by an already trusted device (see `docs/passkeys.md`). No password exists.
 2. **Device receives:** Refresh token (long-lived, stored in OS keychain)
 3. **Daily use:** Refresh token silently obtains access tokens (15-min TTL)
 4. **Sensitive data (Tier 1):** Biometric prompt to retrieve ZK decryption key from keychain

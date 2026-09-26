@@ -25,8 +25,7 @@ infer = "0.16"
 yrs = "0.18"
 yrs-axum = "0.8.2"
 dashmap = "6.1.0"
-# Story 4.1 — auth primitives.
-argon2 = "0.5"
+# Story 4.1 — token primitives.
 hmac = "0.12"
 sha2 = "0.10"
 base64 = "0.22"
@@ -45,6 +44,9 @@ csv = "1"
 pulldown-cmark = { version = "0.13", default-features = false }
 # calendar-server/serve-caldav — namespace-aware parsing of WebDAV request bodies.
 quick-xml = "0.38"
+webauthn-rs = { version = "0.5", features = ["conditional-ui"] }
+webauthn-rs-proto = "0.5"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+webauthn-authenticator-rs = { version = "0.5", features = ["softpasskey"] }

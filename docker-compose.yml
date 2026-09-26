@@ -39,6 +39,9 @@ services:
       # (DEVOTION_APP_ORIGINS; set it empty to refuse them).
       ALLOWED_ORIGINS: https://${DEVOTION_DOMAIN:?set DEVOTION_DOMAIN in .env},${DEVOTION_APP_ORIGINS-tauri://localhost,http://tauri.localhost}
       DEVOTION_FRONTEND_ORIGIN: https://${DEVOTION_DOMAIN}
+      # Passkeys: bound to DEVOTION_DOMAIN unless overridden (docs/passkeys.md).
+      DEVOTION_WEBAUTHN_RP_ID: ${DEVOTION_WEBAUTHN_RP_ID:-}
+      DEVOTION_WEBAUTHN_ORIGINS: ${DEVOTION_WEBAUTHN_ORIGINS:-}
       DEVOTION_TOKEN_HMAC_KEY: ${DEVOTION_TOKEN_HMAC_KEY:?set DEVOTION_TOKEN_HMAC_KEY in .env (openssl rand -base64 32)}
       # Optional: the code the setup screen asks for on first start.
       # Unset, the server makes one up and prints it in its log.

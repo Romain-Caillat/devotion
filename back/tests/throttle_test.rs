@@ -1,7 +1,8 @@
-//! access/rate-limit-sign-in — the four doors that take a guessable
-//! secret (sign-in, setup code, device pairing, CalDAV app passwords)
+//! access/rate-limit-sign-in — the doors that take a guessable secret
+//! (setup code, device pairing, recovery links, CalDAV app passwords)
 //! refuse a burst of wrong guesses with 429 + `Retry-After`, and the
 //! journal gets one short trace per lockout, not one line per attempt.
+//! (Passkey sign-in and new-device requests: see `passkeys_test`.)
 //!
 //! Each test builds its own router (so its own in-memory throttle) and
 //! uses a random client address, so parallel tests and earlier runs on
@@ -21,13 +22,16 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 mod common;
-use common::{connect_pool, read_json};
+use common::{connect_pool, create_user, read_json};
 
 use devotion_back::services::auth::AuthState;
+use devotion_back::services::passkey_service::PasskeyState;
+use devotion_back::services::recovery_service;
 use devotion_back::services::setup_service::SetupState;
 use devotion_back::services::throttle_service::{ACCOUNT_POLICY, ADDRESS_POLICY, Policy, SignInThrottle};
 
-const PASSWORD: &str = "correctbatteryhorsestaple";
+const KEY: [u8; 32] = [7u8; 32];
+const ORIGIN: &str = "http://localhost:3334";
 
 fn random_ip() -> IpAddr {
     let b = Uuid::new_v4().into_bytes();
@@ -35,8 +39,7 @@ fn random_ip() -> IpAddr {
     IpAddr::V4(Ipv4Addr::new(100, 64 + (b[0] & 0x3f), b[1], b[2].max(1)))
 }
 
-/// A three-failure address budget: an unknown email still pays a full
-/// argon2 (no timing oracle), which is slow in a debug build.
+/// A three-failure address budget, to keep the loops short.
 const SMALL: u32 = 3;
 
 fn small_address_budget(trusted: Option<&str>) -> SignInThrottle {
@@ -52,17 +55,20 @@ fn small_address_budget(trusted: Option<&str>) -> SignInThrottle {
 /// carries the socket peer (`peer`) as `ConnectInfo`.
 fn app(pool: PgPool, throttle: SignInThrottle, peer: IpAddr) -> Router {
     Router::new()
-        .route("/api/auth/login", post(devotion_back::api::rest::auth::login))
-        .route("/api/setup", post(devotion_back::api::rest::setup::complete))
+        .route("/api/auth/recover/options", post(devotion_back::api::rest::recovery::options))
+        .route("/api/setup/options", post(devotion_back::api::rest::setup::options))
         .route("/api/devices/pair", post(devotion_back::api::rest::devices::pair))
         .merge(devotion_back::api::dav::routes())
         .with_state(pool.clone())
         .layer(axum::middleware::from_fn(
             devotion_back::middleware::auth::caller_identity_middleware,
         ))
-        .layer(axum::Extension(AuthState { pool, hmac_key: vec![7u8; 32] }))
+        .layer(axum::Extension(AuthState { pool, hmac_key: KEY.to_vec() }))
         .layer(axum::Extension(throttle))
         .layer(axum::Extension(SetupState::open_with("the-real-setup-code-0123456789".into())))
+        .layer(axum::Extension(
+            PasskeyState::new("localhost", &[ORIGIN.to_string()]).expect("relying party"),
+        ))
         // The graph is a required extension on setup and CalDAV; these
         // tests only exercise throttling, so the empty graph suffices.
         .layer(axum::Extension(std::sync::Arc::new(
@@ -83,20 +89,19 @@ async fn post_json(app: &Router, uri: &str, body: serde_json::Value, forwarded: 
 }
 
 async fn seed_user(pool: &PgPool) -> String {
-    use argon2::password_hash::rand_core::OsRng;
-    use argon2::password_hash::{PasswordHasher, SaltString};
-    let hash = argon2::Argon2::default()
-        .hash_password(PASSWORD.as_bytes(), &SaltString::generate(&mut OsRng))
-        .unwrap()
-        .to_string();
     let email = format!("throttle-{}@example.test", Uuid::new_v4());
-    sqlx::query("INSERT INTO users (email, password_hash) VALUES ($1, $2)")
-        .bind(&email)
-        .bind(&hash)
-        .execute(pool)
-        .await
-        .unwrap();
+    create_user(pool, &email, false).await;
     email
+}
+
+/// A real recovery link's secret for `email`.
+async fn live_link(pool: &PgPool, email: &str) -> String {
+    let link = recovery_service::issue(pool, &KEY, email, ORIGIN).await.expect("issue link");
+    link.url.split("token=").nth(1).unwrap().to_string()
+}
+
+async fn try_link(app: &Router, token: &str, forwarded: Option<&str>) -> StatusCode {
+    post_json(app, "/api/auth/recover/options", serde_json::json!({ "token": token }), forwarded).await.status()
 }
 
 /// Lockout rows written for this client address.
@@ -114,17 +119,6 @@ async fn lockouts_for(pool: &PgPool, ip: IpAddr) -> Vec<serde_json::Value> {
         .collect()
 }
 
-async fn failed_sign_in_rows(pool: &PgPool, email: &str) -> i64 {
-    let (n,): (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM audit_events WHERE event = 'sign_in_failed' AND actor_label = $1",
-    )
-    .bind(email)
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    n
-}
-
 fn retry_after(res: &axum::response::Response) -> u64 {
     res.headers()
         .get(header::RETRY_AFTER)
@@ -136,7 +130,7 @@ fn retry_after(res: &axum::response::Response) -> u64 {
 }
 
 #[tokio::test]
-async fn a_hundred_wrong_passwords_are_refused_and_leave_one_lockout_row() {
+async fn a_hundred_wrong_recovery_links_are_refused_and_leave_one_lockout_row() {
     let Some(pool) = connect_pool("throttle").await else { return };
     let email = seed_user(&pool).await;
     let ip = random_ip();
@@ -144,16 +138,16 @@ async fn a_hundred_wrong_passwords_are_refused_and_leave_one_lockout_row() {
 
     let mut statuses = Vec::new();
     for i in 0..100 {
-        let res = post_json(&app, "/api/auth/login", serde_json::json!({ "email": email, "password": format!("guess-{i}") }), None).await;
-        statuses.push(res.status());
+        statuses.push(try_link(&app, &format!("guess-{i}"), None).await);
     }
     let unauthorized = statuses.iter().filter(|s| **s == StatusCode::UNAUTHORIZED).count();
     let refused = statuses.iter().filter(|s| **s == StatusCode::TOO_MANY_REQUESTS).count();
-    assert_eq!(unauthorized, 5, "five guesses are checked, then the account is locked");
-    assert_eq!(refused, 95);
+    assert_eq!(unauthorized, 20, "twenty guesses are checked, then the address is locked");
+    assert_eq!(refused, 80);
 
-    // The right password does not get in while the lock holds.
-    let res = post_json(&app, "/api/auth/login", serde_json::json!({ "email": email, "password": PASSWORD }), None).await;
+    // A real link does not get in from that address while the lock holds.
+    let token = live_link(&pool, &email).await;
+    let res = post_json(&app, "/api/auth/recover/options", serde_json::json!({ "token": token }), None).await;
     assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
     let wait = retry_after(&res);
     assert!((1..=30).contains(&wait), "first lock is 30 s, got {wait}");
@@ -161,33 +155,10 @@ async fn a_hundred_wrong_passwords_are_refused_and_leave_one_lockout_row() {
     assert_eq!(json["error"]["code"], "TOO_MANY_ATTEMPTS");
     assert_eq!(json["error"]["details"]["retryAfterSeconds"], wait);
 
-    // The journal: the five checked failures, one lockout, nothing per refusal.
-    assert_eq!(failed_sign_in_rows(&pool, &email).await, 5);
+    // The journal: one lockout, nothing per refusal.
     let rows = lockouts_for(&pool, ip).await;
     assert_eq!(rows.len(), 1, "one lockout row, got {rows:?}");
-    assert_eq!(rows[0]["label"], email.as_str());
-    assert_eq!(rows[0]["details"]["surface"], "sign_in");
-    assert_eq!(rows[0]["details"]["scope"], "account");
-}
-
-#[tokio::test]
-async fn one_address_guessing_many_accounts_is_locked() {
-    let Some(pool) = connect_pool("throttle").await else { return };
-    let ip = random_ip();
-    let app = app(pool.clone(), small_address_budget(None), ip);
-    let mut first_refusal = None;
-    for i in 0..10 {
-        let email = format!("nobody-{i}-{}@example.test", Uuid::new_v4());
-        let res = post_json(&app, "/api/auth/login", serde_json::json!({ "email": email, "password": "wrong-password" }), None).await;
-        if res.status() == StatusCode::TOO_MANY_REQUESTS {
-            first_refusal = Some(i);
-            break;
-        }
-        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
-    }
-    assert_eq!(first_refusal, Some(SMALL), "the address budget spans accounts");
-    let rows = lockouts_for(&pool, ip).await;
-    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["details"]["surface"], "recovery");
     assert_eq!(rows[0]["details"]["scope"], "address");
 }
 
@@ -199,10 +170,8 @@ async fn forwarded_for_from_an_untrusted_peer_does_not_dodge_the_address_lock() 
     let app = app(pool.clone(), small_address_budget(None), ip);
     let mut refused = false;
     for i in 0..(SMALL + 2) {
-        let email = format!("nobody-{i}-{}@example.test", Uuid::new_v4());
         let spoof = format!("198.51.100.{}", i + 1);
-        let res = post_json(&app, "/api/auth/login", serde_json::json!({ "email": email, "password": "wrong-password" }), Some(&spoof)).await;
-        refused |= res.status() == StatusCode::TOO_MANY_REQUESTS;
+        refused |= try_link(&app, &format!("guess-{i}"), Some(&spoof)).await == StatusCode::TOO_MANY_REQUESTS;
     }
     assert!(refused);
 }
@@ -214,15 +183,10 @@ async fn behind_a_trusted_proxy_each_client_has_its_own_budget() {
     let app = app(pool.clone(), small_address_budget(Some(&proxy.to_string())), proxy);
     let (a, b) = (random_ip(), random_ip());
     for i in 0..SMALL {
-        let email = format!("nobody-{i}-{}@example.test", Uuid::new_v4());
-        let res = post_json(&app, "/api/auth/login", serde_json::json!({ "email": email, "password": "wrong-password" }), Some(&a.to_string())).await;
-        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(try_link(&app, &format!("guess-{i}"), Some(&a.to_string())).await, StatusCode::UNAUTHORIZED);
     }
-    let fresh = format!("nobody-{}@example.test", Uuid::new_v4());
-    let res = post_json(&app, "/api/auth/login", serde_json::json!({ "email": fresh, "password": "wrong-password" }), Some(&a.to_string())).await;
-    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS, "client A is locked");
-    let res = post_json(&app, "/api/auth/login", serde_json::json!({ "email": fresh, "password": "wrong-password" }), Some(&b.to_string())).await;
-    assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "client B is not");
+    assert_eq!(try_link(&app, "one-more", Some(&a.to_string())).await, StatusCode::TOO_MANY_REQUESTS, "client A is locked");
+    assert_eq!(try_link(&app, "one-more", Some(&b.to_string())).await, StatusCode::UNAUTHORIZED, "client B is not");
     assert_eq!(lockouts_for(&pool, a).await.len(), 1, "the lockout names the real client");
 }
 
@@ -231,11 +195,11 @@ async fn wrong_setup_codes_are_throttled_per_address() {
     let Some(pool) = connect_pool("throttle").await else { return };
     let ip = random_ip();
     let app = app(pool.clone(), SignInThrottle::default(), ip);
-    let body = serde_json::json!({ "token": "a-wrong-guess", "email": "me@example.test", "password": "long enough pw" });
+    let body = serde_json::json!({ "token": "a-wrong-guess", "email": "me@example.test" });
     for _ in 0..20 {
-        assert_eq!(post_json(&app, "/api/setup", body.clone(), None).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(post_json(&app, "/api/setup/options", body.clone(), None).await.status(), StatusCode::FORBIDDEN);
     }
-    let res = post_json(&app, "/api/setup", body, None).await;
+    let res = post_json(&app, "/api/setup/options", body, None).await;
     assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(retry_after(&res) >= 1);
     let rows = lockouts_for(&pool, ip).await;
@@ -260,7 +224,7 @@ async fn wrong_pairing_codes_are_throttled_per_address() {
 }
 
 #[tokio::test]
-async fn wrong_app_passwords_lock_caldav_but_not_the_sign_in_form() {
+async fn wrong_app_passwords_lock_caldav_but_not_the_other_doors() {
     let Some(pool) = connect_pool("throttle").await else { return };
     let email = seed_user(&pool).await;
     let ip = random_ip();
@@ -291,9 +255,9 @@ async fn wrong_app_passwords_lock_caldav_but_not_the_sign_in_form() {
     let bare = Request::builder().method("PROPFIND").uri("/dav/").body(Body::empty()).unwrap();
     assert_eq!(app.clone().oneshot(bare).await.unwrap().status(), StatusCode::UNAUTHORIZED);
 
-    // The sign-in form of the same account is its own door.
-    let res = post_json(&app, "/api/auth/login", serde_json::json!({ "email": email, "password": PASSWORD }), None).await;
-    assert_eq!(res.status(), StatusCode::OK);
+    // The web doors of the same address are their own buckets.
+    let token = live_link(&pool, &email).await;
+    assert_eq!(try_link(&app, &token, None).await, StatusCode::OK);
 
     let rows = lockouts_for(&pool, ip).await;
     assert_eq!(rows.len(), 1);

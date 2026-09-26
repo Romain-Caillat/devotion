@@ -7,8 +7,13 @@ events, readable by instance administrators only.
 
 | Event | When | Actor | Object |
 |---|---|---|---|
-| `sign_in` | a password sign-in succeeds | the user | — |
-| `sign_in_failed` | a sign-in fails (unknown email or wrong password, same row) | `anonymous`, labelled with the typed email | — |
+| `sign_in` | a sign-in succeeds (`method`: `passkey` with the passkey's name, or `recovery`; `setup` on the owner's first-run sign-in). Rows without a method are password sign-ins from before they were removed | the user | — |
+| `sign_in_failed` | a passkey is refused (`method: passkey`, labelled with no email). Older rows: a wrong password, labelled with the typed email | `anonymous` | — |
+| `passkey_added` / `passkey_removed` | a passkey is added (name; `setup` for the owner's first, `recovery` through a recovery link) / removed | the user | — |
+| `recovery_link_issued` | `devotion-server recover` mints a link (`account`, `userId`) | `system` | — |
+| `recovery_link_used` | a recovery link registers a new passkey (device name) | the user | — |
+| `device_requested` | a new device asks to be let in (coarse description, whether the email is a known account) | the account's user, or `anonymous` labelled with the typed email | — |
+| `device_request_approved` / `device_request_denied` | a trusted device approves (name, kind, actions) / declines a request | the user | — |
 | `permission_granted` / `permission_revoked` | a grant is created / revoked (cascaded ids in `details`) | the user | the block |
 | `group_member_added` / `group_member_removed` | household membership changes | the caller | — |
 | `share_link_created` / `share_link_revoked` | a guest link is minted / actually revoked | the user | the anchor block |
@@ -18,7 +23,7 @@ events, readable by instance administrators only.
 | `backup_restored` | `devotion-server restore` succeeds | `system` | — |
 | `audit_purged` | the retention purge removed events | `system` | — |
 | `device_registered` / `device_revoked` | the owner registers / revokes a device (name, kind, actions in `details`) | the user | the device id |
-| `device_paired` | a pairing code is used; a trusted device is a sign-in of its owner | `device` (restricted) or the owner (trusted) | the device id (restricted) |
+| `device_paired` | a pairing code is used, or an approved request is collected (`via`: `link` / `approval`); a trusted device is a sign-in of its owner | `device` (restricted) or the owner (trusted) | the device id (restricted) |
 | `app_password_created` / `app_password_revoked` | a calendar app password is minted (name only) / revoked | the user | the app password id |
 
 Refresh-token rotations are not recorded (one every ten minutes per

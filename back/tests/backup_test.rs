@@ -53,7 +53,7 @@ async fn backup_restores_pages_files_and_permissions_on_a_blank_install() {
     let src = fresh_database(&src_url).await;
     let user_id = Uuid::new_v4();
     let page_id = Uuid::new_v4();
-    sqlx::query("INSERT INTO users (id, email, password_hash) VALUES ($1, 'owner@test.local', 'x')")
+    sqlx::query("INSERT INTO users (id, email) VALUES ($1, 'owner@test.local')")
         .bind(user_id)
         .execute(&src)
         .await
@@ -98,7 +98,7 @@ async fn backup_restores_pages_files_and_permissions_on_a_blank_install() {
     // --- Blank target installation: migrated, bootstrap user, no blocks ---
     let dst_url = sibling_url(&base, "devotion_test_backup_dst");
     let dst = fresh_database(&dst_url).await;
-    sqlx::query("INSERT INTO users (email, password_hash) VALUES ('bootstrap@test.local', 'x')")
+    sqlx::query("INSERT INTO users (email) VALUES ('bootstrap@test.local')")
         .execute(&dst)
         .await
         .unwrap();

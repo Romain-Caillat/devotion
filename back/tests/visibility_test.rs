@@ -68,7 +68,7 @@ async fn gql(pool: &PgPool, who: &CallerIdentity, query: &str) -> async_graphql:
 
 async fn insert_user(pool: &PgPool) -> Uuid {
     let (id,): (Uuid,) = sqlx::query_as(
-        "INSERT INTO users (email, password_hash) VALUES ($1, 'x') RETURNING id",
+        "INSERT INTO users (email) VALUES ($1) RETURNING id",
     )
     .bind(format!("visibility-{}@example.test", Uuid::new_v4()))
     .fetch_one(pool)
