@@ -471,7 +471,13 @@ mod tests {
     }
 
     fn body(doc: &Doc) -> Vec<Json> {
-        read_body(&doc.transact(), &root(doc))
+        let r = root(doc);
+        read_body(&doc.transact(), &r)
+    }
+
+    fn patch(doc: &Doc, nodes: &[Json]) {
+        let r = root(doc);
+        patch_body(&mut doc.transact_mut(), &r, nodes);
     }
 
     #[test]
@@ -522,7 +528,7 @@ mod tests {
     fn patching_keeps_untouched_blocks_and_edits_text_in_place() {
         let doc = doc_with(&[p("one"), p("two é🙂 two"), p("three")]);
         let target = vec![p("one"), p("two é🙂🙂 two!"), p("three"), p("four")];
-        patch_body(&mut doc.transact_mut(), &root(&doc), &target);
+        patch(&doc, &target);
         assert_eq!(body(&doc), target);
     }
 
@@ -535,8 +541,8 @@ mod tests {
         b.transact_mut().apply_update(
             Update::decode_v1(&a.transact().encode_state_as_update_v1(&StateVector::default())).unwrap(),
         );
-        patch_body(&mut a.transact_mut(), &root(&a), &[p("first, edited"), p("last")]);
-        patch_body(&mut b.transact_mut(), &root(&b), &[p("first"), p("last, typed")]);
+        patch(&a, &[p("first, edited"), p("last")]);
+        patch(&b, &[p("first"), p("last, typed")]);
         let from_b = b.transact().encode_state_as_update_v1(&a.transact().state_vector());
         a.transact_mut().apply_update(Update::decode_v1(&from_b).unwrap());
         assert_eq!(body(&a), vec![p("first, edited"), p("last, typed")]);
@@ -550,9 +556,9 @@ mod tests {
             json!({ "type": "ul", "children": [{ "type": "li", "children": [{ "text": "x" }] }] }),
             p("b"),
         ];
-        patch_body(&mut doc.transact_mut(), &root(&doc), &target);
+        patch(&doc, &target);
         assert_eq!(body(&doc), target);
-        patch_body(&mut doc.transact_mut(), &root(&doc), &[]);
+        patch(&doc, &[]);
         assert_eq!(body(&doc), empty_value());
     }
 }
