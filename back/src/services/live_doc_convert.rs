@@ -28,7 +28,7 @@ use yrs::branch::BranchPtr;
 use yrs::types::text::{Diff, YChange};
 use yrs::types::{Attrs, Value};
 use yrs::{
-    Any, Doc, GetString, Map, MapRef, OffsetKind, Options, ReadTxn, StateVector, Text, TextRef,
+    Any, Doc, Map, MapRef, OffsetKind, Options, ReadTxn, StateVector, Text, TextRef,
     Transact, TransactionMut, XmlTextPrelim, XmlTextRef,
 };
 
