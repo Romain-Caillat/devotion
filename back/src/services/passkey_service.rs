@@ -290,10 +290,6 @@ pub async fn list(pool: &PgPool, user_id: Uuid) -> Result<Vec<PasskeyView>, AppE
     Ok(db::passkeys::list_by_user(pool, user_id).await?.into_iter().map(view).collect())
 }
 
-pub async fn has_passkeys(pool: &PgPool, user_id: Uuid) -> Result<bool, AppError> {
-    Ok(!db::passkeys::list_by_user(pool, user_id).await?.is_empty())
-}
-
 /// Start adding a passkey to a signed-in account. An account that
 /// already has one must prove it holds one now (`step_up`): a stolen
 /// session alone must not be able to plant a lasting way in.

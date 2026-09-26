@@ -252,7 +252,7 @@ pub enum Collected {
     Pending,
     /// Denied, expired, already collected, or no such request.
     Closed,
-    Approved { owner_id: Uuid, device_id: Uuid, paired: Paired },
+    Approved { paired: Paired },
 }
 
 /// Step 3. The new device's poll.
@@ -288,7 +288,7 @@ pub async fn collect(pool: &PgPool, hmac_key: &[u8], secret: &str) -> Result<Col
     db::device_requests::mark_collected_in_tx(&mut tx, row.id, device_id).await?;
     tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
     tracing::info!(request_id = %row.id, device_id = %device_id, "sign-in request collected");
-    Ok(Collected::Approved { owner_id, device_id, paired })
+    Ok(Collected::Approved { paired })
 }
 
 #[cfg(test)]

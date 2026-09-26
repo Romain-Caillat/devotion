@@ -44,6 +44,11 @@ pub enum Surface {
     Setup,
     Pairing,
     AppPassword,
+    /// access/sign-in-without-password — failed passkey sign-ins.
+    Passkey,
+    /// access/sign-in-without-password — new-device sign-in requests:
+    /// every creation counts, so a flood of approval prompts is capped.
+    DeviceRequest,
 }
 
 impl Surface {
@@ -53,6 +58,8 @@ impl Surface {
             Self::Setup => "setup",
             Self::Pairing => "pairing",
             Self::AppPassword => "app_password",
+            Self::Passkey => "passkey",
+            Self::DeviceRequest => "device_request",
         }
     }
 }

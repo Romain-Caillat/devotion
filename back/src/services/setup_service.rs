@@ -1,8 +1,8 @@
 //! platform/deploy-self-hosted — guided first start.
 //!
 //! A fresh install has no account and no default password. The owner
-//! account is created once, through the setup screen, by whoever holds
-//! the **setup code**: a random token minted at boot while the `users`
+//! account is created once, through the setup screen, with a **passkey**
+//! (access/sign-in-without-password), by whoever holds the **setup code**: a random token minted at boot while the `users`
 //! table is empty and printed in the server log (or supplied by the
 //! installer through `DEVOTION_SETUP_TOKEN`). Without the code, reaching
 //! the server first is not enough to claim it.
@@ -18,10 +18,12 @@ use std::sync::{Arc, Mutex};
 
 use sqlx::PgPool;
 
+use webauthn_rs::prelude::{CreationChallengeResponse, RegisterPublicKeyCredential};
+
 use crate::error::AppError;
-use crate::services::auth::{
-    self, MAX_PASSWORD_LEN, MIN_PASSWORD_LEN, UserPublic, email_regex, hash_password, hmac_token,
-};
+use crate::services::auth::{self, LoginOutput, email_regex, hmac_token};
+use crate::services::device_service::{self, DeviceKind, Paired, ValidDevice};
+use crate::services::passkey_service::{self, Challenge, PasskeyState};
 
 /// Shortest installer-supplied code accepted; anything weaker is
 /// replaced by a random one.
@@ -100,21 +102,26 @@ fn setup_closed() -> AppError {
     AppError::NotFound("Setup is already complete.".into())
 }
 
-/// Create the owner account. Fails with 404 once any account exists,
-/// 403 `INVALID_SETUP_TOKEN` on a wrong code, 400 on a bad email or a
-/// too-short password.
-pub async fn create_owner(
+/// Step 1 of creating the owner account (access/sign-in-without-password):
+/// check the code and the email, and hand out the passkey registration
+/// challenge. Fails with 404 once any account exists, 403
+/// `INVALID_SETUP_TOKEN` on a wrong code, 400 on a bad email.
+pub async fn begin_owner_passkey(
     pool: &PgPool,
     hmac_key: &[u8],
     state: &SetupState,
+    passkeys: &PasskeyState,
     token: &str,
     email: &str,
-    password: &str,
-) -> Result<UserPublic, AppError> {
+) -> Result<Challenge<CreationChallengeResponse>, AppError> {
     match state.matches(hmac_key, token) {
         None => return Err(setup_closed()),
         Some(false) => return Err(AppError::Forbidden("INVALID_SETUP_TOKEN".into())),
         Some(true) => {}
+    }
+    if count_users(pool).await? > 0 {
+        state.close();
+        return Err(setup_closed());
     }
     let email = email.trim();
     if !email_regex().is_match(email) {
@@ -122,19 +129,27 @@ pub async fn create_owner(
             "Enter a valid email address.".into(),
         ));
     }
-    let len = password.chars().count();
-    if len < MIN_PASSWORD_LEN {
-        return Err(AppError::ValidationError(format!(
-            "The password needs at least {MIN_PASSWORD_LEN} characters."
-        )));
+    passkey_service::begin_setup(passkeys, email)
+}
+
+/// Step 2: the passkey came back. Creates, in one transaction, the owner
+/// (administrator, no password), their passkey, and this browser as a
+/// trusted device with a session. Fails with 404 once any account
+/// exists (the second of two racing setups), 401 `INVALID_PASSKEY` on
+/// an unknown, spent or forged answer.
+pub async fn create_owner_with_passkey(
+    pool: &PgPool,
+    hmac_key: &[u8],
+    state: &SetupState,
+    passkeys: &PasskeyState,
+    ceremony_id: &str,
+    credential: &RegisterPublicKeyCredential,
+    device_name: &str,
+) -> Result<LoginOutput, AppError> {
+    if state.token().is_none() {
+        return Err(setup_closed());
     }
-    if password.len() > MAX_PASSWORD_LEN {
-        return Err(AppError::ValidationError(
-            "The password is too long.".into(),
-        ));
-    }
-    // Hash before taking the lock: argon2 is the slow part.
-    let hash = hash_password(password)?;
+    let verified = passkey_service::finish_setup(passkeys, ceremony_id, credential)?;
 
     let mut tx = pool
         .begin()
@@ -155,24 +170,36 @@ pub async fn create_owner(
         state.close();
         return Err(setup_closed());
     }
-    let (id, stored_email): (uuid::Uuid, String) = sqlx::query_as(
+    let stored_email: String = sqlx::query_scalar(
         // The owner is the first account, so the instance administrator
-        // (access/build-audit-log) from the start, not only after the
-        // next boot's `ensure_an_admin`.
-        "INSERT INTO users (email, password_hash, is_admin) VALUES ($1, $2, true) RETURNING id, email",
+        // (access/build-audit-log) from the start. No password: the
+        // passkey is the way in.
+        "INSERT INTO users (id, email, password_hash, is_admin) VALUES ($1, $2, NULL, true) RETURNING email",
     )
-    .bind(email)
-    .bind(&hash)
+    .bind(verified.user_id)
+    .bind(&verified.email)
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| AppError::internal("insert owner", e))?;
+    passkey_service::insert_passkey_in_tx(&mut tx, verified.user_id, &verified.passkey, device_name)
+        .await?;
+    // This first browser is a trusted device of the owner.
+    let device = ValidDevice {
+        name: device_name.to_string(),
+        kind: DeviceKind::Trusted,
+        allowed_databases: Vec::new(),
+        allowed_dashboards: Vec::new(),
+        allowed_actions: Vec::new(),
+    };
+    let (_, paired) =
+        device_service::create_paired_in_tx(&mut tx, hmac_key, verified.user_id, &device).await?;
+    let Paired::Trusted(login) = paired else {
+        return Err(AppError::internal("setup", "trusted device without a session"));
+    };
     tx.commit()
         .await
         .map_err(|e| AppError::internal("commit setup tx", e))?;
     state.close();
     tracing::info!("Owner account {stored_email} created through the setup screen");
-    Ok(UserPublic {
-        id,
-        email: stored_email,
-    })
+    Ok(login)
 }

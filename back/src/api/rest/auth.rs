@@ -50,6 +50,17 @@ pub struct LoginResponse {
     pub access_expires_at: DateTime<Utc>,
 }
 
+impl From<auth::LoginOutput> for LoginResponse {
+    fn from(o: auth::LoginOutput) -> Self {
+        Self {
+            user: o.user,
+            access_token: o.access_token,
+            refresh_token: o.refresh_token,
+            access_expires_at: o.access_expires_at,
+        }
+    }
+}
+
 const REFRESH_COOKIE_NAME: &str = "refresh_token";
 const REFRESH_COOKIE_PATH: &str = "/api/auth";
 const REFRESH_COOKIE_MAX_AGE_SECS: i64 = 90 * 24 * 60 * 60; // 90 days

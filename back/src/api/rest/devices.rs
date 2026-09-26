@@ -177,7 +177,7 @@ pub struct PairBody {
 /// kind so the client knows where to go next.
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
-enum PairOutput {
+pub(crate) enum PairOutput {
     Trusted {
         user: crate::services::auth::UserPublic,
         access_token: String,
@@ -212,49 +212,55 @@ pub async fn pair(
         }
         Err(other) => return Err(other),
     };
+    let (cookie, output) = paired_output(&auth_state.pool, paired, secure, "link").await;
+    Ok((StatusCode::OK, [(header::SET_COOKIE, cookie)], Json(output)).into_response())
+}
+
+/// The cookie and body a newly paired device receives, with its journal
+/// line. `via` says how it got in: a pairing `link`, or an `approval`
+/// from a trusted device (access/sign-in-without-password).
+pub(crate) async fn paired_output(
+    pool: &PgPool,
+    paired: Paired,
+    secure: bool,
+    via: &str,
+) -> (String, PairOutput) {
     match paired {
         Paired::Trusted(login) => {
             // A trusted device is a sign-in of its owner.
             audit_service::record(
-                &auth_state.pool,
+                pool,
                 AuditEvent::DevicePaired,
                 Actor::user(login.user.id),
                 None,
-                serde_json::json!({ "kind": "trusted" }),
+                serde_json::json!({ "kind": "trusted", "via": via }),
             )
             .await;
             let cookie = refresh_cookie_value(&login.refresh_token, secure);
-            Ok((
-                StatusCode::OK,
-                [(header::SET_COOKIE, cookie)],
-                Json(PairOutput::Trusted {
+            (
+                cookie,
+                PairOutput::Trusted {
                     user: login.user,
                     access_token: login.access_token,
                     refresh_token: login.refresh_token,
                     access_expires_at: login.access_expires_at,
-                }),
+                },
             )
-                .into_response())
         }
         Paired::Restricted { device_id, name, raw_token } => {
             audit_service::record(
-                &auth_state.pool,
+                pool,
                 AuditEvent::DevicePaired,
                 Actor::device(device_id),
                 Some(device_id),
-                serde_json::json!({ "kind": "restricted", "name": name }),
+                serde_json::json!({ "kind": "restricted", "name": name, "via": via }),
             )
             .await;
             // The token goes into an HttpOnly cookie only: script on the
             // kiosk can use the device while the page is open, never
             // carry its credential away.
             let cookie = device_cookie_value(&raw_token, secure);
-            Ok((
-                StatusCode::OK,
-                [(header::SET_COOKIE, cookie)],
-                Json(PairOutput::Restricted { device_id, name }),
-            )
-                .into_response())
+            (cookie, PairOutput::Restricted { device_id, name })
         }
     }
 }

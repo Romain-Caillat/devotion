@@ -154,6 +154,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::Extension(sign_in_throttle.clone()))
         .layer(TraceLayer::new_for_http());
 
+    // access/sign-in-without-password — the WebAuthn relying party and
+    // its pending ceremonies (in memory, like the throttle).
+    let passkey_state = services::passkey_service::PasskeyState::from_config(&config);
+
     // Real-time collaboration hub — one y-sync BroadcastGroup per page
     let collab_hub = collab::CollabHub::new();
 
@@ -195,11 +199,45 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/auth/login", post(api::rest::auth::login))
         .route("/api/auth/refresh", post(api::rest::auth::refresh))
         .route("/api/auth/logout", post(api::rest::auth::logout))
+        // access/sign-in-without-password — passkey sign-in and new-device
+        // requests (public), the account's passkeys and the approvals
+        // (private; hidden from restricted devices by `device_route`).
+        .route("/api/auth/passkey/options", post(api::rest::passkeys::sign_in_options))
+        .route("/api/auth/passkey", post(api::rest::passkeys::sign_in))
+        .route("/api/auth/device-requests", post(api::rest::device_requests::create))
+        .route(
+            "/api/auth/device-requests/collect",
+            post(api::rest::device_requests::collect),
+        )
+        .route(
+            "/api/passkeys",
+            get(api::rest::passkeys::list).post(api::rest::passkeys::register),
+        )
+        .route("/api/passkeys/options", post(api::rest::passkeys::registration_options))
+        .route("/api/passkeys/step-up", post(api::rest::passkeys::step_up_options))
+        .route(
+            "/api/passkeys/{id}",
+            axum::routing::patch(api::rest::passkeys::rename).delete(api::rest::passkeys::remove),
+        )
+        .route("/api/devices/requests", get(api::rest::device_requests::list))
+        .route(
+            "/api/devices/requests/{id}/approve",
+            post(api::rest::device_requests::approve),
+        )
+        .route(
+            "/api/devices/requests/{id}/deny",
+            post(api::rest::device_requests::deny),
+        )
         // platform/deploy-self-hosted — first-start owner creation.
         .route(
             "/api/setup",
             get(api::rest::setup::status)
                 .post(api::rest::setup::complete)
+                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route(
+            "/api/setup/options",
+            post(api::rest::setup::options)
                 .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
         )
         .route("/api/health", get(api::rest::health::health))
@@ -510,6 +548,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::Extension(auth_state))
         .layer(axum::Extension(sign_in_throttle))
         .layer(axum::Extension(setup_state))
+        .layer(axum::Extension(passkey_state))
         .layer(axum::Extension(backup_config))
         .layer(axum::Extension(services::semantic_index_service::RebuildTracker::new()))
         // Story 4.2 — `Arc<PermissionGraph>` extension. Handlers read it
