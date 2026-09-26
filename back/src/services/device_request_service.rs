@@ -2,20 +2,30 @@
 //! trusted one.
 //!
 //! 1. The new device (no identity) asks: it names an account by email
-//!    and gets a **secret** to poll with and a **two-digit number** to
+//!    and gets a **secret** to poll with and a **four-digit number** to
 //!    show. The request lives 5 minutes. An email that matches no
 //!    account gets exactly the same answer; that request can never be
 //!    approved (no enumeration).
 //! 2. A signed-in **trusted** session of that account (never a
 //!    restricted device, never a share-link guest) lists the pending
-//!    requests with the same number, and approves one with a **fresh
-//!    passkey assertion** bound to that request, choosing trusted or
-//!    restricted (restricted takes the usual device allowlist) — or
-//!    denies it.
+//!    requests — **without** the number — and approves one by **typing
+//!    the number** the new device shows (access/type-approval-number),
+//!    then a **fresh passkey assertion** bound to that request, choosing
+//!    trusted or restricted (restricted takes the usual device
+//!    allowlist) — or denies it. The step-up challenge is handed out
+//!    only for the right number; each wrong one counts on the request,
+//!    and the third closes it.
 //! 3. The new device polls with its secret. Pending: nothing yet.
 //!    Approved: the device is created and its credential minted in the
 //!    one transaction that closes the request (single use). Denied,
-//!    expired, already collected or unknown: the same "closed" answer.
+//!    closed by wrong numbers, expired, already collected or unknown:
+//!    the same "closed" answer.
+//!
+//! Why four digits and three tries: the approver never sees the
+//! number, so a blind guess wins 3 times in 9 000, and typing the
+//! number of one's own new device into a stranger's concurrent request
+//! matches once in 9 000. Two digits left both in the percent range;
+//! six would be safer still but slower to read across a room and type.
 //!
 //! Secrets are stored as HMACs, like every token. Creating requests is
 //! throttled per address and per account (every creation counts).
@@ -41,22 +51,29 @@ const MAX_DESCRIPTION_CHARS: usize = 80;
 
 const STATUS_PENDING: &str = "pending";
 const STATUS_APPROVED: &str = "approved";
+const STATUS_WRONG_NUMBER: &str = "wrong_number";
+
+/// The number the new device shows: four digits, never a leading zero.
+pub const MATCH_NUMBER_RANGE: std::ops::RangeInclusive<i16> = 1000..=9999;
+/// Wrong numbers a request survives, all approving devices together.
+pub const NUMBER_ATTEMPTS: i16 = 3;
 
 /// What the new device gets back when it asks.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Created {
     pub secret: String,
+    /// Shown by the new device only; the approver types it.
     pub match_number: i16,
     pub expires_at: DateTime<Utc>,
 }
 
-/// What an approving device sees.
+/// What an approving device sees. Never the number: the approver
+/// types the one the new device shows.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingView {
     pub id: Uuid,
-    pub match_number: i16,
     pub description: String,
     pub created_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
@@ -65,7 +82,6 @@ pub struct PendingView {
 fn pending_view(r: DeviceRequestRow) -> PendingView {
     PendingView {
         id: r.id,
-        match_number: r.match_number,
         description: r.description,
         created_at: r.created_at,
         expires_at: r.expires_at,
@@ -136,7 +152,7 @@ pub async fn create(
         None
     };
     let secret = random_token();
-    let match_number: i16 = rand::thread_rng().gen_range(10..=99);
+    let match_number: i16 = rand::thread_rng().gen_range(MATCH_NUMBER_RANGE);
     let expires_at = Utc::now() + Duration::minutes(REQUEST_TTL_MINUTES);
     db::device_requests::insert(
         pool,
@@ -188,13 +204,43 @@ async fn lock_pending(
     Ok(row)
 }
 
-/// Is `id` a pending request of the caller? Checked before a step-up
-/// challenge is handed out for it (so an id alone reveals nothing).
+/// Is `id` a pending request of the caller? Checked first when
+/// approving, so an id alone reveals nothing.
 pub async fn ensure_pending(pool: &PgPool, caller: &CallerIdentity, id: Uuid) -> Result<(), AppError> {
     let user_id = approver(caller)?;
     let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
     lock_pending(&mut tx, id, user_id).await?;
     Ok(())
+}
+
+pub enum NumberCheck {
+    Match,
+    /// Wrong. `closed`: that was the last try, the request is over.
+    Miss { closed: bool },
+}
+
+/// The number typed on the approving device, checked before a step-up
+/// challenge is handed out for the request. A miss is counted (and
+/// committed) under the request's row lock; the last one closes it.
+pub async fn check_number(
+    pool: &PgPool,
+    caller: &CallerIdentity,
+    id: Uuid,
+    typed: i32,
+) -> Result<NumberCheck, AppError> {
+    let user_id = approver(caller)?;
+    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+    let row = lock_pending(&mut tx, id, user_id).await?;
+    if i32::from(row.match_number) == typed {
+        return Ok(NumberCheck::Match);
+    }
+    let misses = db::device_requests::record_number_miss_in_tx(&mut tx, id).await?;
+    let closed = misses >= NUMBER_ATTEMPTS;
+    if closed {
+        db::device_requests::close_in_tx(&mut tx, id, STATUS_WRONG_NUMBER).await?;
+    }
+    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    Ok(NumberCheck::Miss { closed })
 }
 
 pub struct Approval {
