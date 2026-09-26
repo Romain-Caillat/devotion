@@ -11,6 +11,7 @@ import {
   CalendarDays,
   Home,
   LayoutDashboard,
+  ListFilter,
   PanelLeftClose,
   PanelLeft,
   Plus,
@@ -35,6 +36,9 @@ interface SidebarProps {
   onCreateDatabase: () => void
   /** Story 3.1 — sidebar "+ New dashboard" affordance. */
   onCreateDashboard: () => void
+  /** global-query/save-global-views — "+ New view"; the Views section
+   *  and the menu item are shown only when provided. */
+  onCreateView?: () => void
   /**
    * Called when the user picks a page or collection in the sidebar.
    * Receives the full `Block` so the parent can branch on `block.type`
@@ -79,6 +83,7 @@ export function Sidebar({
   onCreatePage,
   onCreateDatabase,
   onCreateDashboard,
+  onCreateView,
   onSelectPage,
   onMovePage,
   onDeletePage,
@@ -149,8 +154,13 @@ export function Sidebar({
     () => pages.filter((p) => p.type === 'dashboard').map((p) => p.id),
     [pages],
   )
-  const nonDashboardPages = useMemo(
-    () => pages.filter((p) => p.type !== 'dashboard'),
+  // Saved views get their own section too, never the page tree.
+  const viewIds = useMemo(
+    () => pages.filter((p) => p.type === 'global-view').map((p) => p.id),
+    [pages],
+  )
+  const treePages = useMemo(
+    () => pages.filter((p) => p.type !== 'dashboard' && p.type !== 'global-view'),
     [pages],
   )
   // `platform/adapt-mobile-layout` — on a phone the sidebar is a drawer
@@ -220,6 +230,12 @@ export function Sidebar({
                 <LayoutDashboard size={14} className="mr-2" />
                 New dashboard
               </DropdownMenuItem>
+              {onCreateView && (
+                <DropdownMenuItem onClick={onCreateView} aria-label="Create new view">
+                  <ListFilter size={14} className="mr-2" />
+                  New view
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
           <button
@@ -306,9 +322,25 @@ export function Sidebar({
               isFavorite={isFavorite}
               onDeletePage={onDeletePage}
             />
+            {onCreateView && (
+              <SidebarSection
+                title="Views"
+                icon="list-filter"
+                pages={pages}
+                pageIds={viewIds}
+                activePage={activePage}
+                onSelectPage={onSelectPage}
+                onCreate={onCreateView}
+                onRenamePage={onRenamePage}
+                onToggleFavorite={onToggleFavorite}
+                isFavorite={isFavorite}
+                onDeletePage={onDeletePage}
+              />
+            )}
             {(favorites.length > 0 ||
               recent.length > 0 ||
-              dashboardIds.length > 0) && (
+              dashboardIds.length > 0 ||
+              viewIds.length > 0) && (
               <div className="mx-2 my-2 border-t border-border" aria-hidden="true" />
             )}
             <div className="flex flex-1 flex-col">
@@ -317,7 +349,7 @@ export function Sidebar({
                 <span>Pages</span>
               </div>
               <PageTree
-                pages={nonDashboardPages}
+                pages={treePages}
                 activePage={activePage}
                 onSelectPage={onSelectPage}
                 onMovePage={onMovePage}
