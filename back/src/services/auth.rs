@@ -11,7 +11,8 @@
 //!   secret (`DEVOTION_TOKEN_HMAC_KEY`) so a DB dump does not yield
 //!   usable raw tokens.
 //! - **Single-use refresh-token rotation** under transaction defends
-//!   against refresh-token theft.
+//!   against refresh-token theft, with a short grace window for a token
+//!   rotated a moment ago (`REFRESH_REUSE_GRACE_SECONDS`).
 
 use std::sync::OnceLock;
 
@@ -30,6 +31,15 @@ use crate::error::AppError;
 
 const ACCESS_TOKEN_TTL_MINUTES: i64 = 15;
 const REFRESH_TOKEN_TTL_DAYS: i64 = 90;
+
+/// How long a refresh token that was just rotated still renews the
+/// sign-in it belonged to. Two tabs of one browser share the refresh
+/// cookie and may send it at the same instant; a response carrying the
+/// new cookie may be lost when the server goes down right after
+/// committing. Both then present the rotated token a moment later, and
+/// neither is theft. Past this window the rotated token coming back is
+/// treated as a replay: the sign-in is ended.
+pub const REFRESH_REUSE_GRACE_SECONDS: i64 = 60;
 
 pub(crate) fn email_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -244,20 +254,39 @@ pub async fn refresh(
     .await
     .map_err(|e| AppError::InternalError(format!("session lookup: {e}")))?;
 
-    let (session_id, user_id, refresh_expires_at, revoked_at, device_id) = match row {
-        Some(r) => r,
-        None => {
-            return Err(AppError::ValidationError(
-                "Invalid or expired refresh token.".to_string(),
-            ));
+    let invalid = || AppError::ValidationError("Invalid or expired refresh token.".to_string());
+    let Some((presented_id, user_id, refresh_expires_at, revoked_at, device_id)) = row else {
+        return Err(invalid());
+    };
+    if refresh_expires_at <= Utc::now() {
+        return Err(invalid());
+    }
+
+    // A rotated token renews the sign-in's current row (the live end of
+    // its chain) inside the grace window; after it, it ends the sign-in.
+    // A row revoked by a sign-out or a revoked device has no live
+    // successor: no grace, no resurrection.
+    let session_id = match revoked_at {
+        None => presented_id,
+        Some(revoked_at) => {
+            let Some(head) = lock_live_head(&mut tx, presented_id).await? else {
+                return Err(invalid());
+            };
+            if Utc::now() - revoked_at > Duration::seconds(REFRESH_REUSE_GRACE_SECONDS) {
+                sqlx::query("UPDATE sessions SET revoked_at = now() WHERE id = $1")
+                    .bind(head)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(|e| AppError::internal("revoke replayed sign-in", e))?;
+                tx.commit()
+                    .await
+                    .map_err(|e| AppError::internal("commit tx", e))?;
+                tracing::warn!(%user_id, "rotated refresh token replayed after the grace window; sign-in ended");
+                return Err(invalid());
+            }
+            head
         }
     };
-
-    if revoked_at.is_some() || refresh_expires_at <= Utc::now() {
-        return Err(AppError::ValidationError(
-            "Invalid or expired refresh token.".to_string(),
-        ));
-    }
 
     // Mark old session revoked.
     sqlx::query("UPDATE sessions SET revoked_at = now() WHERE id = $1")
@@ -301,6 +330,54 @@ pub async fn refresh(
         access_expires_at,
         refresh_expires_at: refresh_expires_at_new,
     })
+}
+
+/// The live row at the end of the rotation chain that starts at
+/// `session_id`, locked for update. Each refresh revokes its row and
+/// inserts the successor in one transaction, so a successor's
+/// `created_at` equals its predecessor's `revoked_at` (the chain
+/// `AccessSession::is_live` follows). `None` when the chain has no live
+/// row (signed out, device revoked, expired). Retries when a concurrent
+/// refresh rotates the head between the lookup and the lock.
+async fn lock_live_head(
+    tx: &mut Transaction<'_, Postgres>,
+    session_id: Uuid,
+) -> Result<Option<Uuid>, AppError> {
+    for _ in 0..5 {
+        let head: Option<Uuid> = sqlx::query_scalar(
+            "WITH RECURSIVE chain AS (
+                 SELECT id, user_id, device_id, revoked_at, refresh_expires_at, 0 AS depth
+                 FROM sessions WHERE id = $1
+                 UNION ALL
+                 SELECT s.id, s.user_id, s.device_id, s.revoked_at, s.refresh_expires_at, c.depth + 1
+                 FROM chain c
+                 JOIN sessions s
+                   ON s.user_id = c.user_id
+                  AND s.device_id IS NOT DISTINCT FROM c.device_id
+                  AND s.created_at = c.revoked_at
+                 WHERE c.depth < 100000
+             )
+             SELECT id FROM chain
+             WHERE revoked_at IS NULL AND refresh_expires_at > now()
+             ORDER BY depth DESC LIMIT 1",
+        )
+        .bind(session_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|e| AppError::internal("session chain lookup", e))?;
+        let Some(head) = head else { return Ok(None) };
+        let locked: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM sessions WHERE id = $1 AND revoked_at IS NULL FOR UPDATE",
+        )
+        .bind(head)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|e| AppError::internal("session lock", e))?;
+        if locked.is_some() {
+            return Ok(locked);
+        }
+    }
+    Ok(None)
 }
 
 pub async fn logout(pool: &PgPool, hmac_key: &[u8], access_token: &str) -> Result<(), AppError> {

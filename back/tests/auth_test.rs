@@ -19,7 +19,7 @@ use uuid::Uuid;
 mod common;
 use common::{connect_pool, create_user, read_json, session};
 
-use devotion_back::services::auth::{AuthState, CallerIdentity};
+use devotion_back::services::auth::{AuthState, CallerIdentity, REFRESH_REUSE_GRACE_SECONDS};
 
 fn fresh_email() -> String {
     format!("user-{}@example.test", Uuid::new_v4())
@@ -145,16 +145,131 @@ async fn refresh_with_valid_body_token_rotates_and_revokes_old() {
     let new_refresh = json["refresh_token"].as_str().unwrap().to_string();
     assert_ne!(new_refresh, refresh_token, "refresh token must rotate");
 
-    // Re-using the OLD refresh token must now fail (single-use).
-    let body = serde_json::json!({ "refresh_token": refresh_token }).to_string();
+    // Re-using the OLD refresh token after the grace window must fail
+    // (single-use). Age the rotation past the window first.
+    age_sessions(&pool, _id, REFRESH_REUSE_GRACE_SECONDS + 5).await;
+    let (status, _) = refresh_call(&app, &refresh_token).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// POST /api/auth/refresh with `token` in the body.
+async fn refresh_call(app: &Router, token: &str) -> (StatusCode, serde_json::Value) {
+    let body = serde_json::json!({ "refresh_token": token }).to_string();
     let req = Request::builder()
         .uri("/api/auth/refresh")
         .method("POST")
         .header("content-type", "application/json")
         .body(Body::from(body))
         .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    (status, read_json(res).await)
+}
+
+/// Move every session timestamp of `user` `secs` seconds into the past,
+/// keeping the rotation chain linked (a successor's `created_at` equals
+/// its predecessor's `revoked_at`).
+async fn age_sessions(pool: &PgPool, user: Uuid, secs: i64) {
+    sqlx::query(
+        "UPDATE sessions
+         SET created_at = created_at - make_interval(secs => $2),
+             revoked_at = revoked_at - make_interval(secs => $2)
+         WHERE user_id = $1",
+    )
+    .bind(user)
+    .bind(secs as f64)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Two tabs share the refresh cookie and send it at the same instant:
+/// both must stay signed in (the loser falls in the grace window).
+#[tokio::test]
+async fn concurrent_refreshes_with_one_token_both_succeed() {
+    let Some(pool) = connect_pool("auth").await else {
+        return;
+    };
+    let (_id, _access, refresh_token) = signed_in_user(&pool).await;
+    let app = auth_router(pool.clone());
+    let (a, b) = tokio::join!(refresh_call(&app, &refresh_token), refresh_call(&app, &refresh_token));
+    assert_eq!(a.0, StatusCode::OK);
+    assert_eq!(b.0, StatusCode::OK);
+    // Whichever answered last holds the live head: its token renews.
+    let (s1, _) = refresh_call(&app, b.1["refresh_token"].as_str().unwrap()).await;
+    let (s2, _) = refresh_call(&app, a.1["refresh_token"].as_str().unwrap()).await;
+    assert!(s1 == StatusCode::OK && s2 == StatusCode::OK, "{s1} {s2}");
+}
+
+/// Inside the grace window a just-rotated token renews the sign-in and
+/// keeps the chain linked: the newest token keeps working afterwards.
+#[tokio::test]
+async fn rotated_token_within_grace_window_renews() {
+    let Some(pool) = connect_pool("auth").await else {
+        return;
+    };
+    let (_id, _access, t0) = signed_in_user(&pool).await;
+    let app = auth_router(pool.clone());
+    let (s, r1) = refresh_call(&app, &t0).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, r2) = refresh_call(&app, &t0).await;
+    assert_eq!(s, StatusCode::OK, "a token rotated a moment ago still renews");
+    let t2 = r2["refresh_token"].as_str().unwrap();
+    assert_ne!(t2, r1["refresh_token"].as_str().unwrap());
+    let (s, _) = refresh_call(&app, t2).await;
+    assert_eq!(s, StatusCode::OK);
+}
+
+/// Past the grace window a rotated token coming back is a replay: it is
+/// refused AND the sign-in it belonged to ends (the current token dies).
+#[tokio::test]
+async fn rotated_token_replayed_after_grace_window_ends_the_sign_in() {
+    let Some(pool) = connect_pool("auth").await else {
+        return;
+    };
+    let (id, _access, t0) = signed_in_user(&pool).await;
+    let app = auth_router(pool.clone());
+    let (s, r1) = refresh_call(&app, &t0).await;
+    assert_eq!(s, StatusCode::OK);
+    let t1 = r1["refresh_token"].as_str().unwrap().to_string();
+    let a1 = r1["access_token"].as_str().unwrap().to_string();
+    age_sessions(&pool, id, REFRESH_REUSE_GRACE_SECONDS + 5).await;
+
+    let (s, _) = refresh_call(&app, &t0).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, _) = refresh_call(&app, &t1).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED, "the replay ended the sign-in");
+    let req = Request::builder()
+        .uri("/api/whoami")
+        .header("authorization", format!("Bearer {a1}"))
+        .body(Body::empty())
+        .unwrap();
     let res = app.oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// A sign-out leaves no live successor: a token rotated a moment before
+/// it gets no grace and does not bring the session back.
+#[tokio::test]
+async fn rotated_token_after_logout_gets_no_grace() {
+    let Some(pool) = connect_pool("auth").await else {
+        return;
+    };
+    let (_id, _access, t0) = signed_in_user(&pool).await;
+    let app = auth_router(pool.clone());
+    let (s, r1) = refresh_call(&app, &t0).await;
+    assert_eq!(s, StatusCode::OK);
+    let a1 = r1["access_token"].as_str().unwrap();
+    let req = Request::builder()
+        .uri("/api/auth/logout")
+        .method("POST")
+        .header("authorization", format!("Bearer {a1}"))
+        .body(Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    let (s, _) = refresh_call(&app, &t0).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
 }
 
 /// **Review patch [P8]** — AC4 spec'd a `refresh_with_valid_cookie_*`
