@@ -230,8 +230,10 @@ fn merge3(base: &[Json], current: &[Json], new: &[Json]) -> Vec<Json> {
     let mut out = Vec::new();
     let mut pos = 0;
     for cluster in clusters {
-        let start = cluster.iter().map(|h| h.start).min().unwrap_or(pos);
-        let end = cluster.iter().map(|h| h.end).max().unwrap_or(pos);
+        // Clusters come in order; the clamps only keep a slip from
+        // panicking inside the document's transaction.
+        let start = cluster.iter().map(|h| h.start).min().unwrap_or(pos).max(pos);
+        let end = cluster.iter().map(|h| h.end).max().unwrap_or(pos).max(start);
         out.extend_from_slice(&base[pos..start]);
         let (writer, other): (Vec<&Hunk>, Vec<&Hunk>) = cluster.iter().partition(|h| h.writer);
         if writer.is_empty() || other.is_empty() {
