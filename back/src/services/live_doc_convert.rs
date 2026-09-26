@@ -248,14 +248,19 @@ fn merge3(base: &[Json], current: &[Json], new: &[Json]) -> Vec<Json> {
             }
         } else {
             // Both changed the same blocks: the writer's version wins;
-            // a block only the other side edited in place keeps its edit.
+            // a block only the other side edited in place keeps its edit,
+            // and one both edited in place is merged inside (two cells
+            // of one table, two items of one list).
             let mut p = start;
             for h in &writer {
                 while p < h.start {
                     out.push(edited_in_place(&other, p).unwrap_or(&base[p]).clone());
                     p += 1;
                 }
-                out.extend_from_slice(&h.with);
+                match (edited_in_place(&[*h], h.start), edited_in_place(&other, h.start)) {
+                    (Some(mine), Some(theirs)) => out.push(merge_element(&base[h.start], theirs, mine)),
+                    _ => out.extend_from_slice(&h.with),
+                }
                 p = p.max(h.end);
             }
             while p < end {
@@ -267,6 +272,24 @@ fn merge3(base: &[Json], current: &[Json], new: &[Json]) -> Vec<Json> {
     }
     out.extend_from_slice(&base[pos..]);
     out
+}
+
+/// One block both sides edited: when it is the same element on all
+/// three sides (same properties), its children are merged; otherwise
+/// the writer's version wins.
+fn merge_element(base: &Json, current: &Json, new: &Json) -> Json {
+    let children = |j: &Json| j.get("children").and_then(Json::as_array).cloned();
+    fn props(j: &Json) -> Option<Vec<(&String, &Json)>> {
+        j.as_object().map(|o| o.iter().filter(|(k, _)| *k != "children").collect())
+    }
+    match (children(base), children(current), children(new)) {
+        (Some(b), Some(c), Some(n)) if props(base) == props(current) && props(base) == props(new) => {
+            let mut out = new.clone();
+            out["children"] = Json::Array(merge3(&b, &c, &n));
+            out
+        }
+        _ => new.clone(),
+    }
 }
 
 fn edited_in_place<'a>(hunks: &[&'a Hunk], at: usize) -> Option<&'a Json> {
@@ -745,6 +768,18 @@ mod tests {
         let doc = doc_with(&[p("a"), p("B's"), p("z")]);
         merge(&doc, &base, &[p("a"), p("A's"), p("z")]);
         assert_eq!(body(&doc), vec![p("a"), p("B's"), p("A's"), p("z")]);
+    }
+
+    #[test]
+    fn merging_edits_in_two_cells_of_one_table_keeps_both() {
+        let cell = |t: &str| json!({ "type": "td", "children": [p(t)] });
+        let table = |a: &str, b: &str| {
+            json!({ "type": "table", "children": [{ "type": "tr", "children": [cell(a), cell(b)] }] })
+        };
+        let base = vec![table("a", "b")];
+        let doc = doc_with(&[table("a", "b, by B")]);
+        merge(&doc, &base, &[table("a, by A", "b")]);
+        assert_eq!(body(&doc), vec![table("a, by A", "b, by B")]);
     }
 
     #[test]
