@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, act } from '@testing-library/react'
 
-const loginRequestMock = vi.fn()
 const refreshRequestMock = vi.fn()
 const logoutRequestMock = vi.fn()
 const registerAuthBridgeMock = vi.fn()
@@ -11,7 +10,6 @@ const registerAuthBridgeMock = vi.fn()
 // runs the provider's own logic.
 let bridge: { refresh: () => Promise<string | null> } | null = null
 vi.mock('./api', () => ({
-  loginRequest: (email: string, pw: string) => loginRequestMock(email, pw),
   refreshRequest: (fb?: string) => refreshRequestMock(fb),
   logoutRequest: () => logoutRequestMock(),
   registerAuthBridge: (b: typeof bridge) => {
@@ -39,7 +37,6 @@ function Probe({ onState }: { onState: (s: ReturnType<typeof useAuth>) => void }
 let lastState: ReturnType<typeof useAuth> | null = null
 
 beforeEach(() => {
-  loginRequestMock.mockReset()
   refreshRequestMock.mockReset()
   logoutRequestMock.mockReset()
   registerAuthBridgeMock.mockReset()
@@ -78,41 +75,6 @@ describe('AuthProvider (Story 4.1)', () => {
     await waitFor(() => {
       expect(screen.getByTestId('probe')).toHaveTextContent('anonymous')
     })
-  })
-
-  it('login() updates user + accessToken on success', async () => {
-    refreshRequestMock.mockRejectedValueOnce(new Error('no cookie'))
-    loginRequestMock.mockResolvedValueOnce({
-      user: { id: 'u-2', email: 'rom@example.com' },
-      access_token: 'access-2',
-      refresh_token: 'refresh-2',
-      access_expires_at: '2099-01-01T00:00:00Z',
-    })
-    renderProvider()
-    await waitFor(() => {
-      expect(lastState?.user).toBeNull()
-    })
-    await act(async () => {
-      await lastState!.login('rom@example.com', 'pw12345678')
-    })
-    expect(lastState?.user?.email).toBe('rom@example.com')
-    expect(lastState?.isAuthenticated).toBe(true)
-  })
-
-  it('login() sets error state on failure', async () => {
-    refreshRequestMock.mockRejectedValueOnce(new Error('no cookie'))
-    loginRequestMock.mockRejectedValueOnce(new Error('Invalid email or password.'))
-    renderProvider()
-    await waitFor(() => {
-      expect(lastState?.user).toBeNull()
-    })
-    await act(async () => {
-      await expect(
-        lastState!.login('lina@example.com', 'wrong'),
-      ).rejects.toThrow()
-    })
-    expect(lastState?.error).toMatch(/invalid/i)
-    expect(lastState?.user).toBeNull()
   })
 
   it('logout() clears user + dispatches redirect event', async () => {

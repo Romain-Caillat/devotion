@@ -155,16 +155,6 @@ export interface LoginResponse {
   access_expires_at: string
 }
 
-export async function loginRequest(
-  email: string,
-  password: string,
-): Promise<LoginResponse> {
-  return request<LoginResponse>('/auth/login', {
-    method: 'POST',
-    body: { email, password },
-  })
-}
-
 export async function refreshRequest(
   refreshTokenFallback?: string,
 ): Promise<LoginResponse> {
@@ -182,21 +172,181 @@ export async function logoutRequest(): Promise<void> {
 
 // ----------- platform/deploy-self-hosted — first-start setup ------------
 
-/** True on a fresh install: no account exists yet. */
-export async function getSetupStatus(): Promise<{ needs_setup: boolean }> {
-  return request<{ needs_setup: boolean }>('/setup')
+/** True on a fresh install: no account exists yet. `passkeys`: whether
+ *  this server can use passkeys at all (its address is configured). */
+export async function getSetupStatus(): Promise<{ needs_setup: boolean; passkeys?: boolean }> {
+  return request<{ needs_setup: boolean; passkeys?: boolean }>('/setup')
 }
 
-/** Create the owner account with the one-time setup code. */
-export async function completeSetupRequest(
-  token: string,
-  email: string,
-  password: string,
-): Promise<{ user: AuthUser }> {
-  return request<{ user: AuthUser }>('/setup', {
+/** A WebAuthn challenge from the server, answered under `ceremonyId`. */
+export interface PasskeyChallenge {
+  ceremonyId: string
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  options: Record<string, any>
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type PasskeyCredentialJson = Record<string, any>
+
+/** Setup step 1: check the setup code, get the owner's passkey challenge. */
+export async function beginSetupRequest(token: string, email: string): Promise<PasskeyChallenge> {
+  return request<PasskeyChallenge>('/setup/options', {
     method: 'POST',
-    body: { token, email, password },
+    body: { token, email },
   })
+}
+
+/** Setup step 2: create the owner with that passkey; signs this browser in. */
+export async function finishSetupRequest(
+  ceremonyId: string,
+  credential: PasskeyCredentialJson,
+): Promise<LoginResponse> {
+  return request<LoginResponse>('/setup', {
+    method: 'POST',
+    body: { ceremonyId, credential },
+  })
+}
+
+// ----------- access/sign-in-without-password ------------
+
+export function passkeySignInOptions(): Promise<PasskeyChallenge> {
+  return request<PasskeyChallenge>('/auth/passkey/options', { method: 'POST' })
+}
+
+export function passkeySignInRequest(
+  ceremonyId: string,
+  credential: PasskeyCredentialJson,
+): Promise<LoginResponse> {
+  return request<LoginResponse>('/auth/passkey', {
+    method: 'POST',
+    body: { ceremonyId, credential },
+  })
+}
+
+/** A recovery link opened: whose account, and the passkey challenge. */
+export interface RecoveryStart extends PasskeyChallenge {
+  email: string
+}
+
+/** Recovery step 1: check the link (not spent yet), get the challenge. */
+export function beginRecoveryRequest(token: string): Promise<RecoveryStart> {
+  return request<RecoveryStart>('/auth/recover/options', { method: 'POST', body: { token } })
+}
+
+/** Recovery step 2: spend the link, store the passkey, sign this browser in. */
+export function finishRecoveryRequest(
+  ceremonyId: string,
+  credential: PasskeyCredentialJson,
+): Promise<LoginResponse> {
+  return request<LoginResponse>('/auth/recover', {
+    method: 'POST',
+    body: { ceremonyId, credential },
+  })
+}
+
+export interface DeviceSignInRequest {
+  /** Kept by this browser only; collects the answer. */
+  secret: string
+  /** The two-digit number the approving device shows too. */
+  matchNumber: number
+  expiresAt: string
+}
+
+/** A new device asks the account's trusted devices to let it in. */
+export function createDeviceSignInRequest(email: string): Promise<DeviceSignInRequest> {
+  return request<DeviceSignInRequest>('/auth/device-requests', {
+    method: 'POST',
+    body: { email },
+    anonymous: true,
+  })
+}
+
+export type DeviceSignInAnswer =
+  | { status: 'pending' }
+  | { status: 'closed' }
+  | ({ status: 'approved' } & PairResult)
+
+export function collectDeviceSignInRequest(secret: string): Promise<DeviceSignInAnswer> {
+  return request<DeviceSignInAnswer>('/auth/device-requests/collect', {
+    method: 'POST',
+    body: { secret },
+    anonymous: true,
+  })
+}
+
+export interface Passkey {
+  id: string
+  name: string
+  createdAt: string
+  lastUsedAt: string | null
+}
+
+export interface StepUpProof {
+  ceremonyId: string
+  credential: PasskeyCredentialJson
+}
+
+export function listPasskeys(): Promise<Passkey[]> {
+  return request<Passkey[]>('/passkeys')
+}
+
+/** A registration challenge; `stepUp` is required once a passkey exists. */
+export function passkeyRegistrationOptions(stepUp?: StepUpProof): Promise<PasskeyChallenge> {
+  return request<PasskeyChallenge>('/passkeys/options', {
+    method: 'POST',
+    body: stepUp ? { stepUp } : {},
+  })
+}
+
+export function registerPasskey(
+  ceremonyId: string,
+  credential: PasskeyCredentialJson,
+  name: string,
+): Promise<Passkey> {
+  return request<Passkey>('/passkeys', { method: 'POST', body: { ceremonyId, credential, name } })
+}
+
+export function renamePasskey(id: string, name: string): Promise<Passkey> {
+  return request<Passkey>(`/passkeys/${id}`, { method: 'PATCH', body: { name } })
+}
+
+export function removePasskey(id: string): Promise<void> {
+  return request<void>(`/passkeys/${id}`, { method: 'DELETE' })
+}
+
+/** A fresh passkey check for one purpose (adding a passkey, approving a request). */
+export function stepUpOptions(
+  purpose: 'add_passkey' | 'approve',
+  requestId?: string,
+): Promise<PasskeyChallenge> {
+  return request<PasskeyChallenge>('/passkeys/step-up', {
+    method: 'POST',
+    body: requestId ? { purpose, requestId } : { purpose },
+  })
+}
+
+export interface PendingDeviceRequest {
+  id: string
+  matchNumber: number
+  /** "Safari on iPhone" — from the asking browser. */
+  description: string
+  createdAt: string
+  expiresAt: string
+}
+
+export function listDeviceRequests(): Promise<PendingDeviceRequest[]> {
+  return request<PendingDeviceRequest[]>('/devices/requests')
+}
+
+export function approveDeviceRequest(
+  id: string,
+  body: { stepUp: StepUpProof } & NewDeviceInput,
+): Promise<void> {
+  return request<void>(`/devices/requests/${id}/approve`, { method: 'POST', body: { ...body } })
+}
+
+export function denyDeviceRequest(id: string): Promise<void> {
+  return request<void>(`/devices/requests/${id}/deny`, { method: 'POST' })
 }
 
 /**
@@ -458,7 +608,10 @@ async function fetchWithRefresh(url: string, options: RequestOptions): Promise<R
   // rotation would false-logout N-1 callers.
   // Pairing is a sign-in of its own: a refused code is not an expired
   // session, and a device has no session to refresh.
-  const isAuthEndpoint = url.startsWith('/auth/') || url === '/devices/pair'
+  // First-run setup has no session either: its 401 (a refused passkey)
+  // is an answer, not an expiry.
+  const isAuthEndpoint =
+    url.startsWith('/auth/') || url === '/devices/pair' || url === '/setup' || url === '/setup/options'
   if (response.status === 401 && !isAuthEndpoint && !deviceMode && authBridge) {
     const bridge = authBridge
     if (!inflightRefresh) {
@@ -1848,6 +2001,38 @@ export function listGlobalQuerySources(tags: SemanticTag[]): Promise<GlobalQuery
 }
 
 // =====================================================================
+// global-query/save-global-views — a cross-database query saved as a
+// view. The view stores the question only; its answer is computed at
+// every open, with the reader's own access.
+// =====================================================================
+
+/** The saved question of a view (`properties.query`), or null when the
+ *  stored value is not one. */
+export function parseSavedQuery(properties: Record<string, unknown>): GlobalQuery | null {
+  const q = properties.query as Partial<GlobalQuery> | undefined
+  if (!q || typeof q !== 'object' || !Array.isArray(q.tags)) return null
+  return {
+    tags: q.tags,
+    conditions: Array.isArray(q.conditions) ? q.conditions : [],
+    ...(typeof q.limit === 'number' ? { limit: q.limit } : {}),
+  }
+}
+
+export function createGlobalView(
+  init: { title?: string; query?: GlobalQuery } = {},
+): Promise<Block> {
+  return request<Block>('/global-views', { method: 'POST', body: { ...init } })
+}
+
+export function getGlobalViewResults(id: string): Promise<GlobalQueryResult> {
+  return request<GlobalQueryResult>(`/global-views/${id}/results`)
+}
+
+export function setGlobalViewQuery(id: string, query: GlobalQuery): Promise<Block> {
+  return request<Block>(`/global-views/${id}/query`, { method: 'PUT', body: { ...query } })
+}
+
+// =====================================================================
 // calendar-server/serve-caldav — app passwords for calendar apps.
 // =====================================================================
 
@@ -1873,4 +2058,60 @@ export function createAppPassword(name: string): Promise<CreatedAppPassword> {
 
 export function revokeAppPassword(id: string): Promise<void> {
   return request<void>(`/app-passwords/${id}`, { method: 'DELETE' })
+}
+
+// =====================================================================
+// calendar-server/ingest-external-calendars — read-only subscriptions.
+// =====================================================================
+
+/** A subscription. Its address is a secret: only its host comes back. */
+export interface ExternalCalendar {
+  id: string
+  name: string
+  host: string
+  createdAt: string
+  lastSyncedAt: string | null
+  lastAttemptAt: string | null
+  /** Why the last fetch failed; null after a success. */
+  lastError: string | null
+  eventCount: number
+}
+
+export interface ExternalEvent {
+  calendarId: string
+  uid: string
+  title: string
+  location: string | null
+  start: string
+  end: string
+  allDay: boolean
+}
+
+export interface ExternalEvents {
+  calendars: { id: string; name: string }[]
+  events: ExternalEvent[]
+  truncated: boolean
+}
+
+export function listExternalCalendars(): Promise<ExternalCalendar[]> {
+  return request<ExternalCalendar[]>('/external-calendars')
+}
+
+/** The server fetches the address first and refuses it if it is not a calendar. */
+export function createExternalCalendar(name: string, url: string): Promise<ExternalCalendar> {
+  return request<ExternalCalendar>('/external-calendars', { method: 'POST', body: { name, url } })
+}
+
+export function refreshExternalCalendar(id: string): Promise<ExternalCalendar> {
+  return request<ExternalCalendar>(`/external-calendars/${id}/refresh`, { method: 'POST' })
+}
+
+export function deleteExternalCalendar(id: string): Promise<void> {
+  return request<void>(`/external-calendars/${id}`, { method: 'DELETE' })
+}
+
+export function listExternalEvents(from: string, to: string): Promise<ExternalEvents> {
+  return request<ExternalEvents>(
+    `/external-calendars/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+  )
 }

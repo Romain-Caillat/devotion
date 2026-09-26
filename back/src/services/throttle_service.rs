@@ -1,23 +1,25 @@
 //! access/rate-limit-sign-in — throttling of guessable credentials.
 //!
-//! Four doors take a secret from someone without an identity: the
-//! sign-in form, the first-run setup code, device pairing codes and
-//! CalDAV app passwords. Each counts failed attempts per account (the
-//! email as typed, never looked up: an unknown address is throttled
-//! exactly like a known one) and per client address, in memory (one
-//! server process). Past a free budget the key is locked for a delay
-//! that doubles on every further failure, up to a cap. While a key is
-//! locked, attempts are refused (429 + `Retry-After`) before the secret
-//! is even checked: the right password does not get in either.
+//! Several doors take something from someone without an identity: the
+//! first-run setup code, device pairing codes, passkey sign-ins,
+//! new-device sign-in requests, recovery links and CalDAV app
+//! passwords. Each counts failed attempts per account when one is typed
+//! (the email as typed, never looked up: an unknown address is
+//! throttled exactly like a known one) and per client address, in
+//! memory (one server process). Past a free budget the key is locked
+//! for a delay that doubles on every further failure, up to a cap.
+//! While a key is locked, attempts are refused (429 + `Retry-After`)
+//! before the secret is even checked: the right one does not get in
+//! either.
 //!
 //! Buckets are per door: a calendar app polling with a revoked app
-//! password locks CalDAV for its address, not the sign-in form of the
+//! password locks CalDAV for its address, not passkey sign-in for the
 //! same household.
 //!
-//! **Reserve, then verify.** Sign-in, setup and pairing count the
-//! attempt *before* the check runs (argon2 is slow: a check-then-record
-//! limiter lets a burst of parallel guesses through), and give it back
-//! on success or on an error that says nothing about the secret. CalDAV
+//! **Reserve, then verify.** The web doors count the attempt *before*
+//! the check runs (a check-then-record limiter lets a burst of parallel
+//! guesses through), and give it back on success or on an error that
+//! says nothing about the secret. CalDAV
 //! only checks the lock first and counts afterwards: app passwords are
 //! random and cheap to verify, and calendar apps fire parallel
 //! authenticated requests that a reservation would refuse.
@@ -40,19 +42,27 @@ use crate::services::audit_service::{self, Actor, AuditEvent};
 /// The door an attempt knocks on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Surface {
-    SignIn,
     Setup,
     Pairing,
     AppPassword,
+    /// access/sign-in-without-password — failed passkey sign-ins.
+    Passkey,
+    /// access/sign-in-without-password — new-device sign-in requests:
+    /// every creation counts, so a flood of approval prompts is capped.
+    DeviceRequest,
+    /// access/sign-in-without-password — recovery links (per address).
+    Recovery,
 }
 
 impl Surface {
     pub fn as_wire_str(self) -> &'static str {
         match self {
-            Self::SignIn => "sign_in",
             Self::Setup => "setup",
             Self::Pairing => "pairing",
             Self::AppPassword => "app_password",
+            Self::Passkey => "passkey",
+            Self::DeviceRequest => "device_request",
+            Self::Recovery => "recovery",
         }
     }
 }
@@ -186,7 +196,7 @@ impl From<Locked> for AppError {
 pub struct Lockout {
     pub surface: Surface,
     pub scope: Scope,
-    /// What was typed as the account (sign-in, app password).
+    /// What was typed as the account (device request, app password).
     pub account: Option<String>,
     pub address: Option<IpAddr>,
     pub locked_for: Duration,
@@ -424,7 +434,7 @@ impl SignInThrottle {
         }
     }
 
-    /// Reserve an attempt before checking the secret (sign-in, setup,
+    /// Reserve an attempt before checking the secret (setup, recovery,
     /// pairing). Settle the ticket with `succeeded`, `failed`, or let it
     /// drop to give the attempt back.
     pub fn begin(
@@ -669,34 +679,34 @@ mod tests {
         let a = ip("203.0.113.9");
         let mut reports = 0;
         for _ in 0..3 {
-            reports += t.begin(Surface::SignIn, Some("Me@x.org"), a).unwrap().failed().len();
+            reports += t.begin(Surface::DeviceRequest, Some("Me@x.org"), a).unwrap().failed().len();
         }
         assert_eq!(reports, 1, "the lockout is journaled when it starts");
         // Same account, other case and another address: still locked.
-        let locked = t.begin(Surface::SignIn, Some(" me@X.org"), ip("198.51.100.1")).err().unwrap();
+        let locked = t.begin(Surface::DeviceRequest, Some(" me@X.org"), ip("198.51.100.1")).err().unwrap();
         assert_eq!(locked.retry_after_secs(), 30);
         // Another door is not locked by this one.
         assert!(t.begin(Surface::AppPassword, Some("me@x.org"), a).is_ok());
 
         advance(&clock, Duration::from_secs(31));
-        let more = t.begin(Surface::SignIn, Some("me@x.org"), a).unwrap().failed();
+        let more = t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed();
         assert!(more.is_empty(), "an escalation in the same episode is not journaled again");
-        assert_eq!(t.begin(Surface::SignIn, Some("me@x.org"), a).err().unwrap().retry_after_secs(), 60);
+        assert_eq!(t.begin(Surface::DeviceRequest, Some("me@x.org"), a).err().unwrap().retry_after_secs(), 60);
     }
 
     #[test]
     fn a_correct_secret_is_refused_while_locked_and_success_resets_the_account() {
         let (t, clock) = throttle(2, 100);
         let a = ip("203.0.113.9");
-        t.begin(Surface::SignIn, Some("me@x.org"), a).unwrap().failed();
+        t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed();
         // The attempt that reaches the budget arms the lock, but a right
         // password on it still clears everything.
-        t.begin(Surface::SignIn, Some("me@x.org"), a).unwrap().succeeded();
-        assert!(t.begin(Surface::SignIn, Some("me@x.org"), a).unwrap().failed().is_empty());
-        t.begin(Surface::SignIn, Some("me@x.org"), a).unwrap().failed();
-        assert!(t.begin(Surface::SignIn, Some("me@x.org"), a).is_err());
+        t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().succeeded();
+        assert!(t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed().is_empty());
+        t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed();
+        assert!(t.begin(Surface::DeviceRequest, Some("me@x.org"), a).is_err());
         advance(&clock, Duration::from_secs(29));
-        assert!(t.begin(Surface::SignIn, Some("me@x.org"), a).is_err());
+        assert!(t.begin(Surface::DeviceRequest, Some("me@x.org"), a).is_err());
     }
 
     #[test]
@@ -712,8 +722,8 @@ mod tests {
     #[test]
     fn reservation_refuses_a_parallel_burst() {
         let (t, _clock) = throttle(5, 100);
-        let held: Vec<_> = (0..5).map(|_| t.begin(Surface::SignIn, Some("me@x.org"), None).unwrap()).collect();
-        assert!(t.begin(Surface::SignIn, Some("me@x.org"), None).is_err());
+        let held: Vec<_> = (0..5).map(|_| t.begin(Surface::DeviceRequest, Some("me@x.org"), None).unwrap()).collect();
+        assert!(t.begin(Surface::DeviceRequest, Some("me@x.org"), None).is_err());
         drop(held);
     }
 
@@ -722,22 +732,22 @@ mod tests {
         let (t, _clock) = throttle(100, 3);
         for i in 0..3 {
             let addr = ip(&format!("2001:db8:1:2::{i}"));
-            t.begin(Surface::SignIn, Some(&format!("u{i}@x.org")), addr).unwrap().failed();
+            t.begin(Surface::DeviceRequest, Some(&format!("u{i}@x.org")), addr).unwrap().failed();
         }
-        assert!(t.begin(Surface::SignIn, Some("fresh@x.org"), ip("2001:db8:1:2:ffff::1")).is_err());
-        assert!(t.begin(Surface::SignIn, Some("fresh@x.org"), ip("2001:db8:1:3::1")).is_ok());
+        assert!(t.begin(Surface::DeviceRequest, Some("fresh@x.org"), ip("2001:db8:1:2:ffff::1")).is_err());
+        assert!(t.begin(Surface::DeviceRequest, Some("fresh@x.org"), ip("2001:db8:1:3::1")).is_ok());
     }
 
     #[test]
     fn idle_keys_are_forgotten() {
         let (t, clock) = throttle(3, 100);
         let a = ip("203.0.113.9");
-        t.begin(Surface::SignIn, Some("me@x.org"), a).unwrap().failed();
-        t.begin(Surface::SignIn, Some("me@x.org"), a).unwrap().failed();
+        t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed();
+        t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed();
         advance(&clock, Duration::from_secs(31 * 60));
-        t.begin(Surface::SignIn, Some("me@x.org"), a).unwrap().failed();
-        t.begin(Surface::SignIn, Some("me@x.org"), a).unwrap().failed();
-        assert!(t.begin(Surface::SignIn, Some("me@x.org"), a).is_ok());
+        t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed();
+        t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed();
+        assert!(t.begin(Surface::DeviceRequest, Some("me@x.org"), a).is_ok());
     }
 
     #[test]
@@ -748,7 +758,7 @@ mod tests {
         assert!(t.record_failure(Surface::AppPassword, Some("me@x.org"), a).is_empty());
         assert_eq!(t.record_failure(Surface::AppPassword, Some("me@x.org"), a).len(), 1);
         assert!(t.check(Surface::AppPassword, Some("me@x.org"), a).is_err());
-        assert!(t.check(Surface::SignIn, Some("me@x.org"), a).is_ok());
+        assert!(t.check(Surface::DeviceRequest, Some("me@x.org"), a).is_ok());
     }
 
     #[test]

@@ -139,3 +139,29 @@ pub fn as_test_user(router: axum::Router, pool: PgPool) -> axum::Router {
         }
     }))
 }
+
+/// access/sign-in-without-password — insert an account. There are no
+/// passwords: a test that needs the account signed in opens a session
+/// with `session`; one that exercises passkeys uses the software
+/// authenticator of `passkeys_test`.
+pub async fn create_user(pool: &PgPool, email: &str, is_admin: bool) -> uuid::Uuid {
+    sqlx::query_scalar("INSERT INTO users (email, is_admin) VALUES ($1, $2) RETURNING id")
+        .bind(email)
+        .bind(is_admin)
+        .fetch_one(pool)
+        .await
+        .expect("insert user")
+}
+
+/// Open a real session for `user_id` (the same rows a passkey sign-in
+/// writes), hashed under `hmac_key`: the router under test must use the
+/// same key in its `AuthState`.
+pub async fn session(
+    pool: &PgPool,
+    hmac_key: &[u8],
+    user_id: uuid::Uuid,
+) -> devotion_back::services::auth::LoginOutput {
+    devotion_back::services::auth::open_session(pool, hmac_key, user_id, None)
+        .await
+        .expect("open session")
+}

@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   LayoutDashboard,
+  ListFilter,
   Plus,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -20,7 +21,7 @@ import {
 
 interface SidebarSectionProps {
   title: string
-  icon: 'star' | 'clock' | 'layout-dashboard'
+  icon: 'star' | 'clock' | 'layout-dashboard' | 'list-filter'
   pages: Block[]
   pageIds: string[]
   activePage: string | undefined
@@ -85,7 +86,13 @@ export function SidebarSection({
   if (items.length === 0 && !onCreate) return null
 
   const Icon =
-    icon === 'star' ? Star : icon === 'clock' ? Clock : LayoutDashboard
+    icon === 'star'
+      ? Star
+      : icon === 'clock'
+        ? Clock
+        : icon === 'list-filter'
+          ? ListFilter
+          : LayoutDashboard
 
   // Story 3.5 — derive a singular noun from the plural section title
   // (e.g. "Dashboards" → "dashboard"). Used as the `+` button's

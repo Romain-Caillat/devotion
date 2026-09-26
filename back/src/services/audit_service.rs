@@ -51,10 +51,19 @@ pub enum AuditEvent {
     DeviceRevoked,
     AppPasswordCreated,
     AppPasswordRevoked,
+    PasskeyAdded,
+    PasskeyRemoved,
+    DeviceRequested,
+    DeviceRequestApproved,
+    DeviceRequestDenied,
+    /// access/sign-in-without-password — a recovery link was minted on
+    /// the server's command line, then redeemed.
+    RecoveryLinkIssued,
+    RecoveryLinkUsed,
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 19] = [
+    pub const ALL: [AuditEvent; 26] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -74,6 +83,13 @@ impl AuditEvent {
         Self::DeviceRevoked,
         Self::AppPasswordCreated,
         Self::AppPasswordRevoked,
+        Self::PasskeyAdded,
+        Self::PasskeyRemoved,
+        Self::DeviceRequested,
+        Self::DeviceRequestApproved,
+        Self::DeviceRequestDenied,
+        Self::RecoveryLinkIssued,
+        Self::RecoveryLinkUsed,
     ];
 
     pub fn as_wire_str(self) -> &'static str {
@@ -97,6 +113,13 @@ impl AuditEvent {
             Self::DeviceRevoked => "device_revoked",
             Self::AppPasswordCreated => "app_password_created",
             Self::AppPasswordRevoked => "app_password_revoked",
+            Self::PasskeyAdded => "passkey_added",
+            Self::PasskeyRemoved => "passkey_removed",
+            Self::DeviceRequested => "device_requested",
+            Self::DeviceRequestApproved => "device_request_approved",
+            Self::DeviceRequestDenied => "device_request_denied",
+            Self::RecoveryLinkIssued => "recovery_link_issued",
+            Self::RecoveryLinkUsed => "recovery_link_used",
         }
     }
 
@@ -107,7 +130,13 @@ impl AuditEvent {
     /// The filter families the viewer offers.
     pub fn category(self) -> &'static str {
         match self {
-            Self::SignIn | Self::SignInFailed | Self::SignInLocked => "sign_in",
+            Self::SignIn
+            | Self::SignInFailed
+            | Self::SignInLocked
+            | Self::PasskeyAdded
+            | Self::PasskeyRemoved
+            | Self::RecoveryLinkIssued
+            | Self::RecoveryLinkUsed => "sign_in",
             Self::PermissionGranted
             | Self::PermissionRevoked
             | Self::GroupMemberAdded
@@ -119,7 +148,10 @@ impl AuditEvent {
             | Self::DevicePaired
             | Self::DeviceRevoked
             | Self::AppPasswordCreated
-            | Self::AppPasswordRevoked => "devices",
+            | Self::AppPasswordRevoked
+            | Self::DeviceRequested
+            | Self::DeviceRequestApproved
+            | Self::DeviceRequestDenied => "devices",
         }
     }
 }

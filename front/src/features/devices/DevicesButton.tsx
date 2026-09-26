@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { MonitorSmartphone } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -27,12 +27,12 @@ import {
   renewDevicePairing,
   revokeDevice,
   type Device,
-  type DeviceAction,
   type DeviceKind,
   type DevicePairing,
 } from '@/lib/api'
-import { parseDashboardLayout, type Block } from '@/lib/types'
-import { blockTitle, errorMessage } from '@/lib/utils'
+import type { Block } from '@/lib/types'
+import { errorMessage } from '@/lib/utils'
+import { DeviceScopeFields, EMPTY_SCOPE, scopeInput, scopeIsSet, type DeviceScope } from './DeviceScopeFields'
 
 function formatWhen(iso: string | null): string {
   if (!iso) return 'never'
@@ -55,11 +55,6 @@ const KIND_LABEL: Record<DeviceKind, string> = {
   trusted: 'Trusted',
   restricted: 'Restricted',
 }
-
-const ACTIONS: { value: DeviceAction; label: string }[] = [
-  { value: 'create_entry', label: 'Add entries to its databases' },
-  { value: 'update_entry', label: 'Edit entries of its databases' },
-]
 
 interface DevicesButtonProps {
   /** The sidebar tree: the databases and dashboards a restricted device
@@ -339,43 +334,12 @@ function AddDeviceForm({
 }) {
   const [name, setName] = useState('')
   const [kind, setKind] = useState<DeviceKind>('restricted')
-  const [dashboards, setDashboards] = useState<Set<string>>(new Set())
-  const [databases, setDatabases] = useState<Set<string>>(new Set())
-  const [actions, setActions] = useState<Set<DeviceAction>>(new Set())
+  const [scope, setScope] = useState<DeviceScope>(EMPTY_SCOPE)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const allDashboards = useMemo(() => pages.filter((p) => p.type === 'dashboard'), [pages])
-  const allDatabases = useMemo(() => pages.filter((p) => p.type === 'collection'), [pages])
-
-  const toggleDashboard = (dashboard: Block) => {
-    const next = new Set(dashboards)
-    if (next.has(dashboard.id)) {
-      next.delete(dashboard.id)
-    } else {
-      next.add(dashboard.id)
-      // A dashboard's widgets read their databases: allow those too, or
-      // the wall would show them as missing. They stay visible (and
-      // removable) in the list below.
-      const known = new Set(allDatabases.map((d) => d.id))
-      const sources = parseDashboardLayout(dashboard.properties)
-        .map((w) => w.dataSourceId)
-        .filter((id): id is string => id !== null && known.has(id))
-      if (sources.length > 0) setDatabases((prev) => new Set([...prev, ...sources]))
-    }
-    setDashboards(next)
-  }
-
-  const toggle = <T,>(set: Set<T>, value: T, apply: (s: Set<T>) => void) => {
-    const next = new Set(set)
-    if (next.has(value)) next.delete(value)
-    else next.add(value)
-    apply(next)
-  }
-
   const restricted = kind === 'restricted'
-  const canSubmit =
-    name.trim().length > 0 && (!restricted || dashboards.size > 0 || databases.size > 0)
+  const canSubmit = name.trim().length > 0 && (!restricted || scopeIsSet(scope))
 
   const submit = async () => {
     if (!canSubmit) return
@@ -383,15 +347,7 @@ function AddDeviceForm({
     setError(null)
     try {
       const pairing = await registerDevice(
-        restricted
-          ? {
-              name: name.trim(),
-              kind,
-              allowedDashboards: [...dashboards],
-              allowedDatabases: [...databases],
-              allowedActions: databases.size > 0 ? [...actions] : [],
-            }
-          : { name: name.trim(), kind },
+        restricted ? { name: name.trim(), kind, ...scopeInput(scope) } : { name: name.trim(), kind },
       )
       onCreated(pairing)
     } catch (e) {
@@ -446,39 +402,7 @@ function AddDeviceForm({
           </span>
         </label>
       </fieldset>
-      {restricted && (
-        <div className="flex max-h-64 flex-col gap-3 overflow-y-auto">
-          <PickList
-            legend="Dashboards"
-            empty="No dashboards yet."
-            items={allDashboards}
-            selected={dashboards}
-            onToggle={toggleDashboard}
-          />
-          <PickList
-            legend="Databases"
-            empty="No databases yet."
-            items={allDatabases}
-            selected={databases}
-            onToggle={(b) => toggle(databases, b.id, setDatabases)}
-          />
-          <fieldset className="flex flex-col gap-1">
-            <legend className="mb-1 font-medium">Allowed actions</legend>
-            <p className="text-xs text-muted-foreground">Viewing is always allowed.</p>
-            {ACTIONS.map((a) => (
-              <label key={a.value} className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={actions.has(a.value)}
-                  disabled={databases.size === 0}
-                  onChange={() => toggle(actions, a.value, setActions)}
-                />
-                <span>{a.label}</span>
-              </label>
-            ))}
-          </fieldset>
-        </div>
-      )}
+      {restricted && <DeviceScopeFields pages={pages} value={scope} onChange={setScope} />}
       {error && (
         <p role="alert" className="text-destructive">
           {error}
@@ -493,33 +417,6 @@ function AddDeviceForm({
         </Button>
       </div>
     </form>
-  )
-}
-
-function PickList({
-  legend,
-  empty,
-  items,
-  selected,
-  onToggle,
-}: {
-  legend: string
-  empty: string
-  items: Block[]
-  selected: Set<string>
-  onToggle: (b: Block) => void
-}) {
-  return (
-    <fieldset className="flex flex-col gap-1">
-      <legend className="mb-1 font-medium">{legend}</legend>
-      {items.length === 0 && <p className="text-xs text-muted-foreground">{empty}</p>}
-      {items.map((b) => (
-        <label key={b.id} className="flex items-center gap-2">
-          <input type="checkbox" checked={selected.has(b.id)} onChange={() => onToggle(b)} />
-          <span className="truncate">{blockTitle(b, 'Untitled')}</span>
-        </label>
-      ))}
-    </fieldset>
   )
 }
 

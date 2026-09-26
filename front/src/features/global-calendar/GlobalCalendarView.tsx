@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Calendar as CalendarIcon, CalendarPlus, ChevronLeft, ChevronRight } from 'lucide-react'
 import {
   createEntry,
+  listExternalEvents,
   listGlobalQuerySources,
   queryAcrossDatabases,
   updateEntryValues,
+  type ExternalEvent,
+  type ExternalEvents,
   type GlobalMatch,
   type GlobalQueryResult,
   type GlobalQuerySource,
@@ -42,6 +45,7 @@ import {
   utcStartOfMonth,
   utcStartOfWeekMonday,
 } from '@/features/database/calendarDate'
+import { ExternalCalendarsDialog } from './ExternalCalendarsDialog'
 
 /** The dates the global calendar shows: deadlines and events. */
 export const CALENDAR_TAGS: SemanticTag[] = ['is-deadline', 'is-event']
@@ -54,6 +58,9 @@ const DATE_PROPERTY: Property = { name: DATE_KEY, type: 'date' }
 const SOURCE_COLORS = OPTION_COLORS.filter((c) => c !== 'gray')
 /** The grid shows six weeks from the Monday on or before the 1st. */
 const GRID_DAYS = 42
+/** A multi-day all-day external event shows on this many days at most. */
+const MAX_SPAN_DAYS = 62
+const DAY_MS = 24 * 60 * 60 * 1000
 
 interface GlobalCalendarViewProps {
   /** Pushes a freshly created entry into the layout's page list. */
@@ -87,6 +94,10 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
   const [error, setError] = useState<string | null>(null)
   const [choosingFor, setChoosingFor] = useState<Date | null>(null)
   const [creating, setCreating] = useState(false)
+  const [external, setExternal] = useState<ExternalEvents | null>(null)
+  const [externalError, setExternalError] = useState<string | null>(null)
+  const [managingExternal, setManagingExternal] = useState(false)
+  const [showing, setShowing] = useState<ShownExternal | null>(null)
 
   const mountedRef = useRef(true)
   useEffect(() => {
@@ -138,7 +149,28 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
     }
   }, [])
 
+  // External calendars never block the page: a failure is a note.
+  const externalSeq = useRef(0)
+  const refetchExternal = useCallback(async () => {
+    const seq = ++externalSeq.current
+    try {
+      // A day of slack either side: timed events land on the reader's
+      // local day, which may differ from their UTC day.
+      const r = await listExternalEvents(
+        wireDate(utcAddDays(range.from, -1)),
+        wireDate(utcAddDays(range.to, 1)),
+      )
+      if (!mountedRef.current || seq !== externalSeq.current) return
+      setExternal(r)
+      setExternalError(null)
+    } catch (err) {
+      if (!mountedRef.current || seq !== externalSeq.current) return
+      setExternalError(errorMessage(err, 'Failed to load external calendars'))
+    }
+  }, [range])
+
   useDebouncedEffect(() => void refetch(), [refetch], 150)
+  useDebouncedEffect(() => void refetchExternal(), [refetchExternal], 150)
   useEffect(() => {
     void refetchSources()
   }, [refetchSources])
@@ -170,7 +202,7 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
     200,
   )
 
-  const view = useMemo(() => buildRows(result, sources), [result, sources])
+  const view = useMemo(() => buildRows(result, sources, external), [result, sources, external])
 
   const targets: CreateTarget[] = useMemo(
     () =>
@@ -189,6 +221,11 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
   )
 
   const openEntry = (rowId: string) => {
+    const shown = view.externalOf.get(rowId)
+    if (shown) {
+      setShowing(shown)
+      return
+    }
     const entryId = view.entryOf.get(rowId)?.entryId
     if (entryId) navigate(`/page/${entryId}`)
   }
@@ -245,7 +282,8 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
   }
 
   const loading = result === null || sources === null
-  const noSource = sources !== null && sources.length === 0
+  const noSource =
+    sources !== null && sources.length === 0 && (external?.calendars.length ?? 0) === 0
 
   return (
     <div className="flex flex-1 flex-col overflow-auto px-4 py-6 md:px-12 md:py-8">
@@ -253,6 +291,14 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold text-foreground">Calendar</h1>
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setManagingExternal(true)}
+              className="mr-2 flex items-center gap-1.5 rounded border border-border bg-background px-2.5 py-1 pointer-coarse:min-h-11 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
+            >
+              <CalendarPlus className="h-4 w-4" aria-hidden />
+              External calendars
+            </button>
             <button
               type="button"
               onClick={() => setMonth(utcStartOfCurrentMonth())}
@@ -299,7 +345,13 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
           )}
         </div>
 
-        {result?.truncated && (
+        {externalError && (
+          <p role="status" className="mb-3 text-xs text-destructive">
+            {externalError}
+          </p>
+        )}
+
+        {(result?.truncated || external?.truncated) && (
           <p role="status" className="mb-3 text-xs text-muted-foreground">
             Too many dates this month: only the first ones are shown.
           </p>
@@ -331,7 +383,8 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
             <p className="text-sm font-medium text-foreground">No database is on the calendar yet</p>
             <p className="max-w-md text-xs text-muted-foreground">
               To show a database here, edit one of its date columns and mark it as a deadline or
-              an event.
+              an event. To show a Google, iCloud or Outlook calendar, add it under External
+              calendars.
             </p>
           </div>
         ) : loading && !error ? (
@@ -366,6 +419,36 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
           />
         )}
       </div>
+
+      <ExternalCalendarsDialog
+        open={managingExternal}
+        onOpenChange={setManagingExternal}
+        onChanged={() => void refetchExternal()}
+      />
+
+      <Dialog open={showing !== null} onOpenChange={(open) => !open && setShowing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{showing?.event.title || 'Untitled event'}</DialogTitle>
+            <DialogDescription>
+              From the external calendar {showing?.calendarName}. Read-only: change it in the
+              calendar it comes from.
+            </DialogDescription>
+          </DialogHeader>
+          {showing && (
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
+              <dt className="text-muted-foreground">When</dt>
+              <dd className="text-foreground">{describeWhen(showing.event)}</dd>
+              {showing.event.location && (
+                <>
+                  <dt className="text-muted-foreground">Where</dt>
+                  <dd className="text-foreground">{showing.event.location}</dd>
+                </>
+              )}
+            </dl>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={choosingFor !== null} onOpenChange={(open) => !open && setChoosingFor(null)}>
         <DialogContent>
@@ -402,18 +485,30 @@ interface RowOrigin {
   property: string
 }
 
+interface ShownExternal {
+  event: ExternalEvent
+  calendarName: string
+}
+
 interface CalendarRows {
   rows: Block[]
   schema: Property[]
   legend: SelectOption[]
   /** Row id → its entry and date column (an entry has one row per dated column). */
   entryOf: Map<string, RowOrigin>
+  /** Row id → external event: shown read-only, never opened as a page. */
+  externalOf: Map<string, ShownExternal>
 }
 
-/** One row per (entry, date column), whatever tags that column carries. */
+/**
+ * One row per (entry, date column), whatever tags that column carries,
+ * plus one row per external event (per day for a multi-day all-day
+ * one). External calendars get their own colours, after the databases.
+ */
 function buildRows(
   result: GlobalQueryResult | null,
   sources: GlobalQuerySource[] | null,
+  external: ExternalEvents | null,
 ): CalendarRows {
   // Every database of the answer or of the source list gets a stable
   // colour: sorted by id, cycling through the palette.
@@ -421,6 +516,14 @@ function buildRows(
   for (const s of sources ?? []) titles.set(s.id, s.title)
   for (const d of result?.databases ?? []) titles.set(d.id, d.title)
   const ids = [...titles.keys()].sort()
+  // External calendars: `ext:` ids never collide with a database id.
+  const externalNames = new Map<string, string>()
+  for (const c of external?.calendars ?? []) externalNames.set(c.id, c.name)
+  const externalIds = [...externalNames.keys()].sort()
+  for (const id of externalIds) {
+    titles.set(`ext:${id}`, `${externalNames.get(id) || 'Untitled'} (external)`)
+  }
+  ids.push(...externalIds.map((id) => `ext:${id}`))
   const usedNames = new Map<string, number>()
   const optionOf = new Map<string, SelectOption>()
   ids.forEach((id, i) => {
@@ -445,31 +548,98 @@ function buildRows(
     const option = optionOf.get(m.databaseId)
     if (!option) continue
     entryOf.set(rowId, { entryId: m.entryId, databaseId: m.databaseId, property: m.property })
-    rows.push({
-      id: rowId,
-      type: 'page',
-      parentId: m.databaseId,
-      sortOrder: rows.length,
-      version: 0,
-      properties: {
-        title: m.entryTitle,
-        values: { [DATE_KEY]: m.valueDate, [SOURCE_KEY]: option.name },
-      },
-      encryptionTier: 4,
-      alive: true,
-      createdBy: null,
-      updatedBy: null,
-      createdAt: m.valueDate,
-      updatedAt: m.valueDate,
+    rows.push(syntheticRow(rowId, m.databaseId, m.entryTitle, m.valueDate, option.name, rows.length))
+  }
+  const externalOf = new Map<string, ShownExternal>()
+  for (const ev of external?.events ?? []) {
+    const option = optionOf.get(`ext:${ev.calendarId}`)
+    if (!option) continue
+    const shown = { event: ev, calendarName: externalNames.get(ev.calendarId) ?? '' }
+    externalDays(ev).forEach((day, i) => {
+      const rowId = `ext:${ev.calendarId}:${ev.uid}:${ev.start}:${i}`
+      if (externalOf.has(rowId)) return
+      externalOf.set(rowId, shown)
+      rows.push(
+        syntheticRow(rowId, `ext:${ev.calendarId}`, ev.title || 'Untitled event', day, option.name, rows.length),
+      )
     })
   }
+
   const options = ids.map((id) => optionOf.get(id)!)
   return {
     rows,
     schema: [DATE_PROPERTY, { name: SOURCE_KEY, type: 'select', options }],
     legend: options,
     entryOf,
+    externalOf,
   }
+}
+
+function syntheticRow(
+  id: string,
+  parentId: string,
+  title: string,
+  date: string,
+  source: string,
+  sortOrder: number,
+): Block {
+  return {
+    id,
+    type: 'page',
+    parentId,
+    sortOrder,
+    version: 0,
+    properties: { title, values: { [DATE_KEY]: date, [SOURCE_KEY]: source } },
+    encryptionTier: 4,
+    alive: true,
+    createdBy: null,
+    updatedBy: null,
+    createdAt: date,
+    updatedAt: date,
+  }
+}
+
+/**
+ * The days an external event shows on, as UTC-midnight instants (the
+ * grid's day buckets). All-day events cover their dates (end
+ * exclusive); a timed event shows on the reader's local start day.
+ */
+function externalDays(ev: ExternalEvent): string[] {
+  if (!ev.allDay) {
+    const d = new Date(ev.start)
+    if (Number.isNaN(d.getTime())) return []
+    return [wireDate(new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())))]
+  }
+  const start = new Date(ev.start).getTime()
+  const end = new Date(ev.end).getTime()
+  if (Number.isNaN(start)) return []
+  const count = Math.min(MAX_SPAN_DAYS, Math.max(1, Math.round((end - start) / DAY_MS)))
+  return Array.from({ length: count }, (_, i) => wireDate(new Date(start + i * DAY_MS)))
+}
+
+function describeWhen(ev: ExternalEvent): string {
+  const start = new Date(ev.start)
+  const end = new Date(ev.end)
+  if (ev.allDay) {
+    const fmt = (d: Date) => formatUtcDate(d, 'd MMMM yyyy')
+    const last = new Date(Math.max(start.getTime(), end.getTime() - DAY_MS))
+    const days = fmt(start) === fmt(last) ? fmt(start) : `${fmt(start)} – ${fmt(last)}`
+    return `${days}, all day`
+  }
+  const date: Intl.DateTimeFormatOptions = {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }
+  const time: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
+  const from = `${start.toLocaleDateString(undefined, date)}, ${start.toLocaleTimeString(undefined, time)}`
+  if (end.getTime() <= start.getTime()) return from
+  const sameDay = start.toDateString() === end.toDateString()
+  const to = sameDay
+    ? end.toLocaleTimeString(undefined, time)
+    : `${end.toLocaleDateString(undefined, date)}, ${end.toLocaleTimeString(undefined, time)}`
+  return `${from} – ${to}`
 }
 
 /** Whole-second UTC instant, the storage convention of Date values. */

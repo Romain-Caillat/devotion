@@ -107,6 +107,7 @@ Session tokens and share tokens are stored as **HMAC-SHA256** hashes
 (key from `DEVOTION_TOKEN_HMAC_KEY`; per-process random + warning if
 absent). A database dump must never yield a usable token.
 Passwords are **argon2id** (RFC 9106).
+A token minted outside the server process (`devotion-server recover`) must refuse without `DEVOTION_TOKEN_HMAC_KEY`: each process's fallback key is random, so the server would never recognise it.
 
 ### Constant-time auth paths
 
@@ -324,6 +325,8 @@ the now-stale token — 401s and clobbers the good session with a
 logged-out state. A `cancelled` flag is **not** enough: the request
 is already in flight. Guard with a ref that survives the fake
 unmount/remount pair, so only the first invocation ever sends.
+
+**A signed-in route never answers 401 for a refused check** (a bad passkey, a spent ceremony): the client reads 401 as an expired session, refreshes, retries and signs the user out. Use 403 with a code.
 
 ### Chunk splitting duplicates module-level singletons
 

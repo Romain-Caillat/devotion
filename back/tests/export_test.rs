@@ -29,7 +29,7 @@ use devotion_back::services::permission_service::{
 
 async fn fresh_user(pool: &PgPool) -> Uuid {
     let (id,): (Uuid,) =
-        sqlx::query_as("INSERT INTO users (email, password_hash) VALUES ($1, 'x') RETURNING id")
+        sqlx::query_as("INSERT INTO users (email) VALUES ($1) RETURNING id")
             .bind(format!("export-{}@example.test", Uuid::new_v4()))
             .fetch_one(pool)
             .await

@@ -1,0 +1,232 @@
+//! access/sign-in-without-password — passkey endpoints.
+//!
+//! Public (no identity yet):
+//! - `POST /api/auth/passkey/options` → a sign-in challenge;
+//! - `POST /api/auth/passkey` → `{ ceremonyId, credential }`: a session
+//!   (same response and refresh cookie as a password sign-in).
+//!
+//! The signed-in user's own passkeys (user only: a device or a guest
+//! never reaches them; the middleware hides them from devices):
+//! - `GET    /api/passkeys`, `PATCH|DELETE /api/passkeys/{id}`;
+//! - `POST   /api/passkeys/options` → `{ stepUp? }`: a registration
+//!   challenge (a step-up is required once a passkey exists);
+//! - `POST   /api/passkeys` → `{ ceremonyId, credential, name }`;
+//! - `POST   /api/passkeys/step-up` → `{ purpose, requestId? }`: a fresh
+//!   assertion challenge, for adding a passkey or approving a device.
+
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
+use serde::Deserialize;
+use sqlx::PgPool;
+use uuid::Uuid;
+use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential};
+
+use super::access::Access;
+use super::auth::{LoginResponse, is_https_request, refresh_cookie_value};
+use super::response::{created, ok};
+use super::throttle::Throttle;
+use crate::error::AppError;
+use crate::services::audit_service::{self, Actor, AuditEvent};
+use crate::services::auth::AuthState;
+use crate::services::device_request_service;
+use crate::services::passkey_service::{self, PasskeyState, StepUpProof, StepUpPurpose};
+use crate::services::throttle_service::{self, Surface};
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct SignInBody {
+    pub ceremony_id: String,
+    pub credential: PublicKeyCredential,
+}
+
+// POST /api/auth/passkey/options — public.
+pub async fn sign_in_options(Extension(passkeys): Extension<PasskeyState>) -> Result<Response, AppError> {
+    Ok(ok(passkey_service::begin_sign_in(&passkeys)?).into_response())
+}
+
+// POST /api/auth/passkey — public.
+pub async fn sign_in(
+    Extension(auth_state): Extension<AuthState>,
+    Extension(passkeys): Extension<PasskeyState>,
+    throttle: Throttle,
+    headers: HeaderMap,
+    Json(body): Json<SignInBody>,
+) -> Result<Response, AppError> {
+    // Per address: a passkey names no account until it is verified.
+    let ticket = throttle.begin(Surface::Passkey, None)?;
+    let (login, passkey_name) = match passkey_service::finish_sign_in(
+        &auth_state.pool,
+        &auth_state.hmac_key,
+        &passkeys,
+        &body.ceremony_id,
+        &body.credential,
+    )
+    .await
+    {
+        Ok(out) => {
+            ticket.succeeded();
+            out
+        }
+        Err(AppError::Unauthorized(code)) => {
+            let lockouts = ticket.failed();
+            audit_service::record(
+                &auth_state.pool,
+                AuditEvent::SignInFailed,
+                Actor::anonymous(""),
+                None,
+                serde_json::json!({ "method": "passkey" }),
+            )
+            .await;
+            throttle_service::record_lockouts(&auth_state.pool, lockouts).await;
+            return Err(AppError::Unauthorized(code));
+        }
+        Err(other) => return Err(other),
+    };
+    audit_service::record(
+        &auth_state.pool,
+        AuditEvent::SignIn,
+        Actor::user(login.user.id),
+        None,
+        serde_json::json!({ "method": "passkey", "passkey": passkey_name }),
+    )
+    .await;
+    let cookie = refresh_cookie_value(&login.refresh_token, is_https_request(&headers));
+    Ok((StatusCode::OK, [(header::SET_COOKIE, cookie)], Json(LoginResponse::from(login))).into_response())
+}
+
+// GET /api/passkeys
+pub async fn list(State(pool): State<PgPool>, access: Access) -> Result<Response, AppError> {
+    let user = access.user_id()?;
+    Ok(ok(passkey_service::list(&pool, user).await?).into_response())
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase", default)]
+pub struct RegistrationOptionsBody {
+    pub step_up: Option<StepUpProof>,
+}
+
+// POST /api/passkeys/options
+pub async fn registration_options(
+    State(pool): State<PgPool>,
+    Extension(passkeys): Extension<PasskeyState>,
+    access: Access,
+    body: Option<Json<RegistrationOptionsBody>>,
+) -> Result<Response, AppError> {
+    let user = access.user_id()?;
+    let step_up = body.and_then(|Json(b)| b.step_up);
+    Ok(ok(passkey_service::begin_registration(&pool, &passkeys, user, step_up).await?).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct RegisterBody {
+    pub ceremony_id: String,
+    pub credential: RegisterPublicKeyCredential,
+    pub name: String,
+}
+
+// POST /api/passkeys
+pub async fn register(
+    State(pool): State<PgPool>,
+    Extension(passkeys): Extension<PasskeyState>,
+    access: Access,
+    Json(body): Json<RegisterBody>,
+) -> Result<Response, AppError> {
+    let user = access.user_id()?;
+    let passkey = passkey_service::finish_registration(
+        &pool,
+        &passkeys,
+        user,
+        &body.ceremony_id,
+        &body.credential,
+        &body.name,
+    )
+    .await?;
+    audit_service::record(
+        &pool,
+        AuditEvent::PasskeyAdded,
+        Actor::caller(&access.caller),
+        None,
+        serde_json::json!({ "name": passkey.name }),
+    )
+    .await;
+    Ok(created(passkey).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenameBody {
+    pub name: String,
+}
+
+// PATCH /api/passkeys/{id}
+pub async fn rename(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    access: Access,
+    Json(body): Json<RenameBody>,
+) -> Result<Response, AppError> {
+    let user = access.user_id()?;
+    Ok(ok(passkey_service::rename(&pool, user, id, &body.name).await?).into_response())
+}
+
+// DELETE /api/passkeys/{id}
+pub async fn remove(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    access: Access,
+) -> Result<Response, AppError> {
+    let user = access.user_id()?;
+    let name = passkey_service::remove(&pool, user, id).await?;
+    audit_service::record(
+        &pool,
+        AuditEvent::PasskeyRemoved,
+        Actor::caller(&access.caller),
+        None,
+        serde_json::json!({ "name": name }),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepUpFor {
+    AddPasskey,
+    Approve,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct StepUpBody {
+    pub purpose: StepUpFor,
+    #[serde(default)]
+    pub request_id: Option<Uuid>,
+}
+
+// POST /api/passkeys/step-up
+pub async fn step_up_options(
+    State(pool): State<PgPool>,
+    Extension(passkeys): Extension<PasskeyState>,
+    access: Access,
+    Json(body): Json<StepUpBody>,
+) -> Result<Response, AppError> {
+    let user = access.user_id()?;
+    let purpose = match (body.purpose, body.request_id) {
+        (StepUpFor::AddPasskey, None) => StepUpPurpose::AddPasskey,
+        (StepUpFor::Approve, Some(id)) => {
+            // Someone else's or a closed request: 404, before any challenge.
+            device_request_service::ensure_pending(&pool, &access.caller, id).await?;
+            StepUpPurpose::Approve(id)
+        }
+        _ => {
+            return Err(AppError::ValidationError(
+                "requestId is required to approve, and only then".into(),
+            ));
+        }
+    };
+    Ok(ok(passkey_service::begin_step_up(&pool, &passkeys, user, purpose).await?).into_response())
+}
