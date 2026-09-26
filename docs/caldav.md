@@ -14,9 +14,9 @@ In the sidebar, **Calendar apps** shows the three things an app asks for:
 | Username | the account email                             |
 | Password | an **app password** created in that dialog    |
 
-App passwords are per app, shown once, revocable one by one. They are
-not the account password and cannot sign in to the web app; the account
-password and session tokens are refused over CalDAV.
+App passwords are per app, shown once, revocable one by one. They cannot
+sign in to the web app (accounts have no password there: passkeys only);
+guessed passwords and session tokens are refused over CalDAV.
 
 ## What is exposed
 

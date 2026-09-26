@@ -560,6 +560,7 @@ export function CalendarView({
                 }
                 createLabel={`New entry on ${formatUtcDate(defaultCreateDay(currentMonth), 'd MMMM')}`}
                 emptyLabel="No entries this month"
+                onReschedule={readOnly ? undefined : handleChipDrop}
               />
             ) : (
               <CalendarGrid

@@ -85,7 +85,7 @@ async fn readable_collections(pool: &PgPool, viewer: &Viewer) -> Result<Vec<Uuid
     Ok(readable)
 }
 
-fn validate(q: &SemanticQuery) -> Result<(), AppError> {
+pub fn validate(q: &SemanticQuery) -> Result<(), AppError> {
     if q.tags.is_empty() {
         return Err(AppError::ValidationError("At least one semantic tag is required".into()));
     }

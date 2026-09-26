@@ -87,6 +87,9 @@ enum Kind {
     Entry,
     Database,
     Dashboard,
+    /// A saved cross-database query: no file of its own (its definition
+    /// travels in the raw JSON dump), and never a page or an entry.
+    View,
 }
 
 struct Node {
@@ -421,6 +424,7 @@ impl Tree {
             .map(|r| match r.block_type {
                 BlockType::Collection => Kind::Database,
                 BlockType::Dashboard => Kind::Dashboard,
+                BlockType::GlobalView => Kind::View,
                 _ => {
                     let parent_is_db = r
                         .parent_id
@@ -493,6 +497,7 @@ impl Tree {
             let fallback = match node.kind {
                 Kind::Database => "Untitled database",
                 Kind::Dashboard => "Untitled dashboard",
+                Kind::View => "Untitled view",
                 _ => "Untitled",
             };
             let title = title_of(&node.row, fallback);
@@ -505,7 +510,7 @@ impl Tree {
                     (body || has_children).then(|| format!("{stem}.md"))
                 }
                 Kind::Database => Some(format!("{stem}.csv")),
-                Kind::Dashboard => None,
+                Kind::Dashboard | Kind::View => None,
             };
             let node = &mut self.nodes[i];
             node.dir = dir.to_vec();
@@ -544,6 +549,7 @@ impl Tree {
                         .count();
                 }
                 Kind::Dashboard => s.dashboards += 1,
+                Kind::View => {}
             }
             if node.row.encryption_tier < DEFAULT_ENCRYPTION_TIER {
                 s.protected += 1;

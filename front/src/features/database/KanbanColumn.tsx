@@ -21,7 +21,7 @@ interface KanbanColumnProps {
   mobile?: boolean
 }
 
-/** Drop-target id of a column; the phone column tabs derive theirs from it. */
+/** Drop-target id of a column; the phone column tabs reuse it as their list key. */
 export function kanbanColumnKey(
   option: SelectOption | null,
   label: string,

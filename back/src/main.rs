@@ -31,9 +31,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("backup") => return cli_backup(&backup_config).await,
         Some("restore") => return cli_restore(&backup_config, &args[1..]).await,
         Some("reindex") => return cli_reindex(&config.database_url).await,
+        Some("recover") => return cli_recover(&config, &args[1..]).await,
         Some(other) => {
             return Err(format!(
-                "unknown command '{other}' — expected `backup`, `restore <archive> [--force]` or `reindex`"
+                "unknown command '{other}' — expected `backup`, `restore <archive> [--force]`, `reindex` or `recover <email>`"
             )
             .into());
         }
@@ -61,12 +62,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::migrate!("./migrations").run(&pool).await?;
     tracing::info!("Database migrations applied successfully");
 
-    // Story 4.1 — bootstrap a single user on first boot when the
-    // `users` table is empty AND DEVOTION_BOOTSTRAP_USER_EMAIL +
-    // DEVOTION_BOOTSTRAP_USER_PASSWORD are set. Idempotent.
-    services::auth::bootstrap_from_env(&pool, &config)
-        .await
-        .map_err(|e| format!("auth bootstrap failed: {e:?}"))?;
     // access/build-audit-log — someone must be able to read the journal.
     services::audit_service::ensure_an_admin(&pool)
         .await
@@ -127,6 +122,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         services::audit_service::AuditConfig::from_env(),
     );
 
+    // calendar-server/ingest-external-calendars — periodic refresh of
+    // the external calendar subscriptions.
+    let external_calendar_config =
+        services::external_calendar_service::ExternalCalendarConfig::from_env();
+    services::external_calendar_service::spawn_scheduler(
+        pool.clone(),
+        external_calendar_config.clone(),
+    );
+
     // Spawn PostgreSQL LISTEN background task and get the broadcast sender
     let event_sender = events::spawn_block_change_listener(pool.clone());
 
@@ -136,8 +140,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `graph.can_access(...)` directly.
     let schema = api::graphql::build_schema(pool.clone(), event_sender, permission_graph.clone());
 
-    // access/rate-limit-sign-in — one in-process throttle for sign-in,
-    // setup, device pairing and CalDAV app passwords.
+    // access/rate-limit-sign-in — one in-process throttle for setup,
+    // device pairing, passkeys, device requests, recovery links and
+    // CalDAV app passwords.
     let sign_in_throttle = services::throttle_service::SignInThrottle::from_env();
 
     // calendar-server/serve-caldav — the CalDAV surface. Same identity
@@ -153,6 +158,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::Extension(permission_graph.clone()))
         .layer(axum::Extension(sign_in_throttle.clone()))
         .layer(TraceLayer::new_for_http());
+
+    // access/sign-in-without-password — the WebAuthn relying party and
+    // its pending ceremonies (in memory, like the throttle).
+    let passkey_state = services::passkey_service::PasskeyState::from_config(&config);
 
     // Real-time collaboration hub — one y-sync BroadcastGroup per page
     let collab_hub = collab::CollabHub::new();
@@ -188,18 +197,60 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(collab_hub);
 
     let app = Router::new()
-        // Story 4.1 — auth endpoints. Login + refresh + logout. Each
-        // handler reads the AuthState extension; the loose middleware
-        // attaches CallerIdentity when a valid Bearer token is present
-        // (logout uses it to identify the session to revoke).
-        .route("/api/auth/login", post(api::rest::auth::login))
+        // Story 4.1 — session endpoints: refresh + logout. There is no
+        // password sign-in (access/sign-in-without-password).
         .route("/api/auth/refresh", post(api::rest::auth::refresh))
         .route("/api/auth/logout", post(api::rest::auth::logout))
+        // access/sign-in-without-password — passkey sign-in and new-device
+        // requests (public), the account's passkeys and the approvals
+        // (private; hidden from restricted devices by `device_route`).
+        .route("/api/auth/passkey/options", post(api::rest::passkeys::sign_in_options))
+        .route("/api/auth/passkey", post(api::rest::passkeys::sign_in))
+        .route("/api/auth/device-requests", post(api::rest::device_requests::create))
+        .route(
+            "/api/auth/device-requests/collect",
+            post(api::rest::device_requests::collect),
+        )
+        // Last-resort recovery links, minted by `devotion-server recover`.
+        .route(
+            "/api/auth/recover/options",
+            post(api::rest::recovery::options)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/auth/recover",
+            post(api::rest::recovery::complete)
+                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route(
+            "/api/passkeys",
+            get(api::rest::passkeys::list).post(api::rest::passkeys::register),
+        )
+        .route("/api/passkeys/options", post(api::rest::passkeys::registration_options))
+        .route("/api/passkeys/step-up", post(api::rest::passkeys::step_up_options))
+        .route(
+            "/api/passkeys/{id}",
+            axum::routing::patch(api::rest::passkeys::rename).delete(api::rest::passkeys::remove),
+        )
+        .route("/api/devices/requests", get(api::rest::device_requests::list))
+        .route(
+            "/api/devices/requests/{id}/approve",
+            post(api::rest::device_requests::approve),
+        )
+        .route(
+            "/api/devices/requests/{id}/deny",
+            post(api::rest::device_requests::deny),
+        )
         // platform/deploy-self-hosted — first-start owner creation.
         .route(
             "/api/setup",
             get(api::rest::setup::status)
                 .post(api::rest::setup::complete)
+                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route(
+            "/api/setup/options",
+            post(api::rest::setup::options)
                 .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
         )
         .route("/api/health", get(api::rest::health::health))
@@ -221,6 +272,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/global-query/sources",
             get(api::rest::global_query::sources),
+        )
+        // global-query/save-global-views — saved cross-database
+        // queries, computed on open (private; hidden from walls).
+        .route("/api/global-views", post(api::rest::global_views::create))
+        .route(
+            "/api/global-views/{id}/results",
+            get(api::rest::global_views::results),
+        )
+        .route(
+            "/api/global-views/{id}/query",
+            axum::routing::put(api::rest::global_views::set_query),
         )
         // platform/export-data — zip of everything the caller owns.
         .route("/api/export", get(api::rest::export::export_all))
@@ -496,6 +558,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/app-passwords/{id}",
             axum::routing::delete(api::rest::app_passwords::revoke),
         )
+        // calendar-server/ingest-external-calendars — read-only
+        // subscriptions to external calendars (private, user-only, owner
+        // only; hidden from restricted devices).
+        .route(
+            "/api/external-calendars",
+            get(api::rest::external_calendars::list)
+                .post(api::rest::external_calendars::create)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/external-calendars/events",
+            get(api::rest::external_calendars::events),
+        )
+        .route(
+            "/api/external-calendars/{id}",
+            axum::routing::delete(api::rest::external_calendars::delete),
+        )
+        .route(
+            "/api/external-calendars/{id}/refresh",
+            post(api::rest::external_calendars::refresh),
+        )
         .with_state(pool)
         .merge(collab_router)
         .layer(axum::Extension(schema))
@@ -510,7 +593,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::Extension(auth_state))
         .layer(axum::Extension(sign_in_throttle))
         .layer(axum::Extension(setup_state))
+        .layer(axum::Extension(passkey_state))
         .layer(axum::Extension(backup_config))
+        .layer(axum::Extension(external_calendar_config))
         .layer(axum::Extension(services::semantic_index_service::RebuildTracker::new()))
         // Story 4.2 — `Arc<PermissionGraph>` extension. Handlers read it
         // through the `Access` extractor (a missing graph is a wiring
@@ -573,6 +658,53 @@ async fn cli_reindex(database_url: &str) -> Result<(), Box<dyn std::error::Error
     println!(
         "Semantic index rebuilt: {} entries, {} stale rows removed.",
         report.entries, report.removed
+    );
+    Ok(())
+}
+
+/// `devotion-server recover <email>` — access/sign-in-without-password.
+/// Prints a single-use, 15-minute link that lets the browser opening it
+/// register a new passkey for that account (and signs it in). The last
+/// way back in when every passkey and trusted device is lost; journaled.
+async fn cli_recover(config: &config::Config, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let email = match args {
+        [email] if !email.starts_with("--") => email,
+        _ => return Err("usage: devotion-server recover <email>".into()),
+    };
+    // The link is checked by the running server: both must hash with
+    // the same key, so a missing key is an error here, not a fallback.
+    let hmac_key = services::auth::configured_hmac_key(config).map_err(|reason| {
+        format!("{reason}. The server would not recognise the link: set it to the server's value.")
+    })?;
+    if !services::passkey_service::PasskeyState::from_config(config).is_enabled() {
+        return Err("passkeys are off on this server (see docs/passkeys.md): the link could not register one".into());
+    }
+    let origin = config
+        .resolve_webauthn_origins()
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| config.resolve_frontend_origin());
+    let pool = PgPoolOptions::new().max_connections(1).connect(&config.database_url).await?;
+    sqlx::migrate!("./migrations").run(&pool).await?;
+    let link = services::recovery_service::issue(&pool, &hmac_key, email, &origin)
+        .await
+        .map_err(|e| match e {
+            error::AppError::NotFound(msg) => msg,
+            other => format!("{other:?}"),
+        })?;
+    services::audit_service::record(
+        &pool,
+        services::audit_service::AuditEvent::RecoveryLinkIssued,
+        services::audit_service::Actor::system(),
+        None,
+        serde_json::json!({ "account": link.email, "userId": link.user_id }),
+    )
+    .await;
+    println!(
+        "Recovery link for {} (single use, valid until {} UTC):\n\n  {}\n\nOpen it on the device that should get a new passkey. Anyone holding it can take over the account until then.",
+        link.email,
+        link.expires_at.format("%Y-%m-%d %H:%M"),
+        link.url
     );
     Ok(())
 }

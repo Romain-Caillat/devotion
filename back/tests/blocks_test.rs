@@ -1875,7 +1875,7 @@ async fn restoring_a_page_re_adds_its_whole_cascade_subtree_to_the_permission_gr
     // they inherit from the collection — so an entry the graph has never
     // heard of is an entry `can_access` refuses.
     let user: (uuid::Uuid,) =
-        sqlx::query_as("INSERT INTO users (email, password_hash) VALUES ($1, 'x') RETURNING id")
+        sqlx::query_as("INSERT INTO users (email) VALUES ($1) RETURNING id")
             .bind(format!("nest-{}@example.test", uuid::Uuid::new_v4()))
             .fetch_one(&pool)
             .await

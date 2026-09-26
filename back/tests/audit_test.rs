@@ -11,14 +11,14 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use axum::routing::{get, post};
+use axum::routing::get;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
 mod common;
-use common::{connect_pool, read_json, user_identity};
+use common::{connect_pool, create_user, read_json, user_identity};
 
 use devotion_back::services::audit_service::{self, Actor, AuditConfig, AuditEvent};
 use devotion_back::services::auth::{AuthState, CallerIdentity, DeviceLevel, SubjectType};
@@ -28,7 +28,6 @@ use devotion_back::services::permission_service::{
 use devotion_back::services::{block_service, share_token_service};
 
 const TEST_KEY: &[u8] = &[7u8; 32];
-const PASSWORD: &str = "correctbatteryhorsestaple";
 
 async fn setup() -> Option<(PgPool, PermissionGraphExt)> {
     let pool = connect_pool("audit").await?;
@@ -37,25 +36,8 @@ async fn setup() -> Option<(PgPool, PermissionGraphExt)> {
 }
 
 async fn fresh_user(pool: &PgPool, admin: bool) -> (Uuid, String) {
-    use argon2::password_hash::rand_core::OsRng;
-    use argon2::password_hash::{PasswordHasher, SaltString};
-    use argon2::{Algorithm, Argon2, Params, Version};
-    let salt = SaltString::generate(&mut OsRng);
-    let hash = Argon2::new(Algorithm::Argon2id, Version::V0x13, Params::new(19456, 2, 1, None).unwrap())
-        .hash_password(PASSWORD.as_bytes(), &salt)
-        .unwrap()
-        .to_string();
     let email = format!("audit-{}@example.test", Uuid::new_v4());
-    let (id,): (Uuid,) = sqlx::query_as(
-        "INSERT INTO users (email, password_hash, is_admin) VALUES ($1, $2, $3) RETURNING id",
-    )
-    .bind(&email)
-    .bind(&hash)
-    .bind(admin)
-    .fetch_one(pool)
-    .await
-    .expect("insert user");
-    (id, email)
+    (create_user(pool, &email, admin).await, email)
 }
 
 async fn page_owned_by(pool: &PgPool, graph: &PermissionGraph, owner: Uuid) -> Uuid {
@@ -65,7 +47,6 @@ async fn page_owned_by(pool: &PgPool, graph: &PermissionGraph, owner: Uuid) -> U
 fn app(pool: &PgPool, graph: &PermissionGraphExt, caller: CallerIdentity) -> Router {
     Router::new()
         .route("/api/audit", get(devotion_back::api::rest::audit::list))
-        .route("/api/auth/login", post(devotion_back::api::rest::auth::login))
         .route(
             "/api/blocks/{id}/permanent",
             axum::routing::delete(devotion_back::api::rest::blocks::permanent_delete_block),
@@ -74,7 +55,6 @@ fn app(pool: &PgPool, graph: &PermissionGraphExt, caller: CallerIdentity) -> Rou
         .layer(axum::Extension(caller))
         .layer(axum::Extension::<PermissionGraphExt>(graph.clone()))
         .layer(axum::Extension(AuthState { pool: pool.clone(), hmac_key: TEST_KEY.to_vec() }))
-        .layer(axum::Extension(devotion_back::services::throttle_service::SignInThrottle::default()))
 }
 
 async fn get_audit(pool: &PgPool, graph: &PermissionGraphExt, caller: CallerIdentity, query: &str) -> (StatusCode, Value) {
@@ -287,63 +267,6 @@ fn retention_is_off_by_default_and_never_under_the_floor() {
     assert_eq!(AuditConfig::parse(Some("abc")).retention_days, None);
     assert_eq!(AuditConfig::parse(Some("7")).retention_days, Some(90));
     assert_eq!(AuditConfig::parse(Some("365")).retention_days, Some(365));
-}
-
-#[tokio::test]
-async fn sign_ins_are_journaled_and_a_failure_names_no_user() {
-    let Some((pool, graph)) = setup().await else { return };
-    let (user, email) = fresh_user(&pool, false).await;
-    let login = |email: String, password: &'static str| {
-        let router = app(&pool, &graph, user_identity(Uuid::new_v4()));
-        async move {
-            router
-                .oneshot(
-                    Request::builder()
-                        .method("POST")
-                        .uri("/api/auth/login")
-                        .header("content-type", "application/json")
-                        .body(Body::from(json!({ "email": email, "password": password }).to_string()))
-                        .unwrap(),
-                )
-                .await
-                .unwrap()
-                .status()
-        }
-    };
-
-    let unknown = format!("nobody-{}@example.test", Uuid::new_v4());
-    assert_eq!(login(unknown.clone(), PASSWORD).await, StatusCode::UNAUTHORIZED);
-    assert_eq!(login(email.clone(), "wrong-password-here").await, StatusCode::UNAUTHORIZED);
-    assert_eq!(login(email.clone(), PASSWORD).await, StatusCode::OK);
-
-    let rows: Vec<(String, String, Option<Uuid>)> = sqlx::query_as(
-        "SELECT event, actor_type, actor_id FROM audit_events WHERE actor_label IN ($1, $2) ORDER BY id",
-    )
-    .bind(&unknown)
-    .bind(&email)
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    assert_eq!(
-        rows,
-        vec![
-            ("sign_in_failed".into(), "anonymous".into(), None),
-            ("sign_in_failed".into(), "anonymous".into(), None),
-            ("sign_in".into(), "user".into(), Some(user)),
-        ]
-    );
-
-    // A password typed into the email field is not kept.
-    let typed = format!("hunter2secret{}", Uuid::new_v4().simple());
-    assert_eq!(login(typed.clone(), PASSWORD).await, StatusCode::UNAUTHORIZED);
-    let (leaks,): (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM audit_events WHERE actor_label LIKE '%' || $1 || '%' OR details::text LIKE '%' || $1 || '%'",
-    )
-    .bind(&typed)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(leaks, 0);
 }
 
 #[tokio::test]

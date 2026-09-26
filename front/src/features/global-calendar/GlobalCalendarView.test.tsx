@@ -7,8 +7,10 @@ import { stubViewport } from '@/test-fixtures'
 
 vi.mock('@/lib/api', () => ({
   createEntry: vi.fn(),
+  listExternalEvents: vi.fn(),
   listGlobalQuerySources: vi.fn(),
   queryAcrossDatabases: vi.fn(),
+  updateEntryValues: vi.fn(),
 }))
 
 let pushEvent: (e: BlockChangeEvent) => void = () => {}
@@ -24,8 +26,16 @@ vi.mock('react-router', async () => {
   return { ...actual, useNavigate: () => navigateMock }
 })
 
-import { createEntry, listGlobalQuerySources, queryAcrossDatabases } from '@/lib/api'
+import {
+  createEntry,
+  listExternalEvents,
+  listGlobalQuerySources,
+  queryAcrossDatabases,
+  updateEntryValues,
+} from '@/lib/api'
+import type { ExternalEvent } from '@/lib/api'
 import { GlobalCalendarView } from './GlobalCalendarView'
+import { AGENDA_LONG_PRESS_MS } from '@/features/database/EntryAgenda'
 
 const BILLS: GlobalQuerySource = {
   id: 'db-bills',
@@ -59,6 +69,10 @@ function answer(matches: GlobalMatch[]) {
   return { matches, databases: ids.map((id) => ({ id, title: titles[id] })), truncated: false }
 }
 
+function externalEvent(uid: string, title: string, start: string, end: string, allDay: boolean): ExternalEvent {
+  return { calendarId: 'cal-work', uid, title, location: 'Main street', start, end, allDay }
+}
+
 function renderView(onEntryCreated = vi.fn()) {
   render(
     <MemoryRouter>
@@ -79,7 +93,9 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-04-15T12:00:00Z'))
   vi.mocked(listGlobalQuerySources).mockReset().mockResolvedValue([BILLS, TRIPS, SHARED])
   vi.mocked(queryAcrossDatabases).mockReset()
+  vi.mocked(listExternalEvents).mockReset().mockResolvedValue({ calendars: [], events: [], truncated: false })
   vi.mocked(createEntry).mockReset()
+  vi.mocked(updateEntryValues).mockReset()
   navigateMock.mockReset()
 })
 
@@ -174,6 +190,74 @@ describe('GlobalCalendarView', () => {
   })
 })
 
+describe('GlobalCalendarView with external calendars', () => {
+  it('shows external events read-only, in their own colour, over every day they cover', async () => {
+    vi.mocked(queryAcrossDatabases).mockResolvedValue(
+      answer([match('e-rent', 'Rent', 'db-bills', 'Due', '2026-04-02T00:00:00Z', 'is-deadline')]),
+    )
+    vi.mocked(listExternalEvents).mockResolvedValue({
+      calendars: [{ id: 'cal-work', name: 'Work' }],
+      events: [
+        externalEvent('conf', 'Conference', '2026-04-14T00:00:00Z', '2026-04-17T00:00:00Z', true),
+        externalEvent('review', 'Review', '2026-04-08T12:00:00Z', '2026-04-08T13:00:00Z', false),
+      ],
+      truncated: false,
+    })
+    renderView()
+    await screen.findByRole('button', { name: 'Open Rent' })
+    const legend = screen.getByRole('list', { name: 'Databases' })
+    expect(within(legend).getByText('Work (external)')).toBeInTheDocument()
+
+    // Asked with a day of slack around the visible grid.
+    expect(listExternalEvents).toHaveBeenLastCalledWith('2026-03-29T00:00:00Z', '2026-05-12T00:00:00Z')
+
+    // An all-day event spanning three days shows on each, not on the
+    // exclusive end day.
+    for (const day of ['2026-04-14', '2026-04-15', '2026-04-16']) {
+      expect(within(cell(day)).getByRole('button', { name: 'Open Conference' })).toBeInTheDocument()
+    }
+    expect(within(cell('2026-04-17')).queryByRole('button', { name: 'Open Conference' })).toBeNull()
+    const review = within(cell('2026-04-08')).getByRole('button', { name: 'Open Review' })
+    expect(review.className).not.toBe(screen.getByRole('button', { name: 'Open Rent' }).className)
+
+    // A click shows the details, it opens no page.
+    fireEvent.click(review)
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Review')).toBeInTheDocument()
+    expect(within(dialog).getByText('Main street')).toBeInTheDocument()
+    expect(within(dialog).getByText(/Read-only/)).toBeInTheDocument()
+    expect(navigateMock).not.toHaveBeenCalled()
+  })
+
+  it('never offers an external calendar as a place to create an entry', async () => {
+    vi.mocked(listGlobalQuerySources).mockResolvedValue([])
+    vi.mocked(queryAcrossDatabases).mockResolvedValue(answer([]))
+    vi.mocked(listExternalEvents).mockResolvedValue({
+      calendars: [{ id: 'cal-work', name: 'Work' }],
+      events: [],
+      truncated: false,
+    })
+    renderView()
+    // Only an external calendar: the calendar shows, not the empty state.
+    await waitFor(() => expect(cell('2026-04-22')).toBeInTheDocument())
+    expect(screen.queryByText(/mark it as a deadline/)).toBeNull()
+
+    fireEvent.click(cell('2026-04-22'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(createEntry).not.toHaveBeenCalled()
+  })
+
+  it('still shows the databases when external calendars fail to load', async () => {
+    vi.mocked(queryAcrossDatabases).mockResolvedValue(
+      answer([match('e-rent', 'Rent', 'db-bills', 'Due', '2026-04-02T00:00:00Z', 'is-deadline')]),
+    )
+    vi.mocked(listExternalEvents).mockRejectedValue(new Error('boom'))
+    renderView()
+    expect(await screen.findByRole('button', { name: 'Open Rent' })).toBeInTheDocument()
+    expect(await screen.findByText('boom')).toBeInTheDocument()
+  })
+})
+
 describe('GlobalCalendarView on a phone', () => {
   let restore: () => void
   beforeEach(() => {
@@ -200,5 +284,50 @@ describe('GlobalCalendarView on a phone', () => {
 
     fireEvent.click(rome)
     expect(navigateMock).toHaveBeenCalledWith('/page/e-rome')
+  })
+
+  it('moves a date to another day after a long press, in a writable database', async () => {
+    vi.mocked(queryAcrossDatabases).mockResolvedValue(
+      answer([match('e-rome', 'Rome', 'db-trips', 'Returns', '2026-04-10T00:00:00Z')]),
+    )
+    vi.mocked(updateEntryValues).mockResolvedValue({} as never)
+    renderView()
+    const rome = await screen.findByRole('button', { name: /Rome/ })
+    fireEvent.pointerDown(rome)
+    act(() => {
+      vi.advanceTimersByTime(AGENDA_LONG_PRESS_MS)
+    })
+    fireEvent.pointerUp(rome)
+    // The lift after the hold does not also open the page.
+    fireEvent.click(rome)
+    expect(navigateMock).not.toHaveBeenCalled()
+
+    const sheet = screen.getByRole('dialog', { name: 'Move Rome' })
+    const move = within(sheet).getByRole('button', { name: 'Move' })
+    expect(move).toBeDisabled()
+    fireEvent.change(within(sheet).getByLabelText('New day'), { target: { value: '2026-04-12' } })
+    fireEvent.click(move)
+    await waitFor(() =>
+      expect(updateEntryValues).toHaveBeenCalledWith('e-rome', {
+        Returns: '2026-04-12T00:00:00Z',
+      }),
+    )
+  })
+
+  it('keeps a short tap as open, and never offers a move in a read-only database', async () => {
+    vi.mocked(queryAcrossDatabases).mockResolvedValue(
+      answer([match('e-bday', 'Birthday', 'db-shared', 'On', '2026-04-20T00:00:00Z')]),
+    )
+    renderView()
+    const bday = await screen.findByRole('button', { name: /Birthday/ })
+    fireEvent.pointerDown(bday)
+    act(() => {
+      vi.advanceTimersByTime(AGENDA_LONG_PRESS_MS * 2)
+    })
+    fireEvent.contextMenu(bday)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    fireEvent.pointerUp(bday)
+    fireEvent.click(bday)
+    expect(navigateMock).toHaveBeenCalledWith('/page/e-bday')
   })
 })

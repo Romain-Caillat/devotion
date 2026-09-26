@@ -12,7 +12,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 mod common;
-use common::connect_pool;
+use common::{connect_pool, create_user};
 
 use devotion_back::error::AppError;
 use devotion_back::services::permission_service::{
@@ -26,28 +26,7 @@ async fn setup_pool() -> Option<PgPool> {
 }
 
 async fn fresh_user(pool: &PgPool) -> Uuid {
-    use argon2::password_hash::rand_core::OsRng;
-    use argon2::password_hash::{PasswordHasher, SaltString};
-    use argon2::{Algorithm, Argon2, Params, Version};
-    let salt = SaltString::generate(&mut OsRng);
-    let argon2 = Argon2::new(
-        Algorithm::Argon2id,
-        Version::V0x13,
-        Params::new(19456, 2, 1, None).unwrap(),
-    );
-    let hash = argon2
-        .hash_password(b"correctbatteryhorsestaple", &salt)
-        .unwrap()
-        .to_string();
-    let email = format!("perm-test-{}@example.test", Uuid::new_v4());
-    let (id,): (Uuid,) =
-        sqlx::query_as("INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id")
-            .bind(&email)
-            .bind(&hash)
-            .fetch_one(pool)
-            .await
-            .expect("insert user");
-    id
+    create_user(pool, &format!("perm-test-{}@example.test", Uuid::new_v4()), false).await
 }
 
 /// An instance administrator: the one who manages group membership.

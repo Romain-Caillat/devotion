@@ -1,7 +1,7 @@
 //! access/register-devices + access/enforce-device-scope — integration
 //! tests through the real middleware, handlers and permission graph.
 //!
-//! The owner signs in for real (`auth::login`), creates content through
+//! The owner has a real session (the harness opens it), creates content through
 //! the API (so the graph carries the real owner tuples), registers a
 //! device, pairs it through the public pairing route, and the device
 //! then talks to the server with its cookie, exactly like a wall.
@@ -20,18 +20,17 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 mod common;
-use common::connect_pool;
+use common::{connect_pool, create_user, session};
 
 use devotion_back::api::graphql::{DevotionSchema, build_schema};
 use devotion_back::api::rest;
 use devotion_back::events::BlockChangeEvent;
 use devotion_back::middleware::auth::{DeviceRoute, device_route};
-use devotion_back::services::auth::{self, AuthState, CallerIdentity};
+use devotion_back::services::auth::{AuthState, CallerIdentity};
 use devotion_back::services::device_service;
 use devotion_back::services::permission_service::{PermissionGraph, Relation};
 
 const KEY: &[u8] = &[7u8; 32];
-const PASSWORD: &str = "correctbatteryhorsestaple";
 
 struct Env {
     pool: PgPool,
@@ -102,30 +101,14 @@ async fn setup() -> Option<Env> {
 }
 
 async fn fresh_user(pool: &PgPool) -> (Uuid, String) {
-    use argon2::password_hash::rand_core::OsRng;
-    use argon2::password_hash::{PasswordHasher, SaltString};
-    use argon2::{Algorithm, Argon2, Params, Version};
-    let salt = SaltString::generate(&mut OsRng);
-    let hash = Argon2::new(Algorithm::Argon2id, Version::V0x13, Params::new(19456, 2, 1, None).unwrap())
-        .hash_password(PASSWORD.as_bytes(), &salt)
-        .unwrap()
-        .to_string();
     let email = format!("device-test-{}@example.test", Uuid::new_v4());
-    let (id,): (Uuid,) =
-        sqlx::query_as("INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id")
-            .bind(&email)
-            .bind(&hash)
-            .fetch_one(pool)
-            .await
-            .expect("insert user");
-    (id, email)
+    (create_user(pool, &email, false).await, email)
 }
 
 /// A signed-in owner: returns (user id, access token).
 async fn sign_in(pool: &PgPool) -> (Uuid, String) {
-    let (id, email) = fresh_user(pool).await;
-    let out = auth::login(pool, KEY, &email, PASSWORD).await.expect("login");
-    (id, out.access_token)
+    let (id, _) = fresh_user(pool).await;
+    (id, session(pool, KEY, id).await.access_token)
 }
 
 enum As<'a> {

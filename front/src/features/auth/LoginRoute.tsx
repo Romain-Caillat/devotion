@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, type Location } from 'react-router'
 import { getSetupStatus } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
@@ -21,6 +21,9 @@ export function LoginRoute() {
   }
   const { isAuthenticated, isAuthenticating } = useAuth()
   const from = location.state?.from ?? '/'
+  // access/sign-in-without-password — a server without a usable passkey
+  // address offers no passkey button (it could only fail).
+  const [serverPasskeys, setServerPasskeys] = useState(true)
 
   useEffect(() => {
     if (!isAuthenticating && isAuthenticated) {
@@ -36,7 +39,9 @@ export function LoginRoute() {
     void (async () => {
       try {
         const status = await getSetupStatus()
-        if (!cancelled && status.needs_setup) navigate('/setup', { replace: true })
+        if (cancelled) return
+        if (status.needs_setup) navigate('/setup', { replace: true })
+        else setServerPasskeys(status.passkeys !== false)
       } catch {
         // Unknown: keep the login form.
       }
@@ -48,7 +53,10 @@ export function LoginRoute() {
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background p-4">
-      <LoginForm onSuccess={() => navigate(from, { replace: true })} />
+      <LoginForm
+        passkeysAvailable={serverPasskeys}
+        onSuccess={() => navigate(from, { replace: true })}
+      />
     </main>
   )
 }

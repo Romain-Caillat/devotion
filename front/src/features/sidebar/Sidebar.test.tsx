@@ -346,3 +346,25 @@ describe('Sidebar (Story 3.1 — dashboards)', () => {
     })
   })
 })
+
+describe('Sidebar (global-query/save-global-views)', () => {
+  it('lists a saved view in the Views section, not in the page tree', () => {
+    const pages = [
+      makeBlock({ id: 'p1', type: 'page', properties: { title: 'Notes' } }),
+      makeBlock({ id: 'v1', type: 'global-view', properties: { title: 'Due soon' } }),
+    ]
+    renderSidebar({ pages, onCreateView: vi.fn() })
+    expect(screen.getAllByText('Due soon')).toHaveLength(1)
+    const views = screen.getByRole('button', { name: /views/i }).closest('div.mb-1') as HTMLElement
+    expect(within(views).getByText('Due soon')).toBeInTheDocument()
+    expect(within(views).queryByText('Notes')).not.toBeInTheDocument()
+  })
+
+  it('"New view" in the create menu invokes onCreateView', () => {
+    const onCreateView = vi.fn()
+    renderSidebar({ onCreateView })
+    fireEvent.click(screen.getByRole('button', { name: 'Create new' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /create new view/i }))
+    expect(onCreateView).toHaveBeenCalledTimes(1)
+  })
+})

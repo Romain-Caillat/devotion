@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router'
-import { ApiError, completeSetupRequest, getSetupStatus, tooManyAttemptsMessage } from '@/lib/api'
+import {
+  ApiError,
+  beginSetupRequest,
+  finishSetupRequest,
+  getSetupStatus,
+  tooManyAttemptsMessage,
+} from '@/lib/api'
 import { useAuth } from '@/lib/auth'
-
-const MIN_PASSWORD_LEN = 8
+import { createPasskey, isPasskeyCancel, passkeysSupported } from '@/lib/webauthn'
 
 const inputClass =
   'rounded border border-input bg-background px-3 py-2 disabled:opacity-60 focus:outline-none focus:ring-1 focus:ring-ring'
@@ -11,40 +16,53 @@ const inputClass =
 function setupErrorMessage(err: unknown): string {
   const throttled = tooManyAttemptsMessage(err)
   if (throttled) return throttled
+  if (isPasskeyCancel(err)) {
+    return 'No passkey was created. Try again, and confirm with Face ID, Touch ID or your security key.'
+  }
   if (err instanceof ApiError) {
     if (err.code === 'INVALID_SETUP_TOKEN') {
       return 'This setup code is not valid. Copy it again from the server log.'
     }
+    if (err.code === 'PASSKEYS_UNAVAILABLE' || err.message === 'PASSKEYS_UNAVAILABLE') {
+      return UNAVAILABLE
+    }
     if (err.status === 404) return 'This server is already set up. Log in instead.'
+    if (err.status === 401) return 'The passkey was not accepted. Start again.'
     if (err.status === 400) return err.message
   }
   return 'Setup failed. Check that the server is running and try again.'
 }
 
+const UNAVAILABLE =
+  'This server cannot use passkeys yet. Open Devotion at its https:// address, or set its passkey address (see docs/passkeys.md).'
+
 /**
  * platform/deploy-self-hosted — first-start screen. A fresh install has
  * no account and no default password: whoever holds the one-time setup
  * code (printed in the server log, or by the installer) creates the
- * owner account here, then lands in the app signed in.
+ * owner account here with a passkey (access/sign-in-without-password),
+ * then lands in the app signed in, on a trusted device.
  */
 export function SetupRoute() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const { login, isAuthenticated, isAuthenticating } = useAuth()
+  const { adoptSession, isAuthenticated, isAuthenticating } = useAuth()
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null)
+  const [serverPasskeys, setServerPasskeys] = useState(true)
   const [token, setToken] = useState(() => params.get('token') ?? '')
   const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const errorRef = useRef<HTMLDivElement>(null)
+  const browserPasskeys = passkeysSupported()
 
   useEffect(() => {
     let cancelled = false
     getSetupStatus()
       .then((s) => {
-        if (!cancelled) setNeedsSetup(s.needs_setup)
+        if (cancelled) return
+        setNeedsSetup(s.needs_setup)
+        setServerPasskeys(s.passkeys !== false)
       })
       .catch(() => {
         // Server unreachable: keep the form, the submit will tell.
@@ -66,35 +84,33 @@ export function SetupRoute() {
     return <Navigate to="/login" replace />
   }
 
+  const blocked = !serverPasskeys
+    ? UNAVAILABLE
+    : !browserPasskeys
+      ? 'This browser cannot create a passkey here. Open Devotion at its https:// address (or localhost) in an up-to-date browser.'
+      : null
+
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setError(null)
-    if (!token.trim() || !email || !password) {
-      setError('The setup code, email and password are required.')
+    if (blocked) {
+      setError(blocked)
       return
     }
-    if (password.length < MIN_PASSWORD_LEN) {
-      setError(`The password needs at least ${MIN_PASSWORD_LEN} characters.`)
-      return
-    }
-    if (password !== confirm) {
-      setError('The two passwords do not match.')
+    if (!token.trim() || !email.trim()) {
+      setError('The setup code and email are required.')
       return
     }
     setSubmitting(true)
     try {
-      await completeSetupRequest(token.trim(), email, password)
+      const challenge = await beginSetupRequest(token.trim(), email.trim())
+      const credential = await createPasskey(challenge.options)
+      const session = await finishSetupRequest(challenge.ceremonyId, credential)
+      adoptSession(session)
+      navigate('/', { replace: true })
     } catch (err) {
       setSubmitting(false)
       setError(setupErrorMessage(err))
-      return
-    }
-    try {
-      await login(email, password)
-      navigate('/', { replace: true })
-    } catch {
-      // The account exists; only the automatic sign-in failed.
-      navigate('/login', { replace: true })
     }
   }
 
@@ -108,8 +124,9 @@ export function SetupRoute() {
       >
         <h1 className="text-2xl font-bold">Set up Devotion</h1>
         <p className="text-sm text-muted-foreground">
-          Create the owner account. It has full access to everything on this server, so choose a
-          strong password.
+          Create the owner account. It has full access to everything on this server. There is no
+          password: you sign in with a passkey (Face ID, Touch ID, Windows Hello or a security
+          key such as a YubiKey), created in the next step.
         </p>
 
         <label className="flex flex-col gap-1 text-sm">
@@ -142,40 +159,13 @@ export function SetupRoute() {
           />
         </label>
 
-        <label className="flex flex-col gap-1 text-sm">
-          <span>Password</span>
-          <input
-            type="password"
-            name="password"
-            autoComplete="new-password"
-            minLength={MIN_PASSWORD_LEN}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            disabled={submitting}
-            className={inputClass}
-          />
-        </label>
-
-        <label className="flex flex-col gap-1 text-sm">
-          <span>Confirm password</span>
-          <input
-            type="password"
-            name="confirm"
-            autoComplete="new-password"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            disabled={submitting}
-            className={inputClass}
-          />
-        </label>
-
         <button
           type="submit"
-          disabled={submitting}
+          disabled={submitting || blocked !== null}
           aria-busy={submitting}
           className="rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60 focus:outline-none focus:ring-1 focus:ring-ring"
         >
-          {submitting ? 'Creating the account…' : 'Create the owner account'}
+          {submitting ? 'Creating the account…' : 'Create the owner account with a passkey'}
         </button>
 
         <div
@@ -185,7 +175,7 @@ export function SetupRoute() {
           tabIndex={-1}
           className="min-h-[1.25rem] text-sm text-destructive focus:outline-none"
         >
-          {error}
+          {error ?? blocked}
         </div>
       </form>
     </main>

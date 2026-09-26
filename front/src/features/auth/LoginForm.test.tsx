@@ -2,89 +2,70 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import axe from 'axe-core'
 
-const loginMock = vi.fn()
-const useAuthState = {
-  user: null as null | { id: string; email: string },
-  isAuthenticating: false,
-  error: null as string | null,
-  login: loginMock,
-  logout: vi.fn(),
-  isAuthenticated: false,
-}
 vi.mock('@/lib/auth', () => ({
-  useAuth: () => useAuthState,
+  useAuth: () => ({
+    user: null,
+    isAuthenticating: false,
+    isAuthenticated: false,
+    error: null,
+    adoptSession: vi.fn(),
+    logout: vi.fn(),
+  }),
 }))
+
+const passkeySignInOptions = vi.fn()
+vi.mock('@/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api')>()
+  return {
+    ApiError: actual.ApiError,
+    tooManyAttemptsMessage: actual.tooManyAttemptsMessage,
+    passkeySignInOptions: (...a: unknown[]) => passkeySignInOptions(...a),
+    passkeySignInRequest: vi.fn(),
+  }
+})
+
+let browserPasskeys = true
+vi.mock('@/lib/webauthn', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/webauthn')>()
+  return { ...actual, passkeysSupported: () => browserPasskeys, getPasskey: vi.fn() }
+})
 
 import { LoginForm } from './LoginForm'
 import { ApiError, tooManyAttemptsMessage } from '@/lib/api'
 
 beforeEach(() => {
-  loginMock.mockReset()
-  useAuthState.user = null
-  useAuthState.isAuthenticating = false
-  useAuthState.error = null
-  useAuthState.isAuthenticated = false
+  passkeySignInOptions.mockReset()
+  browserPasskeys = true
 })
 
-describe('LoginForm (Story 4.1)', () => {
-  it('renders email + password + submit + error region with correct ARIA', () => {
+describe('LoginForm (access/sign-in-without-password)', () => {
+  it('offers a passkey and a trusted device, never a password', () => {
     render(<LoginForm />)
-    expect(screen.getByLabelText(/email/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/password/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /log in/i })).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /use a passkey/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /ask a trusted device/i })).toBeInTheDocument()
+    expect(document.querySelector('input[type="password"]')).toBeNull()
   })
 
-  it('submitting calls login with the form values', async () => {
-    loginMock.mockResolvedValueOnce(undefined)
-    render(<LoginForm />)
-    fireEvent.change(screen.getByLabelText(/email/i), {
-      target: { value: 'lina@example.com' },
-    })
-    fireEvent.change(screen.getByLabelText(/password/i), {
-      target: { value: 'correctbatteryhorsestaple' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /log in/i }))
-    await waitFor(() => {
-      expect(loginMock).toHaveBeenCalledWith(
-        'lina@example.com',
-        'correctbatteryhorsestaple',
-      )
-    })
-  })
-
-  it('shows local error message on failed login', async () => {
-    loginMock.mockRejectedValueOnce(new Error('boom'))
-    render(<LoginForm />)
-    fireEvent.change(screen.getByLabelText(/email/i), {
-      target: { value: 'lina@example.com' },
-    })
-    fireEvent.change(screen.getByLabelText(/password/i), {
-      target: { value: 'badpassword' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /log in/i }))
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(/invalid/i)
-    })
+  it('without passkeys on the server, asking a trusted device is the way in', () => {
+    render(<LoginForm passkeysAvailable={false} />)
+    expect(screen.queryByRole('button', { name: /use a passkey/i })).toBeNull()
+    expect(screen.getByText(/this server cannot use passkeys yet/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /ask a trusted device/i })).toBeEnabled()
   })
 
   it('access/rate-limit-sign-in — a refused attempt says when to retry', async () => {
-    loginMock.mockRejectedValueOnce(
+    passkeySignInOptions.mockRejectedValueOnce(
       new ApiError('Too many attempts. Try again later.', 'TOO_MANY_ATTEMPTS', undefined, 429, 120),
     )
     render(<LoginForm />)
-    fireEvent.change(screen.getByLabelText(/email/i), {
-      target: { value: 'lina@example.com' },
-    })
-    fireEvent.change(screen.getByLabelText(/password/i), {
-      target: { value: 'badpassword' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /log in/i }))
+    fireEvent.click(screen.getByRole('button', { name: /use a passkey/i }))
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(
         'Too many failed attempts. For your security, try again in 2 minutes.',
       )
     })
+    // a11y — focus lands on the message.
+    expect(document.activeElement).toBe(screen.getByRole('alert'))
   })
 
   it('access/rate-limit-sign-in — the wait reads in seconds or minutes', () => {
@@ -93,36 +74,10 @@ describe('LoginForm (Story 4.1)', () => {
     expect(at(61)).toMatch(/in 2 minutes\.$/)
     expect(at(60)).toMatch(/in 1 minute\.$/)
     expect(at(undefined)).toMatch(/in a few minutes\.$/)
-    expect(tooManyAttemptsMessage(new ApiError('x', 'INVALID_CREDENTIALS', undefined, 401))).toBeNull()
+    expect(tooManyAttemptsMessage(new ApiError('x', 'INVALID_PASSKEY', undefined, 401))).toBeNull()
     expect(tooManyAttemptsMessage(new Error('x'))).toBeNull()
   })
 
-  it('moves focus to error region after a failed submit (a11y)', async () => {
-    loginMock.mockRejectedValueOnce(new Error('boom'))
-    render(<LoginForm />)
-    fireEvent.change(screen.getByLabelText(/email/i), {
-      target: { value: 'lina@example.com' },
-    })
-    fireEvent.change(screen.getByLabelText(/password/i), {
-      target: { value: 'pw12345678' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /log in/i }))
-    await waitFor(() => {
-      expect(document.activeElement).toBe(screen.getByRole('alert'))
-    })
-  })
-
-  it('disables the submit button while authenticating', () => {
-    useAuthState.isAuthenticating = true
-    render(<LoginForm />)
-    expect(screen.getByRole('button', { name: /logging in/i })).toBeDisabled()
-  })
-
-  /// Review patch [P9] — Task 7.3 mandated an axe-core a11y run on
-  /// the rendered form. The dev pass shipped manual ARIA assertions
-  /// only; this gate adds the canonical accessibility scan so a
-  /// future regression that drops ARIA labels / role / focus
-  /// management is caught automatically.
   it('passes axe-core accessibility check', async () => {
     const { container } = render(<LoginForm />)
     const results = await axe.run(container)

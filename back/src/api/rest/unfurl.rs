@@ -2,9 +2,9 @@ use axum::Json;
 use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
 
 use crate::error::AppError;
+use crate::services::outbound_http::validate_public_host;
 
 #[derive(Deserialize)]
 pub struct UnfurlQuery {
@@ -151,117 +151,6 @@ pub async fn unfurl_url(
     Ok(Json(json!({ "data": result })))
 }
 
-/// Resolve the host and check that every IP is publicly routable.
-fn validate_public_host(host: &str, port: u16) -> Result<(), AppError> {
-    // Handle the edge case where the "host" is literally an IP address string
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        if !is_public_ip(&ip) {
-            return Err(AppError::ValidationError(
-                "Blocked: private, loopback, or reserved IP".into(),
-            ));
-        }
-        return Ok(());
-    }
-
-    // Reject obviously unsafe hostnames even before DNS lookup
-    if host.is_empty() || host == "localhost" || host.ends_with(".localhost") {
-        return Err(AppError::ValidationError(
-            "Blocked: localhost is not allowed".into(),
-        ));
-    }
-
-    // DNS resolve and check every returned IP. OS-level DNS errors can
-    // contain internal hostnames and errno numbers — hide them from the
-    // client and log server-side instead.
-    let addrs = (host, port)
-        .to_socket_addrs()
-        .map_err(|e| AppError::bad_request_hidden("DNS resolution failed", e))?;
-
-    let mut saw_any = false;
-    for addr in addrs {
-        saw_any = true;
-        if !is_public_ip(&addr.ip()) {
-            return Err(AppError::ValidationError(
-                "Blocked: host resolves to a private or reserved IP".into(),
-            ));
-        }
-    }
-
-    if !saw_any {
-        return Err(AppError::ValidationError(
-            "DNS returned no addresses".into(),
-        ));
-    }
-
-    Ok(())
-}
-
-/// Returns true iff the IP is safe to contact over the public Internet.
-fn is_public_ip(ip: &IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => is_public_ipv4(v4),
-        IpAddr::V6(v6) => is_public_ipv6(v6),
-    }
-}
-
-fn is_public_ipv4(ip: &Ipv4Addr) -> bool {
-    if ip.is_loopback()
-        || ip.is_unspecified()
-        || ip.is_multicast()
-        || ip.is_broadcast()
-        || ip.is_link_local()
-        || ip.is_private()
-        || ip.is_documentation()
-    {
-        return false;
-    }
-    let octets = ip.octets();
-    // CGNAT: 100.64.0.0/10
-    if octets[0] == 100 && (octets[1] & 0xC0) == 64 {
-        return false;
-    }
-    // Benchmark: 198.18.0.0/15
-    if octets[0] == 198 && (octets[1] == 18 || octets[1] == 19) {
-        return false;
-    }
-    // Reserved class E: 240.0.0.0/4
-    if octets[0] >= 240 {
-        return false;
-    }
-    // Cloud metadata (AWS/GCP/Azure/Alibaba use 169.254.169.254, already caught by link_local)
-    true
-}
-
-fn is_public_ipv6(ip: &Ipv6Addr) -> bool {
-    if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() {
-        return false;
-    }
-    let segments = ip.segments();
-    // Unique local addresses: fc00::/7
-    if (segments[0] & 0xFE00) == 0xFC00 {
-        return false;
-    }
-    // Link-local: fe80::/10
-    if (segments[0] & 0xFFC0) == 0xFE80 {
-        return false;
-    }
-    // Site-local (deprecated but still) / discard: 100::/64
-    if segments[0] == 0x0100 && segments[1..4].iter().all(|&s| s == 0) {
-        return false;
-    }
-    // IPv4-mapped: ::ffff:0:0/96 — validate the inner IPv4
-    if segments[0..5].iter().all(|&s| s == 0) && segments[5] == 0xFFFF {
-        let v4 = Ipv4Addr::new(
-            (segments[6] >> 8) as u8,
-            (segments[6] & 0xFF) as u8,
-            (segments[7] >> 8) as u8,
-            (segments[7] & 0xFF) as u8,
-        );
-        return is_public_ipv4(&v4);
-    }
-    true
-}
-
 /// Resolve a possibly-relative URL against the origin of the fetched page.
 fn resolve_url(origin: &str, href: &str) -> String {
     if href.starts_with("http://") || href.starts_with("https://") {
@@ -371,87 +260,6 @@ fn decode_html_entities(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn rejects_loopback_ipv4() {
-        assert!(!is_public_ipv4(&Ipv4Addr::new(127, 0, 0, 1)));
-        assert!(!is_public_ipv4(&Ipv4Addr::new(0, 0, 0, 0)));
-    }
-
-    #[test]
-    fn rejects_private_ipv4() {
-        assert!(!is_public_ipv4(&Ipv4Addr::new(10, 0, 0, 1)));
-        assert!(!is_public_ipv4(&Ipv4Addr::new(172, 16, 0, 1)));
-        assert!(!is_public_ipv4(&Ipv4Addr::new(172, 31, 255, 255)));
-        assert!(!is_public_ipv4(&Ipv4Addr::new(192, 168, 1, 1)));
-    }
-
-    #[test]
-    fn rejects_link_local_and_metadata() {
-        // 169.254.169.254 is AWS/GCP/Azure metadata — also link-local
-        assert!(!is_public_ipv4(&Ipv4Addr::new(169, 254, 169, 254)));
-        assert!(!is_public_ipv4(&Ipv4Addr::new(169, 254, 0, 1)));
-    }
-
-    #[test]
-    fn rejects_cgnat() {
-        // 100.64.0.0/10
-        assert!(!is_public_ipv4(&Ipv4Addr::new(100, 64, 0, 1)));
-        assert!(!is_public_ipv4(&Ipv4Addr::new(100, 127, 255, 255)));
-    }
-
-    #[test]
-    fn accepts_public_ipv4() {
-        assert!(is_public_ipv4(&Ipv4Addr::new(1, 1, 1, 1))); // Cloudflare
-        assert!(is_public_ipv4(&Ipv4Addr::new(8, 8, 8, 8))); // Google DNS
-        assert!(is_public_ipv4(&Ipv4Addr::new(93, 184, 216, 34))); // example.com at time of writing
-    }
-
-    #[test]
-    fn rejects_loopback_ipv6() {
-        assert!(!is_public_ipv6(&Ipv6Addr::LOCALHOST));
-        assert!(!is_public_ipv6(&Ipv6Addr::UNSPECIFIED));
-    }
-
-    #[test]
-    fn rejects_unique_local_ipv6() {
-        let fc: Ipv6Addr = "fc00::1".parse().unwrap();
-        let fd: Ipv6Addr = "fd00::1".parse().unwrap();
-        assert!(!is_public_ipv6(&fc));
-        assert!(!is_public_ipv6(&fd));
-    }
-
-    #[test]
-    fn rejects_link_local_ipv6() {
-        let ll: Ipv6Addr = "fe80::1".parse().unwrap();
-        assert!(!is_public_ipv6(&ll));
-    }
-
-    #[test]
-    fn accepts_public_ipv6() {
-        let cf: Ipv6Addr = "2606:4700:4700::1111".parse().unwrap();
-        assert!(is_public_ipv6(&cf));
-    }
-
-    #[test]
-    fn rejects_ipv4_mapped_private() {
-        // ::ffff:10.0.0.1 should be rejected
-        let mapped: Ipv6Addr = "::ffff:10.0.0.1".parse().unwrap();
-        assert!(!is_public_ipv6(&mapped));
-    }
-
-    #[test]
-    fn validate_public_host_rejects_localhost() {
-        assert!(validate_public_host("localhost", 80).is_err());
-        assert!(validate_public_host("app.localhost", 80).is_err());
-    }
-
-    #[test]
-    fn validate_public_host_rejects_explicit_private_ips() {
-        assert!(validate_public_host("127.0.0.1", 80).is_err());
-        assert!(validate_public_host("10.0.0.1", 80).is_err());
-        assert!(validate_public_host("169.254.169.254", 80).is_err());
-    }
 
     #[test]
     fn extract_og_tags_basic() {
