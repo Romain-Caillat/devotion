@@ -7,12 +7,12 @@
 //! per editing window, updated in place until the window closes, and
 //! crediting everyone whose saves went into it.
 //!
-//! Restoring is deliberately NOT a server operation. The client
-//! restores through the editor itself: the change is an ordinary edit
-//! of the live document, reaches every peer and is saved like typing.
-//! A body written over REST while a page is open live is refused
-//! (`live_doc_service`), so a server-side restore could not land then
-//! anyway.
+//! Restoring is deliberately NOT a server operation of its own. The
+//! client restores through the editor: the change is an ordinary edit
+//! of the page's live document, reaches every peer and is saved like
+//! typing. A body sent over REST instead lands in that same document
+//! (`live_doc_service`), so either way no open editor puts the old
+//! body back.
 
 use std::time::Duration;
 
