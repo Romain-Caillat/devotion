@@ -26,6 +26,9 @@ import { blockRoutePath, findHomeDashboard, type Block } from '@/lib/types'
 import { blockNoun, errorMessage } from '@/lib/utils'
 import { toast } from 'sonner'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
+import { useBatchedCallback } from '@/lib/useBatchedCallback'
+import { useSingleFlight } from '@/lib/useSingleFlight'
+import { rootedSubset } from '@/features/sidebar/pageTreeUtils'
 import { useFavorites } from '@/lib/useFavorites'
 import { useRecentPages } from '@/lib/useRecentPages'
 import { SearchPalette } from '@/features/search'
@@ -121,9 +124,23 @@ function Layout() {
   // visible while we refetch in the background. Otherwise the skeleton swap
   // unmounts PageTree and loses its local expanded state.
   const hasLoadedOnceRef = useRef(false)
-  const refreshPages = useCallback(() => {
-    if (!hasLoadedOnceRef.current) setPagesLoading(true)
-    listPageTree()
+  // `platform/adapt-mobile-layout` — the tree arrives one page at a time.
+  // Only the very first load draws it as it comes (the part already
+  // anchored to the top level, so nothing jumps); a background refresh
+  // swaps the list once, at the end, so the sidebar never shrinks back
+  // to its first page. One load runs at a time: a refresh asked for
+  // meanwhile is queued (once, however many are asked), so a steady
+  // stream of changes can never keep cancelling a load before it lands.
+  const loadTree = useCallback(() => {
+    const firstLoad = !hasLoadedOnceRef.current
+    if (firstLoad) setPagesLoading(true)
+    const onProgress = firstLoad
+      ? (soFar: Block[]) => {
+          setPages(rootedSubset(soFar))
+          setPagesLoading(false)
+        }
+      : undefined
+    return listPageTree(onProgress)
       .then((p) => {
         setPages(p)
         setLoadError(null)
@@ -132,6 +149,10 @@ function Layout() {
       .catch((e) => setLoadError(e.message ?? 'Failed to load pages'))
       .finally(() => setPagesLoading(false))
   }, [])
+  const refreshPages = useSingleFlight(loadTree)
+  // A large import inserts pages by the thousand, each one a realtime
+  // event: reload the tree once per burst rather than once per page.
+  const refreshPagesSoon = useBatchedCallback(refreshPages, 300, 2000)
 
   useEffect(() => {
     refreshPages()
@@ -422,10 +443,10 @@ function Layout() {
       )
         return
       if (event.eventType === 'INSERT' || event.eventType === 'DELETE') {
-        refreshPages()
+        refreshPagesSoon()
       }
     },
-    [refreshPages],
+    [refreshPagesSoon],
   )
   useBlockChangeSubscription(handleBlockChange)
 

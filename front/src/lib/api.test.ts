@@ -502,3 +502,53 @@ describe('session restore gate', () => {
     endSecond() // a second end is harmless
   })
 })
+
+describe('listPageTree — follows the cursor of every page', () => {
+  const originalWebSocket = globalThis.WebSocket
+  beforeEach(() => {
+    // @ts-expect-error — minimal stub, enough to satisfy graphql-ws
+    globalThis.WebSocket = class {
+      close() {}
+      addEventListener() {}
+      removeEventListener() {}
+    }
+    vi.resetModules()
+  })
+  afterEach(() => {
+    globalThis.WebSocket = originalWebSocket
+    vi.restoreAllMocks()
+  })
+
+  const reply = (data: unknown[], nextCursor: string | null) =>
+    Promise.resolve(
+      new Response(JSON.stringify({ data, nextCursor }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+  it('gathers every page and reports progress before the last', async () => {
+    const urls: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
+      const u = String(url)
+      urls.push(u)
+      if (!u.includes('cursor=')) return reply([{ id: 'a' }], 'c1')
+      if (u.includes('cursor=c1')) return reply([{ id: 'b' }], 'c2')
+      return reply([{ id: 'c' }], null)
+    })
+    const { listPageTree } = await import('./api')
+    const progress: string[][] = []
+    const all = await listPageTree((soFar) => progress.push(soFar.map((b) => b.id)))
+    expect(all.map((b) => b.id)).toEqual(['a', 'b', 'c'])
+    expect(progress).toEqual([['a'], ['a', 'b']])
+    expect(urls).toHaveLength(3)
+  })
+
+  it('stops when the server repeats a cursor', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => reply([{ id: 'a' }], 'same'))
+    const { listPageTree } = await import('./api')
+    const all = await listPageTree()
+    expect(all).toHaveLength(2)
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+  })
+})

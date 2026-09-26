@@ -893,12 +893,40 @@ mod tests {
     }
 }
 
-pub async fn list_page_tree(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
-    blocks::list_page_tree(pool).await
+/// Sort key of the tree's paging order (roots first); see
+/// `db::blocks::list_page_tree_after`. `sort_order` travels as its bit
+/// pattern: a float printed then parsed back may land one step away
+/// (reorder midpoints are exactly such floats), which would skip or
+/// repeat a row at a page boundary, and a non-finite one would not
+/// survive JSON at all.
+pub type TreeKey = (bool, u64, Uuid);
+
+pub fn tree_key(row: &BlockRow) -> TreeKey {
+    (row.parent_id.is_some(), row.sort_order.to_bits(), row.id)
 }
 
-pub async fn list_trashed_pages(pool: &PgPool) -> Result<Vec<BlockRow>, AppError> {
-    blocks::list_trashed_pages(pool).await
+pub async fn list_page_tree_after(
+    pool: &PgPool,
+    after: Option<TreeKey>,
+    limit: i64,
+) -> Result<Vec<BlockRow>, AppError> {
+    let after = after.map(|(nested, bits, id)| (nested, f64::from_bits(bits), id));
+    blocks::list_page_tree_after(pool, after, limit).await
+}
+
+/// Sort key of the trash's paging order (most recent first).
+pub type TrashKey = (chrono::DateTime<chrono::Utc>, Uuid);
+
+pub fn trash_key(row: &BlockRow) -> TrashKey {
+    (row.updated_at, row.id)
+}
+
+pub async fn list_trashed_pages(
+    pool: &PgPool,
+    after: Option<TrashKey>,
+    limit: i64,
+) -> Result<Vec<BlockRow>, AppError> {
+    blocks::list_trashed_pages(pool, after, limit).await
 }
 
 pub async fn restore_page(

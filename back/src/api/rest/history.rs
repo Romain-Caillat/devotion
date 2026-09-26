@@ -2,15 +2,18 @@
 //! There is no restore route: the client restores through the live
 //! editor and the ordinary save path (see `history_service`).
 
-use axum::extract::{Path, State};
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Path, Query, State};
 use axum::response::IntoResponse;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::access::Access;
-use super::response::ok;
+use super::blocks::PageParams;
+use super::response::{ok, ok_page};
 use crate::error::AppError;
 use crate::services::history_service;
+use crate::services::pagination::Pagination;
 
 /// Versions of a page, newest first, without their content.
 ///
@@ -20,11 +23,15 @@ pub async fn list(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
     access: Access,
+    params: Result<Query<PageParams>, QueryRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     access.user_id()?;
     access.read(id).await?;
-    let revisions = history_service::list(&pool, id).await?;
-    Ok(ok(revisions))
+    // Validated after the gate: an unreadable page 404s whatever the
+    // query string holds.
+    let Query(p) = params.map_err(|e| AppError::ValidationError(e.body_text()))?;
+    let page = Pagination::parse(p.cursor.as_deref(), p.limit)?;
+    Ok(ok_page(history_service::list(&pool, id, &page).await?))
 }
 
 /// One version of a page, with the one before it for comparison.

@@ -88,7 +88,7 @@ async fn get_audit(pool: &PgPool, graph: &PermissionGraphExt, caller: CallerIden
 }
 
 fn entries(body: &Value) -> Vec<Value> {
-    body["data"]["entries"].as_array().cloned().unwrap_or_default()
+    body["data"].as_array().cloned().unwrap_or_default()
 }
 
 #[tokio::test]
@@ -424,12 +424,12 @@ async fn pages_walk_back_in_time_without_overlap() {
     let first_ids: Vec<i64> = entries(&first).iter().map(|e| e["id"].as_i64().unwrap()).collect();
     assert_eq!(first_ids.len(), 2);
     assert!(first_ids[0] > first_ids[1], "newest first");
-    let before = first["data"]["nextBefore"].as_i64().expect("a next page");
+    let cursor = first["nextCursor"].as_str().expect("a next page").to_string();
 
     let (_, second) =
-        get_audit(&pool, &graph, user_identity(admin), &format!("object={object}&limit=2&before={before}")).await;
+        get_audit(&pool, &graph, user_identity(admin), &format!("object={object}&limit=2&cursor={cursor}")).await;
     let second_ids: Vec<i64> = entries(&second).iter().map(|e| e["id"].as_i64().unwrap()).collect();
     assert_eq!(second_ids.len(), 1);
     assert!(second_ids[0] < first_ids[1]);
-    assert!(second["data"]["nextBefore"].is_null());
+    assert!(second["nextCursor"].is_null());
 }

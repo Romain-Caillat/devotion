@@ -7,6 +7,7 @@ use axum::http::{Request, StatusCode};
 use axum::routing::get;
 use devotion_back::services::auth::CallerIdentity;
 use devotion_back::services::history_service::{self, HistoryConfig};
+use devotion_back::services::pagination::Pagination;
 use devotion_back::services::permission_service::PermissionGraph;
 use serde_json::json;
 use sqlx::PgPool;
@@ -282,7 +283,10 @@ async fn editing_an_entry_value_is_a_version() {
     .await
     .unwrap();
 
-    let revisions = history_service::list(&pool, entry.id).await.unwrap();
+    let revisions = history_service::list(&pool, entry.id, &Pagination::parse(None, None).unwrap())
+        .await
+        .unwrap()
+        .items;
     assert_eq!(revisions.len(), 2);
     let newest = history_service::get(&pool, entry.id, revisions[0].id).await.unwrap();
     assert_eq!(newest.properties["values"]["Note"], "second");
@@ -500,7 +504,7 @@ async fn rename_options(pool: &PgPool, collection: Uuid, options: &[(Uuid, &str)
 
 async fn version_values(pool: &PgPool, entry: Uuid) -> Vec<serde_json::Value> {
     let mut out = Vec::new();
-    for summary in history_service::list(pool, entry).await.unwrap() {
+    for summary in history_service::list(pool, entry, &Pagination::parse(None, None).unwrap()).await.unwrap().items {
         let detail = history_service::get(pool, entry, summary.id).await.unwrap();
         out.push(detail.properties["values"].clone());
     }

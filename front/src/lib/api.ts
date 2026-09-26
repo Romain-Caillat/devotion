@@ -480,10 +480,64 @@ async function fetchWithRefresh(url: string, options: RequestOptions): Promise<R
 }
 
 async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
+  const json = await requestJson(url, options)
+  return (json?.data ?? (json as unknown)) as T
+}
+
+/**
+ * platform/adapt-mobile-layout — one page of a list route. List routes
+ * take `?cursor=&limit=` and answer `{ data: [...], nextCursor }`;
+ * `nextCursor` is null (or absent) on the last page.
+ */
+export interface ListPage<T> {
+  items: T[]
+  nextCursor: string | null
+}
+
+function withQuery(url: string, params: Record<string, string | number | undefined>): string {
+  const qs = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') qs.set(key, String(value))
+  }
+  const str = qs.toString()
+  if (!str) return url
+  return `${url}${url.includes('?') ? '&' : '?'}${str}`
+}
+
+async function requestPage<T>(url: string): Promise<ListPage<T>> {
+  const json = await requestJson(url, {})
+  const items = Array.isArray(json?.data) ? (json.data as T[]) : []
+  const next = typeof json?.nextCursor === 'string' ? json.nextCursor : null
+  return { items, nextCursor: next }
+}
+
+/**
+ * Every item of a list route, following its cursors. `onPage` sees the
+ * items gathered so far after each page but the last, so a caller can
+ * draw the first page while the rest arrives.
+ */
+async function requestAllPages<T>(
+  url: string,
+  onPage?: (soFar: T[]) => void,
+): Promise<T[]> {
+  const all: T[] = []
+  let cursor: string | undefined
+  for (;;) {
+    const page = await requestPage<T>(withQuery(url, { cursor }))
+    all.push(...page.items)
+    // A cursor that does not move would loop forever; stop instead.
+    if (!page.nextCursor || page.nextCursor === cursor) return all
+    cursor = page.nextCursor
+    onPage?.([...all])
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function requestJson(url: string, options: RequestOptions = {}): Promise<any> {
   const response = await fetchWithRefresh(url, options)
 
   if (response.status === 204) {
-    return undefined as T
+    return undefined
   }
 
   // Validate Content-Type before parsing: if the server returned HTML
@@ -530,7 +584,7 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
     }
     throw new ApiError(message, code, orphan, response.status, retryAfterOf(response, json))
   }
-  return (json?.data ?? (json as unknown)) as T
+  return json
 }
 
 export function createPage(): Promise<Block> {
@@ -743,8 +797,13 @@ export function deleteBlock(id: string): Promise<void> {
   return request<void>(`/blocks/${id}`, { method: 'DELETE' })
 }
 
-export function listPageTree(): Promise<Block[]> {
-  return request<Block[]>('/blocks/pages/tree')
+/**
+ * The whole sidebar tree (every page the caller may read), roots first.
+ * `onProgress` receives the blocks loaded so far while later pages are
+ * still on their way (see `requestAllPages`).
+ */
+export function listPageTree(onProgress?: (soFar: Block[]) => void): Promise<Block[]> {
+  return requestAllPages<Block>('/blocks/pages/tree', onProgress)
 }
 
 // GraphQL query functions
@@ -1146,7 +1205,7 @@ export function searchPages(query: string): Promise<Block[]> {
 }
 
 export function listTrashedPages(): Promise<Block[]> {
-  return request<Block[]>('/blocks/trash')
+  return requestAllPages<Block>('/blocks/trash')
 }
 
 export function restorePage(id: string): Promise<Block> {
@@ -1563,7 +1622,7 @@ export interface PageRevision {
 }
 
 export function listPageHistory(pageId: string): Promise<PageRevisionSummary[]> {
-  return request<PageRevisionSummary[]>(`/blocks/${pageId}/history`)
+  return requestAllPages<PageRevisionSummary>(`/blocks/${pageId}/history`)
 }
 
 export function getPageRevision(pageId: string, revisionId: string): Promise<PageRevision> {
@@ -1682,7 +1741,7 @@ export interface AuditEntry {
 export interface AuditPage {
   entries: AuditEntry[]
   /** Cursor for the next (older) page; null at the end. */
-  nextBefore: number | null
+  nextCursor: string | null
 }
 
 export interface AuditFilters {
@@ -1692,17 +1751,14 @@ export interface AuditFilters {
   /** ISO timestamps; `to` is exclusive. */
   from?: string
   to?: string
-  before?: number
+  /** `nextCursor` of the previous page. */
+  cursor?: string
   limit?: number
 }
 
-export function listAuditEvents(filters: AuditFilters = {}): Promise<AuditPage> {
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(filters)) {
-    if (value !== undefined && value !== '') params.set(key, String(value))
-  }
-  const qs = params.toString()
-  return request<AuditPage>(`/audit${qs ? `?${qs}` : ''}`)
+export async function listAuditEvents(filters: AuditFilters = {}): Promise<AuditPage> {
+  const page = await requestPage<AuditEntry>(withQuery('/audit', { ...filters }))
+  return { entries: page.items, nextCursor: page.nextCursor }
 }
 
 // =====================================================================

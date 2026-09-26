@@ -1568,7 +1568,7 @@ async fn list_trashed_pages_omits_cascade_trashed_subpages() {
         .await
         .unwrap();
 
-    let trashed = devotion_back::services::block_service::list_trashed_pages(&pool)
+    let trashed = devotion_back::services::block_service::list_trashed_pages(&pool, None, 100_000)
         .await
         .unwrap();
     assert!(
@@ -1733,7 +1733,7 @@ async fn trashing_a_database_directly_lists_it_in_the_trash_and_restore_returns_
         .await
         .unwrap();
 
-    let trashed = devotion_back::services::block_service::list_trashed_pages(&pool)
+    let trashed = devotion_back::services::block_service::list_trashed_pages(&pool, None, 100_000)
         .await
         .unwrap();
     assert!(
