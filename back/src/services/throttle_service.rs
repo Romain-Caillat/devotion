@@ -434,7 +434,7 @@ impl SignInThrottle {
         }
     }
 
-    /// Reserve an attempt before checking the secret (sign-in, setup,
+    /// Reserve an attempt before checking the secret (setup, recovery,
     /// pairing). Settle the ticket with `succeeded`, `failed`, or let it
     /// drop to give the attempt back.
     pub fn begin(

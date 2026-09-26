@@ -9,7 +9,7 @@ pub enum AppError {
     ValidationError(String),
     InternalError(String),
     /// Story 4.1 — auth-related 401 with a structured machine-readable
-    /// code (e.g. `INVALID_CREDENTIALS`, `INVALID_REFRESH_TOKEN`,
+    /// code (e.g. `INVALID_PASSKEY`, `INVALID_REFRESH_TOKEN`,
     /// `INVALID_ACCESS_TOKEN`). The body string IS the code so the
     /// frontend can dispatch by it.
     Unauthorized(String),
