@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import axe from 'axe-core'
 import { MemoryRouter } from 'react-router'
@@ -6,6 +6,7 @@ import { Toaster } from 'sonner'
 import { TimelineView } from './TimelineView'
 import type { Block } from '@/lib/types'
 import { stubViewport } from '@/test-fixtures'
+import { AGENDA_LONG_PRESS_MS } from './EntryAgenda'
 
 const { ApiError } = vi.hoisted(() => {
   class ApiError extends Error {
@@ -635,5 +636,67 @@ describe('TimelineView on a phone', () => {
       }),
     )
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/page/new-entry-1'))
+  })
+
+  it('moves an entry to another day after a long press on its row', async () => {
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeEntry('late', 'Dentist', { Due: '2026-04-28T00:00:00Z' }),
+    ])
+    vi.mocked(updateEntryValues).mockResolvedValue(
+      makeEntry('late', 'Dentist', { Due: '2026-04-30T00:00:00Z' }),
+    )
+    render(
+      withRouter(
+        <TimelineView
+          collection={makeCollection()}
+          viewBlock={makeView()}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
+    const row = await screen.findByRole('button', { name: /Dentist/ })
+    fireEvent.pointerDown(row)
+    act(() => {
+      vi.advanceTimersByTime(AGENDA_LONG_PRESS_MS)
+    })
+    fireEvent.pointerUp(row)
+    // The lift after the hold does not also open the page.
+    fireEvent.click(row)
+    expect(navigateMock).not.toHaveBeenCalled()
+
+    const sheet = screen.getByRole('dialog', { name: 'Move Dentist' })
+    expect(within(sheet).getByLabelText('New day')).toHaveValue('2026-04-28')
+    fireEvent.change(within(sheet).getByLabelText('New day'), { target: { value: '2026-04-30' } })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Move' }))
+    await waitFor(() =>
+      expect(updateEntryValues).toHaveBeenCalledWith('late', { Due: '2026-04-30T00:00:00Z' }),
+    )
+  })
+
+  it('opens on a short tap and never offers a move on a read-only surface', async () => {
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeEntry('late', 'Dentist', { Due: '2026-04-28T00:00:00Z' }),
+    ])
+    render(
+      withRouter(
+        <TimelineView
+          collection={makeCollection()}
+          viewBlock={makeView()}
+          onCollectionUpdated={vi.fn()}
+          readOnly
+        />,
+      ),
+    )
+    const row = await screen.findByRole('button', { name: /Dentist/ })
+    fireEvent.pointerDown(row)
+    act(() => {
+      vi.advanceTimersByTime(AGENDA_LONG_PRESS_MS * 2)
+    })
+    fireEvent.contextMenu(row)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    fireEvent.pointerUp(row)
+    fireEvent.click(row)
+    expect(navigateMock).toHaveBeenCalledWith('/page/late')
+    expect(updateEntryValues).not.toHaveBeenCalled()
   })
 })
