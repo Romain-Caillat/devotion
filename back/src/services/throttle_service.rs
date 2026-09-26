@@ -352,7 +352,7 @@ impl SignInThrottle {
             .flat_map(|v| v.split(','))
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .last()
+            .next_back()
             .and_then(|s| s.parse::<IpAddr>().ok())
             .map(canonical);
         Some(forwarded.unwrap_or(peer))
