@@ -65,8 +65,6 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
     const saveMode = contentSaveMode({ collab: collabEnabled && liveMode !== 'fallback', readOnly })
     const saveModeRef = useRef(saveMode)
     saveModeRef.current = saveMode
-    const liveModeRef = useRef(liveMode)
-    liveModeRef.current = liveMode
     const sessionRef = useRef<LiveSession | null>(null)
     const editor = usePlateEditor({
       plugins: DevotionEditorKit,
@@ -199,7 +197,6 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
         // Story 4.4 — never persist from the read-only guest surface.
         // Live: the body travels as Yjs updates, never through REST.
         if (saveModeRef.current !== 'queue') return;
-        if (liveModeRef.current === 'connecting') return;
         if (JSON.stringify(value) === lastSavedRef.current) return;
         queueContent(value);
       },

@@ -160,7 +160,9 @@ impl LiveDocs {
         };
         let _saving = room.save_lock.lock().await;
         if let Err(e) = room.save_locked().await {
+            // Kept in memory (the room stays) and retried.
             tracing::warn!(%page_id, "live document not saved on close: {e:?}");
+            room.clone().schedule_save();
         }
         // Removed under the save lock and only when nothing is pending:
         // a room opened right after must find everything in the database.
@@ -634,6 +636,17 @@ fn remove_awareness(room: &Room, from: u64, clients: &HashSet<u64>) {
     }
 }
 
+/// Compile-time check: the connection and write paths can run on the
+/// multi-threaded runtime (axum requires `Send` futures).
+#[allow(dead_code)]
+fn _assert_send(pool: PgPool, peer: Peer) {
+    fn is_send<T: Send>(_: T) {}
+    is_send(LiveDocs::global().push_update(&pool, Uuid::nil(), &[], Uuid::nil()));
+    is_send(LiveDocs::global().write_body(&pool, Uuid::nil(), &[], Uuid::nil()));
+    let stream = futures_util::stream::empty::<Result<Vec<u8>, std::io::Error>>();
+    is_send(LiveDocs::global().serve(&pool, Uuid::nil(), peer, futures_util::sink::drain(), stream));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -649,13 +662,4 @@ mod tests {
     fn peer_ids_are_never_the_server_origin() {
         assert_ne!(next_peer_id(), SERVER_ORIGIN);
     }
-}
-
-#[allow(dead_code)]
-fn _assert_send(pool: PgPool, peer: Peer) {
-    fn is_send<T: Send>(_: T) {}
-    is_send(LiveDocs::global().push_update(&pool, Uuid::nil(), &[], Uuid::nil()));
-    is_send(LiveDocs::global().write_body(&pool, Uuid::nil(), &[], Uuid::nil()));
-    let stream = futures_util::stream::empty::<Result<Vec<u8>, std::io::Error>>();
-    is_send(LiveDocs::global().serve(&pool, Uuid::nil(), peer, futures_util::sink::drain(), stream));
 }
