@@ -215,6 +215,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/semantic-index/rebuild",
             post(api::rest::semantic_index::rebuild),
         )
+        // global-query/query-across-databases — one question asked of
+        // every readable database (private; hidden from walls).
+        .route("/api/global-query", post(api::rest::global_query::query))
+        .route(
+            "/api/global-query/sources",
+            get(api::rest::global_query::sources),
+        )
         // platform/export-data — zip of everything the caller owns.
         .route("/api/export", get(api::rest::export::export_all))
         // access/build-audit-log — read-only, administrators only.

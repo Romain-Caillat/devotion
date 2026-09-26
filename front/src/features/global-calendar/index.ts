@@ -1,0 +1,1 @@
+export { GlobalCalendarView } from './GlobalCalendarView'

@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use devotion_back::db::semantic_index::{IndexRow, ValueBounds};
+use devotion_back::db::semantic_index::{CmpOp, Condition, IndexRow};
 use devotion_back::services::collection_service;
 use devotion_back::services::compute_service::Viewer;
 use devotion_back::services::permission_service::PermissionGraph;
@@ -98,12 +98,11 @@ async fn viewer(pool: &PgPool, user: Uuid) -> Viewer {
 
 fn deadlines_between(from: &str, before: &str) -> SemanticQuery {
     SemanticQuery {
-        tag: SemanticTag::IsDeadline,
-        bounds: ValueBounds {
-            date_from: Some(date(from)),
-            date_before: Some(date(before)),
-            ..Default::default()
-        },
+        tags: vec![SemanticTag::IsDeadline],
+        conditions: vec![
+            Condition::Date(CmpOp::Gte, date(from)),
+            Condition::Date(CmpOp::Lt, date(before)),
+        ],
         limit: 1000,
     }
 }
@@ -425,13 +424,12 @@ async fn a_query_over_100k_entries_uses_the_index_and_is_fast() {
     assert_eq!(count, 200_000);
     sqlx::query("ANALYZE semantic_index").execute(&mut *tx).await.unwrap();
 
-    let bounds = ValueBounds {
-        date_from: Some(date("2394-03-01T00:00:00Z")),
-        date_before: Some(date("2394-04-01T00:00:00Z")),
-        ..Default::default()
-    };
+    let bounds = [
+        Condition::Date(CmpOp::Gte, date("2394-03-01T00:00:00Z")),
+        Condition::Date(CmpOp::Lt, date("2394-04-01T00:00:00Z")),
+    ];
     let started = std::time::Instant::now();
-    let hits = devotion_back::db::semantic_index::query(&mut *tx, "is-deadline", &[c], &bounds, 1000)
+    let hits = devotion_back::db::semantic_index::query(&mut *tx, &["is-deadline"], &[c], &bounds, 1000)
         .await
         .unwrap();
     let query_ms = started.elapsed().as_millis();
@@ -439,7 +437,7 @@ async fn a_query_over_100k_entries_uses_the_index_and_is_fast() {
     assert!(hits.len() > 800 && hits.len() <= 1000, "got {}", hits.len());
 
     let plan: Vec<String> = sqlx::query_scalar(
-        "EXPLAIN SELECT block_id FROM semantic_index WHERE tag = 'is-deadline' \
+        "EXPLAIN SELECT block_id FROM semantic_index WHERE tag = ANY(ARRAY['is-deadline']) \
          AND collection_id = ANY($1) AND value_date >= $2 AND value_date < $3",
     )
     .bind(vec![c])

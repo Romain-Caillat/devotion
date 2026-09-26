@@ -1785,6 +1785,69 @@ export function rebuildSemanticIndex(): Promise<SemanticIndexStatus> {
 }
 
 // =====================================================================
+// global-query/query-across-databases — one question over every
+// readable database, through the semantic index.
+// =====================================================================
+
+export type GlobalConditionKind = 'date' | 'number' | 'text'
+export type GlobalConditionOp = 'eq' | 'ne' | 'lt' | 'lte' | 'gt' | 'gte' | 'contains'
+
+export interface GlobalCondition {
+  kind: GlobalConditionKind
+  op: GlobalConditionOp
+  /** RFC 3339 for dates, a decimal string for numbers. */
+  value: string
+}
+
+export interface GlobalQuery {
+  tags: SemanticTag[]
+  conditions?: GlobalCondition[]
+  limit?: number
+}
+
+/** One value of one entry that answered the query. */
+export interface GlobalMatch {
+  entryId: string
+  entryTitle: string
+  databaseId: string
+  property: string
+  tag: SemanticTag
+  valueDate?: string
+  /** Decimal string: never a float. */
+  valueNumber?: string
+  valueText?: string
+}
+
+export interface GlobalQueryResult {
+  matches: GlobalMatch[]
+  databases: { id: string; title: string }[]
+  /** More values matched than the limit. */
+  truncated: boolean
+}
+
+export function queryAcrossDatabases(q: GlobalQuery): Promise<GlobalQueryResult> {
+  return request<GlobalQueryResult>('/global-query', {
+    method: 'POST',
+    body: { ...q },
+  })
+}
+
+/** A readable database whose indexed properties carry a requested tag. */
+export interface GlobalQuerySource {
+  id: string
+  title: string
+  /** The caller may add entries here. */
+  canWrite: boolean
+  properties: { name: string; type: PropertyType; tags: SemanticTag[] }[]
+}
+
+export function listGlobalQuerySources(tags: SemanticTag[]): Promise<GlobalQuerySource[]> {
+  return request<GlobalQuerySource[]>(
+    `/global-query/sources?tags=${encodeURIComponent(tags.join(','))}`,
+  )
+}
+
+// =====================================================================
 // calendar-server/serve-caldav — app passwords for calendar apps.
 // =====================================================================
 
