@@ -9,7 +9,6 @@ vi.mock('@/lib/auth', () => ({
     isAuthenticating: false,
     isAuthenticated: false,
     error: null,
-    login: vi.fn(),
     adoptSession,
     logout: vi.fn(),
   }),
@@ -104,7 +103,7 @@ describe('passkey sign-in (access/sign-in-without-password)', () => {
     const onSuccess = renderLogin()
     fireEvent.click(screen.getByRole('button', { name: /use a passkey/i }))
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent(/not accepted.*ask one of your devices/i),
+      expect(screen.getByRole('alert')).toHaveTextContent(/not accepted.*ask a trusted device/i),
     )
     expect(onSuccess).not.toHaveBeenCalled()
     expect(adoptSession).not.toHaveBeenCalled()
@@ -115,7 +114,7 @@ describe('asking another device (access/sign-in-without-password)', () => {
   const expiresSoon = () => new Date(Date.now() + 5 * 60_000).toISOString()
 
   async function askFor(email: string) {
-    fireEvent.click(screen.getByRole('button', { name: /ask one of your devices/i }))
+    fireEvent.click(screen.getByRole('button', { name: /ask a trusted device/i }))
     fireEvent.change(screen.getByLabelText(/email of your account/i), { target: { value: email } })
     fireEvent.click(screen.getByRole('button', { name: /send the request/i }))
     await screen.findByTestId('device-request-waiting')

@@ -9,7 +9,6 @@ vi.mock('@/lib/auth', () => ({
     isAuthenticating: false,
     isAuthenticated: false,
     error: null,
-    login: vi.fn(),
     adoptSession,
     logout: vi.fn(),
   }),
@@ -156,7 +155,7 @@ describe('SetupRoute (platform/deploy-self-hosted, access/sign-in-without-passwo
   it('sends an already set-up server to the login screen', async () => {
     getSetupStatus.mockResolvedValue({ needs_setup: false })
     renderAt('/setup')
-    expect(await screen.findByRole('button', { name: /^log in$/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /log in to devotion/i })).toBeInTheDocument()
   })
 
   it('the login screen of a fresh install leads to setup', async () => {

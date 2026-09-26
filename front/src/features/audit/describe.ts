@@ -48,12 +48,14 @@ function objectName(entry: AuditEntry): string {
 }
 
 const LOCKED_DOORS: Record<string, string> = {
+  // Older rows: the password sign-in form, removed since.
   sign_in: 'signing in',
   setup: 'the setup screen',
   pairing: 'pairing a device',
   app_password: 'calendar apps',
   passkey: 'signing in with a passkey',
   device_request: 'asking a device to sign in',
+  recovery: 'opening a recovery link',
 }
 
 /** What happened, as one sentence without the actor. */
@@ -62,6 +64,7 @@ export function describeEvent(entry: AuditEntry): string {
   switch (entry.event) {
     case 'sign_in':
       if (d.setup === true) return 'created the owner account and signed in with a passkey'
+      if (d.method === 'recovery') return 'signed in with a recovery link'
       return d.method === 'passkey'
         ? `signed in with the passkey ${str(d.passkey) ? `“${str(d.passkey)}”` : ''}`.trimEnd()
         : 'signed in'
@@ -129,8 +132,16 @@ export function describeEvent(entry: AuditEntry): string {
       return approved ? `joined as the approved device${name}` : `paired as the device${name}`
     }
     // access/sign-in-without-password
-    case 'passkey_added':
-      return `added the passkey ${str(d.name) ? `“${str(d.name)}”` : ''}`.trimEnd()
+    case 'passkey_added': {
+      const added = `added the passkey ${str(d.name) ? `“${str(d.name)}”` : ''}`.trimEnd()
+      return d.recovery === true ? `${added} through a recovery link` : added
+    }
+    case 'recovery_link_issued': {
+      const account = str(d.account) ? ` for ${str(d.account)}` : ''
+      return `created a one-time recovery link${account} from the server's command line`
+    }
+    case 'recovery_link_used':
+      return 'opened a recovery link and registered a new passkey'
     case 'passkey_removed':
       return `removed the passkey ${str(d.name) ? `“${str(d.name)}”` : ''}`.trimEnd()
     case 'device_requested': {

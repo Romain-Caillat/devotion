@@ -31,4 +31,17 @@ describe('journal wording (access/sign-in-without-password)', () => {
     )
     expect(describeEvent(entry('device_request_denied', {}))).toMatch(/declined/)
   })
+
+  it('names the recovery path, from the command line to the new passkey', () => {
+    expect(describeEvent(entry('recovery_link_issued', { account: 'lina@example.test' }))).toBe(
+      "created a one-time recovery link for lina@example.test from the server's command line",
+    )
+    expect(describeEvent(entry('sign_in', { method: 'recovery' }))).toBe('signed in with a recovery link')
+    expect(describeEvent(entry('passkey_added', { name: 'Safari on iPhone', recovery: true }))).toBe(
+      'added the passkey “Safari on iPhone” through a recovery link',
+    )
+    expect(describeEvent(entry('sign_in_locked', { surface: 'recovery', failures: 20 }))).toBe(
+      'was blocked from opening a recovery link after 20 failed attempts',
+    )
+  })
 })

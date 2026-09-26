@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from 'react'
 import {
-  loginRequest,
   logoutRequest,
   beginSessionRestore,
   refreshAccessToken,
@@ -24,17 +23,17 @@ import { setSaveQueueUser } from './saveQueue'
 interface AuthState {
   /** The current user, or null when not authenticated. */
   user: AuthUser | null
-  /** True while the silent-refresh-on-mount or a login is in flight. */
+  /** True while the silent-refresh-on-mount is in flight. */
   isAuthenticating: boolean
-  /** Last error message from a login / refresh attempt; cleared on success. */
+  /** Last error message from a refresh attempt; cleared on success. */
   error: string | null
 }
 
 interface AuthContextValue extends AuthState {
   isAuthenticated: boolean
-  login: (email: string, password: string) => Promise<void>
-  /** access/sign-in-without-password — take over a session another
-   *  sign-in path (a passkey) already opened on the server. */
+  /** access/sign-in-without-password — take over a session a sign-in
+   *  path (a passkey, an approved device request, the setup or a
+   *  recovery link) already opened on the server. */
   adoptSession: (res: LoginResponse) => void
   logout: () => Promise<void>
 }
@@ -86,25 +85,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // What one account may read says nothing about the next one.
     resetReadableBlocks()
   }, [userId])
-
-  const login = useCallback(
-    async (email: string, password: string) => {
-      setState((s) => ({ ...s, isAuthenticating: true, error: null }))
-      try {
-        const res = await loginRequest(email, password)
-        setSession(res.user, res.access_token)
-      } catch (err) {
-        accessTokenRef.current = null
-        setState({
-          user: null,
-          isAuthenticating: false,
-          error: err instanceof Error ? err.message : 'Login failed',
-        })
-        throw err
-      }
-    },
-    [setSession],
-  )
 
   const adoptSession = useCallback(
     (res: LoginResponse) => setSession(res.user, res.access_token),
@@ -204,21 +184,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // `refresh` (via the bridge) sets the session itself on success.
       const token = await refreshAccessToken()
       if (token) return
-      // POC convenience: in dev builds only, sign in with the account
-      // from `front/.env.local` instead of showing the login screen.
-      // `import.meta.env.DEV` is statically false in production, so
-      // this branch and the credentials are stripped from the bundle.
-      const devEmail = import.meta.env.VITE_DEV_LOGIN_EMAIL
-      const devPassword = import.meta.env.VITE_DEV_LOGIN_PASSWORD
-      if (import.meta.env.DEV && import.meta.env.MODE !== 'test' && devEmail && devPassword) {
-        try {
-          const res = await loginRequest(devEmail, devPassword)
-          setSession(res.user, res.access_token)
-          return
-        } catch {
-          // Fall through to the regular login screen.
-        }
-      }
       // No valid session — leave user null, stop the spinner.
       setState({ user: null, isAuthenticating: false, error: null })
     }
@@ -228,11 +193,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       ...state,
       isAuthenticated: state.user !== null,
-      login,
       adoptSession,
       logout,
     }),
-    [state, login, adoptSession, logout],
+    [state, adoptSession, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

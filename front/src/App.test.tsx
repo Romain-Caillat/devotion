@@ -31,7 +31,6 @@ const mockAuthState = {
   isAuthenticating: false,
   isAuthenticated: true,
   error: null as string | null,
-  login: vi.fn(),
   logout: vi.fn(),
 }
 vi.mock('@/lib/auth', () => ({
@@ -443,7 +442,7 @@ describe('App', () => {
       renderApp()
       await waitFor(() => {
         expect(
-          screen.getByRole('button', { name: /^log in$/i }),
+          screen.getByRole('heading', { name: /log in to devotion/i }),
         ).toBeInTheDocument()
       })
       // No <Sidebar> chrome — the "Pages" heading is owned by
@@ -465,7 +464,7 @@ describe('App', () => {
       // window.location synchronously. The login form should appear.
       await waitFor(() => {
         expect(
-          screen.getByRole('button', { name: /^log in$/i }),
+          screen.getByRole('heading', { name: /log in to devotion/i }),
         ).toBeInTheDocument()
       })
     } finally {
@@ -531,7 +530,7 @@ describe('App', () => {
       expect(
         await screen.findByRole('heading', { level: 1, name: /kitchen/i }, { timeout: 10000 }),
       ).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: /^log in$/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: /log in to devotion/i })).not.toBeInTheDocument()
     }, 15000)
 
     it('goes blank once the device is revoked', async () => {
@@ -559,7 +558,7 @@ describe('App', () => {
     window.history.pushState({}, '', '/wall/wall-d')
     try {
       renderApp()
-      expect(await screen.findByRole('button', { name: /^log in$/i })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: /log in to devotion/i })).toBeInTheDocument()
       expect(screen.queryByRole('heading', { level: 1, name: /kitchen/i })).not.toBeInTheDocument()
     } finally {
       window.history.pushState({}, '', originalPath)

@@ -11,7 +11,7 @@ import {
 import { MobileNav, MOBILE_NAV_INSET, Sidebar, SidebarToggle } from '@/features/sidebar'
 import { useIsMobile } from '@/hooks/use-is-mobile'
 import { EmptyState } from '@/features/editor/EmptyState'
-import { LoginRoute, PasskeysButton, RequireAuth, SetupRoute } from '@/features/auth'
+import { LoginRoute, PasskeysButton, RecoverRoute, RequireAuth, SetupRoute } from '@/features/auth'
 import { AUTH_REDIRECT_EVENT, useAuth } from '@/lib/auth'
 import {
   createDashboard,
@@ -737,6 +737,9 @@ function App() {
         {/* platform/deploy-self-hosted — first-start owner creation,
          *  chromeless like /login. */}
         <Route path="/setup" element={<SetupRoute />} />
+        {/* access/sign-in-without-password — a recovery link from the
+         *  server's command line, chromeless like /login. */}
+        <Route path="/recover" element={<RecoverRoute />} />
         {/* Story 3.6 — sibling route bypasses <Layout> entirely so
          *  <Sidebar> / <SearchPalette> / Cmd+/+K key handlers never
          *  mount on the wall surface. Route specificity wins; the

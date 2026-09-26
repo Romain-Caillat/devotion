@@ -155,16 +155,6 @@ export interface LoginResponse {
   access_expires_at: string
 }
 
-export async function loginRequest(
-  email: string,
-  password: string,
-): Promise<LoginResponse> {
-  return request<LoginResponse>('/auth/login', {
-    method: 'POST',
-    body: { email, password },
-  })
-}
-
 export async function refreshRequest(
   refreshTokenFallback?: string,
 ): Promise<LoginResponse> {
@@ -228,6 +218,27 @@ export function passkeySignInRequest(
   credential: PasskeyCredentialJson,
 ): Promise<LoginResponse> {
   return request<LoginResponse>('/auth/passkey', {
+    method: 'POST',
+    body: { ceremonyId, credential },
+  })
+}
+
+/** A recovery link opened: whose account, and the passkey challenge. */
+export interface RecoveryStart extends PasskeyChallenge {
+  email: string
+}
+
+/** Recovery step 1: check the link (not spent yet), get the challenge. */
+export function beginRecoveryRequest(token: string): Promise<RecoveryStart> {
+  return request<RecoveryStart>('/auth/recover/options', { method: 'POST', body: { token } })
+}
+
+/** Recovery step 2: spend the link, store the passkey, sign this browser in. */
+export function finishRecoveryRequest(
+  ceremonyId: string,
+  credential: PasskeyCredentialJson,
+): Promise<LoginResponse> {
+  return request<LoginResponse>('/auth/recover', {
     method: 'POST',
     body: { ceremonyId, credential },
   })
