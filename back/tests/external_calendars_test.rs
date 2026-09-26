@@ -99,7 +99,7 @@ async fn call(pool: &PgPool, user: Uuid, method: Method, uri: &str, body: Option
 }
 
 async fn seed_user(pool: &PgPool) -> Uuid {
-    sqlx::query_scalar("INSERT INTO users (email, password_hash) VALUES ($1, 'x') RETURNING id")
+    sqlx::query_scalar("INSERT INTO users (email) VALUES ($1) RETURNING id")
         .bind(format!("ext-{}@example.test", Uuid::new_v4()))
         .fetch_one(pool)
         .await
