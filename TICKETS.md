@@ -23,7 +23,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | Épic | Tickets | Ce que ça apporte |
 | --- | --- | --- |
 | `databases` | 2 | Corrections sur l’existant : imbrication, vues, calculs |
-| `editor` | 1 | Fiabilité de la saisie, historique, découverte |
+| `editor` | 0 | Fiabilité de la saisie, historique, découverte |
 | `dashboards` | 0 | Le tableau de bord devient l'écran d'accueil |
 | `access` | 3 | Connexion sans mot de passe, foyer, niveaux de chiffrement |
 | `global-query` | 0 | Chercher et voir à travers toutes les bases |
@@ -63,30 +63,6 @@ l'autre.
 ---
 
 ## Épic `editor`
-
-### `editor/anchor-live-editing-server-side` · doing
-
-**Pourquoi** — L'édition en direct passe par un relais qui ne garde
-rien : l'état partagé d'une page ne vit que dans la mémoire du
-serveur. Un redémarrage du serveur, et cet état disparaît. Deux
-appareils qui se reconnectent séparément après une coupure écrivent
-chacun leur version complète de la page : le dernier qui parle
-écrase l'autre, sans conflit signalé ni trace de ce qui a été perdu.
-La fiabilité passe avant l'automatisme : une édition à deux ne doit
-pas pouvoir effacer du texte en silence.
-
-**Périmètre**
-- L'état partagé d'une page survit au redémarrage du serveur.
-- Deux appareils qui se reconnectent voient leurs modifications
-  fusionner, pas s'écraser.
-- Une seule source d'écriture pour le contenu d'une page, plutôt que
-  deux chemins concurrents.
-- ⚠️ Recoupe `platform/resolve-conflicts` : à traiter ensemble.
-
-**Fini quand** — On coupe le serveur en pleine frappe sur deux
-appareils, on le relance, et les deux textes sont là, fusionnés.
-
-**Origine** — Revue de l'éditeur du 10 septembre 2026
 
 ---
 
@@ -480,17 +456,15 @@ utilisable, sans réglage.
 
 ### `platform/deploy-self-hosted` · doing
 
-✅ Livré le 25 septembre 2026 : script d'installation, HTTPS (Let's
-Encrypt ou autorité locale), aucun mot de passe par défaut, écran de
-mise en route protégé par un code à usage unique, vérification de
-santé, redémarrage automatique, guide d'installation, de mise à jour
-et de retour arrière (`docs/install.md`). **Reste** : construire
-l'image du serveur et faire une installation complète de bout en bout
-sur une machine neuve (jamais faite), y compris vérifier que la
-limitation des essais voit la vraie adresse du visiteur derrière le
-serveur web fourni. Livré le 26 septembre : serveur sans droits
-d'administrateur dans son conteneur, applications de bureau et de
-téléphone capables de joindre un serveur auto-hébergé.
+✅ Livré les 25 et 26 septembre 2026 : installation, HTTPS, mise en route
+sans mot de passe, vérification de santé, serveur sans droits
+d'administrateur, applications natives. Installé pour de vrai le 26
+septembre sur le serveur Proxmox, joignable par NetBird seulement, avec
+le certificat renouvelé par Traefik et copié chaque nuit
+(`docs/install.md`, « Behind NetBird »). **Reste** : créer le compte
+propriétaire avec Face ID sur cette installation, autoriser l'iPhone,
+et vérifier que la limitation des essais voit la vraie adresse des
+appareils NetBird.
 
 **Pourquoi** — Le produit s'installe aujourd'hui comme un projet de
 développement, pas comme un logiciel qu'on héberge chez soi. Pas de
