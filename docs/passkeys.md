@@ -16,8 +16,9 @@ verification** (the biometric or the key's PIN, not a mere touch).
   address, or `localhost`. A plain `http://192.168.x.y` address cannot
   use them, so it cannot create the owner account either.
 - Passkeys are **bound to the RP id**. Moving the server to another
-  domain means registering every passkey again (sign in on a trusted
-  device first, or use the password while it still exists).
+  domain means registering every passkey again: each account comes back
+  through a recovery link (below). Pick the name once, see
+  [Behind NetBird](install.md#behind-netbird).
 - A configuration the server cannot use turns passkeys off with a
   warning in its log; the passkey routes then answer
   `404 PASSKEYS_UNAVAILABLE` and the setup screen says so.
@@ -40,7 +41,15 @@ verification** (the biometric or the key's PIN, not a mere touch).
   address; every request, approval and denial is journaled.
 - **Managing passkeys.** Sidebar → Passkeys: list, rename, remove, add.
   Adding a second passkey needs a fresh check with an existing one. The
-  last passkey of an account without a password cannot be removed.
+  last passkey of an account cannot be removed.
+- **Recovery link (last resort).** Whoever runs the server mints it:
+  `devotion-server recover <email>`. Single use, 15 minutes, a new one
+  voids the previous one. Opening it lets that browser register a new
+  passkey; it is then signed in and becomes a trusted device. The
+  secret is stored as an HMAC under `DEVOTION_TOKEN_HMAC_KEY`, so the
+  command refuses to run without that key (it would hash with a
+  different one than the server). Minting and use are journaled
+  (`recovery_link_issued`, `recovery_link_used`).
 
-Password sign-in still works in this stage for accounts that have a
-password.
+There are no sign-in passwords. Calendar app passwords (CalDAV) are a
+separate thing and stay: see [caldav](caldav.md).

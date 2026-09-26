@@ -7,9 +7,11 @@ events, readable by instance administrators only.
 
 | Event | When | Actor | Object |
 |---|---|---|---|
-| `sign_in` | a sign-in succeeds (`method`: `passkey` with the passkey's name, else a password; `setup` on the owner's first-run sign-in) | the user | — |
-| `sign_in_failed` | a sign-in fails (unknown email or wrong password, same row; `method: passkey` for a refused passkey, labelled with no email) | `anonymous`, labelled with the typed email | — |
-| `passkey_added` / `passkey_removed` | a passkey is added (name; `setup` for the owner's first) / removed | the user | — |
+| `sign_in` | a sign-in succeeds (`method`: `passkey` with the passkey's name, or `recovery`; `setup` on the owner's first-run sign-in). Rows without a method are password sign-ins from before they were removed | the user | — |
+| `sign_in_failed` | a passkey is refused (`method: passkey`, labelled with no email). Older rows: a wrong password, labelled with the typed email | `anonymous` | — |
+| `passkey_added` / `passkey_removed` | a passkey is added (name; `setup` for the owner's first, `recovery` through a recovery link) / removed | the user | — |
+| `recovery_link_issued` | `devotion-server recover` mints a link (`account`, `userId`) | `system` | — |
+| `recovery_link_used` | a recovery link registers a new passkey (device name) | the user | — |
 | `device_requested` | a new device asks to be let in (coarse description, whether the email is a known account) | the account's user, or `anonymous` labelled with the typed email | — |
 | `device_request_approved` / `device_request_denied` | a trusted device approves (name, kind, actions) / declines a request | the user | — |
 | `permission_granted` / `permission_revoked` | a grant is created / revoked (cascaded ids in `details`) | the user | the block |

@@ -9,7 +9,8 @@ At the end you have:
 
 - Devotion at `https://<your address>`, with a valid certificate;
 - one owner account, created by you on first start. There is no default
-  account and no default password;
+  account and no password at all: people sign in with a passkey (Face ID,
+  Touch ID, Windows Hello, a YubiKey) or are let in by a trusted device;
 - the database and the server on a private network, reachable only
   through the HTTPS front door;
 - automatic encrypted backups;
@@ -27,6 +28,11 @@ At the end you have:
 |---|---|---|
 | Reachable from the internet | a domain name pointing at this machine, e.g. `devotion.example.org`; ports **80** and **443** open to the internet | Let's Encrypt, free and renewed automatically |
 | Home network only | a local name (`devotion.home`) or the machine's IP (`192.168.1.20`) | made by the server itself; each device trusts it once (step 5) |
+| Private network (NetBird) | a name under your own domain, e.g. `devotion.example.org`, pointing at the NetBird address | Let's Encrypt through your DNS provider's API; see [Behind NetBird](#behind-netbird) |
+
+Pick the address for good before step 3: passkeys are bound to it (see
+[passkeys](passkeys.md)). Changing it later means registering every
+passkey again.
 
 ## 2. Install in one command
 
@@ -68,7 +74,20 @@ docker compose exec postgres psql -U devotion -d devotion \
 docker compose up -d
 ```
 
-The setup screen does not appear: an account already exists.
+The setup screen does not appear: an account already exists. Its password
+no longer signs in: see the next section.
+
+### Coming from a version with password sign-in
+
+Sign-in passwords are gone: the update deletes them. An account that
+only had a password gets back in with a recovery link (step 12), which
+registers a passkey on the device that opens it:
+
+```bash
+docker compose exec server devotion-server recover you@example.org
+```
+
+Calendar app passwords (CalDAV) are not affected.
 
 ## 3. Create the owner account
 
@@ -88,14 +107,18 @@ You are signed in, and this browser is your first trusted device.
 - Lost the link? `docker compose logs server | grep setup` prints it
   again. If you left `DEVOTION_SETUP_TOKEN` empty, the code changes
   every time the server restarts.
-- Wrong guesses are slowed down. Five wrong passwords for one account,
-  or twenty wrong passwords, setup codes or pairing codes from one
-  address, lock that account or address for 30 seconds, then twice as
-  long after each further miss, up to 15 minutes. The right password
-  waits too. Each lockout leaves one line in the security journal.
-  Calendar app passwords follow the same rules. Behind another proxy
-  than the bundled one, list its address in `DEVOTION_TRUSTED_PROXIES`,
-  or every visitor counts as that proxy.
+- A second device gets in by asking: it shows a two-digit number, and
+  a trusted device where Devotion is open approves it with its passkey.
+  A security key such as a YubiKey plugged into a new device signs in
+  directly. See [passkeys](passkeys.md).
+- Wrong guesses are slowed down. Twenty wrong setup codes, pairing
+  codes, recovery links or refused passkeys from one address lock that
+  address for 30 seconds, then twice as long after each further miss,
+  up to 15 minutes. The right one waits too. Each lockout leaves one
+  line in the security journal. Calendar app passwords follow the same
+  rules, five misses per account. Behind another proxy than the bundled
+  one, list its address in `DEVOTION_TRUSTED_PROXIES`, or every visitor
+  counts as that proxy.
 
 ## 4. Check that everything is fine
 
@@ -271,9 +294,189 @@ checked-out version.
 | stop everything | `docker compose stop` |
 | start again | `docker compose up -d` |
 | back up now | `docker compose exec server devotion-server backup` |
+| let someone who lost every passkey back in | `docker compose exec server devotion-server recover <email>` |
 
 ⚠️ `docker compose down -v` **deletes all your data** (the `-v`
 removes the volumes). Plain `docker compose down` is safe.
+
+## 12. Lost every passkey: the recovery link
+
+There is no password to reset. Someone who lost every passkey **and**
+every trusted device (a trusted device could simply approve a new one)
+gets back in with a link made on the server:
+
+```bash
+docker compose exec server devotion-server recover you@example.org
+```
+
+- It prints a link, `https://<address>/recover?token=…`. Open it on
+  the device that should get the new passkey. That device creates a
+  passkey, is signed in, and becomes a trusted device.
+- The link works **once**, for **15 minutes**. Making a new one cancels
+  the previous one.
+- The account's other passkeys and devices stay. Remove the lost ones
+  afterwards (sidebar: Passkeys, and Devices).
+- Anyone holding the link until then can take over the account: pass it
+  on as you would a key, not in a group chat.
+- Making the link and using it both leave a line in the security
+  journal.
+- The command reads the same `.env` as the server. It refuses to run
+  without `DEVOTION_TOKEN_HMAC_KEY`, or when passkeys are off: the link
+  could not work.
+
+## Behind NetBird
+
+[NetBird](https://netbird.io) puts your devices on a private network.
+Serving Devotion there only means nothing is open on your router, and
+nobody outside that network can even reach the sign-in screen.
+
+What this gives you:
+
+- Devotion at `https://devotion.example.org` (a name under a domain you
+  own), with a real Let's Encrypt certificate, no warning, nothing to
+  install on each device;
+- reachable only from devices connected to NetBird;
+- ports 80 and 443 closed on the router.
+
+### 1. A stable name
+
+Install NetBird on the server and join your network. `netbird status`
+shows its NetBird address, `100.x.y.z`.
+
+At your DNS provider, create an **A record** for the name you will use,
+pointing at that address: `devotion.example.org → 100.x.y.z`. The record
+is public, but the address is only reachable inside NetBird.
+
+Do not use the name NetBird gives the peer (`<peer>.netbird.cloud` or
+your self-hosted equivalent). It changes when the peer is renamed or
+set up again, and it cannot get a public certificate. Your own name
+stays yours whatever happens to the machine.
+
+### 2. Why the name must never change
+
+Passkeys are bound to the name they were created on (the *relying
+party*, see [passkeys](passkeys.md)). If the name changes, every
+passkey stops working at once, on every device, and each account has to
+come back through a recovery link (step 12). So:
+
+- pick the name **before** creating the owner account (step 3);
+- move the server (new machine, new NetBird address) by changing the A
+  record, never the name;
+- an IP address can never hold passkeys: always use a name.
+
+### 3. Certificates through the DNS provider (IONOS)
+
+Let's Encrypt usually checks a name by calling the server on port 80.
+Behind NetBird it cannot reach it, so the check goes through DNS
+instead (a *DNS-01 challenge*): Caddy writes a temporary TXT record
+with your DNS provider's API. With IONOS:
+
+**Get the API key.** It is **not** in the IONOS control panel (Domains
+& SSL shows nothing about API keys). It is made on the separate
+developer portal:
+
+1. Open `https://developer.hosting.ionos.fr/keys` (or `.com`, `.de`,
+   the same portal in another language) and sign in with your usual
+   IONOS login.
+2. Click **Create new key** and give it a name.
+3. Copy the **public prefix** and the **secret**. The secret is shown
+   only once.
+4. The key Caddy needs is the two joined by a dot:
+   `<prefix>.<secret>`.
+
+If that page offers no way to create a key, or the key is refused, the
+DNS API is not active on your contract: IONOS presents it as a beta
+that its support may have to switch on. 🔴 These steps come from IONOS's
+public documentation and user reports, not from a run against a real
+account.
+
+The key can change **every DNS zone** of the IONOS account: keep it in
+`.env` (mode 600), nowhere else.
+
+**No key to be had?** Two ways around:
+
+- delegate only the challenge: a CNAME
+  `_acme-challenge.devotion.example.org` pointing at a zone hosted by a
+  provider with an easy API (deSEC is free), and Caddy's
+  `dns_challenge_override_domain` pointed at it, with that provider's
+  Caddy module instead of IONOS's;
+- or keep `DEVOTION_TLS=internal`: Caddy's own authority, trusted once
+  per device (step 5). It works fine inside NetBird.
+
+**Build the front door with the IONOS module.** The bundled `web` image
+is plain Caddy, without DNS providers. Three files beside the others,
+none of them tracked, so updates (`git pull`) never touch them:
+
+`deploy/Caddyfile.netbird`: a copy of `deploy/Caddyfile` where the line
+`tls {$DEVOTION_TLS:internal}` becomes:
+
+```caddyfile
+	tls {
+		dns ionos {env.IONOS_API_TOKEN}
+		# Ask a public resolver whether the TXT record is out, not the
+		# one NetBird hands the machine.
+		resolvers 1.1.1.1 9.9.9.9
+	}
+```
+
+`deploy/Dockerfile.netbird`: the regular front door (same app build as
+the `web` stage of `Dockerfile`), with a Caddy that knows IONOS:
+
+```dockerfile
+FROM oven/bun:1 AS front-builder
+WORKDIR /app/front
+COPY front/package.json front/bun.lock ./
+RUN bun install --frozen-lockfile
+COPY front/ ./
+RUN bun run build
+
+FROM caddy:2-builder AS caddy
+RUN xcaddy build --with github.com/caddy-dns/ionos
+
+FROM caddy:2
+COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
+COPY deploy/Caddyfile.netbird /etc/caddy/Caddyfile
+COPY --from=front-builder /app/front/dist /srv
+```
+
+`docker-compose.override.yml` (Compose reads it on its own):
+
+```yaml
+services:
+  web:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.netbird
+    image: devotion-web-netbird:${DEVOTION_VERSION:-local}
+    # Listen on the NetBird address only; nothing on the router, no
+    # port 80 (no challenge comes through it).
+    ports: !override
+      - "100.x.y.z:443:443"
+      - "100.x.y.z:443:443/udp"
+    environment:
+      IONOS_API_TOKEN: ${IONOS_API_TOKEN:?set IONOS_API_TOKEN in .env}
+```
+
+When `deploy/Caddyfile` changes in an update, carry the change over to
+your copy.
+
+In `.env`: `DEVOTION_DOMAIN=devotion.example.org` and
+`IONOS_API_TOKEN=<prefix>.<secret>`. Then:
+
+```bash
+docker compose up -d --build
+docker compose logs -f web   # "certificate obtained successfully"
+```
+
+Remove the port forwards for 80 and 443 on the router if you had any.
+
+⚠️ Docker can only listen on `100.x.y.z` once NetBird is up. If `web`
+does not start after a reboot, make Docker wait for NetBird
+(`sudo systemctl edit docker`, then `[Unit]` `After=netbird.service`
+`Wants=netbird.service`), or run `docker compose up -d` again.
+
+🔴 This setup is written from the Caddy, Compose and IONOS
+documentation; it has not been run end to end yet.
 
 ## What runs where
 
