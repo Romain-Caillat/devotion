@@ -45,6 +45,8 @@ csv = "1"
 pulldown-cmark = { version = "0.13", default-features = false }
 # calendar-server/serve-caldav — namespace-aware parsing of WebDAV request bodies.
 quick-xml = "0.38"
+webauthn-rs = { version = "0.5", features = ["danger-allow-state-serialisation", "conditional-ui"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+webauthn-authenticator-rs = { version = "0.5", features = ["softpasskey"] }
