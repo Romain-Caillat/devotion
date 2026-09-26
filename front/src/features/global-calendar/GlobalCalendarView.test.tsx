@@ -106,8 +106,8 @@ describe('GlobalCalendarView', () => {
     const q = vi.mocked(queryAcrossDatabases).mock.calls.at(-1)![0]
     expect(q.tags).toEqual(['is-deadline', 'is-event'])
     expect(q.conditions).toEqual([
-      { kind: 'date', op: 'gte', value: '2026-03-30T00:00:00.000Z' },
-      { kind: 'date', op: 'lt', value: '2026-05-11T00:00:00.000Z' },
+      { kind: 'date', op: 'gte', value: '2026-03-30T00:00:00Z' },
+      { kind: 'date', op: 'lt', value: '2026-05-11T00:00:00Z' },
     ])
 
     expect(within(cell('2026-04-02')).getByRole('button', { name: 'Open Rent' })).toBeInTheDocument()
@@ -195,8 +195,8 @@ describe('GlobalCalendarView on a phone', () => {
     expect(rent.compareDocumentPosition(rome) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // The month only, not the grid's neighbouring weeks.
     const q = vi.mocked(queryAcrossDatabases).mock.calls.at(-1)![0]
-    expect(q.conditions?.[0].value).toBe('2026-04-01T00:00:00.000Z')
-    expect(q.conditions?.[1].value).toBe('2026-05-01T00:00:00.000Z')
+    expect(q.conditions?.[0].value).toBe('2026-04-01T00:00:00Z')
+    expect(q.conditions?.[1].value).toBe('2026-05-01T00:00:00Z')
 
     fireEvent.click(rome)
     expect(navigateMock).toHaveBeenCalledWith('/page/e-rome')

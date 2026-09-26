@@ -111,8 +111,8 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
       const r = await queryAcrossDatabases({
         tags: CALENDAR_TAGS,
         conditions: [
-          { kind: 'date', op: 'gte', value: range.from.toISOString() },
-          { kind: 'date', op: 'lt', value: range.to.toISOString() },
+          { kind: 'date', op: 'gte', value: wireDate(range.from) },
+          { kind: 'date', op: 'lt', value: wireDate(range.to) },
         ],
       })
       if (!mountedRef.current || seq !== querySeq.current) return
@@ -438,6 +438,11 @@ function buildRows(
     legend: options,
     entryOf,
   }
+}
+
+/** Whole-second UTC instant, the storage convention of Date values. */
+function wireDate(d: Date): string {
+  return d.toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
 function rowIdOf(m: GlobalMatch): string {
