@@ -380,6 +380,11 @@ pub struct Room {
     root: TextRef,
     origin: Mutex<Origin>,
     pending: Mutex<Pending>,
+    /// What the stored rows hold: each save stores the document's
+    /// changes since, read from the document itself (so text typed and
+    /// deleted within one save window is not stored, the document
+    /// having dropped it), not the raw updates received.
+    saved: Mutex<StateVector>,
     save_scheduled: AtomicBool,
     save_lock: tokio::sync::Mutex<()>,
     out: broadcast::Sender<Outgoing>,
@@ -420,6 +425,7 @@ impl Room {
             }
         }
         let shadow = copy_of(&doc)?;
+        let saved = doc.transact().state_vector();
         let (out, _) = broadcast::channel(512);
         let (closed, _) = tokio::sync::watch::channel(false);
         Ok(Arc::new_cyclic(|weak: &Weak<Room>| {
@@ -440,6 +446,7 @@ impl Room {
                 root,
                 origin: Mutex::new(Origin::default()),
                 pending: Mutex::new(Pending::default()),
+                saved: Mutex::new(saved),
                 save_scheduled: AtomicBool::new(false),
                 save_lock: tokio::sync::Mutex::new(()),
                 out,
@@ -566,8 +573,8 @@ impl Room {
 
     async fn save_locked(&self) -> Result<(), AppError> {
         // Taken together under the document lock: the derived body is
-        // exactly the state of the updates being stored.
-        let (updates, authors, body, full) = {
+        // exactly the state of the changes being stored.
+        let (updates, authors, body, changes, full, now) = {
             let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
             if pending.updates.is_empty() {
@@ -575,14 +582,21 @@ impl Room {
             }
             let txn = state.doc().transact();
             let body = convert::read_body(&txn, &self.root);
+            let saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            let changes = txn.encode_state_as_update_v1(&saved);
             let full = txn.encode_state_as_update_v1(&StateVector::default());
+            let now = txn.state_vector();
             let taken = std::mem::take(&mut *pending);
-            (taken.updates, taken.authors, body, full)
+            (taken.updates, taken.authors, body, changes, full, now)
         };
-        match self.persist(&updates, &authors, body, &full).await {
-            Ok(()) => Ok(()),
+        match self.persist(&authors, body, &changes, &full).await {
+            Ok(()) => {
+                *self.saved.lock().unwrap_or_else(PoisonError::into_inner) = now;
+                Ok(())
+            }
             Err(e) => {
-                // Put them back in front of anything newer.
+                // Put them back in front of anything newer; the next
+                // save stores everything since the last stored state.
                 let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
                 let newer = std::mem::replace(&mut pending.updates, updates);
                 pending.updates.extend(newer);
@@ -598,21 +612,18 @@ impl Room {
 
     async fn persist(
         &self,
-        updates: &[Vec<u8>],
         authors: &[Uuid],
         body: Vec<Json>,
+        changes: &[u8],
         full: &[u8],
     ) -> Result<(), AppError> {
-        let refs: Vec<&[u8]> = updates.iter().map(Vec::as_slice).collect();
-        let merged = yrs::merge_updates_v1(&refs)
-            .map_err(|e| AppError::internal("live document updates could not be merged", e))?;
         let mut tx = self.pool.begin().await?;
         let Some(before) = live_docs::lock_row_in_tx(&mut tx, self.page_id).await? else {
             // Deleted for good: nothing left to save into.
             self.close();
             return Ok(());
         };
-        live_docs::append_in_tx(&mut tx, self.page_id, &merged).await?;
+        live_docs::append_in_tx(&mut tx, self.page_id, changes).await?;
         if live_docs::count_in_tx(&mut tx, self.page_id).await? > self.config.compact_after {
             live_docs::replace_all_in_tx(&mut tx, self.page_id, full).await?;
         }

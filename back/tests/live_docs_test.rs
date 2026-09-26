@@ -664,3 +664,34 @@ async fn a_socket_ends_with_its_sign_in_session() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(stored_body(&pool, page).await, json!([p("text")]));
 }
+
+#[tokio::test]
+async fn text_deleted_before_a_save_is_not_kept_in_the_stored_document() {
+    let Some((pool, graph, owner, page)) = setup(&[p("hello")]).await else { return };
+    // A save window long enough to type and delete inside it.
+    let docs = Arc::new(LiveDocs::new(LiveConfig { save_delay: Duration::from_secs(30), ..config() }));
+    let mut a = Client::new();
+    a.connect(&docs, &pool, page, peer(&graph, owner));
+    a.settle().await;
+    a.edit(&[p("hello"), p("pw=HUNTER2SECRET")]);
+    a.settle().await;
+    a.edit(&[p("hello")]);
+    a.settle().await;
+    a.disconnect().await;
+    assert_eq!(stored_body(&pool, page).await, json!([p("hello")]));
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM page_live_doc_updates WHERE page_id = $1 AND position('HUNTER2SECRET'::bytea in data) > 0",
+    )
+    .bind(page)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, 0, "deleted text must not survive in the stored updates");
+
+    // What is stored still reloads to the same body.
+    let mut b = Client::new();
+    b.connect(&Arc::new(LiveDocs::new(config())), &pool, page, peer(&graph, owner));
+    b.settle().await;
+    b.disconnect().await;
+    assert_eq!(b.body(), vec![p("hello")]);
+}
