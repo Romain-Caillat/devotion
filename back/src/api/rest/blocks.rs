@@ -58,6 +58,17 @@ pub async fn get_block(
 #[derive(Deserialize)]
 pub struct UpdateBlockBody {
     pub properties: serde_json::Value,
+    /// The values this edit was made on top of, as the writer last saw
+    /// them. Only `content` is used: on a page edited live, the body is
+    /// merged from it instead of replacing what others typed since.
+    #[serde(default)]
+    pub base: Option<UpdateBase>,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateBase {
+    #[serde(default)]
+    pub content: Option<Vec<serde_json::Value>>,
 }
 
 pub async fn update_block(
@@ -68,7 +79,8 @@ pub async fn update_block(
 ) -> Result<impl IntoResponse, AppError> {
     access.write(id).await?;
     let author = access.caller.subject_id;
-    let block = block_service::update_block_properties(&pool, id, body.properties, author).await?;
+    let base = body.base.and_then(|b| b.content);
+    let block = block_service::update_block_properties_from(&pool, id, body.properties, base, author).await?;
     // Strip hidden links first: formulas read what the reader sees.
     let block = access.hide_one(&pool, block).await?;
     let block = compute_service::with_computed_values(&pool, &access.viewer(), block).await?;

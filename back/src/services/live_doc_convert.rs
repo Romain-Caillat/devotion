@@ -93,11 +93,185 @@ pub fn read_body<T: ReadTxn>(txn: &T, root: &TextRef) -> Vec<Json> {
 /// character, anything else is replaced.
 /// An empty body becomes one empty paragraph, as the editor would make it.
 pub fn patch_body(txn: &mut TransactionMut, root: &TextRef, nodes: &[Json]) {
-    if normalize(nodes).is_empty() {
-        patch_level(txn, root, &empty_value());
-    } else {
-        patch_level(txn, root, nodes);
+    patch_level(txn, root, &target(nodes));
+}
+
+/// Bring into the document the changes a writer made from `base` (the
+/// body it started from) to `nodes`, keeping what others changed since:
+/// a three-way merge of the top-level blocks. A block only the writer
+/// changed takes its version; a block only the document changed keeps
+/// its own; where both changed the same blocks, the writer's version
+/// wins; blocks both inserted at the same place are all kept.
+pub fn merge_body(txn: &mut TransactionMut, root: &TextRef, base: &[Json], nodes: &[Json]) {
+    let current: Vec<Json> = read_level(txn, root).into_iter().map(|i| i.json).collect();
+    let merged = merge3(&normalize(base), &current, &normalize(&target(nodes)));
+    patch_level(txn, root, &target(&merged));
+}
+
+fn target(nodes: &[Json]) -> Vec<Json> {
+    if normalize(nodes).is_empty() { empty_value() } else { nodes.to_vec() }
+}
+
+/// Past this many cell comparisons, alignment falls back to the common
+/// prefix and suffix only.
+const LCS_BUDGET: usize = 4_000_000;
+
+/// The pairs `(i, j)` of a longest common subsequence of `a` and `b`
+/// (increasing in both).
+fn lcs<A, B>(a: &[A], b: &[B], eq: impl Fn(&A, &B) -> bool) -> Vec<(usize, usize)> {
+    let (n, m) = (a.len(), b.len());
+    let mut prefix = 0;
+    while prefix < n.min(m) && eq(&a[prefix], &b[prefix]) {
+        prefix += 1;
     }
+    let mut suffix = 0;
+    while suffix < (n - prefix).min(m - prefix) && eq(&a[n - 1 - suffix], &b[m - 1 - suffix]) {
+        suffix += 1;
+    }
+    let mut pairs: Vec<(usize, usize)> = (0..prefix).map(|i| (i, i)).collect();
+    let (ra, rb) = (&a[prefix..n - suffix], &b[prefix..m - suffix]);
+    if !ra.is_empty() && !rb.is_empty() && ra.len() * rb.len() <= LCS_BUDGET {
+        // table[i][j]: LCS length of ra[i..] and rb[j..].
+        let w = rb.len() + 1;
+        let mut table = vec![0u32; (ra.len() + 1) * w];
+        for i in (0..ra.len()).rev() {
+            for j in (0..rb.len()).rev() {
+                table[i * w + j] = if eq(&ra[i], &rb[j]) {
+                    table[(i + 1) * w + j + 1] + 1
+                } else {
+                    table[(i + 1) * w + j].max(table[i * w + j + 1])
+                };
+            }
+        }
+        let (mut i, mut j) = (0, 0);
+        while i < ra.len() && j < rb.len() {
+            if eq(&ra[i], &rb[j]) {
+                pairs.push((prefix + i, prefix + j));
+                i += 1;
+                j += 1;
+            } else if table[(i + 1) * w + j] >= table[i * w + j + 1] {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+    }
+    pairs.extend((0..suffix).map(|s| (n - suffix + s, m - suffix + s)));
+    pairs
+}
+
+/// The unmatched stretches between the pairs of an alignment of lists
+/// of lengths `n` and `m`, as `(a_range, b_range)`, in order.
+fn gaps(pairs: &[(usize, usize)], n: usize, m: usize) -> Vec<(std::ops::Range<usize>, std::ops::Range<usize>)> {
+    let mut out = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    for &(pi, pj) in pairs.iter().chain(std::iter::once(&(n, m))) {
+        if pi > i || pj > j {
+            out.push((i..pi, j..pj));
+        }
+        i = pi + 1;
+        j = pj + 1;
+    }
+    out
+}
+
+/// One side's change to the base: `base[start..end]` becomes `with`.
+struct Hunk {
+    start: usize,
+    end: usize,
+    with: Vec<Json>,
+    writer: bool,
+}
+
+impl Hunk {
+    fn is_insertion(&self) -> bool {
+        self.start == self.end
+    }
+
+    /// Two changes to the same blocks, or insertions at the same place.
+    fn overlaps(&self, other: &Hunk) -> bool {
+        match (self.is_insertion(), other.is_insertion()) {
+            (true, true) => self.start == other.start,
+            (true, false) => other.start < self.start && self.start < other.end,
+            (false, true) => self.start < other.start && other.start < self.end,
+            (false, false) => self.start < other.end && other.start < self.end,
+        }
+    }
+}
+
+/// What `side` changed from `base`. A stretch of as many blocks on both
+/// sides is one change per block (a block edited in place).
+fn hunks(base: &[Json], side: &[Json], writer: bool) -> Vec<Hunk> {
+    let mut out = Vec::new();
+    for (b, s) in gaps(&lcs(base, side, |a, b| a == b), base.len(), side.len()) {
+        if b.len() == s.len() {
+            for k in 0..b.len() {
+                out.push(Hunk { start: b.start + k, end: b.start + k + 1, with: vec![side[s.start + k].clone()], writer });
+            }
+        } else {
+            out.push(Hunk { start: b.start, end: b.end, with: side[s].to_vec(), writer });
+        }
+    }
+    out
+}
+
+fn merge3(base: &[Json], current: &[Json], new: &[Json]) -> Vec<Json> {
+    let mut all = hunks(base, current, false);
+    all.extend(hunks(base, new, true));
+    // Insertions at a place sort before a change starting there.
+    all.sort_by_key(|h| (h.start, h.end, h.writer));
+    let mut clusters: Vec<Vec<Hunk>> = Vec::new();
+    for h in all {
+        match clusters.last_mut() {
+            Some(cluster) if cluster.iter().any(|c| c.overlaps(&h)) => cluster.push(h),
+            _ => clusters.push(vec![h]),
+        }
+    }
+    let mut out = Vec::new();
+    let mut pos = 0;
+    for cluster in clusters {
+        let start = cluster.iter().map(|h| h.start).min().unwrap_or(pos);
+        let end = cluster.iter().map(|h| h.end).max().unwrap_or(pos);
+        out.extend_from_slice(&base[pos..start]);
+        let (writer, other): (Vec<&Hunk>, Vec<&Hunk>) = cluster.iter().partition(|h| h.writer);
+        if writer.is_empty() || other.is_empty() {
+            // One side only (its changes never overlap each other).
+            for h in &cluster {
+                out.extend_from_slice(&h.with);
+            }
+        } else if cluster.iter().all(Hunk::is_insertion) {
+            // Both inserted blocks at the same place: all are kept.
+            for h in other.iter().chain(writer.iter()) {
+                out.extend_from_slice(&h.with);
+            }
+        } else {
+            // Both changed the same blocks: the writer's version wins;
+            // a block only the other side edited in place keeps its edit.
+            let mut p = start;
+            for h in &writer {
+                while p < h.start {
+                    out.push(edited_in_place(&other, p).unwrap_or(&base[p]).clone());
+                    p += 1;
+                }
+                out.extend_from_slice(&h.with);
+                p = p.max(h.end);
+            }
+            while p < end {
+                out.push(edited_in_place(&other, p).unwrap_or(&base[p]).clone());
+                p += 1;
+            }
+        }
+        pos = pos.max(end);
+    }
+    out.extend_from_slice(&base[pos..]);
+    out
+}
+
+fn edited_in_place<'a>(hunks: &[&'a Hunk], at: usize) -> Option<&'a Json> {
+    hunks
+        .iter()
+        .find(|h| h.start == at && h.end == at + 1 && h.with.len() == 1)
+        .map(|h| &h.with[0])
 }
 
 // ---------------------------------------------------------------- read
@@ -347,40 +521,33 @@ fn insert_nodes<X: Text>(txn: &mut TransactionMut, text: &X, mut index: u32, nod
 fn patch_level<X: Text>(txn: &mut TransactionMut, text: &X, nodes: &[Json]) {
     let old = read_level(txn, text);
     let new = normalize(nodes);
-    let (lo, ln) = (old.len(), new.len());
-    let mut prefix = 0;
-    while prefix < lo.min(ln) && old[prefix].json == new[prefix] {
-        prefix += 1;
-    }
-    let mut suffix = 0;
-    while suffix < lo.min(ln) - prefix && old[lo - 1 - suffix].json == new[ln - 1 - suffix] {
-        suffix += 1;
-    }
-    let old_mid = &old[prefix..lo - suffix];
-    let new_mid = &new[prefix..ln - suffix];
-    let start: u32 = old[..prefix].iter().map(|i| i.len).sum();
-
-    if old_mid.len() == new_mid.len() {
-        // Same number of blocks changed: patch each in place, last first
-        // so the offsets of the earlier ones still hold.
-        let offsets: Vec<u32> = old_mid
-            .iter()
-            .scan(start, |at, item| {
-                let here = *at;
-                *at += item.len;
-                Some(here)
-            })
-            .collect();
-        for i in (0..old_mid.len()).rev() {
-            patch_item(txn, text, offsets[i], &old_mid[i], &new_mid[i]);
+    let pairs = lcs(&old, &new, |item, node| item.json == *node);
+    let offsets: Vec<u32> = old
+        .iter()
+        .scan(0, |at, item| {
+            let here = *at;
+            *at += item.len;
+            Some(here)
+        })
+        .chain(std::iter::once(old.iter().map(|i| i.len).sum()))
+        .collect();
+    // Last first, so the offsets of the earlier stretches still hold.
+    for (o, n) in gaps(&pairs, old.len(), new.len()).into_iter().rev() {
+        let (old_mid, new_mid) = (&old[o.clone()], &new[n]);
+        let start = offsets[o.start];
+        if old_mid.len() == new_mid.len() {
+            // Same number of blocks changed: patch each in place.
+            for i in (0..old_mid.len()).rev() {
+                patch_item(txn, text, offsets[o.start + i], &old_mid[i], &new_mid[i]);
+            }
+            continue;
         }
-        return;
+        let old_len: u32 = old_mid.iter().map(|i| i.len).sum();
+        if old_len > 0 {
+            text.remove_range(txn, start, old_len);
+        }
+        insert_nodes(txn, text, start, new_mid);
     }
-    let old_len: u32 = old_mid.iter().map(|i| i.len).sum();
-    if old_len > 0 {
-        text.remove_range(txn, start, old_len);
-    }
-    insert_nodes(txn, text, start, new_mid);
 }
 
 fn patch_item<X: Text>(txn: &mut TransactionMut, text: &X, at: u32, old: &Item, new: &Json) {
@@ -546,6 +713,52 @@ mod tests {
         let from_b = b.transact().encode_state_as_update_v1(&a.transact().state_vector());
         a.transact_mut().apply_update(Update::decode_v1(&from_b).unwrap());
         assert_eq!(body(&a), vec![p("first, edited"), p("last, typed")]);
+    }
+
+    fn merge(doc: &Doc, base: &[Json], nodes: &[Json]) {
+        let r = root(doc);
+        merge_body(&mut doc.transact_mut(), &r, base, nodes);
+    }
+
+    #[test]
+    fn merging_a_stale_body_keeps_what_the_writer_did_not_touch() {
+        let base = vec![p("a"), p("b"), p("c")];
+        let doc = doc_with(&[p("a"), p("b, by B"), p("c"), p("d, by B")]);
+        merge(&doc, &base, &[p("new"), p("a, by A"), p("b"), p("c")]);
+        assert_eq!(body(&doc), vec![p("new"), p("a, by A"), p("b, by B"), p("c"), p("d, by B")]);
+        // The writer deletes a block nobody else changed.
+        let now = body(&doc);
+        merge(&doc, &now, &[p("new"), p("a, by A"), p("b, by B"), p("d, by B")]);
+        assert_eq!(body(&doc), vec![p("new"), p("a, by A"), p("b, by B"), p("d, by B")]);
+    }
+
+    #[test]
+    fn merging_lets_the_writer_win_on_the_same_block_and_keeps_both_insertions() {
+        let base = vec![p("a"), p("z")];
+        let doc = doc_with(&[p("a, by B"), p("B's"), p("z")]);
+        merge(&doc, &base, &[p("a, by A"), p("A's"), p("z")]);
+        // Both changed "a" and inserted after it: one stretch, the
+        // writer's version wins.
+        assert_eq!(body(&doc), vec![p("a, by A"), p("A's"), p("z")]);
+        let doc = doc_with(&[p("a"), p("B's"), p("z")]);
+        merge(&doc, &base, &[p("a"), p("A's"), p("z")]);
+        assert_eq!(body(&doc), vec![p("a"), p("B's"), p("A's"), p("z")]);
+    }
+
+    #[test]
+    fn patching_an_insertion_leaves_the_neighbours_in_place() {
+        // A paragraph inserted before an edited one: the untouched
+        // blocks are aligned, not replaced.
+        let a = doc_with(&[p("one"), p("two"), p("three")]);
+        let b = new_doc(None);
+        b.transact_mut().apply_update(
+            Update::decode_v1(&a.transact().encode_state_as_update_v1(&StateVector::default())).unwrap(),
+        );
+        patch(&a, &[p("zero"), p("one"), p("two"), p("three, edited")]);
+        patch(&b, &[p("one"), p("two, typed"), p("three")]);
+        let from_b = b.transact().encode_state_as_update_v1(&a.transact().state_vector());
+        a.transact_mut().apply_update(Update::decode_v1(&from_b).unwrap());
+        assert_eq!(body(&a), vec![p("zero"), p("one"), p("two, typed"), p("three, edited")]);
     }
 
     #[test]

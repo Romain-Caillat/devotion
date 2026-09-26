@@ -121,6 +121,20 @@ pub async fn update_block_properties(
     properties: serde_json::Value,
     author: Uuid,
 ) -> Result<BlockRow, AppError> {
+    update_block_properties_from(pool, id, properties, None, author).await
+}
+
+/// `update_block_properties` from a writer that says which page body
+/// its `content` was edited from (`base_content`): on a page edited
+/// live, only its own changes are merged in
+/// (editor/anchor-live-editing-server-side).
+pub async fn update_block_properties_from(
+    pool: &PgPool,
+    id: Uuid,
+    properties: serde_json::Value,
+    base_content: Option<Vec<serde_json::Value>>,
+    author: Uuid,
+) -> Result<BlockRow, AppError> {
     let block = blocks::get_block(pool, id).await?;
     if let Some(obj) = properties.as_object() {
         validate_property_keys(obj)?;
@@ -142,7 +156,9 @@ pub async fn update_block_properties(
             write_page_properties(pool, id, others, author).await?;
         }
         let nodes = content.as_array().cloned().unwrap_or_default();
-        return live_doc_service::LiveDocs::global().write_body(pool, id, &nodes, author).await;
+        return live_doc_service::LiveDocs::global()
+            .write_body(pool, id, base_content.as_deref(), &nodes, author)
+            .await;
     }
     if block.block_type != BlockType::Page {
         return blocks::merge_block_properties(pool, id, properties).await;

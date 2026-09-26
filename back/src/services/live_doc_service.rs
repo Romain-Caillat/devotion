@@ -11,13 +11,17 @@
 //! updates and the body read back from it in one transaction, with the
 //! page history recorded as before.
 //!
-//! **What a REST `content` PATCH does on a live page.** It is applied
-//! as a patch of the document: blocks equal on both sides are left
-//! alone (concurrent edits inside them survive), a changed paragraph
-//! is patched character by character, anything else is replaced.
-//! Between two writers touching the *same* block, the REST writer's
-//! version of that block wins. A page never edited live keeps the
-//! plain write path; its first opening converts the stored body once.
+//! **What a REST `content` PATCH does on a live page.** A writer that
+//! sends the body it started from (`base`, the editor's REST autosave
+//! does) has only its own changes merged in: a three-way merge of the
+//! top-level blocks, so blocks it did not touch keep whatever others
+//! typed since; where both changed the same block, the REST writer's
+//! version wins. Without a base (an import, an API client), the body is
+//! taken as is: the document is patched to hold exactly it. Either way
+//! the patch touches as little as possible: a changed paragraph is
+//! patched character by character, anything else is replaced. A page
+//! never edited live keeps the plain write path; its first opening
+//! converts the stored body once.
 //!
 //! **Rooms.** One in-memory room per page with at least one peer (an
 //! open editor, or a REST write in progress). Opening a room loads the
@@ -220,11 +224,13 @@ impl LiveDocs {
     }
 
     /// A body written by anything else than a live editor (REST PATCH,
-    /// import). See the module doc for what it does on a live page.
+    /// import). `base` is the body the writer started from, when it says
+    /// so. See the module doc for what it does on a live page.
     pub async fn write_body(
         &self,
         pool: &PgPool,
         page_id: Uuid,
+        base: Option<&[Json]>,
         nodes: &[Json],
         author: Uuid,
     ) -> Result<BlockRow, AppError> {
@@ -245,7 +251,7 @@ impl LiveDocs {
         }
         tx.rollback().await?;
         let room = self.join(pool, page_id).await?;
-        room.patch_body(author, nodes);
+        room.patch_body(author, base, nodes);
         let saved = room.save().await;
         self.leave(page_id).await;
         saved?;
@@ -537,13 +543,17 @@ impl Room {
         applied
     }
 
-    /// Make the document hold `nodes` (see the module doc).
-    fn patch_body(&self, author: Uuid, nodes: &[Json]) {
+    /// Make the document hold `nodes`, or bring in the changes from
+    /// `base` to `nodes` (see the module doc).
+    fn patch_body(&self, author: Uuid, base: Option<&[Json]>, nodes: &[Json]) {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         *self.origin.lock().unwrap_or_else(PoisonError::into_inner) = Origin { peer: SERVER_ORIGIN, author: Some(author), shadowed: false };
         {
             let mut txn = state.doc().transact_mut();
-            convert::patch_body(&mut txn, &self.root, nodes);
+            match base {
+                Some(base) => convert::merge_body(&mut txn, &self.root, base, nodes),
+                None => convert::patch_body(&mut txn, &self.root, nodes),
+            }
         }
         *self.origin.lock().unwrap_or_else(PoisonError::into_inner) = Origin::default();
     }
@@ -775,7 +785,7 @@ fn remove_awareness(room: &Room, from: u64, clients: &HashSet<u64>) {
 fn _assert_send(pool: PgPool, peer: Peer) {
     fn is_send<T: Send>(_: T) {}
     is_send(LiveDocs::global().push_update(&pool, Uuid::nil(), &[], Uuid::nil()));
-    is_send(LiveDocs::global().write_body(&pool, Uuid::nil(), &[], Uuid::nil()));
+    is_send(LiveDocs::global().write_body(&pool, Uuid::nil(), None, &[], Uuid::nil()));
     let stream = futures_util::stream::empty::<Result<Vec<u8>, std::io::Error>>();
     is_send(LiveDocs::global().serve(&pool, Uuid::nil(), peer, futures_util::sink::drain(), stream));
 }

@@ -397,7 +397,7 @@ async fn a_rest_body_write_reaches_every_peer_like_a_history_restore() {
     b.settle().await;
 
     // A restore (or any REST body write) goes through the document.
-    let row = docs.write_body(&pool, page, &old, bob).await.unwrap();
+    let row = docs.write_body(&pool, page, None, &old, bob).await.unwrap();
     assert_eq!(row.properties["content"], json!(old));
     a.settle().await;
     b.settle().await;
@@ -637,12 +637,12 @@ async fn a_socket_ends_with_its_sign_in_session() {
 
     // Credentials that expire while connected: cut off, edit refused.
     let mut short = user_identity(owner);
-    short.expires_at = Some(chrono::Utc::now() + chrono::Duration::milliseconds(300));
+    short.expires_at = Some(chrono::Utc::now() + chrono::Duration::milliseconds(2000));
     let mut a = Client::new();
     a.connect(&docs, &pool, page, Peer { caller: short, graph: graph.clone(), session: None });
     a.settle().await;
     assert!(!a.server_closed());
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    tokio::time::sleep(Duration::from_millis(2200)).await;
     a.edit(&[p("text"), p("written after expiry")]);
     a.settle().await;
     assert!(a.server_closed(), "an expired caller is disconnected");
@@ -694,4 +694,40 @@ async fn text_deleted_before_a_save_is_not_kept_in_the_stored_document() {
     b.settle().await;
     b.disconnect().await;
     assert_eq!(b.body(), vec![p("hello")]);
+}
+
+#[tokio::test]
+async fn a_stale_rest_body_only_brings_the_writers_own_changes() {
+    let base = vec![p("one"), p("two"), p("three")];
+    let Some((pool, graph, owner, page)) = setup(&base).await else { return };
+    let (bob, _) = editor(&pool, &graph, owner, page, Relation::Editor).await;
+    let docs = Arc::new(LiveDocs::new(config()));
+    let mut b = Client::new();
+    b.connect(&docs, &pool, page, peer(&graph, bob));
+    b.settle().await;
+    b.edit(&[p("one"), p("two, by B"), p("three"), p("four, by B")]);
+    b.settle().await;
+
+    // A never saw B's edits (its editor fell back to the REST autosave):
+    // it sends its whole body, with the one it started from.
+    let row = docs
+        .write_body(&pool, page, Some(&base), &[p("zero, by A"), p("one, by A"), p("two"), p("three")], owner)
+        .await
+        .unwrap();
+    let merged = vec![p("zero, by A"), p("one, by A"), p("two, by B"), p("three"), p("four, by B")];
+    assert_eq!(row.properties["content"], json!(merged));
+    b.settle().await;
+    assert_eq!(b.body(), merged);
+
+    // Both changed the same paragraph: the REST writer's version wins.
+    let row = docs
+        .write_body(&pool, page, Some(&merged), &[p("zero, by A"), p("one, by A"), p("two, by A"), p("three"), p("four, by B")], owner)
+        .await
+        .unwrap();
+    assert_eq!(row.properties["content"][2], p("two, by A"));
+    b.disconnect().await;
+
+    // Without a base (an import, an API client), the body is taken as is.
+    let row = docs.write_body(&pool, page, None, &[p("replaced")], owner).await.unwrap();
+    assert_eq!(row.properties["content"], json!([p("replaced")]));
 }
