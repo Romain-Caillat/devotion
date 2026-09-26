@@ -61,6 +61,31 @@ async fn setup_pool() -> Option<PgPool> {
     connect_pool("blocks").await
 }
 
+/// Every row of the paged tree: the shared test database outgrows one
+/// page, so a freshly created row may sit past the first cursor.
+async fn whole_tree(app: Router) -> Vec<serde_json::Value> {
+    let mut rows = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let uri = match &cursor {
+            Some(c) => format!("/api/blocks/pages/tree?limit=1000&cursor={c}"),
+            None => "/api/blocks/pages/tree?limit=1000".to_string(),
+        };
+        let response = app
+            .clone()
+            .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let json = read_json(response).await;
+        rows.extend(json["data"].as_array().expect("data should be an array").iter().cloned());
+        match json["nextCursor"].as_str() {
+            Some(c) => cursor = Some(c.to_string()),
+            None => return rows,
+        }
+    }
+}
+
 #[tokio::test]
 async fn create_page_returns_201() {
     let Some(pool) = setup_pool().await else {
@@ -193,20 +218,7 @@ async fn list_page_tree_includes_dashboards() {
         .await
         .unwrap();
 
-    let app = app(pool);
-    let response = app
-        .oneshot(
-            Request::builder()
-                .uri("/api/blocks/pages/tree")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(response.status(), StatusCode::OK);
-    let json = read_json(response).await;
-    let rows = json["data"].as_array().expect("data should be an array");
+    let rows = whole_tree(app(pool)).await;
     let kinds: Vec<&str> = rows
         .iter()
         .filter_map(|r| r["type"].as_str())

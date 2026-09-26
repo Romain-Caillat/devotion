@@ -46,8 +46,8 @@ async fn fetch(router: Router, uri: String) -> (StatusCode, Value) {
 async fn new_page(pool: &PgPool, parent: Option<Uuid>, sort: f64) -> Uuid {
     let id = devotion_back::services::block_service::create_page(
         pool,
-        Some(TEST_USER_ID),
-        Some(&PermissionGraph::empty()),
+        TEST_USER_ID,
+        &PermissionGraph::empty(),
     )
     .await
     .unwrap()

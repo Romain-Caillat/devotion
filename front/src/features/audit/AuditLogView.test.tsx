@@ -79,7 +79,7 @@ describe('AuditLogView', () => {
           details: { surface: 'pairing', scope: 'address', address: '203.0.113.9', failures: 20, lockedSeconds: 30 },
         }),
       ],
-      nextBefore: null,
+      nextCursor: null,
     })
     render(<AuditLogView />)
     expect(
