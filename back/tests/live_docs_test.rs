@@ -556,3 +556,71 @@ async fn typing_into_a_trashed_page_is_there_again_after_restore() {
     b.disconnect().await;
     assert_eq!(json!(b.body()), merged);
 }
+
+/// Client `client` inserts "x" at the start of the body (clock 0).
+fn legit_x(client: u64) -> Vec<u8> {
+    let doc = convert::new_doc(Some(client));
+    let root = convert::root(&doc);
+    {
+        use yrs::Text;
+        let mut txn = doc.transact_mut();
+        root.insert(&mut txn, 0, "x");
+    }
+    doc.transact().encode_state_as_update_v1(&StateVector::default())
+}
+
+/// A hand-made update yrs decodes but panics on: an item at
+/// (client, 1) whose parent is (client, 0), a string, not a shared type.
+fn evil(client: u64) -> Vec<u8> {
+    fn varuint(mut n: u64, out: &mut Vec<u8>) {
+        while n >= 0x80 {
+            out.push((n as u8 & 0x7f) | 0x80);
+            n >>= 7;
+        }
+        out.push(n as u8);
+    }
+    let mut b = vec![1, 1];
+    varuint(client, &mut b);
+    b.extend([1, 4, 0]);
+    varuint(client, &mut b);
+    b.extend([0, 1, b'y', 0]);
+    b
+}
+
+#[tokio::test]
+async fn a_malformed_update_is_refused_and_the_page_stays_writable() {
+    let Some((pool, graph, owner, page)) = setup(&[p("safe")]).await else { return };
+    let (bob, _) = editor(&pool, &graph, owner, page, Relation::Editor).await;
+    let docs = Arc::new(LiveDocs::new(config()));
+    // Opened live once, so later pushes go through the document.
+    let mut a = Client::new();
+    a.connect(&docs, &pool, page, peer(&graph, owner));
+    a.settle().await;
+
+    docs.push_update(&pool, page, &legit_x(777), bob).await.unwrap();
+    let refused = docs.push_update(&pool, page, &evil(777), bob).await;
+    assert!(refused.is_err(), "the malformed update is refused, not applied");
+
+    // Over the socket too: the sender is cut off, the others stay.
+    let mut b = Client::new();
+    b.connect(&docs, &pool, page, peer(&graph, bob));
+    b.settle().await;
+    let _ = b.conn.as_ref().unwrap().to_server.send(Ok(Message::Sync(SyncMessage::Update(evil(777))).encode_v1()));
+    b.settle().await;
+    assert!(b.server_closed(), "the sender of a malformed update is disconnected");
+    a.settle().await;
+    assert!(!a.server_closed(), "the other editors stay connected");
+
+    // The owner still writes, live and over REST.
+    docs.push_update(&pool, page, &legit_x(888), owner).await.unwrap();
+    a.settle().await;
+    a.edit(&[p("safe"), p("still writable")]);
+    a.settle().await;
+    a.disconnect().await;
+    b.disconnect().await;
+    assert_eq!(stored_body(&pool, page).await, json!([p("safe"), p("still writable")]));
+    let row = block_service::update_block_properties(&pool, page, json!({ "content": [p("rest")] }), owner)
+        .await
+        .unwrap();
+    assert_eq!(row.properties["content"], json!([p("rest")]));
+}

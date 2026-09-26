@@ -27,13 +27,22 @@
 //! a room is only dropped with nothing left to save, so the next one
 //! always loads everything.
 //!
+//! **Untrusted updates.** yrs panics on some malformed updates it
+//! decodes without complaint. Every incoming update is therefore tried
+//! first on a *shadow* copy of the document, kept in step with the real
+//! one; only an update the shadow took is applied for real. A refused
+//! update cuts its sender off (socket) or is answered 400 (REST); the
+//! room and everyone else carry on.
+//!
 //! **Permissions** are those of the page: joining takes write access,
 //! and it is checked again before every incoming change and every few
 //! seconds, so a revoked editor is disconnected.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::mem::ManuallyDrop;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use dashmap::DashMap;
@@ -45,7 +54,7 @@ use uuid::Uuid;
 use yrs::sync::{Awareness, AwarenessUpdate, Message, SyncMessage};
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
-use yrs::{ReadTxn, StateVector, TextRef, Transact, Update};
+use yrs::{Doc, ReadTxn, StateVector, TextRef, Transact, Update};
 
 use crate::db::blocks::{self, BlockRow};
 use crate::db::live_docs;
@@ -227,11 +236,14 @@ impl LiveDocs {
         author: Uuid,
     ) -> Result<(), AppError> {
         let unreadable = || AppError::ValidationError("Not a document update".into());
-        if Update::decode_v1(update).is_err() {
+        if decode(update).is_none() {
             return Err(unreadable());
         }
         let room = self.join(pool, page_id).await?;
-        room.apply(SERVER_ORIGIN, Some(author), update);
+        if !room.apply(SERVER_ORIGIN, Some(author), update) {
+            self.leave(page_id).await;
+            return Err(unreadable());
+        }
         let saved = room.save().await;
         self.leave(page_id).await;
         saved
@@ -289,6 +301,38 @@ struct Pending {
 struct Origin {
     peer: u64,
     author: Option<Uuid>,
+    /// The change was already applied to the shadow (it was tried
+    /// there first).
+    shadowed: bool,
+}
+
+/// Decode an update, treating a panic in the decoder as garbage.
+fn decode(bytes: &[u8]) -> Option<Update> {
+    catch_unwind(|| Update::decode_v1(bytes).ok()).ok().flatten()
+}
+
+/// Apply `update` to `doc`; false when yrs panicked. The transaction is
+/// only committed if the apply went through: committing (in its `Drop`)
+/// while unwinding would half-apply the update, or abort the process on
+/// a second panic. After a false, `doc` must be thrown away.
+fn try_apply(doc: &Doc, update: Update) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut txn = ManuallyDrop::new(doc.transact_mut());
+        txn.apply_update(update);
+        drop(ManuallyDrop::into_inner(txn));
+    }))
+    .is_ok()
+}
+
+/// A document holding exactly what `doc` holds (the shadow).
+fn copy_of(doc: &Doc) -> Result<Doc, AppError> {
+    let state = doc.transact().encode_state_as_update_v1(&StateVector::default());
+    let copy = convert::new_doc(None);
+    let update = decode(&state).ok_or_else(|| AppError::internal("live document copy", "unreadable state"))?;
+    if !try_apply(&copy, update) {
+        return Err(AppError::internal("live document copy", "state refused"));
+    }
+    Ok(copy)
 }
 
 /// One page being edited live.
@@ -297,6 +341,9 @@ pub struct Room {
     pool: PgPool,
     config: LiveConfig,
     state: Mutex<Awareness>,
+    /// Same content as the document; untrusted updates are tried here
+    /// first. Only locked while `state` is held.
+    shadow: Mutex<Doc>,
     root: TextRef,
     origin: Mutex<Origin>,
     pending: Mutex<Pending>,
@@ -329,14 +376,14 @@ impl Room {
 
         let doc = convert::new_doc(None);
         let root = convert::root(&doc);
-        {
-            let mut txn = doc.transact_mut();
-            for bytes in &stored {
-                let update = Update::decode_v1(bytes)
-                    .map_err(|e| AppError::internal("stored live document update unreadable", e))?;
-                txn.apply_update(update);
+        for bytes in &stored {
+            let update = decode(bytes)
+                .ok_or_else(|| AppError::internal("stored live document update", "unreadable"))?;
+            if !try_apply(&doc, update) {
+                return Err(AppError::internal("stored live document update", "refused by yrs"));
             }
         }
+        let shadow = copy_of(&doc)?;
         let (out, _) = broadcast::channel(512);
         let (closed, _) = tokio::sync::watch::channel(false);
         Ok(Arc::new_cyclic(|weak: &Weak<Room>| {
@@ -353,6 +400,7 @@ impl Room {
                 pool,
                 config,
                 state: Mutex::new(Awareness::new(doc)),
+                shadow: Mutex::new(shadow),
                 root,
                 origin: Mutex::new(Origin::default()),
                 pending: Mutex::new(Pending::default()),
@@ -367,11 +415,22 @@ impl Room {
 
     /// Runs inside every change of the document.
     fn on_update(self: Arc<Self>, update: Vec<u8>) {
-        let origin = *self.origin.lock().unwrap();
+        let origin = *self.origin.lock().unwrap_or_else(PoisonError::into_inner);
+        if !origin.shadowed {
+            // A change the server made itself (a body patch): the shadow
+            // follows. Our own update never fails; if it did, the shadow
+            // is rebuilt at the next untrusted update.
+            let shadow = self.shadow.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(u) = decode(&update)
+                && !try_apply(&shadow, u)
+            {
+                tracing::warn!(page_id = %self.page_id, "live document shadow fell out of step");
+            }
+        }
         let msg = Message::Sync(SyncMessage::Update(update.clone())).encode_v1();
         let _ = self.out.send(Outgoing { from: origin.peer, msg: Arc::new(msg) });
         {
-            let mut pending = self.pending.lock().unwrap();
+            let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
             pending.updates.push(update);
             if let Some(author) = origin.author
                 && !pending.authors.contains(&author)
@@ -404,37 +463,58 @@ impl Room {
     }
 
     /// Apply a change made by `peer` (credited to `author`). False when
-    /// the bytes are not an update.
+    /// the bytes are not an update, or one yrs cannot take: then nothing
+    /// changed.
     fn apply(&self, peer: u64, author: Option<Uuid>, update: &[u8]) -> bool {
-        let Ok(update) = Update::decode_v1(update) else { return false };
-        let state = self.state.lock().unwrap();
-        *self.origin.lock().unwrap() = Origin { peer, author };
-        state.doc().transact_mut().apply_update(update);
-        *self.origin.lock().unwrap() = Origin::default();
-        true
+        let (Some(trial), Some(update)) = (decode(update), decode(update)) else { return false };
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        {
+            let mut shadow = self.shadow.lock().unwrap_or_else(PoisonError::into_inner);
+            if !try_apply(&shadow, trial) {
+                tracing::warn!(page_id = %self.page_id, peer, "live document update refused (malformed)");
+                // The shadow may be half-changed, or still borrowed by
+                // the transaction left behind: start it again.
+                match copy_of(state.doc()) {
+                    Ok(copy) => *shadow = copy,
+                    Err(e) => tracing::error!(page_id = %self.page_id, "shadow rebuild failed: {e:?}"),
+                }
+                return false;
+            }
+        }
+        *self.origin.lock().unwrap_or_else(PoisonError::into_inner) = Origin { peer, author, shadowed: true };
+        let applied = try_apply(state.doc(), update);
+        *self.origin.lock().unwrap_or_else(PoisonError::into_inner) = Origin::default();
+        if !applied {
+            // Cannot happen (the shadow holds the same state), and would
+            // leave the document unusable: disconnect everyone; the
+            // next opening reloads what is stored.
+            tracing::error!(page_id = %self.page_id, "live document refused an update its shadow took");
+            self.close();
+        }
+        applied
     }
 
     /// Make the document hold `nodes` (see the module doc).
     fn patch_body(&self, author: Uuid, nodes: &[Json]) {
-        let state = self.state.lock().unwrap();
-        *self.origin.lock().unwrap() = Origin { peer: SERVER_ORIGIN, author: Some(author) };
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        *self.origin.lock().unwrap_or_else(PoisonError::into_inner) = Origin { peer: SERVER_ORIGIN, author: Some(author), shadowed: false };
         {
             let mut txn = state.doc().transact_mut();
             convert::patch_body(&mut txn, &self.root, nodes);
         }
-        *self.origin.lock().unwrap() = Origin::default();
+        *self.origin.lock().unwrap_or_else(PoisonError::into_inner) = Origin::default();
     }
 
     /// The body as the document holds it now.
     #[allow(dead_code)] // integration tests
     pub fn body(&self) -> Vec<Json> {
-        let state = self.state.lock().unwrap();
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let txn = state.doc().transact();
         convert::read_body(&txn, &self.root)
     }
 
     fn pending_is_empty(&self) -> bool {
-        self.pending.lock().unwrap().updates.is_empty()
+        self.pending.lock().unwrap_or_else(PoisonError::into_inner).updates.is_empty()
     }
 
     fn is_closed(&self) -> bool {
@@ -452,8 +532,8 @@ impl Room {
         // Taken together under the document lock: the derived body is
         // exactly the state of the updates being stored.
         let (updates, authors, body, full) = {
-            let state = self.state.lock().unwrap();
-            let mut pending = self.pending.lock().unwrap();
+            let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
             if pending.updates.is_empty() {
                 return Ok(());
             }
@@ -467,7 +547,7 @@ impl Room {
             Ok(()) => Ok(()),
             Err(e) => {
                 // Put them back in front of anything newer.
-                let mut pending = self.pending.lock().unwrap();
+                let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
                 let newer = std::mem::replace(&mut pending.updates, updates);
                 pending.updates.extend(newer);
                 for a in authors {
@@ -532,7 +612,7 @@ where
     let mut my_clients: HashSet<u64> = HashSet::new();
 
     let opening = {
-        let state = room.state.lock().unwrap();
+        let state = room.state.lock().unwrap_or_else(PoisonError::into_inner);
         let sv = state.doc().transact().state_vector();
         let mut msgs = vec![Message::Sync(SyncMessage::SyncStep1(sv)).encode_v1()];
         if let Ok(update) = state.update()
@@ -557,7 +637,7 @@ where
                 let Ok(msg) = Message::decode_v1(&bytes) else { break };
                 let reply = match msg {
                     Message::Sync(SyncMessage::SyncStep1(sv)) => {
-                        let state = room.state.lock().unwrap();
+                        let state = room.state.lock().unwrap_or_else(PoisonError::into_inner);
                         let update = state.doc().transact().encode_state_as_update_v1(&sv);
                         Some(Message::Sync(SyncMessage::SyncStep2(update)).encode_v1())
                     }
@@ -578,7 +658,7 @@ where
                         None
                     }
                     Message::AwarenessQuery => {
-                        let state = room.state.lock().unwrap();
+                        let state = room.state.lock().unwrap_or_else(PoisonError::into_inner);
                         state.update().ok().map(|u| Message::Awareness(u).encode_v1())
                     }
                     Message::Auth(_) | Message::Custom(..) => None,
@@ -613,7 +693,7 @@ where
 
 fn apply_awareness(room: &Room, update: AwarenessUpdate) {
     let clients: Vec<u64> = update.clients.keys().copied().collect();
-    let mut state = room.state.lock().unwrap();
+    let mut state = room.state.lock().unwrap_or_else(PoisonError::into_inner);
     if state.apply_update(update).is_err() {
         return;
     }
@@ -633,7 +713,7 @@ fn remove_awareness(room: &Room, from: u64, clients: &HashSet<u64>) {
     if clients.is_empty() {
         return;
     }
-    let mut state = room.state.lock().unwrap();
+    let mut state = room.state.lock().unwrap_or_else(PoisonError::into_inner);
     for client in clients {
         state.remove_state(*client);
     }
