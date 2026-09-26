@@ -759,7 +759,7 @@ async fn gql_share_token_context_returns_anchor_for_guest() {
         .expect("some");
     let schema = build_test_schema(pool, graph);
     let req = async_graphql::Request::new("query { shareTokenContext { objectId blockType scopedBlocks } }")
-        .data::<Option<CallerIdentity>>(Some(guest));
+        .data(guest);
     let res = schema.execute(req).await;
     assert!(res.errors.is_empty(), "errors: {:?}", res.errors);
     let data = res.data.into_json().unwrap();
@@ -772,9 +772,8 @@ async fn gql_share_token_context_non_guest_errors() {
     let Some(pool) = setup_pool().await else { return };
     let graph = std::sync::Arc::new(PermissionGraph::empty());
     let schema = build_test_schema(pool, graph);
-    // No caller (None) → require_caller errors.
-    let req = async_graphql::Request::new("query { shareTokenContext { objectId } }")
-        .data::<Option<CallerIdentity>>(None);
+    // No caller in the context → require_caller errors.
+    let req = async_graphql::Request::new("query { shareTokenContext { objectId } }");
     let res = schema.execute(req).await;
     assert!(!res.errors.is_empty(), "non-guest must error");
 }
@@ -788,7 +787,7 @@ async fn gql_block_guest_in_scope_returns_block() {
     let guest = guest_identity(Uuid::new_v4(), vec![block], 3600);
     let schema = build_test_schema(pool, graph);
     let req = async_graphql::Request::new(format!("query {{ block(id: \"{block}\") {{ id type }} }}"))
-        .data::<Option<CallerIdentity>>(Some(guest));
+        .data(guest);
     let res = schema.execute(req).await;
     assert!(res.errors.is_empty(), "errors: {:?}", res.errors);
     let data = res.data.into_json().unwrap();
@@ -807,7 +806,7 @@ async fn gql_block_guest_out_of_scope_returns_not_found() {
     let schema = build_test_schema(pool, graph);
     let req =
         async_graphql::Request::new(format!("query {{ block(id: \"{out_scope}\") {{ id }} }}"))
-            .data::<Option<CallerIdentity>>(Some(guest));
+            .data(guest);
     let res = schema.execute(req).await;
     assert!(!res.errors.is_empty(), "out-of-scope block must 404 for guest");
 }
@@ -825,7 +824,7 @@ async fn gql_blocks_by_ids_guest_filters_out_of_scope() {
     let req = async_graphql::Request::new(format!(
         "query {{ blocksByIds(ids: [\"{in_scope}\", \"{out_scope}\"]) {{ id }} }}"
     ))
-    .data::<Option<CallerIdentity>>(Some(guest));
+    .data(guest);
     let res = schema.execute(req).await;
     assert!(res.errors.is_empty(), "errors: {:?}", res.errors);
     let data = res.data.into_json().unwrap();

@@ -356,7 +356,7 @@ async fn graphql_block_query_returns_collection_schema() {
     );
 
     let request = async_graphql::Request::new(query)
-        .data::<Option<devotion_back::services::auth::CallerIdentity>>(Some(common::test_user()));
+        .data(common::test_user());
     let response = schema.execute(request).await;
     assert!(
         response.errors.is_empty(),

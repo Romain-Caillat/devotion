@@ -592,16 +592,12 @@ async fn cli_restore(
 
 async fn graphql_handler(
     schema: axum::Extension<api::graphql::DevotionSchema>,
-    caller: Option<axum::Extension<services::auth::CallerIdentity>>,
+    axum::Extension(caller): axum::Extension<services::auth::CallerIdentity>,
     req: async_graphql_axum::GraphQLRequest,
 ) -> async_graphql_axum::GraphQLResponse {
-    // Story 4.3 — bridge the axum `CallerIdentity` extension (mounted
-    // by Story 4.1's loose middleware) into the GraphQL request as
-    // `Option<CallerIdentity>` context data so resolvers can read it.
-    let mut req = req.into_inner();
-    let caller_opt: Option<services::auth::CallerIdentity> = caller.map(|axum::Extension(c)| c);
-    req = req.data::<Option<services::auth::CallerIdentity>>(caller_opt);
-    schema.execute(req).await.into()
+    // Bridge the `CallerIdentity` the auth middleware attached into the
+    // GraphQL request context so resolvers can read it.
+    schema.execute(req.into_inner().data(caller)).await.into()
 }
 
 /// Subscriptions: the middleware authenticated the upgrade request
@@ -609,17 +605,16 @@ async fn graphql_handler(
 /// same way `graphql_handler` does, so `blockChanged` can filter events.
 async fn graphql_ws_handler(
     schema: axum::Extension<api::graphql::DevotionSchema>,
-    caller: Option<axum::Extension<services::auth::CallerIdentity>>,
+    axum::Extension(caller): axum::Extension<services::auth::CallerIdentity>,
     protocol: async_graphql_axum::GraphQLProtocol,
     upgrade: axum::extract::WebSocketUpgrade,
 ) -> axum::response::Response {
-    let caller_opt: Option<services::auth::CallerIdentity> = caller.map(|axum::Extension(c)| c);
     let schema = schema.0.clone();
     upgrade
         .protocols(async_graphql::http::ALL_WEBSOCKET_PROTOCOLS)
         .on_upgrade(move |stream| {
             let mut data = async_graphql::Data::default();
-            data.insert(caller_opt);
+            data.insert(caller);
             async_graphql_axum::GraphQLWebSocket::new(stream, schema, protocol)
                 .with_data(data)
                 .serve()

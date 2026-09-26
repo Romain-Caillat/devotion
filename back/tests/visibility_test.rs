@@ -62,7 +62,7 @@ async fn gql(pool: &PgPool, who: &CallerIdentity, query: &str) -> async_graphql:
     let (tx, _rx) = tokio::sync::broadcast::channel(16);
     let schema = devotion_back::api::graphql::build_schema(pool.clone(), tx, graph);
     schema
-        .execute(async_graphql::Request::new(query).data::<Option<CallerIdentity>>(Some(who.clone())))
+        .execute(async_graphql::Request::new(query).data(who.clone()))
         .await
 }
 
