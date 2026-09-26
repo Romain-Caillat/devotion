@@ -591,3 +591,24 @@ async fn asking_is_throttled_per_account_and_per_address() {
 fn rand_octet() -> u8 {
     (Uuid::new_v4().as_u128() % 250) as u8 + 1
 }
+
+#[tokio::test]
+async fn a_refused_new_passkey_is_a_403_not_a_sign_out() {
+    let Some(env) = setup().await else { return };
+    let (_, email) = fresh_user(&env.pool, true).await;
+    let token = auth::login(&env.pool, KEY, &email, PASSWORD).await.expect("login").access_token;
+    let mut key = Authenticator::new();
+    let r = call(&env, As::User(&token), "POST", "/api/passkeys/options", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let credential = key.create(&r.body["data"]["options"]);
+
+    // A 401 here would make the app drop a perfectly valid session.
+    let bad = json!({ "ceremonyId": "made-up", "credential": credential, "name": "Laptop" });
+    let res = call(&env, As::User(&token), "POST", "/api/passkeys", Some(bad)).await;
+    assert_eq!(res.status, StatusCode::FORBIDDEN);
+    assert_eq!(res.body["error"]["code"], "INVALID_PASSKEY");
+
+    let good = json!({ "ceremonyId": r.body["data"]["ceremonyId"], "credential": credential, "name": "Laptop" });
+    let res = call(&env, As::User(&token), "POST", "/api/passkeys", Some(good)).await;
+    assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
+}

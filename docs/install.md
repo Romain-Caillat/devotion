@@ -73,8 +73,13 @@ The setup screen does not appear: an account already exists.
 ## 3. Create the owner account
 
 Open the setup link. The setup code is already filled in. Enter your
-email and a password (8 characters minimum; a long passphrase is better),
-then confirm. You are signed in.
+email, then create a passkey when the browser asks (Face ID, Touch ID,
+Windows Hello or a security key such as a YubiKey). There is no password.
+You are signed in, and this browser is your first trusted device.
+
+- Passkeys only work on `https://` addresses (or `localhost`), and they
+  are bound to the server's address: see [passkeys](passkeys.md). A
+  plain `http://192.168.x.y` address cannot create the owner.
 
 - The setup screen only works while there is no account at all. Once the
   owner exists it disappears for good, whatever the code.

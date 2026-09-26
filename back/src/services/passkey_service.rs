@@ -322,13 +322,16 @@ pub async fn finish_registration(
 ) -> Result<PasskeyView, AppError> {
     let webauthn = state.webauthn()?;
     let name = clean_name(name)?;
+    // A signed-in caller: a refused answer is a 403, never a 401, which
+    // the client would read as an expired session and sign out.
+    let refused = || AppError::Forbidden("INVALID_PASSKEY".into());
     let reg = match state.take(ceremony_id) {
         Some(CeremonyKind::Register { user_id: owner, state }) if owner == user_id => state,
-        _ => return Err(invalid_passkey()),
+        _ => return Err(refused()),
     };
     let passkey = webauthn.finish_passkey_registration(credential, &reg).map_err(|e| {
         tracing::info!("passkey registration refused: {e}");
-        invalid_passkey()
+        refused()
     })?;
     let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
     let row = insert_passkey_in_tx(&mut tx, user_id, &passkey, &name).await?;
