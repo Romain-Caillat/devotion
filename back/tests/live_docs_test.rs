@@ -17,7 +17,8 @@ use sqlx::PgPool;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
-use yrs::sync::{Message, SyncMessage};
+use yrs::sync::awareness::AwarenessUpdateEntry;
+use yrs::sync::{AwarenessUpdate, Message, SyncMessage};
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
 use yrs::{Doc, ReadTxn, StateVector, Transact, Update};
@@ -81,6 +82,8 @@ struct Conn {
     task: JoinHandle<()>,
     /// Set when the server hung up on us.
     closed: bool,
+    /// Awareness (cursor) messages received.
+    awareness: usize,
 }
 
 impl Client {
@@ -104,7 +107,7 @@ impl Client {
         // Like y-websocket on open: our state vector first.
         let sv = self.doc.transact().state_vector();
         to_server.send(Ok(Message::Sync(SyncMessage::SyncStep1(sv)).encode_v1())).unwrap();
-        self.conn = Some(Conn { to_server, from_server, task, closed: false });
+        self.conn = Some(Conn { to_server, from_server, task, closed: false, awareness: 0 });
     }
 
     /// Close the connection cleanly (the tab goes offline).
@@ -140,10 +143,23 @@ impl Client {
                     Message::Sync(SyncMessage::SyncStep2(u) | SyncMessage::Update(u)) => {
                         self.doc.transact_mut().apply_update(Update::decode_v1(&u).unwrap());
                     }
+                    Message::Awareness(_) => conn.awareness += 1,
                     _ => {}
                 },
             }
         }
+    }
+
+    /// Announce our cursor, like the browser does every 15 s.
+    fn send_awareness(&self, client_id: u64, clock: u32) {
+        let mut clients = std::collections::HashMap::new();
+        clients.insert(client_id, AwarenessUpdateEntry { clock, json: "{\"user\":{}}".into() });
+        let msg = Message::Awareness(AwarenessUpdate { clients }).encode_v1();
+        let _ = self.conn.as_ref().unwrap().to_server.send(Ok(msg));
+    }
+
+    fn awareness_received(&self) -> usize {
+        self.conn.as_ref().map_or(0, |c| c.awareness)
     }
 
     fn server_closed(&self) -> bool {
@@ -480,4 +496,51 @@ async fn deleting_the_page_for_good_disconnects_its_editors() {
     assert!(a.server_closed());
     a.disconnect().await;
     assert!(!docs.is_open(page));
+}
+
+#[tokio::test]
+async fn a_lone_editor_hears_its_own_cursor_back_and_stays_connected() {
+    // y-websocket drops a socket that received nothing for 30 s; the
+    // echo of its own 15 s cursor renewal is what a lone editor gets.
+    let Some((pool, graph, owner, page)) = setup(&[p("solo")]).await else { return };
+    let docs = Arc::new(LiveDocs::new(config()));
+    let mut a = Client::new();
+    a.connect(&docs, &pool, page, peer(&graph, owner));
+    a.settle().await;
+    let before = a.awareness_received();
+    a.send_awareness(4242, 1);
+    a.settle().await;
+    a.send_awareness(4242, 2);
+    a.settle().await;
+    assert_eq!(a.awareness_received(), before + 2);
+    assert!(!a.server_closed());
+    a.disconnect().await;
+}
+
+#[tokio::test]
+async fn typing_into_a_trashed_page_is_there_again_after_restore() {
+    let Some((pool, graph, owner, page)) = setup(&[p("draft")]).await else { return };
+    let docs = Arc::new(LiveDocs::new(config()));
+    let mut a = Client::new();
+    a.connect(&docs, &pool, page, peer(&graph, owner));
+    a.settle().await;
+    a.disconnect().await;
+
+    block_service::delete_block(&pool, page).await.unwrap();
+    // An editor cut off by the trash keeps typing locally; its copy is
+    // merged once the page is back.
+    a.edit(&[p("draft"), p("typed while it was trashed")]);
+    let room = docs.join(&pool, page).await;
+    assert!(room.is_err(), "a trashed page opens for nobody");
+    let restored = LiveDocs::new(config());
+    block_service::restore_page(&pool, page, &graph).await.unwrap();
+    restored.push_update(&pool, page, &a.state(), owner).await.unwrap();
+    let merged = json!([p("draft"), p("typed while it was trashed")]);
+    assert_eq!(stored_body(&pool, page).await, merged);
+
+    let mut b = Client::new();
+    b.connect(&Arc::new(LiveDocs::new(config())), &pool, page, peer(&graph, owner));
+    b.settle().await;
+    b.disconnect().await;
+    assert_eq!(json!(b.body()), merged);
 }

@@ -155,11 +155,7 @@ values with `serializeField`: JSONB reorders keys, plain
 `JSON.stringify` reports false conflicts. A body goes through the
 queue only when no live session runs (`liveBody.contentSaveMode`).
 
-**A page body with a live document has one write source: that
-document, held by the server** (`services/live_doc_service.rs`,
-migration 032). `properties.content` is derived from it; REST body
-writes are patched into it; the client never seeds it and never sends
-the same edits as both Yjs updates and a REST body (that doubles text).
+**A page body with a live document has one write source, that server-held document (`live_doc_service.rs`): `content` is derived from it, REST body writes are patched into it, and the client never seeds it nor sends the same edits both as Yjs and as REST (that doubles text).**
 
 ### Computed columns are never stored, and are computed per reader
 

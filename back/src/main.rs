@@ -355,7 +355,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // merged into the page's live document and stored at once.
         .route(
             "/api/blocks/{id}/live-state",
-            post(api::rest::blocks::push_live_state),
+            post(api::rest::blocks::push_live_state)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
         )
         // editor/restore-page-history — a page's versions (read-only;
         // restoring goes through the ordinary PATCH).

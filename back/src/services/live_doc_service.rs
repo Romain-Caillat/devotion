@@ -574,7 +574,7 @@ where
                     }
                     Message::Awareness(update) => {
                         my_clients.extend(update.clients.keys().copied());
-                        apply_awareness(room, id, update);
+                        apply_awareness(room, update);
                         None
                     }
                     Message::AwarenessQuery => {
@@ -611,14 +611,20 @@ where
     remove_awareness(room, id, &my_clients);
 }
 
-fn apply_awareness(room: &Room, from: u64, update: AwarenessUpdate) {
+fn apply_awareness(room: &Room, update: AwarenessUpdate) {
     let clients: Vec<u64> = update.clients.keys().copied().collect();
     let mut state = room.state.lock().unwrap();
     if state.apply_update(update).is_err() {
         return;
     }
+    // Echoed to the sender too: y-websocket reconnects after 30 s
+    // without a message, and a lone editor's awareness renewal (every
+    // 15 s) coming back is what keeps its socket alive.
     if let Ok(update) = state.update_with_clients(clients) {
-        let _ = room.out.send(Outgoing { from, msg: Arc::new(Message::Awareness(update).encode_v1()) });
+        let _ = room.out.send(Outgoing {
+            from: SERVER_ORIGIN,
+            msg: Arc::new(Message::Awareness(update).encode_v1()),
+        });
     }
 }
 

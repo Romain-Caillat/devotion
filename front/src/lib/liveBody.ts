@@ -89,7 +89,8 @@ export function clearOfflineState(pageId: string): void {
  *  longer writable. Auth expiry, timeouts and rate limits are retried. */
 function isPermanent(err: unknown): boolean {
   const status = (err as Partial<ApiError> | null)?.status
-  return typeof status === 'number' && status >= 400 && status < 500 && ![401, 408, 429].includes(status)
+  // 413 (too large) is not the page being gone: keep the copy.
+  return typeof status === 'number' && status >= 400 && status < 500 && ![401, 408, 413, 429].includes(status)
 }
 
 /** Browsers refuse `keepalive` bodies past ~64 KB. */
