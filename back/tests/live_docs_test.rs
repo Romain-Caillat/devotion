@@ -84,6 +84,10 @@ struct Conn {
     closed: bool,
     /// Awareness (cursor) messages received.
     awareness: usize,
+    /// The server answered our opening state vector: we hold its
+    /// document. Until then a quiet socket is a slow server, not a
+    /// settled one (the real editor stays read-only until this point).
+    synced: bool,
 }
 
 impl Client {
@@ -107,7 +111,7 @@ impl Client {
         // Like y-websocket on open: our state vector first.
         let sv = self.doc.transact().state_vector();
         to_server.send(Ok(Message::Sync(SyncMessage::SyncStep1(sv)).encode_v1())).unwrap();
-        self.conn = Some(Conn { to_server, from_server, task, closed: false, awareness: 0 });
+        self.conn = Some(Conn { to_server, from_server, task, closed: false, awareness: 0, synced: false });
     }
 
     /// Close the connection cleanly (the tab goes offline).
@@ -125,11 +129,15 @@ impl Client {
         }
     }
 
-    /// Handle everything the server sends until it goes quiet.
+    /// Handle everything the server sends until it goes quiet, never
+    /// before the first sync (a loaded machine can take longer than the
+    /// quiet window to answer).
     async fn settle(&mut self) {
         let Some(conn) = self.conn.as_mut() else { return };
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
         loop {
-            match tokio::time::timeout(Duration::from_millis(150), conn.from_server.recv()).await {
+            match tokio::time::timeout(Duration::from_millis(300), conn.from_server.recv()).await {
+                Err(_) if !conn.synced && tokio::time::Instant::now() < deadline => continue,
                 Err(_) => return,
                 Ok(None) => {
                     conn.closed = true;
@@ -140,7 +148,11 @@ impl Client {
                         let diff = self.doc.transact().encode_state_as_update_v1(&sv);
                         let _ = conn.to_server.send(Ok(Message::Sync(SyncMessage::SyncStep2(diff)).encode_v1()));
                     }
-                    Message::Sync(SyncMessage::SyncStep2(u) | SyncMessage::Update(u)) => {
+                    Message::Sync(SyncMessage::SyncStep2(u)) => {
+                        self.doc.transact_mut().apply_update(Update::decode_v1(&u).unwrap());
+                        conn.synced = true;
+                    }
+                    Message::Sync(SyncMessage::Update(u)) => {
                         self.doc.transact_mut().apply_update(Update::decode_v1(&u).unwrap());
                     }
                     Message::Awareness(_) => conn.awareness += 1,
