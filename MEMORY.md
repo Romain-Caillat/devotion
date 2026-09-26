@@ -106,7 +106,7 @@ role* on a mutation (grant/revoke/share).
 Session tokens and share tokens are stored as **HMAC-SHA256** hashes
 (key from `DEVOTION_TOKEN_HMAC_KEY`; per-process random + warning if
 absent). A database dump must never yield a usable token.
-There are no passwords: pairing codes, recovery links, CalDAV app
+There are no user-chosen passwords: pairing codes, recovery links, CalDAV app
 passwords and new-device request secrets are random and stored as the
 same HMAC; passkeys store only public keys.
 A token minted outside the server process (`devotion-server recover`) must refuse without `DEVOTION_TOKEN_HMAC_KEY`: each process's fallback key is random, so the server would never recognise it.
@@ -116,6 +116,9 @@ A token minted outside the server process (`devotion-server recover`) must refus
 Passkey sign-in names no account (the authenticator says whose
 credential it is). Asking a trusted device answers an unknown email
 exactly like a known one, with a request that can never be approved.
+
+### The approver types the new device's number
+
 The approving device never receives the new device's number: it types
 it to get the step-up challenge (four digits, three misses per request,
 counted under the row lock). Sending it back would make typing theatre.

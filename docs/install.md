@@ -456,6 +456,14 @@ every `DEVOTION_TLS_RELOAD_SECONDS`, 300 by default). A pair that does
 not load (a key that does not match) is ignored: the previous
 certificate keeps being served.
 
+To check which certificate is actually served, from a device on
+NetBird (the date must move forward after a renewal has been copied):
+
+```bash
+openssl s_client -connect 100.x.y.z:443 -servername devotion.example.org </dev/null 2>/dev/null \
+  | openssl x509 -noout -enddate
+```
+
 ### 4. Listen on the NetBird address only
 
 Copy `deploy/compose.netbird.example.yml` next to `docker-compose.yml`
