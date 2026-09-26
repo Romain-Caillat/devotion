@@ -7,6 +7,7 @@ pub mod blocks;
 pub mod collections;
 pub mod devices;
 pub mod export;
+pub mod external_calendars;
 pub mod files;
 pub mod global_query;
 pub mod health;

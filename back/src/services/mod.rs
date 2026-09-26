@@ -9,6 +9,7 @@ pub mod compute_service;
 pub mod device_service;
 pub mod export_markdown;
 pub mod export_service;
+pub mod external_calendar_service;
 pub mod file_service;
 pub mod file_url_service;
 pub mod history_service;

@@ -2,6 +2,7 @@ pub mod app_passwords;
 pub mod audit;
 pub mod blocks;
 pub mod devices;
+pub mod external_calendars;
 pub mod files;
 pub mod imports;
 pub mod permissions;
