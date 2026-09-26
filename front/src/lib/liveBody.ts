@@ -13,8 +13,9 @@
  *
  * Edits made while disconnected live in the editor's document and are
  * sent when the socket comes back. So that they also survive a tab
- * closed offline, the document is mirrored in localStorage (per user,
- * per page) until the server confirms it has it.
+ * closed offline, or a socket that died without noticing, the document
+ * is mirrored in localStorage (per user, per page) until a REST push is
+ * answered (`liveSession.ts` tracks which edits are confirmed).
  */
 import * as Y from 'yjs'
 import { pushLiveState, type ApiError } from './api'
@@ -122,7 +123,25 @@ export async function pushState(
   }
 }
 
-/** Send every document a previous session could not deliver. */
+/** Pages with an editor open: that editor owns their local copy. */
+const livePages = new Map<string, number>()
+
+/** An editor is open on `pageId`; call the result when it closes. */
+export function markPageLive(pageId: string): () => void {
+  livePages.set(pageId, (livePages.get(pageId) ?? 0) + 1)
+  let done = false
+  return () => {
+    if (done) return
+    done = true
+    const n = (livePages.get(pageId) ?? 1) - 1
+    if (n > 0) livePages.set(pageId, n)
+    else livePages.delete(pageId)
+  }
+}
+
+/** Send every document a previous session could not deliver. Pages
+ *  open in an editor are left to it: clearing their copy here could
+ *  drop edits typed while the push was in flight. */
 export async function replayOfflineStates(): Promise<void> {
   if (!liveUser) return
   const prefix = `${PREFIX}${liveUser}:`
@@ -138,6 +157,7 @@ export async function replayOfflineStates(): Promise<void> {
   await Promise.all(
     keys.map(async (k) => {
       const pageId = k.slice(prefix.length)
+      if (livePages.has(pageId)) return
       const update = readOfflineState(pageId)
       if (!update) return
       try {
@@ -160,6 +180,7 @@ export function setLiveBodyUser(id: string | null): void {
 /** Test-only. */
 export function resetLiveBodyForTests(): void {
   liveUser = null
+  livePages.clear()
 }
 
 if (typeof window !== 'undefined') {

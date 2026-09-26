@@ -80,6 +80,11 @@ export class DevotionWebsocketProvider {
     })
   }
 
+  /** y-websocket applies what the server sends with itself as origin. */
+  isRemoteOrigin(origin: unknown): boolean {
+    return origin === this.ws
+  }
+
   get isConnected(): boolean {
     return this.ws.wsconnected
   }

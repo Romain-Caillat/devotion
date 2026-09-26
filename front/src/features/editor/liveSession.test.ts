@@ -23,6 +23,9 @@ class FakeProvider {
     this.callbacks = callbacks
   }
   connect() {}
+  isRemoteOrigin(origin: unknown) {
+    return origin === this
+  }
   destroy() {
     this.destroyed = true
     this.isConnected = false
@@ -130,14 +133,86 @@ describe('LiveSession — the editor and the server-held document', () => {
     await vi.waitFor(() => expect(readOfflineState('p1')).toBeNull())
   })
 
-  it('does not keep a local copy of edits the server hears live', async () => {
-    const s = setup()
+  it('keeps live edits locally until the server confirms them, even on a socket that looks connected', async () => {
+    const s = setup('abc')
     s.session.start()
     s.provider().sync()
     await flushPromises()
-    s.doc.getText('content').insert(0, 'online ')
+    // The socket died without noticing: it still says connected.
+    mockPush.mockRejectedValue(new TypeError('Failed to fetch'))
+    s.doc.getText('content').insert(3, ' lost?')
+    expect(readOfflineState('p1')).not.toBeNull()
+
+    window.dispatchEvent(new Event('pagehide'))
+    expect(mockPush).toHaveBeenCalledWith('p1', expect.any(Uint8Array), { keepalive: true })
+    s.session.destroy()
+    await flushPromises()
+    const kept = new Y.Doc()
+    Y.applyUpdate(kept, readOfflineState('p1')!)
+    expect(kept.getText('content').toString()).toBe('abc lost?')
+  })
+
+  it('pushes unconfirmed edits when the editor closes, then drops the copy', async () => {
+    const s = setup('abc')
+    s.session.start()
+    s.provider().sync()
+    await flushPromises()
+    s.doc.getText('content').insert(3, 'd')
+    s.session.destroy()
+    await vi.waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(readOfflineState('p1')).toBeNull())
+  })
+
+  it('does not count what others type as an unsaved edit', async () => {
+    const s = setup('abc')
+    s.session.start()
+    s.provider().sync()
+    await flushPromises()
+    s.server.getText('content').insert(0, 'from B ')
+    Y.applyUpdate(s.doc, Y.encodeStateAsUpdate(s.server), s.provider())
     expect(readOfflineState('p1')).toBeNull()
+    s.session.destroy()
+    await flushPromises()
     expect(mockPush).not.toHaveBeenCalled()
+  })
+
+  it('keeps the copy for edits typed while a push was in flight', async () => {
+    const s = setup('abc')
+    s.session.start()
+    s.provider().sync()
+    await flushPromises()
+    let answer!: () => void
+    mockPush.mockReturnValueOnce(new Promise<void>((r) => (answer = r)))
+    s.doc.getText('content').insert(3, 'd')
+    const flushed = s.session.flush()
+    await flushPromises()
+    s.doc.getText('content').insert(4, 'e')
+    answer()
+    expect(await flushed).toBe(true)
+    const kept = new Y.Doc()
+    Y.applyUpdate(kept, readOfflineState('p1')!)
+    expect(kept.getText('content').toString()).toBe('abcde')
+  })
+
+  it('flush waits for the connection instead of reporting a save it did not make', async () => {
+    const s = setup()
+    s.session.start()
+    s.doc.getText('content').insert(0, 'restored ')
+    const flushed = s.session.flush()
+    await vi.advanceTimersByTimeAsync(1_001)
+    // Fallback: nothing was stored live; the caller saves over REST.
+    expect(await flushed).toBe(false)
+    expect(mockPush).not.toHaveBeenCalled()
+    expect(await s.session.whenSettled()).toBe('fallback')
+  })
+
+  it('flush during connecting stores once the editor is live', async () => {
+    const s = setup()
+    s.session.start()
+    const flushed = s.session.flush()
+    s.provider().sync()
+    expect(await flushed).toBe(true)
+    expect(mockPush).toHaveBeenCalledTimes(1)
   })
 
   it('flush stores everything the editor holds, and keeps it locally when offline', async () => {
