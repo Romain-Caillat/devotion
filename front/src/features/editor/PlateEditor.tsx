@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Plate, usePlateEditor } from 'platejs/react';
 import { MarkdownPlugin } from '@platejs/markdown';
 import type { Value } from 'platejs';
@@ -6,7 +6,9 @@ import type { Value } from 'platejs';
 import { Editor, EditorContainer } from '@/components/ui/editor';
 import { flush, queueSave, serializeField } from '@/lib/saveQueue';
 import { DevotionEditorKit } from './plate-editor-kit';
-import { YjsPlugin, buildProviderConfig } from './CollabKit';
+import { YjsPlugin, createLiveProvider } from './CollabKit';
+import { LiveSession, type LiveMode } from './liveSession';
+import { contentSaveMode } from '@/lib/liveBody';
 import { FileScopeProvider } from '@/lib/fileUrls';
 
 /** Hint on a blank page: the slash menu is the way to every block type. */
@@ -19,14 +21,17 @@ const EMPTY_VALUE: Value = [
 export interface PlateEditorHandle {
   serializeMarkdown: () => string
   serializeHtml: () => string
-  replaceWithMarkdown: (markdown: string) => void
-  replaceWithHtml: (html: string) => void
+  /** The body replacements wait, while the live document connects,
+   *  until the editor holds it: made earlier, they would be overwritten
+   *  by the server's copy when it arrives. */
+  replaceWithMarkdown: (markdown: string) => Promise<void>
+  replaceWithHtml: (html: string) => Promise<void>
   /**
    * Replace the whole body with `value` as an ordinary edit: peers in
    * the live-editing room receive it and it is saved like typing.
    * Used to restore an earlier version of the page.
    */
-  replaceWithValue: (value: Value) => void
+  replaceWithValue: (value: Value) => Promise<void>
   /**
    * Forces an immediate save of the current body, bypassing the 500ms
    * autosave debounce. Unmounting already flushes; this is for callers
@@ -53,20 +58,32 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
 
     // YjsPlugin is disabled in tests (Vitest / jsdom): setting up a real
     // WebSocket handshake under jsdom is brittle and orthogonal to what we
-    // test. When collab is enabled we pass an empty value and let
-    // `yjs.init()` hydrate from the Y.Doc (seeded with `initialContent` on
-    // first connect).
+    // test (`liveSession.test.ts` covers the session on a fake socket).
     // Story 4.4 — collab (and its WS persistence) is disabled on the
     // read-only guest surface: a guest must never open a write channel.
-    // The editor hydrates directly from `initialContent` instead.
     const collabEnabled = !import.meta.env.VITEST && !readOnly
+    // editor/anchor-live-editing-server-side — until the live document
+    // is attached the editor shows the body loaded over REST, read-only.
+    const [liveMode, setLiveMode] = useState<LiveMode>(collabEnabled ? 'connecting' : 'fallback')
+    const saveMode = contentSaveMode({ collab: collabEnabled && liveMode !== 'fallback', readOnly })
+    const saveModeRef = useRef(saveMode)
+    saveModeRef.current = saveMode
+    const sessionRef = useRef<LiveSession | null>(null)
+    /** Run `change` once the editor holds the page's live document (at
+     *  once when it already does, or when live editing is off). */
+    const whenEditable = (change: () => void): Promise<void> => {
+      const session = sessionRef.current
+      if (!session || session.getMode() !== 'connecting') {
+        change()
+        return Promise.resolve()
+      }
+      return session.whenSettled().then(() => {
+        if (sessionRef.current === session) change()
+      })
+    }
     const editor = usePlateEditor({
       plugins: DevotionEditorKit,
-      value: collabEnabled
-        ? EMPTY_VALUE
-        : initialContent && initialContent.length > 0
-          ? initialContent
-          : EMPTY_VALUE,
+      value: initialContent && initialContent.length > 0 ? initialContent : EMPTY_VALUE,
     });
 
     // Set initial saved state
@@ -74,62 +91,52 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
       lastSavedRef.current = JSON.stringify(initialContent ?? []);
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Serialized init/destroy chain for YjsPlugin — avoids races in
-    // StrictMode (which double-invokes effects in dev) and on page
-    // navigation. Each effect enqueues its init or destroy after any
-    // pending operation so they run in strict order, never concurrently.
-    //
-    // Without serialization, React would:
-    //   1. run mount1 effect → init1() starts (async, pending)
-    //   2. run mount1 cleanup → destroy() fires while init1 is still
-    //      attaching observers → yjs warns about missing listeners
-    //   3. run mount2 effect → init2() fires on a half-connected editor
-    //      → "Doc already connected" error
-    //
-    // The chain ensures init1 fully completes before destroy1 starts,
-    // and destroy1 fully completes before init2 starts.
-    const opChainRef = useRef<Promise<void>>(Promise.resolve())
-
+    // The live session is created and torn down in strict order, even
+    // under StrictMode's double effects: `destroy` detaches the editor
+    // only if the session attached it, and an attach that finishes
+    // after `destroy` undoes itself.
     useEffect(() => {
-      if (!pageId) return
-      if (!collabEnabled) return
-
-      // Chain the init after any pending operation on this editor.
-      opChainRef.current = opChainRef.current.then(async () => {
-        // Configure the provider for THIS specific page. We cast because
-        // our custom 'websocket' provider type isn't in Plate's narrow
-        // DefaultYjsProviderType union.
-        editor.setOption(
-          YjsPlugin,
-          'providers',
+      if (!pageId || !collabEnabled) return
+      const { ydoc, awareness } = editor.getOptions(YjsPlugin)
+      const session = new LiveSession({
+        pageId,
+        doc: ydoc!,
+        createProvider: (callbacks) => createLiveProvider(pageId, ydoc!, awareness!, callbacks),
+        attach: async (provider) => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          [buildProviderConfig(pageId) as any],
-        )
-
-        try {
-          await editor.getApi(YjsPlugin).yjs.init({
-            id: pageId,
-            value:
-              initialContent && initialContent.length > 0
-                ? initialContent
-                : EMPTY_VALUE,
-            autoSelect: 'end',
-          })
-        } catch (err) {
-          console.error('[collab] YjsPlugin init failed:', err)
-        }
-      })
-
-      return () => {
-        // Chain the destroy after any pending init so it never fires on
-        // a half-initialized editor.
-        opChainRef.current = opChainRef.current.then(async () => {
+          editor.setOption(YjsPlugin, 'providers', [provider as any])
+          try {
+            // The document already holds the server's state: no seeding
+            // (`value: null`), no second connection (`autoConnect`).
+            await editor.getApi(YjsPlugin).yjs.init({
+              id: pageId,
+              autoConnect: false,
+              value: null,
+              autoSelect: 'end',
+            })
+          } catch (err) {
+            console.error('[collab] YjsPlugin init failed:', err)
+          }
+        },
+        detach: () => {
           try {
             editor.getApi(YjsPlugin).yjs.destroy()
           } catch {
             // editor may already be destroyed
           }
-        })
+        },
+        onModeChange: (mode) => {
+          // Now, not at the next render: a change made right after
+          // (a restore waiting for the connection) must go the new way.
+          saveModeRef.current = contentSaveMode({ collab: mode !== 'fallback', readOnly })
+          setLiveMode(mode)
+        },
+      })
+      sessionRef.current = session
+      session.start()
+      return () => {
+        session.destroy()
+        if (sessionRef.current === session) sessionRef.current = null
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [pageId])
@@ -147,30 +154,39 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
         // which requires extra setup. This is a lightweight fallback.
         return valueToHtml(editor.children as Value)
       },
-      replaceWithMarkdown: (markdown: string) => {
-        try {
-          const nodes = editor.getApi(MarkdownPlugin).markdown.deserialize(markdown)
+      replaceWithMarkdown: (markdown: string) =>
+        whenEditable(() => {
+          try {
+            const nodes = editor.getApi(MarkdownPlugin).markdown.deserialize(markdown)
+            editor.tf.reset()
+            editor.tf.insertNodes(nodes, { at: [0] })
+          } catch {
+            // swallow — UI shows toast at call site
+          }
+        }),
+      replaceWithHtml: (html: string) =>
+        whenEditable(() => {
+          const nodes = htmlToValue(html)
           editor.tf.reset()
           editor.tf.insertNodes(nodes, { at: [0] })
-        } catch {
-          // swallow — UI shows toast at call site
-        }
-      },
-      replaceWithHtml: (html: string) => {
-        const nodes = htmlToValue(html)
-        editor.tf.reset()
-        editor.tf.insertNodes(nodes, { at: [0] })
-      },
-      replaceWithValue: (value: Value) => {
-        // Node operations, not `setValue`: only operations reach the
-        // Yjs document and `onChange` (hence the save queue).
-        editor.tf.replaceNodes(value.length > 0 ? value : EMPTY_VALUE, {
-          at: [],
-          children: true,
-        })
-      },
+        }),
+      replaceWithValue: (value: Value) =>
+        whenEditable(() => {
+          // Node operations, not `setValue`: only operations reach the
+          // Yjs document and `onChange` (hence the save queue).
+          editor.tf.replaceNodes(value.length > 0 ? value : EMPTY_VALUE, {
+            at: [],
+            children: true,
+          })
+        }),
       flushSave: async () => {
-        if (readOnly) return
+        if (saveModeRef.current === 'none') return
+        const session = sessionRef.current
+        if (session && (await session.whenSettled()) === 'live') {
+          // Offline, the edits are kept locally and sent later.
+          await session.flush()
+          return
+        }
         const value = editor.children as Value
         if (JSON.stringify(value) !== lastSavedRef.current) {
           queueContent(value)
@@ -203,19 +219,23 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
     const handleChange = useCallback(
       ({ value }: { value: Value }) => {
         // Story 4.4 — never persist from the read-only guest surface.
-        if (readOnly) return;
+        // Live: the body travels as Yjs updates, never through REST.
+        if (saveModeRef.current !== 'queue') return;
         if (JSON.stringify(value) === lastSavedRef.current) return;
         queueContent(value);
       },
-      [readOnly, queueContent],
+      [queueContent],
     );
 
-    // Leaving the page sends what is pending right away.
+    // Leaving the page sends what is pending right away (REST autosave;
+    // a live session stores its own on the way out).
     useEffect(() => {
       return () => {
         void flush(pageId, 'content');
       };
     }, [pageId]);
+
+    const connecting = collabEnabled && liveMode === 'connecting';
 
     return (
       // Uploads in the body are served at addresses signed for this page.
@@ -231,15 +251,21 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
           `content-visibility`.
         */}
         <EditorContainer style={{ contain: 'layout paint' }}>
+          {connecting && (
+            <p role="status" className="px-4 pt-4 text-xs text-muted-foreground md:px-16">
+              Connecting…
+            </p>
+          )}
           <Editor
             variant="none"
             className="size-full px-4 pt-4 pb-72 text-base md:px-16"
             aria-label="Page content editor"
-            readOnly={readOnly}
+            aria-busy={connecting || undefined}
+            readOnly={readOnly || connecting}
             // Shown only while the whole page is empty; on an empty line
             // of a non-empty page BlockPlaceholderKit takes over with the
             // same hint, so the two never stack.
-            placeholder={readOnly ? undefined : EMPTY_PAGE_PLACEHOLDER}
+            placeholder={readOnly || connecting ? undefined : EMPTY_PAGE_PLACEHOLDER}
           />
         </EditorContainer>
       </Plate>

@@ -163,9 +163,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // its pending ceremonies (in memory, like the throttle).
     let passkey_state = services::passkey_service::PasskeyState::from_config(&config);
 
-    // Real-time collaboration hub — one y-sync BroadcastGroup per page
-    let collab_hub = collab::CollabHub::new();
-
     let origins: Vec<_> = config
         .allowed_origins
         .iter()
@@ -190,11 +187,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::http::header::RETRY_AFTER,
         ]);
 
-    // Sub-router for the collab WebSocket route — it needs its own state
-    // (CollabHub) distinct from the main router's PgPool state.
+    // Live-editing WebSocket; its rooms live in
+    // `services::live_doc_service::LiveDocs::global()`.
     let collab_router: Router = Router::new()
         .route("/api/collab/{page_id}", get(collab::collab_ws_handler))
-        .with_state(collab_hub);
+        .with_state(pool.clone());
 
     let app = Router::new()
         // Story 4.1 — session endpoints: refresh + logout. There is no
@@ -353,6 +350,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(api::rest::blocks::get_block)
                 .patch(api::rest::blocks::update_block)
                 .delete(api::rest::blocks::delete_block),
+        )
+        // editor/anchor-live-editing-server-side — an editor's Yjs state,
+        // merged into the page's live document and stored at once.
+        .route(
+            "/api/blocks/{id}/live-state",
+            post(api::rest::blocks::push_live_state)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
         )
         // editor/restore-page-history — a page's versions (read-only;
         // restoring goes through the ordinary PATCH).

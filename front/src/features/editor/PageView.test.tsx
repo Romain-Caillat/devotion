@@ -197,7 +197,12 @@ describe('PageView', () => {
     fireEvent.click(screen.getByRole('button', { name: /restore this version/i }))
 
     await waitFor(() => {
-      expect(mockUpdateBlock).toHaveBeenCalledWith('test-uuid-1', { content: oldContent })
+      // Sent with the body it replaces, so the server merges it in.
+      expect(mockUpdateBlock).toHaveBeenCalledWith(
+        'test-uuid-1',
+        { content: oldContent },
+        { base: { content: expect.any(Array) } },
+      )
     })
     await waitFor(
       () => expect(mockUpdateBlock).toHaveBeenCalledWith('test-uuid-1', { title: 'Yesterday' }),

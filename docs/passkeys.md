@@ -31,9 +31,12 @@ verification** (the biometric or the key's PIN, not a mere touch).
   credential it is. Works on any device, without approval (a YubiKey
   plugged into a new computer, a passkey synced by iCloud Keychain).
 - **New device, no passkey on it.** The device asks with an email and
-  shows a two-digit number. Every trusted device of that account where
-  Devotion is open shows the request with the same number. Approving
-  takes a fresh passkey check on the approving device and a choice:
+  shows a four-digit number. Every trusted device of that account where
+  Devotion is open shows the request, without the number: the owner
+  types the number read on the new device. Three wrong numbers close
+  the request (the new device can ask again); a guess wins 3 times in
+  9 000. Approving then takes a fresh passkey check on the approving
+  device and a choice:
   trusted (signs in as the owner) or restricted (sees only what is
   picked). Deny, expiry (5 minutes) or an unknown email give the new
   device nothing, and it cannot tell which. Restricted devices never

@@ -26,9 +26,9 @@ type Step =
 
 /**
  * access/sign-in-without-password — a new device without a passkey asks
- * to be let in. It shows a two-digit number; a trusted device of the
- * account where Devotion is open shows the same number and approves
- * with Face ID or a security key. Meanwhile this device keeps asking
+ * to be let in. It shows a four-digit number; on a trusted device of the
+ * account where Devotion is open, the owner types that number and
+ * approves with Face ID or a security key. Meanwhile this device keeps asking
  * with its secret. A refusal, an expiry and an unknown email all end
  * the same way: nothing, and no hint which.
  */
@@ -153,7 +153,7 @@ export function AskDeviceSignIn({
       {step.kind === 'waiting' && (
         <div className="flex flex-col items-center gap-3 text-center" data-testid="device-request-waiting">
           <p className="text-sm text-muted-foreground">
-            On your other device, approve the request only if it shows this number:
+            On your other device, type this number to let this one in:
           </p>
           <p
             className="font-mono text-6xl font-bold tracking-widest"

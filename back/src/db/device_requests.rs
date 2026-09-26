@@ -144,6 +144,36 @@ pub(crate) async fn deny_in_tx(
     Ok(())
 }
 
+/// One more wrong number typed for this request; returns the new count.
+pub(crate) async fn record_number_miss_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<i16, AppError> {
+    sqlx::query_scalar(
+        "UPDATE device_requests SET number_misses = number_misses + 1 WHERE id = $1
+         RETURNING number_misses",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|e| internal("count device request miss", e))
+}
+
+/// Close a request for good with the given status.
+pub(crate) async fn close_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    status: &str,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE device_requests SET status = $2, decided_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(status)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| internal("close device request", e))?;
+    Ok(())
+}
+
 pub(crate) async fn mark_collected_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,

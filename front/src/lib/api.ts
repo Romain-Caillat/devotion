@@ -247,7 +247,7 @@ export function finishRecoveryRequest(
 export interface DeviceSignInRequest {
   /** Kept by this browser only; collects the answer. */
   secret: string
-  /** The two-digit number the approving device shows too. */
+  /** The four-digit number to show; the approving device types it. */
   matchNumber: number
   expiresAt: string
 }
@@ -314,20 +314,24 @@ export function removePasskey(id: string): Promise<void> {
   return request<void>(`/passkeys/${id}`, { method: 'DELETE' })
 }
 
-/** A fresh passkey check for one purpose (adding a passkey, approving a request). */
+/**
+ * A fresh passkey check for one purpose. Approving a request takes the
+ * number typed from the new device's screen: a wrong one is refused
+ * (403 `WRONG_APPROVAL_NUMBER`, the last one `APPROVAL_NUMBER_EXHAUSTED`).
+ */
 export function stepUpOptions(
-  purpose: 'add_passkey' | 'approve',
-  requestId?: string,
+  ...args: ['add_passkey'] | ['approve', requestId: string, number: number]
 ): Promise<PasskeyChallenge> {
+  const [purpose, requestId, number] = args
   return request<PasskeyChallenge>('/passkeys/step-up', {
     method: 'POST',
-    body: requestId ? { purpose, requestId } : { purpose },
+    body: purpose === 'approve' ? { purpose, requestId, number } : { purpose },
   })
 }
 
+/** Never carries the number: the approver types it from the new device. */
 export interface PendingDeviceRequest {
   id: string
-  matchNumber: number
   /** "Safari on iPhone" — from the asking browser. */
   description: string
   createdAt: string
@@ -936,12 +940,31 @@ export function updateBlock(
   id: string,
   properties: Record<string, unknown>,
   /** `keepalive` lets the request outlive a closing tab (the browser
-   *  caps such bodies at ~64 KB; larger ones just fail). */
-  opts: { keepalive?: boolean } = {},
+   *  caps such bodies at ~64 KB; larger ones just fail). `base`: the
+   *  values the edit was made on top of (only `content` is used). */
+  opts: { keepalive?: boolean; base?: { content?: unknown } } = {},
 ): Promise<Block> {
   return request<Block>(`/blocks/${id}`, {
     method: 'PATCH',
-    body: { properties },
+    body: { properties, ...(opts.base ? { base: opts.base } : {}) },
+    ...(opts.keepalive ? { keepalive: true } : {}),
+  })
+}
+
+/**
+ * editor/anchor-live-editing-server-side — send a page's Yjs state (an
+ * update, raw bytes). The server merges it into the page's live
+ * document and has stored it when this resolves; sending something it
+ * already holds changes nothing.
+ */
+export function pushLiveState(
+  id: string,
+  update: Uint8Array,
+  opts: { keepalive?: boolean } = {},
+): Promise<void> {
+  return request<void>(`/blocks/${id}/live-state`, {
+    method: 'POST',
+    body: new Blob([update as BlobPart], { type: 'application/octet-stream' }),
     ...(opts.keepalive ? { keepalive: true } : {}),
   })
 }

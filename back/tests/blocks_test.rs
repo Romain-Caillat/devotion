@@ -2063,3 +2063,49 @@ async fn another_user_can_neither_see_nor_change_my_page() {
         .unwrap();
     assert_eq!(own.status(), StatusCode::OK);
 }
+
+/// editor/anchor-live-editing-server-side — a body PATCH that says which
+/// body it was edited from only brings its own changes into a page
+/// edited live.
+#[tokio::test]
+async fn update_block_merges_a_body_from_its_base_on_a_live_page() {
+    use devotion_back::services::live_doc_service::LiveDocs;
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let p = |t: &str| serde_json::json!({ "type": "p", "children": [{ "text": t }] });
+    let graph = devotion_back::services::permission_service::PermissionGraph::empty();
+    let page = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &graph)
+        .await
+        .unwrap();
+    let base = vec![p("a"), p("b")];
+    // Edited live once, then someone else changes "b".
+    let docs = LiveDocs::global();
+    docs.write_body(&pool, page.id, None, &base, common::TEST_USER_ID).await.unwrap();
+    docs.join(&pool, page.id).await.unwrap();
+    docs.leave(page.id).await;
+    docs.write_body(&pool, page.id, None, &[p("a"), p("b, by someone else")], common::TEST_USER_ID)
+        .await
+        .unwrap();
+
+    let response = app(pool)
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/blocks/{}", page.id))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "properties": { "content": [p("a, by me"), p("b")] },
+                        "base": { "content": base },
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let json = read_json(response).await;
+    assert_eq!(json["data"]["properties"]["content"], serde_json::json!([p("a, by me"), p("b, by someone else")]));
+}

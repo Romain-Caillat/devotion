@@ -20,6 +20,8 @@ pub mod import_markdown;
 pub mod import_service;
 pub mod import_source;
 pub mod import_table;
+pub mod live_doc_convert;
+pub mod live_doc_service;
 pub mod outbound_http;
 pub mod pagination;
 pub mod passkey_service;

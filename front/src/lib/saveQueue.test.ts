@@ -64,6 +64,15 @@ describe('saveQueue', () => {
     expect(mockUpdateBlock).toHaveBeenCalledWith('p1', { title: 'New' })
   })
 
+  it('a body is sent with the body it was edited from, so others\' edits are kept', async () => {
+    mockUpdateBlock.mockResolvedValue(block({ content: [] }))
+    const base = [{ type: 'p', children: [{ text: 'old' }] }]
+    const value = [{ type: 'p', children: [{ text: 'new' }] }]
+    queueSave({ blockId: 'p1', field: 'content', value, base: serializeField('content', base) })
+    await flush('p1', 'content')
+    expect(mockUpdateBlock).toHaveBeenCalledWith('p1', { content: value }, { base: { content: base } })
+  })
+
   it('a network failure keeps the edit and the online event resends it', async () => {
     mockUpdateBlock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     queueSave({ blockId: 'p1', field: 'content', value: [{ text: 'hi' }], base: '[]' })

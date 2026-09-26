@@ -198,8 +198,15 @@ export async function flush(
 async function send(key: Key, edit: PendingEdit, keepalive: boolean): Promise<void> {
   try {
     const patch = { [edit.field]: edit.value }
-    const block = await (keepalive
-      ? updateBlock(edit.blockId, patch, { keepalive: true })
+    // A body carries the one it was edited from: on a page others edit
+    // live, the server merges in only this edit's changes instead of
+    // putting back what it never saw them type.
+    const opts = {
+      ...(keepalive ? { keepalive: true } : {}),
+      ...(edit.field === 'content' ? { base: { content: JSON.parse(edit.base) as unknown } } : {}),
+    }
+    const block = await (Object.keys(opts).length > 0
+      ? updateBlock(edit.blockId, patch, opts)
       : updateBlock(edit.blockId, patch))
     inflight.delete(key)
     failing = [...pending.values()].length > 0 && failing

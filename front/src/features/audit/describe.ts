@@ -154,7 +154,9 @@ export function describeEvent(entry: AuditEntry): string {
       return `approved a sign-in request, as ${as}${name}`
     }
     case 'device_request_denied':
-      return 'declined a sign-in request from a new device'
+      return d.reason === 'wrong_number'
+        ? 'closed a sign-in request from a new device after three wrong numbers'
+        : 'declined a sign-in request from a new device'
     case 'device_revoked':
       return 'revoked a device'
     case 'app_password_created':

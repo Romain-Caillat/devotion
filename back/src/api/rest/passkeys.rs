@@ -11,8 +11,12 @@
 //! - `POST   /api/passkeys/options` → `{ stepUp? }`: a registration
 //!   challenge (a step-up is required once a passkey exists);
 //! - `POST   /api/passkeys` → `{ ceremonyId, credential, name }`;
-//! - `POST   /api/passkeys/step-up` → `{ purpose, requestId? }`: a fresh
-//!   assertion challenge, for adding a passkey or approving a device.
+//! - `POST   /api/passkeys/step-up` → `{ purpose, requestId?, number? }`:
+//!   a fresh assertion challenge, for adding a passkey or approving a
+//!   device. Approving takes the number the new device shows: a wrong
+//!   one is 403 `WRONG_APPROVAL_NUMBER`, the last wrong one 403
+//!   `APPROVAL_NUMBER_EXHAUSTED` (the request is closed; later calls
+//!   404).
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -30,7 +34,7 @@ use super::throttle::Throttle;
 use crate::error::AppError;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::AuthState;
-use crate::services::device_request_service;
+use crate::services::device_request_service::{self, NumberCheck};
 use crate::services::passkey_service::{self, PasskeyState, StepUpProof, StepUpPurpose};
 use crate::services::throttle_service::{self, Surface};
 
@@ -205,6 +209,9 @@ pub struct StepUpBody {
     pub purpose: StepUpFor,
     #[serde(default)]
     pub request_id: Option<Uuid>,
+    /// Approving only: the number typed on the approving device.
+    #[serde(default)]
+    pub number: Option<i32>,
 }
 
 // POST /api/passkeys/step-up
@@ -215,16 +222,33 @@ pub async fn step_up_options(
     Json(body): Json<StepUpBody>,
 ) -> Result<Response, AppError> {
     let user = access.user_id()?;
-    let purpose = match (body.purpose, body.request_id) {
-        (StepUpFor::AddPasskey, None) => StepUpPurpose::AddPasskey,
-        (StepUpFor::Approve, Some(id)) => {
-            // Someone else's or a closed request: 404, before any challenge.
-            device_request_service::ensure_pending(&pool, &access.caller, id).await?;
+    let purpose = match (body.purpose, body.request_id, body.number) {
+        (StepUpFor::AddPasskey, None, None) => StepUpPurpose::AddPasskey,
+        (StepUpFor::Approve, Some(id), Some(number)) => {
+            // Someone else's or a closed request: 404, before the number
+            // is even compared. A wrong number: no challenge.
+            match device_request_service::check_number(&pool, &access.caller, id, number).await? {
+                NumberCheck::Match => {}
+                NumberCheck::Miss { closed: false } => {
+                    return Err(AppError::Forbidden("WRONG_APPROVAL_NUMBER".into()));
+                }
+                NumberCheck::Miss { closed: true } => {
+                    audit_service::record(
+                        &pool,
+                        AuditEvent::DeviceRequestDenied,
+                        Actor::caller(&access.caller),
+                        None,
+                        serde_json::json!({ "requestId": id, "reason": "wrong_number" }),
+                    )
+                    .await;
+                    return Err(AppError::Forbidden("APPROVAL_NUMBER_EXHAUSTED".into()));
+                }
+            }
             StepUpPurpose::Approve(id)
         }
         _ => {
             return Err(AppError::ValidationError(
-                "requestId is required to approve, and only then".into(),
+                "requestId and number are required to approve, and only then".into(),
             ));
         }
     };
