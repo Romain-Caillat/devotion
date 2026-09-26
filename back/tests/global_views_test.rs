@@ -39,6 +39,8 @@ fn app(pool: PgPool) -> Router {
                 .patch(rest::blocks::update_block)
                 .delete(rest::blocks::delete_block),
         )
+        .route("/api/blocks/{id}/restore", post(rest::blocks::restore_page))
+        .route("/api/blocks/{id}/permanent", axum::routing::delete(rest::blocks::permanent_delete_block))
         .with_state(pool)
         .layer(axum::middleware::from_fn(move |mut req: AxumRequest, next: Next| {
             let pool = graph_pool.clone();
@@ -326,6 +328,25 @@ async fn a_trashed_view_leaves_the_sidebar_for_the_trash() {
     assert!(all_ids(&pool, me, "/api/blocks/trash").await.contains(&id));
     let (status, _) = results(&pool, me, view).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Restored: back in the sidebar with its question, and answering.
+    let (status, res) = call(&pool, me, Method::POST, &format!("/api/blocks/{view}/restore"), None).await;
+    assert!(status.is_success(), "{status} {res}");
+    assert!(all_ids(&pool, me, "/api/pages").await.contains(&id));
+    let (status, _) = results(&pool, me, view).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Trashed again and deleted for good: its grants go with it.
+    call(&pool, me, Method::DELETE, &format!("/api/blocks/{view}"), None).await;
+    let (status, res) = call(&pool, me, Method::DELETE, &format!("/api/blocks/{view}/permanent"), None).await;
+    assert!(status.is_success(), "{status} {res}");
+    let tuples: i64 = sqlx::query_scalar("SELECT count(*) FROM permissions WHERE object_id = $1")
+        .bind(view)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(tuples, 0);
+    assert!(!all_ids(&pool, me, "/api/blocks/trash").await.contains(&id));
 }
 
 #[test]
