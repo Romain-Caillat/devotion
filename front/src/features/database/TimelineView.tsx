@@ -393,7 +393,28 @@ export function TimelineView({
       handleBarDragCancel(entryId)
       return
     }
+    await commitMove(entry, newIso)
+  }
 
+  // `platform/adapt-mobile-layout` — the phone agenda's "move to another
+  // day" sheet. Same write as a bar drag; the pre-roll a drag start does
+  // (snapshot + localDirty) happens here, and a second move of an entry
+  // whose first move is still saving is ignored.
+  const handleAgendaReschedule = async (entryId: string, newIso: string) => {
+    if (readOnly) return
+    if (!dateAxisProperty) return
+    if (preDragSnapshots.current.has(entryId)) return
+    const entry = entries.find((e) => e.id === entryId)
+    if (!entry) return
+    handleBarDragStart(entryId)
+    await commitMove(entry, newIso)
+  }
+
+  // Optimistic write of a new date, rolled back on failure. The caller
+  // has already stored the rollback snapshot and armed localDirty.
+  const commitMove = async (entry: Block, newIso: string) => {
+    if (!dateAxisProperty) return
+    const entryId = entry.id
     refetchSeq.current++
     setEntries((prev) =>
       prev.map((e) =>
@@ -720,6 +741,11 @@ export function TimelineView({
                     }
                     createLabel="New entry today"
                     emptyLabel="No entries in this period"
+                    onReschedule={
+                      readOnly
+                        ? undefined
+                        : (entryId, newIso) => void handleAgendaReschedule(entryId, newIso)
+                    }
                   />
                 ) : (
                 <>
