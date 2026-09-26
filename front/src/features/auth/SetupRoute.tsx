@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router'
-import { ApiError, completeSetupRequest, getSetupStatus } from '@/lib/api'
+import { ApiError, completeSetupRequest, getSetupStatus, tooManyAttemptsMessage } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 
 const MIN_PASSWORD_LEN = 8
@@ -9,6 +9,8 @@ const inputClass =
   'rounded border border-input bg-background px-3 py-2 disabled:opacity-60 focus:outline-none focus:ring-1 focus:ring-ring'
 
 function setupErrorMessage(err: unknown): string {
+  const throttled = tooManyAttemptsMessage(err)
+  if (throttled) return throttled
   if (err instanceof ApiError) {
     if (err.code === 'INVALID_SETUP_TOKEN') {
       return 'This setup code is not valid. Copy it again from the server log.'

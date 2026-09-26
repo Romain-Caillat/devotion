@@ -43,6 +43,11 @@ services:
       # Optional: the code the setup screen asks for on first start.
       # Unset, the server makes one up and prints it in its log.
       DEVOTION_SETUP_TOKEN: ${DEVOTION_SETUP_TOKEN:-}
+      # Failed sign-ins are throttled per client address. The server only
+      # sees the web container, so it reads the client address Caddy
+      # forwards, from these private ranges only (the server port is not
+      # published: nothing outside this compose network reaches it).
+      DEVOTION_TRUSTED_PROXIES: ${DEVOTION_TRUSTED_PROXIES:-172.16.0.0/12,192.168.0.0/16,10.0.0.0/8}
       # Automatic encrypted backups. Without a passphrase nothing is
       # backed up and the app says so. Losing the passphrase makes every
       # backup unreadable: keep it somewhere other than this machine.

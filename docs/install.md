@@ -83,6 +83,14 @@ then confirm. You are signed in.
 - Lost the link? `docker compose logs server | grep setup` prints it
   again. If you left `DEVOTION_SETUP_TOKEN` empty, the code changes
   every time the server restarts.
+- Wrong guesses are slowed down. Five wrong passwords for one account,
+  or twenty wrong passwords, setup codes or pairing codes from one
+  address, lock that account or address for 30 seconds, then twice as
+  long after each further miss, up to 15 minutes. The right password
+  waits too. Each lockout leaves one line in the security journal.
+  Calendar app passwords follow the same rules. Behind another proxy
+  than the bundled one, list its address in `DEVOTION_TRUSTED_PROXIES`,
+  or every visitor counts as that proxy.
 
 ## 4. Check that everything is fine
 

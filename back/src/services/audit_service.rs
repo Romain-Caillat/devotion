@@ -32,6 +32,8 @@ use crate::services::auth::{CallerIdentity, SubjectType};
 pub enum AuditEvent {
     SignIn,
     SignInFailed,
+    /// Too many failed attempts: a key is locked (once per episode).
+    SignInLocked,
     PermissionGranted,
     PermissionRevoked,
     GroupMemberAdded,
@@ -51,9 +53,10 @@ pub enum AuditEvent {
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 18] = [
+    pub const ALL: [AuditEvent; 19] = [
         Self::SignIn,
         Self::SignInFailed,
+        Self::SignInLocked,
         Self::PermissionGranted,
         Self::PermissionRevoked,
         Self::GroupMemberAdded,
@@ -76,6 +79,7 @@ impl AuditEvent {
         match self {
             Self::SignIn => "sign_in",
             Self::SignInFailed => "sign_in_failed",
+            Self::SignInLocked => "sign_in_locked",
             Self::PermissionGranted => "permission_granted",
             Self::PermissionRevoked => "permission_revoked",
             Self::GroupMemberAdded => "group_member_added",
@@ -102,7 +106,7 @@ impl AuditEvent {
     /// The filter families the viewer offers.
     pub fn category(self) -> &'static str {
         match self {
-            Self::SignIn | Self::SignInFailed => "sign_in",
+            Self::SignIn | Self::SignInFailed | Self::SignInLocked => "sign_in",
             Self::PermissionGranted
             | Self::PermissionRevoked
             | Self::GroupMemberAdded

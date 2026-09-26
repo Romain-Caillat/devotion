@@ -33,12 +33,14 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::api::rest::access::Access;
+use crate::api::rest::throttle::Throttle;
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
 use crate::services::app_password_service;
 use crate::services::auth::AuthState;
 use crate::services::caldav_service::{self, Calendar, Event};
 use crate::services::permission_service::PermissionGraphExt;
+use crate::services::throttle_service::{self, Surface};
 
 /// Request bodies are small XML documents; a multiget of a few hundred
 /// hrefs stays far below this.
@@ -104,15 +106,29 @@ async fn handle(
             .expect("static response"));
     }
 
+    // The credential-less first request is how clients learn they must
+    // sign in: it is not an attempt and is never counted.
     let Some(auth_header) = req.headers().get(header::AUTHORIZATION).and_then(|h| h.to_str().ok())
     else {
         return Ok(unauthorized());
     };
+    // access/rate-limit-sign-in — lock checked first, failures counted
+    // after: app passwords are random, and calendar apps send parallel
+    // authenticated requests that a reservation would refuse.
+    let throttle = Throttle::from_request_bits(req.extensions(), req.headers())?;
+    let username = app_password_service::basic_username(auth_header);
+    if let Err(locked) = throttle.throttle.check(Surface::AppPassword, username.as_deref(), throttle.address) {
+        return Ok(too_many(locked.retry_after_secs()));
+    }
     let Some((caller, email)) =
         app_password_service::identity_for_basic(&pool, &auth_state.hmac_key, auth_header).await?
     else {
+        let lockouts =
+            throttle.throttle.record_failure(Surface::AppPassword, username.as_deref(), throttle.address);
+        throttle_service::record_lockouts(&pool, lockouts).await;
         return Ok(unauthorized());
     };
+    throttle.throttle.record_success(Surface::AppPassword, username.as_deref());
     let user_id = caller.subject_id;
     let access = Access { caller, graph };
     let ctx = Ctx { pool: &pool, access: &access, user_id, email };
@@ -712,6 +728,15 @@ fn unauthorized() -> Response {
         .body(Body::from(
             "Sign in with your account email and an app password created in Devotion.\n",
         ))
+        .expect("static response")
+}
+
+fn too_many(retry_after_secs: u64) -> Response {
+    Response::builder()
+        .status(StatusCode::TOO_MANY_REQUESTS)
+        .header(header::RETRY_AFTER, retry_after_secs.to_string())
+        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+        .body(Body::from("Too many failed sign-ins. Try again later.\n"))
         .expect("static response")
 }
 

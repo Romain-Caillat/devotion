@@ -74,6 +74,7 @@ fn app(pool: &PgPool, graph: &PermissionGraphExt, caller: CallerIdentity) -> Rou
         .layer(axum::Extension(caller))
         .layer(axum::Extension::<PermissionGraphExt>(graph.clone()))
         .layer(axum::Extension(AuthState { pool: pool.clone(), hmac_key: TEST_KEY.to_vec() }))
+        .layer(axum::Extension(devotion_back::services::throttle_service::SignInThrottle::default()))
 }
 
 async fn get_audit(pool: &PgPool, graph: &PermissionGraphExt, caller: CallerIdentity, query: &str) -> (StatusCode, Value) {

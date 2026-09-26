@@ -75,6 +75,7 @@ fn app(pool: PgPool, setup: SetupState) -> Router {
             devotion_back::middleware::auth::caller_identity_middleware,
         ))
         .layer(axum::Extension(auth_state))
+        .layer(axum::Extension(devotion_back::services::throttle_service::SignInThrottle::default()))
         .layer(axum::Extension(setup))
         // A fresh database has no tuples: the empty graph is what boot
         // would build from it.

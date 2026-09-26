@@ -206,7 +206,7 @@ export function AuditLogView() {
                 </time>
                 <span
                   className={
-                    entry.event === 'sign_in_failed'
+                    entry.event === 'sign_in_failed' || entry.event === 'sign_in_locked'
                       ? 'min-w-0 break-words text-sm text-destructive'
                       : 'min-w-0 break-words text-sm'
                   }

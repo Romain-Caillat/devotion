@@ -16,4 +16,5 @@ pub mod response;
 pub mod semantic_index;
 pub mod setup;
 pub mod share_tokens;
+pub mod throttle;
 pub mod unfurl;

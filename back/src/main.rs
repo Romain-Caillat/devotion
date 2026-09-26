@@ -136,6 +136,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `graph.can_access(...)` directly.
     let schema = api::graphql::build_schema(pool.clone(), event_sender, permission_graph.clone());
 
+    // access/rate-limit-sign-in — one in-process throttle for sign-in,
+    // setup, device pairing and CalDAV app passwords.
+    let sign_in_throttle = services::throttle_service::SignInThrottle::from_env();
+
     // calendar-server/serve-caldav — the CalDAV surface. Same identity
     // middleware (which lets these paths through: the handler checks
     // Basic + app password itself) and permission graph as the API, but
@@ -147,6 +151,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ))
         .layer(axum::Extension(auth_state.clone()))
         .layer(axum::Extension(permission_graph.clone()))
+        .layer(axum::Extension(sign_in_throttle.clone()))
         .layer(TraceLayer::new_for_http());
 
     // Real-time collaboration hub — one y-sync BroadcastGroup per page
@@ -173,6 +178,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .expose_headers([
             axum::http::header::CONTENT_DISPOSITION,
             axum::http::HeaderName::from_static("x-export-missing-files"),
+            axum::http::header::RETRY_AFTER,
         ]);
 
     // Sub-router for the collab WebSocket route — it needs its own state
@@ -495,6 +501,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             middleware::auth::caller_identity_middleware,
         ))
         .layer(axum::Extension(auth_state))
+        .layer(axum::Extension(sign_in_throttle))
         .layer(axum::Extension(setup_state))
         .layer(axum::Extension(backup_config))
         .layer(axum::Extension(services::semantic_index_service::RebuildTracker::new()))
@@ -519,7 +526,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = format!("0.0.0.0:{}", config.port);
     tracing::info!("Server listening on {addr}");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
-    axum::serve(listener, app).await?;
+    // The peer address feeds the sign-in throttle (access/rate-limit-sign-in).
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await?;
 
     Ok(())
 }

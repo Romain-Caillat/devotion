@@ -16,6 +16,7 @@ vi.mock('@/lib/auth', () => ({
 }))
 
 import { LoginForm } from './LoginForm'
+import { ApiError, tooManyAttemptsMessage } from '@/lib/api'
 
 beforeEach(() => {
   loginMock.mockReset()
@@ -65,6 +66,35 @@ describe('LoginForm (Story 4.1)', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(/invalid/i)
     })
+  })
+
+  it('access/rate-limit-sign-in — a refused attempt says when to retry', async () => {
+    loginMock.mockRejectedValueOnce(
+      new ApiError('Too many attempts. Try again later.', 'TOO_MANY_ATTEMPTS', undefined, 429, 120),
+    )
+    render(<LoginForm />)
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: 'lina@example.com' },
+    })
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'badpassword' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /log in/i }))
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Too many failed attempts. For your security, try again in 2 minutes.',
+      )
+    })
+  })
+
+  it('access/rate-limit-sign-in — the wait reads in seconds or minutes', () => {
+    const at = (s?: number) => tooManyAttemptsMessage(new ApiError('x', 'TOO_MANY_ATTEMPTS', undefined, 429, s))
+    expect(at(30)).toMatch(/in 30 seconds\.$/)
+    expect(at(61)).toMatch(/in 2 minutes\.$/)
+    expect(at(60)).toMatch(/in 1 minute\.$/)
+    expect(at(undefined)).toMatch(/in a few minutes\.$/)
+    expect(tooManyAttemptsMessage(new ApiError('x', 'INVALID_CREDENTIALS', undefined, 401))).toBeNull()
+    expect(tooManyAttemptsMessage(new Error('x'))).toBeNull()
   })
 
   it('moves focus to error region after a failed submit (a11y)', async () => {
