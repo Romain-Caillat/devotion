@@ -26,6 +26,8 @@ import { blockRoutePath, findHomeDashboard, type Block } from '@/lib/types'
 import { blockNoun, errorMessage } from '@/lib/utils'
 import { toast } from 'sonner'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
+import { useBatchedCallback } from '@/lib/useBatchedCallback'
+import { rootedSubset } from '@/features/sidebar/pageTreeUtils'
 import { useFavorites } from '@/lib/useFavorites'
 import { useRecentPages } from '@/lib/useRecentPages'
 import { SearchPalette } from '@/features/search'
@@ -121,17 +123,42 @@ function Layout() {
   // visible while we refetch in the background. Otherwise the skeleton swap
   // unmounts PageTree and loses its local expanded state.
   const hasLoadedOnceRef = useRef(false)
+  // `platform/adapt-mobile-layout` — the tree arrives one page at a time.
+  // Only the very first load draws it as it comes (the part already
+  // anchored to the top level, so nothing jumps); a background refresh
+  // swaps the list once, at the end, so the sidebar never shrinks back
+  // to its first page. A newer refresh supersedes an older one still in
+  // flight.
+  const treeGeneration = useRef(0)
   const refreshPages = useCallback(() => {
-    if (!hasLoadedOnceRef.current) setPagesLoading(true)
-    listPageTree()
+    const gen = ++treeGeneration.current
+    const firstLoad = !hasLoadedOnceRef.current
+    if (firstLoad) setPagesLoading(true)
+    const onProgress = firstLoad
+      ? (soFar: Block[]) => {
+          if (gen !== treeGeneration.current) return
+          setPages(rootedSubset(soFar))
+          setPagesLoading(false)
+        }
+      : undefined
+    listPageTree(onProgress)
       .then((p) => {
+        if (gen !== treeGeneration.current) return
         setPages(p)
         setLoadError(null)
         hasLoadedOnceRef.current = true
       })
-      .catch((e) => setLoadError(e.message ?? 'Failed to load pages'))
-      .finally(() => setPagesLoading(false))
+      .catch((e) => {
+        if (gen !== treeGeneration.current) return
+        setLoadError(e.message ?? 'Failed to load pages')
+      })
+      .finally(() => {
+        if (gen === treeGeneration.current) setPagesLoading(false)
+      })
   }, [])
+  // A large import inserts pages by the thousand, each one a realtime
+  // event: reload the tree once per burst rather than once per page.
+  const refreshPagesSoon = useBatchedCallback(refreshPages, 300, 2000)
 
   useEffect(() => {
     refreshPages()
@@ -422,10 +449,10 @@ function Layout() {
       )
         return
       if (event.eventType === 'INSERT' || event.eventType === 'DELETE') {
-        refreshPages()
+        refreshPagesSoon()
       }
     },
-    [refreshPages],
+    [refreshPagesSoon],
   )
   useBlockChangeSubscription(handleBlockChange)
 

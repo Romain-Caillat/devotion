@@ -14,7 +14,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::access::Access;
-use super::response::ok;
+use super::response::ok_page;
 use crate::error::AppError;
 use crate::services::audit_service::{self, ListQuery};
 
@@ -27,7 +27,7 @@ pub struct AuditParams {
     pub object: Option<Uuid>,
     pub from: Option<DateTime<Utc>>,
     pub to: Option<DateTime<Utc>>,
-    pub before: Option<i64>,
+    pub cursor: Option<String>,
     pub limit: Option<i64>,
 }
 
@@ -50,7 +50,7 @@ pub async fn list(
             object_id: p.object,
             from: p.from,
             to: p.to,
-            before: p.before,
+            cursor: p.cursor,
             limit: p.limit,
         },
     )
@@ -59,7 +59,7 @@ pub async fn list(
     // Name the objects this administrator may read; the others stay a
     // bare id. Being an administrator of the journal grants nothing on
     // the content itself.
-    let mut ids: Vec<Uuid> = page.entries.iter().filter_map(|e| e.object_id).collect();
+    let mut ids: Vec<Uuid> = page.items.iter().filter_map(|e| e.object_id).collect();
     ids.sort();
     ids.dedup();
     let readable = access.visible(ids, |id| *id).await;
@@ -77,10 +77,10 @@ pub async fn list(
                 (id, title)
             })
             .collect();
-    for e in &mut page.entries {
+    for e in &mut page.items {
         if let Some(id) = e.object_id {
             e.object_title = titles.get(&id).cloned();
         }
     }
-    Ok(ok(page))
+    Ok(ok_page(page))
 }

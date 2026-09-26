@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildTree, isDescendantOf } from './pageTreeUtils'
+import { buildTree, isDescendantOf, rootedSubset } from './pageTreeUtils'
 import { makePage } from '@/test-fixtures'
 
 describe('buildTree', () => {
@@ -72,5 +72,20 @@ describe('isDescendantOf', () => {
 
   it('returns false for the node itself (strict descendant)', () => {
     expect(isDescendantOf('c', 'c', pages)).toBe(false)
+  })
+})
+
+describe('rootedSubset', () => {
+  it('keeps only blocks whose parent chain reaches the top level', () => {
+    // The grandchild arrived before its parent: it waits.
+    const pages = [makePage('root', 'Root'), makePage('gc', 'GC', 'child'), makePage('x', 'X', 'root')]
+    expect(rootedSubset(pages).map((p) => p.id)).toEqual(['root', 'x'])
+    const later = [...pages, makePage('child', 'Child', 'root')]
+    expect(rootedSubset(later).map((p) => p.id).sort()).toEqual(['child', 'gc', 'root', 'x'])
+  })
+
+  it('terminates on a parent cycle and drops it', () => {
+    const pages = [makePage('a', 'A', 'b'), makePage('b', 'B', 'a'), makePage('r', 'R')]
+    expect(rootedSubset(pages).map((p) => p.id)).toEqual(['r'])
   })
 })

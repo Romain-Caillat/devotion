@@ -48,7 +48,7 @@ export function AuditLogView() {
   const [to, setTo] = useState('')
   const [users, setUsers] = useState<UserSummary[]>([])
   const [entries, setEntries] = useState<AuditEntry[]>([])
-  const [nextBefore, setNextBefore] = useState<number | null>(null)
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [unavailable, setUnavailable] = useState(false)
@@ -56,7 +56,7 @@ export function AuditLogView() {
   const generation = useRef(0)
 
   const load = useCallback(
-    async (before: number | null) => {
+    async (cursor: string | null) => {
       const gen = ++generation.current
       setLoading(true)
       setError(null)
@@ -65,14 +65,14 @@ export function AuditLogView() {
         actor: actor || undefined,
         from: startOfDay(from),
         to: endOfDay(to),
-        before: before ?? undefined,
+        cursor: cursor ?? undefined,
         limit: PAGE_SIZE,
       }
       try {
         const page = await listAuditEvents(filters)
         if (gen !== generation.current) return
-        setEntries((prev) => (before === null ? page.entries : [...prev, ...page.entries]))
-        setNextBefore(page.nextBefore)
+        setEntries((prev) => (cursor === null ? page.entries : [...prev, ...page.entries]))
+        setNextCursor(page.nextCursor)
       } catch (e) {
         if (gen !== generation.current) return
         if (e instanceof ApiError && e.status === 404) {
@@ -219,11 +219,11 @@ export function AuditLogView() {
           </ul>
         )}
         {loading && <p className="mt-3 text-sm text-muted-foreground">Loading…</p>}
-        {!loading && nextBefore !== null && (
+        {!loading && nextCursor !== null && (
           <button
             type="button"
             className="mt-3 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted pointer-coarse:min-h-11"
-            onClick={() => void load(nextBefore)}
+            onClick={() => void load(nextCursor)}
           >
             Show older events
           </button>

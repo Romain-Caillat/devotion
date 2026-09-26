@@ -55,7 +55,7 @@ describe('AuditLogView', () => {
           objectTitle: 'Holiday plans',
         }),
       ],
-      nextBefore: null,
+      nextCursor: null,
     })
     render(<AuditLogView />)
 
@@ -68,7 +68,7 @@ describe('AuditLogView', () => {
   })
 
   it('asks the server again with the chosen filters', async () => {
-    vi.mocked(listAuditEvents).mockResolvedValue({ entries: [], nextBefore: null })
+    vi.mocked(listAuditEvents).mockResolvedValue({ entries: [], nextCursor: null })
     render(<AuditLogView />)
     await screen.findByText('Nothing recorded yet.')
 
@@ -95,14 +95,14 @@ describe('AuditLogView', () => {
 
   it('pages back in time and keeps what it already showed', async () => {
     vi.mocked(listAuditEvents)
-      .mockResolvedValueOnce({ entries: [entry({ id: 9 })], nextBefore: 9 })
-      .mockResolvedValueOnce({ entries: [entry({ id: 4, event: 'data_exported', category: 'data' })], nextBefore: null })
+      .mockResolvedValueOnce({ entries: [entry({ id: 9 })], nextCursor: 'c9' })
+      .mockResolvedValueOnce({ entries: [entry({ id: 4, event: 'data_exported', category: 'data' })], nextCursor: null })
     render(<AuditLogView />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Show older events' }))
     expect(await screen.findByText(/downloaded an export/)).toBeInTheDocument()
     expect(screen.getByText(/signed in/)).toBeInTheDocument()
-    expect(listAuditEvents).toHaveBeenLastCalledWith(expect.objectContaining({ before: 9 }))
+    expect(listAuditEvents).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'c9' }))
     expect(screen.queryByRole('button', { name: 'Show older events' })).toBeNull()
   })
 
@@ -126,7 +126,7 @@ describe('AuditLogButton', () => {
   })
 
   it('opens the log for an administrator', async () => {
-    vi.mocked(listAuditEvents).mockResolvedValue({ entries: [], nextBefore: null })
+    vi.mocked(listAuditEvents).mockResolvedValue({ entries: [], nextCursor: null })
     const onOpen = vi.fn()
     render(<AuditLogButton onOpen={onOpen} />)
     fireEvent.click(await screen.findByRole('button', { name: /audit log/i }))
