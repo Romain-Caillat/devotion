@@ -17,7 +17,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 mod common;
-use common::{connect_pool, read_json};
+use common::{connect_pool, create_user, read_json, session};
 
 use devotion_back::services::auth::{self, AuthState, CallerIdentity, SubjectType};
 use devotion_back::services::permission_service::{
@@ -32,55 +32,7 @@ async fn setup_pool() -> Option<PgPool> {
 }
 
 async fn fresh_user(pool: &PgPool) -> Uuid {
-    use argon2::password_hash::rand_core::OsRng;
-    use argon2::password_hash::{PasswordHasher, SaltString};
-    use argon2::{Algorithm, Argon2, Params, Version};
-    let salt = SaltString::generate(&mut OsRng);
-    let argon2 = Argon2::new(
-        Algorithm::Argon2id,
-        Version::V0x13,
-        Params::new(19456, 2, 1, None).unwrap(),
-    );
-    let hash = argon2
-        .hash_password(b"correctbatteryhorsestaple", &salt)
-        .unwrap()
-        .to_string();
-    let email = format!("share-test-{}@example.test", Uuid::new_v4());
-    let (id,): (Uuid,) =
-        sqlx::query_as("INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id")
-            .bind(&email)
-            .bind(&hash)
-            .fetch_one(pool)
-            .await
-            .expect("insert user");
-    id
-}
-
-/// Seed a user with a known password and return `(id, email)` so a
-/// real `auth::login` can be exercised (Bearer-precedence test).
-async fn fresh_user_with_password(pool: &PgPool, password: &str) -> (Uuid, String) {
-    use argon2::password_hash::rand_core::OsRng;
-    use argon2::password_hash::{PasswordHasher, SaltString};
-    use argon2::{Algorithm, Argon2, Params, Version};
-    let salt = SaltString::generate(&mut OsRng);
-    let argon2 = Argon2::new(
-        Algorithm::Argon2id,
-        Version::V0x13,
-        Params::new(19456, 2, 1, None).unwrap(),
-    );
-    let hash = argon2
-        .hash_password(password.as_bytes(), &salt)
-        .unwrap()
-        .to_string();
-    let email = format!("share-login-{}@example.test", Uuid::new_v4());
-    let (id,): (Uuid,) =
-        sqlx::query_as("INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id")
-            .bind(&email)
-            .bind(&hash)
-            .fetch_one(pool)
-            .await
-            .expect("insert user");
-    (id, email)
+    create_user(pool, &format!("share-test-{}@example.test", Uuid::new_v4()), false).await
 }
 
 async fn insert_block(pool: &PgPool, kind: &str, parent_id: Option<Uuid>) -> Uuid {
@@ -712,11 +664,9 @@ async fn middleware_no_token_is_refused() {
 #[tokio::test]
 async fn middleware_bearer_user_takes_precedence_over_share_token() {
     let Some(pool) = setup_pool().await else { return };
-    // Real user + login → access token.
-    let (_uid, email) = fresh_user_with_password(&pool, "correctbatteryhorsestaple").await;
-    let login = auth::login(&pool, TEST_KEY, &email, "correctbatteryhorsestaple")
-        .await
-        .expect("login");
+    // Real user + session → access token.
+    let uid = fresh_user(&pool).await;
+    let login = session(&pool, TEST_KEY, uid).await;
     // Also mint a share token.
     let (_tid, raw) = mint_for_router(&pool).await;
     let app = guest_router(pool);

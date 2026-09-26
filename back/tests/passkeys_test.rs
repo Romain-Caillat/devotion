@@ -27,16 +27,16 @@ use webauthn_rs::prelude::{CreationChallengeResponse, RequestChallengeResponse, 
 use webauthn_rs_proto::{AllowCredentials, UserVerificationPolicy};
 
 mod common;
-use common::connect_pool;
+use common::{connect_pool, create_user, session};
 
 use devotion_back::api::rest;
-use devotion_back::services::auth::{self, AuthState};
+use devotion_back::services::auth::AuthState;
+use devotion_back::services::recovery_service;
 use devotion_back::services::passkey_service::PasskeyState;
 use devotion_back::services::permission_service::PermissionGraph;
 use devotion_back::services::throttle_service::SignInThrottle;
 
 const KEY: &[u8] = &[9u8; 32];
-const PASSWORD: &str = "correctbatteryhorsestaple";
 const ORIGIN: &str = "http://localhost:3334";
 const IPHONE_SAFARI: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
@@ -50,7 +50,8 @@ async fn setup() -> Option<Env> {
     let graph = Arc::new(PermissionGraph::build_from_db(&pool).await.expect("graph"));
     let passkeys = PasskeyState::new("localhost", &[ORIGIN.to_string()]).expect("relying party");
     let app = Router::new()
-        .route("/api/auth/login", post(rest::auth::login))
+        .route("/api/auth/recover/options", post(rest::recovery::options))
+        .route("/api/auth/recover", post(rest::recovery::complete))
         .route("/api/auth/passkey/options", post(rest::passkeys::sign_in_options))
         .route("/api/auth/passkey", post(rest::passkeys::sign_in))
         .route("/api/auth/device-requests", post(rest::device_requests::create))
@@ -189,29 +190,12 @@ async fn call(env: &Env, who: As<'_>, method: &str, uri: &str, body: Option<Valu
     send(env, who, method, uri, body, &[], None).await
 }
 
-async fn fresh_user(pool: &PgPool, with_password: bool) -> (Uuid, String) {
-    let hash = with_password.then(|| {
-        use argon2::password_hash::rand_core::OsRng;
-        use argon2::password_hash::{PasswordHasher, SaltString};
-        use argon2::{Algorithm, Argon2, Params, Version};
-        Argon2::new(Algorithm::Argon2id, Version::V0x13, Params::new(19456, 2, 1, None).unwrap())
-            .hash_password(PASSWORD.as_bytes(), &SaltString::generate(&mut OsRng))
-            .unwrap()
-            .to_string()
-    });
+async fn fresh_user(pool: &PgPool) -> (Uuid, String) {
     let email = format!("passkey-test-{}@example.test", Uuid::new_v4().simple());
-    let (id,): (Uuid,) =
-        sqlx::query_as("INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id")
-            .bind(&email)
-            .bind(hash)
-            .fetch_one(pool)
-            .await
-            .expect("insert user");
-    (id, email)
+    (create_user(pool, &email, false).await, email)
 }
 
-/// A signed-in user (password, still allowed in this stage) holding one
-/// registered passkey.
+/// A signed-in user holding one registered passkey.
 struct Person {
     id: Uuid,
     email: String,
@@ -220,8 +204,8 @@ struct Person {
 }
 
 async fn person(env: &Env) -> Person {
-    let (id, email) = fresh_user(&env.pool, true).await;
-    let token = auth::login(&env.pool, KEY, &email, PASSWORD).await.expect("login").access_token;
+    let (id, email) = fresh_user(&env.pool).await;
+    let token = session(&env.pool, KEY, id).await.access_token;
     let mut p = Person { id, email, token, key: Authenticator::new() };
     add_passkey(env, &mut p, None, "Phone").await;
     p
@@ -354,7 +338,7 @@ async fn a_passkey_signs_in_without_an_email_and_each_answer_works_once() {
 }
 
 #[tokio::test]
-async fn a_passkey_only_account_cannot_use_a_password_and_keeps_its_last_passkey() {
+async fn a_second_passkey_needs_the_first_and_the_last_one_stays() {
     let Some(env) = setup().await else { return };
     let mut p = person(&env).await;
 
@@ -380,8 +364,7 @@ async fn a_passkey_only_account_cannot_use_a_password_and_keeps_its_last_passkey
     let r = call(&env, As::User(&p.token), "PATCH", &format!("/api/passkeys/{first}"), Some(json!({ "name": "iPhone" }))).await;
     assert_eq!(r.body["data"]["name"], "iPhone");
 
-    // Without a password, the last passkey stays.
-    sqlx::query("UPDATE users SET password_hash = NULL WHERE id = $1").bind(p.id).execute(&env.pool).await.unwrap();
+    // The last passkey stays: without it only a recovery link gets in.
     let r = call(&env, As::User(&p.token), "DELETE", &format!("/api/passkeys/{second}"), None).await;
     assert_eq!(r.status, StatusCode::NO_CONTENT);
     let r = call(&env, As::User(&p.token), "DELETE", &format!("/api/passkeys/{first}"), None).await;
@@ -390,11 +373,6 @@ async fn a_passkey_only_account_cannot_use_a_password_and_keeps_its_last_passkey
     let list = call(&env, As::User(&p.token), "GET", "/api/passkeys", None).await.body["data"].clone();
     assert_eq!(list.as_array().unwrap().len(), 1);
     assert_eq!(audit_count(&env.pool, "passkey_removed", p.id).await, 1);
-
-    // The password path answers like a wrong password, not an error.
-    let r = call(&env, As::Nobody, "POST", "/api/auth/login", Some(json!({ "email": p.email, "password": PASSWORD }))).await;
-    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(r.body["error"]["code"], "INVALID_CREDENTIALS");
 }
 
 #[tokio::test]
@@ -608,8 +586,8 @@ fn rand_octet() -> u8 {
 #[tokio::test]
 async fn a_refused_new_passkey_is_a_403_not_a_sign_out() {
     let Some(env) = setup().await else { return };
-    let (_, email) = fresh_user(&env.pool, true).await;
-    let token = auth::login(&env.pool, KEY, &email, PASSWORD).await.expect("login").access_token;
+    let (id, _) = fresh_user(&env.pool).await;
+    let token = session(&env.pool, KEY, id).await.access_token;
     let mut key = Authenticator::new();
     let r = call(&env, As::User(&token), "POST", "/api/passkeys/options", None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -624,4 +602,115 @@ async fn a_refused_new_passkey_is_a_403_not_a_sign_out() {
     let good = json!({ "ceremonyId": r.body["data"]["ceremonyId"], "credential": credential, "name": "Laptop" });
     let res = call(&env, As::User(&token), "POST", "/api/passkeys", Some(good)).await;
     assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
+}
+
+// ------------------------------------------------------------ recovery
+
+/// Mint a recovery link for `email` the way `devotion-server recover`
+/// does, and return its secret.
+async fn recovery_token(env: &Env, email: &str) -> String {
+    let link = recovery_service::issue(&env.pool, KEY, email, ORIGIN).await.expect("issue link");
+    assert!(link.url.starts_with(&format!("{ORIGIN}/recover?token=")), "{}", link.url);
+    link.url.split("token=").nth(1).unwrap().to_string()
+}
+
+async fn recover_options(env: &Env, token: &str) -> Reply {
+    call(env, As::Nobody, "POST", "/api/auth/recover/options", Some(json!({ "token": token }))).await
+}
+
+async fn recover_finish(env: &Env, key: &mut Authenticator, started: &Reply) -> Reply {
+    let credential = key.create(&started.body["data"]["options"]);
+    send(
+        env,
+        As::Nobody,
+        "POST",
+        "/api/auth/recover",
+        Some(json!({ "ceremonyId": started.body["data"]["ceremonyId"], "credential": credential })),
+        &[("user-agent", IPHONE_SAFARI)],
+        None,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_recovery_link_registers_a_new_passkey_and_works_once() {
+    let Some(env) = setup().await else { return };
+    let p = person(&env).await;
+    let token = recovery_token(&env, &p.email.to_uppercase()).await;
+
+    // Two tabs open the link before either finishes.
+    let first = recover_options(&env, &token).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    assert_eq!(first.body["data"]["email"], p.email);
+    let second = recover_options(&env, &token).await;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.body);
+
+    let mut new_key = Authenticator::new();
+    let r = recover_finish(&env, &mut new_key, &first).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(r.body["user"]["id"], p.id.to_string());
+    assert!(r.set_cookie.unwrap().starts_with("refresh_token="));
+    let recovered = r.body["access_token"].as_str().unwrap().to_string();
+
+    // Signed in, as a trusted device, with the old passkey kept.
+    let r = call(&env, As::User(&recovered), "GET", "/api/passkeys", None).await;
+    assert_eq!(r.body["data"].as_array().unwrap().len(), 2, "{}", r.body);
+    let r = call(&env, As::User(&recovered), "GET", "/api/devices", None).await;
+    let d = r.body["data"].as_array().unwrap();
+    assert!(d.iter().any(|x| x["name"] == "Safari on iPhone" && x["kind"] == "trusted" && x["status"] == "paired"), "{d:?}");
+    assert_eq!(audit_count(&env.pool, "recovery_link_used", p.id).await, 1);
+    assert_eq!(audit_count(&env.pool, "sign_in", p.id).await, 1);
+
+    // The new passkey signs in on its own.
+    let r = call(&env, As::Nobody, "POST", "/api/auth/passkey/options", None).await;
+    let answer = json!({ "ceremonyId": r.body["data"]["ceremonyId"], "credential": new_key.get(&r.body["data"]["options"]) });
+    let r = call(&env, As::Nobody, "POST", "/api/auth/passkey", Some(answer)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["user"]["id"], p.id.to_string());
+
+    // The link is spent: the other tab, and any later visit, get nothing.
+    let r = recover_finish(&env, &mut Authenticator::new(), &second).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
+    assert_eq!(r.body["error"]["code"], "INVALID_RECOVERY_LINK");
+    let r = recover_options(&env, &token).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(r.body["error"]["code"], "INVALID_RECOVERY_LINK");
+    assert_eq!(audit_count(&env.pool, "recovery_link_used", p.id).await, 1);
+}
+
+#[tokio::test]
+async fn an_unknown_replaced_or_expired_recovery_link_opens_nothing() {
+    let Some(env) = setup().await else { return };
+    let (id, email) = fresh_user(&env.pool).await;
+
+    let r = recover_options(&env, "not-a-link").await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(r.body["error"]["code"], "INVALID_RECOVERY_LINK");
+
+    // A newer link voids the older one.
+    let older = recovery_token(&env, &email).await;
+    let newer = recovery_token(&env, &email).await;
+    assert_eq!(recover_options(&env, &older).await.status, StatusCode::UNAUTHORIZED);
+
+    // A link that expires between opening and finishing gives nothing.
+    let started = recover_options(&env, &newer).await;
+    assert_eq!(started.status, StatusCode::OK, "{}", started.body);
+    sqlx::query("UPDATE recovery_links SET expires_at = now() - interval '1 second' WHERE user_id = $1")
+        .bind(id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let r = recover_finish(&env, &mut Authenticator::new(), &started).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
+    assert_eq!(recover_options(&env, &newer).await.status, StatusCode::UNAUTHORIZED);
+    let (passkeys,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM passkeys WHERE user_id = $1")
+        .bind(id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(passkeys, 0);
+
+    // No account, no link.
+    let missing = format!("nobody-{}@example.test", Uuid::new_v4().simple());
+    assert!(recovery_service::issue(&env.pool, KEY, &missing, ORIGIN).await.is_err());
 }

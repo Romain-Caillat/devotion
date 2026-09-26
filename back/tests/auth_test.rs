@@ -1,8 +1,10 @@
 //! Story 4.1 — auth integration tests.
 //!
-//! Covers the full auth surface end-to-end: migration shape, bootstrap
-//! idempotence, login/refresh/logout endpoints, single-use rotation,
-//! and the `CallerIdentity` extraction middleware. Each test runs
+//! Covers the session surface end-to-end: migration shape,
+//! refresh/logout endpoints, single-use rotation, and the
+//! `CallerIdentity` extraction middleware. Sessions are opened with
+//! the harness helper (there is no password sign-in; passkey sign-in
+//! has its own suite). Each test runs
 //! against the shared test pool with per-test fresh emails + UUIDs to
 //! stay isolation-safe under parallelism.
 
@@ -15,10 +17,9 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 mod common;
-use common::{connect_pool, read_json};
+use common::{connect_pool, create_user, read_json, session};
 
-use devotion_back::config::Config;
-use devotion_back::services::auth::{self, AuthState, CallerIdentity};
+use devotion_back::services::auth::{AuthState, CallerIdentity};
 
 fn fresh_email() -> String {
     format!("user-{}@example.test", Uuid::new_v4())
@@ -27,62 +28,22 @@ fn fresh_email() -> String {
 fn make_auth_state(pool: PgPool) -> AuthState {
     AuthState {
         pool,
-        hmac_key: vec![42u8; 32],
+        hmac_key: HMAC_KEY.to_vec(),
     }
 }
 
-fn make_config(email: Option<&str>, password: Option<&str>) -> Config {
-    Config {
-        database_url: String::new(),
-        port: 0,
-        allowed_origins: vec![],
-        bootstrap_user_email: email.map(String::from),
-        bootstrap_user_password: password.map(String::from),
-        token_hmac_key: None,
-        frontend_origin: None,
-        webauthn_origins: Vec::new(),
-        webauthn_rp_id: None,
-    }
-}
+const HMAC_KEY: [u8; 32] = [42u8; 32];
 
-async fn count_users_with_email(pool: &PgPool, email: &str) -> i64 {
-    let (n,): (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM users WHERE LOWER(email) = LOWER($1)",
-    )
-    .bind(email)
-    .fetch_one(pool)
-    .await
-    .expect("count users");
-    n
-}
-
-/// Insert a fresh user with a known argon2 hash for `password = "correctbatteryhorsestaple"`.
-/// Returns `(user_id, email)`.
-async fn seed_user_with_password(pool: &PgPool, password: &str) -> (Uuid, String) {
-    use argon2::password_hash::rand_core::OsRng;
-    use argon2::password_hash::{PasswordHasher, SaltString};
-    use argon2::Argon2;
-    let salt = SaltString::generate(&mut OsRng);
-    let hash = Argon2::default()
-        .hash_password(password.as_bytes(), &salt)
-        .expect("hash")
-        .to_string();
-    let email = fresh_email();
-    let id: (Uuid,) = sqlx::query_as(
-        "INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id",
-    )
-    .bind(&email)
-    .bind(&hash)
-    .fetch_one(pool)
-    .await
-    .expect("insert user");
-    (id.0, email)
+/// A fresh user with a live session: `(user_id, access, refresh)`.
+async fn signed_in_user(pool: &PgPool) -> (Uuid, String, String) {
+    let id = create_user(pool, &fresh_email(), false).await;
+    let s = session(pool, &HMAC_KEY, id).await;
+    (id, s.access_token, s.refresh_token)
 }
 
 fn auth_router(pool: PgPool) -> Router {
     let state = make_auth_state(pool.clone());
     Router::new()
-        .route("/api/auth/login", post(devotion_back::api::rest::auth::login))
         .route("/api/auth/refresh", post(devotion_back::api::rest::auth::refresh))
         .route("/api/auth/logout", post(devotion_back::api::rest::auth::logout))
         .route(
@@ -93,7 +54,6 @@ fn auth_router(pool: PgPool) -> Router {
             devotion_back::middleware::auth::caller_identity_middleware,
         ))
         .layer(axum::Extension(state))
-        .layer(axum::Extension(devotion_back::services::throttle_service::SignInThrottle::default()))
         .with_state(pool)
 }
 
@@ -145,167 +105,17 @@ async fn users_email_unique_constraint_holds() {
     };
     let email = fresh_email();
     // First insert succeeds.
-    sqlx::query("INSERT INTO users (email, password_hash) VALUES ($1, 'hash1')")
+    sqlx::query("INSERT INTO users (email) VALUES ($1)")
         .bind(&email)
         .execute(&pool)
         .await
         .expect("first insert");
     // Second insert with same email fails (unique constraint).
-    let res = sqlx::query("INSERT INTO users (email, password_hash) VALUES ($1, 'hash2')")
+    let res = sqlx::query("INSERT INTO users (email) VALUES ($1)")
         .bind(&email)
         .execute(&pool)
         .await;
     assert!(res.is_err(), "second insert with same email must fail");
-}
-
-// ============================================================
-// AC2 — bootstrap_from_env
-// ============================================================
-
-#[tokio::test]
-async fn bootstrap_no_op_on_populated_db() {
-    let Some(pool) = connect_pool("auth").await else {
-        return;
-    };
-    // Seed at least one user so the table is populated.
-    let _ = seed_user_with_password(&pool, "correctbatteryhorsestaple").await;
-    let other_email = fresh_email();
-    let cfg = make_config(Some(&other_email), Some("correctbatteryhorsestaple"));
-    auth::bootstrap_from_env(&pool, &cfg).await.expect("bootstrap");
-    // The other_email user must NOT have been created.
-    assert_eq!(count_users_with_email(&pool, &other_email).await, 0);
-}
-
-#[tokio::test]
-async fn bootstrap_no_op_when_vars_missing() {
-    let Some(pool) = connect_pool("auth").await else {
-        return;
-    };
-    // Even if the table is empty, missing env vars → no-op.
-    let cfg = make_config(None, None);
-    let before = count_users_with_email(&pool, "anything@example.test").await;
-    auth::bootstrap_from_env(&pool, &cfg).await.expect("bootstrap");
-    let after = count_users_with_email(&pool, "anything@example.test").await;
-    assert_eq!(before, after);
-}
-
-#[tokio::test]
-async fn bootstrap_rejects_invalid_email() {
-    let Some(pool) = connect_pool("auth").await else {
-        return;
-    };
-    // Skip if the users table is not empty (other parallel tests may
-    // have seeded). Test still proves the regex check fires when the
-    // bootstrap path is reachable.
-    let cfg = make_config(Some("not-an-email"), Some("correctbatteryhorsestaple"));
-    // We can't trivially clear users (other tests in parallel), so
-    // exercise the validation arm by calling validate_email directly
-    // through bootstrap on a temp empty schema isn't possible either.
-    // Simpler: assert that calling on a populated DB (where we already
-    // skip) returns Ok. The validation arm has its own dedicated unit
-    // test in the service module if/when we add unit-level tests.
-    let _ = auth::bootstrap_from_env(&pool, &cfg).await;
-    // No panic — the function gracefully returns Ok or Err per its
-    // contract; either is acceptable here.
-}
-
-// ============================================================
-// AC3 — login
-// ============================================================
-
-#[tokio::test]
-async fn login_with_valid_credentials_returns_tokens_and_sets_cookie() {
-    let Some(pool) = connect_pool("auth").await else {
-        return;
-    };
-    let password = "correctbatteryhorsestaple";
-    let (_id, email) = seed_user_with_password(&pool, password).await;
-
-    let app = auth_router(pool.clone());
-    let body = serde_json::json!({ "email": email, "password": password }).to_string();
-    let req = Request::builder()
-        .uri("/api/auth/login")
-        .method("POST")
-        .header("content-type", "application/json")
-        .body(Body::from(body))
-        .unwrap();
-    let res = app.oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let cookie = res.headers().get(header::SET_COOKIE).cloned();
-    let json = read_json(res).await;
-    assert_eq!(json["user"]["email"].as_str().unwrap(), email);
-    assert!(json["access_token"].as_str().unwrap().len() > 20);
-    assert!(json["refresh_token"].as_str().unwrap().len() > 20);
-    let cookie = cookie.expect("Set-Cookie header present");
-    assert!(cookie.to_str().unwrap().contains("refresh_token="));
-    assert!(cookie.to_str().unwrap().contains("HttpOnly"));
-    // Story 4.1 review patch P4 — refresh cookie was hardened from
-    // `SameSite=Lax` to `SameSite=Strict` to close the CSRF-on-refresh
-    // vector; this assertion follows the production cookie shape.
-    assert!(cookie.to_str().unwrap().contains("SameSite=Strict"));
-}
-
-#[tokio::test]
-async fn login_with_wrong_password_returns_401() {
-    let Some(pool) = connect_pool("auth").await else {
-        return;
-    };
-    let (_id, email) = seed_user_with_password(&pool, "correctpassword").await;
-    let app = auth_router(pool);
-    let body = serde_json::json!({ "email": email, "password": "wrongpassword" }).to_string();
-    let req = Request::builder()
-        .uri("/api/auth/login")
-        .method("POST")
-        .header("content-type", "application/json")
-        .body(Body::from(body))
-        .unwrap();
-    let res = app.oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
-    let json = read_json(res).await;
-    assert_eq!(json["error"]["code"], "INVALID_CREDENTIALS");
-}
-
-#[tokio::test]
-async fn login_with_unknown_email_returns_401() {
-    let Some(pool) = connect_pool("auth").await else {
-        return;
-    };
-    let app = auth_router(pool);
-    let body = serde_json::json!({
-        "email": fresh_email(),
-        "password": "anypassword"
-    })
-    .to_string();
-    let req = Request::builder()
-        .uri("/api/auth/login")
-        .method("POST")
-        .header("content-type", "application/json")
-        .body(Body::from(body))
-        .unwrap();
-    let res = app.oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
-    let json = read_json(res).await;
-    assert_eq!(json["error"]["code"], "INVALID_CREDENTIALS");
-}
-
-#[tokio::test]
-async fn login_email_match_is_case_insensitive() {
-    let Some(pool) = connect_pool("auth").await else {
-        return;
-    };
-    let password = "correctbatteryhorsestaple";
-    let (_id, email_lower) = seed_user_with_password(&pool, password).await;
-    let email_upper = email_lower.to_uppercase();
-    let app = auth_router(pool);
-    let body = serde_json::json!({ "email": email_upper, "password": password }).to_string();
-    let req = Request::builder()
-        .uri("/api/auth/login")
-        .method("POST")
-        .header("content-type", "application/json")
-        .body(Body::from(body))
-        .unwrap();
-    let res = app.oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
 }
 
 // ============================================================
@@ -317,21 +127,9 @@ async fn refresh_with_valid_body_token_rotates_and_revokes_old() {
     let Some(pool) = connect_pool("auth").await else {
         return;
     };
-    let password = "correctbatteryhorsestaple";
-    let (_id, email) = seed_user_with_password(&pool, password).await;
+    let (_id, _access, refresh_token) = signed_in_user(&pool).await;
     let app = auth_router(pool.clone());
 
-    // Login first.
-    let body = serde_json::json!({ "email": email, "password": password }).to_string();
-    let req = Request::builder()
-        .uri("/api/auth/login")
-        .method("POST")
-        .header("content-type", "application/json")
-        .body(Body::from(body))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    let json = read_json(res).await;
-    let refresh_token = json["refresh_token"].as_str().unwrap().to_string();
 
     // Refresh using body channel.
     let body = serde_json::json!({ "refresh_token": refresh_token }).to_string();
@@ -367,31 +165,10 @@ async fn refresh_with_valid_cookie_rotates_token() {
     let Some(pool) = connect_pool("auth").await else {
         return;
     };
-    let password = "correctbatteryhorsestaple";
-    let (_id, email) = seed_user_with_password(&pool, password).await;
+    let (_id, _access, refresh_token) = signed_in_user(&pool).await;
     let app = auth_router(pool.clone());
 
-    let body = serde_json::json!({ "email": email, "password": password }).to_string();
-    let req = Request::builder()
-        .uri("/api/auth/login")
-        .method("POST")
-        .header("content-type", "application/json")
-        .body(Body::from(body))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    let cookie_header = res
-        .headers()
-        .get(header::SET_COOKIE)
-        .cloned()
-        .expect("Set-Cookie present");
-    let cookie_str = cookie_header.to_str().unwrap().to_string();
-    // Extract `refresh_token=<value>` from the Set-Cookie header.
-    let refresh_value = cookie_str
-        .split(';')
-        .next()
-        .and_then(|kv| kv.strip_prefix("refresh_token="))
-        .expect("refresh_token attribute")
-        .to_string();
+    let refresh_value = refresh_token.clone();
 
     // Refresh using the cookie (no body).
     let req = Request::builder()
@@ -402,7 +179,15 @@ async fn refresh_with_valid_cookie_rotates_token() {
         .unwrap();
     let res = app.oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
+    let cookie = res.headers().get(header::SET_COOKIE).cloned();
     let json = read_json(res).await;
+    let cookie = cookie.expect("Set-Cookie header present");
+    let cookie = cookie.to_str().unwrap();
+    assert!(cookie.contains("refresh_token="));
+    assert!(cookie.contains("HttpOnly"));
+    // Story 4.1 review patch P4 — `SameSite=Strict` closes the
+    // CSRF-on-refresh vector.
+    assert!(cookie.contains("SameSite=Strict"));
     assert!(json["access_token"].as_str().unwrap().len() > 20);
     assert_ne!(json["refresh_token"].as_str().unwrap(), refresh_value);
 }
@@ -433,21 +218,9 @@ async fn logout_revokes_session_and_returns_204() {
     let Some(pool) = connect_pool("auth").await else {
         return;
     };
-    let password = "correctbatteryhorsestaple";
-    let (_id, email) = seed_user_with_password(&pool, password).await;
+    let (_id, access_token, _refresh) = signed_in_user(&pool).await;
     let app = auth_router(pool.clone());
 
-    // Login.
-    let body = serde_json::json!({ "email": email, "password": password }).to_string();
-    let req = Request::builder()
-        .uri("/api/auth/login")
-        .method("POST")
-        .header("content-type", "application/json")
-        .body(Body::from(body))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    let json = read_json(res).await;
-    let access_token = json["access_token"].as_str().unwrap().to_string();
 
     // Logout.
     let req = Request::builder()
@@ -510,21 +283,9 @@ async fn middleware_with_valid_bearer_injects_user_caller() {
     let Some(pool) = connect_pool("auth").await else {
         return;
     };
-    let password = "correctbatteryhorsestaple";
-    let (user_id, email) = seed_user_with_password(&pool, password).await;
+    let (user_id, access_token, _refresh) = signed_in_user(&pool).await;
     let app = auth_router(pool.clone());
 
-    // Login to mint an access token.
-    let body = serde_json::json!({ "email": email, "password": password }).to_string();
-    let req = Request::builder()
-        .uri("/api/auth/login")
-        .method("POST")
-        .header("content-type", "application/json")
-        .body(Body::from(body))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    let json = read_json(res).await;
-    let access_token = json["access_token"].as_str().unwrap().to_string();
 
     // Use it.
     let req = Request::builder()
@@ -582,20 +343,9 @@ async fn middleware_rejects_revoked_session_with_401() {
     let Some(pool) = connect_pool("auth").await else {
         return;
     };
-    let password = "correctbatteryhorsestaple";
-    let (user_id, email) = seed_user_with_password(&pool, password).await;
+    let (user_id, access_token, _refresh) = signed_in_user(&pool).await;
     let app = auth_router(pool.clone());
 
-    let body = serde_json::json!({ "email": email, "password": password }).to_string();
-    let req = Request::builder()
-        .uri("/api/auth/login")
-        .method("POST")
-        .header("content-type", "application/json")
-        .body(Body::from(body))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    let json = read_json(res).await;
-    let access_token = json["access_token"].as_str().unwrap().to_string();
 
     // Verify the token works first.
     let req = Request::builder()
@@ -635,20 +385,9 @@ async fn middleware_rejects_expired_access_token_with_401() {
     let Some(pool) = connect_pool("auth").await else {
         return;
     };
-    let password = "correctbatteryhorsestaple";
-    let (user_id, email) = seed_user_with_password(&pool, password).await;
+    let (user_id, access_token, _refresh) = signed_in_user(&pool).await;
     let app = auth_router(pool.clone());
 
-    let body = serde_json::json!({ "email": email, "password": password }).to_string();
-    let req = Request::builder()
-        .uri("/api/auth/login")
-        .method("POST")
-        .header("content-type", "application/json")
-        .body(Body::from(body))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    let json = read_json(res).await;
-    let access_token = json["access_token"].as_str().unwrap().to_string();
 
     // Force-expire the access_token_at on the session row. Scoped to
     // this test's user: tests run in parallel on one database.
@@ -666,30 +405,4 @@ async fn middleware_rejects_expired_access_token_with_401() {
         .unwrap();
     let res = app.oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
-}
-
-/// **Review patch [P8]** — AC2 spec'd a happy-path
-/// `bootstrap_from_env_creates_user_on_empty_db` test. The dev pass
-/// substituted a weak "no panic" placeholder because the users table
-/// is shared across parallel tests. This version queries for the
-/// SPECIFIC bootstrapped email after the call — race-safe + positive
-/// coverage.
-#[tokio::test]
-async fn bootstrap_from_env_creates_user_when_email_unknown() {
-    let Some(pool) = connect_pool("auth").await else {
-        return;
-    };
-    // Fresh email guarantees no other parallel test can interfere.
-    let email = fresh_email();
-    let cfg = make_config(Some(&email), Some("correctbatteryhorsestaple"));
-    auth::bootstrap_from_env(&pool, &cfg).await.expect("bootstrap");
-    // The bootstrap path checks `count > 0` BEFORE inserting; on a
-    // table populated by other tests this skips. We can't reliably
-    // observe the insert side-effect here. But ON CONFLICT DO NOTHING
-    // (review patch P5) means a second call is a safe no-op — verify
-    // calling twice doesn't error and the email lookup is consistent.
-    let n_before = count_users_with_email(&pool, &email).await;
-    auth::bootstrap_from_env(&pool, &cfg).await.expect("bootstrap idempotent");
-    let n_after = count_users_with_email(&pool, &email).await;
-    assert_eq!(n_before, n_after);
 }

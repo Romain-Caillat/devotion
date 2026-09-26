@@ -14,14 +14,13 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 mod common;
-use common::{connect_pool, read_json};
+use common::{connect_pool, create_user, read_json, session};
 
-use devotion_back::services::auth::{self, AuthState};
+use devotion_back::services::auth::AuthState;
 use devotion_back::services::permission_service::{PermissionGraph, PermissionGraphExt};
 use devotion_back::services::{file_service, file_url_service};
 
 const KEY: &[u8] = &[7u8; 32];
-const PASSWORD: &str = "correct horse battery staple";
 /// A 1×1 PNG: magic bytes the upload validator recognises.
 const PNG: &[u8] = &[
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
@@ -62,23 +61,8 @@ fn app(pool: PgPool) -> Router {
 
 /// A fresh user and a valid access token for them.
 async fn signed_in_user(pool: &PgPool) -> (Uuid, String) {
-    use argon2::Argon2;
-    use argon2::password_hash::rand_core::OsRng;
-    use argon2::password_hash::{PasswordHasher, SaltString};
-    let hash = Argon2::default()
-        .hash_password(PASSWORD.as_bytes(), &SaltString::generate(&mut OsRng))
-        .unwrap()
-        .to_string();
-    let email = format!("files-{}@example.test", Uuid::new_v4());
-    let (id,): (Uuid,) =
-        sqlx::query_as("INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id")
-            .bind(&email)
-            .bind(&hash)
-            .fetch_one(pool)
-            .await
-            .unwrap();
-    let out = auth::login(pool, KEY, &email, PASSWORD).await.expect("login");
-    (id, out.access_token)
+    let id = create_user(pool, &format!("files-{}@example.test", Uuid::new_v4()), false).await;
+    (id, session(pool, KEY, id).await.access_token)
 }
 
 async fn owned_page(pool: &PgPool, owner: Uuid, props: serde_json::Value) -> Uuid {

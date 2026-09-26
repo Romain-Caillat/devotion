@@ -17,15 +17,16 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use common::{MAX_TEST_BODY, connect_pool, read_json};
-use devotion_back::services::auth::{self, AuthState};
+use common::{MAX_TEST_BODY, connect_pool, create_user, read_json, session};
+use devotion_back::services::auth::AuthState;
 use devotion_back::services::collection_service;
 use devotion_back::services::permission_service::{
     self, PermissionGraph, PermissionGraphExt, PermissionSubjectType, Relation,
 };
 
 const HMAC_KEY: [u8; 32] = [7u8; 32];
-const PASSWORD: &str = "correctbatteryhorsestaple";
+/// A guess: accounts have no password, only app passwords get in.
+const GUESS: &str = "correctbatteryhorsestaple";
 
 /// Mirrors `main.rs`: the API behind the CORS layer, the DAV routes
 /// merged after it (CORS would swallow their OPTIONS).
@@ -61,25 +62,17 @@ fn router(pool: PgPool) -> Router {
 }
 
 async fn seed_user(pool: &PgPool) -> (Uuid, String) {
-    use argon2::password_hash::rand_core::OsRng;
-    use argon2::password_hash::{PasswordHasher, SaltString};
-    let hash = argon2::Argon2::default()
-        .hash_password(PASSWORD.as_bytes(), &SaltString::generate(&mut OsRng))
-        .unwrap()
-        .to_string();
     let email = format!("cal-{}@example.test", Uuid::new_v4());
-    let (id,): (Uuid,) =
-        sqlx::query_as("INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id")
-            .bind(&email)
-            .bind(&hash)
-            .fetch_one(pool)
-            .await
-            .unwrap();
-    (id, email)
+    (create_user(pool, &email, false).await, email)
 }
 
 async fn bearer_for(pool: &PgPool, email: &str) -> String {
-    auth::login(pool, &HMAC_KEY, email, PASSWORD).await.unwrap().access_token
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(email)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    session(pool, &HMAC_KEY, id).await.access_token
 }
 
 async fn mint_app_password(app: &Router, bearer: &str) -> String {
@@ -364,9 +357,9 @@ async fn credentials_are_app_passwords_only() {
     assert_eq!(s, StatusCode::OK);
     assert!(h["dav"].to_str().unwrap().contains("calendar-access"));
 
-    // Account password, session token, wrong email, Bearer header: all refused.
+    // A guessed password, session token, wrong email, Bearer header: all refused.
     for bad in [
-        basic(&email, PASSWORD),
+        basic(&email, GUESS),
         basic(&email, &bearer),
         basic("someone-else@example.test", &password),
         format!("Bearer {bearer}"),

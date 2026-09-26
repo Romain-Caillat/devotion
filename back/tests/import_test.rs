@@ -30,7 +30,7 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0
 
 async fn fresh_user(pool: &PgPool) -> Uuid {
     let (id,): (Uuid,) =
-        sqlx::query_as("INSERT INTO users (email, password_hash) VALUES ($1, 'x') RETURNING id")
+        sqlx::query_as("INSERT INTO users (email) VALUES ($1) RETURNING id")
             .bind(format!("import-{}@example.test", Uuid::new_v4()))
             .fetch_one(pool)
             .await

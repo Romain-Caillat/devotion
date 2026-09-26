@@ -33,7 +33,7 @@ async fn setup() -> Option<(PgPool, PermissionGraphExt)> {
 
 async fn fresh_user(pool: &PgPool, admin: bool) -> Uuid {
     let (id,): (Uuid,) = sqlx::query_as(
-        "INSERT INTO users (email, password_hash, is_admin) VALUES ($1, 'x', $2) RETURNING id",
+        "INSERT INTO users (email, is_admin) VALUES ($1, $2) RETURNING id",
     )
     .bind(format!("group-{}@example.test", Uuid::new_v4()))
     .bind(admin)

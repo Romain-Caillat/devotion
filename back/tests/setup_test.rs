@@ -189,15 +189,13 @@ async fn setup_creates_the_owner_with_a_passkey_once_then_closes() {
     assert!(setup.token().is_none(), "the code is spent");
 
     // The owner administers the instance at once (audit log), no
-    // restart needed, and has no password: the passkey is the way in.
-    let (is_admin, has_password): (bool, bool) = sqlx::query_as(
-        "SELECT is_admin, password_hash IS NOT NULL FROM users WHERE email = 'owner@example.test'",
-    )
-    .fetch_one(&db.pool)
-    .await
-    .unwrap();
+    // restart needed.
+    let is_admin: bool =
+        sqlx::query_scalar("SELECT is_admin FROM users WHERE email = 'owner@example.test'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
     assert!(is_admin);
-    assert!(!has_password);
 
     // The session is a real one: it refreshes, and this first browser
     // is listed as a trusted device of the owner.
