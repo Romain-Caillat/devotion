@@ -154,18 +154,31 @@ layer adding its own concerns on top. Until then: edit both.
 They exist to make a future parent-cycle bug non-fatal. Do not raise
 them to "fix" a symptom.
 
-### Titles and page bodies save through `lib/saveQueue.ts` only
+### Titles save through `lib/saveQueue.ts`; live bodies never do
 
 Never call `updateBlock` for `title` / `content` from a component
 timer. The queue's timers outlive components (leaving a page flushes,
 it never cancels), mirrors unsaved edits in localStorage per user, and
 replays them only onto the value they were made on (`base`). Compare
 values with `serializeField`: JSONB reorders keys, plain
-`JSON.stringify` reports false conflicts.
+`JSON.stringify` reports false conflicts. A body goes through the
+queue only when no live session runs (`liveBody.contentSaveMode`).
 
-Live-editing rooms (`collab.rs`) are dropped when their last peer
-leaves. Keeping an empty room would hide a REST-saved (replayed) edit
-behind stale Yjs state at the next open.
+**A page body with a live document has one write source, that server-held document (`live_doc_service.rs`): `content` is derived from it, REST body writes are patched into it, and the client never seeds it nor sends the same edits both as Yjs and as REST (that doubles text).**
+
+Traps around that document, each already cost a review round:
+- A REST body write must carry the body it was edited from (`base`
+  next to `properties`): the server merges only that writer's changes.
+  Without it the body is taken as is, and a stale writer puts back
+  everything others typed since.
+- Never apply a peer's Yjs update straight to the room's document: yrs
+  panics on some updates it decodes fine, and a panic inside a
+  transaction half-applies it (its `Drop` commits). Updates are tried
+  on the room's shadow copy first.
+- Store the document's diff since the last save, never the merged raw
+  updates: those keep the characters of text deleted inside the window.
+- "Socket connected" is not "saved": the client keeps a local copy of
+  every edit until a REST push is answered.
 
 ### Computed columns are never stored, and are computed per reader
 

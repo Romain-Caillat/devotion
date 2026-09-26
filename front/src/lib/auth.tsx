@@ -19,6 +19,7 @@ import {
 } from './api'
 import { resetReadableBlocks } from './readableBlocks'
 import { setSaveQueueUser } from './saveQueue'
+import { setLiveBodyUser } from './liveBody'
 
 interface AuthState {
   /** The current user, or null when not authenticated. */
@@ -82,6 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const userId = state.user?.id ?? null
   useEffect(() => {
     setSaveQueueUser(userId)
+    setLiveBodyUser(userId)
     // What one account may read says nothing about the next one.
     resetReadableBlocks()
   }, [userId])

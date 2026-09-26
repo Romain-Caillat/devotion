@@ -7,11 +7,12 @@
 //! per editing window, updated in place until the window closes, and
 //! crediting everyone whose saves went into it.
 //!
-//! Restoring is deliberately NOT a server operation. A restore written
-//! straight to the database would be invisible to the live-editing
-//! room, and the next autosave of any open editor would put the old
-//! body back. The client restores through the editor itself, so the
-//! change reaches every peer and is saved like any other edit.
+//! Restoring is deliberately NOT a server operation of its own. The
+//! client restores through the editor: the change is an ordinary edit
+//! of the page's live document, reaches every peer and is saved like
+//! typing. A body sent over REST instead lands in that same document
+//! (`live_doc_service`), so either way no open editor puts the old
+//! body back.
 
 use std::time::Duration;
 
@@ -95,6 +96,35 @@ pub async fn record_in_tx(
     } else {
         revisions::insert_in_tx(tx, before.id, author, &after, None).await
     }
+}
+
+/// `record_in_tx` for a write several people contributed to (a live
+/// editing save window): the revision is credited to each of them.
+/// A second `record_in_tx` would not do it — it sees the state already
+/// recorded and returns early, crediting nobody.
+pub async fn record_by_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    before: &BlockRow,
+    after: &serde_json::Value,
+    authors: &[Uuid],
+) -> Result<(), AppError> {
+    let Some((first, others)) = authors.split_first() else {
+        return Ok(());
+    };
+    record_in_tx(tx, before, after, *first).await?;
+    if others.is_empty() {
+        return Ok(());
+    }
+    let after = restorable(after);
+    if let Some(latest) = revisions::latest_in_tx(tx, before.id).await?
+        && latest.properties == after
+        && !latest.authors.is_empty()
+    {
+        for author in others {
+            revisions::update_in_tx(tx, latest.id, &after, Some(*author)).await?;
+        }
+    }
+    Ok(())
 }
 
 /// A Select option of `collection_id`'s column `key` was renamed

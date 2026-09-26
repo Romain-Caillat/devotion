@@ -6,6 +6,7 @@ pub mod devices;
 pub mod external_calendars;
 pub mod files;
 pub mod imports;
+pub mod live_docs;
 pub mod passkeys;
 pub mod permissions;
 pub mod recovery_links;

@@ -42,6 +42,8 @@ pub async fn caller_identity_middleware(
             .await?
             .ok_or_else(|| AppError::Unauthorized("INVALID_ACCESS_TOKEN".into()))?;
         req.extensions_mut().insert(identity);
+        // For connections that outlive the request (live editing).
+        req.extensions_mut().insert(auth::AccessSession::of(&state.hmac_key, &token));
         return Ok(next.run(req).await);
     }
 
