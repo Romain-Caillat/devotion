@@ -35,6 +35,8 @@ const reloadToMock = vi.fn()
 vi.mock('./pageReload', () => ({ reloadTo: (to: string) => reloadToMock(to) }))
 
 import { AuthProvider, useAuth } from './auth'
+import { i18n } from '@/i18n'
+import { LANGUAGE_STORAGE_KEY } from '@/i18n/config'
 
 function session(id: string) {
   return {
@@ -260,5 +262,31 @@ describe('AuthProvider (Story 4.1)', () => {
     } finally {
       setItemSpy.mockRestore()
     }
+  })
+})
+
+describe('account language (polish-errors-lang)', () => {
+  it('shows the language chosen on the account once signed in, and keeps it on this device', async () => {
+    await act(() => i18n.changeLanguage('en'))
+    refreshRequestMock.mockResolvedValueOnce({
+      ...session('u-lang'),
+      user: { id: 'u-lang', email: 'lina@example.com', language: 'fr' },
+    })
+    try {
+      renderProvider()
+      await waitFor(() => expect(i18n.language).toBe('fr'))
+      expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe('fr')
+    } finally {
+      await act(() => i18n.changeLanguage('en'))
+      localStorage.removeItem(LANGUAGE_STORAGE_KEY)
+    }
+  })
+
+  it('leaves the device language alone when the account has none', async () => {
+    await act(() => i18n.changeLanguage('en'))
+    refreshRequestMock.mockResolvedValueOnce(session('u-none'))
+    renderProvider()
+    await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('user:u-none@example.com'))
+    expect(i18n.language).toBe('en')
   })
 })

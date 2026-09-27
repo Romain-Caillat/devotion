@@ -22,6 +22,8 @@ import { resetReadableBlocks } from './readableBlocks'
 import { setSaveQueueUser } from './saveQueue'
 import { setLiveBodyUser } from './liveBody'
 import { reloadTo } from './pageReload'
+import { currentLanguage, setLanguage } from '@/i18n'
+import { LANGUAGES, type Language } from '@/i18n/config'
 
 interface AuthState {
   /** The current user, or null when not authenticated. */
@@ -94,6 +96,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLiveBodyUser(userId)
     // What one account may read says nothing about the next one.
     resetReadableBlocks()
+  }, [userId])
+
+  // polish-errors-lang — the language chosen on the account wins once
+  // signed in (and is kept on this device for the next sign-in screen).
+  // Applied when the account arrives, not on each token refresh: a
+  // choice just made here, still on its way to the server, stays.
+  const accountLanguageRef = useRef<string | null | undefined>(null)
+  accountLanguageRef.current = state.user?.language
+  useEffect(() => {
+    const lang = accountLanguageRef.current
+    if (!userId || !lang || !(LANGUAGES as readonly string[]).includes(lang)) return
+    if (lang !== currentLanguage()) void setLanguage(lang as Language)
   }, [userId])
 
   const adoptSession = useCallback(

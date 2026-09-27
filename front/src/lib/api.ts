@@ -299,6 +299,15 @@ export interface AuthUser {
   /** The name the household knows the person by; null for the original
    *  owner, created before names existed. */
   name?: string | null
+  /** polish-errors-lang — the interface language the person chose on
+   *  any device; null until they choose (the device decides). */
+  language?: string | null
+}
+
+/** polish-errors-lang — remember the interface language on the
+ *  signed-in account, so the next sign-in on any device uses it. */
+export function setAccountLanguage(language: string): Promise<{ language: string }> {
+  return request<{ language: string }>('/me/language', { method: 'PUT', body: { language } })
 }
 
 export interface LoginResponse {
