@@ -193,13 +193,18 @@ lien reçoit 401) :
   options }` pour `navigator.credentials.get` ; mauvais numéro : 403
   `WRONG_APPROVAL_NUMBER`, troisième : 403 `APPROVAL_NUMBER_EXHAUSTED`
   (demande close). Puis `POST /api/household/invitations/{id}/approve`
-  `{ stepUp: { ceremonyId, credential } }` → le nouveau membre.
+  `{ stepUp: { ceremonyId, credential } }` → le nouveau membre `{ id, name,
+  email, isAdmin, joinedAt }`. Demande inconnue, close ou expirée : 404 ;
+  preuve pour un autre usage : 403 `STEP_UP_FAILED`.
 - `POST /api/household/invitations/{id}/deny` → 204.
 
 Réservé à l'administrateur, pour un membre sans ce droit : 403
 `INSUFFICIENT_ROLE_TO_MANAGE_HOUSEHOLD`. Journal : `member_invited`,
 `member_invitation_revoked`, `member_join_requested`, `member_approved`,
 `member_join_denied`, `member_removed` (famille « permissions »).
+La liste des membres de l'écran vient de `/api/household/members` (tous
+les comptes), pas de l'ancien `/api/groups/household/members` (groupe
+« foyer », qui n'inclut pas le propriétaire d'origine).
 
 ### `access/enforce-encryption-tiers` · todo
 

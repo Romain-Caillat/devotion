@@ -492,7 +492,7 @@ async fn revoked_and_wrong_codes_are_refused_and_throttled() {
 async fn a_removed_member_loses_every_access_and_the_admin_keeps_their_pages() {
     let Some(env) = setup().await else { return };
     let mut admin = person(&env, true).await;
-    let (mut member, secret) = join_member(&env, &mut admin, "Max").await;
+    let (mut member, _) = join_member(&env, &mut admin, "Max").await;
 
     // The member's own database, a share link on it, a wall display.
     let r = call(&env, As::User(&member.token), "POST", "/api/blocks/collections", Some(json!({}))).await;
@@ -524,7 +524,6 @@ async fn a_removed_member_loses_every_access_and_the_admin_keeps_their_pages() {
     assert_eq!(call(&env, As::Device(&wall), "GET", "/api/devices/me", None).await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(call(&env, As::Guest(&guest), "GET", &format!("/api/blocks/{db}"), None).await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(passkey_sign_in(&env, &mut member.key).await.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(collect(&env, &secret).await.body["data"]["status"], "closed");
 
     // Their database now belongs to the admin (the live graph says so).
     assert_eq!(call(&env, As::User(&admin.token), "GET", &format!("/api/blocks/{db}"), None).await.status, StatusCode::OK);
@@ -545,4 +544,23 @@ async fn a_removed_member_loses_every_access_and_the_admin_keeps_their_pages() {
     // Removed once.
     let r = call(&env, As::User(&admin.token), "DELETE", &format!("/api/household/members/{}", member.id), None).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_member_removed_before_collecting_gets_nothing() {
+    let Some(env) = setup().await else { return };
+    let mut admin = person(&env, true).await;
+    let (id, code) = invite(&env, &admin, "Ada", &unique_email("ada")).await;
+    let mut key = Authenticator::new();
+    let (secret, number) = join(&env, &mut key, &code).await;
+    let proof = step_up(&env, &mut admin, approving(id, number)).await;
+    let r = call(&env, As::User(&admin.token), "POST", &format!("/api/household/invitations/{id}/approve"), Some(json!({ "stepUp": proof }))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let member = r.body["data"]["id"].as_str().unwrap().to_string();
+    let r = call(&env, As::User(&admin.token), "DELETE", &format!("/api/household/members/{member}"), None).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    let r = collect(&env, &secret).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["data"]["status"], "closed");
+    assert!(r.set_cookie.is_none());
 }

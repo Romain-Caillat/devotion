@@ -478,6 +478,11 @@ pub async fn remove(
 
     let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
     db::household::lock_users_in_tx(&mut tx).await?;
+    // Checked again under the lock: two administrators removing each
+    // other at once must not both succeed and leave none.
+    if !db::household::lock_member_in_tx(&mut tx, admin_id).await?.is_some_and(|a| a.is_admin) {
+        return Err(AppError::Forbidden("INSUFFICIENT_ROLE_TO_MANAGE_HOUSEHOLD".into()));
+    }
     let row = db::household::lock_member_in_tx(&mut tx, member)
         .await?
         .ok_or_else(|| AppError::NotFound("Member not found".into()))?;
