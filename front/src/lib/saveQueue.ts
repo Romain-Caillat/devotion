@@ -65,6 +65,9 @@ export function serializeField(field: SaveField, value: unknown): string {
 }
 
 let userId: string | null = null
+/** Bumped when the signed-in account changes: a request still in flight
+ *  for the previous account must not re-enter the next one's queue. */
+let generation = 0
 const pending = new Map<Key, PendingEdit>()
 const inflight = new Map<Key, { edit: PendingEdit; done: Promise<void> }>()
 const timers = new Map<Key, ReturnType<typeof setTimeout>>()
@@ -197,6 +200,7 @@ export async function flush(
 }
 
 async function send(key: Key, edit: PendingEdit, keepalive: boolean): Promise<void> {
+  const startedFor = generation
   try {
     const patch = { [edit.field]: edit.value }
     // A body carries the one it was edited from: on a page others edit
@@ -209,6 +213,7 @@ async function send(key: Key, edit: PendingEdit, keepalive: boolean): Promise<vo
     const block = await (Object.keys(opts).length > 0
       ? updateBlock(edit.blockId, patch, opts)
       : updateBlock(edit.blockId, patch))
+    if (startedFor !== generation) return
     inflight.delete(key)
     failing = [...pending.values()].length > 0 && failing
     rejected = false
@@ -217,6 +222,7 @@ async function send(key: Key, edit: PendingEdit, keepalive: boolean): Promise<vo
     persist()
     callbacks.get(key)?.onSaved?.(block, edit.value)
   } catch (err) {
+    if (startedFor !== generation) return
     inflight.delete(key)
     if (isPermanent(err)) {
       rejected = true
@@ -250,6 +256,12 @@ export async function flushAll(opts: { keepalive?: boolean } = {}): Promise<void
 
 export function hasUnsavedEdits(): boolean {
   return pending.size > 0 || inflight.size > 0
+}
+
+/** Edits of the signed-in account the server does not have yet: in
+ *  memory, or kept on this device from an earlier session. */
+export function hasUnsentEdits(): boolean {
+  return hasUnsavedEdits() || Object.keys(readStored()).length > 0
 }
 
 /**
@@ -297,11 +309,34 @@ export async function replayStored(): Promise<void> {
   )
 }
 
-/** Scope the local copy to the signed-in user and replay their leftovers. */
+/** Scope the local copy to the signed-in user and replay their leftovers.
+ *
+ *  access/account-menu — leaving an account forgets its queue in memory
+ *  (its edits are already stored under its id, and replay at its next
+ *  sign-in): a timer firing later would otherwise send them with the
+ *  next account's token. */
 export function setSaveQueueUser(id: string | null): void {
   if (id === userId) return
+  if (userId !== null) forgetInMemory()
   userId = id
   if (id) void replayStored()
+}
+
+function forgetInMemory() {
+  generation++
+  timers.forEach(clearTimeout)
+  timers.clear()
+  pending.clear()
+  inflight.clear()
+  callbacks.clear()
+  awaitingReplay.clear()
+  if (retryTimer) clearTimeout(retryTimer)
+  retryTimer = null
+  retryDelay = 2_000
+  failing = false
+  rejected = false
+  lastSavedAt = null
+  notify()
 }
 
 export function subscribeSaveState(listener: () => void): () => void {
@@ -315,18 +350,7 @@ export function getSaveSnapshot(): SaveSnapshot {
 
 /** Test-only: forget all state between tests. */
 export function resetSaveQueueForTests(): void {
-  timers.forEach(clearTimeout)
-  timers.clear()
-  pending.clear()
-  inflight.clear()
-  callbacks.clear()
-  awaitingReplay.clear()
-  if (retryTimer) clearTimeout(retryTimer)
-  retryTimer = null
-  retryDelay = 2_000
-  failing = false
-  rejected = false
-  lastSavedAt = null
+  forgetInMemory()
   userId = null
   snapshot = { state: 'idle', lastSavedAt: null }
 }
