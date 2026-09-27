@@ -15,7 +15,8 @@
     "export": "Export",
     "searchIndex": "Search index",
     "calendarApps": "Calendar apps",
-    "auditLog": "Audit log"
+    "auditLog": "Audit log",
+    "theme": "Appearance"
   },
   "auditLog": {
     "intro": "Every sign-in, share, permission change and deletion, with who did it and when.",
@@ -23,5 +24,12 @@
   },
   "toc": {
     "ariaLabel": "Settings sections"
+  },
+  "theme": {
+    "label": "Theme",
+    "system": "Match the system",
+    "light": "Light",
+    "dark": "Dark",
+    "hint": "Remembered on this device."
   }
 }

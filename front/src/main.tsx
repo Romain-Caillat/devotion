@@ -8,18 +8,9 @@ import { graphqlClient } from '@/lib/graphql'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { AuthProvider } from '@/lib/auth'
 import { initI18n } from '@/i18n'
+import { initTheme } from '@/lib/theme'
 
-// Apply dark mode based on OS preference
-function applyTheme() {
-  if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-    document.documentElement.classList.add('dark')
-  } else {
-    document.documentElement.classList.remove('dark')
-  }
-}
-
-applyTheme()
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme)
+initTheme()
 
 // Global handlers for uncaught synchronous errors and unhandled promise
 // rejections — anything that bypasses React's boundary still lands in

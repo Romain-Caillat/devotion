@@ -15,7 +15,8 @@
     "export": "Exporter",
     "searchIndex": "Index de recherche",
     "calendarApps": "Applis d'agenda",
-    "auditLog": "Journal d'activité"
+    "auditLog": "Journal d'activité",
+    "theme": "Apparence"
   },
   "auditLog": {
     "intro": "Chaque connexion, partage, changement de droits et suppression, avec qui l'a fait et quand.",
@@ -23,5 +24,12 @@
   },
   "toc": {
     "ariaLabel": "Sections des réglages"
+  },
+  "theme": {
+    "label": "Thème",
+    "system": "Comme le système",
+    "light": "Clair",
+    "dark": "Sombre",
+    "hint": "Retenu sur cet appareil."
   }
 }

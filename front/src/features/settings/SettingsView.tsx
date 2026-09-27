@@ -15,6 +15,7 @@ import { ExportDataPanel } from '@/features/export/ExportDataPanel'
 import { RebuildIndexPanel } from '@/features/semantic-index/RebuildIndexPanel'
 import { CalendarAppsPanel } from '@/features/calendar-apps/CalendarAppsPanel'
 import { LanguagePicker } from '@/components/LanguagePicker'
+import { ThemePicker } from '@/components/ThemePicker'
 import { HouseholdPanel } from '@/features/household/HouseholdPanel'
 
 interface Section {
@@ -64,6 +65,7 @@ export function SettingsView({ pages }: { pages: Block[] }) {
         { id: 'devices', title: t('sections.devices'), render: () => <DevicesPanel pages={pages} /> },
         { id: 'household', title: t('household:section.title'), render: () => <HouseholdPanel /> },
         { id: 'language', title: t('sections.language'), render: () => <LanguagePicker showHint /> },
+        { id: 'theme', title: t('sections.theme'), render: () => <ThemePicker /> },
       ],
     },
     {
