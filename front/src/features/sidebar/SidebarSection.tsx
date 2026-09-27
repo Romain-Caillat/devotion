@@ -8,6 +8,7 @@ import {
   Plus,
 } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { blockRoutePath, type Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
@@ -31,6 +32,12 @@ interface SidebarSectionProps {
    * `onCreate`.
    */
   onCreate?: () => void
+  /**
+   * Accessible name of the `+` button ("New dashboard"). Deliberately
+   * distinct from the global `+` dropdown's "Create new dashboard"
+   * menuitem, so the two are told apart by accessible name.
+   */
+  createLabel?: string
   /** Story 3.5 — per-row context menu callback. Mirror of PageTree. */
   onRenamePage?: (id: string) => void
   /** Story 3.5 — per-row context menu callback. Mirror of PageTree. */
@@ -64,11 +71,13 @@ export function SidebarSection({
   activePage,
   onSelectPage,
   onCreate,
+  createLabel,
   onRenamePage,
   onToggleFavorite,
   isFavorite,
   onDeletePage,
 }: SidebarSectionProps) {
+  const { t } = useTranslation(['sidebar', 'common'])
   const [expanded, setExpanded] = useState(true)
   const navigate = useNavigate()
 
@@ -89,13 +98,6 @@ export function SidebarSection({
         : icon === 'list-filter'
           ? ListFilter
           : LayoutDashboard
-
-  // Story 3.5 — derive a singular noun from the plural section title
-  // (e.g. "Dashboards" → "dashboard"). Used as the `+` button's
-  // aria-label. Deliberately distinct from the global `+` dropdown's
-  // "Create new dashboard" menuitem label so tests can disambiguate
-  // by accessible name.
-  const createLabel = `New ${title.toLowerCase().replace(/s$/, '')}`
 
   const hasContextMenu = Boolean(onRenamePage || onToggleFavorite || onDeletePage)
 
@@ -168,11 +170,11 @@ export function SidebarSection({
                   }
                 >
                   {onRenamePage && (
-                    <ItemMenuItem onClick={() => onRenamePage(page.id)}>Rename</ItemMenuItem>
+                    <ItemMenuItem onClick={() => onRenamePage(page.id)}>{t('common:actions.rename')}</ItemMenuItem>
                   )}
                   {onToggleFavorite && (
                     <ItemMenuItem onClick={() => onToggleFavorite(page.id)}>
-                      {isFavorite?.(page.id) ? 'Remove from favorites' : 'Add to favorites'}
+                      {isFavorite?.(page.id) ? t('item.removeFavorite') : t('item.addFavorite')}
                     </ItemMenuItem>
                   )}
                   <ItemMenuItem
@@ -181,7 +183,7 @@ export function SidebarSection({
                       navigator.clipboard?.writeText(url)
                     }}
                   >
-                    Copy link
+                    {t('item.copyLink')}
                   </ItemMenuItem>
                   {/* Story 3.6 — wall-mode entry from the sidebar.
                    *  Only meaningful for dashboards; pages and
@@ -193,14 +195,14 @@ export function SidebarSection({
                   {page.type === 'dashboard' && (
                     <ItemMenuItem
                       onClick={() => navigate(`/wall/${page.id}`)}
-                      title="Open this dashboard chromeless for kiosk display"
+                      title={t('item.wallModeHint')}
                     >
-                      Open in wall mode
+                      {t('item.wallMode')}
                     </ItemMenuItem>
                   )}
                   {onDeletePage && (
                     <ItemMenuItem variant="destructive" onClick={() => onDeletePage(page.id)}>
-                      Delete
+                      {t('common:actions.delete')}
                     </ItemMenuItem>
                   )}
                 </ItemMenu>

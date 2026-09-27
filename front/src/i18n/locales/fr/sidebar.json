@@ -1,1 +1,61 @@
-{}
+{
+  "header": {
+    "title": "Pages"
+  },
+  "create": {
+    "menuLabel": "Créer",
+    "page": "Nouvelle page",
+    "database": "Nouvelle base de données",
+    "dashboard": "Nouveau tableau de bord",
+    "dashboardAriaLabel": "Créer un tableau de bord",
+    "view": "Nouvelle vue",
+    "viewAriaLabel": "Créer une vue"
+  },
+  "toggle": {
+    "close": "Fermer la barre latérale",
+    "collapse": "Replier la barre latérale",
+    "open": "Ouvrir la barre latérale"
+  },
+  "nav": {
+    "ariaLabel": "Navigation dans les pages",
+    "home": "Accueil",
+    "calendar": "Agenda",
+    "trash": "Corbeille"
+  },
+  "section": {
+    "favorites": "Favoris",
+    "recent": "Récents",
+    "dashboards": "Tableaux de bord",
+    "views": "Vues",
+    "pages": "Pages",
+    "newDashboard": "Nouveau tableau de bord",
+    "newView": "Nouvelle vue"
+  },
+  "item": {
+    "addFavorite": "Ajouter aux favoris",
+    "removeFavorite": "Retirer des favoris",
+    "copyLink": "Copier le lien",
+    "wallMode": "Ouvrir en mode mural",
+    "wallModeHint": "Afficher ce tableau de bord en plein écran, sans menus, sur un écran mural"
+  },
+  "tree": {
+    "expand": "Déplier",
+    "collapse": "Replier",
+    "empty": "Aucune page"
+  },
+  "skeleton": {
+    "ariaLabel": "Chargement des pages"
+  },
+  "breadcrumbs": {
+    "ariaLabel": "Fil d'Ariane",
+    "showParents": "Afficher les pages parentes"
+  },
+  "mobile": {
+    "create": "Créer",
+    "ariaLabel": "Navigation principale",
+    "home": "Accueil",
+    "pages": "Pages",
+    "search": "Recherche",
+    "trash": "Corbeille"
+  }
+}

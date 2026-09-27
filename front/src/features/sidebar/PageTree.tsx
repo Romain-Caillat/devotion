@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ChevronRight, FileText, GripVertical } from 'lucide-react'
 import { BlockIcon } from '@/components/BlockIcon'
 import {
@@ -64,6 +65,7 @@ export function PageTree({
   isFavorite,
   onRenamePage,
 }: PageTreeProps) {
+  const { t } = useTranslation(['sidebar', 'common'])
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [activeId, setActiveId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<{ id: string; intent: DropIntent } | null>(null)
@@ -153,7 +155,7 @@ export function PageTree({
   if (pages.length === 0) {
     return (
       <p className="px-2 py-4 text-center text-sm text-muted-foreground">
-        No pages
+        {t('tree.empty')}
       </p>
     )
   }
@@ -232,6 +234,7 @@ function DraggableTreeItem({
   isFavorite,
   onRenamePage,
 }: DraggableTreeItemProps) {
+  const { t } = useTranslation(['sidebar', 'common'])
   const { page, children } = node
   const hasChildren = children.length > 0
   const isExpanded = expanded.has(page.id)
@@ -308,7 +311,7 @@ function DraggableTreeItem({
               onToggleExpanded(page.id)
             }}
             tabIndex={hasChildren ? 0 : -1}
-            aria-label={isExpanded ? 'Collapse' : 'Expand'}
+            aria-label={isExpanded ? t('tree.collapse') : t('tree.expand')}
           >
             <ChevronRight
               size={14}
@@ -327,17 +330,17 @@ function DraggableTreeItem({
         <ContextMenuContent>
           {onRenamePage && (
             <ContextMenuItem onClick={() => onRenamePage(page.id)}>
-              Rename
+              {t('common:actions.rename')}
             </ContextMenuItem>
           )}
           {onDuplicatePage && (
             <ContextMenuItem onClick={() => onDuplicatePage(page.id)}>
-              Duplicate
+              {t('common:actions.duplicate')}
             </ContextMenuItem>
           )}
           {onToggleFavorite && (
             <ContextMenuItem onClick={() => onToggleFavorite(page.id)}>
-              {isFavorite?.(page.id) ? 'Remove from favorites' : 'Add to favorites'}
+              {isFavorite?.(page.id) ? t('item.removeFavorite') : t('item.addFavorite')}
             </ContextMenuItem>
           )}
           <ContextMenuItem
@@ -346,14 +349,14 @@ function DraggableTreeItem({
               navigator.clipboard?.writeText(url)
             }}
           >
-            Copy link
+            {t('item.copyLink')}
           </ContextMenuItem>
           {onDeletePage && (
             <ContextMenuItem
               onClick={() => onDeletePage(page.id)}
               className="text-destructive focus:text-destructive"
             >
-              Delete
+              {t('common:actions.delete')}
             </ContextMenuItem>
           )}
         </ContextMenuContent>

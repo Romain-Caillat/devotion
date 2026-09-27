@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router'
 import {
   Database,
@@ -65,12 +66,13 @@ export function MobileNav({
   onCreateDatabase,
   onCreateDashboard,
 }: MobileNavProps) {
+  const { t } = useTranslation('sidebar')
   const { pathname } = useLocation()
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
-          aria-label="Create"
+          aria-label={t('mobile.create')}
           className="fixed z-40 flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           style={{
             bottom: `calc(${MOBILE_NAV_INSET} + 1rem)`,
@@ -82,20 +84,20 @@ export function MobileNav({
         <DropdownMenuContent sheet side="top" align="end">
           <DropdownMenuItem onClick={onCreatePage}>
             <FileText size={16} className="mr-2" />
-            New page
+            {t('create.page')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={onCreateDatabase}>
             <Database size={16} className="mr-2" />
-            New database
+            {t('create.database')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={onCreateDashboard}>
             <LayoutDashboard size={16} className="mr-2" />
-            New dashboard
+            {t('create.dashboard')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <nav
-        aria-label="Main navigation"
+        aria-label={t('mobile.ariaLabel')}
         className="fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-background"
         style={{
           height: MOBILE_NAV_INSET,
@@ -104,11 +106,11 @@ export function MobileNav({
           paddingRight: 'env(safe-area-inset-right)',
         }}
       >
-        <NavButton label="Home" icon={Home} active={homeActive && !pagesOpen} onClick={onGoHome} />
-        <NavButton label="Pages" icon={PanelLeft} active={pagesOpen} onClick={onOpenPages} />
-        <NavButton label="Search" icon={Search} active={false} onClick={onOpenSearch} />
+        <NavButton label={t('mobile.home')} icon={Home} active={homeActive && !pagesOpen} onClick={onGoHome} />
+        <NavButton label={t('mobile.pages')} icon={PanelLeft} active={pagesOpen} onClick={onOpenPages} />
+        <NavButton label={t('mobile.search')} icon={Search} active={false} onClick={onOpenSearch} />
         <NavButton
-          label="Trash"
+          label={t('mobile.trash')}
           icon={Trash2}
           active={pathname.startsWith('/trash') && !pagesOpen}
           onClick={onOpenTrash}

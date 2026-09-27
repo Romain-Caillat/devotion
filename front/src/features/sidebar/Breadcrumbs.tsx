@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { ChevronRight } from 'lucide-react'
 import type { Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
@@ -38,6 +39,7 @@ function getBreadcrumbPath(pageId: string, pages: Block[]): Block[] {
  * button that lists the hidden ancestors.
  */
 export function Breadcrumbs({ pageId, pages, onSelectPage }: BreadcrumbsProps) {
+  const { t } = useTranslation('sidebar')
   const isMobile = useIsMobile()
   const path = getBreadcrumbPath(pageId, pages)
 
@@ -49,14 +51,14 @@ export function Breadcrumbs({ pageId, pages, onSelectPage }: BreadcrumbsProps) {
 
   return (
     <nav
-      aria-label="Breadcrumbs"
+      aria-label={t('breadcrumbs.ariaLabel')}
       className="mb-2 flex min-w-0 items-center gap-1 overflow-hidden text-sm text-muted-foreground"
     >
       {hidden.length > 0 && (
         <DropdownMenu>
           <DropdownMenuTrigger
             type="button"
-            aria-label="Show parent pages"
+            aria-label={t('breadcrumbs.showParents')}
             className="shrink-0 rounded px-1 hover:text-foreground focus:outline-none focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           >
             …

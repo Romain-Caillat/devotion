@@ -2,6 +2,7 @@ import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
 import { toast } from "sonner"
 import type { Block } from "./types"
+import { i18n } from "@/i18n"
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -13,7 +14,7 @@ export function cn(...inputs: ClassValue[]) {
  * was previously inlined ~11 times across the frontend and guards
  * against a malformed JSONB payload silently rendering `undefined`.
  */
-export function blockTitle(block: Block, fallback = "Untitled"): string {
+export function blockTitle(block: Block, fallback = i18n.t("common:untitled")): string {
   const raw = block.properties.title
   return typeof raw === "string" && raw.length > 0 ? raw : fallback
 }

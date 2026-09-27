@@ -1,1 +1,61 @@
-{}
+{
+  "header": {
+    "title": "Pages"
+  },
+  "create": {
+    "menuLabel": "Create new",
+    "page": "New page",
+    "database": "New database",
+    "dashboard": "New dashboard",
+    "dashboardAriaLabel": "Create new dashboard",
+    "view": "New view",
+    "viewAriaLabel": "Create new view"
+  },
+  "toggle": {
+    "close": "Close sidebar",
+    "collapse": "Toggle sidebar",
+    "open": "Open sidebar"
+  },
+  "nav": {
+    "ariaLabel": "Page navigation",
+    "home": "Home",
+    "calendar": "Calendar",
+    "trash": "Trash"
+  },
+  "section": {
+    "favorites": "Favorites",
+    "recent": "Recent",
+    "dashboards": "Dashboards",
+    "views": "Views",
+    "pages": "Pages",
+    "newDashboard": "New dashboard",
+    "newView": "New view"
+  },
+  "item": {
+    "addFavorite": "Add to favorites",
+    "removeFavorite": "Remove from favorites",
+    "copyLink": "Copy link",
+    "wallMode": "Open in wall mode",
+    "wallModeHint": "Open this dashboard chromeless for kiosk display"
+  },
+  "tree": {
+    "expand": "Expand",
+    "collapse": "Collapse",
+    "empty": "No pages"
+  },
+  "skeleton": {
+    "ariaLabel": "Loading pages"
+  },
+  "breadcrumbs": {
+    "ariaLabel": "Breadcrumbs",
+    "showParents": "Show parent pages"
+  },
+  "mobile": {
+    "create": "Create",
+    "ariaLabel": "Main navigation",
+    "home": "Home",
+    "pages": "Pages",
+    "search": "Search",
+    "trash": "Trash"
+  }
+}
