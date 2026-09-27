@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { Input } from '@/components/ui/input'
 import { ItemMenu, ItemMenuItem } from '@/components/ui/item-menu'
@@ -39,6 +40,7 @@ export function SettingsItemRow({
   menuItems,
   busy = false,
 }: SettingsItemRowProps) {
+  const { t } = useTranslation('common')
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(name)
   const [saving, setSaving] = useState(false)
@@ -121,7 +123,7 @@ export function SettingsItemRow({
             setTimeout(() => setEditing(true))
           }}
         >
-          Rename
+          {t('actions.rename')}
         </ItemMenuItem>
       )}
       {menuItems}
