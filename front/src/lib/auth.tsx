@@ -21,6 +21,7 @@ import {
 import { resetReadableBlocks } from './readableBlocks'
 import { setSaveQueueUser } from './saveQueue'
 import { setLiveBodyUser } from './liveBody'
+import { reloadTo } from './pageReload'
 
 interface AuthState {
   /** The current user, or null when not authenticated. */
@@ -37,7 +38,11 @@ interface AuthContextValue extends AuthState {
    *  path (a passkey, an approved device request, the setup or a
    *  recovery link) already opened on the server. */
   adoptSession: (res: LoginResponse) => void
-  logout: () => Promise<void>
+  /** access/account-menu — end this device's session and land on the
+   *  sign-in screen with a fresh page (nothing of this account stays in
+   *  memory). `switchAccount`: the sign-in screen then asks for a
+   *  passkey of this device right away. */
+  logout: (opts?: { switchAccount?: boolean }) => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -95,31 +100,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [setSession],
   )
 
-  const logout = useCallback(async () => {
-    try {
-      await logoutRequest()
-    } catch {
-      // Even if the network logout fails, drop local state — the user
-      // intent is "I want out".
-    }
-    setSession(null, null)
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event(REDIRECT_EVENT))
-    }
-  }, [setSession])
+  // access/account-menu — leave the account with a full page load (see
+  // `reloadTo`). The save queue is emptied first: its copy is already
+  // stored under the account's id, and a queue left in memory would
+  // make the browser ask "leave the page?" on top of our own warning.
+  const leaveAccount = useCallback(
+    (to: string) => {
+      setSaveQueueUser(null)
+      setLiveBodyUser(null)
+      setSession(null, null)
+      reloadTo(to)
+    },
+    [setSession],
+  )
+
+  const channelRef = useRef<BroadcastChannel | null>(null)
+
+  const logout = useCallback(
+    async (opts: { switchAccount?: boolean } = {}) => {
+      try {
+        await logoutRequest()
+      } catch {
+        // Even if the network logout fails, drop local state — the user
+        // intent is "I want out".
+      }
+      // The other tabs share the cookie that was just cleared.
+      channelRef.current?.postMessage({ type: 'signed-out' })
+      leaveAccount(opts.switchAccount ? '/login?switch=1' : '/login')
+    },
+    [leaveAccount],
+  )
 
   // Tabs of this browser share the refresh cookie, and each refresh
   // revokes the access token it replaces. A tab that refreshed tells the
   // others its new token, so they carry on with it instead of meeting a
-  // 401 and rotating the cookie once more.
+  // 401 and rotating the cookie once more. A tab that signed out tells
+  // the others too: they leave for the sign-in screen as well.
   const userIdRef = useRef<string | null>(null)
   userIdRef.current = state.user?.id ?? null
-  const channelRef = useRef<BroadcastChannel | null>(null)
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return
     const channel = new BroadcastChannel(SESSION_CHANNEL)
     channel.onmessage = (event: MessageEvent) => {
       const msg = event.data as { type?: string; userId?: string; accessToken?: string } | null
+      if (msg?.type === 'signed-out') {
+        if (userIdRef.current) leaveAccount('/login')
+        return
+      }
       if (msg?.type !== 'refreshed' || !msg.accessToken) return
       // Only a tab signed in as the same account adopts it.
       if (userIdRef.current && msg.userId === userIdRef.current) {
@@ -131,11 +158,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       channelRef.current = null
       channel.close()
     }
-  }, [])
+  }, [leaveAccount])
 
   const refresh = useCallback(async (): Promise<string | null> => {
     try {
       const res = await refreshRequest()
+      // Another account signed in on this browser meanwhile (the cookie
+      // is shared): start over as that account instead of showing its
+      // session over what this tab holds of the previous one.
+      if (userIdRef.current && res.user.id !== userIdRef.current) {
+        leaveAccount('/')
+        return null
+      }
       setSession(res.user, res.access_token)
       channelRef.current?.postMessage({
         type: 'refreshed',
@@ -154,7 +188,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       throw err
     }
-  }, [setSession])
+  }, [setSession, leaveAccount])
 
   // The WebSocket connections (live editing, realtime) authenticate
   // with the access token at connect time and cannot refresh it on a

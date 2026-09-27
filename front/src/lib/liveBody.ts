@@ -170,6 +170,21 @@ export async function replayOfflineStates(): Promise<void> {
   )
 }
 
+/** True when this device holds page bodies of the signed-in user that
+ *  the server has not confirmed yet. */
+export function hasOfflineStates(): boolean {
+  if (!liveUser) return false
+  const prefix = `${PREFIX}${liveUser}:`
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      if (localStorage.key(i)?.startsWith(prefix)) return true
+    }
+  } catch {
+    // Storage blocked: nothing kept here.
+  }
+  return false
+}
+
 /** Scope the local copies to the signed-in user and send their leftovers. */
 export function setLiveBodyUser(id: string | null): void {
   if (id === liveUser) return
