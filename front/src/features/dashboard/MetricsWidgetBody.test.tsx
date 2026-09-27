@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { i18n } from '@/i18n'
 import type { Block, WidgetLayoutEntry } from '@/lib/types'
 import type { BlockChangeEvent } from '@/lib/useBlockChangeSubscription'
 
@@ -21,9 +22,10 @@ vi.mock('@/lib/api', () => ({
 import { listFilteredCollectionEntries } from '@/lib/api'
 import { MetricsWidgetBody } from './MetricsWidgetBody'
 
-afterEach(() => {
+afterEach(async () => {
   vi.clearAllMocks()
   lastChangeCallback = null
+  await act(() => i18n.changeLanguage('en'))
 })
 
 const collection: Block = {
@@ -139,7 +141,8 @@ describe('MetricsWidgetBody (Story 3.3)', () => {
     await waitFor(() => expect(screen.getByText('30')).toBeInTheDocument())
   })
 
-  it('formats numbers with fr-FR locale (≥ 1 000 uses a thin space)', async () => {
+  it('formats numbers in French when French is on screen (≥ 1 000 uses a thin space)', async () => {
+    await act(() => i18n.changeLanguage('fr'))
     vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
       makeRow('a', { Amount: 1234567 }),
     ])
@@ -154,6 +157,20 @@ describe('MetricsWidgetBody (Story 3.3)', () => {
     // somewhere between them.
     const num = await screen.findByText(/1\s?234\s?567/u)
     expect(num).toBeInTheDocument()
+    expect(screen.getByText('Somme : Amount')).toBeInTheDocument()
+  })
+
+  it('formats numbers in English when English is on screen', async () => {
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeRow('a', { Amount: 1234567 }),
+    ])
+    render(
+      <MetricsWidgetBody
+        entry={metricsEntry({ config: { aggregate: 'sum', property: 'Amount' } })}
+        dataSource={collection}
+      />,
+    )
+    expect(await screen.findByText('1,234,567')).toBeInTheDocument()
   })
 
   it('renders a "first 1000" warning when the source has more than 1000 entries', async () => {
@@ -166,8 +183,9 @@ describe('MetricsWidgetBody (Story 3.3)', () => {
       />,
     )
     expect(await screen.findByText(/first 1000/i)).toBeInTheDocument()
-    // The displayed sum corresponds to the truncated 1000-row sample.
-    expect(screen.getByText('1 000')).toBeInTheDocument()
+    // The displayed sum corresponds to the truncated 1000-row sample
+    // (tests render in English).
+    expect(screen.getByText('1,000')).toBeInTheDocument()
   })
 
   it('refetches and recomputes on a realtime UPDATE event for the source collection', async () => {
