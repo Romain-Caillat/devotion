@@ -1,1 +1,74 @@
-{}
+{
+  "types": {
+    "text": "Texte",
+    "number": "Nombre",
+    "date": "Date",
+    "boolean": "Case à cocher",
+    "select": "Choix unique",
+    "multiSelect": "Choix multiple",
+    "file": "Fichier",
+    "skip": "Ne pas importer"
+  },
+  "sources": {
+    "notion": "Export Notion",
+    "archive": "Archive de notes",
+    "markdown": "Page Markdown",
+    "csv": "Tableau CSV"
+  },
+  "count": {
+    "pages_one": "{{count}} page",
+    "pages_many": "{{count}} pages",
+    "pages_other": "{{count}} pages",
+    "databases_one": "{{count}} base",
+    "databases_many": "{{count}} bases",
+    "databases_other": "{{count}} bases",
+    "entries_one": "{{count}} fiche",
+    "entries_many": "{{count}} fiches",
+    "entries_other": "{{count}} fiches",
+    "files_one": "{{count}} fichier",
+    "files_many": "{{count}} fichiers",
+    "files_other": "{{count}} fichiers",
+    "rows_one": "{{count}} ligne",
+    "rows_many": "{{count}} lignes",
+    "rows_other": "{{count}} lignes"
+  },
+  "problems": {
+    "summary_one": "{{count}} élément n'a pas pu être importé tel quel",
+    "summary_many": "{{count}} éléments n'ont pas pu être importés tels quels",
+    "summary_other": "{{count}} éléments n'ont pas pu être importés tels quels",
+    "more_one": "…et {{count}} autre",
+    "more_many": "…et {{count}} autres",
+    "more_other": "…et {{count}} autres"
+  },
+  "panel": {
+    "intro": "Importez un export Notion (Markdown et CSV, en .zip), un zip de notes Markdown, une page .md ou un tableau .csv. Vous voyez ce qui va être créé avant que rien ne soit importé. Réimporter le même fichier n'ajoute que ce qui est nouveau.",
+    "fileLabel": "Fichier",
+    "fileAriaLabel": "Fichier à importer",
+    "reading": "Lecture du fichier…",
+    "cannotImport": "Ce fichier ne peut pas être importé.",
+    "finished": "Import terminé.",
+    "nothingNew": "Rien de nouveau à importer.",
+    "failed": "L'import a échoué.",
+    "import": "Importer",
+    "importing": "Import en cours…"
+  },
+  "preview": {
+    "summary": "{{source}} : {{pages}}, {{databases}}, {{entries}}, {{files}}.",
+    "alreadyImported_one": "{{count}} élément déjà importé restera tel quel.",
+    "alreadyImported_many": "{{count}} éléments déjà importés resteront tels quels.",
+    "alreadyImported_other": "{{count}} éléments déjà importés resteront tels quels.",
+    "andMore": "…et d'autres encore",
+    "titleColumn": "Colonne du titre",
+    "titleColumnOf": "Colonne du titre de {{title}}",
+    "column": "Colonne {{number}}",
+    "typeOf": "Type de {{name}}",
+    "samples": "ex. {{samples}}"
+  },
+  "report": {
+    "summary": "Importé : {{pages}}, {{databases}}, {{entries}} et {{files}}.",
+    "alreadyImported_one": "{{count}} élément avait déjà été importé et reste tel quel.",
+    "alreadyImported_many": "{{count}} éléments avaient déjà été importés et restent tels quels.",
+    "alreadyImported_other": "{{count}} éléments avaient déjà été importés et restent tels quels.",
+    "another": "Importer un autre fichier"
+  }
+}
