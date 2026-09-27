@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 interface EditLayoutToolbarProps {
   /** Disables the Done button + sets `aria-busy` while the bulk PATCH
    * round-trip is in flight. */
@@ -18,21 +19,22 @@ interface EditLayoutToolbarProps {
  * hidden below `md:`); this toolbar inherits that gate transitively.
  */
 export function EditLayoutToolbar({ saving, onSave, onCancel }: EditLayoutToolbarProps) {
+  const { t } = useTranslation(['dashboard', 'common'])
   return (
     <div
       role="toolbar"
-      aria-label="Edit layout controls"
+      aria-label={t('editToolbar.ariaLabel')}
       className="flex shrink-0 items-center gap-2"
     >
       <span className="hidden text-xs text-muted-foreground md:inline">
-        Tab a widget · Arrows move · Shift+Arrows resize
+        {t('editToolbar.hint')}
       </span>
       <button
         type="button"
         onClick={onCancel}
         className="inline-flex items-center rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
       >
-        Cancel
+        {t('common:actions.cancel')}
       </button>
       <button
         type="button"
@@ -41,7 +43,7 @@ export function EditLayoutToolbar({ saving, onSave, onCancel }: EditLayoutToolba
         aria-busy={saving}
         className="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-60"
       >
-        Done
+        {t('editToolbar.done')}
       </button>
     </div>
   )
