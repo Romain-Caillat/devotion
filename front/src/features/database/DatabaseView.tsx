@@ -16,7 +16,6 @@ import {
 } from '@/lib/api'
 import { parseActiveViewId, parseViewConfig, type Block } from '@/lib/types'
 import { databaseErrorText } from './errorText'
-import { viewTypeLabel } from './labels'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TableView } from './TableView'
 import { KanbanView } from './KanbanView'
@@ -291,7 +290,9 @@ export function DatabaseView({
     return {
       onCreate: (viewType) =>
         void runViewOp(async () => {
-          const created = await createView(collectionId, viewType, viewTypeLabel(viewType))
+          // No name: the server stores the English default, which
+          // `displayViewName` shows in each viewer's own language.
+          const created = await createView(collectionId, viewType)
           setViews((prev) => [...prev, created])
           activeViewDirty.current = true
           setActiveViewId(created.id)

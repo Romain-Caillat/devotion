@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
 import { getIncomingRelations } from '@/lib/api'
 import {
   ALL_AGGREGATES,
@@ -112,12 +113,12 @@ export function RollupField({ collectionId, value, onChange }: RollupFieldProps)
         setSources(out)
       })
       .catch((e) => {
-        if (!cancelled) setLoadError(databaseErrorText(e, t('rollup.loadFailed')))
+        if (!cancelled) setLoadError(databaseErrorText(e, i18n.t('database:rollup.loadFailed')))
       })
     return () => {
       cancelled = true
     }
-  }, [collectionId, t])
+  }, [collectionId])
 
   const selectedKey = value ? `${value.sourceCollectionId}::${value.relationProperty}` : ''
   const selected = useMemo(

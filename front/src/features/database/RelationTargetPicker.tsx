@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { listPageTree } from '@/lib/api'
 import { type Block } from '@/lib/types'
@@ -58,12 +59,12 @@ export function RelationTargetPicker({
       })
       .catch((err) => {
         if (cancelled) return
-        setError(databaseErrorText(err, t('relationTarget.loadFailed')))
+        setError(databaseErrorText(err, i18n.t('database:relationTarget.loadFailed')))
       })
     return () => {
       cancelled = true
     }
-  }, [open, t])
+  }, [open])
 
   const filtered = useMemo(() => {
     if (!collections) return []
