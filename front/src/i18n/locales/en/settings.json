@@ -9,6 +9,7 @@
   },
   "sections": {
     "passkeys": "Passkeys",
+    "protection": "Data protection",
     "devices": "Devices",
     "language": "Language",
     "backups": "Backups",

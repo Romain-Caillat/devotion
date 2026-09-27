@@ -12,6 +12,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
 // Each panel has its own tests; here they are stand-ins so only the
 // page itself (table of contents, admin gating, hash) is under test.
 vi.mock('@/features/auth/PasskeysPanel', () => ({ PasskeysPanel: () => <p>passkeys panel</p> }))
+vi.mock('@/features/protection/ProtectionPanel', () => ({ ProtectionPanel: () => <p>protection panel</p> }))
 vi.mock('@/features/devices/DevicesPanel', () => ({ DevicesPanel: () => <p>devices panel</p> }))
 vi.mock('@/features/household/HouseholdPanel', () => ({ HouseholdPanel: () => <p>household panel</p> }))
 vi.mock('@/features/backups/BackupPanel', () => ({ BackupPanel: () => <p>backup panel</p> }))

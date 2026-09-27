@@ -1,0 +1,88 @@
+{
+  "intro": "Secret fields open with Face ID, Touch ID or any of your passkeys. YubiKey fields open with a YubiKey only. The server keeps encrypted copies of your keys and nothing else.",
+  "prfUnsupported": "This browser says it cannot open protected fields with a passkey. Try Safari, Chrome or the installed app.",
+  "setup": {
+    "title": "Protection is not on yet",
+    "body": "Turning it on creates your keys on this device and stores them behind the passkey you touch. Your ordinary data does not change.",
+    "withDevice": "Turn on with Face ID or Touch ID",
+    "withYubikey": "Turn on with a YubiKey",
+    "browserYubikey": "In the browser, a YubiKey receives the Secret fields' key only. The YubiKey fields' key is created in the installed app.",
+    "waiting": "Touch your passkey…",
+    "done": "Protection is on. Your Secret fields are open for 15 minutes.",
+    "failed": "Protection could not be turned on."
+  },
+  "status": {
+    "ariaLabel": "What opens your protected fields",
+    "opensBoth": "Opens Secret and YubiKey fields",
+    "opensSecret": "Opens Secret fields",
+    "opensNothing": "Does not open protected fields yet",
+    "card": "Recovery card",
+    "cardCreated": "Created on {{date}} · opens Secret fields",
+    "noCard": "No card yet",
+    "loadFailed": "Could not load the protection status."
+  },
+  "warnings": {
+    "noCard": "Without a recovery card, losing all your devices and YubiKeys means losing your Secret fields.",
+    "oneYubikey": "Only one YubiKey opens your YubiKey fields. Without a backup YubiKey, losing it means losing those fields.",
+    "noYubikeyLevel": "YubiKey fields are not ready yet: add a YubiKey from the installed app.",
+    "noYubikeyLevelApp": "YubiKey fields are not ready yet: add a YubiKey to turn them on."
+  },
+  "check": {
+    "button": "Test unlocking",
+    "done": "Secret fields open for 15 minutes on this device.",
+    "failed": "Unlocking did not work."
+  },
+  "backup": {
+    "button": "Add a backup YubiKey",
+    "title": "Backup YubiKey",
+    "advice": "Keep it away from home: with a relative, at work, in a safe. It is a full copy: it opens everything the first one opens.",
+    "steps": "First touch a passkey that already opens your fields, then the new YubiKey, twice.",
+    "browser": "In the browser, it receives the Secret fields' key only. Add it again from the installed app for the YubiKey fields.",
+    "nameLabel": "YubiKey name",
+    "namePlaceholder": "Backup YubiKey",
+    "submit": "Add",
+    "waiting": "Touch your keys…",
+    "done": "“{{name}}” now opens your protected fields. Keep it away from home.",
+    "failed": "The YubiKey could not be added."
+  },
+  "grant": {
+    "button": "Give a passkey access",
+    "title": "Give a passkey access",
+    "intro": "On a new device, its passkey does not open your protected fields yet. Open them once with another passkey or the card, then touch the passkey to give access to.",
+    "sourceLabel": "Open with",
+    "sourcePasskey": "Another passkey (YubiKey, phone)",
+    "sourceCard": "The recovery card",
+    "wordsLabel": "The card's 24 words",
+    "wordsHint": "In order, separated by spaces.",
+    "targetLabel": "Passkey to give access",
+    "targetDevice": "This device's passkey (Face ID, Touch ID)",
+    "targetYubikey": "A YubiKey already registered",
+    "submit": "Give access",
+    "waiting": "Touch your keys…",
+    "done": "This passkey now opens your protected fields.",
+    "failed": "The passkey could not be given access."
+  },
+  "card": {
+    "create": "Create the recovery card",
+    "regenerate": "Make a new recovery card",
+    "title": "Recovery card",
+    "intro": "24 words, shown once. They reopen your Secret fields if you lose all your devices. They do not open YubiKey fields.",
+    "regenerateWarning": "The new card replaces the old one: the old words will open nothing.",
+    "keepSafe": "Print it or copy it by hand, and keep it somewhere safe, away from your devices. Do not photograph it.",
+    "generate": "Show the words",
+    "wordsAriaLabel": "The card's 24 words",
+    "print": "Print",
+    "written": "I printed or copied these words",
+    "next": "Continue",
+    "confirmIntro": "To check the card, type the words asked for.",
+    "wordN": "Word {{n}}",
+    "save": "Check and save",
+    "saving": "Preparing the card, then touch your passkey…",
+    "mismatch": "A word does not match. Check your card.",
+    "done": "Recovery card saved.",
+    "failed": "The card could not be saved. Nothing changed.",
+    "printTitle": "Devotion — recovery card",
+    "printBody": "These 24 words reopen your Secret fields. Keep this card somewhere safe. A new card cancels this one.",
+    "printDate": "Created on {{date}}"
+  }
+}
