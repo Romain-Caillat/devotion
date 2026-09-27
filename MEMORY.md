@@ -89,7 +89,9 @@ and merge the rest back **preserving every other key**. Getting this
 wrong causes silent data loss on `title` or `schema`.
 
 Canonical implementations: `set_view_config` (also strips
-`hiddenProperties`), `set_collection_active_view_raw`,
+`hiddenProperties` and `hiddenOptions`; a new view key goes in its
+strip list, in `set_view_config_any_state_in_tx`'s and in
+`view_service::CONFIG_KEYS`), `set_collection_active_view_raw`,
 `write_layout_in_tx`.
 
 ### 404 on deny, never 403 on read

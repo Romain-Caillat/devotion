@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Palette, Pencil, Trash2 } from 'lucide-react'
+import { EyeOff, Palette, Pencil, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { ItemMenu, ItemMenuItem, ItemMenuSeparator } from '@/components/ui/item-menu'
@@ -37,6 +37,9 @@ interface KanbanColumnHeaderProps {
   /** Saves an edited option, or deletes it on `null`. Absent: no menu
    *  (read-only board, synthetic columns). */
   onEditOption?: (next: SelectOption | null) => void
+  /** polish-columns — hide this column from the view. With
+   *  `onEditOption`, either one turns on the menu. */
+  onHide?: () => void
 }
 
 const NO_COLOR = 'none'
@@ -46,8 +49,8 @@ const NO_COLOR = 'none'
  * option column it opens an item menu (right-click, long press,
  * Shift+F10 on the focused header): Rename (in place), Color, Delete
  * option (after a confirm: its cards keep their value and move to an
- * orphan column). There is no "Hide column": a view has nowhere to
- * remember a hidden option yet (it only hides properties).
+ * orphan column), and Hide column (remembered by the view; the
+ * toolbar's "Hidden columns" shows it again).
  */
 export function KanbanColumnHeader({
   option,
@@ -58,6 +61,7 @@ export function KanbanColumnHeader({
   orphan,
   onAddEntry,
   onEditOption,
+  onHide,
 }: KanbanColumnHeaderProps) {
   const { t } = useTranslation(['databaseLayouts', 'common'])
   const [renaming, setRenaming] = useState(false)
@@ -68,7 +72,7 @@ export function KanbanColumnHeader({
 
   const header = (
     <div
-      tabIndex={option && onEditOption && !renaming ? 0 : undefined}
+      tabIndex={option && (onEditOption || onHide) && !renaming ? 0 : undefined}
       className="-m-1 flex items-center gap-2 rounded p-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {renaming && option && onEditOption ? (
@@ -101,7 +105,7 @@ export function KanbanColumnHeader({
     </div>
   )
 
-  if (!option || !onEditOption) return header
+  if (!option || (!onEditOption && !onHide)) return header
 
   return (
     <>
@@ -114,54 +118,68 @@ export function KanbanColumnHeader({
           return back
         }}
       >
-        <ItemMenuItem
-          onClick={() => {
-            renameChosen.current = true
-            // Open once the menu is gone: an open menu takes back the
-            // focus the field asks for.
-            setTimeout(() => setRenaming(true))
-          }}
-        >
-          <Pencil size={14} aria-hidden />
-          {t('common:actions.rename')}
-        </ItemMenuItem>
-        <ContextMenuSub>
-          <ContextMenuSubTrigger>
-            <Palette size={14} aria-hidden />
-            {t('kanban.column.color')}
-          </ContextMenuSubTrigger>
-          <ContextMenuSubContent className="min-w-[140px]">
-            <ContextMenuRadioGroup
-              value={option.color ?? NO_COLOR}
-              onValueChange={(value) => {
-                const color = value === NO_COLOR ? undefined : (value as OptionColor)
-                if (color !== option.color) onEditOption({ ...option, color })
+        {onEditOption && (
+          <>
+            <ItemMenuItem
+              onClick={() => {
+                renameChosen.current = true
+                // Open once the menu is gone: an open menu takes back the
+                // focus the field asks for.
+                setTimeout(() => setRenaming(true))
               }}
             >
-              <ContextMenuRadioItem value={NO_COLOR} closeOnClick>
-                <span
-                  aria-hidden
-                  className="h-3 w-3 rounded-full border border-border bg-background"
-                />
-                {t('kanban.column.noColor')}
-              </ContextMenuRadioItem>
-              {OPTION_COLORS.map((color) => (
-                <ContextMenuRadioItem key={color} value={color} closeOnClick>
-                  <span
-                    aria-hidden
-                    className={`h-3 w-3 rounded-full border border-border ${OPTION_COLOR_CLASSES[color]}`}
-                  />
-                  {t(`kanban.column.colors.${color}`)}
-                </ContextMenuRadioItem>
-              ))}
-            </ContextMenuRadioGroup>
-          </ContextMenuSubContent>
-        </ContextMenuSub>
-        <ItemMenuSeparator />
-        <ItemMenuItem variant="destructive" onClick={() => setConfirmingDelete(true)}>
-          <Trash2 size={14} aria-hidden />
-          {t('kanban.column.deleteOption')}
-        </ItemMenuItem>
+              <Pencil size={14} aria-hidden />
+              {t('common:actions.rename')}
+            </ItemMenuItem>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger>
+                <Palette size={14} aria-hidden />
+                {t('kanban.column.color')}
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent className="min-w-[140px]">
+                <ContextMenuRadioGroup
+                  value={option.color ?? NO_COLOR}
+                  onValueChange={(value) => {
+                    const color = value === NO_COLOR ? undefined : (value as OptionColor)
+                    if (color !== option.color) onEditOption({ ...option, color })
+                  }}
+                >
+                  <ContextMenuRadioItem value={NO_COLOR} closeOnClick>
+                    <span
+                      aria-hidden
+                      className="h-3 w-3 rounded-full border border-border bg-background"
+                    />
+                    {t('kanban.column.noColor')}
+                  </ContextMenuRadioItem>
+                  {OPTION_COLORS.map((color) => (
+                    <ContextMenuRadioItem key={color} value={color} closeOnClick>
+                      <span
+                        aria-hidden
+                        className={`h-3 w-3 rounded-full border border-border ${OPTION_COLOR_CLASSES[color]}`}
+                      />
+                      {t(`kanban.column.colors.${color}`)}
+                    </ContextMenuRadioItem>
+                  ))}
+                </ContextMenuRadioGroup>
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+          </>
+        )}
+        {onHide && (
+          <ItemMenuItem onClick={onHide}>
+            <EyeOff size={14} aria-hidden />
+            {t('kanban.column.hide')}
+          </ItemMenuItem>
+        )}
+        {onEditOption && (
+          <>
+            <ItemMenuSeparator />
+            <ItemMenuItem variant="destructive" onClick={() => setConfirmingDelete(true)}>
+              <Trash2 size={14} aria-hidden />
+              {t('kanban.column.deleteOption')}
+            </ItemMenuItem>
+          </>
+        )}
       </ItemMenu>
       <AlertDialog open={confirmingDelete} onOpenChange={setConfirmingDelete}>
         <AlertDialogContent>
@@ -177,7 +195,7 @@ export function KanbanColumnHeader({
               variant="destructive"
               onClick={() => {
                 setConfirmingDelete(false)
-                onEditOption(null)
+                onEditOption?.(null)
               }}
             >
               {t('common:actions.delete')}

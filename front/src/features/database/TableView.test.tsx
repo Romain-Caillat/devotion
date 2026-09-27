@@ -36,6 +36,7 @@ vi.mock('@/lib/api', () => ({
   updatePropertyCalculation: vi.fn(),
   deleteBlock: vi.fn(async () => undefined),
   duplicatePage: vi.fn(async () => ({})),
+  deleteProperty: vi.fn(),
 }))
 
 // Stub the realtime subscription hook — Story 2.3 TableView uses it for
@@ -44,8 +45,10 @@ vi.mock('@/lib/useBlockChangeSubscription', () => ({
   useBlockChangeSubscription: vi.fn(),
 }))
 
+import { useState } from 'react'
 import {
   createEntry,
+  deleteProperty,
   duplicatePage,
   getCollectionTotals,
   listFilteredCollectionEntries,
@@ -526,6 +529,45 @@ describe('TableView', () => {
     expect(
       await screen.findByRole('link', { name: 'Open entry Rent' }),
     ).toBeInTheDocument()
+  })
+
+  it('deleting a column the view sorts and filters by keeps the entries loading (polish-columns)', async () => {
+    const before = makeCollection([
+      { name: 'Title', type: 'text' },
+      { name: 'Amount', type: 'number' },
+    ])
+    const after = makeCollection([{ name: 'Title', type: 'text' }])
+    vi.mocked(deleteProperty).mockResolvedValue(after)
+    vi.mocked(updateViewConfig).mockClear()
+    const view = makeView('view-uuid-1', {
+      filters: [{ property: 'Amount', operator: 'gt', value: 1 }],
+      sorts: [{ property: 'Amount', direction: 'asc' }],
+    })
+    function Host() {
+      const [collection, setCollection] = useState(before)
+      return (
+        <TableView collection={collection} viewBlock={view} onCollectionUpdated={setCollection} />
+      )
+    }
+    render(withRouter(<Host />))
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Edit property Amount' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete property' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(deleteProperty).toHaveBeenCalledWith(before.id, 'Amount'))
+    await waitFor(() =>
+      expect(vi.mocked(listFilteredCollectionEntries).mock.lastCall?.[1]).toMatchObject({
+        filters: [],
+        sorts: [],
+      }),
+    )
+    expect(screen.queryByRole('button', { name: 'Edit property Amount' })).toBeNull()
+    // The server already cleaned the stored view: nothing is saved.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 450))
+    })
+    expect(updateViewConfig).not.toHaveBeenCalled()
   })
 
   it('renders rows in the server-returned sort order', async () => {

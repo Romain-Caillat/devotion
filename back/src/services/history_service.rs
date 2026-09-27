@@ -141,6 +141,19 @@ pub async fn rename_option_in_tx(
     Ok(())
 }
 
+/// Column `key` of `collection_id` was deleted: its values leave every
+/// stored version of the entries too. A restore never sends back a
+/// column that no longer exists, and a new column of the same name
+/// never inherits old values.
+pub async fn remove_column_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    collection_id: Uuid,
+    key: &str,
+) -> Result<(), AppError> {
+    revisions::remove_value_key_of_children_in_tx(tx, collection_id, key).await?;
+    Ok(())
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RevisionSummary {

@@ -136,7 +136,8 @@
       "deleteTitle": "Delete this option?",
       "deleteDescription_one": "\"{{name}}\" is removed from the choices. Its entry keeps the value and move to a separate \"(orphan)\" column until you pick another option.",
       "deleteDescription_other": "\"{{name}}\" is removed from the choices. Its entries keep the value and move to a separate \"(orphan)\" column until you pick another option.",
-      "optionName": "Option name"
+      "optionName": "Option name",
+      "hide": "Hide column"
     },
     "tabs": {
       "label": "Kanban columns",
@@ -147,6 +148,13 @@
       "label": "Choose a column property",
       "trigger": "Choose a column",
       "intro": "Pick a Select column to drive the Kanban board:"
+    },
+    "hidden": {
+      "trigger_one": "{{count}} hidden column",
+      "trigger_other": "{{count}} hidden columns",
+      "label": "Hidden columns",
+      "show": "Show {{column}}",
+      "showAll": "Show all"
     }
   },
   "gallery": {

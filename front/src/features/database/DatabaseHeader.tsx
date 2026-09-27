@@ -19,6 +19,8 @@ interface DatabaseHeaderProps {
   /** `nest-in-pages` — the "open as full page" affordance. */
   titleAction?: ReactNode
   showColumns?: boolean
+  /** See `DatabaseToolbar.extraControls`. */
+  extraControls?: ReactNode
 }
 
 /**
@@ -43,6 +45,7 @@ export function DatabaseHeader({
   viewTabs,
   titleAction,
   showColumns,
+  extraControls,
 }: DatabaseHeaderProps) {
   const { t } = useTranslation(['database', 'linkedViews'])
   // databases/embed-linked-views — a linked view shows its source's
@@ -100,6 +103,7 @@ export function DatabaseHeader({
             onConfigChange={onConfigChange}
             viewTabs={viewTabs}
             showColumns={showColumns}
+            extraControls={extraControls}
           />
         ) : (
           viewTabs

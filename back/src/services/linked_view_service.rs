@@ -242,7 +242,7 @@ pub async fn update_config(
     pool: &PgPool,
     id: Uuid,
     config: ViewConfig,
-    hidden_properties: Vec<String>,
+    hidden: view_service::Hidden,
 ) -> Result<BlockRow, AppError> {
     let view = load(pool, id).await?;
     let source_id = source_id_of(&view).ok_or_else(not_found)?;
@@ -251,7 +251,7 @@ pub async fn update_config(
         return Err(not_found());
     }
     let schema = collection_service::parse_schema(&source.properties)?;
-    let partial = view_service::config_partial(&schema, &config, &hidden_properties)?;
+    let partial = view_service::config_partial(&schema, &config, &hidden)?;
     blocks::set_view_config(pool, id, partial).await
 }
 

@@ -16,6 +16,9 @@ interface DatabaseToolbarProps {
   viewTabs?: ReactNode
   /** Show the column-visibility picker (views that display columns). */
   showColumns?: boolean
+  /** Controls of one presentation, shown after the shared ones (the
+   *  Kanban's "Hidden columns"). */
+  extraControls?: ReactNode
   /** When the view block failed to load we cannot persist edits —
    *  disable the whole toolbar so users don't type into a void. */
   disabled?: boolean
@@ -35,6 +38,7 @@ export function DatabaseToolbar({
   onConfigChange,
   viewTabs,
   showColumns = false,
+  extraControls,
   disabled,
   disabledReason,
 }: DatabaseToolbarProps) {
@@ -136,6 +140,7 @@ export function DatabaseToolbar({
             onOpenChange={toggle('columns')}
           />
         )}
+        {extraControls}
       </div>
     </div>
   )

@@ -264,9 +264,25 @@ export function DatabaseView({
     ),
   )
 
-  const handleCollectionUpdated = useCallback((updated: Block) => {
-    setCollection(updated)
-  }, [])
+  const handleCollectionUpdated = useCallback(
+    (updated: Block) => {
+      // polish-columns — a column was deleted: the server rewrote the
+      // views that named it, so take them again (the other tabs would
+      // otherwise keep a grouping or a filter on a column that is gone).
+      const columns = (b: Block | null) =>
+        Array.isArray(b?.properties.schema) ? b.properties.schema.length : 0
+      if (collection && columns(updated) < columns(collection)) {
+        const retake = linkedViewId
+          ? getLinkedView(linkedViewId).then(({ view }) => setViews([view]))
+          : refetchViews(updated.id)
+        retake.catch(() => {
+          /* keep the current tabs */
+        })
+      }
+      setCollection(updated)
+    },
+    [collection, linkedViewId, refetchViews],
+  )
 
   const selectView = useCallback(
     (viewId: string) => {

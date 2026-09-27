@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::access::Access;
 use super::response::{created, ok};
 use crate::error::AppError;
-use crate::services::linked_view_service;
+use crate::services::{linked_view_service, view_service};
 
 fn bad_body(rejection: JsonRejection) -> AppError {
     AppError::ValidationError(rejection.body_text())
@@ -63,6 +63,9 @@ pub struct LinkedViewConfigBody {
     pub group_by: Option<String>,
     #[serde(default)]
     pub hidden_properties: Vec<String>,
+    /// Hidden Kanban columns (Select option ids).
+    #[serde(default)]
+    pub hidden_options: Vec<Uuid>,
 }
 
 /// `PATCH /api/blocks/{id}/linked-view-config` — replace a linked
@@ -83,7 +86,11 @@ pub async fn update_config(
         sorts: body.sorts,
         group_by: body.group_by,
     };
-    let view = linked_view_service::update_config(&pool, id, config, body.hidden_properties).await?;
+    let hidden = view_service::Hidden {
+        properties: body.hidden_properties,
+        options: body.hidden_options,
+    };
+    let view = linked_view_service::update_config(&pool, id, config, hidden).await?;
     Ok(ok(view))
 }
 

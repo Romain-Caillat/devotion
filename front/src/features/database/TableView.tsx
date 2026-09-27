@@ -36,6 +36,7 @@ import { useNavigate } from 'react-router'
 import { TitleCell } from './TitleCell'
 import { parseSchema, rollupSourceIds } from './schema'
 import { TableFooter } from './TableFooter'
+import { forgetProperty } from './viewConfigEdits'
 
 interface TableViewProps {
   collection: Block
@@ -421,6 +422,7 @@ export function TableView({
           ? null
           : snapshot.groupBy,
       hiddenProperties: snapshot.hiddenProperties,
+      hiddenOptions: snapshot.hiddenOptions,
     }
     // Local-only update — NO localDirty flag, NO debounced PATCH.
     setViewConfig(cleaned)
@@ -703,6 +705,16 @@ export function TableView({
                       existingSchema={schema}
                       onPropertyAdded={onCollectionUpdated}
                       editingProperty={property}
+                      onPropertyDeleted={
+                        readOnly || !viewSource.canEditSchema || index === 0
+                          ? undefined
+                          : (updated, deleted) => {
+                              // The server already cleaned the stored
+                              // views: forget it on screen, no save.
+                              setViewConfig((c) => forgetProperty(c, deleted))
+                              onCollectionUpdated(updated)
+                            }
+                      }
                       headerMenu={
                         readOnly ? undefined : (
                           <ColumnHeaderMenu

@@ -374,6 +374,31 @@ pub async fn update_property_tags(
     Ok(ok(access.hide_one(&pool, block).await?))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeletePropertyBody {
+    /// Name of the column to delete (case-insensitive).
+    pub name: String,
+}
+
+/// `DELETE /api/blocks/{id}/properties`
+/// Delete a column: it leaves the schema, its values leave every entry
+/// and every version of them, and the database's views forget it.
+/// The `{id}` path segment is the **collection** id. Returns 200 OK
+/// with the updated collection block.
+pub async fn delete_property(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    access: Access,
+    body: Result<Json<DeletePropertyBody>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.linked_view_gate(&pool, id).await?;
+    access.write(id).await?;
+    let block = collection_service::delete_property(&pool, id, &body.name).await?;
+    Ok(ok(access.hide_one(&pool, block).await?))
+}
+
 /// `PATCH /api/blocks/{id}/property-options`
 /// Replace the option list on a Select property. Returns 200 OK with
 /// the updated collection block. Body's `{id}` path segment is the
@@ -544,6 +569,10 @@ pub struct UpdateViewConfigBody {
     /// Columns this view hides. Missing / `[]` shows every column.
     #[serde(default)]
     pub hidden_properties: Vec<String>,
+    /// Kanban columns (Select option ids) this view hides. Missing /
+    /// `[]` shows every column.
+    #[serde(default)]
+    pub hidden_options: Vec<Uuid>,
 }
 
 /// `PATCH /api/blocks/{id}/view-config`
@@ -570,8 +599,11 @@ pub async fn update_view_config(
         sorts: body.sorts,
         group_by: body.group_by,
     };
-    let block =
-        view_service::update_view_config(&pool, view_id, config, body.hidden_properties).await?;
+    let hidden = view_service::Hidden {
+        properties: body.hidden_properties,
+        options: body.hidden_options,
+    };
+    let block = view_service::update_view_config(&pool, view_id, config, hidden).await?;
     Ok(ok(block))
 }
 

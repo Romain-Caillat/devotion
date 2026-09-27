@@ -1590,11 +1590,26 @@ défilement, fil d'Ariane tronqué, « + » et « Calculer » visibles au
 toucher. 870 tests verts ; vérifié au navigateur sur ordinateur et en
 largeur téléphone.
 
+✅ Livré le 27 septembre 2026 (lot B du polissage, en branche) :
+supprimer une propriété depuis le menu de l'en-tête de colonne ou
+depuis l'éditeur de propriété, après une confirmation qui dit que les
+valeurs sont perdues. La colonne quitte la base, ses valeurs quittent
+toutes les entrées (y compris à la corbeille) et leur historique, et
+les vues comme les vues liées oublient les filtres, tris, regroupement
+et masquages qui la nommaient ; le titre ne se supprime pas. Une
+formule ou un cumul qui lisait la colonne affiche une erreur dans sa
+cellule. Masquer une colonne Kanban depuis son en-tête : la vue s'en
+souvient, et l'entrée « N colonnes masquées » de la barre d'outils les
+réaffiche une à une ou toutes. Vérifié par les tests (serveur et
+interface), pas au navigateur.
+
 **Reste** — Appui long sur un vrai téléphone iOS et Android, sur chaque
 surface (tap parasite après l'appui sur l'agenda, glisser sous le menu
-sur calendrier et frise, bulle iOS). Supprimer une propriété depuis
-l'en-tête et masquer une colonne Kanban attendent le serveur. Pas de
-menu dans la vue « + N de plus » du calendrier, le calendrier global et
+sur calendrier et frise, bulle iOS). Vérifier au navigateur la
+suppression d'une propriété et le masquage d'une colonne Kanban
+(ordinateur et téléphone). Les widgets de tableau de bord et les étapes
+de boutons d'action qui nomment une colonne supprimée ne sont pas
+nettoyés. Pas de menu dans la vue « + N de plus » du calendrier, le calendrier global et
 le widget calendrier. Poignée de bloc à moitié hors de l'écran sur
 téléphone. Décisions : les widgets n'ont plus d'indice visible pour
 Configurer et Retirer ; Entrée sur un jour du calendrier qui a déjà des

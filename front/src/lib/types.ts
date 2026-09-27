@@ -605,10 +605,20 @@ export interface ViewConfig {
   /** `databases/manage-named-views` — columns this view hides. The
    *  title column is never hidden. */
   hiddenProperties: string[]
+  /** polish-columns — Kanban columns (Select option ids) this view
+   *  hides. */
+  hiddenOptions: string[]
 }
 
 export function emptyViewConfig(): ViewConfig {
-  return { viewType: 'table', filters: [], sorts: [], groupBy: null, hiddenProperties: [] }
+  return {
+    viewType: 'table',
+    filters: [],
+    sorts: [],
+    groupBy: null,
+    hiddenProperties: [],
+    hiddenOptions: [],
+  }
 }
 
 /** Label of each presentation, also the default name of a new view. */
@@ -683,7 +693,12 @@ export function parseViewConfig(properties: Record<string, unknown>): ViewConfig
     ? hiddenRaw.filter((h): h is string => typeof h === 'string')
     : []
 
-  return { viewType, filters, sorts, groupBy, hiddenProperties }
+  const hiddenOptionsRaw = properties.hiddenOptions
+  const hiddenOptions: string[] = Array.isArray(hiddenOptionsRaw)
+    ? hiddenOptionsRaw.filter((h): h is string => typeof h === 'string')
+    : []
+
+  return { viewType, filters, sorts, groupBy, hiddenProperties, hiddenOptions }
 }
 
 /**

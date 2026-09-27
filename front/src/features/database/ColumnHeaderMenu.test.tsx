@@ -4,12 +4,14 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { emptyViewConfig, type Property, type ViewConfig } from '@/lib/types'
 import { PropertyEditor } from './PropertyEditor'
 import { ColumnHeaderMenu } from './ColumnHeaderMenu'
+import { deleteProperty } from '@/lib/api'
 
 vi.mock('@/lib/api', () => ({
   addProperty: vi.fn(),
   updatePropertyTags: vi.fn(),
   updatePropertyOptions: vi.fn(),
   updatePropertyCalculation: vi.fn(),
+  deleteProperty: vi.fn(),
   getIncomingRelations: vi.fn().mockResolvedValue([]),
   listPageTree: vi.fn().mockResolvedValue([]),
 }))
@@ -39,6 +41,54 @@ function renderHeader(property: Property, canHide: boolean, config: ViewConfig =
   )
   return { onConfigChange, header: screen.getByRole('button', { name: `Edit property ${property.name}` }) }
 }
+
+describe('delete property (polish-columns)', () => {
+  const updated = { id: 'c1' } as never
+
+  function renderDeletable() {
+    const onPropertyDeleted = vi.fn()
+    render(
+      <PropertyEditor
+        collectionId="c1"
+        existingSchema={schema}
+        onPropertyAdded={vi.fn()}
+        editingProperty={schema[1]}
+        onPropertyDeleted={onPropertyDeleted}
+      />,
+    )
+    return { onPropertyDeleted, header: screen.getByRole('button', { name: 'Edit property Due' }) }
+  }
+
+  it('asks first from the header menu; Cancel deletes nothing', async () => {
+    vi.mocked(deleteProperty).mockReset()
+    const { header } = renderDeletable()
+    fireEvent.contextMenu(header)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete property' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('Due')
+    expect(dialog).toHaveTextContent('values')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(deleteProperty).not.toHaveBeenCalled()
+  })
+
+  it('the editor offers it too; confirming deletes and reports the new collection', async () => {
+    vi.mocked(deleteProperty).mockReset().mockResolvedValue(updated)
+    const { header, onPropertyDeleted } = renderDeletable()
+    fireEvent.click(header)
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete property' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(onPropertyDeleted).toHaveBeenCalledWith(updated, schema[1]))
+    expect(deleteProperty).toHaveBeenCalledWith('c1', 'Due')
+  })
+
+  it('is not offered without the callback (title column, no rights)', async () => {
+    const { header } = renderHeader(schema[0], false)
+    fireEvent.contextMenu(header)
+    expect(await screen.findByRole('menuitem', { name: 'Sort ascending' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Delete property' })).toBeNull()
+  })
+})
 
 describe('table column header menu (platform/unify-item-menus)', () => {
   it('a click still opens the property editor directly', async () => {

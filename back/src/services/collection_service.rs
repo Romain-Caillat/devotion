@@ -535,6 +535,61 @@ pub async fn update_property_options(
     Ok(updated)
 }
 
+/// Delete a column from a collection (polish-columns).
+///
+/// Contract:
+/// - `property_name` resolves case-insensitively; missing → `NotFound`.
+/// - The first column (the entry title) cannot be deleted →
+///   `ValidationError`.
+/// - In one transaction, under the collection's row lock: the column
+///   leaves the schema; its values leave every entry (trashed ones too)
+///   and every stored version of them, so the values are gone for good
+///   and a new column of the same name starts empty; every view and
+///   linked view of the database (trashed ones too) forgets it in its
+///   filters, sorts, group-by, hidden columns and hidden Kanban columns.
+/// - A formula of this database, or a rollup elsewhere, that read the
+///   column is left alone: it shows an error cell, like any other
+///   reference that drifted (`compute_service` posture). Dashboard
+///   widgets and action steps that name it drift the same way.
+pub async fn delete_property(
+    pool: &PgPool,
+    collection_id: Uuid,
+    property_name: &str,
+) -> Result<BlockRow, AppError> {
+    let mut tx = pool.begin().await?;
+    let row = blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
+    let mut schema = parse_schema(&row.properties)?;
+
+    let target_lower = property_name.to_lowercase();
+    let idx = schema
+        .iter()
+        .position(|p| p.name.to_lowercase() == target_lower)
+        .ok_or_else(|| {
+            AppError::NotFound(format!(
+                "Property '{property_name}' not found in collection {collection_id}"
+            ))
+        })?;
+    if idx == 0 {
+        return Err(AppError::ValidationError(
+            "The title column cannot be deleted".to_string(),
+        ));
+    }
+    let removed = schema.remove(idx);
+
+    let new_schema = serde_json::to_value(&schema)
+        .map_err(|e| AppError::internal("Failed to serialize collection schema", e))?;
+    // Lock order of the semantic index (migration 016): collection row,
+    // then entries. The schema write reindexes the collection first.
+    blocks::set_schema_in_tx(&mut tx, collection_id, &new_schema).await?;
+    blocks::remove_value_key_of_children_in_tx(&mut tx, collection_id, &removed.name).await?;
+    history_service::remove_column_in_tx(&mut tx, collection_id, &removed.name).await?;
+    crate::services::view_service::forget_property_in_tx(&mut tx, collection_id, &removed)
+        .await?;
+
+    tx.commit().await?;
+    blocks::get_block(pool, collection_id).await
+}
+
 /// Validate an incoming Select option list. Pure logic; no DB access.
 ///
 /// Checks:

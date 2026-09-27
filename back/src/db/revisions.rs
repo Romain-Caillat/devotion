@@ -128,6 +128,29 @@ pub async fn rename_values_of_children_in_tx(
     Ok(result.rows_affected())
 }
 
+/// Remove `values.<key>` from every revision of every child of
+/// `parent_id`. Timestamps are left alone, like a rename.
+pub async fn remove_value_key_of_children_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    parent_id: Uuid,
+    key: &str,
+) -> Result<u64, AppError> {
+    let result = sqlx::query(
+        r#"
+        UPDATE block_revisions
+        SET properties = properties #- ARRAY['values', $2]
+        WHERE block_id IN (SELECT id FROM blocks WHERE parent_id = $1)
+          AND jsonb_typeof(properties -> 'values') = 'object'
+          AND (properties -> 'values') ? $2
+        "#,
+    )
+    .bind(parent_id)
+    .bind(key)
+    .execute(&mut **tx)
+    .await?;
+    Ok(result.rows_affected())
+}
+
 /// Every revision of a block, newest first, without its content.
 ///
 /// Paged on `(created_at DESC, id DESC)`, resuming strictly after `after`.

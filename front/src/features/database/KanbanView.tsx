@@ -40,6 +40,7 @@ import { KanbanCard } from './KanbanCard'
 import { useEntryActions } from './useEntryActions'
 import { KanbanColumnPicker } from './KanbanColumnPicker'
 import { KanbanColumnTabs } from './KanbanColumnTabs'
+import { KanbanHiddenColumns } from './KanbanHiddenColumns'
 import { InlineNewCard } from './InlineNewCard'
 import { PropertyEditor } from './PropertyEditor'
 
@@ -461,8 +462,21 @@ export function KanbanView({
     onAddEntry: () => void
   }
   const columns: BoardColumn[] = []
+  // polish-columns — the columns this view hides, in board order.
+  const hiddenIds = new Set(viewConfig.hiddenOptions)
+  const hiddenOptions = groups ? groups.options.filter((o) => hiddenIds.has(o.id)) : []
+  const hideOption = (id: string) =>
+    userChangeViewConfig({ ...viewConfig, hiddenOptions: [...viewConfig.hiddenOptions, id] })
+  const showOption = (id: string | null) => {
+    const shown = new Set(id === null ? hiddenOptions.map((o) => o.id) : [id])
+    userChangeViewConfig({
+      ...viewConfig,
+      hiddenOptions: viewConfig.hiddenOptions.filter((h) => !shown.has(h)),
+    })
+  }
   if (groups) {
     for (const option of groups.options) {
+      if (hiddenIds.has(option.id)) continue
       columns.push({
         key: option.id,
         option,
@@ -553,6 +567,9 @@ export function KanbanView({
           embedded={embedded}
           viewTabs={viewTabs}
           titleAction={titleAction}
+          extraControls={
+            <KanbanHiddenColumns hidden={hiddenOptions} onShow={showOption} />
+          }
         />
 
         <ActiveFilterChips
@@ -627,6 +644,11 @@ export function KanbanView({
                     }
                     mobile={isMobile}
                     entryActions={entryActions}
+                    onHide={
+                      viewSource.canEditConfig && column.option
+                        ? () => hideOption(column.option!.id)
+                        : undefined
+                    }
                     onEditOption={
                       readOnly || !column.option
                         ? undefined
