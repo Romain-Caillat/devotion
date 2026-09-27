@@ -70,7 +70,8 @@ export const ColumnElement = withHOC(
             className={cn(
               '-translate-x-1/2 -translate-y-1/2 absolute top-2 left-1/2 z-50',
               'pointer-events-auto flex items-center',
-              'opacity-0 transition-opacity group-hover/column:opacity-100'
+              // Local change: the handle is visible on touch and on focus.
+              'opacity-0 transition-opacity group-hover/column:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100'
             )}
           >
             <ColumnDragHandle />

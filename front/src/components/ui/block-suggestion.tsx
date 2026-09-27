@@ -100,8 +100,6 @@ export function BlockSuggestionCard({
     });
   };
 
-  const [hovering, setHovering] = React.useState(false);
-
   const suggestionText2Array = (text: string) => {
     if (text === BLOCK_SUGGESTION) return ['line breaks'];
 
@@ -113,9 +111,7 @@ export function BlockSuggestionCard({
   return (
     <div
       key={`${suggestion.suggestionId}-${idx}`}
-      className="relative"
-      onMouseEnter={() => setHovering(true)}
-      onMouseLeave={() => setHovering(false)}
+      className="group/suggestion relative"
     >
       <div className="flex flex-col p-4">
         <div className="relative flex items-center">
@@ -218,25 +214,26 @@ export function BlockSuggestionCard({
           />
         ))}
 
-        {hovering && (
-          <div className="absolute top-4 right-4 flex gap-2">
-            <Button
-              variant="ghost"
-              className="size-6 p-1 text-muted-foreground"
-              onClick={() => accept(suggestion)}
-            >
-              <CheckIcon className="size-4" />
-            </Button>
+        {/* Local change: always mounted, shown on hover, focus and touch. */}
+        <div className="absolute top-4 right-4 flex gap-2 opacity-0 transition-opacity group-hover/suggestion:opacity-100 group-focus-within/suggestion:opacity-100 pointer-coarse:opacity-100">
+          <Button
+            variant="ghost"
+            className="size-6 p-1 text-muted-foreground pointer-coarse:size-9"
+            aria-label="Accept suggestion"
+            onClick={() => accept(suggestion)}
+          >
+            <CheckIcon className="size-4" />
+          </Button>
 
-            <Button
-              variant="ghost"
-              className="size-6 p-1 text-muted-foreground"
-              onClick={() => reject(suggestion)}
-            >
-              <XIcon className="size-4" />
-            </Button>
-          </div>
-        )}
+          <Button
+            variant="ghost"
+            className="size-6 p-1 text-muted-foreground pointer-coarse:size-9"
+            aria-label="Reject suggestion"
+            onClick={() => reject(suggestion)}
+          >
+            <XIcon className="size-4" />
+          </Button>
+        </div>
 
         <CommentCreateForm discussionId={suggestion.suggestionId} />
       </div>
