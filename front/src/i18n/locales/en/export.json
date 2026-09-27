@@ -1,1 +1,12 @@
-{}
+{
+  "panel": {
+    "intro": "Downloads a zip of everything you own: pages as Markdown, databases as CSV and your uploaded files as they are. Pages others shared with you are not included.",
+    "warning": "<strong>The zip is not encrypted.</strong> Anyone who gets the file can read all of it, including content Devotion keeps protected. This is not a backup: it cannot be restored into Devotion.",
+    "download": "Download",
+    "preparing": "Preparing…",
+    "downloaded": "Export downloaded.",
+    "downloadedMissing_one": "Export downloaded, but {{count}} file was missing on the server.",
+    "downloadedMissing_other": "Export downloaded, but {{count}} files were missing on the server.",
+    "failed": "Export failed"
+  }
+}

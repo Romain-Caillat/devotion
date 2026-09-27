@@ -1,1 +1,90 @@
-{}
+{
+  "panel": {
+    "intro": "Un appareil de confiance se connecte en votre nom. Un appareil restreint, comme un écran mural, ne voit que les bases et les tableaux de bord que vous choisissez, en lecture seule sauf si vous l'autorisez à faire plus."
+  },
+  "kind": {
+    "legend": "Type",
+    "trusted": "De confiance",
+    "restricted": "Restreint",
+    "trustedHint": "— votre téléphone ou votre ordinateur ; se connecte en votre nom",
+    "restrictedHint": "— un écran mural ou une tablette partagée ; ne voit que ce que vous choisissez"
+  },
+  "status": {
+    "pending": "En attente d'association",
+    "expired": "Lien d'association expiré",
+    "neverActive": "Jamais utilisé",
+    "lastActive": "Actif {{when}}"
+  },
+  "list": {
+    "ariaLabel": "Appareils",
+    "empty": "Aucun appareil pour l'instant.",
+    "add": "Ajouter un appareil",
+    "loadFailed": "Impossible de charger les appareils."
+  },
+  "row": {
+    "detail": "{{kind}} · {{status}}",
+    "nameLabel": "Nom de l'appareil",
+    "newLink": "Nouveau lien",
+    "revoke": "Retirer l'accès",
+    "renameFailed": "Impossible de renommer l'appareil.",
+    "newLinkFailed": "Impossible de créer un nouveau lien."
+  },
+  "revoke": {
+    "confirmTitle": "Retirer l'accès de {{name}} ?",
+    "confirmBody": "L'appareil perd tout accès immédiatement. Pour vous en resservir, ajoutez-le comme un nouvel appareil.",
+    "confirm": "Retirer l'accès",
+    "done": "{{name}} n'a plus accès",
+    "failed": "Impossible de retirer l'accès de l'appareil."
+  },
+  "add": {
+    "nameLabel": "Nom",
+    "namePlaceholder": "Écran de la cuisine",
+    "submit": "Créer le lien d'association",
+    "failed": "Impossible d'ajouter l'appareil."
+  },
+  "pairing": {
+    "intro": "Ouvrez ce lien sur <strong>{{name}}</strong>. Il ne sert qu'une fois, dans les 15 minutes. La première personne qui l'ouvre obtient l'accès de l'appareil : envoyez-le uniquement à l'appareil lui-même.",
+    "linkLabel": "Lien d'association",
+    "copy": "Copier",
+    "copied": "Lien copié",
+    "done": "Terminé"
+  },
+  "scope": {
+    "dashboards": "Tableaux de bord",
+    "noDashboards": "Aucun tableau de bord pour l'instant.",
+    "databases": "Bases",
+    "noDatabases": "Aucune base pour l'instant.",
+    "actions": "Actions autorisées",
+    "viewingAllowed": "La consultation est toujours autorisée.",
+    "actionCreate": "Ajouter des fiches à ses bases",
+    "actionUpdate": "Modifier les fiches de ses bases"
+  },
+  "request": {
+    "title": "Laisser entrer un nouvel appareil ?",
+    "asking": "{{description}} demande à se connecter à votre compte.",
+    "numberLabel": "Nombre affiché sur le nouvel appareil",
+    "numberHint": "Si vous n'avez pas demandé à l'instant à vous connecter sur un autre appareil, refusez.",
+    "decline": "Refuser",
+    "approve": "Approuver avec une clé d'accès",
+    "waitingForPasskey": "En attente de votre clé d'accès…",
+    "approved": "{{name}} peut maintenant se connecter",
+    "declined": "Demande refusée",
+    "gone": "Cette demande n'est plus en attente.",
+    "approveFailed": "Impossible d'approuver la demande.",
+    "declineFailed": "Impossible de refuser la demande."
+  },
+  "surface": {
+    "disconnectedTitle": "Cet appareil n'est plus connecté",
+    "disconnectedBody": "Son accès a été retiré. Pour vous en resservir, ajoutez-le comme un nouvel appareil depuis Devotion sur un autre appareil.",
+    "noDashboard": "Cet appareil n'a encore aucun tableau de bord à afficher.",
+    "untitledDashboard": "Tableau de bord sans titre",
+    "pairFailedTitle": "Impossible d'associer cet appareil",
+    "pairFailed": "L'association a échoué. Vérifiez la connexion et ouvrez à nouveau le lien.",
+    "pairing": "Association de cet appareil…"
+  },
+  "errors": {
+    "WRONG_APPROVAL_NUMBER": "Ce n'est pas le nombre affiché sur le nouvel appareil. Vérifiez-le et saisissez-le à nouveau.",
+    "APPROVAL_NUMBER_EXHAUSTED": "Trois nombres faux : la demande est close. Le nouvel appareil peut en envoyer une nouvelle.",
+    "INVALID_PAIRING_CODE": "Ce lien d'association a expiré ou a déjà servi. Demandez-en un nouveau."
+  }
+}

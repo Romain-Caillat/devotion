@@ -7,6 +7,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return {
     ApiError: actual.ApiError,
+    tooManyAttemptsMessage: actual.tooManyAttemptsMessage,
     listAuditEvents: vi.fn(),
     listUsers: vi.fn(),
   }

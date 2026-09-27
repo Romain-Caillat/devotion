@@ -1,1 +1,27 @@
-{}
+{
+  "title": "Réglages",
+  "groups": {
+    "account": "Compte",
+    "data": "Données",
+    "calendars": "Agendas",
+    "security": "Sécurité"
+  },
+  "sections": {
+    "passkeys": "Clés d'accès",
+    "devices": "Appareils",
+    "language": "Langue",
+    "backups": "Sauvegardes",
+    "import": "Importer",
+    "export": "Exporter",
+    "searchIndex": "Index de recherche",
+    "calendarApps": "Applis d'agenda",
+    "auditLog": "Journal d'activité"
+  },
+  "auditLog": {
+    "intro": "Chaque connexion, partage, changement de droits et suppression, avec qui l'a fait et quand.",
+    "open": "Ouvrir le journal d'activité"
+  },
+  "toc": {
+    "ariaLabel": "Sections des réglages"
+  }
+}

@@ -15,7 +15,10 @@ const base: BackupStatus = {
   archiveCount: 0,
 }
 
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(({ ApiError, tooManyAttemptsMessage }) => ({ ApiError, tooManyAttemptsMessage }))(
+    await importOriginal<typeof import('@/lib/api')>(),
+  ),
   getBackupStatus: vi.fn().mockResolvedValue({
     configured: false,
     intervalHours: 24,

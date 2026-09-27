@@ -1,9 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { previewImport, runImport, type ImportPreview } from '@/lib/api'
+import { ApiError, previewImport, runImport, type ImportPreview } from '@/lib/api'
 import { ImportDataPanel } from './ImportDataPanel'
 
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(({ ApiError, tooManyAttemptsMessage }) => ({ ApiError, tooManyAttemptsMessage }))(
+    await importOriginal<typeof import('@/lib/api')>(),
+  ),
   previewImport: vi.fn(),
   runImport: vi.fn(),
 }))
@@ -92,11 +95,23 @@ describe('ImportDataPanel', () => {
   })
 
   it('says why a file cannot be imported', async () => {
-    vi.mocked(previewImport).mockRejectedValue(new Error('Unsupported file'))
+    // A validation refusal with no translated text yet: the server's
+    // reason beats the generic fallback.
+    vi.mocked(previewImport).mockRejectedValue(
+      new ApiError('Unsupported file', 'VALIDATION_ERROR', undefined, 400),
+    )
     render(<ImportDataPanel />)
       const file = new File(['MZ'], 'tool.exe')
     fireEvent.change(screen.getByLabelText('File to import'), { target: { files: [file] } })
-    await waitFor(() => expect(toastError).toHaveBeenCalled())
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('Unsupported file'))
     expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled()
+  })
+
+  it('falls back to its own words when the failure has no reason', async () => {
+    vi.mocked(previewImport).mockRejectedValue(new Error('socket hang up'))
+    render(<ImportDataPanel />)
+    const file = new File(['zip'], 'export.zip')
+    fireEvent.change(screen.getByLabelText('File to import'), { target: { files: [file] } })
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('This file cannot be imported'))
   })
 })

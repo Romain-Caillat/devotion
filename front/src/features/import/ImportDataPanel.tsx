@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { Button } from '@/components/ui/button'
 import {
   previewImport,
@@ -11,31 +13,50 @@ import {
   type ImportReport,
   type ImportTreeNode,
 } from '@/lib/api'
-import { errorMessage } from '@/lib/utils'
-
-const TYPE_LABELS: Record<ImportColumnType | 'skip', string> = {
-  text: 'Text',
-  number: 'Number',
-  date: 'Date',
-  boolean: 'Checkbox',
-  select: 'Select',
-  'multi-select': 'Multi-select',
-  file: 'File',
-  skip: "Don't import",
-}
+import { errorText } from '@/features/settings/errorText'
 
 type Choice = ImportColumnType | 'skip'
+
+/** The column types offered, in menu order. */
+const CHOICES: Choice[] = ['text', 'number', 'date', 'boolean', 'select', 'multi-select', 'file', 'skip']
+
+function typeLabel(type: Choice, t: TFunction<'import'>): string {
+  switch (type) {
+    case 'text':
+      return t('types.text')
+    case 'number':
+      return t('types.number')
+    case 'date':
+      return t('types.date')
+    case 'boolean':
+      return t('types.boolean')
+    case 'select':
+      return t('types.select')
+    case 'multi-select':
+      return t('types.multiSelect')
+    case 'file':
+      return t('types.file')
+    case 'skip':
+      return t('types.skip')
+  }
+}
 
 interface DatabaseChoices {
   titleColumn: number
   types: Choice[]
 }
 
-const SOURCE_LABELS: Record<ImportPreview['format'], string> = {
-  notion: 'Notion export',
-  archive: 'Archive of notes',
-  markdown: 'Markdown page',
-  csv: 'CSV table',
+function sourceLabel(format: ImportPreview['format'], t: TFunction<'import'>): string {
+  switch (format) {
+    case 'notion':
+      return t('sources.notion')
+    case 'archive':
+      return t('sources.archive')
+    case 'markdown':
+      return t('sources.markdown')
+    case 'csv':
+      return t('sources.csv')
+  }
 }
 
 function choicesFrom(preview: ImportPreview): Record<string, DatabaseChoices> {
@@ -57,11 +78,8 @@ function optionsFrom(choices: Record<string, DatabaseChoices>): ImportOptions {
   return { databases }
 }
 
-function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`
-}
-
 function Tree({ nodes }: { nodes: ImportTreeNode[] }) {
+  const { t } = useTranslation('import')
   return (
     <ul className="ml-3 list-none space-y-0.5 border-l pl-2">
       {nodes.map((n, i) => (
@@ -70,7 +88,7 @@ function Tree({ nodes }: { nodes: ImportTreeNode[] }) {
             {n.kind === 'database' ? '▦ ' : ''}
             {n.title}
             {n.kind === 'database' && (
-              <span className="text-muted-foreground"> · {plural(n.rows, 'entry', 'entries')}</span>
+              <span className="text-muted-foreground"> · {t('count.entries', { count: n.rows })}</span>
             )}
           </span>
           {n.children.length > 0 && <Tree nodes={n.children} />}
@@ -81,11 +99,12 @@ function Tree({ nodes }: { nodes: ImportTreeNode[] }) {
 }
 
 function Problems({ problems, more = 0 }: { problems: ImportProblem[]; more?: number }) {
+  const { t } = useTranslation('import')
   if (problems.length === 0) return null
   return (
     <details className="rounded border p-2 text-sm" open={problems.length <= 5}>
       <summary className="cursor-pointer font-medium">
-        {plural(problems.length + more, 'item')} could not be imported as is
+        {t('problems.summary', { count: problems.length + more })}
       </summary>
       <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto" data-testid="import-problems">
         {problems.map((p, i) => (
@@ -93,7 +112,7 @@ function Problems({ problems, more = 0 }: { problems: ImportProblem[]; more?: nu
             <span className="text-muted-foreground">{p.path}</span> — {p.message}
           </li>
         ))}
-        {more > 0 && <li className="text-muted-foreground">…and {more} more</li>}
+        {more > 0 && <li className="text-muted-foreground">{t('problems.more', { count: more })}</li>}
       </ul>
     </details>
   )
@@ -107,6 +126,7 @@ function Problems({ problems, more = 0 }: { problems: ImportProblem[]; more?: nu
  * imported. Rendered inline in the Settings page (platform/gather-settings).
  */
 export function ImportDataPanel() {
+  const { t } = useTranslation(['import', 'common'])
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<ImportPreview | null>(null)
   const [choices, setChoices] = useState<Record<string, DatabaseChoices>>({})
@@ -132,7 +152,7 @@ export function ImportDataPanel() {
       setPreview(p)
       setChoices(choicesFrom(p))
     } catch (error) {
-      toast.error(errorMessage(error, 'This file cannot be imported'))
+      toast.error(errorText(error, 'import', t('panel.cannotImport')))
       setFile(null)
     } finally {
       setBusy(null)
@@ -146,9 +166,9 @@ export function ImportDataPanel() {
       const r = await runImport(file, optionsFrom(choices))
       setReport(r)
       const total = r.created.pages + r.created.databases + r.created.entries
-      toast.success(total > 0 ? 'Import finished.' : 'Nothing new to import.')
+      toast.success(total > 0 ? t('panel.finished') : t('panel.nothingNew'))
     } catch (error) {
-      toast.error(errorMessage(error, 'Import failed'))
+      toast.error(errorText(error, 'import', t('panel.failed')))
     } finally {
       setBusy(null)
     }
@@ -170,19 +190,17 @@ export function ImportDataPanel() {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Bring in a Notion export (Markdown &amp; CSV, as a .zip), a zip of Markdown notes, a single
-        .md page or a .csv table. You will see what is going to be created before anything is
-        imported. Importing the same file again adds only what is new.
+        {t('panel.intro')}
       </p>
 
       {!report && (
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">File</span>
+          <span className="font-medium">{t('panel.fileLabel')}</span>
           <input
             ref={inputRef}
             type="file"
             accept=".zip,.md,.markdown,.txt,.csv"
-            aria-label="File to import"
+            aria-label={t('panel.fileAriaLabel')}
             disabled={busy !== null}
             onChange={(e) => void pick(e.target.files?.[0])}
             className="text-sm"
@@ -190,22 +208,26 @@ export function ImportDataPanel() {
         </label>
       )}
 
-      {busy === 'preview' && <p className="text-sm text-muted-foreground">Reading the file…</p>}
+      {busy === 'preview' && <p className="text-sm text-muted-foreground">{t('panel.reading')}</p>}
 
       {preview && !report && (
         <div className="space-y-4" data-testid="import-preview">
           <p className="text-sm">
-            {SOURCE_LABELS[preview.format]}: {plural(preview.pages, 'page')},{' '}
-            {plural(preview.databases.length, 'database')},{' '}
-            {plural(preview.entries, 'entry', 'entries')}, {plural(preview.files, 'file')}.
+            {t('preview.summary', {
+              source: sourceLabel(preview.format, t),
+              pages: t('count.pages', { count: preview.pages }),
+              databases: t('count.databases', { count: preview.databases.length }),
+              entries: t('count.entries', { count: preview.entries }),
+              files: t('count.files', { count: preview.files }),
+            })}
             {preview.alreadyImported > 0 &&
-              ` ${plural(preview.alreadyImported, 'item')} already imported will be left as they are.`}
+              ` ${t('preview.alreadyImported', { count: preview.alreadyImported })}`}
           </p>
           {preview.tree.length > 0 && (
             <div className="max-h-40 overflow-y-auto">
               <Tree nodes={preview.tree} />
               {preview.treeTruncated && (
-                <p className="text-xs text-muted-foreground">…and more</p>
+                <p className="text-xs text-muted-foreground">{t('preview.andMore')}</p>
               )}
             </div>
           )}
@@ -215,19 +237,19 @@ export function ImportDataPanel() {
             return (
               <fieldset key={db.key} className="space-y-2 rounded border p-3">
                 <legend className="px-1 text-sm font-medium">
-                  {db.title} · {plural(db.rows, 'row')}
+                  {db.title} · {t('count.rows', { count: db.rows })}
                 </legend>
                 <label className="flex flex-wrap items-center gap-2 text-sm">
-                  <span>Title column</span>
+                  <span>{t('preview.titleColumn')}</span>
                   <select
-                    aria-label={`Title column of ${db.title}`}
+                    aria-label={t('preview.titleColumnOf', { title: db.title })}
                     value={c.titleColumn}
                     onChange={(e) => setTitleColumn(db.key, Number(e.target.value))}
                     className="rounded border bg-background px-1 py-0.5"
                   >
                     {db.columns.map((col) => (
                       <option key={col.index} value={col.index}>
-                        {col.name || `Column ${col.index + 1}`}
+                        {col.name || t('preview.column', { number: col.index + 1 })}
                       </option>
                     ))}
                   </select>
@@ -238,23 +260,25 @@ export function ImportDataPanel() {
                     .map((col) => (
                       <li key={col.index} className="flex flex-wrap items-center gap-2 text-sm">
                         <span className="min-w-24 font-medium">
-                          {col.name || `Column ${col.index + 1}`}
+                          {col.name || t('preview.column', { number: col.index + 1 })}
                         </span>
                         <select
-                          aria-label={`Type of ${col.name || `column ${col.index + 1}`}`}
+                          aria-label={t('preview.typeOf', {
+                            name: col.name || t('preview.column', { number: col.index + 1 }),
+                          })}
                           value={c.types[col.index]}
                           onChange={(e) => setType(db.key, col.index, e.target.value as Choice)}
                           className="rounded border bg-background px-1 py-0.5"
                         >
-                          {(Object.keys(TYPE_LABELS) as Choice[]).map((t) => (
-                            <option key={t} value={t}>
-                              {TYPE_LABELS[t]}
+                          {CHOICES.map((choice) => (
+                            <option key={choice} value={choice}>
+                              {typeLabel(choice, t)}
                             </option>
                           ))}
                         </select>
                         {col.samples.length > 0 && (
                           <span className="min-w-0 truncate text-xs text-muted-foreground">
-                            e.g. {col.samples.join(', ')}
+                            {t('preview.samples', { samples: col.samples.join(', ') })}
                           </span>
                         )}
                       </li>
@@ -270,12 +294,14 @@ export function ImportDataPanel() {
       {report && (
         <div className="space-y-3" data-testid="import-report">
           <p className="text-sm">
-            Created {plural(report.created.pages, 'page')},{' '}
-            {plural(report.created.databases, 'database')},{' '}
-            {plural(report.created.entries, 'entry', 'entries')} and{' '}
-            {plural(report.created.files, 'file')}.
+            {t('report.summary', {
+              pages: t('count.pages', { count: report.created.pages }),
+              databases: t('count.databases', { count: report.created.databases }),
+              entries: t('count.entries', { count: report.created.entries }),
+              files: t('count.files', { count: report.created.files }),
+            })}
             {report.alreadyImported > 0 &&
-              ` ${plural(report.alreadyImported, 'item')} had already been imported and were left as they are.`}
+              ` ${t('report.alreadyImported', { count: report.alreadyImported })}`}
           </p>
           <Problems problems={report.problems} more={report.moreProblems} />
         </div>
@@ -284,17 +310,17 @@ export function ImportDataPanel() {
       <div className="flex justify-end gap-2">
         {report ? (
           <Button variant="outline" onClick={reset}>
-            Import another file
+            {t('report.another')}
           </Button>
         ) : (
           <>
             {file && (
               <Button variant="outline" disabled={busy !== null} onClick={reset}>
-                Cancel
+                {t('common:actions.cancel')}
               </Button>
             )}
             <Button disabled={!preview || busy !== null} onClick={() => void confirm()}>
-              {busy === 'import' ? 'Importing…' : 'Import'}
+              {busy === 'import' ? t('panel.importing') : t('panel.import')}
             </Button>
           </>
         )}

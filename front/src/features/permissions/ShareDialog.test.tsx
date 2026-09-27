@@ -4,7 +4,10 @@ import { Toaster } from 'sonner'
 import { ShareDialog } from './ShareDialog'
 import type { PermissionTuple } from '@/lib/types'
 
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(({ ApiError, tooManyAttemptsMessage }) => ({ ApiError, tooManyAttemptsMessage }))(
+    await importOriginal<typeof import('@/lib/api')>(),
+  ),
   grantPermission: vi.fn().mockResolvedValue({ id: 'tuple-1' }),
   revokePermission: vi.fn().mockResolvedValue(undefined),
   createHouseholdGroup: vi.fn().mockResolvedValue({ id: 'group-foyer', name: 'foyer' }),

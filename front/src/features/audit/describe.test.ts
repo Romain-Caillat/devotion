@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect } from 'vitest'
+import { i18n } from '@/i18n'
 import type { AuditEntry } from '@/lib/api'
 import { describeEvent } from './describe'
 
@@ -44,5 +45,29 @@ describe('journal wording (access/sign-in-without-password)', () => {
     expect(describeEvent(entry('sign_in_locked', { surface: 'recovery', failures: 20 }))).toBe(
       'was blocked from opening a recovery link after 20 failed attempts',
     )
+  })
+})
+
+describe('journal wording in French (platform/translate-the-interface)', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('fr')
+  })
+  afterEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('uses French quotes and French plurals', () => {
+    expect(describeEvent(entry('sign_in', { method: 'passkey', passkey: 'YubiKey' }))).toBe(
+      "a ouvert une session avec la clé d'accès « YubiKey »",
+    )
+    expect(describeEvent(entry('permanently_deleted', { deletedIds: ['a'] }))).toBe(
+      'a supprimé définitivement 1 élément de la corbeille',
+    )
+    expect(describeEvent(entry('permanently_deleted', { deletedIds: ['a', 'b', 'c'] }))).toBe(
+      'a supprimé définitivement 3 éléments de la corbeille',
+    )
+    expect(
+      describeEvent(entry('sign_in_locked', { surface: 'pairing', failures: 20, lockedSeconds: 120 })),
+    ).toBe("a déclenché le blocage de l'association d'un appareil après 20 tentatives échouées, pour 2 min")
   })
 })

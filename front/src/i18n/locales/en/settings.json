@@ -1,1 +1,27 @@
-{}
+{
+  "title": "Settings",
+  "groups": {
+    "account": "Account",
+    "data": "Data",
+    "calendars": "Calendars",
+    "security": "Security"
+  },
+  "sections": {
+    "passkeys": "Passkeys",
+    "devices": "Devices",
+    "language": "Language",
+    "backups": "Backups",
+    "import": "Import",
+    "export": "Export",
+    "searchIndex": "Search index",
+    "calendarApps": "Calendar apps",
+    "auditLog": "Audit log"
+  },
+  "auditLog": {
+    "intro": "Every sign-in, share, permission change and deletion, with who did it and when.",
+    "open": "Open the audit log"
+  },
+  "toc": {
+    "ariaLabel": "Settings sections"
+  }
+}

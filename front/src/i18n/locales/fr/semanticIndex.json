@@ -1,1 +1,14 @@
-{}
+{
+  "panel": {
+    "intro": "L'index qui retrouve les dates, les montants et les statuts dans toutes vos bases est recalculé à partir de vos données. Rien n'est perdu, et vous pouvez continuer à travailler pendant ce temps.",
+    "statusFailed": "Impossible de lire l'état de l'index.",
+    "progressFailed": "Impossible de lire l'avancement.",
+    "startFailed": "Impossible de lancer la reconstruction.",
+    "progressLabel": "Avancement de la reconstruction",
+    "progress": "Reconstruction… {{percent}} %",
+    "failed": "La dernière reconstruction a échoué. Consultez les journaux du serveur, puis réessayez.",
+    "lastRebuilt": "Dernière reconstruction le {{when}}.",
+    "rebuild": "Reconstruire",
+    "rebuilding": "Reconstruction…"
+  }
+}

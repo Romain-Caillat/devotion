@@ -1,1 +1,83 @@
-{}
+{
+  "roles": {
+    "viewer": "Viewer",
+    "commenter": "Commenter",
+    "editor": "Editor",
+    "admin": "Admin",
+    "owner": "Owner",
+    "viewerAbility": "Viewer — can view",
+    "commenterAbility": "Commenter — can comment",
+    "editorAbility": "Editor — can edit",
+    "adminAbility": "Admin — can manage",
+    "ownerAbility": "Owner — can manage"
+  },
+  "objects": {
+    "page": "this page",
+    "database": "this database",
+    "dashboard": "this dashboard",
+    "view": "this view"
+  },
+  "dialog": {
+    "title": "Share access",
+    "intro": "Choose how others can see or edit {{object}}."
+  },
+  "household": {
+    "title": "Share with household",
+    "add": "Add to {{name}}",
+    "shared": "Shared with {{name}} ({{role}})",
+    "failed": "Failed to share with household"
+  },
+  "people": {
+    "title": "Add people",
+    "userLabel": "User",
+    "userPlaceholder": "Choose a person",
+    "roleLabel": "Role",
+    "share": "Share",
+    "pickFirst": "Pick a user first",
+    "shared": "Shared with {{name}} ({{role}})",
+    "failed": "Failed to share"
+  },
+  "link": {
+    "title": "Share via link",
+    "intro": "Shares {{object}} and everything inside it, read-only. No account needed.",
+    "expiryLabel": "Link expiry",
+    "hours_one": "{{count}} hour",
+    "hours_other": "{{count}} hours",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "generate": "Generate link",
+    "urlLabel": "Sharing link",
+    "copy": "Copy",
+    "copied": "Link copied",
+    "created": "Sharing link created — expires {{when}}",
+    "createFailed": "Failed to create link",
+    "row": "Expires {{expires}} · last used {{used}}",
+    "rowNeverUsed": "Expires {{expires}} · never used",
+    "revoke": "Revoke",
+    "revoked": "Sharing link revoked",
+    "revokeFailed": "Failed to revoke link",
+    "confirmTitle": "Revoke this link?",
+    "confirmBody": "Anyone holding it will immediately lose access."
+  },
+  "access": {
+    "title": "Current access",
+    "loadFailed": "Could not load access list.",
+    "empty": "Only you can see this. Add household or someone specific to share.",
+    "revoke": "Revoke",
+    "removed": "Removed {{name}} from {{object}}",
+    "removeFailed": "Failed to revoke",
+    "confirmTitle": "Remove access?",
+    "confirmBody": "{{name}} will lose {{role}} access to {{object}}. Cascade: any access {{name}} granted to others on {{object}} will also be removed."
+  },
+  "errors": {
+    "INSUFFICIENT_ROLE_TO_SHARE": "Only an admin of this item can share it by link.",
+    "INSUFFICIENT_ROLE_TO_GRANT": "Only an admin of this item can share it.",
+    "INSUFFICIENT_ROLE_TO_REVOKE": "Only an admin of this item can remove access.",
+    "INSUFFICIENT_ROLE_TO_REVOKE_SHARE": "Only an admin of this item can revoke this link.",
+    "GRANT_RELATION_EXCEEDS_OWN": "You cannot give a role higher than your own.",
+    "REVOKE_RELATION_EXCEEDS_OWN": "You cannot remove a role higher than your own.",
+    "LAST_OWNER_PROTECTED": "This is the last owner: their access cannot be removed.",
+    "VALIDATION_ERROR_SHARE_TTL_OUT_OF_RANGE": "This expiry is not accepted.",
+    "VALIDATION_ERROR_SHARE_SCOPE_ESCAPES_ANCHOR": "A link can only cover the shared item and what it contains."
+  }
+}

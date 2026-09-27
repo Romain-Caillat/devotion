@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import { ScrollText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { listAuditEvents } from '@/lib/api'
@@ -33,6 +34,7 @@ interface Group {
  * table of contents (replaced, not pushed, so Back leaves the page).
  */
 export function SettingsView({ pages }: { pages: Block[] }) {
+  const { t } = useTranslation('settings')
   const navigate = useNavigate()
   const { hash } = useLocation()
   const isMobile = useIsMobile()
@@ -55,42 +57,42 @@ export function SettingsView({ pages }: { pages: Block[] }) {
 
   const groups: Group[] = [
     {
-      title: 'Account',
+      title: t('groups.account'),
       sections: [
-        { id: 'passkeys', title: 'Passkeys', render: () => <PasskeysPanel /> },
-        { id: 'devices', title: 'Devices', render: () => <DevicesPanel pages={pages} /> },
-        { id: 'language', title: 'Language', render: () => <LanguagePicker showHint /> },
+        { id: 'passkeys', title: t('sections.passkeys'), render: () => <PasskeysPanel /> },
+        { id: 'devices', title: t('sections.devices'), render: () => <DevicesPanel pages={pages} /> },
+        { id: 'language', title: t('sections.language'), render: () => <LanguagePicker showHint /> },
       ],
     },
     {
-      title: 'Data',
+      title: t('groups.data'),
       sections: [
-        { id: 'backups', title: 'Backups', render: () => <BackupPanel /> },
-        { id: 'import', title: 'Import', render: () => <ImportDataPanel /> },
-        { id: 'export', title: 'Export', render: () => <ExportDataPanel /> },
-        { id: 'search-index', title: 'Search index', render: () => <RebuildIndexPanel /> },
+        { id: 'backups', title: t('sections.backups'), render: () => <BackupPanel /> },
+        { id: 'import', title: t('sections.import'), render: () => <ImportDataPanel /> },
+        { id: 'export', title: t('sections.export'), render: () => <ExportDataPanel /> },
+        { id: 'search-index', title: t('sections.searchIndex'), render: () => <RebuildIndexPanel /> },
       ],
     },
     {
-      title: 'Calendars',
-      sections: [{ id: 'calendar-apps', title: 'Calendar apps', render: () => <CalendarAppsPanel /> }],
+      title: t('groups.calendars'),
+      sections: [{ id: 'calendar-apps', title: t('sections.calendarApps'), render: () => <CalendarAppsPanel /> }],
     },
   ]
   if (auditAllowed) {
     groups.push({
-      title: 'Security',
+      title: t('groups.security'),
       sections: [
         {
           id: 'audit-log',
-          title: 'Audit log',
+          title: t('sections.auditLog'),
           render: () => (
             <div className="space-y-3">
               <p className="text-sm text-muted-foreground">
-                Every sign-in, share, permission change and deletion, with who did it and when.
+                {t('auditLog.intro')}
               </p>
               <Button variant="outline" onClick={() => navigate('/audit')}>
                 <ScrollText size={14} aria-hidden />
-                Open the audit log
+                {t('auditLog.open')}
               </Button>
             </div>
           ),
@@ -160,7 +162,7 @@ export function SettingsView({ pages }: { pages: Block[] }) {
   }, [active, isMobile])
 
   const toc = (
-    <nav aria-label="Settings sections">
+    <nav aria-label={t('toc.ariaLabel')}>
       {isMobile ? (
         <ul
           ref={stripRef}
@@ -203,7 +205,7 @@ export function SettingsView({ pages }: { pages: Block[] }) {
       <div className="flex gap-12 px-4 py-8 max-md:pb-24 md:px-24 md:py-12">
         {!isMobile && <aside className="sticky top-8 w-44 shrink-0 self-start">{toc}</aside>}
         <div className="min-w-0 max-w-3xl flex-1">
-          <h1 className="text-3xl font-bold tracking-tight text-foreground">Settings</h1>
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">{t('title')}</h1>
           {groups.map((g) => (
             <div key={g.title} className="mt-10">
               <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">

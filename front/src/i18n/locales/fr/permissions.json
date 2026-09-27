@@ -1,1 +1,85 @@
-{}
+{
+  "roles": {
+    "viewer": "Lecteur",
+    "commenter": "Commentateur",
+    "editor": "Éditeur",
+    "admin": "Administrateur",
+    "owner": "Propriétaire",
+    "viewerAbility": "Lecteur — peut consulter",
+    "commenterAbility": "Commentateur — peut commenter",
+    "editorAbility": "Éditeur — peut modifier",
+    "adminAbility": "Administrateur — peut gérer",
+    "ownerAbility": "Propriétaire — peut gérer"
+  },
+  "objects": {
+    "page": "cette page",
+    "database": "cette base",
+    "dashboard": "ce tableau de bord",
+    "view": "cette vue"
+  },
+  "dialog": {
+    "title": "Partager l'accès",
+    "intro": "Choisissez comment les autres peuvent voir ou modifier {{object}}."
+  },
+  "household": {
+    "title": "Partager avec le foyer",
+    "add": "Ajouter au {{name}}",
+    "shared": "Partagé avec le {{name}} ({{role}})",
+    "failed": "Impossible de partager avec le foyer."
+  },
+  "people": {
+    "title": "Ajouter des personnes",
+    "userLabel": "Personne",
+    "userPlaceholder": "Choisir une personne",
+    "roleLabel": "Rôle",
+    "share": "Partager",
+    "pickFirst": "Choisissez d'abord une personne.",
+    "shared": "Partagé avec {{name}} ({{role}})",
+    "failed": "Le partage a échoué."
+  },
+  "link": {
+    "title": "Partager par lien",
+    "intro": "Partage {{object}} et tout son contenu, en lecture seule. Aucun compte nécessaire.",
+    "expiryLabel": "Durée de validité du lien",
+    "hours_one": "{{count}} heure",
+    "hours_many": "{{count}} heures",
+    "hours_other": "{{count}} heures",
+    "days_one": "{{count}} jour",
+    "days_many": "{{count}} jours",
+    "days_other": "{{count}} jours",
+    "generate": "Créer le lien",
+    "urlLabel": "Lien de partage",
+    "copy": "Copier",
+    "copied": "Lien copié",
+    "created": "Lien de partage créé — il expire {{when}}",
+    "createFailed": "Impossible de créer le lien.",
+    "row": "Expire {{expires}} · dernière utilisation {{used}}",
+    "rowNeverUsed": "Expire {{expires}} · jamais utilisé",
+    "revoke": "Révoquer",
+    "revoked": "Lien de partage révoqué",
+    "revokeFailed": "Impossible de révoquer le lien.",
+    "confirmTitle": "Révoquer ce lien ?",
+    "confirmBody": "Toute personne qui le détient perd l'accès immédiatement."
+  },
+  "access": {
+    "title": "Accès actuels",
+    "loadFailed": "Impossible de charger la liste des accès.",
+    "empty": "Personne d'autre que vous n'y a accès. Ajoutez le foyer ou une personne précise pour partager.",
+    "revoke": "Retirer",
+    "removed": "{{name}} n'a plus accès à {{object}}",
+    "removeFailed": "Impossible de retirer l'accès.",
+    "confirmTitle": "Retirer l'accès ?",
+    "confirmBody": "{{name}} perdra son accès {{role}} à {{object}}. Par cascade, les accès que {{name}} a donnés à d'autres sur {{object}} seront aussi retirés."
+  },
+  "errors": {
+    "INSUFFICIENT_ROLE_TO_SHARE": "Il faut être administrateur de cet élément pour le partager par lien.",
+    "INSUFFICIENT_ROLE_TO_GRANT": "Il faut être administrateur de cet élément pour le partager.",
+    "INSUFFICIENT_ROLE_TO_REVOKE": "Il faut être administrateur de cet élément pour retirer un accès.",
+    "INSUFFICIENT_ROLE_TO_REVOKE_SHARE": "Il faut être administrateur de cet élément pour révoquer ce lien.",
+    "GRANT_RELATION_EXCEEDS_OWN": "Vous ne pouvez pas donner un rôle plus élevé que le vôtre.",
+    "REVOKE_RELATION_EXCEEDS_OWN": "Vous ne pouvez pas retirer un rôle plus élevé que le vôtre.",
+    "LAST_OWNER_PROTECTED": "C'est le dernier propriétaire : son accès ne peut pas être retiré.",
+    "VALIDATION_ERROR_SHARE_TTL_OUT_OF_RANGE": "Cette durée de validité n'est pas acceptée.",
+    "VALIDATION_ERROR_SHARE_SCOPE_ESCAPES_ANCHOR": "Ce lien ne peut couvrir que l'élément partagé et ce qu'il contient."
+  }
+}

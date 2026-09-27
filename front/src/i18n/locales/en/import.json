@@ -1,1 +1,65 @@
-{}
+{
+  "types": {
+    "text": "Text",
+    "number": "Number",
+    "date": "Date",
+    "boolean": "Checkbox",
+    "select": "Select",
+    "multiSelect": "Multi-select",
+    "file": "File",
+    "skip": "Don't import"
+  },
+  "sources": {
+    "notion": "Notion export",
+    "archive": "Archive of notes",
+    "markdown": "Markdown page",
+    "csv": "CSV table"
+  },
+  "count": {
+    "pages_one": "{{count}} page",
+    "pages_other": "{{count}} pages",
+    "databases_one": "{{count}} database",
+    "databases_other": "{{count}} databases",
+    "entries_one": "{{count}} entry",
+    "entries_other": "{{count}} entries",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} files",
+    "rows_one": "{{count}} row",
+    "rows_other": "{{count}} rows"
+  },
+  "problems": {
+    "summary_one": "{{count}} item could not be imported as is",
+    "summary_other": "{{count}} items could not be imported as is",
+    "more_one": "…and {{count}} more",
+    "more_other": "…and {{count}} more"
+  },
+  "panel": {
+    "intro": "Bring in a Notion export (Markdown & CSV, as a .zip), a zip of Markdown notes, a single .md page or a .csv table. You will see what is going to be created before anything is imported. Importing the same file again adds only what is new.",
+    "fileLabel": "File",
+    "fileAriaLabel": "File to import",
+    "reading": "Reading the file…",
+    "cannotImport": "This file cannot be imported",
+    "finished": "Import finished.",
+    "nothingNew": "Nothing new to import.",
+    "failed": "Import failed",
+    "import": "Import",
+    "importing": "Importing…"
+  },
+  "preview": {
+    "summary": "{{source}}: {{pages}}, {{databases}}, {{entries}}, {{files}}.",
+    "alreadyImported_one": "{{count}} item already imported will be left as it is.",
+    "alreadyImported_other": "{{count}} items already imported will be left as they are.",
+    "andMore": "…and more",
+    "titleColumn": "Title column",
+    "titleColumnOf": "Title column of {{title}}",
+    "column": "Column {{number}}",
+    "typeOf": "Type of {{name}}",
+    "samples": "e.g. {{samples}}"
+  },
+  "report": {
+    "summary": "Created {{pages}}, {{databases}}, {{entries}} and {{files}}.",
+    "alreadyImported_one": "{{count}} item had already been imported and was left as it is.",
+    "alreadyImported_other": "{{count}} items had already been imported and were left as they are.",
+    "another": "Import another file"
+  }
+}

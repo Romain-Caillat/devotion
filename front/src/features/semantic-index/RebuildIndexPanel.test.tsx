@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getSemanticIndexStatus, rebuildSemanticIndex, type SemanticIndexStatus } from '@/lib/api'
 import { RebuildIndexPanel } from './RebuildIndexPanel'
 
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(({ ApiError, tooManyAttemptsMessage }) => ({ ApiError, tooManyAttemptsMessage }))(
+    await importOriginal<typeof import('@/lib/api')>(),
+  ),
   getSemanticIndexStatus: vi.fn(),
   rebuildSemanticIndex: vi.fn(),
 }))

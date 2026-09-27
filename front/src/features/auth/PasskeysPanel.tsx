@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { useTranslation } from 'react-i18next'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,13 +24,15 @@ import {
 } from '@/lib/api'
 import { SettingsItemRow } from '@/features/settings/SettingsItemRow'
 import { passkeyErrorMessage } from '@/lib/passkeyErrors'
-import { errorMessage } from '@/lib/utils'
+import { errorText } from '@/features/settings/errorText'
+import { formatDate } from '@/lib/format'
 import { createPasskey, getPasskey, passkeysSupported } from '@/lib/webauthn'
 
-function formatDate(iso: string | null): string {
-  if (!iso) return 'never'
+/** A server date as a local day, or null when missing or unreadable. */
+function day(iso: string | null): string | null {
+  if (!iso) return null
   const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString()
+  return Number.isNaN(d.getTime()) ? null : formatDate(d)
 }
 
 /**
@@ -39,6 +42,7 @@ function formatDate(iso: string | null): string {
  * stolen session alone cannot plant a lasting way in.
  */
 export function PasskeysPanel() {
+  const { t } = useTranslation(['auth', 'common'])
   const [passkeys, setPasskeys] = useState<Passkey[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
@@ -51,8 +55,8 @@ export function PasskeysPanel() {
         setPasskeys(list)
         setLoadError(null)
       })
-      .catch((e) => setLoadError(errorMessage(e, 'Could not load passkeys')))
-  }, [])
+      .catch((e) => setLoadError(errorText(e, 'auth', t('passkeys.loadFailed'))))
+  }, [t])
   useEffect(refresh, [refresh])
 
   const confirmRemove = async () => {
@@ -60,11 +64,11 @@ export function PasskeysPanel() {
     setRemoving(true)
     try {
       await removePasskey(pendingRemove.id)
-      toast.success(`${pendingRemove.name} removed`)
+      toast.success(t('passkeys.removed', { name: pendingRemove.name }))
       setPendingRemove(null)
       refresh()
     } catch (e) {
-      toast.error(passkeyErrorMessage(e, 'Could not remove the passkey'))
+      toast.error(passkeyErrorMessage(e, t('passkeys.removeFailed')))
       setPendingRemove(null)
     } finally {
       setRemoving(false)
@@ -75,18 +79,17 @@ export function PasskeysPanel() {
     <>
       <div className="flex flex-col gap-3">
         <p className="text-muted-foreground">
-          A passkey signs you in with Face ID, Touch ID, Windows Hello or a security key such as a
-          YubiKey, on any device, without a password.
+          {t('passkeys.intro')}
         </p>
         {loadError ? (
           <div role="alert" className="flex items-center justify-between gap-2 text-destructive">
             <span>{loadError}</span>
             <Button variant="ghost" size="sm" onClick={refresh}>
-              Retry
+              {t('common:actions.retry')}
             </Button>
           </div>
         ) : !passkeys ? (
-          <p className="text-muted-foreground">Loading…</p>
+          <p className="text-muted-foreground">{t('common:status.loading')}</p>
         ) : adding ? (
           <AddPasskeyForm
             hasPasskey={passkeys.length > 0}
@@ -99,9 +102,9 @@ export function PasskeysPanel() {
         ) : (
           <div className="flex flex-col gap-3">
             {passkeys.length === 0 ? (
-              <p className="text-muted-foreground">No passkey yet.</p>
+              <p className="text-muted-foreground">{t('passkeys.empty')}</p>
             ) : (
-              <ul className="flex flex-col gap-2" aria-label="Passkeys">
+              <ul className="flex flex-col gap-2" aria-label={t('passkeys.ariaLabel')}>
                 {passkeys.map((p) => (
                   <PasskeyRow
                     key={p.id}
@@ -114,11 +117,11 @@ export function PasskeysPanel() {
             )}
             <div>
               <Button size="sm" onClick={() => setAdding(true)} disabled={!passkeysSupported()}>
-                Add a passkey
+                {t('passkeys.add')}
               </Button>
               {!passkeysSupported() && (
                 <p className="mt-1 text-xs text-muted-foreground">
-                  This browser cannot create a passkey here (it needs an https:// address).
+                  {t('passkeys.unsupported')}
                 </p>
               )}
             </div>
@@ -131,15 +134,15 @@ export function PasskeysPanel() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {pendingRemove?.name}?</AlertDialogTitle>
+            <AlertDialogTitle>{t('passkeys.removeTitle', { name: pendingRemove?.name })}</AlertDialogTitle>
             <AlertDialogDescription>
-              It can no longer sign in to your account. Devices already signed in stay signed in.
+              {t('passkeys.removeBody')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={removing}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={removing}>{t('common:actions.cancel')}</AlertDialogCancel>
             <AlertDialogAction onClick={() => void confirmRemove()} disabled={removing}>
-              Remove
+              {t('common:actions.remove')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -157,26 +160,29 @@ function PasskeyRow({
   onRenamed: () => void
   onRemove: () => void
 }) {
+  const { t } = useTranslation(['auth', 'common'])
   const saveName = async (next: string) => {
     try {
       await renamePasskey(passkey.id, next)
       onRenamed()
       return true
     } catch (e) {
-      toast.error(passkeyErrorMessage(e, 'Could not rename the passkey'))
+      toast.error(passkeyErrorMessage(e, t('passkeys.renameFailed')))
       return false
     }
   }
 
   // Remove stays visible; Rename is in the row menu.
+  const added = day(passkey.createdAt) ?? '—'
+  const used = day(passkey.lastUsedAt)
   return (
     <SettingsItemRow
       name={passkey.name}
-      detail={`Added ${formatDate(passkey.createdAt)} · Last used ${formatDate(passkey.lastUsedAt)}`}
-      rename={{ label: 'Passkey name', maxLength: 80, onSave: saveName }}
+      detail={used ? t('passkeys.detail', { added, used }) : t('passkeys.detailNeverUsed', { added })}
+      rename={{ label: t('passkeys.nameLabel'), maxLength: 80, onSave: saveName }}
       primary={
         <Button variant="ghost" size="sm" onClick={onRemove}>
-          Remove
+          {t('common:actions.remove')}
         </Button>
       }
     />
@@ -192,6 +198,7 @@ function AddPasskeyForm({
   onCancel: () => void
   onAdded: () => void
 }) {
+  const { t } = useTranslation(['auth', 'common'])
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -211,10 +218,10 @@ function AddPasskeyForm({
       const challenge = await passkeyRegistrationOptions(stepUp)
       const credential = await createPasskey(challenge.options)
       await registerPasskey(challenge.ceremonyId, credential, trimmed)
-      toast.success(`${trimmed} added`)
+      toast.success(t('passkeys.added', { name: trimmed }))
       onAdded()
     } catch (e) {
-      setError(passkeyErrorMessage(e, 'Could not add the passkey'))
+      setError(passkeyErrorMessage(e, t('passkeys.addFailed')))
     } finally {
       setBusy(false)
     }
@@ -229,18 +236,18 @@ function AddPasskeyForm({
       }}
     >
       <label className="flex flex-col gap-1">
-        <span className="font-medium">Name</span>
+        <span className="font-medium">{t('passkeys.formNameLabel')}</span>
         <Input
           autoFocus
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="iPhone, YubiKey…"
+          placeholder={t('passkeys.namePlaceholder')}
           maxLength={80}
         />
       </label>
       {hasPasskey && (
         <p className="text-xs text-muted-foreground">
-          First confirm with one of your passkeys, then create the new one.
+          {t('passkeys.stepUpHint')}
         </p>
       )}
       {error && (
@@ -250,10 +257,10 @@ function AddPasskeyForm({
       )}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
-          Cancel
+          {t('common:actions.cancel')}
         </Button>
         <Button type="submit" size="sm" disabled={!name.trim() || busy}>
-          {busy ? 'Waiting for your passkey…' : 'Add'}
+          {busy ? t('passkeys.waiting') : t('common:actions.add')}
         </Button>
       </div>
     </form>

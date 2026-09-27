@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Download } from 'lucide-react'
 import { toast } from 'sonner'
+import { Trans, useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { downloadDataExport } from '@/lib/api'
-import { errorMessage } from '@/lib/utils'
+import { errorText } from '@/features/settings/errorText'
 
 /** Hand the browser a file to save. */
 function saveBlob(blob: Blob, fileName: string) {
@@ -25,6 +26,7 @@ function saveBlob(blob: Blob, fileName: string) {
  * above the Download button, so it is read before the click.
  */
 export function ExportDataPanel() {
+  const { t } = useTranslation('export')
   const [busy, setBusy] = useState(false)
 
   async function runExport() {
@@ -33,14 +35,12 @@ export function ExportDataPanel() {
       const { blob, fileName, missingFiles } = await downloadDataExport()
       saveBlob(blob, fileName)
       if (missingFiles > 0) {
-        toast.warning(
-          `Export downloaded, but ${missingFiles} file${missingFiles === 1 ? ' was' : 's were'} missing on the server.`,
-        )
+        toast.warning(t('panel.downloadedMissing', { count: missingFiles }))
       } else {
-        toast.success('Export downloaded.')
+        toast.success(t('panel.downloaded'))
       }
     } catch (error) {
-      toast.error(errorMessage(error, 'Export failed'))
+      toast.error(errorText(error, 'export', t('panel.failed')))
     } finally {
       setBusy(false)
     }
@@ -49,18 +49,19 @@ export function ExportDataPanel() {
   return (
     <div className="flex flex-col gap-3 text-sm">
       <p className="text-muted-foreground">
-        Downloads a zip of everything you own: pages as Markdown, databases as CSV and your
-        uploaded files as they are. Pages others shared with you are not included.
+        {t('panel.intro')}
       </p>
       <p className="text-muted-foreground">
-        <strong className="text-foreground">The zip is not encrypted.</strong> Anyone who gets the
-        file can read all of it, including content Devotion keeps protected. This is not a backup:
-        it cannot be restored into Devotion.
+        <Trans
+          t={t}
+          i18nKey="panel.warning"
+          components={{ strong: <strong className="text-foreground" /> }}
+        />
       </p>
       <div>
         <Button onClick={() => void runExport()} disabled={busy}>
           <Download aria-hidden />
-          {busy ? 'Preparing…' : 'Download'}
+          {busy ? t('panel.preparing') : t('panel.download')}
         </Button>
       </div>
     </div>

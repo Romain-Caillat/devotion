@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { DeviceAction, NewDeviceInput } from '@/lib/api'
 import { parseDashboardLayout, type Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
@@ -31,10 +32,7 @@ export function scopeInput(
   }
 }
 
-const ACTIONS: { value: DeviceAction; label: string }[] = [
-  { value: 'create_entry', label: 'Add entries to its databases' },
-  { value: 'update_entry', label: 'Edit entries of its databases' },
-]
+const ACTIONS: DeviceAction[] = ['create_entry', 'update_entry']
 
 function toggled<T>(set: Set<T>, value: T): Set<T> {
   const next = new Set(set)
@@ -57,6 +55,9 @@ export function DeviceScopeFields({
   value: DeviceScope
   onChange: (next: DeviceScope) => void
 }) {
+  const { t } = useTranslation('devices')
+  const actionLabel = (a: DeviceAction) =>
+    a === 'create_entry' ? t('scope.actionCreate') : t('scope.actionUpdate')
   const allDashboards = useMemo(() => pages.filter((p) => p.type === 'dashboard'), [pages])
   const allDatabases = useMemo(() => pages.filter((p) => p.type === 'collection'), [pages])
 
@@ -79,31 +80,31 @@ export function DeviceScopeFields({
   return (
     <div className="flex max-h-64 flex-col gap-3 overflow-y-auto">
       <PickList
-        legend="Dashboards"
-        empty="No dashboards yet."
+        legend={t('scope.dashboards')}
+        empty={t('scope.noDashboards')}
         items={allDashboards}
         selected={value.dashboards}
         onToggle={toggleDashboard}
       />
       <PickList
-        legend="Databases"
-        empty="No databases yet."
+        legend={t('scope.databases')}
+        empty={t('scope.noDatabases')}
         items={allDatabases}
         selected={value.databases}
         onToggle={(b) => onChange({ ...value, databases: toggled(value.databases, b.id) })}
       />
       <fieldset className="flex flex-col gap-1">
-        <legend className="mb-1 font-medium">Allowed actions</legend>
-        <p className="text-xs text-muted-foreground">Viewing is always allowed.</p>
+        <legend className="mb-1 font-medium">{t('scope.actions')}</legend>
+        <p className="text-xs text-muted-foreground">{t('scope.viewingAllowed')}</p>
         {ACTIONS.map((a) => (
-          <label key={a.value} className="flex items-center gap-2">
+          <label key={a} className="flex items-center gap-2">
             <input
               type="checkbox"
-              checked={value.actions.has(a.value)}
+              checked={value.actions.has(a)}
               disabled={value.databases.size === 0}
-              onChange={() => onChange({ ...value, actions: toggled(value.actions, a.value) })}
+              onChange={() => onChange({ ...value, actions: toggled(value.actions, a) })}
             />
-            <span>{a.label}</span>
+            <span>{actionLabel(a)}</span>
           </label>
         ))}
       </fieldset>
@@ -124,6 +125,7 @@ function PickList({
   selected: Set<string>
   onToggle: (b: Block) => void
 }) {
+  const { t } = useTranslation('common')
   return (
     <fieldset className="flex flex-col gap-1">
       <legend className="mb-1 font-medium">{legend}</legend>
@@ -131,7 +133,7 @@ function PickList({
       {items.map((b) => (
         <label key={b.id} className="flex items-center gap-2">
           <input type="checkbox" checked={selected.has(b.id)} onChange={() => onToggle(b)} />
-          <span className="truncate">{blockTitle(b, 'Untitled')}</span>
+          <span className="truncate">{blockTitle(b, t('untitled'))}</span>
         </label>
       ))}
     </fieldset>

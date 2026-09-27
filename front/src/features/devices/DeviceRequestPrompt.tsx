@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -94,6 +95,7 @@ function RequestDialog({
   pages: Block[]
   onClose: () => void
 }) {
+  const { t } = useTranslation('devices')
   const [number, setNumber] = useState('')
   const [name, setName] = useState(request.description)
   const [kind, setKind] = useState<DeviceKind | null>(null)
@@ -123,25 +125,25 @@ function RequestDialog({
         kind,
         ...(restricted ? scopeInput(scope) : {}),
       })
-      toast.success(`${name.trim()} can now sign in`)
+      toast.success(t('request.approved', { name: name.trim() }))
       onClose()
     } catch (e) {
       if (gone(e)) {
-        toast.error('This request is no longer waiting.')
+        toast.error(t('request.gone'))
         onClose()
         return
       }
       if (e instanceof ApiError && e.code === 'APPROVAL_NUMBER_EXHAUSTED') {
-        toast.error('Three wrong numbers: the request is closed. The new device can send a new one.')
+        toast.error(t('errors.APPROVAL_NUMBER_EXHAUSTED'))
         onClose()
         return
       }
       if (e instanceof ApiError && e.code === 'WRONG_APPROVAL_NUMBER') {
         setNumber('')
-        setError('That is not the number shown on the new device. Check it and type it again.')
+        setError(t('errors.WRONG_APPROVAL_NUMBER'))
         return
       }
-      setError(passkeyErrorMessage(e, 'Could not approve the request'))
+      setError(passkeyErrorMessage(e, t('request.approveFailed')))
     } finally {
       setBusy(false)
     }
@@ -151,9 +153,9 @@ function RequestDialog({
     setBusy(true)
     try {
       await denyDeviceRequest(request.id)
-      toast.success('Request declined')
+      toast.success(t('request.declined'))
     } catch (e) {
-      if (!gone(e)) toast.error(passkeyErrorMessage(e, 'Could not decline the request'))
+      if (!gone(e)) toast.error(passkeyErrorMessage(e, t('request.declineFailed')))
     } finally {
       setBusy(false)
       onClose()
@@ -164,9 +166,9 @@ function RequestDialog({
     <Dialog open onOpenChange={(next) => !next && !busy && onClose()}>
       <DialogContent className="sm:max-w-lg" data-testid="device-request-prompt">
         <DialogHeader>
-          <DialogTitle>Let a new device in?</DialogTitle>
+          <DialogTitle>{t('request.title')}</DialogTitle>
           <DialogDescription>
-            {request.description} is asking to sign in to your account.
+            {t('request.asking', { description: request.description })}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -177,7 +179,7 @@ function RequestDialog({
           }}
         >
           <label className="flex flex-col items-center gap-1 text-center">
-            <span className="font-medium">Number shown on the new device</span>
+            <span className="font-medium">{t('request.numberLabel')}</span>
             <Input
               value={number}
               onChange={(e) => setNumber(e.target.value.replace(/\D/g, '').slice(0, 4))}
@@ -189,15 +191,15 @@ function RequestDialog({
               className="h-14 w-40 text-center font-mono text-3xl tracking-widest"
             />
             <span className="text-sm text-muted-foreground">
-              If you did not just ask to sign in on another device, decline.
+              {t('request.numberHint')}
             </span>
           </label>
           <label className="flex flex-col gap-1">
-            <span className="font-medium">Name</span>
+            <span className="font-medium">{t('add.nameLabel')}</span>
             <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
           </label>
           <fieldset className="flex flex-col gap-1">
-            <legend className="mb-1 font-medium">Type</legend>
+            <legend className="mb-1 font-medium">{t('kind.legend')}</legend>
             <label className="flex items-start gap-2">
               <input
                 type="radio"
@@ -207,8 +209,8 @@ function RequestDialog({
                 className="mt-1"
               />
               <span>
-                Trusted{' '}
-                <span className="text-muted-foreground">— your own phone or computer; signs in as you</span>
+                {t('kind.trusted')}{' '}
+                <span className="text-muted-foreground">{t('kind.trustedHint')}</span>
               </span>
             </label>
             <label className="flex items-start gap-2">
@@ -220,8 +222,8 @@ function RequestDialog({
                 className="mt-1"
               />
               <span>
-                Restricted{' '}
-                <span className="text-muted-foreground">— a wall display or shared tablet; sees only what you pick</span>
+                {t('kind.restricted')}{' '}
+                <span className="text-muted-foreground">{t('kind.restrictedHint')}</span>
               </span>
             </label>
           </fieldset>
@@ -233,10 +235,10 @@ function RequestDialog({
           )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={() => void deny()} disabled={busy}>
-              Decline
+              {t('request.decline')}
             </Button>
             <Button type="submit" size="sm" disabled={!canApprove || busy}>
-              {busy ? 'Waiting for your passkey…' : 'Approve with a passkey'}
+              {busy ? t('request.waitingForPasskey') : t('request.approve')}
             </Button>
           </div>
         </form>

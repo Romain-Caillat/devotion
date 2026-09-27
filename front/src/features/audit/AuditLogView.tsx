@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   ApiError,
   listAuditEvents,
@@ -8,15 +9,11 @@ import {
   type AuditFilters,
   type UserSummary,
 } from '@/lib/api'
-import { errorMessage } from '@/lib/utils'
-import { CATEGORY_LABELS, describeActor, describeEvent } from './describe'
+import { errorText } from '@/features/settings/errorText'
+import { formatDateTime } from '@/lib/format'
+import { CATEGORIES, categoryLabel, describeActor, describeEvent } from './describe'
 
 const PAGE_SIZE = 50
-
-const TIME_FORMAT = new Intl.DateTimeFormat('en', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-})
 
 /** `YYYY-MM-DD` from a date input, as the start of that local day. */
 function startOfDay(value: string): string | undefined {
@@ -42,6 +39,7 @@ const selectClass =
  * only: nothing here can change or remove an event.
  */
 export function AuditLogView() {
+  const { t } = useTranslation(['audit', 'common'])
   const [category, setCategory] = useState<AuditCategory | ''>('')
   const [actor, setActor] = useState('')
   const [from, setFrom] = useState('')
@@ -78,13 +76,13 @@ export function AuditLogView() {
         if (e instanceof ApiError && e.status === 404) {
           setUnavailable(true)
         } else {
-          setError(errorMessage(e, 'Could not load the audit log'))
+          setError(errorText(e, 'audit', t('view.loadFailed')))
         }
       } finally {
         if (gen === generation.current) setLoading(false)
       }
     },
-    [category, actor, from, to],
+    [category, actor, from, to, t],
   )
 
   useEffect(() => {
@@ -100,7 +98,7 @@ export function AuditLogView() {
   if (unavailable) {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-        <p>The audit log is only available to administrators.</p>
+        <p>{t('view.adminsOnly')}</p>
       </div>
     )
   }
@@ -109,38 +107,37 @@ export function AuditLogView() {
 
   return (
     <div className="flex-1 overflow-y-auto px-4 py-8 max-md:pb-24 md:px-24 md:py-12">
-      <h1 className="text-3xl font-bold tracking-tight text-foreground">Audit log</h1>
+      <h1 className="text-3xl font-bold tracking-tight text-foreground">{t('view.title')}</h1>
       <p className="mt-1 text-sm text-muted-foreground">
-        Sign-ins, sharing and permission changes, exports and permanent deletions. Entries
-        cannot be edited or removed.
+        {t('view.intro')}
       </p>
 
       <div className="mt-6 flex flex-wrap items-end gap-3" role="search">
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Kind
+          {t('filters.kind')}
           <select
-            aria-label="Kind of event"
+            aria-label={t('filters.kindAriaLabel')}
             className={selectClass}
             value={category}
             onChange={(e) => setCategory(e.target.value as AuditCategory | '')}
           >
-            <option value="">All events</option>
-            {(Object.keys(CATEGORY_LABELS) as AuditCategory[]).map((c) => (
+            <option value="">{t('filters.allEvents')}</option>
+            {CATEGORIES.map((c) => (
               <option key={c} value={c}>
-                {CATEGORY_LABELS[c]}
+                {categoryLabel(c)}
               </option>
             ))}
           </select>
         </label>
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Person
+          {t('filters.person')}
           <select
-            aria-label="Person"
+            aria-label={t('filters.person')}
             className={selectClass}
             value={actor}
             onChange={(e) => setActor(e.target.value)}
           >
-            <option value="">Everyone</option>
+            <option value="">{t('filters.everyone')}</option>
             {users.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.email}
@@ -149,20 +146,20 @@ export function AuditLogView() {
           </select>
         </label>
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          From
+          {t('filters.from')}
           <input
             type="date"
-            aria-label="From"
+            aria-label={t('filters.from')}
             className={selectClass}
             value={from}
             onChange={(e) => setFrom(e.target.value)}
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          To
+          {t('filters.to')}
           <input
             type="date"
-            aria-label="To"
+            aria-label={t('filters.to')}
             className={selectClass}
             value={to}
             onChange={(e) => setTo(e.target.value)}
@@ -179,7 +176,7 @@ export function AuditLogView() {
               setTo('')
             }}
           >
-            Clear filters
+            {t('filters.clear')}
           </button>
         )}
       </div>
@@ -188,7 +185,7 @@ export function AuditLogView() {
         {error && <p className="text-sm text-destructive">{error}</p>}
         {!error && !loading && entries.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            {filtered ? 'No event matches these filters.' : 'Nothing recorded yet.'}
+            {filtered ? t('view.noMatch') : t('view.empty')}
           </p>
         )}
         {entries.length > 0 && (
@@ -202,7 +199,7 @@ export function AuditLogView() {
                   dateTime={entry.occurredAt}
                   className="shrink-0 text-xs text-muted-foreground md:w-44"
                 >
-                  {TIME_FORMAT.format(new Date(entry.occurredAt))}
+                  {formatDateTime(entry.occurredAt)}
                 </time>
                 <span
                   className={
@@ -218,14 +215,14 @@ export function AuditLogView() {
             ))}
           </ul>
         )}
-        {loading && <p className="mt-3 text-sm text-muted-foreground">Loading…</p>}
+        {loading && <p className="mt-3 text-sm text-muted-foreground">{t('common:status.loading')}</p>}
         {!loading && nextCursor !== null && (
           <button
             type="button"
             className="mt-3 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted pointer-coarse:min-h-11"
             onClick={() => void load(nextCursor)}
           >
-            Show older events
+            {t('view.older')}
           </button>
         )}
       </div>
