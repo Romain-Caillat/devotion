@@ -143,35 +143,107 @@ autorisation de l'administrateur, et un membre retiré perd tout accès.
 ### `access/enforce-encryption-tiers` · todo
 
 **Pourquoi** — La colonne qui porte le niveau de chiffrement existe en
-base mais n'est lue par personne. Le modèle à quatre niveaux annoncé
-n'existe pas encore.
+base mais n'est lue par personne. Aujourd'hui, un numéro de passeport
+ou un IBAN est lisible par le serveur comme n'importe quel titre.
 
-**Périmètre** — Choisir un niveau à la création d'une base, hérité par
-son contenu. Niveau normal : rien de particulier. Niveau audité :
-cadenas visible et trace de chaque accès. Niveau zéro-connaissance :
-seules les métadonnées sont lisibles côté serveur, le contenu est
-déchiffré sur l'appareil après validation biométrique, et jamais servi
-à un appareil restreint.
+**Périmètre**
+- **Trois sortes de données.**
+  - **Ordinaires**, environ 90 % : aucune friction. Elles sont protégées
+    par le réseau privé NetBird, les passkeys et le chiffrement du
+    disque. Recherche, IA, agendas et carnets d'adresses marchent.
+  - **Secrètes** : elles s'ouvrent avec Face ID, Touch ID ou n'importe
+    laquelle de vos passkeys.
+  - **YubiKey** : elles ne s'ouvrent qu'avec une YubiKey présente, la
+    principale ou celle de secours.
+- **Le choix se fait par champ et par fichier joint**, pas par base.
+  Pour chaque champ et chaque fichier, vous choisissez Ordinaire,
+  Secret ou YubiKey.
+- **Une clé par niveau.** La clé des champs secrets est rangée sur
+  chaque appareil derrière la biométrie, et dans les YubiKeys. La clé
+  des champs YubiKey n'est rangée que dans les YubiKeys.
+- **Déverrouillage par session.** Un Face ID ouvre tous les champs
+  secrets pendant 15 minutes sur cet appareil ; tout se referme quand
+  l'écran se met en veille. Un champ YubiKey demande la clé à chaque
+  fois, et la valeur ouverte reste visible quelques minutes.
+- **Aperçu en clair.** À la saisie, un champ secret reçoit un indice
+  lisible choisi par vous : les 4 derniers chiffres d'un IBAN, la date
+  d'expiration d'un passeport. La recherche, l'identification et les
+  rappels d'expiration marchent sur cet indice. Seule la valeur
+  complète est protégée.
+- **Copier sans afficher.** « Copier » demande le même geste que
+  l'ouverture du champ, met la valeur dans le presse-papiers et l'en
+  efface après 60 secondes.
+- **Navigateur.** Les champs secrets s'ouvrent aussi dans l'application
+  web, puisque le serveur n'est joignable que par NetBird. ⚠️ Revers
+  assumé : un serveur piraté pourrait piéger la page web pendant une
+  session ouverte. Les champs YubiKey ne s'ouvrent que dans
+  l'application installée.
+- **iPhone.** Lire une YubiKey sur iPhone demande un travail natif (NFC
+  ou Lightning) dans l'application installée. Au début, les champs
+  YubiKey ne s'ouvrent que sur le Mac (🔴 NON MESURÉ, d'après la
+  documentation de Yubico).
+- **Récupération tant que le propriétaire est seul** : une YubiKey de
+  secours rangée hors de la maison (copie complète, pas un morceau) et
+  une carte de récupération papier. La carte rend les champs secrets.
+  ⚠️ Elle ne rend pas les champs YubiKey : perdre les deux YubiKeys,
+  c'est perdre ces champs.
+- **Ce que le serveur ne voit plus.** Les valeurs secrètes et YubiKey
+  sont illisibles pour le serveur, donc pour la recherche, l'index
+  sémantique, les agendas et carnets d'adresses exposés, et l'IA. Seul
+  l'aperçu en clair y participe.
+- **Appareils restreints et liens invités** : ils ne détiennent aucune
+  clé, donc ils ne voient que l'aperçu en clair (DÉDUIT). C'est le
+  troisième filtre des appareils restreints, prévu mais pas appliqué
+  par `access/enforce-device-scope`.
 
-**Fini quand** — Une base en zéro-connaissance ne rend que du contenu
-illisible côté serveur, et redevient lisible sur un appareil de
-confiance après authentification biométrique.
+**Étapes**
+1. **Clés et emballage** : les deux clés, leurs copies par appareil
+   derrière la biométrie, par passkey et par YubiKey ; chiffrement des
+   valeurs et des fichiers sur l'appareil ; transmission de la clé à un
+   nouvel appareil lors de son autorisation.
+2. **Choix de protection** : sur chaque champ et chaque fichier joint,
+   Ordinaire, Secret ou YubiKey, avec l'indice en clair demandé à la
+   saisie ; passer un champ existant en Secret le chiffre et efface la
+   valeur lisible du serveur.
+3. **Session de déverrouillage** : 15 minutes par appareil après Face
+   ID, fermeture à la mise en veille ; YubiKey demandée à chaque
+   ouverture ; refus des champs YubiKey dans le navigateur.
+4. **Aperçu et copie** : l'aperçu alimente recherche, index et rappels ;
+   « Copier » sans afficher, presse-papiers vidé après 60 secondes.
+5. **Récupération** : inscription de la YubiKey de secours, carte de
+   récupération papier imprimée et vérifiée à la création, parcours
+   « nouvel appareil » qui s'en sert.
+6. **Plus tard** : lecture native de la YubiKey sur iPhone (NFC ou
+   Lightning).
 
-Reprend le troisième filtre des appareils restreints (le niveau de
-chiffrement), prévu mais pas appliqué par `access/enforce-device-scope`.
+**Fini quand**
+- La valeur complète d'un champ secret est absente du serveur, de la
+  recherche et de l'index, mais son aperçu s'y trouve.
+- Ce champ s'ouvre après Face ID dans l'application Mac et dans le
+  navigateur, et se referme après 15 minutes ou à la mise en veille.
+- Un champ YubiKey est refusé dans le navigateur, et s'ouvre dans
+  l'application Mac avec l'une ou l'autre YubiKey.
+- Sur un appareil neuf, la YubiKey de secours rend les champs secrets
+  et YubiKey ; la carte papier rend les champs secrets.
+- Après « Copier », le presse-papiers est vide au bout de 60 secondes.
+- Un appareil restreint ne voit que l'aperçu.
 
 **Origine** — `epics.md` Story 4.7 · `MEMORY.md` (report « niveaux de chiffrement »)
 
 **Décisions**
-- 27 sept. 2026 — Le zéro-connaissance porte sur des **champs marqués
-  secrets** (passeport, IBAN, codes, notes médicales), déchiffrés sur
-  l'appareil après Face ID ou YubiKey. Titres et dates restent lisibles
-  par le serveur.
-- Récupération après perte de tous les appareils et de la YubiKey :
-  voir `docs/zero-knowledge-recovery.md`, le mémo sur la récupération
-  des champs secrets. Piste recommandée : moitié serveur plus un proche
-  du foyer, 72 h d'attente avec alertes et annulation, clé papier
-  facultative. **En attente du choix du propriétaire.**
+- 27 sept. 2026 — La protection porte sur des **champs et des fichiers
+  joints**, pas sur des bases entières. Titres, dates et corps de page
+  restent des données ordinaires.
+- 27 sept. 2026 — Compromis validé par le propriétaire : trois sortes
+  de données (ordinaires, secrètes, YubiKey), une clé par niveau,
+  déverrouillage de 15 minutes, aperçu en clair, copie sans afficher,
+  champs secrets ouverts dans le navigateur. Le niveau « Face ID **et**
+  YubiKey » est abandonné, le niveau « audité » disparaît.
+- 27 sept. 2026 — Récupération : YubiKey de secours hors de la maison
+  et carte papier tant que le propriétaire est seul. Le coffre de
+  récupération séparé et les proches du foyer viendront avec l'arrivée
+  du foyer. Détails dans `docs/zero-knowledge-recovery.md`, section
+  *Décision retenue*, le mémo sur la récupération des champs secrets.
 
 ---
 

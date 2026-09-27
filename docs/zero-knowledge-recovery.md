@@ -1,8 +1,123 @@
 # Retrouver ses champs secrets quand on a tout perdu
 
-**Statut** : mémo de conception, en attente du choix du propriétaire.
+**Statut** : décidé le 27 sept. 2026, voir *Décision retenue* ci-dessous.
+La suite du mémo est la recherche qui a mené à cette décision.
 **Date** : 27 sept. 2026
 **Ticket** : `access/enforce-encryption-tiers`, appliquer les niveaux de chiffrement
+
+## Décision retenue
+
+**Validée par le propriétaire le 27 sept. 2026.** Elle remplace la
+recommandation plus bas (section *Recommandation, historique*), qui
+reste ici comme trace de la recherche et comme plan pour l'arrivée du
+foyer.
+
+### Trois sortes de données
+
+| Sorte | Part | S'ouvre avec | Ce qui marche dessus |
+|---|---|---|---|
+| **Ordinaire** | ≈ 90 % | rien de plus : NetBird, passkey, disque chiffré | tout : recherche, IA, agendas, carnets d'adresses |
+| **Secret** | champs et fichiers choisis | Face ID, Touch ID ou n'importe laquelle de vos passkeys | l'aperçu en clair seulement |
+| **YubiKey** | champs et fichiers choisis | une YubiKey présente, principale ou de secours | l'aperçu en clair seulement |
+
+Le niveau « Face ID **et** YubiKey » est abandonné. Le choix se fait
+**par champ et par fichier joint**, pas par base.
+
+### Au quotidien
+
+- **Une clé par niveau.** La clé Secret est rangée sur chaque appareil
+  derrière la biométrie, et dans les YubiKeys. La clé YubiKey n'est
+  rangée que dans les YubiKeys.
+- **Un Face ID, 15 minutes.** Il ouvre tous les champs secrets sur cet
+  appareil ; tout se referme à la mise en veille de l'écran. Un champ
+  YubiKey redemande la clé à chaque fois ; la valeur ouverte reste
+  visible quelques minutes.
+- **Aperçu en clair** choisi à la saisie : les 4 derniers chiffres d'un
+  IBAN, la date d'expiration d'un passeport. La recherche,
+  l'identification et les rappels d'expiration marchent dessus ; seule
+  la valeur complète est protégée.
+- **Copier sans afficher** : le même geste que l'ouverture, la valeur
+  va dans le presse-papiers, effacée après 60 secondes.
+- **Ce que le serveur ne voit pas** : les valeurs Secret et YubiKey,
+  donc ni la recherche, ni l'index sémantique, ni les agendas et
+  carnets d'adresses exposés, ni l'IA. Seul l'aperçu y participe.
+
+```
+            Clé Secret                       Clé YubiKey
+                │                                 │
+   ┌─────────┬──┴──────┬──────────┐        ┌────────┴────────┐
+   ▼         ▼         ▼          ▼        ▼                 ▼
+ iPhone     Mac     2 YubiKeys  carte    YubiKey          YubiKey
+ (Face ID) (Touch   (principale papier   principale       de secours
+            ID)     + secours)
+   Le serveur ne garde que des copies verrouillées, illisibles pour lui.
+```
+
+### Navigateur et iPhone
+
+- Les champs secrets s'ouvrent **aussi dans le navigateur**, puisque le
+  serveur n'est joignable que par NetBird. ⚠️ Revers assumé : un
+  serveur piraté pendant qu'il tourne pourrait piéger la page web
+  pendant une session ouverte (voir *La limite qu'il faut connaître*).
+- Les champs YubiKey ne s'ouvrent **que dans l'application installée**.
+- Sur iPhone, lire une YubiKey demande un travail natif (NFC ou
+  Lightning) : au début, les champs YubiKey ne s'ouvrent que sur le Mac
+  (🔴 NON MESURÉ, d'après la documentation de Yubico).
+
+### Récupération tant que vous êtes seul
+
+- Une **YubiKey de secours rangée hors de la maison**. C'est une copie
+  complète, pas un morceau : elle ouvre seule les deux niveaux.
+- Une **carte de récupération papier**, qui rend la clé Secret.
+- ⚠️ La carte ne rend **pas** la clé YubiKey. Perdre les deux YubiKeys,
+  c'est perdre les champs YubiKey. C'est la promesse même de ce niveau.
+
+```
+ Tout perdu (téléphone, Mac, YubiKey principale)
+        │
+        ▼
+ Nouvel appareil : rentrer dans son compte (lien de secours)
+        │           ... le compte seul n'ouvre aucune clé
+        ├──► YubiKey de secours ──► clé Secret + clé YubiKey
+        │
+        └──► carte papier ───────► clé Secret seulement
+        │
+        ▼
+ Nouvelles copies sur l'appareil, nouvelle carte, nouvelle YubiKey de secours
+```
+
+### Plus tard, quand le foyer arrive
+
+Le candidat E ci-dessous revient, dans une forme plus sûre :
+
+- La moitié serveur n'est **pas** gardée par Devotion mais par un
+  **coffre de récupération séparé**, un service indépendant sur l'hôte
+  Proxmox, avec **son propre compte à rebours**, ses propres alertes, et
+  qui n'accepte de demande que depuis le réseau de la maison.
+- L'autre moitié est confiée aux **proches du foyer**, désignés en face
+  à face.
+- Pour casser, il faut alors le coffre **et** un proche, et un Devotion
+  piraté ne peut plus raccourcir l'attente, puisque ce n'est plus lui
+  qui la compte.
+
+```
+ Nouvel appareil ──« J'ai tout perdu »──► Coffre de récupération
+                                          (service à part, hôte Proxmox,
+                                           demandes du réseau maison seul)
+                                             │ compte à rebours à lui
+                                             │ alertes sur vos appareils
+                                             ▼
+ Proche du foyer ── vérifie que c'est vous ── « Aider » (Face ID)
+        │                                    │
+        └── sa moitié ───┐        ┌── moitié du coffre, à la fin du délai
+                         ▼        ▼
+                   Nouvel appareil : clé Secret reconstituée
+```
+
+Durée de l'attente, nombre de proches, et règle « au moins une voie de
+secours avant d'activer » se trancheront à ce moment-là.
+
+---
 
 ## Le problème en une phrase
 
@@ -17,12 +132,10 @@ relisez-vous vos champs secrets ?** Le serveur ne peut pas vous les rendre,
 c'est le principe même. Il faut donc qu'une autre pièce existe quelque part,
 et tout le travail consiste à choisir laquelle, et à qui la confier.
 
-> ⚠️ Ce mémo s'écarte de `docs/security-model.md`. Ce document chiffre le
-> **contenu** (corps de page, fichiers) et laisse **toutes** les valeurs de
-> propriété lisibles. Or un champ secret est justement une valeur de
-> propriété. Il faudra réaligner ce document une fois le choix arrêté. Le
-> niveau Coffre (YubiKey seule, clé jamais stockée) reste **hors de ce
-> mémo** : lui appliquer une récupération contredirait sa promesse.
+> `docs/security-model.md` a été réaligné sur la décision : il protège des
+> champs et des fichiers, plus des bases entières. Le niveau YubiKey n'a
+> pas de voie de récupération : la YubiKey de secours en est une seconde
+> copie, pas une récupération, et la carte papier ne l'ouvre pas.
 
 ## Contre quoi on se protège, en mots simples
 
@@ -208,7 +321,11 @@ ouvrent sans attente ni alerte. Présenté pour être complet.
 
 \* tient tant que le compte Apple ou Google n'est pas volé lui aussi.
 
-## Recommandation
+## Recommandation, historique
+
+> Remplacée par *Décision retenue*. Gardée comme plan pour l'arrivée du
+> foyer : la moitié serveur ira alors dans un coffre de récupération séparé.
+
 
 **E, complété par C et par une clé papier facultative** :
 
@@ -244,7 +361,14 @@ ouvrent sans attente ni alerte. Présenté pour être complet.
   part, rangée hors des sauvegardes (plus sûr, mais une restauration sans cette
   clé oblige chacun à refaire sa récupération).
 
-## Ce qu'il reste à décider par vous
+## Ce qu'il restait à décider (tranché le 27 sept. 2026)
+
+- Navigateur : champs secrets autorisés, champs YubiKey refusés.
+- E ou F, durée de l'attente, sauvegarde de la moitié serveur : reportés à
+  l'arrivée du foyer, avec le coffre de récupération séparé.
+
+Questions d'origine :
+
 
 - E (serveur obligatoire) ou F (deux pièces quelconques sur quatre).
 - Durée de l'attente : 72 h proposées (Argent 36 h, Bitwarden un jour minimum,
@@ -275,19 +399,36 @@ ouvrent sans attente ni alerte. Présenté pour être complet.
 
 ## Technical appendix (English)
 
-### Key hierarchy
+### Key hierarchy (decided, 27 Sept 2026)
+
+```
+K_secret  (256-bit random, one per user)   -> Secret fields and files
+  wrapped by: each device key (Secure Enclave / Keychain biometryCurrentSet,
+              Android Keystore + BiometricPrompt, Windows Hello / TPM)
+              each passkey PRF   (HKDF(prf, "devotion/k-secret/v1"))
+              each YubiKey       (CTAP2 hmac-secret, same HKDF)
+              the paper card     (24 words)
+K_yubikey (256-bit random, one per user)   -> YubiKey fields and files
+  wrapped by: each YubiKey only  (hmac-secret, "devotion/k-yubikey/v1")
+Each field value / file: XChaCha20-Poly1305 or AES-256-GCM under a
+  per-field DEK wrapped by the tier key, AAD = block_id || property_id || v
+```
+
+Every wrapped copy is ciphertext stored on the server; the YubiKey never
+holds the key itself, it derives the unwrapping secret. The clear preview is
+a separate, ordinary property value typed by the user. Unlock session:
+K_secret stays in memory 15 minutes per device, dropped on screen sleep;
+K_yubikey is dropped right after each open.
+
+### Key hierarchy (research, superseded)
+
+The earlier design used a single UMK:
 
 ```
 UMK (per-user master key, 256-bit random, never on server in clear)
  ├── wraps DEK_db   (one data key per zero-knowledge database, or per user space)
- │     └── encrypts each secret field value (XChaCha20-Poly1305 or AES-256-GCM,
- │         AAD = block_id || property_id || schema version)
- └── wrapped by:
-       - each device's key     (Secure Enclave / Keychain biometryCurrentSet,
-                                Android Keystore + BiometricPrompt, TPM/Windows Hello)
-       - each passkey PRF      (HKDF(prf_output, "devotion/umk-wrap/v1"))
-       - each YubiKey          (CTAP2 hmac-secret, same HKDF)
-       - recovery material     (see below)
+ │     └── encrypts each secret field value
+ └── wrapped by: device keys, passkey PRF, YubiKey hmac-secret, recovery material
 Shared database: DEK_db is additionally wrapped to each member's X25519 public key.
 ```
 
@@ -320,7 +461,13 @@ along with the request; the approver, after the four-digit step-up, sends
 check is what stops a malicious server substituting its own key; the
 four-digit code alone does not bind the key.
 
-### Recovery, recommended variant E ("server + one")
+### Recovery, variant E ("server + one"), later household stage
+
+When the household joins, S moves out of Devotion into a separate recovery
+vault service on the Proxmox host (own delay counter, own alerts, accepts
+requests from the home network only), so a compromised Devotion cannot
+shorten the delay. Until then, recovery is the spare YubiKey (both keys)
+and the paper card (K_secret only). Below, UMK reads as K_secret.
 
 ```
 UMK = S ⊕ R                       (2-of-2 XOR split; both 256-bit)
@@ -378,9 +525,9 @@ residual risk (a compromised server could receive the DEK_db).
 ### Threat-model notes
 
 - **Active server compromise + web client**: the server serves the SPA and can
-  exfiltrate the UMK after unlock. Zero-knowledge against an active attacker
-  holds only in the bundled Tauri frontend. Decide whether the browser may
-  unlock secret fields.
+  exfiltrate K_secret after unlock. Decided: accepted for Secret fields (server
+  reachable over NetBird only); YubiKey fields unlock only in the bundled Tauri
+  frontend.
 - **Email** is a notification channel. It is never a factor: a compromised
   server sends its own mail.
 - **The delay** is enforced by the server, so it defends against a stolen
@@ -389,20 +536,19 @@ residual risk (a compromised server could receive the DEK_db).
 - **Synced passkeys** make Apple or Google account recovery a de-facto UMK
   recovery path; deleting the passkey silently drops that wrap. Treat PRF
   wraps as convenience copies, never as the sole wrap.
-- **Vault tier** ("key never stored") is out of scope and must not get a
-  recovery path.
+- **YubiKey tier** has no recovery path: the spare YubiKey is a second wrap,
+  the paper card does not wrap K_yubikey. Losing both YubiKeys loses those
+  fields.
 
 ### Open decisions
 
-- **Backups vs K_srv**. MEMORY.md, section *Backups outlive the database they protect*: every archive already
-  carries `DEVOTION_TOKEN_HMAC_KEY`. If S is encrypted under a key that
-  travels with archives, then *archive + R* recovers the UMK. Alternative:
-  `DEVOTION_RECOVERY_KEY` kept out of archives (on the host or on a separate
-  medium). A restore without it invalidates every S and forces each user
-  to re-establish recovery from a surviving device.
-- Delay length (72 h proposed), and whether the owner may shorten it per user.
-- Browser unlock allowed or not.
-- Variant E vs F.
+Closed on 27 Sept 2026:
+- Browser unlock: allowed for Secret, refused for YubiKey.
+- Variant E vs F, delay length, backups vs K_srv: deferred to the household
+  stage. The separate recovery vault holds S under its own key, outside
+  Devotion's archives, which answers the backup question (MEMORY.md, section
+  *Backups outlive the database they protect*: archives carry
+  `DEVOTION_TOKEN_HMAC_KEY`, so S must not travel with them).
 
 ### Build estimate (DÉDUIT, not measured)
 
