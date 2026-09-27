@@ -8,6 +8,7 @@ import type { BlockChangeEvent } from '@/lib/useBlockChangeSubscription'
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
   return {
+    ApiError: actual.ApiError,
     parseSavedQuery: actual.parseSavedQuery,
     getPage: vi.fn(),
     getGlobalViewResults: vi.fn(),

@@ -1,1 +1,52 @@
-{}
+{
+  "titlePlaceholder": "Untitled view",
+  "titleLabel": "View title",
+  "share": "Share",
+  "shareKind": "view",
+  "question": "Question",
+  "showTagged": "Show values tagged",
+  "save": "Save view",
+  "saved": "View saved",
+  "incomplete": "Pick at least one tag and complete every condition to save.",
+  "untitledDatabase": "Untitled database",
+  "condition": {
+    "kindLabel": "Condition type",
+    "opLabel": "Operator",
+    "valueLabel": "Value",
+    "remove": "Remove condition",
+    "add": "Add condition",
+    "kinds": {
+      "date": "Date",
+      "number": "Amount",
+      "text": "Text"
+    },
+    "ops": {
+      "date": {
+        "gte": "on or after",
+        "lt": "before",
+        "eq": "on",
+        "ne": "not on",
+        "gt": "after",
+        "lte": "on or before"
+      },
+      "text": {
+        "contains": "contains",
+        "eq": "is",
+        "ne": "is not"
+      }
+    }
+  },
+  "results": {
+    "label": "Results",
+    "loading": "Loading results…",
+    "none": "Nothing matches this view in the databases you can see.",
+    "truncated": "More values match than this view shows. Narrow the question to see them all."
+  },
+  "errors": {
+    "notFound": "View not found",
+    "load": "Failed to load view",
+    "loadResults": "Failed to load results",
+    "rename": "Failed to rename view",
+    "save": "Failed to save view"
+  }
+}

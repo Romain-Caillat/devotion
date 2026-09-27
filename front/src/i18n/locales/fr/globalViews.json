@@ -1,1 +1,52 @@
-{}
+{
+  "titlePlaceholder": "Vue sans titre",
+  "titleLabel": "Titre de la vue",
+  "share": "Partager",
+  "shareKind": "vue",
+  "question": "Question",
+  "showTagged": "Afficher les valeurs marquées",
+  "save": "Enregistrer la vue",
+  "saved": "Vue enregistrée",
+  "incomplete": "Choisissez au moins une étiquette et complétez chaque condition pour enregistrer.",
+  "untitledDatabase": "Base sans titre",
+  "condition": {
+    "kindLabel": "Type de condition",
+    "opLabel": "Opérateur",
+    "valueLabel": "Valeur",
+    "remove": "Retirer la condition",
+    "add": "Ajouter une condition",
+    "kinds": {
+      "date": "Date",
+      "number": "Montant",
+      "text": "Texte"
+    },
+    "ops": {
+      "date": {
+        "gte": "à partir du",
+        "lt": "avant le",
+        "eq": "le",
+        "ne": "sauf le",
+        "gt": "après le",
+        "lte": "jusqu'au"
+      },
+      "text": {
+        "contains": "contient",
+        "eq": "est",
+        "ne": "n'est pas"
+      }
+    }
+  },
+  "results": {
+    "label": "Résultats",
+    "loading": "Chargement des résultats…",
+    "none": "Rien ne correspond à cette vue dans les bases que vous pouvez consulter.",
+    "truncated": "D'autres valeurs correspondent au-delà de ce que la vue affiche. Précisez la question pour toutes les voir."
+  },
+  "errors": {
+    "notFound": "Vue introuvable",
+    "load": "Impossible de charger la vue",
+    "loadResults": "Impossible de charger les résultats",
+    "rename": "Impossible de renommer la vue",
+    "save": "Impossible d'enregistrer la vue"
+  }
+}

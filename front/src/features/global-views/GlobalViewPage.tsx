@@ -20,7 +20,11 @@ import {
   effectiveAtLeast,
   type Block,
 } from '@/lib/types'
-import { blockTitle, errorMessage } from '@/lib/utils'
+import { blockTitle } from '@/lib/utils'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
+import { formatNumber } from '@/lib/format'
+import { layoutErrorMessage } from '@/features/database/layoutErrors'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
 import { flush, queueSave, serializeField } from '@/lib/saveQueue'
@@ -31,34 +35,30 @@ import { formatUtcDate } from '@/features/database/calendarDate'
 const TITLE_AUTOSAVE_DELAY = 500
 const MAX_CONDITIONS = 16
 
-const OPS: Record<GlobalConditionKind, { op: GlobalConditionOp; label: string }[]> = {
-  date: [
-    { op: 'gte', label: 'on or after' },
-    { op: 'lt', label: 'before' },
-    { op: 'eq', label: 'on' },
-    { op: 'ne', label: 'not on' },
-    { op: 'gt', label: 'after' },
-    { op: 'lte', label: 'on or before' },
-  ],
-  number: [
-    { op: 'gte', label: '≥' },
-    { op: 'lte', label: '≤' },
-    { op: 'gt', label: '>' },
-    { op: 'lt', label: '<' },
-    { op: 'eq', label: '=' },
-    { op: 'ne', label: '≠' },
-  ],
-  text: [
-    { op: 'contains', label: 'contains' },
-    { op: 'eq', label: 'is' },
-    { op: 'ne', label: 'is not' },
-  ],
+/** Operators offered per condition kind, in menu order. Their words
+ *  live in `globalViews:condition.ops.<kind>.<op>`; number operators
+ *  are symbols, the same in every language. */
+const OPS: Record<GlobalConditionKind, GlobalConditionOp[]> = {
+  date: ['gte', 'lt', 'eq', 'ne', 'gt', 'lte'],
+  number: ['gte', 'lte', 'gt', 'lt', 'eq', 'ne'],
+  text: ['contains', 'eq', 'ne'],
 }
 
-const KIND_LABELS: Record<GlobalConditionKind, string> = {
-  date: 'Date',
-  number: 'Amount',
-  text: 'Text',
+const NUMBER_OP_SYMBOLS: Partial<Record<GlobalConditionOp, string>> = {
+  gte: '≥',
+  lte: '≤',
+  gt: '>',
+  lt: '<',
+  eq: '=',
+  ne: '≠',
+}
+
+const KINDS: GlobalConditionKind[] = ['date', 'number', 'text']
+
+function opLabel(kind: GlobalConditionKind, op: GlobalConditionOp): string {
+  if (kind === 'number') return NUMBER_OP_SYMBOLS[op] ?? op
+  const t = i18n.t as unknown as (key: string) => string
+  return t(`globalViews:condition.ops.${kind}.${op}`)
 }
 
 interface GlobalViewPageProps {
@@ -108,7 +108,10 @@ function fromDraft(
 
 function formatValue(m: GlobalMatch): string {
   if (m.valueDate) return formatUtcDate(new Date(m.valueDate), 'd MMM yyyy')
-  if (m.valueNumber !== undefined) return m.valueNumber
+  if (m.valueNumber !== undefined) {
+    const n = Number(m.valueNumber)
+    return Number.isFinite(n) ? formatNumber(n) : m.valueNumber
+  }
   return m.valueText ?? ''
 }
 
@@ -119,6 +122,7 @@ function formatValue(m: GlobalMatch): string {
  * entry of any database changes.
  */
 export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
+  const { t } = useTranslation(['globalViews', 'common'])
   const { id } = useParams<{ id: string }>()
   const location = useLocation() as { state?: { focusTitle?: boolean } | null }
   const [block, setBlock] = useState<Block | null>(null)
@@ -144,9 +148,9 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
   /** A server copy of the view: the title input keeps a local edit. */
   const applyServerBlock = useCallback((b: Block) => {
     setBlock(b)
-    const t = blockTitle(b, '')
-    setTitle((prev) => (prev === lastSavedTitle.current ? t : prev))
-    lastSavedTitle.current = t
+    const serverTitle = blockTitle(b, '')
+    setTitle((prev) => (prev === lastSavedTitle.current ? serverTitle : prev))
+    lastSavedTitle.current = serverTitle
     onPageUpdatedRef.current?.(b)
   }, [])
 
@@ -163,16 +167,18 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
       .then((b) => {
         if (cancelled) return
         if (b.type !== 'global-view') {
-          setLoadError('View not found')
+          setLoadError(i18n.t('globalViews:errors.notFound'))
           return
         }
         setBlock(b)
-        const t = blockTitle(b, '')
-        setTitle(t)
-        lastSavedTitle.current = t
+        const loadedTitle = blockTitle(b, '')
+        setTitle(loadedTitle)
+        lastSavedTitle.current = loadedTitle
       })
       .catch((e) => {
-        if (!cancelled) setLoadError(errorMessage(e, 'Failed to load view'))
+        if (!cancelled) {
+          setLoadError(layoutErrorMessage(e, i18n.t('globalViews:errors.load'), 'globalViews'))
+        }
       })
     return () => {
       cancelled = true
@@ -207,7 +213,9 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
       setResultError(null)
     } catch (e) {
       if (seq !== resultSeq.current) return
-      setResultError(errorMessage(e, 'Failed to load results'))
+      setResultError(
+        layoutErrorMessage(e, i18n.t('globalViews:errors.loadResults'), 'globalViews'),
+      )
     }
   }, [loadedId])
 
@@ -288,7 +296,7 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
         },
         onRejected: () => {
           if (currentIdRef.current === loadedId) setTitle(lastSavedTitle.current)
-          toast.error('Failed to rename view', { duration: Infinity })
+          toast.error(i18n.t('globalViews:errors.rename'), { duration: Infinity })
         },
       },
     )
@@ -310,9 +318,9 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
       if (currentIdRef.current !== updated.id) return
       draftBase.current = JSON.stringify(draftQuery)
       applyServerBlock(updated)
-      toast.success('View saved')
+      toast.success(t('saved'))
     } catch (e) {
-      toast.error(errorMessage(e, 'Failed to save view'))
+      toast.error(layoutErrorMessage(e, t('errors.save'), 'globalViews'))
     } finally {
       setSavingQuery(false)
     }
@@ -320,7 +328,8 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
 
   const grouped = useMemo(() => {
     if (!result) return []
-    const titles = new Map(result.databases.map((d) => [d.id, d.title || 'Untitled database']))
+    const untitled = t('untitledDatabase')
+    const titles = new Map(result.databases.map((d) => [d.id, d.title || untitled]))
     const groups = new Map<string, GlobalMatch[]>()
     for (const m of result.matches) {
       const list = groups.get(m.databaseId)
@@ -329,10 +338,10 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
     }
     return [...groups.entries()].map(([dbId, matches]) => ({
       id: dbId,
-      title: titles.get(dbId) ?? 'Untitled database',
+      title: titles.get(dbId) ?? untitled,
       matches,
     }))
-  }, [result])
+  }, [result, t])
 
   if (loadError) {
     return (
@@ -344,7 +353,7 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
   if (!block || !draft) {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-        Loading…
+        {t('common:status.loading')}
       </div>
     )
   }
@@ -366,20 +375,20 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             readOnly={!canEdit}
-            placeholder="Untitled view"
-            aria-label="View title"
+            placeholder={t('titlePlaceholder')}
+            aria-label={t('titleLabel')}
             className="min-w-0 flex-1 bg-transparent text-2xl font-semibold text-foreground outline-none placeholder:text-muted-foreground"
           />
           {canShare && (
             <Button variant="ghost" size="sm" onClick={() => setShareOpen(true)}>
-              Share
+              {t('share')}
             </Button>
           )}
         </div>
 
-        <section aria-label="Question" className="flex flex-col gap-3 rounded-lg border border-border p-4">
+        <section aria-label={t('question')} className="flex flex-col gap-3 rounded-lg border border-border p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-muted-foreground">Show values tagged</span>
+            <span className="text-sm text-muted-foreground">{t('showTagged')}</span>
             {ALL_SEMANTIC_TAGS.map((tag) => {
               const on = draft.tags.includes(tag)
               return (
@@ -391,7 +400,7 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
                   onClick={() =>
                     setDraft((d) =>
                       d
-                        ? { ...d, tags: on ? d.tags.filter((t) => t !== tag) : [...d.tags, tag] }
+                        ? { ...d, tags: on ? d.tags.filter((x) => x !== tag) : [...d.tags, tag] }
                         : d,
                     )
                   }
@@ -409,36 +418,36 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
           {draft.conditions.map((c, i) => (
             <div key={i} className="flex flex-wrap items-center gap-2" data-testid="view-condition">
               <select
-                aria-label="Condition type"
+                aria-label={t('condition.kindLabel')}
                 value={c.kind}
                 disabled={!canEdit}
                 onChange={(e) => {
                   const kind = e.target.value as GlobalConditionKind
-                  updateCondition(i, { kind, op: OPS[kind][0].op, value: '' })
+                  updateCondition(i, { kind, op: OPS[kind][0], value: '' })
                 }}
                 className="rounded border border-border bg-background px-2 py-1 text-sm"
               >
-                {(Object.keys(KIND_LABELS) as GlobalConditionKind[]).map((k) => (
+                {KINDS.map((k) => (
                   <option key={k} value={k}>
-                    {KIND_LABELS[k]}
+                    {t(`condition.kinds.${k}`)}
                   </option>
                 ))}
               </select>
               <select
-                aria-label="Operator"
+                aria-label={t('condition.opLabel')}
                 value={c.op}
                 disabled={!canEdit}
                 onChange={(e) => updateCondition(i, { op: e.target.value as GlobalConditionOp })}
                 className="rounded border border-border bg-background px-2 py-1 text-sm"
               >
-                {OPS[c.kind].map((o) => (
-                  <option key={o.op} value={o.op}>
-                    {o.label}
+                {OPS[c.kind].map((op) => (
+                  <option key={op} value={op}>
+                    {opLabel(c.kind, op)}
                   </option>
                 ))}
               </select>
               <input
-                aria-label="Value"
+                aria-label={t('condition.valueLabel')}
                 type={c.kind === 'date' ? 'date' : 'text'}
                 inputMode={c.kind === 'number' ? 'decimal' : undefined}
                 value={c.value}
@@ -449,7 +458,7 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
               {canEdit && (
                 <button
                   type="button"
-                  aria-label="Remove condition"
+                  aria-label={t('condition.remove')}
                   onClick={() =>
                     setDraft((d) =>
                       d ? { ...d, conditions: d.conditions.filter((_, j) => j !== i) } : d,
@@ -477,29 +486,27 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
                 className="flex items-center gap-1 rounded px-2 py-1 text-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 pointer-coarse:min-h-11"
               >
                 <Plus className="h-4 w-4" aria-hidden />
-                Add condition
+                {t('condition.add')}
               </button>
               <Button size="sm" onClick={saveQuery} disabled={!dirty || !draftQuery || savingQuery}>
-                Save view
+                {t('save')}
               </Button>
             </div>
           )}
           {canEdit && dirty && !draftQuery && (
             <p className="text-xs text-muted-foreground">
-              Pick at least one tag and complete every condition to save.
+              {t('incomplete')}
             </p>
           )}
         </section>
 
-        <section aria-label="Results" className="flex flex-col gap-4">
+        <section aria-label={t('results.label')} className="flex flex-col gap-4">
           {resultError ? (
             <p className="text-sm text-destructive">{resultError}</p>
           ) : result === null ? (
-            <p className="text-sm text-muted-foreground">Loading results…</p>
+            <p className="text-sm text-muted-foreground">{t('results.loading')}</p>
           ) : grouped.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Nothing matches this view in the databases you can see.
-            </p>
+            <p className="text-sm text-muted-foreground">{t('results.none')}</p>
           ) : (
             grouped.map((g) => (
               <div key={g.id} className="flex flex-col gap-1">
@@ -511,7 +518,7 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
                         to={`/page/${m.entryId}`}
                         className="min-w-0 flex-1 truncate text-foreground hover:underline"
                       >
-                        {m.entryTitle || 'Untitled'}
+                        {m.entryTitle || t('common:untitled')}
                       </Link>
                       <span className="shrink-0 text-xs text-muted-foreground">{m.property}</span>
                       <span className="shrink-0 tabular-nums text-foreground">{formatValue(m)}</span>
@@ -523,7 +530,7 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
           )}
           {result?.truncated && (
             <p className="text-xs text-muted-foreground">
-              More values match than this view shows. Narrow the question to see them all.
+              {t('results.truncated')}
             </p>
           )}
         </section>
@@ -533,7 +540,7 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
           open={shareOpen}
           onOpenChange={setShareOpen}
           objectId={id}
-          objectKindLabel="view"
+          objectKindLabel={t('shareKind')}
         />
       )}
     </div>
