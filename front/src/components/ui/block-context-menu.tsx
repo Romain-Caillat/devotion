@@ -25,16 +25,39 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
-import { useIsTouchDevice } from '@/hooks/use-is-touch-device';
 import { toast } from 'sonner';
 import { useParams } from 'react-router';
 
 type Value = 'askAI' | null;
 
+/** Marks the block grip; its value is the block id. */
+export const BLOCK_GRIP_ATTR = 'data-block-grip';
+
+/** A `contextmenu` raised by a touch long press (Android), not a mouse. */
+export function isTouchContextMenu(event: React.MouseEvent) {
+  const native = event.nativeEvent as PointerEvent & {
+    sourceCapabilities?: { firesTouchEvents?: boolean };
+  };
+  return (
+    native.pointerType === 'touch' ||
+    native.sourceCapabilities?.firesTouchEvents === true
+  );
+}
+
+function gripOf(target: EventTarget | null) {
+  return target instanceof Element
+    ? target.closest(`[${BLOCK_GRIP_ATTR}]`)
+    : null;
+}
+
 export function BlockContextMenu({ children }: { children: React.ReactNode }) {
   const { api, editor } = useEditorPlugin(BlockMenuPlugin);
   const [value, setValue] = React.useState<Value>(null);
-  const isTouch = useIsTouchDevice();
+  // Local change: on touch the menu opens with a long press on a block
+  // grip only; a long press on the text keeps native selection.
+  const touchGrip = React.useRef<{ id: string; x: number; y: number } | null>(
+    null
+  );
   const readOnly = useEditorReadOnly();
   const openId = usePluginOption(BlockMenuPlugin, 'openId');
   const isOpen = openId === BLOCK_CONTEXT_MENU_ID;
@@ -83,20 +106,61 @@ export function BlockContextMenu({ children }: { children: React.ReactNode }) {
     [editor]
   );
 
-  if (isTouch) {
-    return children;
-  }
-
   return (
     <ContextMenu
       onOpenChange={(open) => {
         if (!open) {
           api.blockMenu.hide();
+          return;
         }
+        // Base UI's long press skips onContextMenu: select the grip's
+        // block and show the menu here.
+        const grip = touchGrip.current;
+        touchGrip.current = null;
+        if (!grip || readOnly || isOpen) return;
+        const selectedIds = editor.getOption(
+          BlockSelectionPlugin,
+          'selectedIds'
+        );
+        if (!selectedIds?.has(grip.id)) {
+          editor.setOption(BlockSelectionPlugin, 'selectedIds', new Set([grip.id]));
+        }
+        api.blockMenu.show(BLOCK_CONTEXT_MENU_ID, { x: grip.x, y: grip.y });
       }}
       modal={false}
     >
-      <ContextMenuTrigger onContextMenu={(event) => {
+      <ContextMenuTrigger
+        // Text keeps the iOS callout; only the grip starts a long press.
+        style={{ WebkitTouchCallout: 'default' }}
+        onTouchStart={(event) => {
+          const grip = gripOf(event.target);
+          const touch = event.touches[0];
+          if (!grip || !touch) {
+            touchGrip.current = null;
+            event.preventBaseUIHandler();
+            return;
+          }
+          touchGrip.current = {
+            id: grip.getAttribute(BLOCK_GRIP_ATTR)!,
+            x: touch.clientX,
+            y: touch.clientY,
+          };
+        }}
+        // The long press fires while the finger is down: a tap leaves no grip.
+        onTouchEnd={() => {
+          touchGrip.current = null;
+        }}
+        onTouchCancel={() => {
+          touchGrip.current = null;
+        }}
+        onContextMenu={(event) => {
+                    if (isTouchContextMenu(event) && !gripOf(event.target)) {
+                      // Native long-press menu on the text; stopping here
+                      // also keeps Base UI's document listener away.
+                      event.preventBaseUIHandler();
+                      event.stopPropagation();
+                      return;
+                    }
                     const dataset = (event.target as HTMLElement).dataset;
                     const disabled =
                       dataset?.slateEditor === 'true' ||
