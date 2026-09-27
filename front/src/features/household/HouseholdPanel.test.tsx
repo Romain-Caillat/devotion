@@ -119,6 +119,22 @@ describe('HouseholdPanel (access/manage-household)', () => {
     await waitFor(() => expect(api.removeHouseholdAccount).toHaveBeenCalledWith('alice'))
   })
 
+  it('keeps Remove visible on a member row and offers it in the row menu, never on your own row', async () => {
+    render(<HouseholdPanel />)
+    const row = (await screen.findByText('Alice')).closest('li') as HTMLElement
+    expect(within(row).getByRole('button', { name: 'Remove' })).toBeInTheDocument()
+    fireEvent.contextMenu(row)
+    expect(await screen.findByRole('menuitem', { name: 'Copy email' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Remove' })).toBeInTheDocument()
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Copy email' })).toBeNull())
+
+    const own = screen.getByText('owner@home.test (you)').closest('li') as HTMLElement
+    fireEvent.contextMenu(own)
+    expect(await screen.findByRole('menuitem', { name: 'Copy email' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Remove' })).toBeNull()
+  })
+
   it('gives the invitation link once the person is added', async () => {
     api.inviteHouseholdMember.mockResolvedValue({
       invitation: { ...request, state: 'invited', name: 'Carol' },
