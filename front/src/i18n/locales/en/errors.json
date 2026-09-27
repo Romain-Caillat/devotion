@@ -1,0 +1,21 @@
+{
+  "throttle": {
+    "message": "Too many failed attempts. For your security, try again in {{wait}}.",
+    "fewMinutes": "a few minutes",
+    "seconds_one": "{{count}} second",
+    "seconds_other": "{{count}} seconds",
+    "minutes_one": "{{count}} minute",
+    "minutes_other": "{{count}} minutes"
+  },
+  "passkey": {
+    "cancelled": "The passkey check was cancelled. Nothing changed."
+  },
+  "codes": {
+    "INVALID_PASSKEY": "The new passkey was not accepted. Try again.",
+    "LAST_PASSKEY": "This is your only way to sign in. Add another passkey before removing this one.",
+    "PASSKEY_REQUIRED": "Add a passkey to your account first (Settings, then Passkeys).",
+    "PASSKEYS_UNAVAILABLE": "This server cannot use passkeys yet (see docs/passkeys.md).",
+    "STEP_UP_FAILED": "The passkey check did not pass. Nothing changed; try again.",
+    "STEP_UP_REQUIRED": "The passkey check did not pass. Nothing changed; try again."
+  }
+}
