@@ -1,4 +1,5 @@
 import { useNavigate } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import { Image as ImageIcon } from 'lucide-react'
 import { blockCover, type Block, type Property } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
@@ -26,8 +27,9 @@ interface GalleryCardProps {
  * entry menu.
  */
 export function GalleryCard({ entry, schema, actions }: GalleryCardProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const navigate = useNavigate()
-  const title = blockTitle(entry, 'Untitled')
+  const title = blockTitle(entry, t('common:untitled'))
   const cover = blockCover(entry)
   const coverSrc = useSignedFileUrl(cover, entry.id)
   const previews = pickPreviews(entry, schema)
@@ -42,7 +44,7 @@ export function GalleryCard({ entry, schema, actions }: GalleryCardProps) {
           <button
             type="button"
             onClick={() => navigate(`/page/${entry.id}`)}
-            aria-label={`${title} — open`}
+            aria-label={t('gallery.cardLabel', { title })}
             className="group flex w-full flex-col overflow-hidden rounded-lg border border-border bg-background text-left shadow-sm transition-all duration-150 hover:border-foreground/20 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <div className="aspect-video w-full overflow-hidden rounded-t-lg bg-muted">
@@ -75,7 +77,7 @@ export function GalleryCard({ entry, schema, actions }: GalleryCardProps) {
                         property={property}
                         value={value}
                         onCommit={NOOP}
-                        ariaLabel={`${property.name}: preview`}
+                        ariaLabel={t('shared.previewLabel', { name: property.name })}
                         variant="card"
                       />
                     </dd>

@@ -159,5 +159,23 @@
       "trigger": "Choisir une colonne",
       "intro": "Choisissez la colonne Sélection qui organise le Kanban :"
     }
+  },
+  "gallery": {
+    "label_one": "Galerie de {{count}} entrée",
+    "label_many": "Galerie de {{count}} d'entrées",
+    "label_other": "Galerie de {{count}} entrées",
+    "groupLabel_one": "Groupe {{group}} de la galerie : {{count}} entrée",
+    "groupLabel_many": "Groupe {{group}} de la galerie : {{count}} d'entrées",
+    "groupLabel_other": "Groupe {{group}} de la galerie : {{count}} entrées",
+    "groupAnnouncement_one": "Groupe {{group}} : {{count}} entrée",
+    "groupAnnouncement_many": "Groupe {{group}} : {{count}} d'entrées",
+    "groupAnnouncement_other": "Groupe {{group}} : {{count}} entrées",
+    "created": "Entrée créée",
+    "empty": "Aucune entrée pour l'instant. Créez la première !",
+    "createNew": "Créer une entrée",
+    "creating": "Création…",
+    "newEntry": "Nouvelle entrée",
+    "loading": "Chargement des entrées de la galerie",
+    "cardLabel": "{{title}} : ouvrir"
   }
 }

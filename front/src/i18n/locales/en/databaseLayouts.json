@@ -146,5 +146,20 @@
       "trigger": "Choose a column",
       "intro": "Pick a Select column to drive the Kanban board:"
     }
+  },
+  "gallery": {
+    "label_one": "Gallery of {{count}} entry",
+    "label_other": "Gallery of {{count}} entries",
+    "groupLabel_one": "Gallery group {{group}}: {{count}} entry",
+    "groupLabel_other": "Gallery group {{group}}: {{count}} entries",
+    "groupAnnouncement_one": "Group {{group}}: {{count}} entry",
+    "groupAnnouncement_other": "Group {{group}}: {{count}} entries",
+    "created": "Created entry",
+    "empty": "No entries yet — create your first one",
+    "createNew": "Create new entry",
+    "creating": "Creating…",
+    "newEntry": "New entry",
+    "loading": "Loading gallery entries",
+    "cardLabel": "{{title}} — open"
   }
 }
