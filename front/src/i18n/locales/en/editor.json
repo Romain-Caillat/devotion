@@ -332,5 +332,14 @@
     "tooMany_other": "The maximum number of files is {{count}}",
     "tooManyOfType_one": "The maximum number of files is {{count}} for {{type}}",
     "tooManyOfType_other": "The maximum number of files is {{count}} for {{type}}"
+  },
+  "codeBlock": {
+    "format": "Format code",
+    "searchPlaceholder": "Search language...",
+    "noLanguage": "No language found.",
+    "copy": "Copy",
+    "auto": "Auto",
+    "plainText": "Plain Text",
+    "notionFormula": "Notion Formula"
   }
 }

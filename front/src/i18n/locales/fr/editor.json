@@ -335,5 +335,14 @@
     "tooManyOfType_one": "{{count}} fichier de type {{type}} au maximum",
     "tooManyOfType_many": "{{count}} fichiers de type {{type}} au maximum",
     "tooManyOfType_other": "{{count}} fichiers de type {{type}} au maximum"
+  },
+  "codeBlock": {
+    "format": "Mettre en forme le code",
+    "searchPlaceholder": "Rechercher un langage…",
+    "noLanguage": "Aucun langage trouvé.",
+    "copy": "Copier",
+    "auto": "Automatique",
+    "plainText": "Texte brut",
+    "notionFormula": "Formule Notion"
   }
 }
