@@ -218,5 +218,104 @@
       "calendar": "Le calendrier s'organise déjà selon sa colonne Date",
       "timeline": "La chronologie s'organise déjà selon sa colonne Date"
     }
+  },
+  "propertyEditor": {
+    "editTitle": "Modifier la propriété",
+    "addTitle": "Ajouter une propriété",
+    "editAriaLabel": "Modifier la propriété {{name}}",
+    "editAriaLabelTagged": "Modifier la propriété {{name}}, marquée {{tags}}",
+    "name": "Nom",
+    "namePlaceholder": "Nom de la propriété",
+    "type": "Type",
+    "typeAriaLabel": "Type de propriété",
+    "comingSoon": "Bientôt disponible",
+    "typeComingSoon": "{{label}} — bientôt disponible",
+    "apiEmbedNote": "Le type API / Intégration arrive bientôt.",
+    "advanced": "Avancé",
+    "semanticTags": "Signification",
+    "decorators": "Traitements",
+    "behavioralTags": "Comportement",
+    "adding": "Ajout…",
+    "saving": "Enregistrement…",
+    "errors": {
+      "formulaRequired": "Écrivez une formule.",
+      "rollupIncomplete": "Choisissez les entrées liées et le calcul à faire.",
+      "nameRequired": "Le nom est obligatoire",
+      "duplicateName": "Une propriété porte déjà ce nom",
+      "typeUnsupported": "Ce type n'est pas encore disponible",
+      "relationTargetRequired": "Choisissez la base à relier.",
+      "optionsInvalid": "Corrigez les options avant d'enregistrer",
+      "updateFailed": "Impossible de modifier la propriété.",
+      "addFailed": "Impossible d'ajouter la propriété."
+    }
+  },
+  "selectOptions": {
+    "groupAriaLabel": "Options de la liste",
+    "legend": "Options",
+    "empty": "Aucune option pour l'instant : ajoutez-en pour que les entrées puissent en choisir une.",
+    "nameAriaLabel": "Nom de l'option {{index}}",
+    "moveUpAriaLabel": "Monter l'option {{index}}",
+    "moveDownAriaLabel": "Descendre l'option {{index}}",
+    "removeAriaLabel": "Retirer l'option {{index}}",
+    "add": "+ Ajouter une option",
+    "colorAriaLabel": "Couleur de l'option {{index}}",
+    "noColor": "Sans couleur",
+    "color": {
+      "gray": "Gris",
+      "red": "Rouge",
+      "orange": "Orange",
+      "yellow": "Jaune",
+      "green": "Vert",
+      "blue": "Bleu",
+      "purple": "Violet",
+      "pink": "Rose"
+    },
+    "errors": {
+      "empty": "Le nom ne peut pas être vide",
+      "tooLong": "Le nom dépasse {{max}} caractères",
+      "duplicate": "Ce nom est déjà pris"
+    }
+  },
+  "relationTarget": {
+    "label": "Base reliée",
+    "pickAriaLabel": "Choisir la base reliée",
+    "selected": "Sélectionnée",
+    "placeholder": "Choisir une base…",
+    "pickerAriaLabel": "Choix de la base reliée",
+    "searchPlaceholder": "Rechercher une base…",
+    "searchAriaLabel": "Rechercher une base",
+    "noDatabases": "Aucune base pour l'instant : créez-en une d'abord.",
+    "noMatch": "Aucun résultat.",
+    "listAriaLabel": "Bases",
+    "loadFailed": "Impossible de charger les bases."
+  },
+  "formula": {
+    "label": "Formule",
+    "placeholder": "prop(\"Prix\") * prop(\"Quantité\")",
+    "help": {
+      "title": "Aide sur les formules",
+      "read": "Lire une colonne : <code>prop(\"Nom\")</code>.",
+      "math": "Calcul : <code>+ - * /</code>, <code>round(x, 2)</code>, <code>floor</code>, <code>ceil</code>, <code>abs</code>, <code>min</code>, <code>max</code>",
+      "conditions": "Conditions : <code>if prop(\"Fait\") { 0 } else { 1 }</code>, <code>== != < > && || !</code>, <code>empty(x)</code>",
+      "text": "Texte : <code>+</code> assemble, <code>upper</code>, <code>lower</code>, <code>trim</code>, <code>length</code>, <code>contains</code>, <code>text</code>, <code>number</code>",
+      "dates": "Dates : <code>today()</code>, <code>now()</code>, <code>date_between(prop(\"Échéance\"), today(), \"days\")</code>, <code>date_add(d, 1, \"months\")</code>, <code>format_date(d, \"%d/%m/%Y\")</code>"
+    }
+  },
+  "rollup": {
+    "loadFailed": "Impossible de charger les bases liées.",
+    "loading": "Chargement des bases liées…",
+    "noSources": "Aucune base n'est encore reliée à celle-ci. Ajoutez, dans une autre base, une colonne Relation qui pointe ici (par exemple Tâches → Projet), puis revenez.",
+    "linkedEntries": "Entrées liées",
+    "choose": "Choisir…",
+    "source": "{{database}} (par {{relation}})",
+    "calculate": "Calcul",
+    "calculationAriaLabel": "Calcul de l'agrégation",
+    "ofColumn": "Sur la colonne",
+    "columnAriaLabel": "Colonne agrégée"
+  },
+  "datePropertyPicker": {
+    "trigger": "Choisir une propriété date",
+    "popoverAriaLabel": "Propriétés date disponibles",
+    "intro": "Choisissez la colonne Date qui place les entrées sur le calendrier :"
   }
 }

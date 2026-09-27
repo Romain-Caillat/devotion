@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import type { OptionColor, SelectOption } from '@/lib/types'
 import { OPTION_COLORS } from '@/lib/types'
 import { OPTION_COLOR_CLASSES } from './optionColors'
@@ -36,7 +38,8 @@ export function SelectOptionsEditor({
   onValidityChange,
   propertyName: _propertyName,
 }: SelectOptionsEditorProps) {
-  const errors = useMemo(() => validate(value), [value])
+  const { t } = useTranslation('database')
+  const errors = useMemo(() => validate(value, t), [value, t])
   const inputRefs = useRef<Array<HTMLInputElement | null>>([])
   // Focus the most-recently-added row's name input.
   const pendingFocus = useRef<number | null>(null)
@@ -85,13 +88,13 @@ export function SelectOptionsEditor({
 
   return (
     <div className="flex flex-col gap-2">
-      <fieldset className="flex flex-col gap-2" aria-label="Select options">
+      <fieldset className="flex flex-col gap-2" aria-label={t('selectOptions.groupAriaLabel')}>
         <legend className="text-xs font-medium text-muted-foreground">
-          Options
+          {t('selectOptions.legend')}
         </legend>
         {value.length === 0 && (
           <p className="text-xs text-muted-foreground">
-            No options yet — add some so entries can pick one.
+            {t('selectOptions.empty')}
           </p>
         )}
         {value.map((opt, idx) => {
@@ -102,7 +105,7 @@ export function SelectOptionsEditor({
                 <ColorPicker
                   value={opt.color}
                   onChange={(color) => updateOption(idx, { color })}
-                  optionLabel={`Option ${idx + 1}`}
+                  index={idx + 1}
                 />
                 <input
                   ref={(el) => {
@@ -114,7 +117,7 @@ export function SelectOptionsEditor({
                   }`}
                   value={opt.name}
                   maxLength={MAX_OPTION_NAME_LEN + 1}
-                  aria-label={`Option ${idx + 1} name`}
+                  aria-label={t('selectOptions.nameAriaLabel', { index: idx + 1 })}
                   aria-invalid={err ? 'true' : undefined}
                   onChange={(e) => updateOption(idx, { name: e.target.value })}
                   onKeyDown={(e) => {
@@ -135,7 +138,7 @@ export function SelectOptionsEditor({
                 <button
                   type="button"
                   className="rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-40"
-                  aria-label={`Move option ${idx + 1} up`}
+                  aria-label={t('selectOptions.moveUpAriaLabel', { index: idx + 1 })}
                   disabled={idx === 0}
                   onClick={() => moveOption(idx, -1)}
                 >
@@ -144,7 +147,7 @@ export function SelectOptionsEditor({
                 <button
                   type="button"
                   className="rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-40"
-                  aria-label={`Move option ${idx + 1} down`}
+                  aria-label={t('selectOptions.moveDownAriaLabel', { index: idx + 1 })}
                   disabled={idx === value.length - 1}
                   onClick={() => moveOption(idx, 1)}
                 >
@@ -153,7 +156,7 @@ export function SelectOptionsEditor({
                 <button
                   type="button"
                   className="rounded p-1 text-muted-foreground hover:bg-muted"
-                  aria-label={`Remove option ${idx + 1}`}
+                  aria-label={t('selectOptions.removeAriaLabel', { index: idx + 1 })}
                   onClick={() => removeOption(idx)}
                 >
                   <X size={14} aria-hidden />
@@ -173,7 +176,7 @@ export function SelectOptionsEditor({
           onClick={addOption}
           disabled={value.length >= MAX_OPTIONS}
         >
-          + Add option
+          {t('selectOptions.add')}
         </button>
       </fieldset>
     </div>
@@ -183,7 +186,8 @@ export function SelectOptionsEditor({
 interface ColorPickerProps {
   value: OptionColor | undefined
   onChange: (next: OptionColor | undefined) => void
-  optionLabel: string
+  /** 1-based position of the option, for the accessible name. */
+  index: number
 }
 
 /**
@@ -196,19 +200,20 @@ interface ColorPickerProps {
  * - The selected swatch carries an inset focus ring; arrow keys are
  *   handled natively by the radiogroup pattern via Tab ordering.
  */
-function ColorPicker({ value, onChange, optionLabel }: ColorPickerProps) {
+function ColorPicker({ value, onChange, index }: ColorPickerProps) {
+  const { t } = useTranslation('database')
   return (
     <div
       role="radiogroup"
-      aria-label={`${optionLabel} colour`}
+      aria-label={t('selectOptions.colorAriaLabel', { index })}
       className="flex items-center gap-0.5"
     >
       <button
         type="button"
         role="radio"
         aria-checked={value === undefined}
-        aria-label="No colour"
-        title="No colour"
+        aria-label={t('selectOptions.noColor')}
+        title={t('selectOptions.noColor')}
         className={`h-5 w-5 rounded-full border border-border bg-background focus:outline-none focus:ring-2 focus:ring-ring ${
           value === undefined ? 'ring-2 ring-ring' : ''
         }`}
@@ -220,8 +225,8 @@ function ColorPicker({ value, onChange, optionLabel }: ColorPickerProps) {
           type="button"
           role="radio"
           aria-checked={value === colour}
-          aria-label={colour}
-          title={colour.charAt(0).toUpperCase() + colour.slice(1)}
+          aria-label={t(`selectOptions.color.${colour}`)}
+          title={t(`selectOptions.color.${colour}`)}
           className={`h-5 w-5 rounded-full border border-border focus:outline-none focus:ring-2 focus:ring-ring ${
             OPTION_COLOR_CLASSES[colour]
           } ${value === colour ? 'ring-2 ring-ring' : ''}`}
@@ -232,22 +237,22 @@ function ColorPicker({ value, onChange, optionLabel }: ColorPickerProps) {
   )
 }
 
-function validate(options: SelectOption[]): Map<number, string> {
+function validate(options: SelectOption[], t: TFunction<'database'>): Map<number, string> {
   const errors = new Map<number, string>()
   const seen = new Map<string, number>()
   options.forEach((opt, idx) => {
     const trimmed = opt.name.trim()
     if (trimmed.length === 0) {
-      errors.set(idx, 'Name cannot be empty')
+      errors.set(idx, t('selectOptions.errors.empty'))
       return
     }
     if (trimmed.length > MAX_OPTION_NAME_LEN) {
-      errors.set(idx, `Name exceeds ${MAX_OPTION_NAME_LEN} characters`)
+      errors.set(idx, t('selectOptions.errors.tooLong', { max: MAX_OPTION_NAME_LEN }))
       return
     }
     const lower = trimmed.toLowerCase()
     if (seen.has(lower)) {
-      errors.set(idx, 'Duplicate name')
+      errors.set(idx, t('selectOptions.errors.duplicate'))
       return
     }
     seen.set(lower, idx)

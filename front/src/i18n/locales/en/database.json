@@ -216,5 +216,104 @@
       "calendar": "Calendar groups by its Date column",
       "timeline": "Timeline groups by its Date column"
     }
+  },
+  "propertyEditor": {
+    "editTitle": "Edit property",
+    "addTitle": "Add property",
+    "editAriaLabel": "Edit property {{name}}",
+    "editAriaLabelTagged": "Edit property {{name}} - marked as {{tags}}",
+    "name": "Name",
+    "namePlaceholder": "Property name",
+    "type": "Type",
+    "typeAriaLabel": "Property type",
+    "comingSoon": "Coming soon",
+    "typeComingSoon": "{{label}} — Coming soon",
+    "apiEmbedNote": "The API/Embed type is coming soon.",
+    "advanced": "Advanced",
+    "semanticTags": "Semantic Tags",
+    "decorators": "Decorators",
+    "behavioralTags": "Behavioral Tags",
+    "adding": "Add...",
+    "saving": "Save...",
+    "errors": {
+      "formulaRequired": "Write a formula.",
+      "rollupIncomplete": "Choose the linked entries and what to calculate.",
+      "nameRequired": "Name is required",
+      "duplicateName": "A property with this name already exists",
+      "typeUnsupported": "This type is not yet supported",
+      "relationTargetRequired": "Pick a target database for this relation.",
+      "optionsInvalid": "Fix the option list errors before saving",
+      "updateFailed": "Failed to update property",
+      "addFailed": "Failed to add property"
+    }
+  },
+  "selectOptions": {
+    "groupAriaLabel": "Select options",
+    "legend": "Options",
+    "empty": "No options yet — add some so entries can pick one.",
+    "nameAriaLabel": "Option {{index}} name",
+    "moveUpAriaLabel": "Move option {{index}} up",
+    "moveDownAriaLabel": "Move option {{index}} down",
+    "removeAriaLabel": "Remove option {{index}}",
+    "add": "+ Add option",
+    "colorAriaLabel": "Option {{index}} colour",
+    "noColor": "No colour",
+    "color": {
+      "gray": "Gray",
+      "red": "Red",
+      "orange": "Orange",
+      "yellow": "Yellow",
+      "green": "Green",
+      "blue": "Blue",
+      "purple": "Purple",
+      "pink": "Pink"
+    },
+    "errors": {
+      "empty": "Name cannot be empty",
+      "tooLong": "Name exceeds {{max}} characters",
+      "duplicate": "Duplicate name"
+    }
+  },
+  "relationTarget": {
+    "label": "Target database",
+    "pickAriaLabel": "Pick target database",
+    "selected": "Selected",
+    "placeholder": "Pick a database…",
+    "pickerAriaLabel": "Target database picker",
+    "searchPlaceholder": "Search databases…",
+    "searchAriaLabel": "Search databases",
+    "noDatabases": "No databases yet — create one first.",
+    "noMatch": "No matches.",
+    "listAriaLabel": "Databases",
+    "loadFailed": "Failed to load databases"
+  },
+  "formula": {
+    "label": "Formula",
+    "placeholder": "prop(\"Price\") * prop(\"Quantity\")",
+    "help": {
+      "title": "Formula help",
+      "read": "Read a column with <code>prop(\"Name\")</code>.",
+      "math": "Math: <code>+ - * /</code>, <code>round(x, 2)</code>, <code>floor</code>, <code>ceil</code>, <code>abs</code>, <code>min</code>, <code>max</code>",
+      "conditions": "Conditions: <code>if prop(\"Done\") { 0 } else { 1 }</code>, <code>== != < > && || !</code>, <code>empty(x)</code>",
+      "text": "Text: <code>+</code> joins, <code>upper</code>, <code>lower</code>, <code>trim</code>, <code>length</code>, <code>contains</code>, <code>text</code>, <code>number</code>",
+      "dates": "Dates: <code>today()</code>, <code>now()</code>, <code>date_between(prop(\"Due\"), today(), \"days\")</code>, <code>date_add(d, 1, \"months\")</code>, <code>format_date(d, \"%d/%m/%Y\")</code>"
+    }
+  },
+  "rollup": {
+    "loadFailed": "Failed to load linked databases",
+    "loading": "Loading linked databases…",
+    "noSources": "No database links to this one yet. Add a Relation column pointing here in another database (for example Tasks → Project), then come back.",
+    "linkedEntries": "Linked entries",
+    "choose": "Choose…",
+    "source": "{{database}} (via {{relation}})",
+    "calculate": "Calculate",
+    "calculationAriaLabel": "Rollup calculation",
+    "ofColumn": "Of column",
+    "columnAriaLabel": "Rollup column"
+  },
+  "datePropertyPicker": {
+    "trigger": "Choose a date property",
+    "popoverAriaLabel": "Date property options",
+    "intro": "Pick a Date column to render entries on the calendar:"
   }
 }
