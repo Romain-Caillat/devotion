@@ -394,7 +394,9 @@
       "ACTION_NOT_AN_ENTRY": "the button is not in a database entry",
       "ACTION_NOT_A_PAGE": "the target is not a page",
       "ACTION_NO_PREVIOUS_RESULT": "the previous step produced nothing to act on",
+      "ACTION_CANNOT_COPY_PAGE": "this template page holds a database, it cannot be copied yet",
       "VALIDATION_ERROR": "a value does not fit its property",
+      "unknownStep": "this button holds a step from a newer version",
       "unexpected": "unexpected error"
     }
   },

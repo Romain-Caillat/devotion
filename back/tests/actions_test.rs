@@ -235,6 +235,24 @@ async fn a_template_page_is_copied_under_the_chosen_page_with_a_new_title() {
 }
 
 #[tokio::test]
+async fn a_template_holding_a_database_is_refused_with_its_own_reason() {
+    let Some(pool) = connect_pool("actions").await else { return };
+    let f = fixture(&pool).await;
+    let graph = PermissionGraph::empty();
+    let template = block_service::create_page(&pool, f.owner, &graph).await.unwrap().id;
+    collection_service::create_database(&pool, f.owner, &graph, Some(template)).await.unwrap();
+    let (_, body) = run(
+        &pool,
+        &user_identity(f.owner),
+        f.home,
+        program(json!([{ "type": "duplicatePage", "id": "a", "templateId": template }])),
+    )
+    .await;
+    assert_eq!(body["data"]["outcome"], "failed", "{body}");
+    assert_eq!(body["data"]["steps"][0]["code"], "ACTION_CANNOT_COPY_PAGE");
+}
+
+#[tokio::test]
 async fn a_button_in_an_entry_sets_that_entrys_property_and_not_a_plain_pages() {
     let Some(pool) = connect_pool("actions").await else { return };
     let f = fixture(&pool).await;

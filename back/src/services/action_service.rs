@@ -482,7 +482,14 @@ async fn run_step(
             if let Some(parent) = parent_id {
                 gate(pool, scope, *parent, Relation::Editor).await?;
             }
-            let copy = block_service::duplicate_page(pool, *template_id, author, scope.graph).await?;
+            // The one refusal here is a page holding a database (its copy
+            // would share it): say so, not "a value does not fit".
+            let copy = block_service::duplicate_page(pool, *template_id, author, scope.graph)
+                .await
+                .map_err(|e| match e {
+                    AppError::ValidationError(_) => step_error("ACTION_CANNOT_COPY_PAGE"),
+                    other => other.into(),
+                })?;
             if let Some(title) = title_of(vars, title) {
                 block_service::update_block_properties(pool, copy.id, json!({ "title": title }), author)
                     .await?;

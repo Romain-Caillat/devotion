@@ -124,6 +124,20 @@ describe('action button', () => {
     expect(current!.children[1]).toMatchObject({ children: [{ text: 'kept' }] })
   })
 
+  it('does not run a step from a newer version, and says why', async () => {
+    const button = {
+      type: 'template_button',
+      label: 'Future',
+      actions: { version: 1, steps: [{ type: 'sendEmail', id: 'a' }] },
+      children: [{ text: '' }],
+    }
+    render(<Harness value={[button] as Value} />)
+    fireEvent.click(screen.getByRole('button', { name: /Future/ }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toContain('newer version')
+    expect(run).not.toHaveBeenCalled()
+  })
+
   it('edits its steps from its menu, and is inert on a read-only page', async () => {
     const { unmount } = render(<Harness value={[legacy] as Value} />)
     fireEvent.contextMenu(screen.getByRole('button', { name: /Daily log/ }))

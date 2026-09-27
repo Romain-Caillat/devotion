@@ -395,7 +395,9 @@
       "ACTION_NOT_AN_ENTRY": "le bouton n'est pas dans une entrée de base",
       "ACTION_NOT_A_PAGE": "la cible n'est pas une page",
       "ACTION_NO_PREVIOUS_RESULT": "l'étape précédente n'a rien produit à viser",
+      "ACTION_CANNOT_COPY_PAGE": "cette page modèle contient une base, elle ne peut pas encore être copiée",
       "VALIDATION_ERROR": "une valeur ne convient pas à sa propriété",
+      "unknownStep": "ce bouton contient une étape d'une version plus récente",
       "unexpected": "erreur inattendue"
     }
   },

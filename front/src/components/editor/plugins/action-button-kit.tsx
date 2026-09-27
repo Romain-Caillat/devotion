@@ -17,13 +17,14 @@ import { ItemMenu, ItemMenuItem } from '@/components/ui/item-menu';
 import { ActionStepsDialog } from '@/features/actions/ActionStepsDialog';
 import { runClock } from '@/features/actions/clock';
 import {
+  isKnownStep,
   isOpenableUrl,
   readProgram,
   type ActionButtonNode,
   type ActionProgram,
 } from '@/features/actions/model';
 import { runActions } from '@/lib/api';
-import { apiErrorText } from '@/lib/errorMessages';
+import { apiErrorMessage } from '@/lib/errorMessages';
 import { i18n } from '@/i18n';
 
 /** Step failure codes the interface has words for. */
@@ -33,11 +34,15 @@ const KNOWN_CODES = [
   'ACTION_NOT_AN_ENTRY',
   'ACTION_NOT_A_PAGE',
   'ACTION_NO_PREVIOUS_RESULT',
+  'ACTION_CANNOT_COPY_PAGE',
   'VALIDATION_ERROR',
 ] as const;
 
 function reasonOf(code: string | undefined): string {
-  const known = KNOWN_CODES.find((c) => c === code);
+  // Every refused value (VALIDATION_ERROR and its narrower codes) reads
+  // the same to the person clicking.
+  const family = code?.startsWith('VALIDATION_ERROR') ? 'VALIDATION_ERROR' : code;
+  const known = KNOWN_CODES.find((c) => c === family);
   return known
     ? i18n.t(`editor:actionButton.errors.${known}`)
     : i18n.t('editor:actionButton.errors.unexpected');
@@ -85,8 +90,15 @@ export function ActionButtonElement(props: PlateElementProps<ActionButtonNode>) 
       setEditing(true);
       return;
     }
+    if (running) return;
     const hostId = hostPageId();
-    if (!hostId || running) return;
+    // A step from a newer version cannot run here: say so rather than
+    // send what the server would refuse.
+    if (!hostId || program.steps.some((s) => !isKnownStep(s))) {
+      const reason = hostId ? t('actionButton.errors.unknownStep') : t('actionButton.errors.unexpected');
+      toast.error(t('actionButton.run.requestFailed', { label, reason }), { duration: Infinity });
+      return;
+    }
     setRunning(true);
     try {
       const report = await runActions(hostId, {
@@ -120,7 +132,8 @@ export function ActionButtonElement(props: PlateElementProps<ActionButtonNode>) 
       toast.error(
         t('actionButton.run.requestFailed', {
           label,
-          reason: apiErrorText(err, t('actionButton.errors.unexpected'), 'editor'),
+          // Server sentences are for the logs: only a known code shows.
+          reason: apiErrorMessage(err, 'editor') ?? t('actionButton.errors.unexpected'),
         }),
         { duration: Infinity },
       );
