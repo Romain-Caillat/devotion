@@ -34,6 +34,7 @@ vi.mock('@/lib/api', () => ({
   reorderViews: vi.fn(),
   getBlockGql: vi.fn(),
   updateViewConfig: vi.fn(),
+  deleteProperty: vi.fn(),
   // Story 4.3 — `<DatabaseView>` mounts `<ShareDialog>` and reads the
   // caller's effective role. Default to 'none' so the Share trigger
   // stays hidden in these tests.
@@ -48,6 +49,7 @@ vi.mock('@/lib/useBlockChangeSubscription', () => ({
 
 import {
   createView,
+  deleteProperty,
   getBlockGql,
   getCollectionViews,
   getEffectiveRoleOnBlock,
@@ -132,6 +134,18 @@ beforeEach(() => {
   vi.mocked(updateViewConfig).mockReset()
   vi.mocked(listFilteredCollectionEntries).mockReset()
   vi.mocked(getEffectiveRoleOnBlock).mockResolvedValue('none')
+})
+
+describe('deleting a column (polish-columns)', () => {
+  it('takes the views again, since the server rewrote the ones that named it', async () => {
+    render(withRouter('table'))
+    fireEvent.contextMenu(await screen.findByRole('button', { name: 'Edit property Status' }))
+    vi.mocked(deleteProperty).mockResolvedValue(makeCollection([{ name: 'Title', type: 'text' }]))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete property' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(getCollectionViews).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('button', { name: 'Edit property Status' })).toBeNull()
+  })
 })
 
 describe('DatabaseView dispatch (Story 2.5 review M4)', () => {
