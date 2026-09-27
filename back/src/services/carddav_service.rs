@@ -426,11 +426,11 @@ fn unfold(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for raw in text.split('\n') {
         let raw = raw.strip_suffix('\r').unwrap_or(raw);
-        if let Some(cont) = raw.strip_prefix(' ').or_else(|| raw.strip_prefix('\t')) {
-            if let Some(last) = out.last_mut() {
-                last.push_str(cont);
-                continue;
-            }
+        if let Some(cont) = raw.strip_prefix(' ').or_else(|| raw.strip_prefix('\t'))
+            && let Some(last) = out.last_mut()
+        {
+            last.push_str(cont);
+            continue;
         }
         if !raw.is_empty() {
             out.push(raw.to_string());
@@ -540,7 +540,9 @@ pub fn parse_vcard(text: &str) -> Result<ParsedCard, String> {
         note: None,
         uid: None,
     };
-    let (mut emails, mut phones): (Vec<(bool, String)>, Vec<(bool, String)>) = (Vec::new(), Vec::new());
+    // (preferred, value)
+    let mut emails: Vec<(bool, String)> = Vec::new();
+    let mut phones: Vec<(bool, String)> = Vec::new();
     for l in &lines {
         match l.name.as_str() {
             "FN" => card.full_name = non_empty(unescape(&l.value)),
