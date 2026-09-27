@@ -639,8 +639,9 @@ sur calendrier et frise, bulle iOS). Supprimer une propriété depuis
 l'en-tête et masquer une colonne Kanban attendent le serveur. Pas de
 menu dans la vue « + N de plus » du calendrier, le calendrier global et
 le widget calendrier. Poignée de bloc à moitié hors de l'écran sur
-téléphone. Décision : les widgets n'ont plus d'indice visible pour
-Configurer et Retirer.
+téléphone. Décisions : les widgets n'ont plus d'indice visible pour
+Configurer et Retirer ; Entrée sur un jour du calendrier qui a déjà des
+entrées en crée une nouvelle.
 
 ---
 
