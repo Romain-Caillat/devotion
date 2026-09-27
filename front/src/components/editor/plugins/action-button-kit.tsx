@@ -116,8 +116,10 @@ export function ActionButtonElement(props: PlateElementProps<ActionButtonNode>) 
       }
       if (report.outcome === 'failed') {
         const failed = report.steps[(report.failedStep ?? 1) - 1];
+        // "The steps before stay done" only when one of them did.
+        const someDone = report.steps.some((s) => s.status === 'done');
         toast.error(
-          t('actionButton.run.failed', { label, step: report.failedStep ?? 1, reason: reasonOf(failed?.code) }),
+          t(someDone ? 'actionButton.run.failed' : 'actionButton.run.failedNothingDone', { label, step: report.failedStep ?? 1, reason: reasonOf(failed?.code) }),
           { duration: Infinity },
         );
         return;
