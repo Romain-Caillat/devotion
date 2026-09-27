@@ -69,10 +69,13 @@ pub enum AuditEvent {
     MemberApproved,
     MemberJoinDenied,
     MemberRemoved,
+    /// editor/run-action-buttons — an action button ran (its outcome
+    /// and, on failure, the step that stopped it).
+    ActionRun,
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 32] = [
+    pub const ALL: [AuditEvent; 33] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -105,6 +108,7 @@ impl AuditEvent {
         Self::MemberApproved,
         Self::MemberJoinDenied,
         Self::MemberRemoved,
+        Self::ActionRun,
     ];
 
     pub fn as_wire_str(self) -> &'static str {
@@ -141,6 +145,7 @@ impl AuditEvent {
             Self::MemberApproved => "member_approved",
             Self::MemberJoinDenied => "member_join_denied",
             Self::MemberRemoved => "member_removed",
+            Self::ActionRun => "action_run",
         }
     }
 
@@ -169,7 +174,7 @@ impl AuditEvent {
             | Self::MemberJoinDenied
             | Self::MemberRemoved => "permissions",
             Self::ShareLinkCreated | Self::ShareLinkRevoked | Self::ShareLinkOpened => "sharing",
-            Self::DataExported | Self::PermanentlyDeleted => "data",
+            Self::DataExported | Self::PermanentlyDeleted | Self::ActionRun => "data",
             Self::BackupRestored | Self::AuditPurged => "system",
             Self::DeviceRegistered
             | Self::DevicePaired

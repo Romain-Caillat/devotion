@@ -1,4 +1,5 @@
 pub mod access;
+pub mod actions;
 pub mod app_passwords;
 pub mod audit;
 pub mod auth;
