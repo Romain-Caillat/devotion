@@ -37,6 +37,7 @@ import { TitleCell } from './TitleCell'
 import { parseSchema, rollupSourceIds } from './schema'
 import { TableFooter } from './TableFooter'
 import { forgetProperty } from './viewConfigEdits'
+import { cellClearValue } from '@/lib/crypto/protect'
 
 interface TableViewProps {
   collection: Block
@@ -484,10 +485,11 @@ export function TableView({
     const result: { value: string; entries: Block[] }[] = []
     for (const entry of entries) {
       const values = entry.properties.values
-      const raw =
+      const raw = cellClearValue(
         typeof values === 'object' && values !== null
           ? (values as Record<string, unknown>)[key]
-          : undefined
+          : undefined,
+      )
       const label = typeof raw === 'string' && raw ? raw : '(no value)'
       const last = result[result.length - 1]
       if (last && last.value === label) {

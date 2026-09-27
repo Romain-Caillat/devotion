@@ -55,6 +55,20 @@ describe('unlock session', () => {
     expect(session.get('yubikey')).toBeNull()
   })
 
+  it('the auto-lock clock does not keep a YubiKey key alive', async () => {
+    vi.useFakeTimers()
+    try {
+      const session = new UnlockSession({ installedApp: () => true })
+      const uninstall = installAutoLock(session)
+      await session.unlock('yubikey', filled(32, 2), 1)
+      vi.advanceTimersByTime(YUBIKEY_TTL_MS + 1000)
+      expect(session.isUnlocked('yubikey')).toBe(false)
+      uninstall()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('YubiKey fields never open in the browser', async () => {
     const { session } = clockSession(false)
     expect(await codeOf(session.unlock('yubikey', filled(32, 2), 1))).toBe('YUBIKEY_NEEDS_APP')

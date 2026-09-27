@@ -12,6 +12,8 @@ import { PlateElement, useReadOnly, withHOC } from 'platejs/react';
 import { useSignedFileUrl } from '@/lib/fileUrls';
 
 import { Caption, CaptionTextarea } from './caption';
+import type { FileEncryption } from '@/lib/crypto/files';
+import { ProtectedFileView } from '@/features/protection/ProtectedFile';
 import { useTranslation } from 'react-i18next';
 
 export const FileElement = withHOC(
@@ -21,6 +23,18 @@ export const FileElement = withHOC(
     const { name, unsafeUrl } = useMediaState();
     const href = useSignedFileUrl(unsafeUrl);
     const { t } = useTranslation('editor');
+    // access/enforce-encryption-tiers — a protected attachment: the node
+    // holds the hint and the public header, the bytes are ciphertext.
+    const encryption = (props.element as { encryption?: FileEncryption }).encryption;
+
+    if (encryption) {
+      return (
+        <PlateElement className="my-px rounded-sm" {...props}>
+          <ProtectedFileView name={name ?? ''} encryption={encryption} href={href} />
+          {props.children}
+        </PlateElement>
+      );
+    }
 
     return (
       <PlateElement className="my-px rounded-sm" {...props}>

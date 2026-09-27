@@ -43,6 +43,7 @@ import { RouteFallback } from '@/components/RouteFallback'
 import { BackupStatusIndicator } from '@/features/backups/BackupStatusIndicator'
 import { DebugButton } from '@/features/debug/DebugButton'
 import { DebugReporter } from '@/features/debug/DebugReporter'
+import { LockIndicator } from '@/features/protection/LockIndicator'
 import { DeviceHome, DeviceRequestPrompt, DeviceWall, PairDeviceRoute } from '@/features/devices'
 import { getPairedDevice } from '@/lib/pairedDevice'
 
@@ -599,6 +600,9 @@ function Layout() {
       {/* platform/report-ui-feedback — picker and report card, here so
           they outlive the phone drawer the Debug button sits in. */}
       <DebugReporter />
+      {/* access/enforce-encryption-tiers — shown only while protected
+          fields are open on this device. */}
+      <LockIndicator />
       {/* Every route renders inside this column. It is a row flex, like the
           shell was before it, so each view still stretches to the full
           height and keeps its own scroll area. On a phone it stops above

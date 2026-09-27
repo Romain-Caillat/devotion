@@ -16,6 +16,10 @@ import { databaseErrorText } from './errorText'
 import { semanticTagLabel } from './labels'
 import { CellRenderer } from './cells'
 import { rollupSourceIds } from './schema'
+import { ItemMenu, ItemMenuItem } from '@/components/ui/item-menu'
+import { isProtected } from '@/lib/crypto/values'
+import { ProtectDialog } from '@/features/protection/ProtectDialog'
+import { isProtectableType } from '@/features/protection/protectionText'
 
 interface EntryPropertiesHeaderProps {
   entry: Block
@@ -200,20 +204,50 @@ function PropertyRow({
   resolvedRelationTarget,
   onCommit,
 }: PropertyRowProps) {
-  const { t } = useTranslation(['database', 'common'])
+  const { t } = useTranslation(['database', 'common', 'protection'])
   const hasSemanticTags = (property.semanticTags?.length ?? 0) > 0
+  // access/enforce-encryption-tiers — one value of an ordinary column
+  // can be protected on its own, from the row's item menu.
+  const type = property.type
+  const canProtect =
+    isProtectableType(type) && !property.protection && !isProtected(value)
+  const [protecting, setProtecting] = useState(false)
+  const label = (
+    <dt
+      className="flex items-center gap-1.5 text-sm text-muted-foreground"
+      tabIndex={canProtect ? 0 : undefined}
+    >
+      <span>{property.name}</span>
+      {hasSemanticTags && (
+        <Tag
+          size={12}
+          aria-label={semanticTagsLabel(property)}
+          className="text-muted-foreground"
+        />
+      )}
+    </dt>
+  )
   return (
     <>
-      <dt className="flex items-center gap-1.5 text-sm text-muted-foreground">
-        <span>{property.name}</span>
-        {hasSemanticTags && (
-          <Tag
-            size={12}
-            aria-label={semanticTagsLabel(property)}
-            className="text-muted-foreground"
-          />
-        )}
-      </dt>
+      {canProtect ? (
+        <ItemMenu render={label} finalFocus={false}>
+          <ItemMenuItem onClick={() => setTimeout(() => setProtecting(true))}>
+            {t('protection:menu.protect')}
+          </ItemMenuItem>
+        </ItemMenu>
+      ) : (
+        label
+      )}
+      {canProtect && (
+        <ProtectDialog
+          open={protecting}
+          onOpenChange={setProtecting}
+          type={type}
+          initialValue={value}
+          replacesClearValue={value != null && value !== ''}
+          onSealed={(sealed) => onCommit(sealed)}
+        />
+      )}
       <dd>
         <CellRenderer
           property={property}

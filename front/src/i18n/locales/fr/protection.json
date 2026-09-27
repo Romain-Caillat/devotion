@@ -1,0 +1,90 @@
+{
+  "level": {
+    "ordinary": "Ordinaire",
+    "secret": "Secret",
+    "yubikey": "YubiKey",
+    "ordinaryHint": "Lisible par le serveur : recherche, agendas et IA en profitent.",
+    "secretHint": "S'ouvre avec Face ID, Touch ID ou une de vos passkeys.",
+    "yubikeyHint": "Ne s'ouvre qu'avec une YubiKey présente, à chaque fois.",
+    "yubikeyNeedsApp": "Les champs YubiKey ne s'ouvrent que dans l'application installée, pas dans le navigateur."
+  },
+  "value": {
+    "protectedAriaLabel": "{{label}}, protégé ({{level}})",
+    "show": "Afficher",
+    "hide": "Masquer",
+    "copy": "Copier",
+    "edit": "Modifier",
+    "showAriaLabel": "Afficher {{label}}",
+    "hideAriaLabel": "Masquer {{label}}",
+    "copyAriaLabel": "Copier {{label}} sans l'afficher",
+    "editAriaLabel": "Modifier {{label}}",
+    "empty": "Saisir une valeur protégée",
+    "copied": "Copié. Le presse-papiers sera vidé dans 60 secondes.",
+    "copyAgain": "Le déverrouillage a interrompu la copie. Cliquez de nouveau sur Copier.",
+    "openInApp": "Ouvrir dans l'application",
+    "openInAppDetail": "Ce champ est protégé par YubiKey. Ouvrez-le dans l'application Devotion installée sur votre Mac, avec votre YubiKey.",
+    "openFailed": "Ce champ n'a pas pu être ouvert.",
+    "saveFailed": "La valeur protégée n'a pas pu être enregistrée."
+  },
+  "form": {
+    "protectTitle": "Protéger ce champ",
+    "editTitle": "Modifier la valeur protégée",
+    "level": "Protection",
+    "value": "Valeur",
+    "preview": "Indice en clair",
+    "previewHelp": "Visible sans déverrouiller ; la recherche et les rappels n'utilisent que lui. Par exemple les 4 derniers chiffres, ou la date d'expiration.",
+    "previewPlaceholder": "ex. FR76 •••• 4521",
+    "firstKey": "C'est votre premier champ de ce niveau : la clé d'accès que vous allez utiliser en devient la clé. Tant qu'aucune copie de secours n'existe, elle seule l'ouvrira.",
+    "erasure": "L'ancienne valeur lisible est effacée de l'historique et de la corbeille. ⚠️ Les sauvegardes déjà faites la gardent jusqu'à leur expiration.",
+    "submit": "Protéger",
+    "save": "Enregistrer",
+    "working": "Chiffrement…",
+    "valueRequired": "Saisissez la valeur à protéger."
+  },
+  "menu": {
+    "protect": "Protéger ce champ…",
+    "edit": "Modifier la valeur protégée…"
+  },
+  "column": {
+    "section": "Protection",
+    "help": "Chaque valeur de la colonne est chiffrée sur l'appareil ; le serveur ne lit que l'indice.",
+    "notProtectable": "Seules les colonnes Texte, Nombre et Date peuvent être protégées.",
+    "apply": "Appliquer",
+    "confirmTitle": "Protéger la colonne « {{name}} » ?",
+    "confirmBody": "Chaque valeur lisible de cette colonne va être chiffrée sur cet appareil, puis la colonne refusera toute valeur lisible.",
+    "lowerTitle": "Rendre la colonne « {{name}} » ordinaire ?",
+    "lowerBody": "Les nouvelles valeurs seront lisibles par le serveur. Les valeurs déjà chiffrées le restent.",
+    "previewNone": "Pas d'indice",
+    "previewLast4": "Garder les 4 derniers caractères comme indice",
+    "confirm": "Chiffrer et protéger",
+    "confirmLower": "Rendre ordinaire",
+    "progress": "Chiffrement : {{done}} sur {{total}}…",
+    "done": "La colonne « {{name}} » est protégée.",
+    "lowered": "La colonne « {{name}} » est redevenue ordinaire.",
+    "failed": "La colonne n'a pas pu être protégée. Les valeurs déjà chiffrées le restent ; vous pouvez réessayer.",
+    "otherLevel": "Une valeur de cette colonne est protégée à un autre niveau. Modifiez-la d'abord, puis réessayez."
+  },
+  "lock": {
+    "ariaLabel": "Champs protégés ouverts sur cet appareil",
+    "secret_one": "Secrets ouverts · {{count}} min",
+    "secret_many": "Secrets ouverts · {{count}} min",
+    "secret_other": "Secrets ouverts · {{count}} min",
+    "yubikey": "YubiKey ouverte",
+    "lockNow": "Verrouiller maintenant",
+    "locked": "Champs protégés verrouillés."
+  },
+  "file": {
+    "protect": "Protéger un fichier…",
+    "title": "Protéger un fichier",
+    "pick": "Choisir le fichier",
+    "label": "Fichier protégé",
+    "labelWithPreview": "Fichier protégé · {{preview}}",
+    "preview": "Aperçu",
+    "download": "Télécharger",
+    "previewAriaLabel": "Aperçu de {{name}}",
+    "noPreview": "Pas d'aperçu pour ce type de fichier : téléchargez-le.",
+    "unavailable": "Ce fichier protégé n'est pas disponible ici.",
+    "uploadFailed": "Le fichier protégé n'a pas pu être envoyé.",
+    "openFailed": "Le fichier protégé n'a pas pu être ouvert."
+  }
+}

@@ -30,6 +30,7 @@ import {
   utcStartOfMonth,
   utcStartOfWeekMonday,
 } from './calendarDate'
+import { cellClearValue } from '@/lib/crypto/protect'
 
 interface CalendarGridProps {
   entries: Block[]
@@ -859,7 +860,8 @@ function OverflowPill({
 function readEntryValue(entry: Block, propertyName: string): unknown {
   const values = entry.properties.values
   if (typeof values !== 'object' || values === null) return undefined
-  return (values as Record<string, unknown>)[propertyName]
+  // A protected date is placed by its clear hint (a date too).
+  return cellClearValue((values as Record<string, unknown>)[propertyName])
 }
 
 function formatCellLabel(date: Date, entryCount: number): string {

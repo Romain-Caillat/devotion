@@ -17,6 +17,7 @@ import {
 import {
   addProperty,
   deleteProperty,
+  setPropertyProtection,
   updatePropertyCalculation,
   updatePropertyOptions,
   updatePropertyTags,
@@ -42,6 +43,8 @@ import { SelectOptionsEditor } from './SelectOptionsEditor'
 import { RelationTargetPicker } from './RelationTargetPicker'
 import { FormulaField, RollupField, isRollupComplete } from './ComputedPropertyFields'
 import { databaseErrorText } from './errorText'
+import { ColumnProtectionField } from '@/features/protection/ColumnProtectionField'
+import { isProtectableType } from '@/features/protection/protectionText'
 import {
   behavioralTagTexts,
   decoratorTexts,
@@ -135,6 +138,9 @@ export function PropertyEditor({
   // compute-columns — definition of a Formula / Rollup column.
   const [formula, setFormula] = useState('')
   const [rollup, setRollup] = useState<RollupConfig | undefined>(undefined)
+  // access/enforce-encryption-tiers — create mode only; an existing
+  // column is raised from its own confirmed step.
+  const [protection, setProtection] = useState<'secret' | 'yubikey' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const submittingRef = useRef(false)
@@ -197,6 +203,7 @@ export function PropertyEditor({
       setRollup(undefined)
       setAdvancedOpen(false)
     }
+    setProtection(null)
     setError(null)
     // Only steal focus on a genuine open transition (false → true).
     if (justOpened) {
@@ -298,6 +305,10 @@ export function PropertyEditor({
         // endpoint. Empty option list → skip the second call.
         if (type === 'select' && options.length > 0) {
           updated = await updatePropertyOptions(collectionId, name.trim(), options)
+        }
+        // A new column has no value yet: it is raised straight away.
+        if (protection && isProtectableType(type)) {
+          updated = await setPropertyProtection(collectionId, name.trim(), protection)
         }
       }
       onPropertyAdded(updated)
@@ -500,6 +511,20 @@ export function PropertyEditor({
                 }}
               />
             )}
+            {isProtectableType(type) &&
+              (isEditMode ? (
+                <ColumnProtectionField
+                  type={type}
+                  existing={{
+                    collectionId,
+                    name: editingProperty.name,
+                    protection: editingProperty.protection,
+                    onUpdated: onPropertyAdded,
+                  }}
+                />
+              ) : (
+                <ColumnProtectionField type={type} value={protection} onChange={setProtection} />
+              ))}
             <details
               open={advancedOpen}
               onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}

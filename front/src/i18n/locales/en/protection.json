@@ -1,0 +1,89 @@
+{
+  "level": {
+    "ordinary": "Ordinary",
+    "secret": "Secret",
+    "yubikey": "YubiKey",
+    "ordinaryHint": "Readable by the server: search, calendars and AI use it.",
+    "secretHint": "Opens with Face ID, Touch ID or any of your passkeys.",
+    "yubikeyHint": "Opens only with a YubiKey present, every time.",
+    "yubikeyNeedsApp": "YubiKey fields open only in the installed app, not in the browser."
+  },
+  "value": {
+    "protectedAriaLabel": "{{label}}, protected ({{level}})",
+    "show": "Show",
+    "hide": "Hide",
+    "copy": "Copy",
+    "edit": "Edit",
+    "showAriaLabel": "Show {{label}}",
+    "hideAriaLabel": "Hide {{label}}",
+    "copyAriaLabel": "Copy {{label}} without showing it",
+    "editAriaLabel": "Edit {{label}}",
+    "empty": "Enter a protected value",
+    "copied": "Copied. The clipboard will be cleared in 60 seconds.",
+    "copyAgain": "Unlocking interrupted the copy. Click Copy again.",
+    "openInApp": "Open in the app",
+    "openInAppDetail": "This field is protected by YubiKey. Open it in the Devotion app installed on your Mac, with your YubiKey.",
+    "openFailed": "This field could not be opened.",
+    "saveFailed": "The protected value could not be saved."
+  },
+  "form": {
+    "protectTitle": "Protect this field",
+    "editTitle": "Edit the protected value",
+    "level": "Protection",
+    "value": "Value",
+    "preview": "Clear hint",
+    "previewHelp": "Visible without unlocking; search and reminders use only this. For example the last 4 digits, or the expiry date.",
+    "previewPlaceholder": "e.g. FR76 •••• 4521",
+    "firstKey": "This is your first field at this level: the passkey you are about to use becomes its key. Until a spare copy exists, only it will open it.",
+    "erasure": "The old readable value is erased from history and trash. ⚠️ Backups already made keep it until they expire.",
+    "submit": "Protect",
+    "save": "Save",
+    "working": "Encrypting…",
+    "valueRequired": "Enter the value to protect."
+  },
+  "menu": {
+    "protect": "Protect this field…",
+    "edit": "Edit the protected value…"
+  },
+  "column": {
+    "section": "Protection",
+    "help": "Every value in the column is encrypted on the device; the server reads only the hint.",
+    "notProtectable": "Only Text, Number and Date columns can be protected.",
+    "apply": "Apply",
+    "confirmTitle": "Protect the “{{name}}” column?",
+    "confirmBody": "Every readable value in this column will be encrypted on this device, then the column will refuse readable values.",
+    "lowerTitle": "Make the “{{name}}” column ordinary?",
+    "lowerBody": "New values will be readable by the server. Values already encrypted stay encrypted.",
+    "previewNone": "No hint",
+    "previewLast4": "Keep the last 4 characters as the hint",
+    "confirm": "Encrypt and protect",
+    "confirmLower": "Make ordinary",
+    "progress": "Encrypting: {{done}} of {{total}}…",
+    "done": "The “{{name}}” column is protected.",
+    "lowered": "The “{{name}}” column is ordinary again.",
+    "failed": "The column could not be protected. Values already encrypted stay encrypted; you can try again.",
+    "otherLevel": "A value in this column is protected at another level. Edit it first, then try again."
+  },
+  "lock": {
+    "ariaLabel": "Protected fields open on this device",
+    "secret_one": "Secrets open · {{count}} min",
+    "secret_other": "Secrets open · {{count}} min",
+    "yubikey": "YubiKey open",
+    "lockNow": "Lock now",
+    "locked": "Protected fields locked."
+  },
+  "file": {
+    "protect": "Protect a file…",
+    "title": "Protect a file",
+    "pick": "Choose the file",
+    "label": "Protected file",
+    "labelWithPreview": "Protected file · {{preview}}",
+    "preview": "Preview",
+    "download": "Download",
+    "previewAriaLabel": "Preview of {{name}}",
+    "noPreview": "No preview for this kind of file: download it.",
+    "unavailable": "This protected file is not available here.",
+    "uploadFailed": "The protected file could not be uploaded.",
+    "openFailed": "The protected file could not be opened."
+  }
+}

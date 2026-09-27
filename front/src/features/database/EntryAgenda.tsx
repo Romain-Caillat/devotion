@@ -17,6 +17,7 @@ import { formatUtcDayKey } from './calendarDate'
 import { EntryMenu } from './EntryMenu'
 import { ItemMenuItem } from '@/components/ui/item-menu'
 import type { EntryActions } from './useEntryActions'
+import { cellClearValue } from '@/lib/crypto/protect'
 
 export interface AgendaBucket {
   /** Stable key of the period an entry falls in (a day, a week…). */
@@ -106,10 +107,11 @@ export function EntryAgenda({
     const end = rangeEnd.getTime()
     for (const entry of entries) {
       const values = entry.properties.values
-      const raw =
+      const raw = cellClearValue(
         typeof values === 'object' && values !== null
           ? (values as Record<string, unknown>)[dateAxisProperty.name]
-          : undefined
+          : undefined,
+      )
       if (typeof raw !== 'string' || !raw) continue
       const parsed = parseISO(raw)
       if (!isValid(parsed)) continue

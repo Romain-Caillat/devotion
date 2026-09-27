@@ -19,6 +19,8 @@ import { useUploadFile } from '@/hooks/use-upload-file';
 import { useTranslation } from 'react-i18next';
 import type { ParseKeys, TFunction } from 'i18next';
 import { formatNumber } from '@/lib/format';
+import { ProtectFileDialog } from '@/features/protection/ProtectedFile';
+import { Lock } from 'lucide-react';
 
 const CONTENT: Record<
   string,
@@ -68,6 +70,9 @@ export const PlaceholderElement = withHOC(
     const isImage = element.mediaType === KEYS.img;
 
     const imageRef = React.useRef<HTMLImageElement>(null);
+    // access/enforce-encryption-tiers — "Protéger un fichier…".
+    const [protecting, setProtecting] = React.useState(false);
+    const { t: tp } = useTranslation('protection');
 
     const { openFilePicker } = useFilePicker({
       accept: currentContent.accept,
@@ -170,6 +175,30 @@ export const PlaceholderElement = withHOC(
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {element.mediaType === KEYS.file && !loading && (
+          <div contentEditable={false} className="mt-1">
+            <button
+              type="button"
+              onClick={() => setProtecting(true)}
+              className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted pointer-coarse:min-h-11"
+            >
+              <Lock className="size-3" aria-hidden="true" />
+              {tp('file.protect')}
+            </button>
+            <ProtectFileDialog
+              open={protecting}
+              onOpenChange={setProtecting}
+              nodeType={KEYS.file}
+              onUploaded={(node) => {
+                const path = editor.api.findPath(element);
+                if (!path) return;
+                editor.tf.removeNodes({ at: path });
+                editor.tf.insertNodes(node, { at: path });
+              }}
+            />
           </div>
         )}
 

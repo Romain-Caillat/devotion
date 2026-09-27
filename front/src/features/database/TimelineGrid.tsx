@@ -23,6 +23,7 @@ import {
 } from './calendarDate'
 import { TimelineBar } from './TimelineBar'
 import type { EntryActions } from './useEntryActions'
+import { cellClearValue } from '@/lib/crypto/protect'
 
 /**
  * Story 2.8 — Pure presentational + interactive grid for the
@@ -182,7 +183,8 @@ function tickLabel(d: Date, zoom: TimelineZoom): string {
 function readEntryValue(entry: Block, propertyName: string): unknown {
   const values = entry.properties.values
   if (typeof values !== 'object' || values === null) return undefined
-  return (values as Record<string, unknown>)[propertyName]
+  // A protected date is placed by its clear hint (a date too).
+  return cellClearValue((values as Record<string, unknown>)[propertyName])
 }
 
 interface PlacedBar {
