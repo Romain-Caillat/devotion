@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { BlockPlaceholderPlugin, Plate, usePlateEditor } from 'platejs/react';
 import { KEYS } from 'platejs';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +7,9 @@ import type { Value } from 'platejs';
 
 import { Editor, EditorContainer } from '@/components/ui/editor';
 import { flush, queueSave, serializeField } from '@/lib/saveQueue';
-import { DevotionEditorKit } from './plate-editor-kit';
+import { DevotionEditorKit, EmbeddedEditorKit } from './plate-editor-kit';
+import { registerEditorFlush } from './editorFlush';
+import { EmbedAncestryContext, useEmbedAncestry } from '@/components/editor/embed-ancestry';
 import { YjsPlugin, createLiveProvider } from './CollabKit';
 import { LiveSession, type LiveMode } from './liveSession';
 import { contentSaveMode } from '@/lib/liveBody';
@@ -50,10 +52,16 @@ interface PlateEditorProps {
    * Plate's `readOnly` so no editing affordance is reachable.
    */
   readOnly?: boolean;
+  /**
+   * editor/embed-editable-pages — this editor shows another page's body
+   * inside a page (an embedded page): compact, no block drag and drop,
+   * and it never takes the focus by itself.
+   */
+  embedded?: boolean;
 }
 
 export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
-  function PlateEditor({ pageId, initialContent, readOnly = false }, ref) {
+  function PlateEditor({ pageId, initialContent, readOnly = false, embedded = false }, ref) {
     const lastSavedRef = useRef<string>('');
 
     // YjsPlugin is disabled in tests (Vitest / jsdom): setting up a real
@@ -81,8 +89,12 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
         if (sessionRef.current === session) change()
       })
     }
+    // Each editor has its own id, so what follows the focused editor
+    // (toolbars, menus) never mixes a page with a page embedded in it.
+    const editorId = `page-${pageId}-${useId()}`
     const editor = usePlateEditor({
-      plugins: DevotionEditorKit,
+      id: editorId,
+      plugins: embedded ? EmbeddedEditorKit : DevotionEditorKit,
       value: initialContent && initialContent.length > 0 ? initialContent : EMPTY_VALUE,
     });
     // databases/embed-linked-views — a pasted or duplicated linked view
@@ -126,7 +138,8 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
               id: pageId,
               autoConnect: false,
               value: null,
-              autoSelect: 'end',
+              // An embedded page must not pull the caret into itself.
+              autoSelect: embedded ? undefined : 'end',
             })
           } catch (err) {
             console.error('[collab] YjsPlugin init failed:', err)
@@ -154,6 +167,21 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [pageId])
+
+    const flushSave = async () => {
+      if (saveModeRef.current === 'none') return
+      const session = sessionRef.current
+      if (session && (await session.whenSettled()) === 'live') {
+        // Offline, the edits are kept locally and sent later.
+        await session.flush()
+        return
+      }
+      const value = editor.children as Value
+      if (JSON.stringify(value) !== lastSavedRef.current) {
+        queueContent(value)
+      }
+      await flush(pageId, 'content')
+    }
 
     useImperativeHandle(ref, () => ({
       serializeMarkdown: () => {
@@ -193,21 +221,24 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
             children: true,
           })
         }),
-      flushSave: async () => {
-        if (saveModeRef.current === 'none') return
-        const session = sessionRef.current
-        if (session && (await session.whenSettled()) === 'live') {
-          // Offline, the edits are kept locally and sent later.
-          await session.flush()
-          return
-        }
-        const value = editor.children as Value
-        if (JSON.stringify(value) !== lastSavedRef.current) {
-          queueContent(value)
-        }
-        await flush(pageId, 'content')
-      },
+      flushSave,
     }))
+
+    // Slash commands find this editor's flush from the editor itself
+    // (it may be an embedded page's, see `editorFlush`).
+    const flushSaveRef = useRef(flushSave)
+    flushSaveRef.current = flushSave
+    useEffect(() => registerEditorFlush(editor, () => flushSaveRef.current()), [editor])
+
+    // The pages around this body, for the embedded pages inside it.
+    const ancestry = useEmbedAncestry()
+    const ancestryValue = useMemo(
+      () => ({
+        pageIds: [...ancestry.pageIds, pageId],
+        readOnly: embedded ? ancestry.readOnly : readOnly,
+      }),
+      [ancestry, pageId, embedded, readOnly],
+    )
 
     // Saves go through the shared queue: its timer outlives this
     // component, so switching pages never drops the last keystrokes.
@@ -253,6 +284,7 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
 
     return (
       // Uploads in the body are served at addresses signed for this page.
+      <EmbedAncestryContext.Provider value={ancestryValue}>
       <FileScopeProvider blockId={pageId}>
       <Plate editor={editor} onChange={handleChange}>
         {/*
@@ -266,13 +298,13 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
         */}
         <EditorContainer style={{ contain: 'layout paint' }}>
           {connecting && (
-            <p role="status" className="px-4 pt-4 text-xs text-muted-foreground md:px-16">
+            <p role="status" className={embedded ? 'px-3 pt-2 text-xs text-muted-foreground' : 'px-4 pt-4 text-xs text-muted-foreground md:px-16'}>
               {t('plateEditor.connecting')}
             </p>
           )}
           <Editor
             variant="none"
-            className="size-full px-4 pt-4 pb-72 text-base md:px-16"
+            className={embedded ? 'size-full px-3 py-2 text-base' : 'size-full px-4 pt-4 pb-72 text-base md:px-16'}
             aria-label={t('plateEditor.ariaLabel')}
             aria-busy={connecting || undefined}
             readOnly={readOnly || connecting}
@@ -284,6 +316,7 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
         </EditorContainer>
       </Plate>
       </FileScopeProvider>
+      </EmbedAncestryContext.Provider>
     );
   },
 );

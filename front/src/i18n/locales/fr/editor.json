@@ -42,7 +42,7 @@
       "embed": "Contenu intégré",
       "table": "Tableau",
       "columns": "Colonnes",
-      "syncedBlock": "Bloc synchronisé",
+      "embeddedPage": "Page intégrée",
       "templateButton": "Bouton de modèle"
     }
   },
@@ -301,11 +301,20 @@
     "copyLink": "Copier le lien",
     "openInNewTab": "Ouvrir dans un nouvel onglet"
   },
-  "synced": {
-    "loadFailed": "Impossible de charger la source",
-    "loading": "Chargement du bloc synchronisé…",
-    "from": "Synchronisé depuis",
-    "refresh": "Actualiser"
+  "embeddedPage": {
+    "loading": "Chargement de la page intégrée…",
+    "loadFailed": "Impossible de charger la page intégrée",
+    "titleBar": "Page intégrée : {{title}}",
+    "body": "Contenu de la page intégrée {{title}}",
+    "open": "Ouvrir",
+    "collapse": "Replier",
+    "expand": "Déplier",
+    "changePage": "Changer de page",
+    "remove": "Retirer",
+    "readOnly": "Lecture seule",
+    "cycle": "Cette page est déjà affichée autour de ce bloc. Ouvrez-la pour la lire.",
+    "tooDeep": "Page intégrée dans une page intégrée. Ouvrez-la pour la lire.",
+    "pickerPlaceholder": "Choisir la page à intégrer…"
   },
   "templateButton": {
     "defaultLabel": "Insérer le modèle",

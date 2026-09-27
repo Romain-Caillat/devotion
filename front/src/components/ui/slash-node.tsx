@@ -106,9 +106,10 @@ function withDefaultInsert(item: GroupItemInput): GroupItem {
 
 /**
  * The block the page picker inserts once a page is chosen: a plain link
- * (`page_link`) or a synced block mirroring the source (`synced_block`).
+ * (`page_link`), the page itself shown and edited in place
+ * (`embedded_page`), or a database view (`linked_view`).
  */
-export type PagePickerKind = 'page_link' | 'synced_block' | 'linked_view';
+export type PagePickerKind = 'page_link' | 'embedded_page' | 'linked_view';
 
 function openPagePicker(editor: PlateEditor, kind: PagePickerKind) {
   // Delay to let the slash menu close first
@@ -347,10 +348,10 @@ const groups: Group[] = [
     items: withDefaultInserts([
       {
         icon: <RefreshCwIcon />,
-        keywords: ['synced', 'sync', 'mirror', 'reference', 'bloc synchronisé', 'synchronisé', 'miroir'],
-        labelKey: 'slash.items.syncedBlock',
-        value: 'synced_block',
-        onSelect: (editor: PlateEditor) => openPagePicker(editor, 'synced_block'),
+        keywords: ['embed', 'embedded page', 'synced', 'sync', 'mirror', 'page intégrée', 'intégrer', 'synchronisé', 'miroir'],
+        labelKey: 'slash.items.embeddedPage',
+        value: 'embedded_page',
+        onSelect: (editor: PlateEditor) => openPagePicker(editor, 'embedded_page'),
       },
       {
         icon: <CopyIcon />,

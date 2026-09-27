@@ -28,6 +28,7 @@ import {
 import { toast } from 'sonner';
 import { useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
+import { LinkedViewPlugin } from '@/components/editor/plugins/linked-view-kit';
 
 type Value = 'askAI' | null;
 
@@ -63,7 +64,9 @@ export function BlockContextMenu({ children }: { children: React.ReactNode }) {
   const readOnly = useEditorReadOnly();
   const openId = usePluginOption(BlockMenuPlugin, 'openId');
   const isOpen = openId === BLOCK_CONTEXT_MENU_ID;
-  const { id: pageId } = useParams<{ id: string }>();
+  // The page this body belongs to (an embedded page's own, inside one).
+  const { id: routeId } = useParams<{ id: string }>();
+  const pageId = usePluginOption(LinkedViewPlugin, 'hostPageId') ?? routeId;
 
   const handleCopyBlockLink = React.useCallback(() => {
     const nodes = editor

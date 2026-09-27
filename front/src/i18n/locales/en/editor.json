@@ -42,7 +42,7 @@
       "embed": "Embed",
       "table": "Table",
       "columns": "Columns",
-      "syncedBlock": "Synced block",
+      "embeddedPage": "Embedded page",
       "templateButton": "Template button"
     }
   },
@@ -301,11 +301,20 @@
     "copyLink": "Copy link",
     "openInNewTab": "Open in new tab"
   },
-  "synced": {
-    "loadFailed": "Failed to load source",
-    "loading": "Loading synced block…",
-    "from": "Synced from",
-    "refresh": "Refresh"
+  "embeddedPage": {
+    "loading": "Loading embedded page…",
+    "loadFailed": "Could not load the embedded page",
+    "titleBar": "Embedded page: {{title}}",
+    "body": "Content of the embedded page {{title}}",
+    "open": "Open",
+    "collapse": "Collapse",
+    "expand": "Expand",
+    "changePage": "Change page",
+    "remove": "Remove",
+    "readOnly": "Read only",
+    "cycle": "This page is already shown around this block. Open it to read it.",
+    "tooDeep": "Page embedded in an embedded page. Open it to read it.",
+    "pickerPlaceholder": "Pick the page to embed…"
   },
   "templateButton": {
     "defaultLabel": "Insert template",

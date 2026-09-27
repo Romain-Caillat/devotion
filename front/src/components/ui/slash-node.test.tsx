@@ -57,7 +57,8 @@ describe('slash menu — search', () => {
     ['fichier', 'File'],
     ['base de données', 'Database'],
     ['sous-page', 'New sub-page'],
-    ['synchro', 'Synced block'],
+    ['synchro', 'Embedded page'],
+    ['intégrée', 'Embedded page'],
     ['modèle', 'Template button'],
     ['template', 'Template button'],
     ['vue liée', 'Linked view'],
@@ -99,14 +100,14 @@ describe('slash menu — every built block type is reachable', () => {
     return (listener.mock.calls[0][0] as CustomEvent).detail
   }
 
-  it('offers the synced block and the template button', () => {
+  it('offers the embedded page and the template button', () => {
     const values = groups.flatMap((g) => g.items.map((i) => i.value))
-    expect(values).toContain('synced_block')
+    expect(values).toContain('embedded_page')
     expect(values).toContain('template_button')
   })
 
-  it('synced block opens the page picker in synced mode', () => {
-    expect(openPicker('synced_block').kind).toBe('synced_block')
+  it('embedded page opens the page picker in embed mode', () => {
+    expect(openPicker('embedded_page').kind).toBe('embedded_page')
   })
 
   it('link to page keeps opening the picker in link mode', () => {

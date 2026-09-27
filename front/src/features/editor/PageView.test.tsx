@@ -254,4 +254,20 @@ describe('PageView', () => {
     )
     expect(onPageCreated).toHaveBeenCalledWith(createdCollection)
   })
+  // editor/embed-editable-pages
+  it('a database made from an embedded page belongs to that page, not the one open', async () => {
+    mockCreateDatabase.mockResolvedValue({ id: 'collection-2', type: 'collection', properties: {} })
+    renderPageView()
+    await screen.findByDisplayValue('My Test Page')
+    const insertNodes = vi.fn()
+    // The editor of the embedded page answers with its own page.
+    const embeddedEditor = { tf: { insertNodes }, getOption: () => 'embedded-page' }
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent('devotion:create-database', { detail: { editor: embeddedEditor } }),
+      )
+    })
+    await waitFor(() => expect(mockCreateDatabase).toHaveBeenCalledWith('embedded-page'))
+    expect(insertNodes).toHaveBeenCalled()
+  })
 })
