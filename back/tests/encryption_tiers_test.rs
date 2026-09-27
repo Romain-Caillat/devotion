@@ -210,20 +210,34 @@ const SALT: &str = "cHJmLXNhbHQtMzItYnl0ZXMtLS0tLS0tLS0tLS0tLS0";
 const IV: &str = "AAECAwQFBgcICQoL";
 const WRAPPED: &str = "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3";
 
-fn passkey_copy(level: &str, authenticator: &str, key_id: &str, version: i32, proof: Value) -> Value {
+const SALT_2: &str = "c2Vjb25kLXNhbHQtMzItYnl0ZXMtLS0tLS0tLS0tLS0";
+
+fn pk(level: &str, authenticator: &str, key_id: &str, version: i32) -> Value {
     json!({
         "level": level, "keyVersion": version, "keyId": key_id,
         "wrapper": { "kind": "passkey", "authenticator": authenticator },
-        "alg": "A256GCM", "salt": SALT, "iv": IV, "ct": WRAPPED, "stepUp": proof,
+        "alg": "A256GCM", "salt": SALT, "iv": IV, "ct": WRAPPED,
     })
 }
 
-fn card_copy(level: &str, proof: Value) -> Value {
+fn card(level: &str) -> Value {
     json!({
         "level": level, "keyVersion": 1, "keyId": KEY_ID,
         "wrapper": { "kind": "recovery", "kdf": { "alg": "argon2id", "m": 65536, "t": 3, "p": 1 } },
-        "alg": "A256GCM", "salt": SALT, "iv": IV, "ct": WRAPPED, "stepUp": proof,
+        "alg": "A256GCM", "salt": SALT, "iv": IV, "ct": WRAPPED,
     })
+}
+
+fn batch(copies: Vec<Value>, proof: Value) -> Value {
+    json!({ "copies": copies, "stepUp": proof })
+}
+
+fn passkey_copy(level: &str, authenticator: &str, key_id: &str, version: i32, proof: Value) -> Value {
+    batch(vec![pk(level, authenticator, key_id, version)], proof)
+}
+
+fn card_copy(level: &str, proof: Value) -> Value {
+    batch(vec![card(level)], proof)
 }
 
 fn envelope(level: &str, preview: Option<Value>) -> Value {
@@ -255,7 +269,7 @@ async fn a_key_copy_takes_a_step_up_and_is_bound_to_the_passkey_that_signed() {
     let proof = step_up(&env, &mut p, "manage_keys").await;
     let r = call(&env, As::User(&p.token), "POST", "/api/keys", Some(passkey_copy("secret", "platform", KEY_ID, 1, proof))).await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
-    let copy = &r.body["data"];
+    let copy = &r.body["data"][0];
     let passkeys = call(&env, As::User(&p.token), "GET", "/api/passkeys", None).await;
     assert_eq!(copy["passkeyId"], passkeys.body["data"][0]["id"], "bound to the signer");
     assert!(copy["credentialId"].is_string(), "the client needs it to ask for the PRF");
@@ -297,7 +311,7 @@ async fn the_model_limits_who_wraps_which_key() {
     // A weak KDF on the card is refused before any gesture is spent.
     let proof = step_up(&env, &mut p, "manage_keys").await;
     let mut weak = card_copy("secret", proof);
-    weak["wrapper"]["kdf"]["m"] = json!(1024);
+    weak["copies"][0]["wrapper"]["kdf"]["m"] = json!(1024);
     let r = call(&env, As::User(&p.token), "POST", "/api/keys", Some(weak)).await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
 }
@@ -308,7 +322,7 @@ async fn the_last_copy_of_a_key_cannot_be_removed_and_nobody_else_reaches_them()
     let mut p = person(&env).await;
     let proof = step_up(&env, &mut p, "manage_keys").await;
     let r = call(&env, As::User(&p.token), "POST", "/api/keys", Some(passkey_copy("secret", "platform", KEY_ID, 1, proof))).await;
-    let first: Uuid = r.body["data"]["id"].as_str().unwrap().parse().unwrap();
+    let first: Uuid = r.body["data"][0]["id"].as_str().unwrap().parse().unwrap();
 
     let proof = step_up(&env, &mut p, "manage_keys").await;
     let r = call(&env, As::User(&p.token), "DELETE", &format!("/api/keys/{first}"), Some(json!({ "stepUp": proof }))).await;
@@ -343,7 +357,7 @@ async fn deleting_a_passkey_that_holds_the_last_copy_is_refused() {
     let proof = step_up(&env, &mut p, "manage_keys").await;
     let r = call(&env, As::User(&p.token), "POST", "/api/keys", Some(passkey_copy("secret", "platform", KEY_ID, 1, proof))).await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
-    let holder: Uuid = r.body["data"]["passkeyId"].as_str().unwrap().parse().unwrap();
+    let holder: Uuid = r.body["data"][0]["passkeyId"].as_str().unwrap().parse().unwrap();
     let list = call(&env, As::User(&p.token), "GET", "/api/passkeys", None).await;
     let other: Uuid = list.body["data"]
         .as_array()
@@ -358,6 +372,70 @@ async fn deleting_a_passkey_that_holds_the_last_copy_is_refused() {
     assert_eq!(r.body["error"]["code"], "LAST_KEY_COPY");
     let r = call(&env, As::User(&p.token), "DELETE", &format!("/api/passkeys/{other}"), None).await;
     assert_eq!(r.status, StatusCode::NO_CONTENT, "a passkey without copies still goes: {}", r.body);
+}
+
+#[tokio::test]
+async fn one_step_up_wraps_both_levels_for_the_signer_or_nothing() {
+    let Some(env) = setup().await else { return };
+    let mut p = person(&env).await;
+    const YK_ID: &str = "eXViaWtleS1rZXktaWQtMT";
+    let mut yk = pk("yubikey", "security-key", YK_ID, 1);
+
+    // One salt for both levels would let one PRF output derive both
+    // wrapping keys: refused, before the gesture is spent.
+    let proof = step_up(&env, &mut p, "manage_keys").await;
+    let r = call(&env, As::User(&p.token), "POST", "/api/keys",
+        Some(batch(vec![pk("secret", "security-key", KEY_ID, 1), yk.clone()], proof.clone()))).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+
+    yk["salt"] = json!(SALT_2);
+    let r = call(&env, As::User(&p.token), "POST", "/api/keys",
+        Some(batch(vec![pk("secret", "security-key", KEY_ID, 1), yk.clone()], proof))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let copies = r.body["data"].as_array().unwrap();
+    assert_eq!(copies.len(), 2);
+    assert_eq!(copies[0]["passkeyId"], copies[1]["passkeyId"], "both bound to the one signer");
+
+    // A batch where one copy is refused stores none of it: the signer
+    // already holds the Secret copy, so the new YubiKey-level one (another
+    // version, would be accepted alone) must not land either.
+    let proof = step_up(&env, &mut p, "manage_keys").await;
+    let mut yk2 = pk("yubikey", "security-key", "eXViaWtleS1rZXktaWQtMj", 2);
+    yk2["salt"] = json!(SALT_2);
+    let r = call(&env, As::User(&p.token), "POST", "/api/keys",
+        Some(batch(vec![yk2, pk("secret", "security-key", KEY_ID, 1)], proof))).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    assert_eq!(r.body["error"]["code"], "KEY_COPY_EXISTS");
+    let r = call(&env, As::User(&p.token), "GET", "/api/keys", None).await;
+    assert_eq!(r.body["data"].as_array().unwrap().len(), 2, "nothing half-stored");
+}
+
+#[tokio::test]
+async fn a_new_recovery_card_replaces_the_old_one() {
+    let Some(env) = setup().await else { return };
+    let mut p = person(&env).await;
+    let proof = step_up(&env, &mut p, "manage_keys").await;
+    let r = call(&env, As::User(&p.token), "POST", "/api/keys", Some(passkey_copy("secret", "platform", KEY_ID, 1, proof))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+
+    let proof = step_up(&env, &mut p, "manage_keys").await;
+    let r = call(&env, As::User(&p.token), "POST", "/api/keys", Some(card_copy("secret", proof))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let old = r.body["data"][0]["id"].clone();
+
+    let proof = step_up(&env, &mut p, "manage_keys").await;
+    let mut regenerated = card("secret");
+    regenerated["salt"] = json!(SALT_2);
+    let r = call(&env, As::User(&p.token), "POST", "/api/keys", Some(batch(vec![regenerated], proof))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let new = r.body["data"][0]["id"].clone();
+
+    let r = call(&env, As::User(&p.token), "GET", "/api/keys", None).await;
+    let cards: Vec<&Value> = r.body["data"].as_array().unwrap().iter().filter(|c| c["wrapper"] == "recovery").collect();
+    assert_eq!(cards.len(), 1, "one card at a time: {}", r.body);
+    assert_eq!(cards[0]["id"], new);
+    assert_eq!(cards[0]["salt"], SALT_2);
+    assert_ne!(cards[0]["id"], old);
 }
 
 // ------------------------------------------------------------ values
