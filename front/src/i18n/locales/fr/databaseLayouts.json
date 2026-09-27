@@ -1,1 +1,45 @@
-{}
+{
+  "shared": {
+    "schemaMalformed": "Le schéma de cette base est illisible : {{message}}",
+    "entryCount_one": "{{count}} entrée",
+    "entryCount_many": "{{count}} d'entrées",
+    "entryCount_other": "{{count}} entrées",
+    "loadEntriesFailed": "Impossible de charger les entrées",
+    "saveViewFailed": "Impossible d'enregistrer les réglages de la vue",
+    "createEntryFailed": "Impossible de créer l'entrée",
+    "moveCancelled": "Déplacement annulé, « {{title}} » reprend sa date d'origine",
+    "today": "Aujourd'hui",
+    "openEntry": "Ouvrir {{title}}",
+    "checkedValue": "{{name}} : oui"
+  },
+  "calendar": {
+    "region": "Vue calendrier",
+    "previousMonth": "Mois précédent",
+    "nextMonth": "Mois suivant",
+    "createdOn": "Entrée créée le {{date}}",
+    "movedToMonth": "Affichage de {{month}}",
+    "movedEntry": "Entrée « {{title}} » déplacée au {{date}}",
+    "rescheduleFailed": "Impossible de changer la date de l'entrée",
+    "newEntryOn": "Nouvelle entrée le {{date}}",
+    "emptyMonth": "Aucune entrée ce mois-ci",
+    "loading": "Chargement des entrées du calendrier",
+    "empty": {
+      "title": "Le calendrier a besoin d'une colonne Date. En ajouter une ?",
+      "hint": "Le calendrier range les entrées sur une grille mensuelle, d'après une propriété Date."
+    },
+    "grid": {
+      "label": "Calendrier de {{month}}",
+      "addEntryOn": "Ajouter une entrée le {{date}}",
+      "showMore_one": "Afficher {{count}} autre entrée du {{date}}",
+      "showMore_many": "Afficher {{count}} autres entrées du {{date}}",
+      "showMore_other": "Afficher {{count}} autres entrées du {{date}}",
+      "moreCount_one": "+ {{count}} autre",
+      "moreCount_many": "+ {{count}} autres",
+      "moreCount_other": "+ {{count}} autres",
+      "cellLabelEmpty": "{{date}}, aucune entrée",
+      "cellLabel_one": "{{date}}, {{count}} entrée",
+      "cellLabel_many": "{{date}}, {{count}} d'entrées",
+      "cellLabel_other": "{{date}}, {{count}} entrées"
+    }
+  }
+}

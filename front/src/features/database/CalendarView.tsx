@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react'
 import { isValid, parseISO } from 'date-fns'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
 import {
   createEntry,
   listFilteredCollectionEntries,
@@ -19,7 +21,8 @@ import {
   type Property,
   type ViewConfig,
 } from '@/lib/types'
-import { blockTitle, errorMessage } from '@/lib/utils'
+import { blockTitle } from '@/lib/utils'
+import { layoutErrorMessage } from './layoutErrors'
 import { Skeleton } from '@/components/ui/skeleton'
 import { parseSchema, rollupSourceIds } from './schema'
 import { DatabaseHeader } from './DatabaseHeader'
@@ -92,6 +95,7 @@ export function CalendarView({
   embedded = false,
   titleAction,
 }: CalendarViewProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
     [collection.properties],
@@ -158,7 +162,7 @@ export function CalendarView({
     } catch (err) {
       if (!mountedRef.current) return
       if (seq !== refetchSeq.current) return
-      const msg = errorMessage(err, 'Failed to load entries')
+      const msg = layoutErrorMessage(err, i18n.t('databaseLayouts:shared.loadEntriesFailed'))
       setEntriesError(msg)
       // Persistent toast (no auto-dismiss) so the user always knows
       // something went wrong even if the inline alert is scrolled
@@ -214,7 +218,7 @@ export function CalendarView({
           localDirty.current = false
         })
         .catch((err) => {
-          toast.error(errorMessage(err, 'Failed to save view config'), {
+          toast.error(layoutErrorMessage(err, i18n.t('databaseLayouts:shared.saveViewFailed')), {
             id: 'view-config-error',
           })
         })
@@ -230,7 +234,7 @@ export function CalendarView({
         role="alert"
         className="flex flex-1 items-center justify-center text-sm text-destructive"
       >
-        <p>Database schema is malformed: {schemaResult.message}</p>
+        <p>{t('shared.schemaMalformed', { message: schemaResult.message })}</p>
       </div>
     )
   }
@@ -297,7 +301,7 @@ export function CalendarView({
     refetchSeq.current++
     setEntries((prev) => [...prev, placeholder])
     setAnnouncement(
-      `Created entry on ${formatUtcDate(utcMidnight, 'd MMMM yyyy')}`,
+      t('calendar.createdOn', { date: formatUtcDate(utcMidnight, 'd MMMM yyyy') }),
     )
     try {
       const created = await createEntry(collection.id, {
@@ -320,13 +324,13 @@ export function CalendarView({
       // Rollback the placeholder on failure.
       setEntries((prev) => prev.filter((e) => e.id !== tempId))
       localDirty.current = false
-      toast.error(errorMessage(err, 'Failed to create entry'))
+      toast.error(layoutErrorMessage(err, t('shared.createEntryFailed')))
     }
   }
 
   const goToMonth = (next: Date) => {
     setCurrentMonth(next)
-    setAnnouncement(`Moved to ${formatUtcDate(next, 'LLLL yyyy')}`)
+    setAnnouncement(t('calendar.movedToMonth', { month: formatUtcDate(next, 'LLLL yyyy') }))
   }
 
   const handleChipClick = (entryId: string) => {
@@ -408,9 +412,9 @@ export function CalendarView({
       ),
     )
     localDirty.current = true
-    const title = blockTitle(target, 'Untitled')
+    const title = blockTitle(target, t('common:untitled'))
     const newDateLabel = formatUtcDate(parsedNew, 'd MMMM yyyy')
-    setAnnouncement(`Moved ${title} to ${newDateLabel}`)
+    setAnnouncement(t('calendar.movedEntry', { title, date: newDateLabel }))
     updateEntryValues(entryId, {
       [dateAxisProperty.name]: newIso,
     } satisfies EntryValues)
@@ -438,8 +442,8 @@ export function CalendarView({
         // deleted on success or on this catch path itself).
         if (snapshot) setEntries(snapshot)
         localDirty.current = false
-        setAnnouncement(`Move cancelled, ${title} returned`)
-        toast.error(errorMessage(err, 'Failed to reschedule entry'))
+        setAnnouncement(t('shared.moveCancelled', { title }))
+        toast.error(layoutErrorMessage(err, t('calendar.rescheduleFailed')))
       })
   }
 
@@ -489,7 +493,7 @@ export function CalendarView({
             }
           />
         ) : (
-          <section role="region" aria-label="Calendar view">
+          <section role="region" aria-label={t('calendar.region')}>
             {/* Wraps on a narrow screen; the navigation buttons stay
                 grouped at the right edge of whichever line they land on. */}
             <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -498,11 +502,7 @@ export function CalendarView({
                   {monthLabel}
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  {entries.length === 0
-                    ? '0 entries'
-                    : entries.length === 1
-                      ? '1 entry'
-                      : `${entries.length} entries`}
+                  {t('shared.entryCount', { count: entries.length })}
                 </p>
               </div>
               <div data-testid="calendar-month-nav" className="ml-auto flex shrink-0 items-center gap-1">
@@ -511,12 +511,12 @@ export function CalendarView({
                   onClick={() => goToMonth(utcStartOfCurrentMonth())}
                   className="rounded border border-border bg-background px-2.5 py-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  Today
+                  {t('shared.today')}
                 </button>
                 <button
                   type="button"
                   onClick={() => goToMonth(utcAddMonths(currentMonth, -1))}
-                  aria-label="Previous month"
+                  aria-label={t('calendar.previousMonth')}
                   className="rounded border border-border bg-background p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <ChevronLeft className="h-4 w-4" aria-hidden />
@@ -524,7 +524,7 @@ export function CalendarView({
                 <button
                   type="button"
                   onClick={() => goToMonth(utcAddMonths(currentMonth, 1))}
-                  aria-label="Next month"
+                  aria-label={t('calendar.nextMonth')}
                   className="rounded border border-border bg-background p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <ChevronRight className="h-4 w-4" aria-hidden />
@@ -549,8 +549,10 @@ export function CalendarView({
                     ? undefined
                     : () => void handleCellClick(defaultCreateDay(currentMonth))
                 }
-                createLabel={`New entry on ${formatUtcDate(defaultCreateDay(currentMonth), 'd MMMM')}`}
-                emptyLabel="No entries this month"
+                createLabel={t('calendar.newEntryOn', {
+                  date: formatUtcDate(defaultCreateDay(currentMonth), 'd MMMM'),
+                })}
+                emptyLabel={t('calendar.emptyMonth')}
                 onReschedule={readOnly ? undefined : handleChipDrop}
                 actions={entryActions}
               />
@@ -590,7 +592,7 @@ export function CalendarView({
               }}
               className="rounded-md border border-destructive/40 px-2 py-1 text-xs text-destructive hover:bg-destructive/20 focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              Retry
+              {t('common:actions.retry')}
             </button>
           </div>
         )}
@@ -630,15 +632,16 @@ function CalendarEmptyState({
   schema,
   onPropertyAdded,
 }: CalendarEmptyStateProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   return (
     <div className="mt-4 flex flex-col items-center justify-center gap-3 rounded border border-dashed border-border px-6 py-10 text-center">
       <CalendarIcon size={32} aria-hidden className="text-muted-foreground" />
       <div>
         <p className="text-sm font-medium text-foreground">
-          Calendar needs a Date column — Add one?
+          {t('calendar.empty.title')}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Calendar renders entries on a month grid based on a Date property.
+          {t('calendar.empty.hint')}
         </p>
       </div>
       <PropertyEditor
@@ -651,11 +654,12 @@ function CalendarEmptyState({
 }
 
 function CalendarSkeleton() {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   return (
     <div
       role="status"
       aria-busy="true"
-      aria-label="Loading calendar entries"
+      aria-label={t('calendar.loading')}
       className="rounded border border-border"
     >
       <div className="grid grid-cols-7 border-b border-border bg-muted/30">

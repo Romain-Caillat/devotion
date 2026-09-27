@@ -259,7 +259,7 @@ describe('CalendarView', () => {
     const cells = await screen.findAllByRole('gridcell')
     const targetCell = cells.find(
       (c) =>
-        /22 avril 2026/i.test(c.getAttribute('aria-label') ?? '') &&
+        /22 April 2026/i.test(c.getAttribute('aria-label') ?? '') &&
         /no entries/i.test(c.getAttribute('aria-label') ?? ''),
     )
     expect(targetCell).toBeDefined()
@@ -311,12 +311,12 @@ describe('CalendarView', () => {
     fireEvent.click(screen.getByLabelText('Next month'))
     expect(screen.getByRole('grid')).toHaveAttribute(
       'aria-label',
-      expect.stringMatching(/juin 2026/i),
+      expect.stringMatching(/June 2026/i),
     )
     fireEvent.click(screen.getByRole('button', { name: 'Today' }))
     expect(screen.getByRole('grid')).toHaveAttribute(
       'aria-label',
-      expect.stringMatching(/avril 2026/i),
+      expect.stringMatching(/April 2026/i),
     )
   })
 
@@ -507,7 +507,7 @@ describe('CalendarView on a phone', () => {
     // Date order, one heading per day, other months left out.
     const late = screen.getByRole('button', { name: /Dentist/ })
     expect(early.compareDocumentPosition(late) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.getByRole('region', { name: /2 avril/i })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: /2 April/i })).toBeInTheDocument()
     expect(screen.queryByText('Holidays')).not.toBeInTheDocument()
     expect(screen.queryByText('Someday')).not.toBeInTheDocument()
 
@@ -546,7 +546,7 @@ describe('CalendarView on a phone', () => {
       ),
     )
     expect(await screen.findByText('No entries this month')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'New entry on 15 avril' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New entry on 15 April' }))
     await waitFor(() =>
       expect(createEntry).toHaveBeenCalledWith('collection-uuid-1', {
         values: { Due: '2026-04-15T00:00:00Z' },

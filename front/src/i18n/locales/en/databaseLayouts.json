@@ -1,1 +1,41 @@
-{}
+{
+  "shared": {
+    "schemaMalformed": "Database schema is malformed: {{message}}",
+    "entryCount_one": "{{count}} entry",
+    "entryCount_other": "{{count}} entries",
+    "loadEntriesFailed": "Failed to load entries",
+    "saveViewFailed": "Failed to save view config",
+    "createEntryFailed": "Failed to create entry",
+    "moveCancelled": "Move cancelled, {{title}} returned",
+    "today": "Today",
+    "openEntry": "Open {{title}}",
+    "checkedValue": "{{name}}: yes"
+  },
+  "calendar": {
+    "region": "Calendar view",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month",
+    "createdOn": "Created entry on {{date}}",
+    "movedToMonth": "Moved to {{month}}",
+    "movedEntry": "Moved {{title}} to {{date}}",
+    "rescheduleFailed": "Failed to reschedule entry",
+    "newEntryOn": "New entry on {{date}}",
+    "emptyMonth": "No entries this month",
+    "loading": "Loading calendar entries",
+    "empty": {
+      "title": "Calendar needs a Date column — Add one?",
+      "hint": "Calendar renders entries on a month grid based on a Date property."
+    },
+    "grid": {
+      "label": "Calendar for {{month}}",
+      "addEntryOn": "Add entry on {{date}}",
+      "showMore_one": "Show {{count}} more on {{date}}",
+      "showMore_other": "Show {{count}} more on {{date}}",
+      "moreCount_one": "+ {{count}} more",
+      "moreCount_other": "+ {{count}} more",
+      "cellLabelEmpty": "{{date}}, no entries",
+      "cellLabel_one": "{{date}}, {{count}} entry",
+      "cellLabel_other": "{{date}}, {{count}} entries"
+    }
+  }
+}

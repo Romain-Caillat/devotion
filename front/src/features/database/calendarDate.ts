@@ -1,5 +1,5 @@
 import { format } from 'date-fns'
-import { fr } from 'date-fns/locale'
+import { dateFnsLocale } from '@/lib/format'
 
 /**
  * UTC helpers shared by `<CalendarView>` and `<CalendarGrid>`.
@@ -112,5 +112,5 @@ export function formatUtcDate(d: Date, pattern: string): string {
     0,
     0,
   )
-  return format(local, pattern, { locale: fr })
+  return format(local, pattern, { locale: dateFnsLocale() })
 }

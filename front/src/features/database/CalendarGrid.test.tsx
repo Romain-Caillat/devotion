@@ -162,7 +162,7 @@ describe('CalendarGrid', () => {
     const cells = screen.getAllByRole('gridcell')
     // Find a known-empty mid-month cell — April 22 (index in grid: row 4 col 2 = index 23 with weekStart=Monday).
     const cell = cells.find((c) =>
-      /22 avril 2026/i.test(c.getAttribute('aria-label') ?? ''),
+      /22 April 2026/i.test(c.getAttribute('aria-label') ?? ''),
     )!
     fireEvent.click(cell)
     expect(onCellClick).toHaveBeenCalled()
@@ -199,7 +199,7 @@ describe('CalendarGrid', () => {
         onChipClick={vi.fn()}
       />,
     )
-    const add = screen.getByRole('button', { name: 'Add entry on 15 avril 2026' })
+    const add = screen.getByRole('button', { name: 'Add entry on 15 April 2026' })
     expect(add).toHaveClass('opacity-0', 'group-hover:opacity-100', 'pointer-coarse:opacity-100')
   })
 
