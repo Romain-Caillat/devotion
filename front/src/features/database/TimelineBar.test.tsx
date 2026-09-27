@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { TimelineBar } from './TimelineBar'
+import type { Block } from '@/lib/types'
 
 function setup(overrides: Partial<Parameters<typeof TimelineBar>[0]> = {}) {
   const props = {
@@ -96,5 +97,36 @@ describe('TimelineBar', () => {
     const button = screen.getByRole('button')
     fireEvent.keyDown(button, { key: 'Enter' })
     expect(props.onClick).toHaveBeenCalledTimes(1)
+  })
+
+  describe('entry menu (platform/unify-item-menus)', () => {
+    const entry = { id: 'entry-1', properties: { title: 'Tarte aux pommes' } } as unknown as Block
+    const actions = () => ({ onOpen: vi.fn(), onDuplicate: vi.fn(), onDelete: vi.fn() })
+
+    it('right-click opens it and does not start a drag', async () => {
+      const a = actions()
+      const props = setup({ entry, actions: a })
+      const button = screen.getByRole('button')
+      fireEvent.pointerDown(button, { clientX: 100, button: 2, pointerId: 1 })
+      fireEvent.pointerMove(button, { clientX: 140, pointerId: 1 })
+      fireEvent.contextMenu(button)
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Open' }))
+      expect(a.onOpen).toHaveBeenCalledWith(entry)
+      expect(props.onDragStart).not.toHaveBeenCalled()
+    })
+
+    it('Shift+F10 on the focused bar opens it', async () => {
+      setup({ entry, actions: actions() })
+      const button = screen.getByRole('button')
+      button.focus()
+      fireEvent.keyDown(button, { key: 'F10', shiftKey: true })
+      expect(await screen.findByRole('menu')).toBeInTheDocument()
+    })
+
+    it('no menu while the move is being saved', () => {
+      setup({ entry, actions: actions(), isOptimistic: true })
+      fireEvent.contextMenu(screen.getByRole('button'))
+      expect(screen.queryByRole('menu')).toBeNull()
+    })
   })
 })

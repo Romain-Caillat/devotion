@@ -5,6 +5,9 @@ import {
   type MouseEvent,
   type PointerEvent,
 } from 'react'
+import type { Block } from '@/lib/types'
+import { EntryMenu } from './EntryMenu'
+import type { EntryActions } from './useEntryActions'
 
 /**
  * Story 2.8 — Single bar on the Timeline view, representing one entry
@@ -44,6 +47,12 @@ interface TimelineBarProps {
   onDrag: (deltaX: number) => void
   onDragEnd: (deltaX: number) => void
   onDragCancel: () => void
+  /** `platform/unify-item-menus` — the entry menu (right-click,
+   *  Shift+F10). The drag starts on the primary button only, so a
+   *  right-click never moves the bar. None when omitted, and none
+   *  while the bar's move is still being saved. */
+  entry?: Block
+  actions?: EntryActions
 }
 
 export function TimelineBar({
@@ -53,6 +62,8 @@ export function TimelineBar({
   barWidthPx,
   isOptimistic = false,
   onClick,
+  entry,
+  actions,
   onDragStart,
   onDrag,
   onDragEnd,
@@ -188,7 +199,7 @@ export function TimelineBar({
   // both atomically via `syncRenderState`.
   const { isDragging, deltaX } = renderState
 
-  return (
+  const bar = (
     <button
       type="button"
       data-entry-id={entryId}
@@ -211,5 +222,14 @@ export function TimelineBar({
     >
       <span className="block w-full truncate text-left">{title}</span>
     </button>
+  )
+  if (!entry) return bar
+  return (
+    <EntryMenu
+      entry={entry}
+      {...actions}
+      disabled={!actions || isOptimistic || entry.id.startsWith('tmp-')}
+      render={bar}
+    />
   )
 }
