@@ -493,7 +493,15 @@ accessible en HTTPS avec un compte protégé.
 
 **Origine** — Bilan du 10 septembre 2026
 
-### `platform/translate-the-interface` · todo
+### `platform/translate-the-interface` · doing
+
+🟡 Fondations posées le 27 septembre 2026 : les écrans de connexion,
+d'installation et de récupération s'affichent en français (anglais au
+choix), la langue se choisit sous ces écrans et dans Réglages, et reste
+mémorisée sur l'appareil. Les messages de trop-plein de tentatives et
+d'erreur de clé d'accès sont traduits. Le reste de l'interface attend
+la vague de traduction décrite plus bas, à lancer après la fusion de
+`platform/unify-item-menus` (les menus d'éléments).
 
 **Pourquoi** — Toute l'interface est en anglais, alors que l'outil est
 fait pour un usage personnel et familial francophone. Menus, corbeille,
@@ -511,6 +519,128 @@ sont écrits en dur.
 
 **Fini quand** — Le produit s'utilise de bout en bout en français,
 sans un mot d'anglais résiduel dans les écrans courants.
+
+**Choix de l'outil** — i18next + react-i18next.
+- Clés vérifiées à la compilation : le catalogue français sert de
+  référence de type, une clé mal tapée ne compile pas.
+- Pluriels natifs (`_one` / `_many` / `_other`, calculés par
+  `Intl.PluralRules`), sans moteur ICU embarqué.
+- Chargement paresseux : un paquet par langue, seul celui affiché est
+  téléchargé ; `main.tsx` attend la langue avant le premier affichage
+  (pas de Suspense, pas d'éclair en anglais).
+- Aucun plugin de compilation : rien à brancher dans Vite 8 ni dans
+  Tauri, fonctionne pareil dans le navigateur et dans l'application.
+- Écarté : Lingui (plus léger à l'exécution, ICU natif) — ses macros
+  exigent une transformation Babel/SWC par-dessus `@vitejs/plugin-react`
+  v6. Compromis assumé, pas un verdict : non essayé sur ce projet.
+
+**Ce qui est en place**
+- `front/src/i18n/` : configuration (langues, espaces de noms, règle
+  de détection), instance unique, catalogues `locales/{fr,en}/<ns>.json`.
+- Détection : choix fait sur l'appareil, sinon première langue du
+  navigateur ou du système que Devotion parle, sinon français.
+- ⚠️ Choix mémorisé **par appareil**, pas par personne : le serveur n'a
+  aucun mécanisme de préférences (MESURÉ : rien dans `users` ni dans
+  les routes). Suite possible : une préférence de langue portée par le
+  compte, pour qu'elle suive la personne d'un appareil à l'autre.
+  Aucune migration écrite.
+- `front/src/lib/format.ts` : dates, heures, nombres, monnaies (euro par
+  défaut), temps relatif et locale date-fns, dans la langue affichée.
+  L'anglais est britannique (jour avant le mois, 24 h). MESURÉ : `lib/`
+  ne contenait aucun appel `Intl` à remplacer ; les appels en dur sont
+  dans les écrans (liste plus bas).
+- `front/src/lib/errorMessages.ts` : `apiErrorMessage(err, ns?)` donne
+  le texte d'un code d'erreur serveur.
+- Un espace de noms vide par zone existe déjà, avec son entrée dans le
+  registre : les agents de la vague n'ont que leurs propres fichiers à
+  toucher.
+
+**Vague de traduction — six zones, aucun fichier en commun**
+
+Ne démarre qu'après la fusion de `platform/unify-item-menus`. Chaque
+zone ne modifie que ses fichiers et ses paires `fr`/`en` de catalogues.
+Gelés pendant la vague : `common.json`, `i18n/config.ts`,
+`locales/*/index.ts` (l'intégrateur seul) ; `errors.json` appartient à
+la zone Coque et navigation. Un besoin de mot commun se note dans le compte rendu de
+fin, l'intégrateur l'ajoute à `common`.
+
+- **Bases : structure** — espace `database`. Dans
+  `features/database/` : `TableView`, `TableFooter`, `DatabaseView`,
+  `DatabaseToolbar`, `ViewTabs`, `FilterPopover`, `SortPopover`,
+  `GroupPopover`, `ColumnsPopover`, `ActiveFilterChips`,
+  `PropertyEditor`, `SelectOptionsEditor`, `RelationTargetPicker`,
+  `ComputedPropertyFields`, `DatePropertyPicker`,
+  `EntryPropertiesHeader`, `TagChipField`, `TitleCell`,
+  `InlineNewRow`, `schema.ts`, `optionColors.ts`, tout `cells/`.
+- **Bases : dispositions et agendas** — espaces `databaseLayouts`,
+  `globalCalendar`, `globalViews`. Dans `features/database/` :
+  `Calendar*`, `Gallery*`, `Kanban*`, `Timeline*`, `EntryAgenda`,
+  `EntryCardList`, `InlineNewCard`, `cardPreviews.ts`,
+  `calendarDate.ts` ; plus `features/global-calendar/` et
+  `features/global-views/`.
+- **Éditeur** — espace `editor`. `features/editor/`,
+  `components/editor/`, et les fichiers Plate de `components/ui/`
+  (menu `/`, barres d'outils, menus de bloc, nœuds date, média,
+  commentaires…).
+- **Tableaux de bord** — espace `dashboard`. `features/dashboard/`.
+- **Coque et navigation** — espaces `shell`, `sidebar`, `search`,
+  `trash`, `guest`, `errors`. `App.tsx`, `components/ErrorBoundary`,
+  `RouteFallback`, `BlockIcon`, `hooks/`, les primitives shadcn
+  génériques de `components/ui/` (textes d'accessibilité « Close »,
+  calendrier), `features/sidebar/`, `search/`, `trash/`, `guest/`, et
+  les textes restants de `lib/`.
+- **Réglages et administration** — espaces `settings`, `devices`,
+  `backups`, `import`, `export`, `semanticIndex`, `audit`,
+  `permissions`, `calendarApps`, `auth`. `features/settings/`,
+  `devices/`, `backups/`, `import/`, `export/`, `semantic-index/`,
+  `audit/`, `permissions/`, `calendar-apps/`, et
+  `features/auth/PasskeysPanel` (les écrans de connexion sont faits).
+
+**Règles communes de la vague**
+- **Nommage des clés** — `espace:composantOuEcran.element`, en
+  camelCase anglais : `database:filter.addRule`,
+  `trash:empty.confirmTitle`. On range par écran ou composant, jamais
+  par mot. Suffixes usuels : `title`, `intro`, `label`, `hint`,
+  `placeholder`, `ariaLabel`, `confirm`. Les verbes génériques viennent
+  de `common:actions.*` (Annuler, Fermer, Supprimer…).
+- **Phrases entières** — jamais de phrase recollée par morceaux ; une
+  variable s'insère avec `{{nom}}` : `t('trash:restored', { title })`.
+- **Pluriels** — `t('trash:itemCount', { count })` avec `itemCount_one`
+  et `itemCount_other` en anglais, `itemCount_one`, `itemCount_many`,
+  `itemCount_other` en français (sans `_many`, i18next affiche la clé
+  brute pour un million). En français, 0 prend le singulier. Un test
+  vérifie les formes et la parité des deux catalogues. Référence :
+  `tooManyAttemptsMessage` dans `lib/api.ts`.
+- **Dates, nombres, monnaies** — plus aucun `Intl`, `toLocale*`,
+  `'en'`, `'fr-FR'` ni import de `date-fns/locale` dans un écran : tout
+  passe par `lib/format.ts`. À migrer (MESURÉ par recherche) :
+  `NumberCell`, `ComputedCell`, `CellRenderer`, `DateCell`,
+  `CalendarGrid`, `calendarDate` (Bases, structure ou dispositions selon le fichier),
+  `GlobalCalendarView`, `ExternalCalendarsDialog` (Bases : dispositions et agendas),
+  `PageHistoryDialog`, `date-node` (Éditeur), `WallClock`,
+  `MetricsWidgetBody` (Tableaux de bord), `TrashView`, `ui/calendar`,
+  `date-node-static` (Coque et navigation), `PasskeysPanel`, `RebuildIndexPanel`,
+  `AuditLogView`, `audit/describe`, `CalendarAppsPanel`,
+  `BackupStatusIndicator` (Réglages et administration).
+- **Messages d'erreur du serveur** — le serveur garde ses messages
+  anglais (pour les journaux) et ses codes stables ; le backend ne
+  bouge pas pendant la vague. L'écran affiche
+  `apiErrorMessage(err, 'monEspace')`, qui cherche
+  `monEspace:errors.<CODE>` puis `errors:codes.<CODE>`, et sinon son
+  propre texte de repli traduit. La phrase anglaise du serveur n'est
+  affichée qu'en dernier recours (refus de validation sans texte
+  connu) ; à supprimer une fois les codes couverts.
+- **Recherche dans les menus** — le filtre (cmdk, menu `/` de Plate)
+  doit porter sur le libellé affiché : passer le texte traduit en
+  `value` ou en mots-clés, garder le mot anglais en mot-clé
+  secondaire si utile.
+- **Tests** — ils tournent en anglais : garder les textes anglais
+  identiques à l'actuel, les tests existants passent sans retouche.
+  Un test en français seulement quand la langue change le comportement
+  (pluriel, format, recherche).
+- **Fin de vague** (intégrateur) — fusion des demandes de mots
+  communs, puis règle ESLint contre les chaînes en dur dans le JSX
+  pour empêcher le retour de l'anglais.
 
 **Origine** — Revue de l'éditeur du 10 septembre 2026
 
