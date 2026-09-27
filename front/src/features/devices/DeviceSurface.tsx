@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import { RouteFallback } from '@/components/RouteFallback'
 import {
   ApiError,
@@ -27,11 +28,11 @@ function Centered({ title, children }: { title: string; children?: ReactNode }) 
 
 /** The screen a revoked display shows: nothing of what it used to. */
 export function DeviceDisconnected() {
+  const { t } = useTranslation('dashboard')
   return (
-    <Centered title="This device is no longer connected">
+    <Centered title={t('deviceHome.disconnectedTitle')}>
       <p className="max-w-md text-sm text-muted-foreground">
-        Its access was revoked. To use it again, add it as a new device from Devotion on
-        another device.
+        {t('deviceHome.disconnectedBody')}
       </p>
     </Centered>
   )
@@ -115,6 +116,7 @@ export function DeviceWall({ wall }: { wall: (readOnly: boolean) => ReactNode })
  * it has one, a picker when it has several.
  */
 export function DeviceHome() {
+  const { t } = useTranslation('dashboard')
   const paired = getPairedDevice()
   if (!paired) return <Navigate to="/" replace />
   return (
@@ -128,7 +130,7 @@ export function DeviceHome() {
           <Centered title={self.name}>
             {self.dashboards.length === 0 ? (
               <p className="max-w-md text-sm text-muted-foreground">
-                This device has no dashboard to show yet.
+                {t('deviceHome.noDashboard')}
               </p>
             ) : (
               <ul className="flex flex-col gap-2">
@@ -138,7 +140,7 @@ export function DeviceHome() {
                       href={`/wall/${d.id}`}
                       className="text-lg text-primary underline-offset-4 hover:underline"
                     >
-                      {d.title || 'Untitled dashboard'}
+                      {d.title || t('view.untitled')}
                     </a>
                   </li>
                 ))}

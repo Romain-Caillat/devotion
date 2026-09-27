@@ -1,10 +1,22 @@
 {
   "untitledDatabase": "Untitled database",
   "widgetType": {
-    "list": { "label": "List", "description": "Scrollable list of database entries" },
-    "metrics": { "label": "Metrics", "description": "Aggregate count or sum from a database" },
-    "calendar": { "label": "Calendar", "description": "Compact month view of date-tagged entries" },
-    "text": { "label": "Text", "description": "Free-form markdown note" }
+    "list": {
+      "label": "List",
+      "description": "Scrollable list of database entries"
+    },
+    "metrics": {
+      "label": "Metrics",
+      "description": "Aggregate count or sum from a database"
+    },
+    "calendar": {
+      "label": "Calendar",
+      "description": "Compact month view of date-tagged entries"
+    },
+    "text": {
+      "label": "Text",
+      "description": "Free-form markdown note"
+    }
   },
   "aggregate": {
     "count": "Count",
@@ -161,5 +173,10 @@
   },
   "text": {
     "empty": "Right-click or long-press the title, then choose <strong>Configure</strong> to add a note."
+  },
+  "deviceHome": {
+    "disconnectedTitle": "This device is no longer connected",
+    "disconnectedBody": "Its access was revoked. To use it again, add it as a new device from Devotion on another device.",
+    "noDashboard": "This device has no dashboard to show yet."
   }
 }

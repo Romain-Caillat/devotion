@@ -1,10 +1,22 @@
 {
   "untitledDatabase": "Base sans titre",
   "widgetType": {
-    "list": { "label": "Liste", "description": "Les dernières entrées d'une base, à faire défiler" },
-    "metrics": { "label": "Indicateur", "description": "Un nombre ou une somme calculés sur une base" },
-    "calendar": { "label": "Calendrier", "description": "Le mois en cours, avec les entrées datées" },
-    "text": { "label": "Texte", "description": "Une note libre, en Markdown" }
+    "list": {
+      "label": "Liste",
+      "description": "Les dernières entrées d'une base, à faire défiler"
+    },
+    "metrics": {
+      "label": "Indicateur",
+      "description": "Un nombre ou une somme calculés sur une base"
+    },
+    "calendar": {
+      "label": "Calendrier",
+      "description": "Le mois en cours, avec les entrées datées"
+    },
+    "text": {
+      "label": "Texte",
+      "description": "Une note libre, en Markdown"
+    }
   },
   "aggregate": {
     "count": "Nombre",
@@ -162,5 +174,10 @@
   },
   "text": {
     "empty": "Clic droit ou appui long sur le titre, puis <strong>Configurer</strong> pour écrire une note."
+  },
+  "deviceHome": {
+    "disconnectedTitle": "Cet appareil n'est plus connecté",
+    "disconnectedBody": "Son accès a été retiré. Pour vous en resservir, ajoutez-le comme nouvel appareil depuis Devotion, sur un autre appareil.",
+    "noDashboard": "Aucun tableau de bord à afficher sur cet appareil pour l'instant."
   }
 }
