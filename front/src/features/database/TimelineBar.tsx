@@ -5,6 +5,7 @@ import {
   type MouseEvent,
   type PointerEvent,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { Block } from '@/lib/types'
 import { EntryMenu } from './EntryMenu'
 import type { EntryActions } from './useEntryActions'
@@ -69,6 +70,7 @@ export function TimelineBar({
   onDragEnd,
   onDragCancel,
 }: TimelineBarProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   // Refs are the source of truth for pointer handlers — they're read
   // synchronously inside event listeners where React's batched state
   // updates would leave us with a stale `isDragging` value. State is
@@ -203,7 +205,7 @@ export function TimelineBar({
     <button
       type="button"
       data-entry-id={entryId}
-      aria-label={`${title} on ${dateLabel} — open`}
+      aria-label={t('timeline.barLabel', { title, date: dateLabel })}
       aria-busy={isOptimistic}
       onClick={handleClick}
       onPointerDown={handlePointerDown}

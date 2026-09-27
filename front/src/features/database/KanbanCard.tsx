@@ -1,6 +1,7 @@
 import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
 import { useNavigate } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import type { Block, Property } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { CellRenderer } from './cells'
@@ -40,13 +41,14 @@ function cancelDrag() {
  * menu, and the lifted card is put back; a hold that moves is a drag.
  */
 export function KanbanCard({ entry, schema, groupProperty, actions }: KanbanCardProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const navigate = useNavigate()
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: entry.id,
     data: { entryId: entry.id },
   })
 
-  const title = blockTitle(entry, 'Untitled')
+  const title = blockTitle(entry, t('common:untitled'))
   const previews = pickPreviews(entry, schema, { excludeProperty: groupProperty })
 
   const style: React.CSSProperties = {
@@ -70,7 +72,7 @@ export function KanbanCard({ entry, schema, groupProperty, actions }: KanbanCard
             {...attributes}
             {...listeners}
             className="flex w-full flex-col gap-1 rounded border border-border bg-background px-2 py-1.5 text-left text-sm shadow-sm select-none [-webkit-touch-callout:none] transition-colors hover:bg-muted hover:border-foreground/20 focus:outline-none focus:ring-2 focus:ring-ring"
-            aria-label={`${title} — drag to move column`}
+            aria-label={t('kanban.cardLabel', { title })}
             onClick={(e) => {
               // Avoid navigation when the click was actually the end of a
               // drag gesture — dnd-kit's activation constraint keeps small
@@ -91,7 +93,7 @@ export function KanbanCard({ entry, schema, groupProperty, actions }: KanbanCard
                         property={property}
                         value={value}
                         onCommit={NOOP}
-                        ariaLabel={`${property.name}: preview`}
+                        ariaLabel={t('shared.previewLabel', { name: property.name })}
                         variant="card"
                       />
                     </dd>

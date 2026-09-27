@@ -8,8 +8,10 @@ import {
   type ReactNode,
 } from 'react'
 import { format, isValid, parseISO } from 'date-fns'
-import { fr } from 'date-fns/locale'
 import { Plus } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
+import { dateFnsLocale } from '@/lib/format'
 import {
   Popover,
   PopoverContent,
@@ -109,6 +111,7 @@ export function CalendarGrid({
   density = 'standard',
   entryActions,
 }: CalendarGridProps) {
+  const { t, i18n: i18nInstance } = useTranslation(['databaseLayouts', 'common'])
   const todayDate = today ?? new Date()
   const todayKey = formatUtcDayKey(todayDate)
   const isCompact = density === 'compact'
@@ -261,7 +264,7 @@ export function CalendarGrid({
   // Build weekday header from a fixed Monday-first sequence so the
   // labels stay aligned even though the grid math is UTC. We build a
   // synthetic local-time Monday and step through the week, formatting
-  // with `date-fns` + the `fr` locale to get "lu", "ma", "me", ...
+  // with `date-fns` + the locale on screen ("lu", "ma"… / "Mo", "Tu"…).
   const weekdayLabels = useMemo(() => {
     // 2026-01-05 is a Monday in any timezone (mid-day to avoid DST
     // edge cases). Use it purely as a label generator, not stored.
@@ -269,14 +272,16 @@ export function CalendarGrid({
     return Array.from({ length: 7 }, (_, i) => {
       const d = new Date(seed)
       d.setDate(seed.getDate() + i)
-      return format(d, 'EEEEEE', { locale: fr })
+      return format(d, 'EEEEEE', { locale: dateFnsLocale() })
     })
-  }, [])
+    // Re-derive the labels when the language changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [i18nInstance.language])
 
   return (
     <div
       role="grid"
-      aria-label={`Calendar for ${formatUtcDate(currentMonth, 'LLLL yyyy')}`}
+      aria-label={t('calendar.grid.label', { month: formatUtcDate(currentMonth, 'LLLL yyyy') })}
       className="rounded border border-border bg-background"
     >
       {/* Weekday header */}
@@ -376,7 +381,9 @@ export function CalendarGrid({
                         e.stopPropagation()
                         onCellClick(date)
                       }}
-                      aria-label={`Add entry on ${formatUtcDate(date, 'd MMMM yyyy')}`}
+                      aria-label={t('calendar.grid.addEntryOn', {
+                        date: formatUtcDate(date, 'd MMMM yyyy'),
+                      })}
                       className="flex h-5 w-5 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus:opacity-100 focus:outline-none focus:ring-1 focus:ring-ring group-hover:opacity-100 pointer-coarse:opacity-100"
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden />
@@ -445,7 +452,8 @@ function EntryChip({
   onDrop,
   actions,
 }: EntryChipProps) {
-  const title = blockTitle(entry, 'Untitled')
+  const { t } = useTranslation(['databaseLayouts', 'common'])
+  const title = blockTitle(entry, t('common:untitled'))
   const colorClasses = chipColorClasses(entry, colorByProperty)
   // Drag state lives in refs so the pointerup handler reads the
   // synchronous current value (state setters are batched and
@@ -628,7 +636,7 @@ function EntryChip({
           ? 'cursor-grabbing shadow-md'
           : 'cursor-grab hover:brightness-95 dark:hover:brightness-110',
       ].join(' ')}
-      aria-label={`Open ${title}`}
+      aria-label={t('shared.openEntry', { title })}
     >
       <span className="truncate text-xs font-medium">{title}</span>
       {secondaryProperties && secondaryProperties.length > 0 && (
@@ -675,6 +683,7 @@ interface ChipSecondaryValuesProps {
  *  dot+label; boolean as ✓/blank. Properties without a value are
  *  skipped to avoid a wall of "—" placeholders. */
 function ChipSecondaryValues({ entry, properties }: ChipSecondaryValuesProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const lines: { key: string; node: ReactNode }[] = []
   for (const prop of properties) {
     const raw = readEntryValue(entry, prop.name)
@@ -718,7 +727,7 @@ function ChipSecondaryValues({ entry, properties }: ChipSecondaryValuesProps) {
       if (raw === true) {
         lines.push({
           key: prop.name,
-          node: <span aria-label={`${prop.name}: yes`}>✓</span>,
+          node: <span aria-label={t('shared.checkedValue', { name: prop.name })}>✓</span>,
         })
       }
     } else {
@@ -780,6 +789,7 @@ function OverflowPill({
   colorByProperty,
   onChipClick,
 }: OverflowPillProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const [open, setOpen] = useState(false)
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -790,9 +800,12 @@ function OverflowPill({
           if (e.key === 'Enter' || e.key === ' ') e.stopPropagation()
         }}
         className="rounded-md px-2 py-1 text-left text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-        aria-label={`Show ${entries.length} more on ${formatUtcDate(date, 'd MMM yyyy')}`}
+        aria-label={t('calendar.grid.showMore', {
+          count: entries.length,
+          date: formatUtcDate(date, 'd MMM yyyy'),
+        })}
       >
-        + {entries.length} more
+        {t('calendar.grid.moreCount', { count: entries.length })}
       </PopoverTrigger>
       <PopoverContent
         sheet
@@ -829,7 +842,7 @@ function OverflowPill({
                     aria-hidden
                   />
                 )}
-                <span className="truncate">{blockTitle(entry, 'Untitled')}</span>
+                <span className="truncate">{blockTitle(entry, t('common:untitled'))}</span>
               </button>
             )
           })}
@@ -851,7 +864,8 @@ function readEntryValue(entry: Block, propertyName: string): unknown {
 
 function formatCellLabel(date: Date, entryCount: number): string {
   const dateLabel = formatUtcDate(date, 'EEEE d MMMM yyyy')
-  if (entryCount === 0) return `${dateLabel}, no entries`
-  if (entryCount === 1) return `${dateLabel}, 1 entry`
-  return `${dateLabel}, ${entryCount} entries`
+  if (entryCount === 0) {
+    return i18n.t('databaseLayouts:calendar.grid.cellLabelEmpty', { date: dateLabel })
+  }
+  return i18n.t('databaseLayouts:calendar.grid.cellLabel', { date: dateLabel, count: entryCount })
 }

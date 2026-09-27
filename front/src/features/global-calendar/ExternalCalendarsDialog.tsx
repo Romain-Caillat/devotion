@@ -17,7 +17,10 @@ import {
   refreshExternalCalendar,
   type ExternalCalendar,
 } from '@/lib/api'
-import { errorMessage } from '@/lib/utils'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
+import { formatDateTime } from '@/lib/format'
+import { layoutErrorMessage } from '@/features/database/layoutErrors'
 
 interface ExternalCalendarsDialogProps {
   open: boolean
@@ -27,7 +30,7 @@ interface ExternalCalendarsDialogProps {
 }
 
 function formatWhen(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
+  return formatDateTime(iso, {
     day: 'numeric',
     month: 'short',
     hour: '2-digit',
@@ -36,8 +39,14 @@ function formatWhen(iso: string): string {
 }
 
 function status(c: ExternalCalendar): string {
-  const count = `${c.eventCount} ${c.eventCount === 1 ? 'event' : 'events'}`
-  return c.lastSyncedAt ? `${count} · updated ${formatWhen(c.lastSyncedAt)}` : count
+  const count = i18n.t('globalCalendar:external.eventCount', { count: c.eventCount })
+  return c.lastSyncedAt
+    ? i18n.t('globalCalendar:external.statusUpdated', { count, when: formatWhen(c.lastSyncedAt) })
+    : count
+}
+
+function failure(error: unknown, fallback: string): string {
+  return layoutErrorMessage(error, fallback, 'globalCalendar')
 }
 
 /**
@@ -47,6 +56,7 @@ function status(c: ExternalCalendar): string {
  * never shown again: the list only names its host.
  */
 export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: ExternalCalendarsDialogProps) {
+  const { t } = useTranslation(['globalCalendar', 'common'])
   const [calendars, setCalendars] = useState<ExternalCalendar[] | null>(null)
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
@@ -61,7 +71,9 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
         if (!cancelled) setCalendars(list)
       })
       .catch((error) => {
-        if (!cancelled) toast.error(errorMessage(error, 'Could not load external calendars'))
+        if (!cancelled) {
+          toast.error(failure(error, i18n.t('globalCalendar:external.errors.load')))
+        }
       })
     return () => {
       cancelled = true
@@ -79,7 +91,7 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
       setUrl('')
       onChanged()
     } catch (error) {
-      toast.error(errorMessage(error, 'Could not add this calendar'))
+      toast.error(failure(error, t('external.errors.add')))
     } finally {
       setAdding(false)
     }
@@ -92,7 +104,7 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
       setCalendars((prev) => (prev ?? []).map((c) => (c.id === id ? updated : c)))
       onChanged()
     } catch (error) {
-      toast.error(errorMessage(error, 'Could not refresh this calendar'))
+      toast.error(failure(error, t('external.errors.refresh')))
     } finally {
       setRefreshing(null)
     }
@@ -104,7 +116,7 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
       setCalendars((prev) => (prev ?? []).filter((c) => c.id !== id))
       onChanged()
     } catch (error) {
-      toast.error(errorMessage(error, 'Could not remove this calendar'))
+      toast.error(failure(error, t('external.errors.remove')))
     }
   }
 
@@ -112,40 +124,36 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>External calendars</DialogTitle>
-          <DialogDescription>
-            Show a Google, iCloud or Outlook calendar here, read-only. Paste its ICS or webcal
-            address (for Google: the secret address in iCal format). Only you see it, and it is
-            refreshed every half hour.
-          </DialogDescription>
+          <DialogTitle>{t('external.title')}</DialogTitle>
+          <DialogDescription>{t('external.intro')}</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={(e) => void handleAdd(e)} className="flex flex-col gap-2">
           <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Name, e.g. Work"
-            aria-label="Calendar name"
+            placeholder={t('external.namePlaceholder')}
+            aria-label={t('external.nameLabel')}
             maxLength={100}
           />
           <Input
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="webcal://… or https://….ics"
-            aria-label="Calendar address"
+            placeholder={t('external.urlPlaceholder')}
+            aria-label={t('external.urlLabel')}
             autoComplete="off"
             spellCheck={false}
           />
           <Button type="submit" disabled={adding || !name.trim() || !url.trim()} className="self-end">
-            {adding ? 'Adding…' : 'Add calendar'}
+            {adding ? t('external.adding') : t('external.add')}
           </Button>
         </form>
 
         <div className="flex flex-col gap-1">
           {calendars === null ? (
-            <p className="text-xs text-muted-foreground">Loading…</p>
+            <p className="text-xs text-muted-foreground">{t('common:status.loading')}</p>
           ) : calendars.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No external calendar yet.</p>
+            <p className="text-xs text-muted-foreground">{t('external.none')}</p>
           ) : (
             <ul className="flex flex-col gap-2">
               {/* `platform/unify-item-menus` — Refresh and Remove open
@@ -170,7 +178,7 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
                           </p>
                           {c.lastError && (
                             <p role="alert" className="text-destructive">
-                              Last update failed: {c.lastError}
+                              {t('external.lastError', { error: c.lastError })}
                             </p>
                           )}
                         </div>
@@ -179,21 +187,21 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
                             type="button"
                             variant="ghost"
                             size="sm"
-                            aria-label={`Refresh ${c.name}`}
+                            aria-label={t('external.refreshLabel', { name: c.name })}
                             disabled={refreshing === c.id}
                             onClick={() => void handleRefresh(c.id)}
                           >
-                            {refreshing === c.id ? 'Refreshing…' : 'Refresh'}
+                            {refreshing === c.id ? t('external.refreshing') : t('external.refresh')}
                           </Button>
                         )}
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          aria-label={`Remove ${c.name}`}
+                          aria-label={t('external.removeLabel', { name: c.name })}
                           onClick={() => void handleRemove(c.id)}
                         >
-                          Remove
+                          {t('common:actions.remove')}
                         </Button>
                       </li>
                     }
@@ -202,11 +210,11 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
                       disabled={refreshing === c.id}
                       onClick={() => void handleRefresh(c.id)}
                     >
-                      Refresh
+                      {t('external.refresh')}
                     </ItemMenuItem>
                     <ItemMenuSeparator />
                     <ItemMenuItem variant="destructive" onClick={() => void handleRemove(c.id)}>
-                      Remove
+                      {t('common:actions.remove')}
                     </ItemMenuItem>
                   </ItemMenu>
                 )

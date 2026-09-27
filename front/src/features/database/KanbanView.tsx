@@ -28,7 +28,10 @@ import {
   type SelectOption,
   type ViewConfig,
 } from '@/lib/types'
-import { blockTitle, errorMessage } from '@/lib/utils'
+import { blockTitle } from '@/lib/utils'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
+import { layoutErrorMessage } from './layoutErrors'
 import { editedOptions } from './kanbanOptions'
 import { parseSchema, rollupSourceIds } from './schema'
 import { DatabaseHeader } from './DatabaseHeader'
@@ -99,6 +102,7 @@ export function KanbanView({
   embedded = false,
   titleAction,
 }: KanbanViewProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
     [collection.properties],
@@ -180,7 +184,9 @@ export function KanbanView({
     } catch (err) {
       if (!mountedRef.current) return
       if (seq !== refetchSeq.current) return
-      setEntriesError(errorMessage(err, 'Failed to load entries'))
+      setEntriesError(
+        layoutErrorMessage(err, i18n.t('databaseLayouts:shared.loadEntriesFailed')),
+      )
     } finally {
       if (mountedRef.current && seq === refetchSeq.current) setLoadingEntries(false)
     }
@@ -231,7 +237,7 @@ export function KanbanView({
           localDirty.current = false
         })
         .catch((err) => {
-          toast.error(errorMessage(err, 'Failed to save view config'), {
+          toast.error(layoutErrorMessage(err, i18n.t('databaseLayouts:shared.saveViewFailed')), {
             id: 'view-config-error',
           })
         })
@@ -301,7 +307,7 @@ export function KanbanView({
         role="alert"
         className="flex flex-1 items-center justify-center text-sm text-destructive"
       >
-        <p>Database schema is malformed: {schemaResult.message}</p>
+        <p>{t('shared.schemaMalformed', { message: schemaResult.message })}</p>
       </div>
     )
   }
@@ -315,10 +321,11 @@ export function KanbanView({
     setActiveDrag(id)
     if (groupProperty) {
       const entry = entries.find((e) => e.id === id)
-      const title = entry ? blockTitle(entry, 'Untitled') : 'card'
+      const title = entry ? blockTitle(entry, t('common:untitled')) : t('kanban.card')
       const fromValue = entry ? readEntryValue(entry, groupProperty.name) : null
-      const fromLabel = typeof fromValue === 'string' && fromValue ? fromValue : '(no value)'
-      setAnnouncement(`Picked up ${title} in ${fromLabel}`)
+      const fromLabel =
+        typeof fromValue === 'string' && fromValue ? fromValue : t('kanban.noValue')
+      setAnnouncement(t('kanban.pickedUp', { title, column: fromLabel }))
     }
   }
 
@@ -331,8 +338,8 @@ export function KanbanView({
         preDragSnapshots.current.delete(id)
       }
       const entry = entries.find((e) => e.id === id)
-      const title = entry ? blockTitle(entry, 'Untitled') : 'card'
-      setAnnouncement(`Move cancelled, ${title} returned to its column`)
+      const title = entry ? blockTitle(entry, t('common:untitled')) : t('kanban.card')
+      setAnnouncement(t('kanban.moveCancelled', { title }))
     }
     activeDragRef.current = null
     setActiveDrag(null)
@@ -387,8 +394,11 @@ export function KanbanView({
           : e,
       ),
     )
-    const targetLabel = typeof targetValue === 'string' && targetValue ? targetValue : '(no value)'
-    setAnnouncement(`Moved ${blockTitle(entry, 'Untitled')} to ${targetLabel}`)
+    const targetLabel =
+      typeof targetValue === 'string' && targetValue ? targetValue : t('kanban.noValue')
+    setAnnouncement(
+      t('kanban.moved', { title: blockTitle(entry, t('common:untitled')), column: targetLabel }),
+    )
 
     updateEntryValues(entryId, {
       [groupProperty.name]: targetValue,
@@ -405,7 +415,7 @@ export function KanbanView({
           if (mountedRef.current) setEntries(snapshot)
           preDragSnapshots.current.delete(entryId)
         }
-        toast.error(errorMessage(err, 'Failed to move card'))
+        toast.error(layoutErrorMessage(err, t('kanban.moveFailed')))
       })
   }
 
@@ -429,7 +439,7 @@ export function KanbanView({
       onEntryCreated?.(created)
     } catch (err) {
       if (!mountedRef.current) return
-      setInlineNewError(errorMessage(err, 'Failed to create entry'))
+      setInlineNewError(layoutErrorMessage(err, t('shared.createEntryFailed')))
     }
   }
 
@@ -469,7 +479,7 @@ export function KanbanView({
       columns.push({
         key: 'no-value',
         option: null,
-        label: '(no value)',
+        label: t('kanban.noValue'),
         entries: groups.noValue,
         slotOpen: inlineNewSlot?.kind === 'no_value',
         onAddEntry: () => {
@@ -482,7 +492,7 @@ export function KanbanView({
       columns.push({
         key: `orphan-${value}`,
         option: null,
-        label: `(orphan: ${value})`,
+        label: t('kanban.orphanColumn', { value }),
         entries: es,
         orphan: true,
         slotOpen: false,
@@ -569,7 +579,7 @@ export function KanbanView({
             onDragEnd={handleDragEnd}
             onDragCancel={handleDragCancel}
           >
-            <section role="region" aria-label="Kanban board">
+            <section role="region" aria-label={t('kanban.region')}>
               {isMobile && (
                 <KanbanColumnTabs
                   columns={columns.map((c) => ({
@@ -625,7 +635,7 @@ export function KanbanView({
                             )
                               .then(onCollectionUpdated)
                               .catch((err) =>
-                                toast.error(errorMessage(err, 'Could not update the column')),
+                                toast.error(layoutErrorMessage(err, t('kanban.updateColumnFailed'))),
                               )
                           }
                     }
@@ -651,7 +661,7 @@ export function KanbanView({
         )}
 
         {loadingEntries && entries.length === 0 && (
-          <p className="mt-3 text-xs text-muted-foreground">Loading entries…</p>
+          <p className="mt-3 text-xs text-muted-foreground">{t('shared.loadingEntries')}</p>
         )}
         {entriesError && (
           <p className="mt-3 text-xs text-destructive" role="alert">
@@ -680,15 +690,16 @@ function KanbanEmptyState({
   schema,
   onPropertyAdded,
 }: KanbanEmptyStateProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   return (
     <div className="mt-4 flex flex-col items-center justify-center gap-3 rounded border border-dashed border-border px-6 py-10 text-center">
       <LayoutPanelTop size={32} aria-hidden className="text-muted-foreground" />
       <div>
         <p className="text-sm font-medium text-foreground">
-          Kanban needs a Select column — Add one?
+          {t('kanban.empty.title')}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Kanban boards group entries into columns by a Select property.
+          {t('kanban.empty.hint')}
         </p>
       </div>
       <PropertyEditor

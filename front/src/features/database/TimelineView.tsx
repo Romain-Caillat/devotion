@@ -10,6 +10,8 @@ import {
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { isValid, parseISO } from 'date-fns'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
 import { Clock, ChevronLeft, ChevronRight } from 'lucide-react'
 import {
   createEntry,
@@ -26,7 +28,8 @@ import {
   type Property,
   type ViewConfig,
 } from '@/lib/types'
-import { blockTitle, errorMessage } from '@/lib/utils'
+import { blockTitle } from '@/lib/utils'
+import { layoutErrorMessage } from './layoutErrors'
 import { Skeleton } from '@/components/ui/skeleton'
 import { parseSchema, rollupSourceIds } from './schema'
 import { DatabaseHeader } from './DatabaseHeader'
@@ -105,6 +108,7 @@ export function TimelineView({
   embedded = false,
   titleAction,
 }: TimelineViewProps) {
+  const { t, i18n: i18nInstance } = useTranslation(['databaseLayouts', 'common'])
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
     [collection.properties],
@@ -145,7 +149,9 @@ export function TimelineView({
   const isMobile = useIsMobile()
   // Phone agenda headings follow the zoom unit (stable per zoom so the
   // agenda's grouping is not recomputed on every render).
-  const agendaBucket = useMemo(() => timelineBucket(zoom), [zoom])
+  // The bucket labels are text: rebuild them when the language changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const agendaBucket = useMemo(() => timelineBucket(zoom), [zoom, i18nInstance.language])
 
   /** Entry point for user-initiated config edits (toolbar popovers,
    *  chip removal). Marks the config as dirty so the debounced PATCH
@@ -178,7 +184,7 @@ export function TimelineView({
     } catch (err) {
       if (!mountedRef.current) return
       if (seq !== refetchSeq.current) return
-      const msg = errorMessage(err, 'Failed to load entries')
+      const msg = layoutErrorMessage(err, i18n.t('databaseLayouts:shared.loadEntriesFailed'))
       setEntriesError(msg)
       toast.error(msg, { id: 'timeline-entries-error', duration: Infinity })
     } finally {
@@ -239,7 +245,7 @@ export function TimelineView({
           localDirty.current = false
         })
         .catch((err) => {
-          toast.error(errorMessage(err, 'Failed to save view config'), {
+          toast.error(layoutErrorMessage(err, i18n.t('databaseLayouts:shared.saveViewFailed')), {
             id: 'view-config-error',
           })
         })
@@ -325,7 +331,7 @@ export function TimelineView({
         role="alert"
         className="flex flex-1 items-center justify-center text-sm text-destructive"
       >
-        <p>Database schema is malformed: {schemaResult.message}</p>
+        <p>{t('shared.schemaMalformed', { message: schemaResult.message })}</p>
       </div>
     )
   }
@@ -353,12 +359,12 @@ export function TimelineView({
     markOptimistic(entryId, false)
     const entry = entries.find((e) => e.id === entryId)
     if (entry) {
-      const title = blockTitle(entry, 'Untitled')
+      const title = blockTitle(entry, t('common:untitled'))
       // Spec wording: "Move cancelled, {title} returned to {date}"
       // (A7) — we may not have the original date string handy if the
       // snapshot was already restored, so the simpler phrasing is
       // fine and matches the live-region's character budget.
-      setAnnouncement(`Move cancelled, ${title} returned to its original date`)
+      setAnnouncement(t('timeline.moveCancelled', { title }))
     }
   }
 
@@ -441,7 +447,9 @@ export function TimelineView({
       ),
     )
     const dateLabel = formatUtcDate(new Date(newIso), 'd MMMM yyyy')
-    setAnnouncement(`Moved ${blockTitle(entry, 'Untitled')} to ${dateLabel}`)
+    setAnnouncement(
+      t('calendar.movedEntry', { title: blockTitle(entry, t('common:untitled')), date: dateLabel }),
+    )
     markOptimistic(entryId, true)
     try {
       const updated = await updateEntryValues(entryId, {
@@ -469,9 +477,9 @@ export function TimelineView({
       }
       localDirty.current = false
       markOptimistic(entryId, false)
-      const entryTitle = blockTitle(entry, 'Untitled')
-      setAnnouncement(`Move cancelled, ${entryTitle} returned to its original date`)
-      toast.error(errorMessage(err, 'Failed to reschedule entry'))
+      const entryTitle = blockTitle(entry, t('common:untitled'))
+      setAnnouncement(t('timeline.moveCancelled', { title: entryTitle }))
+      toast.error(layoutErrorMessage(err, t('shared.rescheduleFailed')))
     }
   }
 
@@ -511,7 +519,7 @@ export function TimelineView({
     const dateLabel = formatUtcDate(new Date(snappedIso), 'd MMMM yyyy')
     // Announce pre-await so SR users hear the action during the
     // network round-trip rather than only after navigation (A6 fix).
-    setAnnouncement(`Created entry on ${dateLabel}`)
+    setAnnouncement(t('calendar.createdOn', { date: dateLabel }))
     try {
       const created = await createEntry(collection.id, {
         values: { [dateAxisProperty.name]: snappedIso } satisfies EntryValues,
@@ -536,14 +544,14 @@ export function TimelineView({
       setEntries((prev) => prev.filter((e) => e.id !== tempId))
       localDirty.current = false
       isCreatingLaneEntryRef.current = false
-      toast.error(errorMessage(err, 'Failed to create entry'))
+      toast.error(layoutErrorMessage(err, t('shared.createEntryFailed')))
     }
   }
 
   const goToZoom = (z: TimelineZoom) => {
     if (z === zoom) return
     setZoom(z)
-    setAnnouncement(`Zoom: ${z}`)
+    setAnnouncement(t('timeline.zoomAnnouncement', { zoom: t(`timeline.zoomName.${z}`) }))
   }
 
   // ArrowKey nav across the zoom radiogroup (A1 fix). Wraps around so
@@ -650,16 +658,18 @@ export function TimelineView({
         ) : (
           <section
             role="region"
-            aria-label={`Timeline of ${entries.length} ${
-              entries.length === 1 ? 'entry' : 'entries'
-            } from ${formatUtcDate(viewportStart, 'd MMM yyyy')} to ${formatUtcDate(viewportEnd, 'd MMM yyyy')}`}
+            aria-label={t('timeline.region', {
+              count: entries.length,
+              from: formatUtcDate(viewportStart, 'd MMM yyyy'),
+              to: formatUtcDate(viewportEnd, 'd MMM yyyy'),
+            })}
           >
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => shiftViewport(-1)}
-                  aria-label={`Previous ${zoom}`}
+                  aria-label={t(`timeline.previous.${zoom}`)}
                   className="rounded border border-border bg-background p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-muted-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <ChevronLeft className="h-4 w-4" aria-hidden />
@@ -667,15 +677,15 @@ export function TimelineView({
                 <button
                   type="button"
                   onClick={goToToday}
-                  aria-label="Today"
+                  aria-label={t('shared.today')}
                   className="rounded border border-border bg-background px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  Today
+                  {t('shared.today')}
                 </button>
                 <button
                   type="button"
                   onClick={() => shiftViewport(1)}
-                  aria-label={`Next ${zoom}`}
+                  aria-label={t(`timeline.next.${zoom}`)}
                   className="rounded border border-border bg-background p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-muted-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <ChevronRight className="h-4 w-4" aria-hidden />
@@ -683,7 +693,7 @@ export function TimelineView({
               </div>
               <div
                 role="radiogroup"
-                aria-label="Timeline zoom"
+                aria-label={t('timeline.zoomGroup')}
                 onKeyDown={handleZoomRadiogroupKeyDown}
                 className="flex items-center gap-1"
               >
@@ -698,16 +708,12 @@ export function TimelineView({
                       zoom === z ? 'bg-muted text-foreground' : 'text-muted-foreground'
                     }`}
                   >
-                    {z[0].toUpperCase() + z.slice(1)}
+                    {t(`timeline.zoom.${z}`)}
                   </button>
                 ))}
               </div>
               <p className="text-xs text-muted-foreground">
-                {entries.length === 0
-                  ? '0 entries'
-                  : entries.length === 1
-                    ? '1 entry'
-                    : `${entries.length} entries`}
+                {t('shared.entryCount', { count: entries.length })}
               </p>
             </div>
 
@@ -728,8 +734,8 @@ export function TimelineView({
                     onCreate={
                       readOnly ? undefined : () => void handleLaneClick(toIso(localToday()))
                     }
-                    createLabel="New entry today"
-                    emptyLabel="No entries in this period"
+                    createLabel={t('timeline.newEntryToday')}
+                    emptyLabel={t('timeline.emptyPeriod')}
                     onReschedule={
                       readOnly
                         ? undefined
@@ -744,7 +750,7 @@ export function TimelineView({
                     role="status"
                     className="mb-2 text-sm text-muted-foreground"
                   >
-                    Click anywhere on the lane to create your first entry
+                    {t('timeline.firstEntryHint')}
                   </p>
                 )}
                 <TimelineGrid
@@ -787,7 +793,7 @@ export function TimelineView({
               }}
               className="rounded-md border border-destructive/40 px-2 py-1 text-xs text-destructive hover:bg-destructive/20 focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              Retry
+              {t('common:actions.retry')}
             </button>
           </div>
         )}
@@ -812,13 +818,21 @@ function timelineBucket(zoom: TimelineZoom): (day: Date) => AgendaBucket {
       case 'day':
         return { key, label: formatUtcDate(start, 'EEEE d MMMM yyyy') }
       case 'week':
-        return { key, label: `Week of ${formatUtcDate(start, 'd MMMM yyyy')}` }
+        return {
+          key,
+          label: i18n.t('databaseLayouts:timeline.weekOf', {
+            date: formatUtcDate(start, 'd MMMM yyyy'),
+          }),
+        }
       case 'month':
         return { key, label: formatUtcDate(start, 'LLLL yyyy') }
       case 'quarter':
         return {
           key,
-          label: `Q${Math.floor(start.getUTCMonth() / 3) + 1} ${start.getUTCFullYear()}`,
+          label: i18n.t('databaseLayouts:timeline.quarterLabel', {
+            quarter: Math.floor(start.getUTCMonth() / 3) + 1,
+            year: start.getUTCFullYear(),
+          }),
         }
     }
   }
@@ -835,15 +849,16 @@ function TimelineEmptyState({
   schema,
   onPropertyAdded,
 }: TimelineEmptyStateProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   return (
     <div className="mt-4 flex flex-col items-center justify-center gap-3 rounded border border-dashed border-border px-6 py-10 text-center">
       <Clock size={32} aria-hidden className="text-muted-foreground" />
       <div>
         <p className="text-sm font-medium text-foreground">
-          Timeline needs a Date column — Add one?
+          {t('timeline.empty.title')}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Timeline plots entries on a horizontal axis based on a Date property.
+          {t('timeline.empty.hint')}
         </p>
       </div>
       <PropertyEditor
@@ -856,11 +871,12 @@ function TimelineEmptyState({
 }
 
 function TimelineSkeleton() {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   return (
     <div
       role="status"
       aria-busy="true"
-      aria-label="Loading timeline entries"
+      aria-label={t('timeline.loading')}
       className="rounded border border-border"
     >
       <div className="flex border-b border-border bg-muted/30">

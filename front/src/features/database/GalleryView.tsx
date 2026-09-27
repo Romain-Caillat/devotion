@@ -16,7 +16,9 @@ import {
   type Property,
   type ViewConfig,
 } from '@/lib/types'
-import { errorMessage } from '@/lib/utils'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
+import { layoutErrorMessage } from './layoutErrors'
 import { Skeleton } from '@/components/ui/skeleton'
 import { parseSchema, rollupSourceIds } from './schema'
 import { DatabaseHeader } from './DatabaseHeader'
@@ -89,6 +91,7 @@ export function GalleryView({
   embedded = false,
   titleAction,
 }: GalleryViewProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
     [collection.properties],
@@ -156,7 +159,7 @@ export function GalleryView({
     } catch (err) {
       if (!mountedRef.current) return
       if (seq !== refetchSeq.current) return
-      const msg = errorMessage(err, 'Failed to load entries')
+      const msg = layoutErrorMessage(err, i18n.t('databaseLayouts:shared.loadEntriesFailed'))
       setEntriesError(msg)
       toast.error(msg, { id: 'gallery-entries-error', duration: Infinity })
     } finally {
@@ -217,7 +220,7 @@ export function GalleryView({
           localDirty.current = false
         })
         .catch((err) => {
-          toast.error(errorMessage(err, 'Failed to save view config'), {
+          toast.error(layoutErrorMessage(err, i18n.t('databaseLayouts:shared.saveViewFailed')), {
             id: 'view-config-error',
           })
         })
@@ -304,12 +307,12 @@ export function GalleryView({
     if (buckets.has(NO_VALUE_KEY)) {
       result.push({
         key: '__no_value__',
-        label: '(no value)',
+        label: t('kanban.noValue'),
         entries: buckets.get(NO_VALUE_KEY)!,
       })
     }
     return result
-  }, [entries, groupProperty])
+  }, [entries, groupProperty, t])
 
   // Announce group changes to SR users (AC12 / Task 9.4 — both
   // "Created entry" AND "Group {name}: {N} entries" announcements).
@@ -317,10 +320,10 @@ export function GalleryView({
     if (!groupedEntries || groupedEntries.length === 0) return
     setAnnouncement(
       groupedEntries
-        .map((g) => `Group ${g.label}: ${g.entries.length} entries`)
+        .map((g) => t('gallery.groupAnnouncement', { group: g.label, count: g.entries.length }))
         .join('. '),
     )
-  }, [groupedEntries])
+  }, [groupedEntries, t])
 
   // All hooks above. Conditional returns and event handlers below.
   if (schemaResult.kind === 'error') {
@@ -329,7 +332,7 @@ export function GalleryView({
         role="alert"
         className="flex flex-1 items-center justify-center text-sm text-destructive"
       >
-        <p>Database schema is malformed: {schemaResult.message}</p>
+        <p>{t('shared.schemaMalformed', { message: schemaResult.message })}</p>
       </div>
     )
   }
@@ -344,13 +347,13 @@ export function GalleryView({
       // Announce only AFTER the entry was actually created (Task 9.4 —
       // "RIGHT BEFORE navigate"). A pre-await announcement would
       // mis-announce on failure paths.
-      setAnnouncement('Created entry')
+      setAnnouncement(t('gallery.created'))
       onEntryCreated?.(created)
       navigate(`/page/${created.id}`)
     } catch (err) {
       if (!mountedRef.current) return
       setIsCreating(false)
-      toast.error(errorMessage(err, 'Failed to create entry'))
+      toast.error(layoutErrorMessage(err, t('shared.createEntryFailed')))
     }
   }
 
@@ -389,7 +392,7 @@ export function GalleryView({
         ) : groupedEntries ? (
           <div
             role="region"
-            aria-label={`Gallery of ${entries.length} entries`}
+            aria-label={t('gallery.label', { count: entries.length })}
             className="flex flex-col gap-6"
           >
             {groupedEntries.map((bucket) => (
@@ -402,7 +405,10 @@ export function GalleryView({
                 </h2>
                 <ul
                   role="list"
-                  aria-label={`Gallery group ${bucket.label}: ${bucket.entries.length} entries`}
+                  aria-label={t('gallery.groupLabel', {
+                    group: bucket.label,
+                    count: bucket.entries.length,
+                  })}
                   className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]"
                 >
                   {bucket.entries.map((entry) => (
@@ -421,12 +427,12 @@ export function GalleryView({
           <>
             {entries.length === 0 && !loadingEntries && (
               <p role="status" className="mb-2 text-sm text-muted-foreground">
-                No entries yet — create your first one
+                {t('gallery.empty')}
               </p>
             )}
             <ul
               role="list"
-              aria-label={`Gallery of ${entries.length} entries`}
+              aria-label={t('gallery.label', { count: entries.length })}
               className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]"
             >
               {entries.map((entry) => (
@@ -455,7 +461,7 @@ export function GalleryView({
               }}
               className="rounded-md border border-destructive/40 px-2 py-1 text-xs text-destructive hover:bg-destructive/20 focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              Retry
+              {t('common:actions.retry')}
             </button>
           </div>
         )}
@@ -473,13 +479,14 @@ interface NewEntryCardProps {
  *  a `<li>` (flat ungrouped layout) and inside a plain `<div>` grid
  *  (grouped layout's standalone row). */
 function NewEntryButton({ isCreating, onCreate }: NewEntryCardProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   return (
     <button
       type="button"
       onClick={onCreate}
       disabled={isCreating}
       aria-busy={isCreating}
-      aria-label="Create new entry"
+      aria-label={t('shared.createNew')}
       className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-background text-sm text-muted-foreground transition-colors duration-150 hover:border-foreground/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
     >
       {isCreating ? (
@@ -487,7 +494,7 @@ function NewEntryButton({ isCreating, onCreate }: NewEntryCardProps) {
       ) : (
         <Plus className="h-6 w-6" aria-hidden />
       )}
-      <span>{isCreating ? 'Creating…' : 'New entry'}</span>
+      <span>{isCreating ? t('gallery.creating') : t('shared.newEntry')}</span>
     </button>
   )
 }
@@ -530,11 +537,12 @@ function NewEntryCardWrapper({ isCreating, onCreate, standaloneRow }: NewEntryCa
 }
 
 function GallerySkeleton() {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   return (
     <div
       role="status"
       aria-busy="true"
-      aria-label="Loading gallery entries"
+      aria-label={t('gallery.loading')}
       className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]"
     >
       {Array.from({ length: 8 }).map((_, i) => (

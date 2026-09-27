@@ -5,7 +5,8 @@ import type { GlobalMatch, GlobalQuerySource } from '@/lib/api'
 import type { BlockChangeEvent } from '@/lib/useBlockChangeSubscription'
 import { stubViewport } from '@/test-fixtures'
 
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ApiError: (await importOriginal<typeof import('@/lib/api')>()).ApiError,
   createEntry: vi.fn(),
   listExternalEvents: vi.fn(),
   listGlobalQuerySources: vi.fn(),
@@ -253,7 +254,8 @@ describe('GlobalCalendarView with external calendars', () => {
     vi.mocked(listExternalEvents).mockRejectedValue(new Error('boom'))
     renderView()
     expect(await screen.findByRole('button', { name: 'Open Rent' })).toBeInTheDocument()
-    expect(await screen.findByText('boom')).toBeInTheDocument()
+    // A network failure shows the screen's own text, not the raw error.
+    expect(await screen.findByText('Failed to load external calendars')).toBeInTheDocument()
   })
 })
 

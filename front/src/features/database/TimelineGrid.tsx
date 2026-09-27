@@ -7,6 +7,8 @@ import {
   type MouseEvent,
 } from 'react'
 import { isValid, parseISO } from 'date-fns'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
 import { blockTitle } from '@/lib/utils'
 import type { Block, Property } from '@/lib/types'
 import {
@@ -167,12 +169,12 @@ function tickLabel(d: Date, zoom: TimelineZoom): string {
     case 'day':
       return formatUtcDate(d, 'EEE d')
     case 'week':
-      return `Wk ${formatUtcDate(d, 'I')}`
+      return i18n.t('databaseLayouts:timeline.grid.weekTick', { week: formatUtcDate(d, 'I') })
     case 'month':
       return formatUtcDate(d, 'LLL yyyy')
     case 'quarter': {
       const q = Math.floor(d.getUTCMonth() / 3) + 1
-      return `Q${q} ${d.getUTCFullYear()}`
+      return i18n.t('databaseLayouts:timeline.quarterLabel', { quarter: q, year: d.getUTCFullYear() })
     }
   }
 }
@@ -206,6 +208,7 @@ export function TimelineGrid({
   onViewportShift,
   entryActions,
 }: TimelineGridProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const todayDate = useMemo(() => today ?? new Date(), [today])
   const startSnapped = useMemo(
     () => snapToZoom(viewportStart, zoom),
@@ -401,7 +404,10 @@ export function TimelineGrid({
       <div
         ref={laneRef}
         data-lane-background="true"
-        aria-label={`Timeline entries, ${placements.length} bars across ${ticks.length} ${zoom}s`}
+        aria-label={t('timeline.grid.laneLabel', {
+          bars: t('timeline.grid.barCount', { count: placements.length }),
+          ticks: t(`timeline.grid.tickCount.${zoom}`, { count: ticks.length }),
+        })}
         tabIndex={0}
         onKeyDown={handleLaneKeyDown}
         onClick={handleLaneClick}
@@ -441,7 +447,7 @@ export function TimelineGrid({
             for themselves). */}
         <div
           role="list"
-          aria-label={`Timeline bars: ${placements.length} entries`}
+          aria-label={t('timeline.grid.barsLabel', { count: placements.length })}
           className="pointer-events-none absolute inset-0"
         >
           {placements.map((p) => (
@@ -458,7 +464,7 @@ export function TimelineGrid({
             >
               <TimelineBar
                 entryId={p.entry.id}
-                title={blockTitle(p.entry, 'Untitled')}
+                title={blockTitle(p.entry, t('common:untitled'))}
                 dateLabel={formatUtcDate(p.date, 'd MMMM yyyy')}
                 barWidthPx={barWidth}
                 isOptimistic={optimisticEntryIds?.has(p.entry.id) ?? false}

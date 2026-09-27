@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { isValid, parseISO } from 'date-fns'
 import { CalendarDays, Plus } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import type { Block, Property } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import {
@@ -90,12 +91,13 @@ export function EntryAgenda({
   todayKey,
   onOpen,
   onCreate,
-  createLabel = 'New entry',
+  createLabel,
   emptyLabel,
   onReschedule,
   canReschedule,
   actions,
 }: EntryAgendaProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const [moving, setMoving] = useState<MoveTarget | null>(null)
 
   const groups = useMemo(() => {
@@ -140,7 +142,7 @@ export function EntryAgenda({
           className="flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-dashed border-border text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Plus size={16} aria-hidden />
-          {createLabel}
+          {createLabel ?? t('shared.newEntry')}
         </button>
       )}
       {groups.length === 0 ? (
@@ -212,19 +214,20 @@ function MoveToDaySheet({
   onClose: () => void
   onMove: (entryId: string, dayKey: string) => void
 }) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const inputId = useId()
   const [dayKey, setDayKey] = useState('')
   useEffect(() => {
     if (target) setDayKey(target.dayKey)
   }, [target])
-  const title = target ? blockTitle(target.entry, 'Untitled') : ''
+  const title = target ? blockTitle(target.entry, t('common:untitled')) : ''
   const changed = target !== null && DAY_KEY.test(dayKey) && dayKey !== target.dayKey
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Move {title}</DialogTitle>
-          <DialogDescription>Pick the day this entry moves to.</DialogDescription>
+          <DialogTitle>{t('agenda.move.title', { title })}</DialogTitle>
+          <DialogDescription>{t('agenda.move.description')}</DialogDescription>
         </DialogHeader>
         <form
           className="flex flex-col gap-3"
@@ -234,7 +237,7 @@ function MoveToDaySheet({
           }}
         >
           <label htmlFor={inputId} className="text-sm font-medium text-foreground">
-            New day
+            {t('agenda.move.newDay')}
           </label>
           <input
             id={inputId}
@@ -250,14 +253,14 @@ function MoveToDaySheet({
               onClick={onClose}
               className="min-h-11 rounded-md border border-border px-4 text-sm text-foreground hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              Cancel
+              {t('common:actions.cancel')}
             </button>
             <button
               type="submit"
               disabled={!changed}
               className="min-h-11 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
-              Move
+              {t('agenda.move.confirm')}
             </button>
           </div>
         </form>
@@ -282,7 +285,8 @@ function AgendaRow({
   /** Omitted when the entry cannot be moved: no "Move to another day". */
   onMove?: () => void
 }) {
-  const title = blockTitle(entry, 'Untitled')
+  const { t } = useTranslation(['databaseLayouts', 'common'])
+  const title = blockTitle(entry, t('common:untitled'))
   const previews = pickPreviews(entry, schema, { excludeProperty: dateAxisProperty, cap: 2 })
   // An optimistic placeholder has no page to open yet.
   const pending = entry.id.startsWith('tmp-')
@@ -316,7 +320,7 @@ function AgendaRow({
                       property={property}
                       value={value}
                       onCommit={NOOP}
-                      ariaLabel={`${property.name}: preview`}
+                      ariaLabel={t('shared.previewLabel', { name: property.name })}
                       variant="card"
                     />
                   </span>
@@ -334,7 +338,7 @@ function AgendaRow({
             }}
           >
             <CalendarDays aria-hidden />
-            Move to another day
+            {t('agenda.moveToAnotherDay')}
           </ItemMenuItem>
         )}
       </EntryMenu>

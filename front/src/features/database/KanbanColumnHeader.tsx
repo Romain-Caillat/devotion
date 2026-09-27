@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Palette, Pencil, Trash2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 import { ItemMenu, ItemMenuItem, ItemMenuSeparator } from '@/components/ui/item-menu'
 // The colour choice is a submenu of the same item menu (Base UI context
@@ -40,10 +41,6 @@ interface KanbanColumnHeaderProps {
 
 const NO_COLOR = 'none'
 
-function colorName(color: OptionColor): string {
-  return color.charAt(0).toUpperCase() + color.slice(1)
-}
-
 /**
  * `platform/unify-item-menus` — a Kanban column header. On a real
  * option column it opens an item menu (right-click, long press,
@@ -62,6 +59,7 @@ export function KanbanColumnHeader({
   onAddEntry,
   onEditOption,
 }: KanbanColumnHeaderProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const [renaming, setRenaming] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   // Rename opens a field that commits on blur: the closing menu must
@@ -94,10 +92,10 @@ export function KanbanColumnHeader({
         <button
           type="button"
           className="ml-auto rounded px-1.5 py-0.5 text-xs text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11 hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-          aria-label={`Create entry in ${label}`}
+          aria-label={t('kanban.column.createIn', { column: label })}
           onClick={onAddEntry}
         >
-          + New
+          {t('kanban.column.new')}
         </button>
       )}
     </div>
@@ -125,12 +123,12 @@ export function KanbanColumnHeader({
           }}
         >
           <Pencil size={14} aria-hidden />
-          Rename
+          {t('common:actions.rename')}
         </ItemMenuItem>
         <ContextMenuSub>
           <ContextMenuSubTrigger>
             <Palette size={14} aria-hidden />
-            Color
+            {t('kanban.column.color')}
           </ContextMenuSubTrigger>
           <ContextMenuSubContent className="min-w-[140px]">
             <ContextMenuRadioGroup
@@ -145,7 +143,7 @@ export function KanbanColumnHeader({
                   aria-hidden
                   className="h-3 w-3 rounded-full border border-border bg-background"
                 />
-                No color
+                {t('kanban.column.noColor')}
               </ContextMenuRadioItem>
               {OPTION_COLORS.map((color) => (
                 <ContextMenuRadioItem key={color} value={color} closeOnClick>
@@ -153,7 +151,7 @@ export function KanbanColumnHeader({
                     aria-hidden
                     className={`h-3 w-3 rounded-full border border-border ${OPTION_COLOR_CLASSES[color]}`}
                   />
-                  {colorName(color)}
+                  {t(`kanban.column.colors.${color}`)}
                 </ContextMenuRadioItem>
               ))}
             </ContextMenuRadioGroup>
@@ -162,19 +160,19 @@ export function KanbanColumnHeader({
         <ItemMenuSeparator />
         <ItemMenuItem variant="destructive" onClick={() => setConfirmingDelete(true)}>
           <Trash2 size={14} aria-hidden />
-          Delete option
+          {t('kanban.column.deleteOption')}
         </ItemMenuItem>
       </ItemMenu>
       <AlertDialog open={confirmingDelete} onOpenChange={setConfirmingDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this option?</AlertDialogTitle>
+            <AlertDialogTitle>{t('kanban.column.deleteTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {`"${option.name}" is removed from the choices. Its ${count === 1 ? 'entry keeps' : 'entries keep'} the value and move to a separate "(orphan)" column until you pick another option.`}
+              {t('kanban.column.deleteDescription', { name: option.name, count })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t('common:actions.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
@@ -182,7 +180,7 @@ export function KanbanColumnHeader({
                 onEditOption(null)
               }}
             >
-              Delete
+              {t('common:actions.delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -200,6 +198,7 @@ function RenameField({
   initial: string
   onDone: (next: string | null) => void
 }) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const [value, setValue] = useState(initial)
   const ref = useRef<HTMLInputElement>(null)
   const done = useRef(false)
@@ -219,7 +218,7 @@ function RenameField({
     <input
       ref={ref}
       value={value}
-      aria-label="Option name"
+      aria-label={t('kanban.column.optionName')}
       // Server limit on an option name.
       maxLength={60}
       onChange={(e) => setValue(e.target.value)}

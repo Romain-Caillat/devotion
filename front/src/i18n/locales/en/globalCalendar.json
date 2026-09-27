@@ -1,1 +1,60 @@
-{}
+{
+  "title": "Calendar",
+  "externalButton": "External calendars",
+  "today": "Today",
+  "previousMonth": "Previous month",
+  "nextMonth": "Next month",
+  "legend": "Databases",
+  "truncated": "Too many dates this month: only the first ones are shown.",
+  "loading": "Loading the calendar…",
+  "newEntryOn": "New entry on {{date}}",
+  "emptyMonth": "Nothing this month",
+  "chooseTarget": "Choose where to add it.",
+  "movedTo": "Moved to {{date}}",
+  "noWritableDatabase": "None of the databases on this calendar lets you add entries.",
+  "untitledDatabase": "Untitled database",
+  "untitledEvent": "Untitled event",
+  "externalSource": "{{name}} (external)",
+  "empty": {
+    "title": "No database is on the calendar yet",
+    "hint": "To show a database here, edit one of its date columns and mark it as a deadline or an event. To show a Google, iCloud or Outlook calendar, add it under External calendars."
+  },
+  "event": {
+    "description": "From the external calendar {{calendar}}. Read-only: change it in the calendar it comes from.",
+    "when": "When",
+    "where": "Where",
+    "allDay": "{{days}}, all day",
+    "dateAtTime": "{{date}}, {{time}}"
+  },
+  "errors": {
+    "load": "Failed to load the calendar",
+    "loadExternal": "Failed to load external calendars",
+    "reschedule": "Failed to reschedule entry",
+    "create": "Failed to create entry"
+  },
+  "external": {
+    "title": "External calendars",
+    "intro": "Show a Google, iCloud or Outlook calendar here, read-only. Paste its ICS or webcal address (for Google: the secret address in iCal format). Only you see it, and it is refreshed every half hour.",
+    "namePlaceholder": "Name, e.g. Work",
+    "nameLabel": "Calendar name",
+    "urlLabel": "Calendar address",
+    "urlPlaceholder": "webcal://… or https://….ics",
+    "add": "Add calendar",
+    "adding": "Adding…",
+    "none": "No external calendar yet.",
+    "eventCount_one": "{{count}} event",
+    "eventCount_other": "{{count}} events",
+    "statusUpdated": "{{count}} · updated {{when}}",
+    "lastError": "Last update failed: {{error}}",
+    "refresh": "Refresh",
+    "refreshing": "Refreshing…",
+    "refreshLabel": "Refresh {{name}}",
+    "removeLabel": "Remove {{name}}",
+    "errors": {
+      "load": "Could not load external calendars",
+      "add": "Could not add this calendar",
+      "refresh": "Could not refresh this calendar",
+      "remove": "Could not remove this calendar"
+    }
+  }
+}

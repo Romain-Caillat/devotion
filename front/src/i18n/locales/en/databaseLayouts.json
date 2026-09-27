@@ -1,1 +1,181 @@
-{}
+{
+  "shared": {
+    "schemaMalformed": "Database schema is malformed: {{message}}",
+    "entryCount_one": "{{count}} entry",
+    "entryCount_other": "{{count}} entries",
+    "loadEntriesFailed": "Failed to load entries",
+    "saveViewFailed": "Failed to save view config",
+    "createEntryFailed": "Failed to create entry",
+    "moveCancelled": "Move cancelled, {{title}} returned",
+    "today": "Today",
+    "openEntry": "Open {{title}}",
+    "checkedValue": "{{name}}: yes",
+    "rescheduleFailed": "Failed to reschedule entry",
+    "loadingEntries": "Loading entries…",
+    "previewLabel": "{{name}}: preview",
+    "newEntry": "New entry",
+    "createNew": "Create new entry"
+  },
+  "calendar": {
+    "region": "Calendar view",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month",
+    "createdOn": "Created entry on {{date}}",
+    "movedToMonth": "Moved to {{month}}",
+    "movedEntry": "Moved {{title}} to {{date}}",
+    "newEntryOn": "New entry on {{date}}",
+    "emptyMonth": "No entries this month",
+    "loading": "Loading calendar entries",
+    "empty": {
+      "title": "Calendar needs a Date column — Add one?",
+      "hint": "Calendar renders entries on a month grid based on a Date property."
+    },
+    "grid": {
+      "label": "Calendar for {{month}}",
+      "addEntryOn": "Add entry on {{date}}",
+      "showMore_one": "Show {{count}} more on {{date}}",
+      "showMore_other": "Show {{count}} more on {{date}}",
+      "moreCount_one": "+ {{count}} more",
+      "moreCount_other": "+ {{count}} more",
+      "cellLabelEmpty": "{{date}}, no entries",
+      "cellLabel_one": "{{date}}, {{count}} entry",
+      "cellLabel_other": "{{date}}, {{count}} entries"
+    }
+  },
+  "timeline": {
+    "region_one": "Timeline of {{count}} entry from {{from}} to {{to}}",
+    "region_other": "Timeline of {{count}} entries from {{from}} to {{to}}",
+    "previous": {
+      "day": "Previous day",
+      "week": "Previous week",
+      "month": "Previous month",
+      "quarter": "Previous quarter"
+    },
+    "next": {
+      "day": "Next day",
+      "week": "Next week",
+      "month": "Next month",
+      "quarter": "Next quarter"
+    },
+    "zoomGroup": "Timeline zoom",
+    "zoom": {
+      "day": "Day",
+      "week": "Week",
+      "month": "Month",
+      "quarter": "Quarter"
+    },
+    "zoomName": {
+      "day": "day",
+      "week": "week",
+      "month": "month",
+      "quarter": "quarter"
+    },
+    "zoomAnnouncement": "Zoom: {{zoom}}",
+    "moveCancelled": "Move cancelled, {{title}} returned to its original date",
+    "newEntryToday": "New entry today",
+    "emptyPeriod": "No entries in this period",
+    "firstEntryHint": "Click anywhere on the lane to create your first entry",
+    "weekOf": "Week of {{date}}",
+    "quarterLabel": "Q{{quarter}} {{year}}",
+    "barLabel": "{{title}} on {{date}} — open",
+    "loading": "Loading timeline entries",
+    "empty": {
+      "title": "Timeline needs a Date column — Add one?",
+      "hint": "Timeline plots entries on a horizontal axis based on a Date property."
+    },
+    "grid": {
+      "weekTick": "Wk {{week}}",
+      "laneLabel": "Timeline entries, {{bars}} across {{ticks}}",
+      "barCount_one": "{{count}} bar",
+      "barCount_other": "{{count}} bars",
+      "tickCount": {
+        "day_one": "{{count}} day",
+        "day_other": "{{count}} days",
+        "week_one": "{{count}} week",
+        "week_other": "{{count}} weeks",
+        "month_one": "{{count}} month",
+        "month_other": "{{count}} months",
+        "quarter_one": "{{count}} quarter",
+        "quarter_other": "{{count}} quarters"
+      },
+      "barsLabel_one": "Timeline bars: {{count}} entry",
+      "barsLabel_other": "Timeline bars: {{count}} entries"
+    }
+  },
+  "kanban": {
+    "region": "Kanban board",
+    "card": "card",
+    "noValue": "(no value)",
+    "orphanColumn": "(orphan: {{value}})",
+    "pickedUp": "Picked up {{title}} in {{column}}",
+    "moveCancelled": "Move cancelled, {{title}} returned to its column",
+    "moved": "Moved {{title}} to {{column}}",
+    "moveFailed": "Failed to move card",
+    "updateColumnFailed": "Could not update the column",
+    "cardLabel": "{{title}} — drag to move column",
+    "empty": {
+      "title": "Kanban needs a Select column — Add one?",
+      "hint": "Kanban boards group entries into columns by a Select property."
+    },
+    "column": {
+      "createIn": "Create entry in {{column}}",
+      "new": "+ New",
+      "color": "Color",
+      "noColor": "No color",
+      "colors": {
+        "gray": "Gray",
+        "red": "Red",
+        "orange": "Orange",
+        "yellow": "Yellow",
+        "green": "Green",
+        "blue": "Blue",
+        "purple": "Purple",
+        "pink": "Pink"
+      },
+      "deleteOption": "Delete option",
+      "deleteTitle": "Delete this option?",
+      "deleteDescription_one": "\"{{name}}\" is removed from the choices. Its entry keeps the value and move to a separate \"(orphan)\" column until you pick another option.",
+      "deleteDescription_other": "\"{{name}}\" is removed from the choices. Its entries keep the value and move to a separate \"(orphan)\" column until you pick another option.",
+      "optionName": "Option name"
+    },
+    "tabs": {
+      "label": "Kanban columns",
+      "tabLabel_one": "{{column}}, {{count}} card",
+      "tabLabel_other": "{{column}}, {{count}} cards"
+    },
+    "picker": {
+      "label": "Choose a column property",
+      "trigger": "Choose a column",
+      "intro": "Pick a Select column to drive the Kanban board:"
+    }
+  },
+  "gallery": {
+    "label_one": "Gallery of {{count}} entry",
+    "label_other": "Gallery of {{count}} entries",
+    "groupLabel_one": "Gallery group {{group}}: {{count}} entry",
+    "groupLabel_other": "Gallery group {{group}}: {{count}} entries",
+    "groupAnnouncement_one": "Group {{group}}: {{count}} entry",
+    "groupAnnouncement_other": "Group {{group}}: {{count}} entries",
+    "created": "Created entry",
+    "empty": "No entries yet — create your first one",
+    "creating": "Creating…",
+    "loading": "Loading gallery entries",
+    "cardLabel": "{{title}} — open"
+  },
+  "agenda": {
+    "moveToAnotherDay": "Move to another day",
+    "move": {
+      "title": "Move {{title}}",
+      "description": "Pick the day this entry moves to.",
+      "newDay": "New day",
+      "confirm": "Move"
+    }
+  },
+  "cardList": {
+    "toggleGroup": "Toggle group {{group}}",
+    "openEntry": "Open entry {{title}}"
+  },
+  "inlineNewCard": {
+    "placeholder": "New card title"
+  }
+}
