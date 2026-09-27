@@ -20,15 +20,13 @@ export function blockTitle(block: Block, fallback = i18n.t("common:untitled")): 
 }
 
 /**
- * The user-facing noun for a navigable block kind, so copy can say
- * "Database moved to trash" instead of calling everything a page. Shared
- * between the sidebar delete toast and the trash surface, which since
- * `databases/nest-in-pages` lists databases too (a nested database
- * follows its page to the trash, and can also be trashed on its own).
+ * A navigable block's kind as the interface names it, so copy can say
+ * "Database moved to trash" instead of calling everything a page. It
+ * picks a whole translated sentence (`shell:delete.done.database`),
+ * never a noun glued into one: French agrees the words around the noun
+ * with its gender. Shared by the sidebar toasts and the trash, which
+ * since `databases/nest-in-pages` lists databases too.
  */
-/** A block's kind as the interface names it; picks whole translated
- *  sentences (`shell:delete.done.database`), since French agrees the
- *  words around the noun with its gender. */
 export type BlockKind = "page" | "database" | "dashboard" | "view"
 
 export function blockKind(block: Pick<Block, "type"> | undefined | null): BlockKind {
@@ -36,13 +34,6 @@ export function blockKind(block: Pick<Block, "type"> | undefined | null): BlockK
   if (block?.type === "dashboard") return "dashboard"
   if (block?.type === "global-view") return "view"
   return "page"
-}
-
-export function blockNoun(block: Pick<Block, "type"> | undefined | null): string {
-  if (block?.type === "collection") return "Database"
-  if (block?.type === "dashboard") return "Dashboard"
-  if (block?.type === "global-view") return "View"
-  return "Page"
 }
 
 /**

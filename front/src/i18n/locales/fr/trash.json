@@ -1,1 +1,44 @@
-{}
+{
+  "view": {
+    "title": "Corbeille",
+    "intro": "Pages et bases de données supprimées. En restaurer une ramène aussi tout ce qui est parti à la corbeille avec elle.",
+    "empty": "La corbeille est vide.",
+    "loadFailed": "Impossible de charger la corbeille"
+  },
+  "row": {
+    "restore": "Restaurer",
+    "restoreAriaLabel": "Restaurer {{title}}",
+    "deleteAriaLabel": "Supprimer définitivement {{title}}",
+    "deletePermanently": "Supprimer définitivement",
+    "deletedAt": {
+      "page": "Supprimée {{when}}",
+      "database": "Supprimée {{when}}",
+      "dashboard": "Supprimé {{when}}",
+      "view": "Supprimée {{when}}"
+    }
+  },
+  "restored": {
+    "page": "Page restaurée",
+    "database": "Base de données restaurée",
+    "dashboard": "Tableau de bord restauré",
+    "view": "Vue restaurée"
+  },
+  "restoreFailed": "La restauration a échoué",
+  "deleted": {
+    "page": "Page supprimée définitivement",
+    "database": "Base de données supprimée définitivement",
+    "dashboard": "Tableau de bord supprimé définitivement",
+    "view": "Vue supprimée définitivement"
+  },
+  "deleteFailed": "La suppression a échoué",
+  "confirm": {
+    "title": {
+      "page": "Supprimer définitivement la page ?",
+      "database": "Supprimer définitivement la base de données ?",
+      "dashboard": "Supprimer définitivement le tableau de bord ?",
+      "view": "Supprimer définitivement la vue ?"
+    },
+    "titleFallback": "Supprimer définitivement ?",
+    "description": "« {{title}} » et tout son contenu seront supprimés définitivement. Cette action est irréversible."
+  }
+}
