@@ -40,6 +40,7 @@ import {
 } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { ToolbarButton } from '@/components/ui/toolbar';
+import { useTranslation } from 'react-i18next';
 
 export function EmojiToolbarButton({
   options,
@@ -49,11 +50,12 @@ export function EmojiToolbarButton({
 } & React.ComponentPropsWithoutRef<typeof ToolbarButton>) {
   const { emojiPickerState, isOpen, setIsOpen } =
     useEmojiDropdownMenuState(options);
+  const { t } = useTranslation('editor');
 
   return (
     <EmojiPopover
       control={
-        <ToolbarButton pressed={isOpen} tooltip="Emoji" isDropdown {...props}>
+        <ToolbarButton pressed={isOpen} tooltip={t('emoji.tooltip')} isDropdown {...props}>
           <SmileIcon />
         </ToolbarButton>
       }
@@ -68,6 +70,44 @@ export function EmojiToolbarButton({
       />
     </EmojiPopover>
   );
+}
+
+/**
+ * The picker's texts in the language on screen, in place of the
+ * English ones @platejs/emoji hands over. Emoji names and search
+ * keywords come from the emoji data and stay in English.
+ */
+function useEmojiPickerTexts(): UseEmojiPickerType['i18n'] {
+  const { t } = useTranslation('editor');
+  return {
+    categories: {
+      activity: t('emoji.categories.activity'),
+      custom: t('emoji.categories.custom'),
+      flags: t('emoji.categories.flags'),
+      foods: t('emoji.categories.foods'),
+      frequent: t('emoji.categories.frequent'),
+      nature: t('emoji.categories.nature'),
+      objects: t('emoji.categories.objects'),
+      people: t('emoji.categories.people'),
+      places: t('emoji.categories.places'),
+      symbols: t('emoji.categories.symbols'),
+    },
+    clear: t('emoji.clear'),
+    pick: t('emoji.pick'),
+    search: t('emoji.search'),
+    searchNoResultsSubtitle: t('emoji.noResultsSubtitle'),
+    searchNoResultsTitle: t('emoji.noResultsTitle'),
+    searchResult: t('emoji.searchResults'),
+    skins: {
+      '1': t('emoji.skins.default'),
+      '2': t('emoji.skins.light'),
+      '3': t('emoji.skins.mediumLight'),
+      '4': t('emoji.skins.medium'),
+      '5': t('emoji.skins.mediumDark'),
+      '6': t('emoji.skins.dark'),
+      choose: t('emoji.skins.choose'),
+    },
+  };
 }
 
 export function EmojiPopover({
@@ -98,7 +138,6 @@ export function EmojiPicker({
   emojiLibrary,
   focusedCategory,
   hasFound,
-  i18n,
   icons = {
     categories: emojiCategoryIcons,
     search: emojiSearchIcons,
@@ -116,6 +155,7 @@ export function EmojiPicker({
 }: Omit<UseEmojiPickerType, 'icons'> & {
   icons?: EmojiIconList<React.ReactElement>;
 }) {
+  const i18n = useEmojiPickerTexts();
   return (
     <div
       className={cn(
@@ -374,7 +414,7 @@ function EmojiPickerSearchBar({
           value={searchValue}
           onChange={(event) => setSearch(event.target.value)}
           placeholder={i18n.search}
-          aria-label="Search"
+          aria-label={i18n.search}
           autoComplete="off"
           type="text"
           autoFocus
@@ -408,7 +448,7 @@ function EmojiPickerSearchAndClear({
           )}
           onClick={clearSearch}
           title={i18n.clear}
-          aria-label="Clear"
+          aria-label={i18n.clear}
           type="button"
         >
           {emojiSearchIcons.delete}

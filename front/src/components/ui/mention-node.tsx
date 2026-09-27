@@ -27,6 +27,7 @@ import {
   InlineComboboxInput,
   InlineComboboxItem,
 } from './inline-combobox';
+import { useTranslation } from 'react-i18next';
 
 export function MentionElement(
   props: PlateElementProps<TMentionElement> & {
@@ -126,6 +127,7 @@ export function MentionInputElement(
 ) {
   const { editor, element } = props;
   const [search, setSearch] = React.useState('');
+  const { t } = useTranslation('editor');
 
   // Read from module cache updated by App.tsx
   const pages = getMentionablePages();
@@ -156,7 +158,7 @@ export function MentionInputElement(
         </span>
 
         <InlineComboboxContent className="my-1.5">
-          <InlineComboboxEmpty>No pages found</InlineComboboxEmpty>
+          <InlineComboboxEmpty>{t('mention.noPages')}</InlineComboboxEmpty>
 
           <InlineComboboxGroup>
             {filtered.map((item) => (

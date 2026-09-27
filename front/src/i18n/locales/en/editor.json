@@ -44,5 +44,115 @@
       "syncedBlock": "Synced block",
       "templateButton": "Template button"
     }
+  },
+  "turnInto": {
+    "tooltip": "Turn into",
+    "items": {
+      "text": "Text",
+      "heading1": "Heading 1",
+      "heading2": "Heading 2",
+      "heading3": "Heading 3",
+      "heading4": "Heading 4",
+      "heading5": "Heading 5",
+      "heading6": "Heading 6",
+      "bulletedList": "Bulleted list",
+      "numberedList": "Numbered list",
+      "todoList": "To-do list",
+      "toggleList": "Toggle list",
+      "code": "Code",
+      "codeDrawing": "Code Drawing",
+      "quote": "Quote",
+      "threeColumns": "3 columns"
+    }
+  },
+  "toolbar": {
+    "aiCommands": "AI commands",
+    "askAi": "Ask AI",
+    "bold": "Bold (⌘+B)",
+    "italic": "Italic (⌘+I)",
+    "underline": "Underline (⌘+U)",
+    "strikethrough": "Strikethrough (⌘+⇧+M)",
+    "code": "Code (⌘+E)",
+    "textColor": "Text color",
+    "backgroundColor": "Background color",
+    "suggestOff": "Turn off suggesting",
+    "suggestOn": "Suggestion edits",
+    "equation": "Mark as equation",
+    "comment": "Comment",
+    "link": "Link",
+    "more": "Insert",
+    "kbd": "Keyboard input",
+    "superscript": "Superscript",
+    "subscript": "Subscript"
+  },
+  "link": {
+    "pastePlaceholder": "Paste link",
+    "textPlaceholder": "Text to display",
+    "edit": "Edit link",
+    "openInNewTab": "Open link in a new tab"
+  },
+  "media": {
+    "embedPlaceholder": "Paste the embed link...",
+    "caption": "Caption"
+  },
+  "mention": {
+    "noPages": "No pages found"
+  },
+  "emoji": {
+    "tooltip": "Emoji",
+    "noResults": "No results",
+    "clear": "Clear",
+    "pick": "Pick an emoji...",
+    "search": "Search all emoji",
+    "noResultsTitle": "Oh no!",
+    "noResultsSubtitle": "That emoji couldn’t be found",
+    "searchResults": "Search Results",
+    "categories": {
+      "activity": "Activity",
+      "custom": "Custom",
+      "flags": "Flags",
+      "foods": "Food & Drink",
+      "frequent": "Frequently used",
+      "nature": "Animals & Nature",
+      "objects": "Objects",
+      "people": "Smileys & People",
+      "places": "Travel & Places",
+      "symbols": "Symbols"
+    },
+    "skins": {
+      "default": "Default",
+      "light": "Light",
+      "mediumLight": "Medium-Light",
+      "medium": "Medium",
+      "mediumDark": "Medium-Dark",
+      "dark": "Dark",
+      "choose": "Choose default skin tone"
+    }
+  },
+  "color": {
+    "custom": "Custom Colors",
+    "default": "Default Colors",
+    "clear": "Clear",
+    "addCustom": "Custom",
+    "tone": {
+      "light": "light {{hue}}",
+      "dark": "dark {{hue}}",
+      "step": "{{color}} {{step}}"
+    },
+    "hue": {
+      "black": "black",
+      "white": "white",
+      "grey": "grey",
+      "redBerry": "red berry",
+      "red": "red",
+      "orange": "orange",
+      "yellow": "yellow",
+      "green": "green",
+      "cyan": "cyan",
+      "cornflowerBlue": "cornflower blue",
+      "blue": "blue",
+      "purple": "purple",
+      "magenta": "magenta"
+    }
   }
 }

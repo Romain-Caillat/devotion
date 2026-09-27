@@ -44,5 +44,115 @@
       "syncedBlock": "Bloc synchronisé",
       "templateButton": "Bouton de modèle"
     }
+  },
+  "turnInto": {
+    "tooltip": "Transformer en",
+    "items": {
+      "text": "Texte",
+      "heading1": "Titre 1",
+      "heading2": "Titre 2",
+      "heading3": "Titre 3",
+      "heading4": "Titre 4",
+      "heading5": "Titre 5",
+      "heading6": "Titre 6",
+      "bulletedList": "Liste à puces",
+      "numberedList": "Liste numérotée",
+      "todoList": "Liste de tâches",
+      "toggleList": "Liste dépliable",
+      "code": "Code",
+      "codeDrawing": "Diagramme",
+      "quote": "Citation",
+      "threeColumns": "3 colonnes"
+    }
+  },
+  "toolbar": {
+    "aiCommands": "Commandes IA",
+    "askAi": "Demander à l'IA",
+    "bold": "Gras (⌘+B)",
+    "italic": "Italique (⌘+I)",
+    "underline": "Souligné (⌘+U)",
+    "strikethrough": "Barré (⌘+⇧+M)",
+    "code": "Code (⌘+E)",
+    "textColor": "Couleur du texte",
+    "backgroundColor": "Couleur de fond",
+    "suggestOff": "Arrêter les suggestions",
+    "suggestOn": "Suggérer des modifications",
+    "equation": "Transformer en équation",
+    "comment": "Commenter",
+    "link": "Lien",
+    "more": "Insérer",
+    "kbd": "Touche du clavier",
+    "superscript": "Exposant",
+    "subscript": "Indice"
+  },
+  "link": {
+    "pastePlaceholder": "Collez un lien",
+    "textPlaceholder": "Texte à afficher",
+    "edit": "Modifier le lien",
+    "openInNewTab": "Ouvrir le lien dans un nouvel onglet"
+  },
+  "media": {
+    "embedPlaceholder": "Collez le lien à intégrer…",
+    "caption": "Légende"
+  },
+  "mention": {
+    "noPages": "Aucune page trouvée"
+  },
+  "emoji": {
+    "tooltip": "Émoji",
+    "noResults": "Aucun résultat",
+    "clear": "Effacer",
+    "pick": "Choisissez un émoji…",
+    "search": "Rechercher un émoji",
+    "noResultsTitle": "Oups !",
+    "noResultsSubtitle": "Aucun émoji ne correspond",
+    "searchResults": "Résultats",
+    "categories": {
+      "activity": "Activités",
+      "custom": "Personnalisés",
+      "flags": "Drapeaux",
+      "foods": "Nourriture et boissons",
+      "frequent": "Utilisés souvent",
+      "nature": "Animaux et nature",
+      "objects": "Objets",
+      "people": "Smileys et personnes",
+      "places": "Voyages et lieux",
+      "symbols": "Symboles"
+    },
+    "skins": {
+      "default": "Par défaut",
+      "light": "Clair",
+      "mediumLight": "Moyennement clair",
+      "medium": "Intermédiaire",
+      "mediumDark": "Moyennement foncé",
+      "dark": "Foncé",
+      "choose": "Choisir le teint par défaut"
+    }
+  },
+  "color": {
+    "custom": "Couleurs personnalisées",
+    "default": "Couleurs par défaut",
+    "clear": "Effacer",
+    "addCustom": "Couleur personnalisée",
+    "tone": {
+      "light": "{{hue}} clair",
+      "dark": "{{hue}} foncé",
+      "step": "{{color}} {{step}}"
+    },
+    "hue": {
+      "black": "noir",
+      "white": "blanc",
+      "grey": "gris",
+      "redBerry": "rouge baie",
+      "red": "rouge",
+      "orange": "orange",
+      "yellow": "jaune",
+      "green": "vert",
+      "cyan": "cyan",
+      "cornflowerBlue": "bleu bleuet",
+      "blue": "bleu",
+      "purple": "violet",
+      "magenta": "magenta"
+    }
   }
 }
