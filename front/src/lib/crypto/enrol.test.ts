@@ -80,11 +80,13 @@ const get = vi.fn(async ({ publicKey }: { publicKey: PublicKeyCredentialRequestO
   if (allowed && !allowed.includes(touch)) throw new DOMException('not allowed', 'NotAllowedError')
   const prfIn = (publicKey.extensions as { prf?: { eval?: EvalIn; evalByCredential?: Record<string, EvalIn> } }).prf
   const salts = prfIn?.eval ?? prfIn?.evalByCredential?.[touch]
+  // Like hmac-secret: another secret when user verification is not required.
+  const secret = publicKey.userVerification === 'required' ? key.secret : key.secret.map((b) => b ^ 0xff)
   const results =
     key.prf && salts
       ? {
-          first: await prfOf(key.secret, salts.first),
-          ...(salts.second ? { second: await prfOf(key.secret, salts.second) } : {}),
+          first: await prfOf(secret, salts.first),
+          ...(salts.second ? { second: await prfOf(secret, salts.second) } : {}),
         }
       : undefined
   return {

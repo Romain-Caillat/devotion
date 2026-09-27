@@ -77,7 +77,11 @@ export async function unlockAssertion(
     evalByCredential[r.credentialId] = { first: fromB64url(r.salt), ...(r.second ? { second: fromB64url(r.second) } : {}) }
   }
   const options = opts.challenge
-    ? opts.challenge.options
+    ? {
+        ...opts.challenge.options,
+        // Same PRF output as the local unlock: always with user verification.
+        publicKey: { ...((opts.challenge.options.publicKey ?? {}) as Record<string, unknown>), userVerification: 'required' },
+      }
     : {
         publicKey: {
           challenge: b64url(randomBytes(32)),
@@ -119,7 +123,10 @@ export async function stepUpWithPrf(
   second: Bytes | null
   attachment: string | null
 }> {
-  const pk = { ...((options.publicKey ?? {}) as Record<string, unknown>) }
+  // A YubiKey's hmac-secret gives another output without user
+  // verification: a copy wrapped without it would never open under the
+  // unlock, which requires it.
+  const pk: Record<string, unknown> = { ...((options.publicKey ?? {}) as Record<string, unknown>), userVerification: 'required' }
   // `hints` steers the browser's prompt to a plugged-in or tapped key.
   if (opts.securityKey) pk.hints = ['security-key']
   if (opts.only && Array.isArray(pk.allowCredentials)) {

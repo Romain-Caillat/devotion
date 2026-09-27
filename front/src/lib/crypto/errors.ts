@@ -28,6 +28,8 @@ export type CryptoErrorCode =
   | 'WRONG_PASSKEY'
   /** Protection is already set up on this account. */
   | 'ALREADY_SET_UP'
+  /** A backup YubiKey was registered, but did not receive the keys. */
+  | 'REGISTERED_WITHOUT_KEYS'
 
 export class CryptoError extends Error {
   readonly code: CryptoErrorCode

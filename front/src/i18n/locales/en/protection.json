@@ -48,7 +48,7 @@
   "grant": {
     "button": "Give a passkey access",
     "title": "Give a passkey access",
-    "intro": "On a new device, its passkey does not open your protected fields yet. Open them once with another passkey or the card, then touch the passkey to give access to.",
+    "intro": "On a new device, its passkey does not open your protected fields yet. Open them once with another passkey or the card, then touch the passkey to give access to. If this device has no passkey yet, add one under Passkeys first.",
     "sourceLabel": "Open with",
     "sourcePasskey": "Another passkey (YubiKey, phone)",
     "sourceCard": "The recovery card",

@@ -48,7 +48,7 @@
   "grant": {
     "button": "Autoriser une clé d'accès",
     "title": "Autoriser une clé d'accès",
-    "intro": "Sur un nouvel appareil, sa clé d'accès n'ouvre pas encore vos champs protégés. Ouvrez-les une fois avec une autre clé d'accès ou avec la carte, puis touchez la clé à autoriser.",
+    "intro": "Sur un nouvel appareil, sa clé d'accès n'ouvre pas encore vos champs protégés. Ouvrez-les une fois avec une autre clé d'accès ou avec la carte, puis touchez la clé à autoriser. Si cet appareil n'a pas encore de clé d'accès, ajoutez-la d'abord dans Clés d'accès.",
     "sourceLabel": "Ouvrir avec",
     "sourcePasskey": "Une autre clé d'accès (YubiKey, téléphone)",
     "sourceCard": "La carte de récupération",

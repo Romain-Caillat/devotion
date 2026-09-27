@@ -287,8 +287,14 @@ export async function addBackupYubiKey(name: string, session: UnlockSession = un
     if (created.prfEnabled === false) throw new CryptoError('PRF_UNAVAILABLE', 'this YubiKey has no PRF')
     await registerPasskey(reg.ceremonyId, created.credential, name)
     const credentialId = String(created.credential.rawId)
-    // The new passkey holds nothing yet: nothing to skip.
-    return await wrapForSigner(keys, 'security-key', { copies, session, only: credentialId })
+    // The new passkey holds nothing yet: nothing to skip. Past this point
+    // it is registered: a failure must say so, or a retry hits "already
+    // registered" with no way forward.
+    try {
+      return await wrapForSigner(keys, 'security-key', { copies, session, only: credentialId })
+    } catch (err) {
+      throw new CryptoError('REGISTERED_WITHOUT_KEYS', err instanceof Error ? err.message : String(err))
+    }
   } finally {
     wipeKeys(keys)
   }
