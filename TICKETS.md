@@ -447,8 +447,11 @@ onglet ; ce qui se tape d'un côté apparaît aussitôt de l'autre, dans
 les deux sens. B intégrant A à son tour : chaque page montre la phrase
 de boucle et « Ouvrir » au lieu de se répéter.
 
-**Reste** — Décider si un seul niveau rendu en direct suffit (choix du
-propriétaire). Largeur d'ordinateur non revue au navigateur. Une page
+**Décisions** — Un seul niveau de page intégrée rendu en direct suffit
+(décision du propriétaire, 27 septembre 2026) : une page intégrée dans
+une page intégrée reste une phrase et un bouton « Ouvrir ». Point clos.
+
+**Reste** — Largeur d'ordinateur non revue au navigateur. Une page
 intégrée repliée ne se connecte pas ; dépliées, plusieurs pages
 intégrées ouvrent chacune leur connexion (pas de chargement différé à
 l'affichage).
@@ -485,13 +488,31 @@ insérer le bloc placé sous le bouton, l'ouvrir) crée l'entrée
 vers une base mise à la corbeille, il s'arrête et dit « s'est arrêté à
 l'étape 1 : introuvable ».
 
-**Reste** : le message d'échec dit « Les étapes d'avant restent
-faites » même quand c'est la première étape qui échoue ; le contenu à
-insérer se prend encore sur le bloc placé sous le bouton, pas dans un
-petit éditeur intégré ; les listes de pages et de bases sont des
-listes déroulantes simples (pas de recherche) et ne proposent pas les
-entrées de base comme pages ; une page modèle qui contient une base ne
-se copie pas (même refus que « Dupliquer »).
+✅ Livré le 27 septembre 2026 (décisions du propriétaire du même jour,
+branche à fusionner) : nouvelle étape « Insérer une page modèle », celle
+proposée par défaut pour ajouter une étape. On choisit une page modèle
+(liste avec champ de recherche) et l'endroit : sous le bouton, dans la
+page ou l'entrée créée par une étape d'avant, ou dans une page choisie.
+Au clic, c'est le contenu du modèle tel qu'il est à cet instant qui est
+inséré (son document en direct, pas une copie prise au réglage du
+bouton), avec `{date}`, `{today}`, `{now}` et `{me}` remplis ; le modèle
+lui-même garde ses variables. Il faut pouvoir lire le modèle et
+modifier la cible ; un modèle supprimé ou illisible fait échouer
+l'étape avec « introuvable », sans rien écrire. L'ancienne étape
+(« Insérer le bloc copié sous le bouton ») reste proposée et marche
+telle quelle pour les boutons qui l'ont. Les listes de pages de toutes
+les étapes ont gagné le même champ de recherche. Corrigé : quand
+aucune étape n'a abouti, le message d'échec ne dit plus « Les étapes
+d'avant restent faites ». Tests serveur et interface verts ; pas
+essayé au navigateur.
+
+**Reste** : lecture du modèle pendant qu'on le tape — les secondes pas
+encore enregistrées sont prises en compte par le même chemin que
+« Dupliquer », mais ce cas précis n'a pas de test ; une page modèle qui
+contient une base est insérée sans ses vues de base (comme l'ancienne
+étape), et ne se copie pas en page entière (même refus que
+« Dupliquer ») ; les listes ne proposent pas les entrées de base comme
+pages.
 
 **Règle d'exécution** — Pas de transaction entre étapes : ce qui a
 tourné reste fait, la première étape en échec arrête la suite et le
@@ -507,7 +528,9 @@ copie partagerait la base de l'original).
 **Modèle d'étapes, à réutiliser par `intelligence/automate-workflows`**
 — `shared/src/models/action.rs` : `{ version: 1, steps: [...] }`,
 chaque étape `{ type, id, ... }` avec une cible
-`here | previous | page | url`. Chaque étape produit un résultat (le
+`here | previous | page | url`. Types : `insertTemplate` (le corps
+actuel d'une page modèle), `insertContent` (des nœuds figés dans le
+bouton), `createEntry`, `duplicatePage`, `setProperty`, `open`. Chaque étape produit un résultat (le
 bloc créé, ou celui sur lequel elle a agi) ; `previous` vise le
 dernier résultat. Le modèle ne sait rien du clic : un déclencheur
 automatique fournira son propre « here » (l'entrée qui vient d'être
