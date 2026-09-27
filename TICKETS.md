@@ -245,8 +245,15 @@ export Markdown en lien vers la base quand elle est exportée aussi ;
 historique de page. Une vue liée ne peut être ni partagée ni recevoir
 de droits en propre. Tests serveur et interface verts.
 
-**Reste** — Vérification au navigateur, sur ordinateur et en largeur
-téléphone (non faite). Invité d'un lien de partage : couvert par la
+✅ Livré le 27 septembre 2026 : fusionné dans main. Vérifié au
+navigateur sur ordinateur : « / Vue liée » en français, choix de la
+base, filtre posé sur la vue liée, la base d'origine et ses vues
+restent sans filtre.
+
+**Reste** — Vérification en largeur téléphone (non faite). Un filtre
+ajouté sans valeur est refusé par le serveur, qui affiche sa phrase
+anglaise dans le tableau jusqu'à ce qu'une valeur soit saisie (même
+comportement que dans la base). Invité d'un lien de partage : couvert par la
 règle serveur, pas testé de bout en bout. Deux personnes qui collent la
 même vue au même instant dans une page ouverte à deux peuvent laisser
 une copie orpheline (sans effet visible). Retirer le repère d'une vue
@@ -470,10 +477,16 @@ revient. Page publique `/join` : la personne crée sa clé d'accès, voit
 son numéro, attend, puis arrive connectée ; recharger la page pendant
 l'attente retrouve le numéro. Textes en français et en anglais.
 
+✅ Livré le 27 septembre 2026 : écran fusionné dans main. Vérifié au
+navigateur en français : section « Foyer » sous Compte, « Ajouter une
+personne » crée l'invitation et affiche le lien avec « Copier »,
+l'invitation apparaît dans « Invitations en cours ». Écran lisible en
+largeur téléphone.
+
 **Reste** :
 - les libellés des six lignes `member_*` dans le journal d'audit (le
-  journal affiche encore le nom brut de l'événement ; il est lui-même
-  en anglais codé en dur, donc à faire avec sa traduction) ;
+  journal, désormais traduit, n'a pas encore de phrase pour ces six
+  événements) ;
 - pas de QR code pour le lien : aucun composant QR dans le projet,
   et pas de dépendance ajoutée pour ça ;
 - 🔴 NON MESURÉ de bout en bout dans un vrai navigateur avec deux
@@ -1012,6 +1025,45 @@ mémorisée sur l'appareil. Les messages de trop-plein de tentatives et
 d'erreur de clé d'accès sont traduits. Le reste de l'interface attend
 la vague de traduction décrite plus bas, à lancer après la fusion de
 `platform/unify-item-menus` (les menus d'éléments).
+
+✅ Livré le 27 septembre 2026 : la vague de traduction des six zones.
+Barre latérale, recherche, corbeille, écrans des liens invités ; bases
+(tableau, barre d'outils, éditeur de propriété, cellules, menus
+d'entrée, calendrier, frise, Kanban, galerie, agenda, calendrier
+global, calendriers externes, vues globales) ; éditeur (menu « / »,
+barres d'outils, menus de bloc, commentaires, écran de page, historique) ;
+tableaux de bord ; Réglages (appareils, clés d'accès, sauvegardes,
+import, export, index, applis d'agenda, journal d'activité, partage).
+Dates, nombres et pluriels suivent la langue choisie ; une erreur
+serveur s'affiche d'après son code. Vérifié au navigateur en français
+(barre latérale, base en tableau, Kanban et calendrier, page et menu
+« / », tableau de bord, Réglages y compris en largeur téléphone),
+bascule en anglais comprise. Les notifications disent aussi « Fermer »
+en français aux lecteurs d'écran.
+
+**Reste** :
+- mots communs dupliqués dans les espaces des zones, à regrouper dans
+  `common` : Aujourd'hui / Hier / Demain, Copier, Terminé, Annuler (une
+  suppression), Révoquer, Restaurer, Aucun, « Rechercher… », Aucun
+  résultat, Nouvelle page / base / tableau de bord, noms des couleurs ;
+- règle ESLint contre les chaînes en dur (⚠️ ESLint ignore aujourd'hui
+  `components/ui`, où vit l'essentiel de l'éditeur : décision à prendre) ;
+- libellés de la bibliothèque de types encore en anglais, lus par le
+  tableau de bord et les vues globales (à faire passer par les libellés
+  traduits des bases) ; six barres d'outils de l'éditeur jamais
+  utilisées, à supprimer ;
+- phrases du serveur restées en anglais faute de code : refus de
+  validation (formules, filtre sans valeur « Filter on 'Title': … »,
+  duplication d'une page qui contient une base), problèmes d'import,
+  erreur de la dernière sauvegarde, erreur de synchronisation d'un
+  calendrier externe (décision backend) ;
+- titres par défaut encore écrits en anglais dans les données
+  (« Untitled » d'une sous-page créée par « / ») ; le curseur partagé
+  s'appelle « You » chez les autres ;
+- nombres non formatés dans quelques phrases (« 1000000 d'entrées ») ;
+- test instable « un appui court ouvre la fiche » du calendrier global
+  sur téléphone (échecs intermittents vus par plusieurs zones, vert sur
+  les deux passages complets après fusion).
 
 **Pourquoi** — Toute l'interface est en anglais, alors que l'outil est
 fait pour un usage personnel et familial francophone. Menus, corbeille,
