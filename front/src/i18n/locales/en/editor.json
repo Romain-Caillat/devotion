@@ -335,7 +335,8 @@
       "loadFailed": "Could not load your pages and databases."
     },
     "types": {
-      "insertContent": "Insert content",
+      "insertTemplate": "Insert a template page",
+      "insertContent": "Insert the block copied below the button",
       "createEntry": "Create an entry in a database",
       "duplicatePage": "Create a page from a template",
       "setProperty": "Set a property",
@@ -369,6 +370,8 @@
       "database": "Database",
       "pickDatabase": "Choose a database",
       "template": "Template page",
+      "templateLive": "Its content is taken as it is at the moment of the click.",
+      "searchPage": "Search a page",
       "parent": "Put the copy in",
       "parentSame": "Next to the template",
       "title": "Title",
@@ -395,6 +398,7 @@
     },
     "run": {
       "failed": "\"{{label}}\" stopped at step {{step}}: {{reason}}. The steps before it stay done.",
+      "failedNothingDone": "\"{{label}}\" stopped at step {{step}}: {{reason}}.",
       "requestFailed": "Could not run \"{{label}}\": {{reason}}"
     },
     "errors": {

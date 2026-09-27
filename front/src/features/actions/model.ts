@@ -23,6 +23,7 @@ export type TargetKind = Target['kind']
 export type CellValues = Record<string, unknown>
 
 export type KnownStep =
+  | { type: 'insertTemplate'; id: string; target: Target; templateId: string }
   | { type: 'insertContent'; id: string; target: Target; content: TElement[] }
   | { type: 'createEntry'; id: string; databaseId: string; title?: string; values: CellValues }
   | { type: 'duplicatePage'; id: string; templateId: string; parentId?: string; title?: string }
@@ -45,10 +46,14 @@ export interface ActionProgram {
   steps: ActionStep[]
 }
 
-export const STEP_TYPES: StepType[] = ['insertContent', 'createEntry', 'duplicatePage', 'setProperty', 'open']
+/** In menu order: inserting a template page first, the default for new
+ *  content; `insertContent` (a copy of the block below the button, taken
+ *  when the step is saved) stays for the buttons that already use it. */
+export const STEP_TYPES: StepType[] = ['insertTemplate', 'insertContent', 'createEntry', 'duplicatePage', 'setProperty', 'open']
 
 /** Which targets each step offers, in menu order. */
 export const TARGETS_OF: Partial<Record<StepType, TargetKind[]>> = {
+  insertTemplate: ['here', 'previous', 'page'],
   insertContent: ['here', 'previous', 'page'],
   setProperty: ['here', 'previous'],
   open: ['previous', 'page', 'url'],
@@ -95,6 +100,8 @@ export function readProgram(node: ActionButtonNode): ActionProgram {
 export function newStep(type: StepType): KnownStep {
   const id = newId()
   switch (type) {
+    case 'insertTemplate':
+      return { type, id, target: { kind: 'here' }, templateId: '' }
     case 'insertContent':
       return { type, id, target: { kind: 'here' }, content: [EMPTY_PARAGRAPH] }
     case 'createEntry':
@@ -136,6 +143,7 @@ export function stepProblem(step: ActionStep, index: number): StepProblem | null
   switch (step.type) {
     case 'createEntry':
       return step.databaseId ? null : 'missingDatabase'
+    case 'insertTemplate':
     case 'duplicatePage':
       return step.templateId ? null : 'missingTemplate'
     case 'setProperty':

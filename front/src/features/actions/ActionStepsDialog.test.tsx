@@ -101,6 +101,26 @@ describe('action steps editor', () => {
     expect(screen.getByText('This step comes from a newer version: it is kept as it is.')).toBeInTheDocument()
   })
 
+  it('adds a template page insertion by default, found by search, and keeps an old copied block step', async () => {
+    const onSave = open(insertHere)
+    fireEvent.click(screen.getByRole('button', { name: 'Add step' }))
+    const added = steps()[1]
+    expect(within(added).getByText('Insert a template page')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+    await within(added).findByRole('option', { name: 'Agenda template' })
+    fireEvent.change(within(added).getByRole('searchbox', { name: 'Search a page' }), { target: { value: 'zzz' } })
+    expect(within(added).queryByRole('option', { name: 'Agenda template' })).toBeNull()
+    fireEvent.change(within(added).getByRole('searchbox', { name: 'Search a page' }), { target: { value: 'agenda' } })
+    fireEvent.change(within(added).getByRole('combobox', { name: 'Template page' }), { target: { value: 'page-1' } })
+    fireEvent.change(within(added).getByRole('combobox', { name: 'Where' }), { target: { value: 'previous' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const [, saved] = onSave.mock.calls[0]
+    expect(saved.steps[0]).toEqual(insertHere.steps[0])
+    expect(saved.steps[1]).toMatchObject({ type: 'insertTemplate', templateId: 'page-1', target: { kind: 'previous' } })
+  })
+
   it('refuses an address that is not a web one', () => {
     open({ version: 1, steps: [{ type: 'open', id: 'a', target: { kind: 'url', url: 'javascript:alert(1)' } }] })
     expect(screen.getByText('Only addresses starting with http:// or https:// open.')).toBeInTheDocument()

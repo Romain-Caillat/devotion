@@ -86,7 +86,7 @@ export function ActionStepsDialog({
   const [steps, setSteps] = useState<ActionStep[]>(program.steps)
   const [choices, setChoices] = useState<Choices | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
-  const [adding, setAdding] = useState<StepType>('insertContent')
+  const [adding, setAdding] = useState<StepType>('insertTemplate')
   const labelId = useId()
 
   // A fresh draft at each opening only: the button re-renders (and
@@ -271,13 +271,15 @@ function Field({ label, children }: { label: string; children: (id: string) => R
 }
 
 /** A page or database choice; a chosen one that is gone (deleted, or no
- *  longer visible) stays selected and says so. */
+ *  longer visible) stays selected and says so. With `searchable`, a
+ *  search field narrows the list (the chosen one always stays in it). */
 function BlockSelect({
   id,
   value,
   blocks,
   placeholder,
   emptyOption,
+  searchable,
   onChange,
 }: {
   id: string
@@ -285,16 +287,31 @@ function BlockSelect({
   blocks: Block[] | undefined
   placeholder: string
   emptyOption?: string
+  searchable?: boolean
   onChange: (id: string) => void
 }) {
   const { t } = useTranslation('editor')
+  const [query, setQuery] = useState('')
   const missing = !!value && !!blocks && !blocks.some((b) => b.id === value)
-  const sorted = useMemo(
-    () => [...(blocks ?? [])].sort((a, b) => blockTitle(a).localeCompare(blockTitle(b))),
-    [blocks],
-  )
+  const sorted = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    return [...(blocks ?? [])]
+      .filter((b) => !needle || b.id === value || blockTitle(b).toLowerCase().includes(needle))
+      .sort((a, b) => blockTitle(a).localeCompare(blockTitle(b)))
+  }, [blocks, query, value])
   return (
     <>
+      {searchable && (
+        <input
+          type="search"
+          className={FIELD}
+          value={query}
+          placeholder={t('actionButton.fields.searchPage')}
+          aria-label={t('actionButton.fields.searchPage')}
+          onChange={(e) => setQuery(e.target.value)}
+          disabled={!blocks}
+        />
+      )}
       <select id={id} className={FIELD} value={value ?? ''} onChange={(e) => onChange(e.target.value)} disabled={!blocks}>
         <option value="">{emptyOption ?? placeholder}</option>
         {missing && <option value={value}>{t('actionButton.fields.missingOption')}</option>}
@@ -349,6 +366,7 @@ function TargetFields({
               id={id}
               value={target.pageId}
               blocks={pages}
+              searchable
               placeholder={t('actionButton.fields.pickPage')}
               onChange={(pageId) => onChange({ kind: 'page', pageId })}
             />
@@ -462,6 +480,25 @@ function StepFields({
   const pages = choices?.pages
   const databases = choices?.databases
   switch (step.type) {
+    case 'insertTemplate':
+      return (
+        <div className="flex flex-col gap-2">
+          <Field label={t('actionButton.fields.template')}>
+            {(id) => (
+              <BlockSelect
+                id={id}
+                value={step.templateId}
+                blocks={pages}
+                searchable
+                placeholder={t('actionButton.fields.pickPage')}
+                onChange={(templateId) => onChange({ ...step, templateId })}
+              />
+            )}
+          </Field>
+          <p className="text-xs text-muted-foreground">{t('actionButton.fields.templateLive')}</p>
+          <TargetFields type={step.type} target={step.target} pages={pages} onChange={(target) => onChange({ ...step, target })} />
+        </div>
+      )
     case 'insertContent':
       return (
         <div className="flex flex-col gap-2">
@@ -525,6 +562,7 @@ function StepFields({
                 id={id}
                 value={step.templateId}
                 blocks={pages}
+                searchable
                 placeholder={t('actionButton.fields.pickPage')}
                 onChange={(templateId) => onChange({ ...step, templateId })}
               />
@@ -536,6 +574,7 @@ function StepFields({
                 id={id}
                 value={step.parentId}
                 blocks={pages}
+                searchable
                 placeholder={t('actionButton.fields.pickPage')}
                 emptyOption={t('actionButton.fields.parentSame')}
                 onChange={(parentId) => onChange({ ...step, parentId: parentId || undefined })}
