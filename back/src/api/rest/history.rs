@@ -26,6 +26,7 @@ pub async fn list(
     params: Result<Query<PageParams>, QueryRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     access.user_id()?;
+    access.linked_view_gate(&pool, id).await?;
     access.read(id).await?;
     // Validated after the gate: an unreadable page 404s whatever the
     // query string holds.
@@ -41,6 +42,7 @@ pub async fn get(
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
     access.user_id()?;
+    access.linked_view_gate(&pool, id).await?;
     access.read(id).await?;
     let mut revision = history_service::get(&pool, id, revision_id).await?;
     // access/hide-inaccessible-objects: an old version is still this

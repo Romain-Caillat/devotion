@@ -47,6 +47,7 @@ pub async fn get_block(
     Path(id): Path<Uuid>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, id).await?;
     access.read(id).await?;
     let block = block_service::get_block(&pool, id).await?;
     // Strip hidden links first: formulas read what the reader sees.
@@ -77,6 +78,7 @@ pub async fn update_block(
     access: Access,
     Json(body): Json<UpdateBlockBody>,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     let author = access.caller.subject_id;
     let base = body.base.and_then(|b| b.content);
@@ -111,6 +113,7 @@ pub async fn delete_block(
     Path(id): Path<Uuid>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     block_service::delete_block(&pool, id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -203,6 +206,7 @@ pub async fn restore_page(
     Path(id): Path<Uuid>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     let block = block_service::restore_page(&pool, id, &access.graph).await?;
     Ok(ok(access.hide_one(&pool, block).await?))
@@ -214,6 +218,7 @@ pub async fn permanent_delete_block(
     Path(id): Path<Uuid>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, id).await?;
     access.own(id).await?;
     let deleted = block_service::permanent_delete_block(&pool, id, &access.graph).await?;
     // access/build-audit-log — ids only: the journal must not keep the
@@ -236,6 +241,7 @@ pub async fn duplicate_page(
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
     let created_by = access.user_id()?;
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     let block = block_service::duplicate_page(&pool, id, created_by, &access.graph).await?;
     Ok(created(access.hide_one(&pool, block).await?))
@@ -248,6 +254,7 @@ pub async fn move_page(
     access: Access,
     Json(body): Json<MovePageBody>,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     if let Some(parent) = body.parent_id {
         access.write(parent).await?;

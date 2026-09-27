@@ -73,6 +73,7 @@ pub async fn block_file_urls(
     access: Access,
     Path(block_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, block_id).await?;
     access.read(block_id).await?;
     let urls = file_url_service::signed_urls_for_block(&pool, &auth.hmac_key, block_id).await?;
     Ok(ok(urls))

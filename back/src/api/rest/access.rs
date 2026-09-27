@@ -52,6 +52,16 @@ impl Access {
         }
     }
 
+    /// databases/embed-linked-views — the second half of the read rule
+    /// on a linked view: the caller must also read its source. Every
+    /// handler taking an arbitrary block id calls this **before** its
+    /// role check, so an unreadable linked view is a 404, never a 403.
+    /// Any other block passes (one primary-key lookup).
+    pub async fn linked_view_gate(&self, pool: &PgPool, block_id: Uuid) -> Result<(), AppError> {
+        crate::services::linked_view_service::ensure_readable_id(pool, &self.graph, &self.caller, block_id)
+            .await
+    }
+
     pub async fn read(&self, block_id: Uuid) -> Result<(), AppError> {
         permission_service::ensure_role(&self.graph, &self.caller, block_id, Relation::Viewer).await
     }

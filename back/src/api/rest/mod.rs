@@ -16,6 +16,7 @@ pub mod health;
 pub mod history;
 pub mod household;
 pub mod import;
+pub mod linked_views;
 pub mod passkeys;
 pub mod permissions;
 pub mod recovery;

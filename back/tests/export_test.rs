@@ -403,3 +403,45 @@ async fn route_serves_a_zip_to_a_user_and_refuses_a_share_link() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 }
+
+/// databases/embed-linked-views — a linked view exports as a link to
+/// its source when the source is exported too; a linked view of a
+/// database the exporter does not own leaves no title and no id.
+#[tokio::test]
+async fn linked_views_link_to_an_exported_source_and_say_nothing_otherwise() {
+    let Some(pool) = connect_pool("export").await else { return };
+    let me = fresh_user(&pool).await;
+    let other = fresh_user(&pool).await;
+    let mine = insert_block(&pool, "collection", None, json!({"title": "Chores", "schema": [{"name": "Title", "type": "text"}]}), true).await;
+    let theirs = insert_block(&pool, "collection", None, json!({"title": "Their secrets", "schema": [{"name": "Title", "type": "text"}]}), true).await;
+    let page = insert_block(&pool, "page", None, json!({"title": "Week"}), true).await;
+    let to_mine = insert_block(&pool, "linked-view", Some(page), json!({"sourceCollectionId": mine.to_string(), "viewType": "table"}), true).await;
+    let to_theirs = insert_block(&pool, "linked-view", Some(page), json!({"sourceCollectionId": theirs.to_string(), "viewType": "table"}), true).await;
+    let content = json!([
+        {"type": "linked_view", "linkedViewId": to_mine.to_string(), "children": [{"text": ""}]},
+        {"type": "linked_view", "linkedViewId": to_theirs.to_string(), "children": [{"text": ""}]}
+    ]);
+    sqlx::query("UPDATE blocks SET properties = properties || jsonb_build_object('content', $2::jsonb) WHERE id = $1")
+        .bind(page)
+        .bind(&content)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let graph = PermissionGraph::empty();
+    for (id, parent) in [(mine, None), (theirs, None), (page, None), (to_mine, Some(page)), (to_theirs, Some(page))] {
+        graph.add_block(id, parent).await;
+    }
+    graph.add_tuple(mine, owner(me, Relation::Owner)).await;
+    graph.add_tuple(page, owner(me, Relation::Owner)).await;
+    graph.add_tuple(theirs, owner(other, Relation::Owner)).await;
+
+    let archive = export_service::export_owned(&pool, &viewer(graph, me), me, &std::env::temp_dir(), &std::env::temp_dir())
+        .await
+        .expect("export");
+    let files = unzip(archive.file);
+    let md = text(&files, "Week.md");
+    assert!(md.contains("[Chores](Chores.csv)"), "{md}");
+    assert!(!md.contains("Their secrets") && !md.contains(&theirs.to_string()), "{md}");
+    let raw = text(&files, "devotion-blocks.json");
+    assert!(!raw.contains(&theirs.to_string()), "the raw dump names no foreign source");
+}

@@ -57,6 +57,7 @@ pub async fn grant(
         AppError::ValidationError(format!("Invalid subjectType '{}'", body.subject_type))
     })?;
 
+    crate::services::linked_view_service::refuse_as_share_target(&pool, body.object_id).await?;
     let tuple_id = permission_service::grant(
         &pool,
         &access.graph,
@@ -96,6 +97,7 @@ pub async fn list_by_object(
     Path(object_id): Path<Uuid>,
 ) -> Result<Response, AppError> {
     let caller_id = access.user_id()?;
+    crate::services::linked_view_service::refuse_as_share_target(&pool, object_id).await?;
     let rows: Vec<PermissionRow> =
         permission_service::list_by_object(&pool, &access.graph, caller_id, object_id)
             .await?;
