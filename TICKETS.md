@@ -1321,6 +1321,46 @@ profond ouvre la bonne page.
 
 **Origine** — `epics.md` Story 10.4
 
+### `access/account-menu` · doing
+
+**Pourquoi** — La déconnexion existe côté serveur mais aucun bouton ne
+la déclenche, et rien ne permet de changer de compte.
+
+**Périmètre** — En bas de la barre latérale, le nom de la personne
+ouvre un menu : e-mail, Réglages, Changer de compte, Se déconnecter.
+Se déconnecter ferme la session de cet appareil et revient à la
+connexion. Changer de compte déconnecte puis ouvre directement le
+choix des clés d'accès de l'appareil. Un seul compte connecté à la fois
+par appareil (plusieurs comptes ouverts ensemble : plus tard).
+
+**Fini quand** — On se déconnecte et on passe à un autre compte en deux
+gestes, sans retaper d'e-mail.
+
+---
+
+### `platform/report-ui-feedback` · doing
+
+**Pourquoi** — Signaler un défaut ou une idée précisément, en montrant
+l'élément de l'écran concerné, pour qu'un agent de développement le
+retrouve sans description approximative.
+
+**Périmètre** — Une option des Réglages, retenue dans le navigateur,
+affiche un bouton « Debug » dans la barre latérale. Au clic : mode
+sélection, l'élément survolé est surligné, un clic le choisit. Une
+carte s'ouvre avec l'élément choisi (on peut en ajouter d'autres) et
+une zone de texte pour la consigne. L'envoi enregistre, hors des
+données de l'utilisateur, l'écran, les éléments (balise, chemin,
+composant, texte, position, extrait du code HTML), l'appareil et les
+dernières erreurs. Hypothèse retenue : rangé par le serveur dans une
+table à part (pas dans les pages), et en développement aussi dans un
+fichier du projet que Claude lit directement ; lisible en production
+par une commande du serveur.
+
+**Fini quand** — Un signalement envoyé depuis l'écran se retrouve dans
+le fichier du projet avec l'élément exact et le texte saisi.
+
+---
+
 ### `platform/unify-item-menus` · doing
 
 **Pourquoi** — Les actions d'un élément s'ouvrent de cinq façons
