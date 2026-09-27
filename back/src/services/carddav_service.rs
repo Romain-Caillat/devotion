@@ -106,7 +106,6 @@ pub struct AddressBook {
 
 #[derive(Debug, Clone)]
 pub struct Card {
-    pub entry_id: Uuid,
     /// The resource name (`{name}` in `…/{book}/{name}`).
     pub name: String,
     pub etag: String,
@@ -371,7 +370,6 @@ pub fn card_of(book: &AddressBook, entry: &BlockRow, version: VcardVersion) -> C
     lines.push(format!("REV:{}", ical_utc(entry.updated_at)));
     lines.push("END:VCARD".to_string());
     Card {
-        entry_id: entry.id,
         name: card_name(entry),
         etag: etag_of(entry),
         vcard: lines.iter().map(|l| fold_line(l)).collect(),

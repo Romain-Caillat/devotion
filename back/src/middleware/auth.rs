@@ -257,6 +257,8 @@ pub fn is_self_authenticated(path: &str) -> bool {
         || path.starts_with("/dav/")
         || path == "/.well-known/caldav"
         || path == "/.well-known/caldav/"
+        || path == "/.well-known/carddav"
+        || path == "/.well-known/carddav/"
 }
 
 /// The user's access token: the `Authorization: Bearer` header, or —
