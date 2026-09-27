@@ -192,5 +192,30 @@
     "today": "Aujourd'hui",
     "yesterday": "Hier",
     "tomorrow": "Demain"
+  },
+  "table": {
+    "mergeCells": "Fusionner les cellules",
+    "splitCell": "Scinder la cellule",
+    "cellBorders": "Bordures des cellules",
+    "deleteTable": "Supprimer le tableau",
+    "insertRowBefore": "Insérer une ligne avant",
+    "insertRowAfter": "Insérer une ligne après",
+    "deleteRow": "Supprimer la ligne",
+    "insertColumnBefore": "Insérer une colonne avant",
+    "insertColumnAfter": "Insérer une colonne après",
+    "deleteColumn": "Supprimer la colonne",
+    "borders": {
+      "top": "Bordure du haut",
+      "right": "Bordure de droite",
+      "bottom": "Bordure du bas",
+      "left": "Bordure de gauche",
+      "none": "Aucune bordure",
+      "outer": "Bordures extérieures"
+    },
+    "colors": "Couleurs",
+    "rowActions": "Actions sur la ligne",
+    "insertRowAbove": "Insérer une ligne au-dessus",
+    "insertRowBelow": "Insérer une ligne en dessous",
+    "duplicateRow": "Dupliquer la ligne"
   }
 }

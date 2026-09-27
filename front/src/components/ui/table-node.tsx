@@ -107,6 +107,7 @@ import {
   ToolbarGroup,
   ToolbarMenuGroup,
 } from './toolbar';
+import { useTranslation } from 'react-i18next';
 
 type TableResizeDirection = 'bottom' | 'left' | 'right';
 
@@ -906,20 +907,21 @@ function TableFloatingToolbarContent({
   onMerge?: () => void;
   onSplit?: () => void;
 }) {
+  const { t } = useTranslation('editor');
   return (
     <Toolbar
       className="scrollbar-hide flex w-auto max-w-[80vw] flex-row overflow-x-auto rounded-md border bg-popover p-1 shadow-md print:hidden"
       contentEditable={false}
       onMouseDown={(e) => e.preventDefault()}
     ><ToolbarGroup>
-                <ColorDropdownMenu tooltip="Background color">
+                <ColorDropdownMenu tooltip={t('toolbar.backgroundColor')}>
                   <PaintBucketIcon />
                 </ColorDropdownMenu>
                 {canMerge && onMerge && (
                   <ToolbarButton
                     onClick={onMerge}
                     onMouseDown={(e) => e.preventDefault()}
-                    tooltip="Merge cells"
+                    tooltip={t('table.mergeCells')}
                   >
                     <CombineIcon />
                   </ToolbarButton>
@@ -928,14 +930,14 @@ function TableFloatingToolbarContent({
                   <ToolbarButton
                     onClick={onSplit}
                     onMouseDown={(e) => e.preventDefault()}
-                    tooltip="Split cell"
+                    tooltip={t('table.splitCell')}
                   >
                     <SquareSplitHorizontalIcon />
                   </ToolbarButton>
                 )}
 
                 <DropdownMenu modal={false}>
-                  <DropdownMenuTrigger render={<ToolbarButton tooltip="Cell borders" />}><Grid2X2Icon /></DropdownMenuTrigger>
+                  <DropdownMenuTrigger render={<ToolbarButton tooltip={t('table.cellBorders')} />}><Grid2X2Icon /></DropdownMenuTrigger>
 
                   <DropdownMenuPortal>
                     <TableBordersDropdownMenuContent />
@@ -944,7 +946,7 @@ function TableFloatingToolbarContent({
 
                 {collapsedInside && (
                   <ToolbarGroup>
-                    <ToolbarButton tooltip="Delete table" {...buttonProps}>
+                    <ToolbarButton tooltip={t('table.deleteTable')} {...buttonProps}>
                       <Trash2Icon />
                     </ToolbarButton>
                   </ToolbarGroup>
@@ -954,21 +956,21 @@ function TableFloatingToolbarContent({
                   <ToolbarButton
                     onClick={onInsertRowBefore}
                     onMouseDown={(e) => e.preventDefault()}
-                    tooltip="Insert row before"
+                    tooltip={t('table.insertRowBefore')}
                   >
                     <ArrowUp />
                   </ToolbarButton>
                   <ToolbarButton
                     onClick={onInsertRowAfter}
                     onMouseDown={(e) => e.preventDefault()}
-                    tooltip="Insert row after"
+                    tooltip={t('table.insertRowAfter')}
                   >
                     <ArrowDown />
                   </ToolbarButton>
                   <ToolbarButton
                     onClick={onDeleteRow}
                     onMouseDown={(e) => e.preventDefault()}
-                    tooltip="Delete row"
+                    tooltip={t('table.deleteRow')}
                   >
                     <XIcon />
                   </ToolbarButton>
@@ -978,21 +980,21 @@ function TableFloatingToolbarContent({
                   <ToolbarButton
                     onClick={onInsertColumnBefore}
                     onMouseDown={(e) => e.preventDefault()}
-                    tooltip="Insert column before"
+                    tooltip={t('table.insertColumnBefore')}
                   >
                     <ArrowLeft />
                   </ToolbarButton>
                   <ToolbarButton
                     onClick={onInsertColumnAfter}
                     onMouseDown={(e) => e.preventDefault()}
-                    tooltip="Insert column after"
+                    tooltip={t('table.insertColumnAfter')}
                   >
                     <ArrowRight />
                   </ToolbarButton>
                   <ToolbarButton
                     onClick={onDeleteColumn}
                     onMouseDown={(e) => e.preventDefault()}
-                    tooltip="Delete column"
+                    tooltip={t('table.deleteColumn')}
                   >
                     <XIcon />
                   </ToolbarButton>
@@ -1005,6 +1007,7 @@ function TableBordersDropdownMenuContent(
   props: React.ComponentProps<typeof DropdownMenuContent>
 ) {
   const editor = useEditorRef();
+  const { t } = useTranslation('editor');
   const {
     getOnSelectTableBorder,
     hasBottomBorder,
@@ -1033,28 +1036,28 @@ function TableBordersDropdownMenuContent(
           onCheckedChange={getOnSelectTableBorder('top')}
         >
           <BorderTopIcon />
-          <div>Top Border</div>
+          <div>{t('table.borders.top')}</div>
         </DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem
           checked={hasRightBorder}
           onCheckedChange={getOnSelectTableBorder('right')}
         >
           <BorderRightIcon />
-          <div>Right Border</div>
+          <div>{t('table.borders.right')}</div>
         </DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem
           checked={hasBottomBorder}
           onCheckedChange={getOnSelectTableBorder('bottom')}
         >
           <BorderBottomIcon />
-          <div>Bottom Border</div>
+          <div>{t('table.borders.bottom')}</div>
         </DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem
           checked={hasLeftBorder}
           onCheckedChange={getOnSelectTableBorder('left')}
         >
           <BorderLeftIcon />
-          <div>Left Border</div>
+          <div>{t('table.borders.left')}</div>
         </DropdownMenuCheckboxItem>
       </DropdownMenuGroup>
 
@@ -1064,14 +1067,14 @@ function TableBordersDropdownMenuContent(
           onCheckedChange={getOnSelectTableBorder('none')}
         >
           <BorderNoneIcon />
-          <div>No Border</div>
+          <div>{t('table.borders.none')}</div>
         </DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem
           checked={hasOuterBorders}
           onCheckedChange={getOnSelectTableBorder('outer')}
         >
           <BorderAllIcon />
-          <div>Outside Borders</div>
+          <div>{t('table.borders.outer')}</div>
         </DropdownMenuCheckboxItem>
       </DropdownMenuGroup>
     </DropdownMenuContent>
@@ -1086,6 +1089,7 @@ function ColorDropdownMenu({
   tooltip: string;
 }) {
   const [open, setOpen] = React.useState(false);
+  const { t } = useTranslation('editor');
 
   const editor = useEditorRef();
 
@@ -1114,7 +1118,7 @@ function ColorDropdownMenu({
       <DropdownMenuTrigger render={<ToolbarButton tooltip={tooltip} />}>{children}</DropdownMenuTrigger>
 
       <DropdownMenuContent align="start">
-        <ToolbarMenuGroup label="Colors">
+        <ToolbarMenuGroup label={t('table.colors')}>
           <ColorDropdownMenuItems
             className="px-2"
             colors={DEFAULT_COLORS}
@@ -1124,7 +1128,7 @@ function ColorDropdownMenu({
         <DropdownMenuGroup>
           <DropdownMenuItem className="p-2" onClick={onClearColor}>
             <EraserIcon />
-            <span>Clear</span>
+            <span>{t('color.clear')}</span>
           </DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>
@@ -1245,6 +1249,7 @@ function RowDragHandle({ dragRef }: { dragRef: React.Ref<any> }) {
   const { editor, tf } = useEditorPlugin(TablePlugin);
   const element = useElement();
   const selected = useSelected();
+  const { t } = useTranslation('editor');
 
   const rowPath = () => editor.api.findPath(element);
   const insertRow = (before: boolean) => {
@@ -1258,7 +1263,7 @@ function RowDragHandle({ dragRef }: { dragRef: React.Ref<any> }) {
         <Button
           ref={dragRef}
           variant="outline"
-          aria-label="Row actions"
+          aria-label={t('table.rowActions')}
           className={cn(
             '-translate-y-1/2 absolute top-1/2 left-0 z-51 h-6 w-4 p-0 focus-visible:ring-0 focus-visible:ring-offset-0',
             'cursor-grab active:cursor-grabbing',
@@ -1273,8 +1278,8 @@ function RowDragHandle({ dragRef }: { dragRef: React.Ref<any> }) {
         </Button>
       }
     >
-      <ItemMenuItem onClick={() => insertRow(true)}>Insert row above</ItemMenuItem>
-      <ItemMenuItem onClick={() => insertRow(false)}>Insert row below</ItemMenuItem>
+      <ItemMenuItem onClick={() => insertRow(true)}>{t('table.insertRowAbove')}</ItemMenuItem>
+      <ItemMenuItem onClick={() => insertRow(false)}>{t('table.insertRowBelow')}</ItemMenuItem>
       <ItemMenuItem
         onClick={() => {
           const at = rowPath();
@@ -1283,7 +1288,7 @@ function RowDragHandle({ dragRef }: { dragRef: React.Ref<any> }) {
           }
         }}
       >
-        Duplicate row
+        {t('table.duplicateRow')}
       </ItemMenuItem>
       <ItemMenuSeparator />
       <ItemMenuItem
@@ -1293,7 +1298,7 @@ function RowDragHandle({ dragRef }: { dragRef: React.Ref<any> }) {
           tf.remove.tableRow();
         }}
       >
-        Delete row
+        {t('table.deleteRow')}
       </ItemMenuItem>
     </ItemMenu>
   );
