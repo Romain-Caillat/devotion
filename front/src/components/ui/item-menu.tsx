@@ -66,11 +66,15 @@ function ItemMenu({
 }: ItemMenuProps) {
   // Browsers do fire a `contextmenu` for the keyboard shortcut, but
   // where it points differs per browser and Safari fires none. Open the
-  // menu ourselves at the item's bottom-left corner; if the native event
-  // follows, the menu just reopens at the same point.
+  // menu ourselves at the item's bottom-left corner, and stop the key
+  // there so an enclosing item's menu does not open too (Base UI stops
+  // the pointer events the same way).
+  const keyboardAt = React.useRef(0)
   const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if (disabled || !isMenuKey(event)) return
     event.preventDefault()
+    event.stopPropagation()
+    keyboardAt.current = Date.now()
     const rect = event.currentTarget.getBoundingClientRect()
     event.currentTarget.dispatchEvent(
       new MouseEvent("contextmenu", {
@@ -80,6 +84,17 @@ function ItemMenu({
         clientY: rect.bottom,
       })
     )
+  }
+  // The browser's own keyboard `contextmenu` may still follow: skip it,
+  // or Base UI would move the menu to wherever that browser points.
+  // Stopped here too, since Base UI's handler (which stops it) is
+  // skipped: an enclosing item must not take it.
+  const onContextMenu: ContextMenuPrimitive.Trigger.Props["onContextMenu"] = (event) => {
+    if (event.nativeEvent.isTrusted && Date.now() - keyboardAt.current < 500) {
+      event.preventBaseUIHandler()
+      event.preventDefault()
+      event.stopPropagation()
+    }
   }
 
   return (
@@ -91,6 +106,7 @@ function ItemMenu({
       <ContextMenuTrigger
         render={render}
         onKeyDown={onKeyDown}
+        onContextMenu={onContextMenu}
         // The wrapper forces select-none; items keep desktop text
         // selection and only lose it on touch, where it fights the hold.
         className="select-auto [-webkit-touch-callout:none] pointer-coarse:select-none"

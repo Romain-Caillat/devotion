@@ -68,6 +68,26 @@ describe('ItemMenu', () => {
     )
   })
 
+  it('a nested item opens only its own menu from the keyboard', async () => {
+    render(
+      <ItemMenu
+        render={
+          <div tabIndex={0}>
+            <ItemMenu render={<button type="button">Inner</button>}>
+              <ItemMenuItem>Inner action</ItemMenuItem>
+            </ItemMenu>
+          </div>
+        }
+      >
+        <ItemMenuItem>Outer action</ItemMenuItem>
+      </ItemMenu>,
+    )
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Inner' }), { key: 'F10', shiftKey: true })
+    await screen.findByRole('menuitem', { name: 'Inner action' })
+    expect(screen.getAllByRole('menu')).toHaveLength(1)
+    expect(screen.queryByRole('menuitem', { name: 'Outer action' })).toBeNull()
+  })
+
   it('disabled: no menu, the native one is left alone', () => {
     render(<Harness disabled />)
     const item = screen.getByRole('button', { name: 'Row' })
