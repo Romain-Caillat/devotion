@@ -66,7 +66,7 @@
     "wait": ", pour {{duration}}"
   },
   "events": {
-    "signInSetup": "a créé le compte propriétaire et s'est connecté avec une clé d'accès",
+    "signInSetup": "a créé le compte propriétaire et ouvert une session avec une clé d'accès",
     "signInRecovery": "a ouvert une session avec un lien de récupération",
     "signIn": "a ouvert une session",
     "signInPasskey": "a ouvert une session avec une clé d'accès",
@@ -95,8 +95,8 @@
     "auditPurged_other": "a retiré de ce journal {{count}} événements de plus de {{days}} jours",
     "deviceRegistered": "a enregistré un appareil",
     "deviceRegisteredNamed": "a enregistré l'appareil {{name}}",
-    "devicePairedTrusted": "s'est connecté en associant un appareil de confiance",
-    "devicePairedTrustedApproved": "s'est connecté sur un nouvel appareil de confiance, approuvé depuis un autre",
+    "devicePairedTrusted": "a ouvert une session en associant un appareil de confiance",
+    "devicePairedTrustedApproved": "a ouvert une session sur un nouvel appareil de confiance, approuvé depuis un autre",
     "devicePaired": "a été associé comme appareil",
     "devicePairedNamed": "a été associé comme l'appareil {{name}}",
     "devicePairedApproved": "a rejoint le compte comme appareil approuvé",
