@@ -64,14 +64,14 @@ export function DatabaseToolbar({
     // Filter / Sort / Group remain inert spans — they don't have a
     // first-class disabled affordance.
     return (
-      <div className="flex min-w-0 items-center gap-1">
-        {viewTabs}
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+        {viewTabs && <div className="flex min-w-24 max-w-full">{viewTabs}</div>}
         <div
           role="toolbar"
           aria-label="Database view controls (disabled)"
           aria-disabled="true"
           title={disabledReason}
-          className="flex shrink-0 items-center gap-1 opacity-50 pointer-events-none"
+          className="flex max-w-full flex-wrap items-center gap-1 opacity-50 pointer-events-none"
         >
           <span className="mx-1 h-4 w-px bg-border" aria-hidden />
           <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Filter</span>
@@ -82,15 +82,18 @@ export function DatabaseToolbar({
     )
   }
 
-  // Only the view tabs shrink (and scroll sideways); Filter / Sort /
-  // Group / Columns stay on screen. `min-w-0` lets the row shrink.
+  // Overflow rule: only the view tabs scroll sideways (no scrollbar);
+  // Filter / Sort / Group / Columns never scroll or get clipped. When
+  // tabs and controls do not fit on one line the controls wrap below,
+  // and the tab strip keeps at least `min-w-24` so views stay
+  // switchable on a phone. `min-w-0` lets the row shrink.
   return (
-    <div className="flex min-w-0 items-center gap-1">
-      {viewTabs}
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+      {viewTabs && <div className="flex min-w-24 max-w-full">{viewTabs}</div>}
       <div
         role="toolbar"
         aria-label="Database view controls"
-        className="flex shrink-0 items-center gap-1"
+        className="flex max-w-full flex-wrap items-center gap-1"
       >
         {viewTabs && <span className="mx-1 h-4 w-px bg-border" aria-hidden />}
         <FilterPopover

@@ -63,9 +63,21 @@ describe('DatabaseHeader', () => {
     expect(controls).toHaveClass('min-w-0')
   })
 
-  it('keeps Filter, Sort, Group, Columns and open-full-page from shrinking', () => {
+  it.each([true, false])('wraps the controls below rather than overflowing (embedded: %s)', (embedded) => {
+    renderHeader(embedded)
+    const controls = screen.getByTestId('database-header-controls')
+    expect(controls.parentElement).toHaveClass('flex-wrap')
+    expect(controls).toHaveClass('flex-wrap', 'max-w-full')
+    const toolbar = screen.getByRole('toolbar', { name: 'Database view controls' })
+    expect(toolbar).toHaveClass('flex-wrap', 'max-w-full')
+    expect(toolbar.parentElement).toHaveClass('flex-wrap')
+    // The tab strip keeps a usable width so views stay switchable.
+    const tabSlot = screen.getByRole('tablist', { name: 'Database views' }).closest('.min-w-24')
+    expect(tabSlot).not.toBeNull()
+  })
+
+  it('keeps open-full-page and the property editor from shrinking', () => {
     renderHeader(true)
-    expect(screen.getByRole('toolbar', { name: 'Database view controls' })).toHaveClass('shrink-0')
     expect(screen.getByRole('button', { name: 'Open as full page' }).parentElement).toHaveClass(
       'shrink-0',
     )

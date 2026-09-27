@@ -25,9 +25,10 @@ interface DatabaseHeaderProps {
  *
  * Overflow rule: nothing in this row scrolls except the view-tab strip
  * (no visible scrollbar). Every level between the row and the tab list
- * carries `min-w-0` so the strip can shrink; the controls are
- * `shrink-0` so they stay on screen. Popovers render in portals, so
- * nothing here needs to clip.
+ * carries `min-w-0` so the strip can shrink. The controls never shrink
+ * or scroll: when the row is too narrow (a phone), the controls wrap
+ * onto the next line instead. Popovers render in portals, so nothing
+ * here needs to clip.
  */
 export function DatabaseHeader({
   collection,
@@ -44,7 +45,7 @@ export function DatabaseHeader({
     <div
       className={
         embedded
-          ? 'mb-1 flex items-center justify-between gap-3'
+          ? 'mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1'
           : 'mb-4 flex flex-wrap items-center justify-between gap-3'
       }
     >
@@ -65,8 +66,8 @@ export function DatabaseHeader({
         data-testid="database-header-controls"
         className={
           embedded
-            ? 'flex min-w-0 items-center gap-2 opacity-0 pointer-coarse:opacity-100 transition-opacity focus-within:opacity-100 group-hover/db:opacity-100 group-focus-within/db:opacity-100'
-            : 'flex min-w-0 max-w-full items-center gap-2'
+            ? 'flex min-w-0 max-w-full flex-wrap items-center gap-2 opacity-0 pointer-coarse:opacity-100 transition-opacity focus-within:opacity-100 group-hover/db:opacity-100 group-focus-within/db:opacity-100'
+            : 'flex min-w-0 max-w-full flex-wrap items-center gap-2'
         }
       >
         {titleAction && <div className="flex shrink-0 items-center">{titleAction}</div>}
