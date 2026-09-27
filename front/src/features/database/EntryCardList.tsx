@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react'
 import type { Block, Property } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
@@ -42,6 +43,7 @@ export function EntryCardList({
   onCreate,
   actions,
 }: EntryCardListProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [creating, setCreating] = useState(false)
 
@@ -67,7 +69,7 @@ export function EntryCardList({
     // Bottom padding keeps the last card clear of the floating create button.
     <div className="flex flex-col gap-2 pb-20">
       {loading && entries.length === 0 && (
-        <p className="px-1 py-2 text-sm text-muted-foreground">Loading entries…</p>
+        <p className="px-1 py-2 text-sm text-muted-foreground">{t('shared.loadingEntries')}</p>
       )}
       {error && (
         <p role="alert" className="px-1 py-2 text-sm text-destructive">
@@ -85,7 +87,7 @@ export function EntryCardList({
                 type="button"
                 onClick={() => toggle(group.value)}
                 aria-expanded={expanded}
-                aria-label={`Toggle group ${group.value}`}
+                aria-label={t('cardList.toggleGroup', { group: group.value })}
                 className="flex min-h-11 items-center gap-1.5 rounded-md px-1 text-left text-sm font-medium text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {expanded ? (
@@ -106,11 +108,11 @@ export function EntryCardList({
           type="button"
           onClick={handleCreate}
           disabled={creating}
-          aria-label="Create new entry"
+          aria-label={t('shared.createNew')}
           className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-dashed border-border text-sm text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         >
           <Plus size={16} aria-hidden />
-          New entry
+          {t('shared.newEntry')}
         </button>
       )}
     </div>
@@ -126,11 +128,12 @@ function CardList({
   schema: Property[]
   actions?: EntryActions
 }) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   if (entries.length === 0) return null
   return (
     <ul className="flex flex-col gap-2">
       {entries.map((entry) => {
-        const title = blockTitle(entry, 'Untitled')
+        const title = blockTitle(entry, t('common:untitled'))
         const previews = pickPreviews(entry, schema, { cap: 4 })
         return (
           <li key={entry.id}>
@@ -141,7 +144,7 @@ function CardList({
               render={
                 <Link
                   to={`/page/${entry.id}`}
-                  aria-label={`Open entry ${title}`}
+                  aria-label={t('cardList.openEntry', { title })}
                   className="flex min-h-11 flex-col gap-1 rounded-lg border border-border bg-background px-3 py-2.5 text-left shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span className="truncate text-sm font-medium text-foreground">{title}</span>
@@ -155,7 +158,7 @@ function CardList({
                               property={property}
                               value={value}
                               onCommit={NOOP}
-                              ariaLabel={`${property.name}: preview`}
+                              ariaLabel={t('shared.previewLabel', { name: property.name })}
                               variant="card"
                             />
                           </dd>

@@ -13,7 +13,9 @@
     "checkedValue": "{{name}} : oui",
     "rescheduleFailed": "Impossible de changer la date de l'entrée",
     "loadingEntries": "Chargement des entrées…",
-    "previewLabel": "{{name}} : aperçu"
+    "previewLabel": "{{name}} : aperçu",
+    "newEntry": "Nouvelle entrée",
+    "createNew": "Créer une entrée"
   },
   "calendar": {
     "region": "Vue calendrier",
@@ -172,10 +174,24 @@
     "groupAnnouncement_other": "Groupe {{group}} : {{count}} entrées",
     "created": "Entrée créée",
     "empty": "Aucune entrée pour l'instant. Créez la première !",
-    "createNew": "Créer une entrée",
     "creating": "Création…",
-    "newEntry": "Nouvelle entrée",
     "loading": "Chargement des entrées de la galerie",
     "cardLabel": "{{title}} : ouvrir"
+  },
+  "agenda": {
+    "moveToAnotherDay": "Déplacer à un autre jour",
+    "move": {
+      "title": "Déplacer {{title}}",
+      "description": "Choisissez le jour où placer cette entrée.",
+      "newDay": "Nouveau jour",
+      "confirm": "Déplacer"
+    }
+  },
+  "cardList": {
+    "toggleGroup": "Replier ou déplier le groupe {{group}}",
+    "openEntry": "Ouvrir l'entrée {{title}}"
+  },
+  "inlineNewCard": {
+    "placeholder": "Titre de la nouvelle carte"
   }
 }

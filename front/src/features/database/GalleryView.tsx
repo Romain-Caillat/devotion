@@ -486,7 +486,7 @@ function NewEntryButton({ isCreating, onCreate }: NewEntryCardProps) {
       onClick={onCreate}
       disabled={isCreating}
       aria-busy={isCreating}
-      aria-label={t('gallery.createNew')}
+      aria-label={t('shared.createNew')}
       className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-background text-sm text-muted-foreground transition-colors duration-150 hover:border-foreground/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
     >
       {isCreating ? (
@@ -494,7 +494,7 @@ function NewEntryButton({ isCreating, onCreate }: NewEntryCardProps) {
       ) : (
         <Plus className="h-6 w-6" aria-hidden />
       )}
-      <span>{isCreating ? t('gallery.creating') : t('gallery.newEntry')}</span>
+      <span>{isCreating ? t('gallery.creating') : t('shared.newEntry')}</span>
     </button>
   )
 }

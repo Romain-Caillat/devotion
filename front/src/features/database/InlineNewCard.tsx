@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface InlineNewCardProps {
   onCommit: (title: string) => Promise<void>
@@ -14,6 +15,7 @@ interface InlineNewCardProps {
  * the parent's `onCommit` closure.
  */
 export function InlineNewCard({ onCommit, onCancel, error }: InlineNewCardProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const [draft, setDraft] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -46,8 +48,8 @@ export function InlineNewCard({ onCommit, onCancel, error }: InlineNewCardProps)
           type="text"
           className="w-full rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
           value={draft}
-          placeholder="New card title"
-          aria-label="New card title"
+          placeholder={t('inlineNewCard.placeholder')}
+          aria-label={t('inlineNewCard.placeholder')}
           aria-busy={submitting}
           disabled={submitting}
           onChange={(e) => setDraft(e.target.value)}

@@ -12,7 +12,9 @@
     "checkedValue": "{{name}}: yes",
     "rescheduleFailed": "Failed to reschedule entry",
     "loadingEntries": "Loading entries…",
-    "previewLabel": "{{name}}: preview"
+    "previewLabel": "{{name}}: preview",
+    "newEntry": "New entry",
+    "createNew": "Create new entry"
   },
   "calendar": {
     "region": "Calendar view",
@@ -156,10 +158,24 @@
     "groupAnnouncement_other": "Group {{group}}: {{count}} entries",
     "created": "Created entry",
     "empty": "No entries yet — create your first one",
-    "createNew": "Create new entry",
     "creating": "Creating…",
-    "newEntry": "New entry",
     "loading": "Loading gallery entries",
     "cardLabel": "{{title}} — open"
+  },
+  "agenda": {
+    "moveToAnotherDay": "Move to another day",
+    "move": {
+      "title": "Move {{title}}",
+      "description": "Pick the day this entry moves to.",
+      "newDay": "New day",
+      "confirm": "Move"
+    }
+  },
+  "cardList": {
+    "toggleGroup": "Toggle group {{group}}",
+    "openEntry": "Open entry {{title}}"
+  },
+  "inlineNewCard": {
+    "placeholder": "New card title"
   }
 }
