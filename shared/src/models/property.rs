@@ -352,6 +352,51 @@ pub struct Property {
     /// column in the Table view. Any property type may carry one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total: Option<Aggregate>,
+    /// access/enforce-encryption-tiers — the column's protection level.
+    /// Absent = ordinary: the server reads the value. `secret` / `yubikey`:
+    /// every value is an envelope encrypted on the client under that
+    /// level's key, and a clear value is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protection: Option<ProtectionLevel>,
+}
+
+/// access/enforce-encryption-tiers — the two protected levels. Ordinary
+/// data has no level: it is the absence of one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProtectionLevel {
+    /// Opens with any of the user's passkeys (Face ID, Touch ID, a YubiKey)
+    /// or the paper recovery card.
+    Secret,
+    /// Opens only with a YubiKey.
+    Yubikey,
+}
+
+impl ProtectionLevel {
+    pub fn as_wire_str(self) -> &'static str {
+        match self {
+            ProtectionLevel::Secret => "secret",
+            ProtectionLevel::Yubikey => "yubikey",
+        }
+    }
+
+    pub fn from_wire_str(s: &str) -> Option<Self> {
+        match s {
+            "secret" => Some(ProtectionLevel::Secret),
+            "yubikey" => Some(ProtectionLevel::Yubikey),
+            _ => None,
+        }
+    }
+}
+
+impl PropertyType {
+    /// access/enforce-encryption-tiers — the column types whose values can
+    /// be protected: typed-in scalars. A relation, a checkbox or a select
+    /// drives the product (links, filters, options) and stays ordinary; a
+    /// file is protected as a file (`files.encryption`), not as a value.
+    pub fn is_protectable(&self) -> bool {
+        matches!(self, PropertyType::Text | PropertyType::Number | PropertyType::Date)
+    }
 }
 
 /// How a list of values collapses into one: used by Rollup columns (over
@@ -557,6 +602,7 @@ mod tests {
             formula: None,
             rollup: None,
             total: None,
+            protection: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(json, serde_json::json!({ "name": "Amount", "type": "number" }));
@@ -575,6 +621,7 @@ mod tests {
             formula: None,
             rollup: None,
             total: None,
+            protection: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(
@@ -601,6 +648,7 @@ mod tests {
             formula: None,
             rollup: None,
             total: None,
+            protection: None,
         };
         let json = serde_json::to_string(&prop).unwrap();
         let back: Property = serde_json::from_str(&json).unwrap();
@@ -620,6 +668,7 @@ mod tests {
             formula: None,
             rollup: None,
             total: None,
+            protection: None,
         };
         let json = serde_json::to_string(&prop).unwrap();
         let back: Property = serde_json::from_str(&json).unwrap();
@@ -644,6 +693,7 @@ mod tests {
             formula: None,
             rollup: None,
             total: None,
+            protection: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(
@@ -671,6 +721,7 @@ mod tests {
             formula: None,
             rollup: None,
             total: None,
+            protection: None,
         };
         let json = serde_json::to_string(&prop).unwrap();
         let back: Property = serde_json::from_str(&json).unwrap();
@@ -702,6 +753,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             };
             let json = serde_json::to_value(&prop).unwrap();
             let obj = json.as_object().unwrap();
@@ -1104,6 +1156,7 @@ mod tests {
             formula: None,
             rollup: None,
             total: None,
+            protection: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(json, serde_json::json!({ "name": "Status", "type": "select" }));
@@ -1135,6 +1188,7 @@ mod tests {
             formula: None,
             rollup: None,
             total: None,
+            protection: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
         assert_eq!(

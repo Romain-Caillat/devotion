@@ -791,6 +791,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Amount".to_string(),
@@ -803,6 +804,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Due".to_string(),
@@ -815,6 +817,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Status".to_string(),
@@ -827,6 +830,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
         ]
     }
@@ -1060,6 +1064,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Status".to_string(),
@@ -1072,6 +1077,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Due".to_string(),
@@ -1084,6 +1090,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
         ]
     }

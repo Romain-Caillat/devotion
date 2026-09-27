@@ -1,6 +1,7 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
 use crate::services::history_service;
+use crate::services::protected_value;
 use crate::services::permission_service::{self, PermissionGraph};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
@@ -785,6 +786,13 @@ pub async fn update_entry_values(
     let schema: Vec<Property> = parse_schema(&parent.properties)?;
 
     let canonical = validate_and_canonicalize_values(&schema, raw_values)?;
+    // access/enforce-encryption-tiers — cells now written encrypted: any
+    // clear value they held is erased from the page's history below.
+    let now_protected: Vec<String> = canonical
+        .iter()
+        .filter(|(_, v)| protected_value::is_envelope(v))
+        .map(|(k, _)| k.clone())
+        .collect();
 
     // Locked so the merge below reads the values it overwrites (two
     // cells edited at once must both survive), and so the page-history
@@ -822,6 +830,11 @@ pub async fn update_entry_values(
 
     let updated = blocks::set_entry_values_in_tx(&mut tx, entry_id, new_values).await?;
     history_service::record_in_tx(&mut tx, &entry, &updated.properties, author).await?;
+    // After the history write: that write may itself have kept the prior
+    // (clear) state as the first version.
+    for key in &now_protected {
+        crate::db::revisions::erase_clear_values_in_tx(&mut tx, &[entry_id], key).await?;
+    }
     tx.commit().await?;
     Ok(updated)
 }
@@ -940,6 +953,34 @@ pub(crate) fn validate_and_canonicalize_values(
         // Null passes through untouched — caller's semantic.
         if incoming_value.is_null() {
             out.insert(canonical_name.clone(), serde_json::Value::Null);
+            continue;
+        }
+
+        // access/enforce-encryption-tiers — an envelope encrypted on the
+        // client is stored as is, never read. A protected column takes
+        // nothing else, and only its own level: a clear value there
+        // would put the full value on the server.
+        if protected_value::is_envelope(&incoming_value) {
+            match protected_value::validate(&incoming_value, property_type) {
+                Ok(envelope) => match prop.protection {
+                    Some(level) if protected_value::level_of(&envelope) != Some(level) => {
+                        errors.push(format!(
+                            "Invalid value for '{canonical_name}': this column is protected at the '{}' level",
+                            level.as_wire_str()
+                        ));
+                    }
+                    _ => {
+                        out.insert(canonical_name.clone(), envelope);
+                    }
+                },
+                Err(msg) => errors.push(format!("Invalid value for '{canonical_name}': {msg}")),
+            }
+            continue;
+        }
+        if prop.protection.is_some() {
+            errors.push(format!(
+                "Invalid value for '{canonical_name}': this column is protected, send an encrypted value"
+            ));
             continue;
         }
 
@@ -1138,6 +1179,7 @@ fn validate_new_property(
         formula,
         rollup,
         total: None,
+        protection: None,
     })
 }
 
@@ -1567,6 +1609,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Due Date".to_string(),
@@ -1579,6 +1622,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Amount".to_string(),
@@ -1591,6 +1635,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
         ];
 
@@ -1770,6 +1815,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Status".to_string(),
@@ -1782,6 +1828,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
         ]
     }
@@ -1842,6 +1889,7 @@ mod tests {
             formula: None,
             rollup: None,
             total: None,
+            protection: None,
         });
         let mut input = serde_json::Map::new();
         input.insert("Status".to_string(), serde_json::json!("Ghost"));
@@ -1867,6 +1915,7 @@ mod tests {
             formula: None,
             rollup: None,
             total: None,
+            protection: None,
         }];
 
         let target_lower = "nonexistent".to_lowercase();
@@ -1893,6 +1942,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Amount".to_string(),
@@ -1905,6 +1955,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Due Date".to_string(),
@@ -1917,6 +1968,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Paid".to_string(),
@@ -1929,6 +1981,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
         ]
     }

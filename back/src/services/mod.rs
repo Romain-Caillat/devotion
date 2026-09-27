@@ -31,6 +31,8 @@ pub mod outbound_http;
 pub mod pagination;
 pub mod passkey_service;
 pub mod permission_service;
+pub mod protected_value;
+pub mod key_service;
 pub mod recovery_service;
 pub mod semantic_index_service;
 pub mod setup_service;

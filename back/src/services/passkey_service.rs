@@ -63,6 +63,10 @@ pub enum StepUpPurpose {
     /// Letting one invited person into the household
     /// (access/manage-household): the invitation's id.
     ApproveMember(Uuid),
+    /// access/enforce-encryption-tiers — adding or removing a wrapped copy
+    /// of a level key. On add, the passkey that answers is the one the
+    /// copy is bound to.
+    ManageKeys,
 }
 
 enum CeremonyKind {
@@ -393,12 +397,17 @@ pub async fn remove(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<String, Ap
     if !db::passkeys::lock_user_in_tx(&mut tx, user_id).await? {
         return Err(AppError::NotFound("Passkey not found".into()));
     }
+    // access/enforce-encryption-tiers — the passkey's wrapped key copies
+    // go with it (FK cascade); refuse if they were the last way to open a
+    // level (the same users row lock serialises key changes).
+    let copies_before = db::wrapped_keys::list_by_user_in_tx(&mut tx, user_id).await?;
     let name = db::passkeys::delete_in_tx(&mut tx, id, user_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Passkey not found".into()))?;
     if db::passkeys::count_in_tx(&mut tx, user_id).await? == 0 {
         return Err(AppError::Forbidden("LAST_PASSKEY".into()));
     }
+    crate::services::key_service::ensure_copies_survive_in_tx(&mut tx, user_id, &copies_before).await?;
     tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
     Ok(name)
 }
@@ -535,7 +544,7 @@ async fn verify_in_tx(
     user_id: Uuid,
     credential: &PublicKeyCredential,
     verify: impl FnOnce(&[Passkey]) -> Result<webauthn_rs::prelude::AuthenticationResult, String>,
-) -> Result<String, AppError> {
+) -> Result<(Uuid, String), AppError> {
     let key = credential_key(credential.get_credential_id());
     let row = db::passkeys::lock_by_credential_in_tx(tx, user_id, &key)
         .await?
@@ -551,7 +560,7 @@ async fn verify_in_tx(
     passkey.update_credential(&result);
     let json = serde_json::to_value(&passkey).map_err(|e| AppError::internal("serialize passkey", e))?;
     db::passkeys::record_use_in_tx(tx, row.id, &json, i64::from(result.counter())).await?;
-    Ok(row.name)
+    Ok((row.id, row.name))
 }
 
 /// Sign in with a passkey: whoever's credential signed the challenge
@@ -573,7 +582,7 @@ pub async fn finish_sign_in(
         .identify_discoverable_authentication(credential)
         .map_err(|_| invalid_passkey())?;
     let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
-    let passkey_name = verify_in_tx(&mut tx, user_id, credential, |keys| {
+    let (_, passkey_name) = verify_in_tx(&mut tx, user_id, credential, |keys| {
         let keys: Vec<DiscoverableKey> = keys.iter().map(DiscoverableKey::from).collect();
         webauthn
             .finish_discoverable_authentication(credential, auth_state, &keys)
@@ -622,21 +631,22 @@ pub async fn begin_step_up(
 
 /// Check a step-up answer: it must come from a ceremony issued to this
 /// user for this very purpose, and be signed by one of their passkeys
-/// with user verification. Single use.
+/// with user verification. Single use. Returns the id of the passkey
+/// that signed.
 pub async fn verify_step_up(
     pool: &PgPool,
     state: &PasskeyState,
     user_id: Uuid,
     purpose: StepUpPurpose,
     proof: StepUpProof,
-) -> Result<(), AppError> {
+) -> Result<Uuid, AppError> {
     let webauthn = state.webauthn()?;
     let auth_state = match state.take(&proof.ceremony_id) {
         Some(CeremonyKind::StepUp { user_id: owner, purpose: p, state }) if owner == user_id && p == purpose => state,
         _ => return Err(AppError::Forbidden("STEP_UP_FAILED".into())),
     };
     let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
-    verify_in_tx(&mut tx, user_id, &proof.credential, |_| {
+    let (passkey_id, _) = verify_in_tx(&mut tx, user_id, &proof.credential, |_| {
         webauthn
             .finish_passkey_authentication(&proof.credential, &auth_state)
             .map_err(|e| e.to_string())
@@ -644,5 +654,5 @@ pub async fn verify_step_up(
     .await
     .map_err(|_| AppError::Forbidden("STEP_UP_FAILED".into()))?;
     tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
-    Ok(())
+    Ok(passkey_id)
 }

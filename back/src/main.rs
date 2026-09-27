@@ -230,6 +230,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/passkeys/{id}",
             axum::routing::patch(api::rest::passkeys::rename).delete(api::rest::passkeys::remove),
         )
+        // access/enforce-encryption-tiers — the account's wrapped level
+        // keys (ciphertext only; user only, hidden from restricted
+        // devices by `device_route`).
+        .route("/api/keys", get(api::rest::keys::list).post(api::rest::keys::add))
+        .route("/api/keys/{id}", axum::routing::delete(api::rest::keys::remove))
         // access/manage-household — joining with an invitation (public:
         // the code, then the poll secret, is the grant) and the
         // household's members and invitations (private; hidden from

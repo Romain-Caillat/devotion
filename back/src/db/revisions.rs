@@ -128,6 +128,34 @@ pub async fn rename_values_of_children_in_tx(
     Ok(result.rows_affected())
 }
 
+/// access/enforce-encryption-tiers — remove from every revision of
+/// `block_ids` the value at `values.<key>` unless it is an encrypted
+/// envelope (an object with a `ct`). Used when a cell turns protected: the
+/// clear value it had must not survive in the history. The revision then
+/// reads as if that cell was empty. Timestamps are left alone.
+pub async fn erase_clear_values_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    block_ids: &[Uuid],
+    key: &str,
+) -> Result<u64, AppError> {
+    let result = sqlx::query(
+        r#"
+        UPDATE block_revisions
+        SET properties = properties #- ARRAY['values', $2]
+        WHERE block_id = ANY($1)
+          AND jsonb_typeof(properties -> 'values') = 'object'
+          AND (properties -> 'values') ? $2
+          AND NOT (jsonb_typeof(properties -> 'values' -> $2) = 'object'
+                   AND (properties -> 'values' -> $2) ? 'ct')
+        "#,
+    )
+    .bind(block_ids)
+    .bind(key)
+    .execute(&mut **tx)
+    .await?;
+    Ok(result.rows_affected())
+}
+
 /// Every revision of a block, newest first, without its content.
 ///
 /// Paged on `(created_at DESC, id DESC)`, resuming strictly after `after`.

@@ -1201,6 +1201,7 @@ mod tests {
             formula: formula.map(String::from),
             rollup: None,
             total: None,
+            protection: None,
         }
     }
 
