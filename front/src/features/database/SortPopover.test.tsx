@@ -82,7 +82,7 @@ describe('SortPopover', () => {
         onOpenChange={vi.fn()}
       />,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Remove sort: Amount asc' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove sort: Amount ascending' }))
     expect(onChange).toHaveBeenCalledWith([])
   })
 

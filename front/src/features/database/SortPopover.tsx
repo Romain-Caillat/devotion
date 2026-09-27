@@ -1,5 +1,6 @@
 import { ArrowDownUp, ArrowDown, ArrowUp, X } from 'lucide-react'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { Property, Sort, SortDirection } from '@/lib/types'
 
@@ -36,6 +37,9 @@ export function SortPopover({
   open,
   onOpenChange,
 }: SortPopoverProps) {
+  const { t } = useTranslation('database')
+  const direction = (d: SortDirection) =>
+    d === 'asc' ? t('sort.direction.asc') : t('sort.direction.desc')
   const count = sorts.length
   const sortable = useMemo(
     () => schema.filter(isSortable),
@@ -70,15 +74,15 @@ export function SortPopover({
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
         className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground pointer-coarse:min-h-11 hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-        aria-label="Sort"
+        aria-label={t('sort.trigger')}
       >
         <ArrowDownUp size={14} aria-hidden />
-        <span>Sort{count > 0 ? ` · ${count}` : ''}</span>
+        <span>{count > 0 ? t('sort.triggerCount', { count }) : t('sort.trigger')}</span>
       </PopoverTrigger>
-      <PopoverContent sheet align="start" className="w-[24rem] p-3" aria-label="Sorts">
+      <PopoverContent sheet align="start" className="w-[24rem] p-3" aria-label={t('sort.popoverAriaLabel')}>
         <div className="flex flex-col gap-2">
           {sorts.length === 0 && (
-            <p className="text-xs text-muted-foreground">No sorts yet.</p>
+            <p className="text-xs text-muted-foreground">{t('sort.empty')}</p>
           )}
           {sorts.map((sort, idx) => (
             <fieldset
@@ -86,10 +90,14 @@ export function SortPopover({
               className="flex items-center gap-1.5 border-b border-border pb-2"
             >
               <legend className="sr-only">
-                Sort row {idx + 1}: {sort.property} {sort.direction}
+                {t('sort.rowLegend', {
+                  index: idx + 1,
+                  property: sort.property,
+                  direction: direction(sort.direction),
+                })}
               </legend>
               <select
-                aria-label="Sort property"
+                aria-label={t('sort.propertyAriaLabel')}
                 className="rounded border border-border bg-background px-1.5 py-1 text-xs pointer-coarse:min-h-11"
                 value={sort.property}
                 onChange={(e) => updateSort(idx, { property: e.target.value })}
@@ -103,7 +111,10 @@ export function SortPopover({
               <button
                 type="button"
                 className="inline-flex h-6 w-6 items-center justify-center rounded pointer-coarse:h-11 pointer-coarse:w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                aria-label={`Direction for ${sort.property}: ${sort.direction}. Click to toggle.`}
+                aria-label={t('sort.directionAriaLabel', {
+                  property: sort.property,
+                  direction: direction(sort.direction),
+                })}
                 onClick={() =>
                   updateSort(idx, {
                     direction:
@@ -121,7 +132,7 @@ export function SortPopover({
                 <button
                   type="button"
                   className="inline-flex h-6 w-6 items-center justify-center rounded pointer-coarse:h-11 pointer-coarse:w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-40"
-                  aria-label={`Move sort ${idx + 1} up`}
+                  aria-label={t('sort.moveUpAriaLabel', { index: idx + 1 })}
                   onClick={() => moveSort(idx, -1)}
                   disabled={idx === 0}
                 >
@@ -130,7 +141,7 @@ export function SortPopover({
                 <button
                   type="button"
                   className="inline-flex h-6 w-6 items-center justify-center rounded pointer-coarse:h-11 pointer-coarse:w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-40"
-                  aria-label={`Move sort ${idx + 1} down`}
+                  aria-label={t('sort.moveDownAriaLabel', { index: idx + 1 })}
                   onClick={() => moveSort(idx, 1)}
                   disabled={idx === sorts.length - 1}
                 >
@@ -139,7 +150,10 @@ export function SortPopover({
                 <button
                   type="button"
                   className="inline-flex h-6 w-6 items-center justify-center rounded pointer-coarse:h-11 pointer-coarse:w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  aria-label={`Remove sort: ${sort.property} ${sort.direction}`}
+                  aria-label={t('sort.removeAriaLabel', {
+                    property: sort.property,
+                    direction: direction(sort.direction),
+                  })}
                   onClick={() => removeSort(idx)}
                 >
                   <X size={14} aria-hidden />
@@ -153,7 +167,7 @@ export function SortPopover({
             onClick={addSort}
             disabled={sortable.length === 0}
           >
-            + Add sort
+            {t('sort.add')}
           </button>
         </div>
       </PopoverContent>

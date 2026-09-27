@@ -1,4 +1,5 @@
 import { Columns2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { Property } from '@/lib/types'
 
@@ -21,6 +22,7 @@ export function ColumnsPopover({
   open,
   onOpenChange,
 }: ColumnsPopoverProps) {
+  const { t } = useTranslation('database')
   const hidden = new Set(hiddenProperties.map((n) => n.toLowerCase()))
   const toggleable = schema.slice(1)
   const hiddenCount = toggleable.filter((p) => hidden.has(p.name.toLowerCase())).length
@@ -37,14 +39,18 @@ export function ColumnsPopover({
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
         className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-        aria-label="Columns"
+        aria-label={t('columns.ariaLabel')}
       >
         <Columns2 size={14} aria-hidden />
-        <span>Columns{hiddenCount > 0 ? ` (${hiddenCount} hidden)` : ''}</span>
+        <span>
+          {hiddenCount > 0
+            ? t('columns.triggerHidden', { count: hiddenCount })
+            : t('columns.trigger')}
+        </span>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-64 p-3" aria-label="Columns">
+      <PopoverContent align="start" className="w-64 p-3" aria-label={t('columns.ariaLabel')}>
         {toggleable.length === 0 ? (
-          <p className="text-xs text-muted-foreground">This database has only its title column.</p>
+          <p className="text-xs text-muted-foreground">{t('columns.onlyTitle')}</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {toggleable.map((property) => (

@@ -100,7 +100,7 @@ describe('FilterPopover', () => {
       />,
     )
     fireEvent.click(
-      screen.getByRole('button', { name: 'Remove filter: Amount gt' }),
+      screen.getByRole('button', { name: 'Remove filter: Amount Greater than' }),
     )
     expect(onChange).toHaveBeenCalledWith([])
   })

@@ -606,7 +606,7 @@ describe('TableView', () => {
 
     // Wait for the initial load + chip render.
     const chip = await screen.findByRole('button', {
-      name: /Remove filter: Status equals/,
+      name: /Remove filter: Status Equals/,
     })
 
     // Switch to fake timers AFTER the initial load resolves so we
@@ -672,7 +672,7 @@ describe('TableView', () => {
 
     // Ghost chip is no longer in the DOM (removed locally).
     expect(
-      screen.queryByRole('button', { name: /Remove filter: Ghost equals/ }),
+      screen.queryByRole('button', { name: /Remove filter: Ghost Equals/ }),
     ).toBeNull()
 
     // Undo validates against the current schema — 'Ghost' is still
@@ -682,7 +682,7 @@ describe('TableView', () => {
     fireEvent.click(undoButton)
     await screen.findByText(/Cannot restore: property 'Ghost' is still missing/)
     expect(
-      screen.queryByRole('button', { name: /Remove filter: Ghost equals/ }),
+      screen.queryByRole('button', { name: /Remove filter: Ghost Equals/ }),
     ).toBeNull()
   })
 

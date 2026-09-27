@@ -160,5 +160,63 @@
       "createAriaLabel": "Créer une entrée : {{query}}",
       "create": "+ Créer « {{query}} »"
     }
+  },
+  "filter": {
+    "trigger": "Filtrer",
+    "triggerCount": "Filtrer · {{count}}",
+    "popoverAriaLabel": "Filtres",
+    "empty": "Aucun filtre pour l'instant.",
+    "rowLegend": "Filtre {{index}} : {{property}} {{operator}}",
+    "propertyAriaLabel": "Propriété filtrée",
+    "operatorAriaLabel": "Condition du filtre",
+    "valueAriaLabel": "Valeur du filtre pour {{name}}",
+    "removeAriaLabel": "Retirer le filtre : {{property}} {{operator}}",
+    "removeWithValueAriaLabel": "Retirer le filtre : {{property}} {{operator}} {{value}}",
+    "add": "+ Ajouter un filtre",
+    "activeAriaLabel": "Filtres actifs",
+    "chip": "{{property}} {{operator}}",
+    "chipWithValue": "{{property}} {{operator}} {{value}}"
+  },
+  "sort": {
+    "trigger": "Trier",
+    "triggerCount": "Trier · {{count}}",
+    "popoverAriaLabel": "Tris",
+    "empty": "Aucun tri pour l'instant.",
+    "rowLegend": "Tri {{index}} : {{property}} {{direction}}",
+    "propertyAriaLabel": "Propriété triée",
+    "directionAriaLabel": "Ordre pour {{property}} : {{direction}}. Cliquer pour inverser.",
+    "direction": {
+      "asc": "croissant",
+      "desc": "décroissant"
+    },
+    "moveUpAriaLabel": "Monter le tri {{index}}",
+    "moveDownAriaLabel": "Descendre le tri {{index}}",
+    "removeAriaLabel": "Retirer le tri : {{property}} {{direction}}",
+    "add": "+ Ajouter un tri"
+  },
+  "group": {
+    "trigger": "Regrouper",
+    "triggerWithValue": "Regrouper : {{name}}",
+    "ariaLabel": "Regrouper par",
+    "empty": "Ajoutez une colonne Liste de choix pour pouvoir regrouper.",
+    "propertyAriaLabel": "Propriété de regroupement",
+    "none": "Aucun"
+  },
+  "columns": {
+    "trigger": "Colonnes",
+    "triggerHidden_one": "Colonnes ({{count}} masquée)",
+    "triggerHidden_many": "Colonnes ({{count}} masquées)",
+    "triggerHidden_other": "Colonnes ({{count}} masquées)",
+    "ariaLabel": "Colonnes",
+    "onlyTitle": "Cette base n'a que sa colonne de titre."
+  },
+  "toolbar": {
+    "ariaLabel": "Réglages de la vue",
+    "disabledAriaLabel": "Réglages de la vue (indisponibles)",
+    "groupDisabled": {
+      "kanban": "Le Kanban regroupe déjà par sa colonne Liste de choix",
+      "calendar": "Le calendrier s'organise déjà selon sa colonne Date",
+      "timeline": "La chronologie s'organise déjà selon sa colonne Date"
+    }
   }
 }

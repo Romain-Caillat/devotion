@@ -159,5 +159,62 @@
       "createAriaLabel": "Create new entry: {{query}}",
       "create": "+ Create \"{{query}}\""
     }
+  },
+  "filter": {
+    "trigger": "Filter",
+    "triggerCount": "Filter · {{count}}",
+    "popoverAriaLabel": "Filters",
+    "empty": "No filters yet.",
+    "rowLegend": "Filter row {{index}}: {{property}} {{operator}}",
+    "propertyAriaLabel": "Filter property",
+    "operatorAriaLabel": "Filter operator",
+    "valueAriaLabel": "Filter value for {{name}}",
+    "removeAriaLabel": "Remove filter: {{property}} {{operator}}",
+    "removeWithValueAriaLabel": "Remove filter: {{property}} {{operator}} {{value}}",
+    "add": "+ Add filter",
+    "activeAriaLabel": "Active filters",
+    "chip": "{{property}} {{operator}}",
+    "chipWithValue": "{{property}} {{operator}} {{value}}"
+  },
+  "sort": {
+    "trigger": "Sort",
+    "triggerCount": "Sort · {{count}}",
+    "popoverAriaLabel": "Sorts",
+    "empty": "No sorts yet.",
+    "rowLegend": "Sort row {{index}}: {{property}} {{direction}}",
+    "propertyAriaLabel": "Sort property",
+    "directionAriaLabel": "Direction for {{property}}: {{direction}}. Click to toggle.",
+    "direction": {
+      "asc": "ascending",
+      "desc": "descending"
+    },
+    "moveUpAriaLabel": "Move sort {{index}} up",
+    "moveDownAriaLabel": "Move sort {{index}} down",
+    "removeAriaLabel": "Remove sort: {{property}} {{direction}}",
+    "add": "+ Add sort"
+  },
+  "group": {
+    "trigger": "Group",
+    "triggerWithValue": "Group: {{name}}",
+    "ariaLabel": "Group by",
+    "empty": "Add a Select column to enable grouping.",
+    "propertyAriaLabel": "Group by property",
+    "none": "None"
+  },
+  "columns": {
+    "trigger": "Columns",
+    "triggerHidden_one": "Columns ({{count}} hidden)",
+    "triggerHidden_other": "Columns ({{count}} hidden)",
+    "ariaLabel": "Columns",
+    "onlyTitle": "This database has only its title column."
+  },
+  "toolbar": {
+    "ariaLabel": "Database view controls",
+    "disabledAriaLabel": "Database view controls (disabled)",
+    "groupDisabled": {
+      "kanban": "Kanban groups by its Select column",
+      "calendar": "Calendar groups by its Date column",
+      "timeline": "Timeline groups by its Date column"
+    }
   }
 }

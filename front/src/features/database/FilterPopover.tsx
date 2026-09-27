@@ -1,7 +1,7 @@
 import { Filter as FilterIcon, X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
-  FILTER_OPERATOR_LABELS,
   OPERATORS_BY_TYPE,
   isComputedType,
   isFilterableType,
@@ -12,6 +12,7 @@ import {
   type PropertyType,
 } from '@/lib/types'
 import { CellRenderer } from './cells'
+import { filterOperatorLabel } from './labels'
 
 interface FilterPopoverProps {
   schema: Property[]
@@ -39,6 +40,7 @@ export function FilterPopover({
   open,
   onOpenChange,
 }: FilterPopoverProps) {
+  const { t } = useTranslation('database')
   const filterable = schema.filter((p) => isFilterableType(p.type))
   const count = filters.length
 
@@ -89,20 +91,20 @@ export function FilterPopover({
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
         className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground pointer-coarse:min-h-11 hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-        aria-label="Filter"
+        aria-label={t('filter.trigger')}
       >
         <FilterIcon size={14} aria-hidden />
-        <span>Filter{count > 0 ? ` · ${count}` : ''}</span>
+        <span>{count > 0 ? t('filter.triggerCount', { count }) : t('filter.trigger')}</span>
       </PopoverTrigger>
       <PopoverContent
         sheet
         align="start"
         className="w-[min(28rem,calc(100vw-2rem))] p-3"
-        aria-label="Filters"
+        aria-label={t('filter.popoverAriaLabel')}
       >
         <div className="flex flex-col gap-2">
           {filters.length === 0 && (
-            <p className="text-xs text-muted-foreground">No filters yet.</p>
+            <p className="text-xs text-muted-foreground">{t('filter.empty')}</p>
           )}
           {filters.map((filter, idx) => {
             const prop = schema.find(
@@ -110,16 +112,17 @@ export function FilterPopover({
             )
             const propType: PropertyType = prop?.type ?? 'text'
             const allowedOps = OPERATORS_BY_TYPE[propType]
+            const operator = filterOperatorLabel(filter.operator)
             return (
               <fieldset
                 key={idx}
                 className="flex items-center gap-1.5 border-b border-border pb-2"
               >
                 <legend className="sr-only">
-                  Filter row {idx + 1}: {filter.property} {filter.operator}
+                  {t('filter.rowLegend', { index: idx + 1, property: filter.property, operator })}
                 </legend>
                 <select
-                  aria-label="Filter property"
+                  aria-label={t('filter.propertyAriaLabel')}
                   className="rounded border border-border bg-background px-1.5 py-1 text-xs pointer-coarse:min-h-11"
                   value={filter.property}
                   onChange={(e) => updateFilter(idx, { property: e.target.value })}
@@ -131,7 +134,7 @@ export function FilterPopover({
                   ))}
                 </select>
                 <select
-                  aria-label="Filter operator"
+                  aria-label={t('filter.operatorAriaLabel')}
                   className="rounded border border-border bg-background px-1.5 py-1 text-xs pointer-coarse:min-h-11"
                   value={filter.operator}
                   onChange={(e) => {
@@ -154,7 +157,7 @@ export function FilterPopover({
                 >
                   {allowedOps.map((op) => (
                     <option key={op} value={op}>
-                      {FILTER_OPERATOR_LABELS[op]}
+                      {filterOperatorLabel(op)}
                     </option>
                   ))}
                 </select>
@@ -170,7 +173,7 @@ export function FilterPopover({
                 <button
                   type="button"
                   className="ml-auto inline-flex h-6 w-6 items-center justify-center rounded pointer-coarse:h-11 pointer-coarse:w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  aria-label={`Remove filter: ${filter.property} ${filter.operator}`}
+                  aria-label={t('filter.removeAriaLabel', { property: filter.property, operator })}
                   onClick={() => removeFilter(idx)}
                 >
                   <X size={14} aria-hidden />
@@ -184,7 +187,7 @@ export function FilterPopover({
             onClick={addFilter}
             disabled={filterable.length === 0}
           >
-            + Add filter
+            {t('filter.add')}
           </button>
         </div>
       </PopoverContent>
@@ -235,6 +238,7 @@ interface FilterValueInputProps {
  * entirely via `operatorTakesValue()`.
  */
 function FilterValueInput({ property, value, onChange }: FilterValueInputProps) {
+  const { t } = useTranslation('database')
   // A computed column has no editor of its own; its operand is typed as
   // text and compared by the server (numbers numerically).
   const editable: Property = isComputedType(property.type)
@@ -245,7 +249,7 @@ function FilterValueInput({ property, value, onChange }: FilterValueInputProps) 
       property={editable}
       value={value}
       onCommit={onChange}
-      ariaLabel={`Filter value for ${property.name}`}
+      ariaLabel={t('filter.valueAriaLabel', { name: property.name })}
       alwaysEditing
     />
   )

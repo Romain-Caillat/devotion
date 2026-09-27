@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { Property, ViewConfig } from '@/lib/types'
 import { FilterPopover } from './FilterPopover'
 import { SortPopover } from './SortPopover'
@@ -36,6 +37,7 @@ export function DatabaseToolbar({
   disabled,
   disabledReason,
 }: DatabaseToolbarProps) {
+  const { t } = useTranslation('database')
   const [openPopover, setOpenPopover] = useState<OpenPopover>(null)
 
   const toggle = (which: OpenPopover) => (isOpen: boolean) => {
@@ -53,11 +55,11 @@ export function DatabaseToolbar({
     config.viewType === 'timeline'
   const groupDisabledReason =
     config.viewType === 'kanban'
-      ? 'Kanban groups by its Select column'
+      ? t('toolbar.groupDisabled.kanban')
       : config.viewType === 'calendar'
-        ? 'Calendar groups by its Date column'
+        ? t('toolbar.groupDisabled.calendar')
         : config.viewType === 'timeline'
-          ? 'Timeline groups by its Date column'
+          ? t('toolbar.groupDisabled.timeline')
           : undefined
 
   if (disabled) {
@@ -68,15 +70,15 @@ export function DatabaseToolbar({
         {viewTabs && <div className="flex min-w-24 max-w-full">{viewTabs}</div>}
         <div
           role="toolbar"
-          aria-label="Database view controls (disabled)"
+          aria-label={t('toolbar.disabledAriaLabel')}
           aria-disabled="true"
           title={disabledReason}
           className="flex max-w-full flex-wrap items-center gap-1 opacity-50 pointer-events-none"
         >
           <span className="mx-1 h-4 w-px bg-border" aria-hidden />
-          <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Filter</span>
-          <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Sort</span>
-          <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Group by</span>
+          <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">{t('filter.trigger')}</span>
+          <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">{t('sort.trigger')}</span>
+          <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">{t('group.ariaLabel')}</span>
         </div>
       </div>
     )
@@ -92,7 +94,7 @@ export function DatabaseToolbar({
       {viewTabs && <div className="flex min-w-24 max-w-full">{viewTabs}</div>}
       <div
         role="toolbar"
-        aria-label="Database view controls"
+        aria-label={t('toolbar.ariaLabel')}
         className="flex max-w-full flex-wrap items-center gap-1"
       >
         {viewTabs && <span className="mx-1 h-4 w-px bg-border" aria-hidden />}
