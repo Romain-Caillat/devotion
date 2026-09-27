@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { Trans, useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,30 +26,21 @@ import {
   type DevicePairing,
 } from '@/lib/api'
 import type { Block } from '@/lib/types'
-import { errorMessage } from '@/lib/utils'
+import { apiErrorMessage } from '@/lib/errorMessages'
+import { formatRelativeTime } from '@/lib/format'
 import { SettingsItemRow } from '@/features/settings/SettingsItemRow'
 import { DeviceScopeFields, EMPTY_SCOPE, scopeInput, scopeIsSet, type DeviceScope } from './DeviceScopeFields'
 
-function formatWhen(iso: string | null): string {
-  if (!iso) return 'never'
-  const ts = new Date(iso).getTime()
-  if (Number.isNaN(ts)) return iso
-  const mins = Math.round((Date.now() - ts) / 60000)
-  if (mins < 1) return 'just now'
-  if (mins < 60) return `${mins} min ago`
-  if (mins < 1440) return `${Math.round(mins / 60)} h ago`
-  return `${Math.round(mins / 1440)} d ago`
+function statusLine(device: Device, t: TFunction<'devices'>): string {
+  if (device.status === 'pending') return t('status.pending')
+  if (device.status === 'expired') return t('status.expired')
+  const ts = device.lastSeenAt ? new Date(device.lastSeenAt).getTime() : Number.NaN
+  if (Number.isNaN(ts)) return t('status.neverActive')
+  return t('status.lastActive', { when: formatRelativeTime(ts) })
 }
 
-function statusLine(device: Device): string {
-  if (device.status === 'pending') return 'Waiting for pairing'
-  if (device.status === 'expired') return 'Pairing link expired'
-  return `Last active ${formatWhen(device.lastSeenAt)}`
-}
-
-const KIND_LABEL: Record<DeviceKind, string> = {
-  trusted: 'Trusted',
-  restricted: 'Restricted',
+function kindLabel(kind: DeviceKind, t: TFunction<'devices'>): string {
+  return kind === 'trusted' ? t('kind.trusted') : t('kind.restricted')
 }
 
 type Screen = { kind: 'list' } | { kind: 'add' } | { kind: 'pairing'; pairing: DevicePairing }
@@ -65,6 +58,7 @@ interface DevicesPanelProps {
  * display) only sees the databases and dashboards picked here.
  */
 export function DevicesPanel({ pages }: DevicesPanelProps) {
+  const { t } = useTranslation(['devices', 'common'])
   const [devices, setDevices] = useState<Device[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [screen, setScreen] = useState<Screen>({ kind: 'list' })
@@ -77,8 +71,8 @@ export function DevicesPanel({ pages }: DevicesPanelProps) {
         setDevices(d)
         setLoadError(null)
       })
-      .catch((e) => setLoadError(errorMessage(e, 'Could not load devices')))
-  }, [])
+      .catch((e) => setLoadError(apiErrorMessage(e, 'devices') ?? t('list.loadFailed')))
+  }, [t])
   useEffect(refresh, [refresh])
 
   const confirmRevoke = async () => {
@@ -86,11 +80,11 @@ export function DevicesPanel({ pages }: DevicesPanelProps) {
     setRevoking(true)
     try {
       await revokeDevice(pendingRevoke.id)
-      toast.success(`${pendingRevoke.name} no longer has access`)
+      toast.success(t('revoke.done', { name: pendingRevoke.name }))
       setPendingRevoke(null)
       refresh()
     } catch (e) {
-      toast.error(errorMessage(e, 'Could not revoke the device'))
+      toast.error(apiErrorMessage(e, 'devices') ?? t('revoke.failed'))
     } finally {
       setRevoking(false)
     }
@@ -104,8 +98,7 @@ export function DevicesPanel({ pages }: DevicesPanelProps) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">
-        A trusted device signs in as you. A restricted device, such as a wall display, only
-        sees the databases and dashboards you pick, read-only unless you allow more.
+        {t('panel.intro')}
       </p>
       {screen.kind === 'pairing' ? (
         <PairingPanel pairing={screen.pairing} onDone={() => setScreen({ kind: 'list' })} />
@@ -132,15 +125,15 @@ export function DevicesPanel({ pages }: DevicesPanelProps) {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Revoke {pendingRevoke?.name}?</AlertDialogTitle>
+            <AlertDialogTitle>{t('revoke.confirmTitle', { name: pendingRevoke?.name })}</AlertDialogTitle>
             <AlertDialogDescription>
-              The device loses all access immediately. To use it again, add it as a new device.
+              {t('revoke.confirmBody')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={revoking}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={revoking}>{t('common:actions.cancel')}</AlertDialogCancel>
             <AlertDialogAction onClick={() => void confirmRevoke()} disabled={revoking}>
-              Revoke
+              {t('revoke.confirm')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -166,23 +159,24 @@ function DeviceList({
   onRevoke: (d: Device) => void
   onNewLink: (p: DevicePairing) => void
 }) {
+  const { t } = useTranslation(['devices', 'common'])
   if (loadError) {
     return (
       <div role="alert" className="flex items-center justify-between gap-2 text-destructive">
         <span>{loadError}</span>
         <Button variant="ghost" size="sm" onClick={onRetry}>
-          Retry
+          {t('common:actions.retry')}
         </Button>
       </div>
     )
   }
-  if (!devices) return <p className="text-muted-foreground">Loading…</p>
+  if (!devices) return <p className="text-muted-foreground">{t('common:status.loading')}</p>
   return (
     <div className="flex flex-col gap-3">
       {devices.length === 0 ? (
-        <p className="text-muted-foreground">No devices yet.</p>
+        <p className="text-muted-foreground">{t('list.empty')}</p>
       ) : (
-        <ul className="flex flex-col gap-2" aria-label="Devices">
+        <ul className="flex flex-col gap-2" aria-label={t('list.ariaLabel')}>
           {devices.map((d) => (
             <DeviceRow
               key={d.id}
@@ -196,7 +190,7 @@ function DeviceList({
       )}
       <div>
         <Button size="sm" onClick={onAdd}>
-          Add device
+          {t('list.add')}
         </Button>
       </div>
     </div>
@@ -214,6 +208,7 @@ function DeviceRow({
   onRevoke: () => void
   onNewLink: (p: DevicePairing) => void
 }) {
+  const { t } = useTranslation('devices')
   const [busy, setBusy] = useState(false)
 
   const saveName = async (next: string) => {
@@ -222,7 +217,7 @@ function DeviceRow({
       onRenamed()
       return true
     } catch (e) {
-      toast.error(errorMessage(e, 'Could not rename the device'))
+      toast.error(apiErrorMessage(e, 'devices') ?? t('row.renameFailed'))
       return false
     }
   }
@@ -232,7 +227,7 @@ function DeviceRow({
     try {
       onNewLink(await renewDevicePairing(device.id))
     } catch (e) {
-      toast.error(errorMessage(e, 'Could not create a new link'))
+      toast.error(apiErrorMessage(e, 'devices') ?? t('row.newLinkFailed'))
     } finally {
       setBusy(false)
     }
@@ -242,19 +237,19 @@ function DeviceRow({
   return (
     <SettingsItemRow
       name={device.name}
-      detail={`${KIND_LABEL[device.kind]} · ${statusLine(device)}`}
-      rename={{ label: 'Device name', onSave: saveName }}
+      detail={t('row.detail', { kind: kindLabel(device.kind, t), status: statusLine(device, t) })}
+      rename={{ label: t('row.nameLabel'), onSave: saveName }}
       busy={busy}
       menuItems={
         device.status !== 'paired' && (
           <ItemMenuItem disabled={busy} onClick={() => void newLink()}>
-            New link
+            {t('row.newLink')}
           </ItemMenuItem>
         )
       }
       primary={
         <Button variant="ghost" size="sm" onClick={onRevoke} disabled={busy}>
-          Revoke
+          {t('row.revoke')}
         </Button>
       }
     />
@@ -270,6 +265,7 @@ function AddDeviceForm({
   onCancel: () => void
   onCreated: (p: DevicePairing) => void
 }) {
+  const { t } = useTranslation(['devices', 'common'])
   const [name, setName] = useState('')
   const [kind, setKind] = useState<DeviceKind>('restricted')
   const [scope, setScope] = useState<DeviceScope>(EMPTY_SCOPE)
@@ -289,7 +285,7 @@ function AddDeviceForm({
       )
       onCreated(pairing)
     } catch (e) {
-      setError(errorMessage(e, 'Could not add the device'))
+      setError(apiErrorMessage(e, 'devices') ?? t('add.failed'))
     } finally {
       setBusy(false)
     }
@@ -304,17 +300,17 @@ function AddDeviceForm({
       }}
     >
       <label className="flex flex-col gap-1">
-        <span className="font-medium">Name</span>
+        <span className="font-medium">{t('add.nameLabel')}</span>
         <Input
           autoFocus
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Kitchen wall"
+          placeholder={t('add.namePlaceholder')}
           maxLength={80}
         />
       </label>
       <fieldset className="flex flex-col gap-1">
-        <legend className="mb-1 font-medium">Type</legend>
+        <legend className="mb-1 font-medium">{t('kind.legend')}</legend>
         <label className="flex items-start gap-2">
           <input
             type="radio"
@@ -324,7 +320,7 @@ function AddDeviceForm({
             className="mt-1"
           />
           <span>
-            Restricted <span className="text-muted-foreground">— a wall display or shared tablet; sees only what you pick</span>
+            {t('kind.restricted')} <span className="text-muted-foreground">{t('kind.restrictedHint')}</span>
           </span>
         </label>
         <label className="flex items-start gap-2">
@@ -336,7 +332,7 @@ function AddDeviceForm({
             className="mt-1"
           />
           <span>
-            Trusted <span className="text-muted-foreground">— your own phone or computer; signs in as you</span>
+            {t('kind.trusted')} <span className="text-muted-foreground">{t('kind.trustedHint')}</span>
           </span>
         </label>
       </fieldset>
@@ -348,10 +344,10 @@ function AddDeviceForm({
       )}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
-          Cancel
+          {t('common:actions.cancel')}
         </Button>
         <Button type="submit" size="sm" disabled={!canSubmit || busy}>
-          Create pairing link
+          {t('add.submit')}
         </Button>
       </div>
     </form>
@@ -359,26 +355,30 @@ function AddDeviceForm({
 }
 
 function PairingPanel({ pairing, onDone }: { pairing: DevicePairing; onDone: () => void }) {
+  const { t } = useTranslation('devices')
   const copy = () => {
     void navigator.clipboard?.writeText(pairing.pairingUrl)
-    toast.success('Link copied')
+    toast.success(t('pairing.copied'))
   }
   return (
     <div className="flex flex-col gap-3" data-testid="device-pairing">
       <p>
-        Open this link on <strong>{pairing.device.name}</strong>. It works once, within 15
-        minutes. Anyone who opens it first gets the device's access, so send it only to the
-        device itself.
+        <Trans
+          t={t}
+          i18nKey="pairing.intro"
+          values={{ name: pairing.device.name }}
+          components={{ strong: <strong /> }}
+        />
       </p>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <Input readOnly value={pairing.pairingUrl} aria-label="Pairing link" className="flex-1" />
+        <Input readOnly value={pairing.pairingUrl} aria-label={t('pairing.linkLabel')} className="flex-1" />
         <Button variant="ghost" size="sm" onClick={copy}>
-          Copy
+          {t('pairing.copy')}
         </Button>
       </div>
       <div className="flex justify-end">
         <Button size="sm" onClick={onDone}>
-          Done
+          {t('pairing.done')}
         </Button>
       </div>
     </div>

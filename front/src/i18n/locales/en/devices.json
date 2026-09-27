@@ -1,1 +1,90 @@
-{}
+{
+  "panel": {
+    "intro": "A trusted device signs in as you. A restricted device, such as a wall display, only sees the databases and dashboards you pick, read-only unless you allow more."
+  },
+  "kind": {
+    "legend": "Type",
+    "trusted": "Trusted",
+    "restricted": "Restricted",
+    "trustedHint": "— your own phone or computer; signs in as you",
+    "restrictedHint": "— a wall display or shared tablet; sees only what you pick"
+  },
+  "status": {
+    "pending": "Waiting for pairing",
+    "expired": "Pairing link expired",
+    "neverActive": "Never used",
+    "lastActive": "Last active {{when}}"
+  },
+  "list": {
+    "ariaLabel": "Devices",
+    "empty": "No devices yet.",
+    "add": "Add device",
+    "loadFailed": "Could not load devices"
+  },
+  "row": {
+    "detail": "{{kind}} · {{status}}",
+    "nameLabel": "Device name",
+    "newLink": "New link",
+    "revoke": "Revoke",
+    "renameFailed": "Could not rename the device",
+    "newLinkFailed": "Could not create a new link"
+  },
+  "revoke": {
+    "confirmTitle": "Revoke {{name}}?",
+    "confirmBody": "The device loses all access immediately. To use it again, add it as a new device.",
+    "confirm": "Revoke",
+    "done": "{{name}} no longer has access",
+    "failed": "Could not revoke the device"
+  },
+  "add": {
+    "nameLabel": "Name",
+    "namePlaceholder": "Kitchen wall",
+    "submit": "Create pairing link",
+    "failed": "Could not add the device"
+  },
+  "pairing": {
+    "intro": "Open this link on <strong>{{name}}</strong>. It works once, within 15 minutes. Anyone who opens it first gets the device's access, so send it only to the device itself.",
+    "linkLabel": "Pairing link",
+    "copy": "Copy",
+    "copied": "Link copied",
+    "done": "Done"
+  },
+  "scope": {
+    "dashboards": "Dashboards",
+    "noDashboards": "No dashboards yet.",
+    "databases": "Databases",
+    "noDatabases": "No databases yet.",
+    "actions": "Allowed actions",
+    "viewingAllowed": "Viewing is always allowed.",
+    "actionCreate": "Add entries to its databases",
+    "actionUpdate": "Edit entries of its databases"
+  },
+  "request": {
+    "title": "Let a new device in?",
+    "asking": "{{description}} is asking to sign in to your account.",
+    "numberLabel": "Number shown on the new device",
+    "numberHint": "If you did not just ask to sign in on another device, decline.",
+    "decline": "Decline",
+    "approve": "Approve with a passkey",
+    "waitingForPasskey": "Waiting for your passkey…",
+    "approved": "{{name}} can now sign in",
+    "declined": "Request declined",
+    "gone": "This request is no longer waiting.",
+    "approveFailed": "Could not approve the request",
+    "declineFailed": "Could not decline the request"
+  },
+  "surface": {
+    "disconnectedTitle": "This device is no longer connected",
+    "disconnectedBody": "Its access was revoked. To use it again, add it as a new device from Devotion on another device.",
+    "noDashboard": "This device has no dashboard to show yet.",
+    "untitledDashboard": "Untitled dashboard",
+    "pairFailedTitle": "Could not pair this device",
+    "pairFailed": "Pairing failed. Check the connection and open the link again.",
+    "pairing": "Pairing this device…"
+  },
+  "errors": {
+    "WRONG_APPROVAL_NUMBER": "That is not the number shown on the new device. Check it and type it again.",
+    "APPROVAL_NUMBER_EXHAUSTED": "Three wrong numbers: the request is closed. The new device can send a new one.",
+    "INVALID_PAIRING_CODE": "This pairing link has expired or was already used. Ask for a new one."
+  }
+}

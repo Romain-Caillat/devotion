@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import { RouteFallback } from '@/components/RouteFallback'
 import {
   ApiError,
@@ -27,12 +28,10 @@ function Centered({ title, children }: { title: string; children?: ReactNode }) 
 
 /** The screen a revoked display shows: nothing of what it used to. */
 export function DeviceDisconnected() {
+  const { t } = useTranslation('devices')
   return (
-    <Centered title="This device is no longer connected">
-      <p className="max-w-md text-sm text-muted-foreground">
-        Its access was revoked. To use it again, add it as a new device from Devotion on
-        another device.
-      </p>
+    <Centered title={t('surface.disconnectedTitle')}>
+      <p className="max-w-md text-sm text-muted-foreground">{t('surface.disconnectedBody')}</p>
     </Centered>
   )
 }
@@ -115,6 +114,7 @@ export function DeviceWall({ wall }: { wall: (readOnly: boolean) => ReactNode })
  * it has one, a picker when it has several.
  */
 export function DeviceHome() {
+  const { t } = useTranslation('devices')
   const paired = getPairedDevice()
   if (!paired) return <Navigate to="/" replace />
   return (
@@ -128,7 +128,7 @@ export function DeviceHome() {
           <Centered title={self.name}>
             {self.dashboards.length === 0 ? (
               <p className="max-w-md text-sm text-muted-foreground">
-                This device has no dashboard to show yet.
+                {t('surface.noDashboard')}
               </p>
             ) : (
               <ul className="flex flex-col gap-2">
@@ -138,7 +138,7 @@ export function DeviceHome() {
                       href={`/wall/${d.id}`}
                       className="text-lg text-primary underline-offset-4 hover:underline"
                     >
-                      {d.title || 'Untitled dashboard'}
+                      {d.title || t('surface.untitledDashboard')}
                     </a>
                   </li>
                 ))}
@@ -158,6 +158,7 @@ export function DeviceHome() {
  */
 export function PairDeviceRoute() {
   const { code } = useParams<{ code: string }>()
+  const { t } = useTranslation('devices')
   const navigate = useNavigate()
   const [error, setError] = useState<string | null>(null)
   const startedRef = useRef(false)
@@ -183,20 +184,20 @@ export function PairDeviceRoute() {
         setError(
           tooManyAttemptsMessage(e) ??
           (e instanceof ApiError && e.code === 'INVALID_PAIRING_CODE'
-            ? 'This pairing link has expired or was already used. Ask for a new one.'
-            : 'Pairing failed. Check the connection and open the link again.'),
+            ? t('errors.INVALID_PAIRING_CODE')
+            : t('surface.pairFailed')),
         )
       })
-  }, [code, navigate])
+  }, [code, navigate, t])
 
   if (error) {
     return (
-      <Centered title="Could not pair this device">
+      <Centered title={t('surface.pairFailedTitle')}>
         <p className="max-w-md text-sm text-muted-foreground">{error}</p>
       </Centered>
     )
   }
   return (
-    <Centered title="Pairing this device…" />
+    <Centered title={t('surface.pairing')} />
   )
 }

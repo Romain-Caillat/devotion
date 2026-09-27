@@ -66,7 +66,7 @@ describe('DevicesPanel', () => {
   it('lists devices with their type and last activity', async () => {
     render(<DevicesPanel pages={[]} />)
     const row = (await screen.findByText('Kitchen wall')).closest('li') as HTMLElement
-    expect(within(row).getByText(/Restricted · Last active 5 min ago/)).toBeInTheDocument()
+    expect(within(row).getByText(/Restricted · Last active 5 minutes ago/)).toBeInTheDocument()
   })
 
   it('revokes a device only after confirmation', async () => {
