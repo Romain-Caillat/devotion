@@ -4,7 +4,6 @@ import {
   Columns3,
   GanttChart,
   LayoutGrid,
-  MoreHorizontal,
   Plus,
   Table2,
   type LucideIcon,
@@ -19,11 +18,11 @@ import {
   type ViewType,
 } from '@/lib/types'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ItemMenu, ItemMenuItem, ItemMenuSeparator } from '@/components/ui/item-menu'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
@@ -78,27 +77,36 @@ function presentationHint(viewType: ViewType, schema: Property[]): string | unde
  * `databases/manage-named-views` — the strip of named views of one
  * database. One tab per view, in the database's order; any number of
  * views, several of the same presentation included. The "+" menu adds a
- * view in any presentation; the options menu renames, duplicates, moves
- * and deletes the open view (double-clicking a tab also renames it).
+ * view in any presentation. Each tab has its item menu (right-click,
+ * long press, Shift+F10): rename, duplicate, move, delete.
+ * Double-clicking a tab also renames it.
  */
 export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: ViewTabsProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<Block | null>(null)
-  const activeIndex = views.findIndex((v) => v.id === activeViewId)
-  const active = activeIndex >= 0 ? views[activeIndex] : null
+  // Rename moves focus to its field, which commits on blur: the closing
+  // menu must not pull focus back to the tab (after its exit animation,
+  // so possibly after the field took focus). Every other action does
+  // return focus to the tab.
+  const renameChosen = useRef(false)
   const renaming = renamingId ? (views.find((v) => v.id === renamingId) ?? null) : null
 
   // The tab list holds tabs only (ARIA: a tablist owns nothing but
-  // tabs); the options menu, the rename field and "+" sit after it and
-  // act on the open view.
+  // tabs); the rename field and "+" sit after it. Many views scroll
+  // sideways without a visible scrollbar (TabsList `scrollable`).
   return (
     <div className="flex min-w-0 items-center gap-0.5">
-      <Tabs value={activeViewId} onValueChange={(v) => onSelect(String(v))}>
-        <TabsList variant="line" className="h-8 max-w-full overflow-x-auto pointer-coarse:h-11" aria-label="Database views">
-          {views.map((view) => {
+      <Tabs value={activeViewId} onValueChange={(v) => onSelect(String(v))} className="min-w-0">
+        <TabsList
+          variant="line"
+          scrollable
+          className="h-8 pointer-coarse:h-11"
+          aria-label="Database views"
+        >
+          {views.map((view, index) => {
             const viewType = parseViewConfig(view.properties).viewType
             const Icon = VIEW_TYPE_ICONS[viewType]
-            return (
+            const tab = (
               <TabsTrigger
                 key={view.id}
                 value={view.id}
@@ -117,6 +125,46 @@ export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: Vie
                 <span className="max-w-[160px] truncate">{viewName(view)}</span>
               </TabsTrigger>
             )
+            if (!actions) return tab
+            return (
+              <ItemMenu
+                key={view.id}
+                render={tab}
+                finalFocus={() => {
+                  const back = !renameChosen.current
+                  renameChosen.current = false
+                  return back
+                }}
+              >
+                <ItemMenuItem
+                  onClick={() => {
+                    renameChosen.current = true
+                    onSelect(view.id)
+                    setRenamingId(view.id)
+                  }}
+                >
+                  Rename
+                </ItemMenuItem>
+                <ItemMenuItem onClick={() => actions.onDuplicate(view)}>Duplicate</ItemMenuItem>
+                <ItemMenuItem disabled={index === 0} onClick={() => actions.onMove(view, -1)}>
+                  Move left
+                </ItemMenuItem>
+                <ItemMenuItem
+                  disabled={index === views.length - 1}
+                  onClick={() => actions.onMove(view, 1)}
+                >
+                  Move right
+                </ItemMenuItem>
+                <ItemMenuSeparator />
+                <ItemMenuItem
+                  variant="destructive"
+                  disabled={views.length <= 1}
+                  onClick={() => setPendingDelete(view)}
+                >
+                  Delete
+                </ItemMenuItem>
+              </ItemMenu>
+            )
           })}
         </TabsList>
       </Tabs>
@@ -129,38 +177,6 @@ export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: Vie
             if (next !== null && next !== viewName(renaming)) actions.onRename(renaming, next)
           }}
         />
-      )}
-      {actions && active && !renaming && (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            type="button"
-            aria-label={`Options for view ${viewName(active)}`}
-            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-          >
-            <MoreHorizontal size={14} aria-hidden />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="min-w-[160px]">
-            <DropdownMenuItem onClick={() => setRenamingId(active.id)}>Rename</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => actions.onDuplicate(active)}>Duplicate</DropdownMenuItem>
-            <DropdownMenuItem disabled={activeIndex === 0} onClick={() => actions.onMove(active, -1)}>
-              Move left
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={activeIndex === views.length - 1}
-              onClick={() => actions.onMove(active, 1)}
-            >
-              Move right
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={views.length <= 1}
-              onClick={() => setPendingDelete(active)}
-            >
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
       )}
       {actions && (
         <DropdownMenu>

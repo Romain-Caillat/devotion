@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import axe from 'axe-core'
 import { ViewTabs, type ViewTabsActions } from './ViewTabs'
@@ -69,6 +69,47 @@ describe('ViewTabs', () => {
     fireEvent.keyDown(input, { key: 'Escape' })
     expect(a.onRename).not.toHaveBeenCalled()
     expect(screen.getByRole('tab', { name: 'Archived' })).toBeInTheDocument()
+  })
+
+  it('has no "..." options button: each tab opens its own menu on right-click', async () => {
+    const a = actions()
+    const onSelect = vi.fn()
+    render(<ViewTabs views={views} activeViewId="v1" schema={schema} onSelect={onSelect} actions={a} />)
+    expect(screen.queryByRole('button', { name: /Options for view/ })).toBeNull()
+
+    // The menu acts on the tab it was opened on, not on the open view.
+    fireEvent.contextMenu(screen.getByRole('tab', { name: 'Archived' }))
+    expect(await screen.findByRole('menuitem', { name: 'Move right' })).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move left' }))
+    expect(a.onMove).toHaveBeenCalledWith(views[1], -1)
+
+    fireEvent.contextMenu(screen.getByRole('tab', { name: 'Archived' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate' }))
+    expect(a.onDuplicate).toHaveBeenCalledWith(views[1])
+
+    fireEvent.contextMenu(screen.getByRole('tab', { name: 'This week' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    expect(a.onDelete).toHaveBeenCalledWith(views[0])
+  })
+
+  it('Rename from the menu keeps its field open and focused', async () => {
+    const a = actions()
+    const onSelect = vi.fn()
+    render(<ViewTabs views={views} activeViewId="v1" schema={schema} onSelect={onSelect} actions={a} />)
+    fireEvent.contextMenu(screen.getByRole('tab', { name: 'Archived' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }))
+    expect(onSelect).toHaveBeenCalledWith('v2')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    const input = screen.getByRole('textbox', { name: 'View name' })
+    expect(input).toHaveFocus()
+    expect(a.onRename).not.toHaveBeenCalled()
+  })
+
+  it('without management actions a tab has no menu', () => {
+    render(<ViewTabs views={views} activeViewId="v1" schema={schema} onSelect={vi.fn()} />)
+    fireEvent.contextMenu(screen.getByRole('tab', { name: 'Archived' }))
+    expect(screen.queryByRole('menu')).toBeNull()
   })
 
   it('passes axe-core with the management controls shown', async () => {
