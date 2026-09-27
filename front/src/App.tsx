@@ -11,7 +11,7 @@ import {
 import { MobileNav, MOBILE_NAV_INSET, Sidebar, SidebarToggle } from '@/features/sidebar'
 import { useIsMobile } from '@/hooks/use-is-mobile'
 import { EmptyState } from '@/features/editor/EmptyState'
-import { LoginRoute, PasskeysButton, RecoverRoute, RequireAuth, SetupRoute } from '@/features/auth'
+import { LoginRoute, RecoverRoute, RequireAuth, SetupRoute } from '@/features/auth'
 import { AUTH_REDIRECT_EVENT, useAuth } from '@/lib/auth'
 import {
   createDashboard,
@@ -37,19 +37,9 @@ import { setMentionablePages } from '@/lib/mentionablePages'
 import { rememberReadableBlocks } from '@/lib/readableBlocks'
 import { RouteFallback } from '@/components/RouteFallback'
 import { BackupStatusIndicator } from '@/features/backups/BackupStatusIndicator'
-import { ExportDataButton } from '@/features/export/ExportDataButton'
-import {
-  DeviceHome,
-  DeviceRequestPrompt,
-  DevicesButton,
-  DeviceWall,
-  PairDeviceRoute,
-} from '@/features/devices'
+import { DeviceHome, DeviceRequestPrompt, DeviceWall, PairDeviceRoute } from '@/features/devices'
 import { getPairedDevice } from '@/lib/pairedDevice'
-import { AuditLogButton } from '@/features/audit/AuditLogButton'
-import { RebuildIndexButton } from '@/features/semantic-index/RebuildIndexButton'
-import { ImportDataButton } from '@/features/import/ImportDataButton'
-import { CalendarAppsButton } from '@/features/calendar-apps/CalendarAppsButton'
+import { Settings } from 'lucide-react'
 
 // Story 3.1 (AC6) — route-level code-splitting. The four heaviest views
 // (PageView pulls Plate, DatabaseView pulls @tanstack/react-virtual + 5
@@ -76,6 +66,10 @@ const GlobalCalendarView = lazy(() =>
 // access/build-audit-log — administrators only; rarely opened.
 const AuditLogView = lazy(() =>
   import('@/features/audit/AuditLogView').then((m) => ({ default: m.AuditLogView })),
+)
+// platform/gather-settings — every administration screen on one page.
+const SettingsView = lazy(() =>
+  import('@/features/settings/SettingsView').then((m) => ({ default: m.SettingsView })),
 )
 // global-query/save-global-views — a saved cross-database query.
 const GlobalViewPage = lazy(() =>
@@ -548,19 +542,21 @@ function Layout() {
         onToggleCollapse={isMobile ? closeDrawer : handleToggleCollapse}
         footer={
           <>
-            <BackupStatusIndicator />
-            <ImportDataButton />
-            <ExportDataButton />
-            <DevicesButton pages={pages} />
-            <PasskeysButton />
-            <AuditLogButton
-              onOpen={() => {
+            {/* platform/gather-settings — the sidebar keeps pages; the
+                backup state only shows up here when something is wrong. */}
+            <BackupStatusIndicator onlyProblems />
+            <button
+              type="button"
+              onClick={() => {
                 closeDrawer()
-                navigate('/audit')
+                navigate('/settings')
               }}
-            />
-            <RebuildIndexButton />
-            <CalendarAppsButton />
+              aria-current={pathname === '/settings' ? 'page' : undefined}
+              className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:min-h-11"
+            >
+              <Settings size={14} aria-hidden />
+              <span className="truncate">Settings</span>
+            </button>
           </>
         }
       />
@@ -720,6 +716,14 @@ function Layout() {
               element={
                 <RequireAuth>
                   <GlobalCalendarView onEntryCreated={handlePageCreated} />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="settings"
+              element={
+                <RequireAuth>
+                  <SettingsView pages={pages} />
                 </RequireAuth>
               }
             />

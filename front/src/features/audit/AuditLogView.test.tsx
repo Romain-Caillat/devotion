@@ -2,7 +2,6 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, listAuditEvents, listUsers, type AuditEntry } from '@/lib/api'
 import { AuditLogView } from './AuditLogView'
-import { AuditLogButton } from './AuditLogButton'
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
@@ -130,26 +129,5 @@ describe('AuditLogView', () => {
     vi.mocked(listAuditEvents).mockRejectedValue(new ApiError('Not found', 'NOT_FOUND', undefined, 404))
     render(<AuditLogView />)
     expect(await screen.findByText(/only available to administrators/)).toBeInTheDocument()
-  })
-})
-
-describe('AuditLogButton', () => {
-  beforeEach(() => {
-    vi.mocked(listAuditEvents).mockReset()
-  })
-
-  it('stays hidden from non-administrators', async () => {
-    vi.mocked(listAuditEvents).mockRejectedValue(new ApiError('Not found', 'NOT_FOUND', undefined, 404))
-    render(<AuditLogButton onOpen={() => {}} />)
-    await waitFor(() => expect(listAuditEvents).toHaveBeenCalled())
-    expect(screen.queryByRole('button', { name: /audit log/i })).toBeNull()
-  })
-
-  it('opens the log for an administrator', async () => {
-    vi.mocked(listAuditEvents).mockResolvedValue({ entries: [], nextCursor: null })
-    const onOpen = vi.fn()
-    render(<AuditLogButton onOpen={onOpen} />)
-    fireEvent.click(await screen.findByRole('button', { name: /audit log/i }))
-    expect(onOpen).toHaveBeenCalled()
   })
 })

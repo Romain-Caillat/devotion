@@ -1,0 +1,240 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLocation, useNavigate } from 'react-router'
+import { ScrollText } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { listAuditEvents } from '@/lib/api'
+import type { Block } from '@/lib/types'
+import { useIsMobile } from '@/hooks/use-is-mobile'
+import { PasskeysPanel } from '@/features/auth/PasskeysPanel'
+import { DevicesPanel } from '@/features/devices/DevicesPanel'
+import { BackupPanel } from '@/features/backups/BackupPanel'
+import { ImportDataPanel } from '@/features/import/ImportDataPanel'
+import { ExportDataPanel } from '@/features/export/ExportDataPanel'
+import { RebuildIndexPanel } from '@/features/semantic-index/RebuildIndexPanel'
+import { CalendarAppsPanel } from '@/features/calendar-apps/CalendarAppsPanel'
+
+interface Section {
+  id: string
+  title: string
+  render: () => ReactNode
+}
+
+interface Group {
+  title: string
+  sections: Section[]
+}
+
+/**
+ * platform/gather-settings — every administration screen on one
+ * scrolling page, with a table of contents that jumps to a section.
+ * `/settings#devices` deep-links to a section; the hash follows the
+ * table of contents (replaced, not pushed, so Back leaves the page).
+ */
+export function SettingsView({ pages }: { pages: Block[] }) {
+  const navigate = useNavigate()
+  const { hash } = useLocation()
+  const isMobile = useIsMobile()
+  const scrollRef = useRef<HTMLDivElement>(null)
+  // The audit log is for administrators only. The server is the judge:
+  // the section appears once a one-row read of the log succeeds (anyone
+  // else gets 404). `null` while the probe is in flight.
+  const [auditAllowed, setAuditAllowed] = useState<boolean | null>(null)
+  const [active, setActive] = useState<string>('passkeys')
+
+  useEffect(() => {
+    let cancelled = false
+    listAuditEvents({ limit: 1 })
+      .then(() => !cancelled && setAuditAllowed(true))
+      .catch(() => !cancelled && setAuditAllowed(false))
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const groups: Group[] = [
+    {
+      title: 'Account',
+      sections: [
+        { id: 'passkeys', title: 'Passkeys', render: () => <PasskeysPanel /> },
+        { id: 'devices', title: 'Devices', render: () => <DevicesPanel pages={pages} /> },
+      ],
+    },
+    {
+      title: 'Data',
+      sections: [
+        { id: 'backups', title: 'Backups', render: () => <BackupPanel /> },
+        { id: 'import', title: 'Import', render: () => <ImportDataPanel /> },
+        { id: 'export', title: 'Export', render: () => <ExportDataPanel /> },
+        { id: 'search-index', title: 'Search index', render: () => <RebuildIndexPanel /> },
+      ],
+    },
+    {
+      title: 'Calendars',
+      sections: [{ id: 'calendar-apps', title: 'Calendar apps', render: () => <CalendarAppsPanel /> }],
+    },
+  ]
+  if (auditAllowed) {
+    groups.push({
+      title: 'Security',
+      sections: [
+        {
+          id: 'audit-log',
+          title: 'Audit log',
+          render: () => (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Every sign-in, share, permission change and deletion, with who did it and when.
+              </p>
+              <Button variant="outline" onClick={() => navigate('/audit')}>
+                <ScrollText size={14} aria-hidden />
+                Open the audit log
+              </Button>
+            </div>
+          ),
+        },
+      ],
+    })
+  }
+  const sectionIds = groups.flatMap((g) => g.sections.map((s) => s.id)).join(',')
+
+  const scrollTo = useCallback((id: string, smooth: boolean) => {
+    const el = document.getElementById(id)
+    if (!el) return false
+    // jsdom has no scrollIntoView.
+    el.scrollIntoView?.({ behavior: smooth ? 'smooth' : 'auto', block: 'start' })
+    setActive(id)
+    return true
+  }, [])
+
+  const handleJump = (id: string) => {
+    scrollTo(id, true)
+    navigate({ hash: id }, { replace: true })
+  }
+
+  // Honour the hash on arrival. The view is a lazy chunk, so the browser
+  // has already given up looking for the anchor. `#audit-log` waits for
+  // the admin probe to put the section on the page.
+  const honouredRef = useRef(false)
+  useEffect(() => {
+    if (honouredRef.current) return
+    const id = hash.replace(/^#/, '')
+    if (!id) {
+      honouredRef.current = true
+      return
+    }
+    if (scrollTo(id, false) || auditAllowed !== null) honouredRef.current = true
+  }, [hash, auditAllowed, scrollTo])
+
+  // Highlight the section at the top of the scroll area.
+  useEffect(() => {
+    const root = scrollRef.current
+    if (!root || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.filter((e) => e.isIntersecting)
+        if (visible.length === 0) return
+        visible.sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
+        setActive(visible[0].target.id)
+      },
+      { root, rootMargin: '0px 0px -70% 0px' },
+    )
+    for (const id of sectionIds.split(',')) {
+      const el = document.getElementById(id)
+      if (el) observer.observe(el)
+    }
+    return () => observer.disconnect()
+  }, [sectionIds])
+
+  const toc = (
+    <nav aria-label="Settings sections">
+      {isMobile ? (
+        <ul className="flex gap-1 overflow-x-auto whitespace-nowrap">
+          {groups.flatMap((g) =>
+            g.sections.map((s) => (
+              <li key={s.id}>
+                <TocLink section={s} active={active === s.id} onJump={handleJump} />
+              </li>
+            )),
+          )}
+        </ul>
+      ) : (
+        <div className="space-y-4">
+          {groups.map((g) => (
+            <div key={g.title}>
+              <p className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                {g.title}
+              </p>
+              <ul className="space-y-0.5">
+                {g.sections.map((s) => (
+                  <li key={s.id}>
+                    <TocLink section={s} active={active === s.id} onJump={handleJump} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </nav>
+  )
+
+  return (
+    <div ref={scrollRef} className="relative flex-1 overflow-y-auto">
+      {isMobile && (
+        <div className="sticky top-0 z-10 border-b border-border bg-background px-4 py-2">{toc}</div>
+      )}
+      <div className="flex gap-12 px-4 py-8 max-md:pb-24 md:px-24 md:py-12">
+        {!isMobile && <aside className="sticky top-8 w-44 shrink-0 self-start">{toc}</aside>}
+        <div className="min-w-0 max-w-3xl flex-1">
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">Settings</h1>
+          {groups.map((g) => (
+            <div key={g.title} className="mt-10">
+              <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                {g.title}
+              </h2>
+              {g.sections.map((s) => (
+                <section
+                  key={s.id}
+                  id={s.id}
+                  aria-labelledby={`${s.id}-title`}
+                  className="mt-4 scroll-mt-16 rounded-md border border-border p-4 md:scroll-mt-12"
+                >
+                  <h3 id={`${s.id}-title`} className="mb-3 text-lg font-semibold text-foreground">
+                    {s.title}
+                  </h3>
+                  {s.render()}
+                </section>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function TocLink({
+  section,
+  active,
+  onJump,
+}: {
+  section: Section
+  active: boolean
+  onJump: (id: string) => void
+}) {
+  return (
+    <a
+      href={`#${section.id}`}
+      onClick={(e) => {
+        e.preventDefault()
+        onJump(section.id)
+      }}
+      aria-current={active ? 'location' : undefined}
+      className={`block rounded-md px-2 py-1 text-sm hover:bg-muted pointer-coarse:min-h-11 pointer-coarse:py-2.5 ${
+        active ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground'
+      }`}
+    >
+      {section.title}
+    </a>
+  )
+}

@@ -1,0 +1,98 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, listAuditEvents } from '@/lib/api'
+import { SettingsView } from './SettingsView'
+
+vi.mock('@/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api')>()
+  return { ApiError: actual.ApiError, listAuditEvents: vi.fn() }
+})
+
+// Each panel has its own tests; here they are stand-ins so only the
+// page itself (table of contents, admin gating, hash) is under test.
+vi.mock('@/features/auth/PasskeysPanel', () => ({ PasskeysPanel: () => <p>passkeys panel</p> }))
+vi.mock('@/features/devices/DevicesPanel', () => ({ DevicesPanel: () => <p>devices panel</p> }))
+vi.mock('@/features/backups/BackupPanel', () => ({ BackupPanel: () => <p>backup panel</p> }))
+vi.mock('@/features/import/ImportDataPanel', () => ({ ImportDataPanel: () => <p>import panel</p> }))
+vi.mock('@/features/export/ExportDataPanel', () => ({ ExportDataPanel: () => <p>export panel</p> }))
+vi.mock('@/features/semantic-index/RebuildIndexPanel', () => ({
+  RebuildIndexPanel: () => <p>index panel</p>,
+}))
+vi.mock('@/features/calendar-apps/CalendarAppsPanel', () => ({
+  CalendarAppsPanel: () => <p>calendar apps panel</p>,
+}))
+
+function Where() {
+  const { pathname, hash } = useLocation()
+  return <p data-testid="where">{pathname + hash}</p>
+}
+
+function renderSettings(entry = '/settings') {
+  return render(
+    <MemoryRouter initialEntries={[entry]}>
+      <Routes>
+        <Route path="/settings" element={<SettingsView pages={[]} />} />
+        <Route path="/audit" element={<p>audit view</p>} />
+      </Routes>
+      <Where />
+    </MemoryRouter>,
+  )
+}
+
+describe('SettingsView', () => {
+  beforeEach(() => {
+    vi.mocked(listAuditEvents).mockReset()
+  })
+
+  it('shows every section on one page, each reachable from the table of contents', async () => {
+    vi.mocked(listAuditEvents).mockRejectedValue(new ApiError('Not found', 'NOT_FOUND', undefined, 404))
+    renderSettings()
+    for (const text of [
+      'passkeys panel',
+      'devices panel',
+      'backup panel',
+      'import panel',
+      'export panel',
+      'index panel',
+      'calendar apps panel',
+    ]) {
+      expect(screen.getByText(text)).toBeInTheDocument()
+    }
+    const toc = screen.getByRole('navigation', { name: 'Settings sections' })
+    fireEvent.click(within(toc).getByRole('link', { name: 'Devices' }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/settings#devices')
+    expect(within(toc).getByRole('link', { name: 'Devices' })).toHaveAttribute('aria-current', 'location')
+  })
+
+  it('hides the audit log from non-administrators', async () => {
+    vi.mocked(listAuditEvents).mockRejectedValue(new ApiError('Not found', 'NOT_FOUND', undefined, 404))
+    renderSettings()
+    await waitFor(() => expect(listAuditEvents).toHaveBeenCalled())
+    expect(screen.queryByRole('link', { name: 'Audit log' })).toBeNull()
+    expect(screen.queryByText('Security')).toBeNull()
+  })
+
+  it('offers the audit log to an administrator', async () => {
+    vi.mocked(listAuditEvents).mockResolvedValue({ entries: [], nextCursor: null })
+    renderSettings()
+    expect(await screen.findByRole('link', { name: 'Audit log' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /open the audit log/i }))
+    expect(await screen.findByText('audit view')).toBeInTheDocument()
+  })
+
+  it('opens on the section named in the address', async () => {
+    vi.mocked(listAuditEvents).mockResolvedValue({ entries: [], nextCursor: null })
+    const scrolled: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id)
+    }
+    try {
+      renderSettings('/settings#audit-log')
+      await waitFor(() => expect(scrolled).toContain('audit-log'))
+    } finally {
+      // @ts-expect-error jsdom has no scrollIntoView; put that back.
+      delete Element.prototype.scrollIntoView
+    }
+  })
+})
