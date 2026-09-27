@@ -57,13 +57,18 @@ export function describeBackup(
   }
 }
 
-const TONE_CLASS: Record<Tone, string> = {
+export const TONE_CLASS: Record<Tone, string> = {
   ok: 'text-muted-foreground',
   warn: 'text-amber-600 dark:text-amber-400',
   error: 'text-destructive',
 }
 
-export function BackupStatusIndicator() {
+/**
+ * Sidebar line with the backup state. `onlyProblems` hides it while
+ * backups are healthy, so the sidebar only speaks up when something
+ * needs attention (the full state lives in Settings).
+ */
+export function BackupStatusIndicator({ onlyProblems = false }: { onlyProblems?: boolean }) {
   const [status, setStatus] = useState<BackupStatus | null>(null)
 
   useEffect(() => {
@@ -83,6 +88,7 @@ export function BackupStatusIndicator() {
 
   if (!status) return null
   const { tone, label, detail } = describeBackup(status)
+  if (onlyProblems && tone === 'ok') return null
   const Icon = tone === 'ok' ? CloudCheck : tone === 'error' ? AlertTriangle : CloudOff
   return (
     <div
