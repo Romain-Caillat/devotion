@@ -1323,6 +1323,19 @@ profond ouvre la bonne page.
 
 ### `access/account-menu` · doing
 
+✅ Livré le 27 septembre 2026 : en bas de la barre latérale et du
+tiroir sur téléphone, le nom (ou l'e-mail) ouvre le menu du compte ;
+Réglages y a rejoint les autres gestes. Se déconnecter recharge la
+page sur l'écran de connexion, dans tous les onglets du navigateur :
+rien du compte précédent ne reste en mémoire. Changer de compte
+demande aussitôt une clé d'accès de l'appareil. Des modifications pas
+encore reçues par le serveur sont annoncées avant de partir ; elles
+restent sur l'appareil pour la prochaine connexion de ce compte.
+Favoris et pages récentes sont désormais propres à chaque compte.
+**Reste** : un essai dans un vrai navigateur, en particulier Safari,
+qui peut refuser la demande de clé lancée sans clic (le bouton reste
+alors là, sans message d'erreur).
+
 **Pourquoi** — La déconnexion existe côté serveur mais aucun bouton ne
 la déclenche, et rien ne permet de changer de compte.
 
