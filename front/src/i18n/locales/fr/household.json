@@ -12,7 +12,7 @@
     "admin": "Administrateur",
     "member": "Membre",
     "you": "{{name}} (vous)",
-    "joined": "{{role}} · arrivé le {{date}}",
+    "joined": "{{role}} · membre depuis le {{date}}",
     "remove": "Retirer",
     "copyEmail": "Copier l'e-mail",
     "emailCopied": "E-mail copié"
@@ -47,7 +47,7 @@
   },
   "invitations": {
     "title": "Invitations en cours",
-    "invited": "Invitée le {{date}} · lien valable jusqu'au {{expires}}",
+    "invited": "Invitation du {{date}} · lien valable jusqu'au {{expires}}",
     "codeExpired": "Lien expiré · retirez puis invitez à nouveau",
     "requested": "Demande depuis {{description}} · à autoriser",
     "requestExpired": "Demande expirée · retirez puis invitez à nouveau",
