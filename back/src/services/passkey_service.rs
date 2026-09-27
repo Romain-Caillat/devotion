@@ -60,6 +60,9 @@ pub enum StepUpPurpose {
     Approve(Uuid),
     /// Adding another passkey to an account that already has one.
     AddPasskey,
+    /// Letting one invited person into the household
+    /// (access/manage-household): the invitation's id.
+    ApproveMember(Uuid),
 }
 
 enum CeremonyKind {
@@ -69,6 +72,9 @@ enum CeremonyKind {
     Setup { user_id: Uuid, email: String, state: PasskeyRegistration },
     /// A recovery link letting a browser register a new passkey.
     Recover { user_id: Uuid, link_id: Uuid, state: PasskeyRegistration },
+    /// An invited person registering the passkey of their future
+    /// account (access/manage-household).
+    Join { invitation_id: Uuid, user_id: Uuid, state: PasskeyRegistration },
     /// Signing in with a passkey (no email: discoverable).
     SignIn { state: DiscoverableAuthentication },
     /// A fresh assertion from a signed-in user, for one purpose.
@@ -470,6 +476,42 @@ pub fn finish_recovery(
         invalid_passkey()
     })?;
     Ok((user_id, link_id, passkey))
+}
+
+// ------------------------------------------------------------ household
+
+/// Start registering the passkey of an invited person's future account.
+/// The invitation code has been checked by the caller. `user_id` is the
+/// id the account will be created with: it becomes the passkey's user
+/// handle, which discoverable sign-in resolves the account by.
+pub fn begin_join(
+    state: &PasskeyState,
+    invitation_id: Uuid,
+    user_id: Uuid,
+    email: &str,
+) -> Result<Challenge<CreationChallengeResponse>, AppError> {
+    let webauthn = state.webauthn()?;
+    let (options, reg) = creation_options(webauthn, user_id, email, Vec::new())?;
+    let ceremony_id = state.put(CeremonyKind::Join { invitation_id, user_id, state: reg })?;
+    Ok(Challenge { ceremony_id, options })
+}
+
+/// The verified passkey of a join ceremony: `(invitation id, user id, passkey)`.
+pub fn finish_join(
+    state: &PasskeyState,
+    ceremony_id: &str,
+    credential: &RegisterPublicKeyCredential,
+) -> Result<(Uuid, Uuid, Passkey), AppError> {
+    let webauthn = state.webauthn()?;
+    let (invitation_id, user_id, reg) = match state.take(ceremony_id) {
+        Some(CeremonyKind::Join { invitation_id, user_id, state }) => (invitation_id, user_id, state),
+        _ => return Err(invalid_passkey()),
+    };
+    let passkey = webauthn.finish_passkey_registration(credential, &reg).map_err(|e| {
+        tracing::info!("join passkey refused: {e}");
+        invalid_passkey()
+    })?;
+    Ok((invitation_id, user_id, passkey))
 }
 
 // ------------------------------------------------------------ sign-in

@@ -52,6 +52,8 @@ pub enum Surface {
     DeviceRequest,
     /// access/sign-in-without-password — recovery links (per address).
     Recovery,
+    /// access/manage-household — household invitation codes (per address).
+    Invitation,
 }
 
 impl Surface {
@@ -63,6 +65,7 @@ impl Surface {
             Self::Passkey => "passkey",
             Self::DeviceRequest => "device_request",
             Self::Recovery => "recovery",
+            Self::Invitation => "invitation",
         }
     }
 }

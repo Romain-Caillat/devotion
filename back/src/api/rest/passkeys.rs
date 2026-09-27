@@ -16,7 +16,9 @@
 //!   device. Approving takes the number the new device shows: a wrong
 //!   one is 403 `WRONG_APPROVAL_NUMBER`, the last wrong one 403
 //!   `APPROVAL_NUMBER_EXHAUSTED` (the request is closed; later calls
-//!   404).
+//!   404). `{ purpose: "approve_member", requestId: <invitation id>,
+//!   number }` does the same for a household join request
+//!   (access/manage-household).
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -35,6 +37,7 @@ use crate::error::AppError;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::AuthState;
 use crate::services::device_request_service::{self, NumberCheck};
+use crate::services::household_service;
 use crate::services::passkey_service::{self, PasskeyState, StepUpProof, StepUpPurpose};
 use crate::services::throttle_service::{self, Surface};
 
@@ -201,6 +204,8 @@ pub async fn remove(
 pub enum StepUpFor {
     AddPasskey,
     Approve,
+    /// access/manage-household — `requestId` is the invitation's id.
+    ApproveMember,
 }
 
 #[derive(Debug, Deserialize)]
@@ -245,6 +250,26 @@ pub async fn step_up_options(
                 }
             }
             StepUpPurpose::Approve(id)
+        }
+        (StepUpFor::ApproveMember, Some(id), Some(number)) => {
+            match household_service::check_number(&pool, &access.caller, id, number).await? {
+                NumberCheck::Match => {}
+                NumberCheck::Miss { closed: false } => {
+                    return Err(AppError::Forbidden("WRONG_APPROVAL_NUMBER".into()));
+                }
+                NumberCheck::Miss { closed: true } => {
+                    audit_service::record(
+                        &pool,
+                        AuditEvent::MemberJoinDenied,
+                        Actor::caller(&access.caller),
+                        None,
+                        serde_json::json!({ "invitationId": id, "reason": "wrong_number" }),
+                    )
+                    .await;
+                    return Err(AppError::Forbidden("APPROVAL_NUMBER_EXHAUSTED".into()));
+                }
+            }
+            StepUpPurpose::ApproveMember(id)
         }
         _ => {
             return Err(AppError::ValidationError(

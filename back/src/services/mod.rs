@@ -16,6 +16,7 @@ pub mod file_service;
 pub mod file_url_service;
 pub mod global_view_service;
 pub mod history_service;
+pub mod household_service;
 pub mod ics_feed;
 pub mod import_markdown;
 pub mod import_service;

@@ -5,6 +5,7 @@ pub mod device_requests;
 pub mod devices;
 pub mod external_calendars;
 pub mod files;
+pub mod household;
 pub mod imports;
 pub mod live_docs;
 pub mod passkeys;

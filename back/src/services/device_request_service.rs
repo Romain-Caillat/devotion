@@ -167,7 +167,7 @@ pub async fn create(
 }
 
 /// Only a signed-in user on a trusted session decides.
-fn approver(caller: &CallerIdentity) -> Result<Uuid, AppError> {
+pub(crate) fn approver(caller: &CallerIdentity) -> Result<Uuid, AppError> {
     if caller.subject_type != SubjectType::User || caller.device_level != DeviceLevel::Trusted {
         return Err(AppError::Unauthorized("INVALID_ACCESS_TOKEN".into()));
     }

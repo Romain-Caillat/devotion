@@ -229,6 +229,48 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/passkeys/{id}",
             axum::routing::patch(api::rest::passkeys::rename).delete(api::rest::passkeys::remove),
         )
+        // access/manage-household — joining with an invitation (public:
+        // the code, then the poll secret, is the grant) and the
+        // household's members and invitations (private; hidden from
+        // restricted devices by `device_route`).
+        .route(
+            "/api/auth/join/options",
+            post(api::rest::household::join_options)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/auth/join",
+            post(api::rest::household::join)
+                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route(
+            "/api/auth/join/collect",
+            post(api::rest::household::collect)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route("/api/household/members", get(api::rest::household::list_members))
+        .route(
+            "/api/household/members/{user_id}",
+            axum::routing::delete(api::rest::household::remove_member),
+        )
+        .route(
+            "/api/household/invitations",
+            get(api::rest::household::list_invitations)
+                .post(api::rest::household::invite)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/household/invitations/{id}",
+            axum::routing::delete(api::rest::household::revoke_invitation),
+        )
+        .route(
+            "/api/household/invitations/{id}/approve",
+            post(api::rest::household::approve),
+        )
+        .route(
+            "/api/household/invitations/{id}/deny",
+            post(api::rest::household::deny),
+        )
         .route("/api/devices/requests", get(api::rest::device_requests::list))
         .route(
             "/api/devices/requests/{id}/approve",
