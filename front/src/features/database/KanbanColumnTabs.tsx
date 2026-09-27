@@ -1,6 +1,8 @@
+import { useEffect, useRef } from 'react'
 import type { SelectOption } from '@/lib/types'
 import { OPTION_COLOR_CLASSES, ORPHAN_CHIP_CLASSES } from './optionColors'
 import { kanbanColumnKey } from './KanbanColumn'
+import { scrollIntoStrip } from '@/lib/scrollIntoStrip'
 
 export interface KanbanColumnTabItem {
   option: SelectOption | null
@@ -23,13 +25,26 @@ interface KanbanColumnTabsProps {
  *
  * The tabs are navigation only: they are deliberately NOT drop targets
  * (owner decision). A held card moves by being carried across the board.
+ *
+ * The strip scrolls sideways with no visible scrollbar (same rule as the
+ * view tabs; `py-0.5` keeps the focus ring unclipped). The tab of the
+ * column on screen is scrolled into the strip, so the hidden overflow
+ * never hides where you are.
  */
 export function KanbanColumnTabs({ columns, activeIndex, onPick }: KanbanColumnTabsProps) {
+  const stripRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const strip = stripRef.current
+    const item = strip?.children[activeIndex]
+    if (strip && item instanceof HTMLElement) scrollIntoStrip(strip, item)
+  }, [activeIndex])
+
   return (
     <div
+      ref={stripRef}
       role="group"
       aria-label="Kanban columns"
-      className="-mx-1 mb-2 flex gap-1.5 overflow-x-auto px-1 pb-1"
+      className="-mx-1 mb-2 flex gap-1.5 overflow-x-auto overflow-y-hidden px-1 py-0.5 scrollbar-hide"
     >
       {columns.map((column, index) => (
         <KanbanColumnTab
