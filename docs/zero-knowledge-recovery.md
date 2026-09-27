@@ -69,6 +69,9 @@ Le niveau « Face ID **et** YubiKey » est abandonné. Le choix se fait
 - Une **YubiKey de secours rangée hors de la maison**. C'est une copie
   complète, pas un morceau : elle ouvre seule les deux niveaux.
 - Une **carte de récupération papier**, qui rend la clé Secret.
+- ⚠️ Une passkey synchronisée (trousseau Apple ou Google) ouvre elle
+  aussi la clé Secret : récupérer son compte Apple ou Google la rend,
+  ce qui délègue une part de la sécurité à Apple ou Google (candidat C).
 - ⚠️ La carte ne rend **pas** la clé YubiKey. Perdre les deux YubiKeys,
   c'est perdre les champs YubiKey. C'est la promesse même de ce niveau.
 

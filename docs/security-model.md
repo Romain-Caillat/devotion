@@ -106,6 +106,9 @@ While the owner is alone:
 - A **spare YubiKey** kept off-site: a full second copy, not a share. It
   unwraps both keys.
 - A **paper recovery card**: it unwraps `K_secret` only.
+- Side effect of "any passkey": a synced passkey (Apple or Google) wraps
+  `K_secret` too, so recovering that Apple or Google account also recovers
+  `K_secret`. Part of the Secret level's security is delegated to them.
 - Losing both YubiKeys loses the YubiKey fields. There is no other path, by
   design.
 
@@ -255,7 +258,7 @@ The admin (master) can:
 
 The audit log is a first-class, write-protected, queryable database:
 
-- Records Secret and YubiKey unlocks and copies (timestamp, user, device, field; never the value)
+- Proposal, not in the ticket yet: record Secret and YubiKey unlocks and copies (timestamp, user, device, field; never the value)
 - Records all device registrations and revocations
 - Records all guest link creations and accesses
 - Records all permission changes

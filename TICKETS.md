@@ -203,8 +203,10 @@ ou un IBAN est lisible par le serveur comme n'importe quel titre.
    nouvel appareil lors de son autorisation.
 2. **Choix de protection** : sur chaque champ et chaque fichier joint,
    Ordinaire, Secret ou YubiKey, avec l'indice en clair demandé à la
-   saisie ; passer un champ existant en Secret le chiffre et efface la
-   valeur lisible du serveur.
+   saisie ; passer un champ existant en Secret le chiffre et efface
+   l'ancienne valeur lisible du serveur, historique et corbeille
+   compris. ⚠️ Les sauvegardes déjà faites la gardent jusqu'à leur
+   expiration.
 3. **Session de déverrouillage** : 15 minutes par appareil après Face
    ID, fermeture à la mise en veille ; YubiKey demandée à chaque
    ouverture ; refus des champs YubiKey dans le navigateur.
@@ -217,8 +219,9 @@ ou un IBAN est lisible par le serveur comme n'importe quel titre.
    Lightning).
 
 **Fini quand**
-- La valeur complète d'un champ secret est absente du serveur, de la
-  recherche et de l'index, mais son aperçu s'y trouve.
+- La valeur complète d'un champ secret est absente du serveur
+  (historique et corbeille compris), de la recherche et de l'index,
+  mais son aperçu s'y trouve.
 - Ce champ s'ouvre après Face ID dans l'application Mac et dans le
   navigateur, et se referme après 15 minutes ou à la mise en veille.
 - Un champ YubiKey est refusé dans le navigateur, et s'ouvre dans
