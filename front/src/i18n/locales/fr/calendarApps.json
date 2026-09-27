@@ -1,1 +1,5 @@
-{}
+{
+  "panel": {
+    "contactsHint": "Vos contacts se synchronisent aussi : ajoutez un compte CardDAV dans l'app Contacts avec la même adresse, le même nom d'utilisateur et le même mot de passe d'application. Chaque base de personnes y apparaît comme un carnet d'adresses."
+  }
+}

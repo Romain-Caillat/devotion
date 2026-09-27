@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Copy } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -58,6 +59,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
  * once (leaving the page forgets it) and revocable here.
  */
 export function CalendarAppsPanel() {
+  const { t } = useTranslation('calendarApps')
   const { user } = useAuth()
   const [passwords, setPasswords] = useState<AppPassword[] | null>(null)
   const [name, setName] = useState('')
@@ -119,6 +121,7 @@ export function CalendarAppsPanel() {
           Password: create one below for each app. It works only for calendars, never to sign
           in to Devotion.
         </p>
+        <p className="text-xs text-muted-foreground">{t('panel.contactsHint')}</p>
       </div>
 
       {created && (
