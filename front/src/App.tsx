@@ -8,7 +8,7 @@ import {
   useNavigate,
   useParams,
 } from 'react-router'
-import { MobileNav, MOBILE_NAV_INSET, Sidebar, SidebarToggle } from '@/features/sidebar'
+import { AccountMenu, MobileNav, MOBILE_NAV_INSET, Sidebar, SidebarToggle } from '@/features/sidebar'
 import { useIsMobile } from '@/hooks/use-is-mobile'
 import { EmptyState } from '@/features/editor/EmptyState'
 import { LoginRoute, RecoverRoute, RequireAuth, SetupRoute } from '@/features/auth'
@@ -44,7 +44,6 @@ import { RouteFallback } from '@/components/RouteFallback'
 import { BackupStatusIndicator } from '@/features/backups/BackupStatusIndicator'
 import { DeviceHome, DeviceRequestPrompt, DeviceWall, PairDeviceRoute } from '@/features/devices'
 import { getPairedDevice } from '@/lib/pairedDevice'
-import { Settings } from 'lucide-react'
 
 // Story 3.1 (AC6) — route-level code-splitting. The four heaviest views
 // (PageView pulls Plate, DatabaseView pulls @tanstack/react-virtual + 5
@@ -562,19 +561,17 @@ function Layout() {
             {/* platform/gather-settings — the sidebar keeps pages; the
                 backup state only shows up here when something is wrong. */}
             <BackupStatusIndicator onlyProblems />
-            <button
-              type="button"
-              onClick={() => {
-                closeDrawer()
-                navigate('/settings')
-              }}
-              aria-current={pathname === '/settings' ? 'page' : undefined}
-              className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:min-h-11"
-            >
-              <Settings size={14} aria-hidden />
-              <span className="truncate">{t('nav.settings')}</span>
-            </button>
           </>
+        }
+        account={
+          // access/account-menu — Settings, switch account, sign out.
+          <AccountMenu
+            settingsActive={pathname === '/settings'}
+            onOpenSettings={() => {
+              closeDrawer()
+              navigate('/settings')
+            }}
+          />
         }
       />
       {/* The floating "open sidebar" button sits over the page title; on a

@@ -66,6 +66,9 @@ interface SidebarProps {
   onToggleCollapse: () => void
   /** Status line pinned under the navigation (backup health). */
   footer?: ReactNode
+  /** access/account-menu — pinned at the very bottom, outside the
+   *  scrolling navigation, shown even while the tree loads. */
+  account?: ReactNode
   /**
    * `platform/adapt-mobile-layout` — phone layout: the sidebar becomes a
    * drawer over the content, closed by the backdrop, Escape, or its
@@ -98,6 +101,7 @@ export function Sidebar({
   homeId,
   onToggleCollapse,
   footer,
+  account,
   mobile = false,
 }: SidebarProps) {
   const { t } = useTranslation('sidebar')
@@ -391,6 +395,7 @@ export function Sidebar({
           </>
         )}
       </nav>
+      {account}
     </aside>
     </>
   )
