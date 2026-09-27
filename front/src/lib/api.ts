@@ -25,6 +25,7 @@ import {
   COLLECTION_TOTALS_QUERY,
   INCOMING_RELATIONS_QUERY,
   COLLECTION_VIEWS_QUERY,
+  LINKED_VIEW_QUERY,
   EFFECTIVE_ROLE_ON_BLOCK_QUERY,
   FILTERED_COLLECTION_ENTRIES_QUERY,
   PERMISSIONS_BY_OBJECT_QUERY,
@@ -1150,12 +1151,16 @@ export type EntryValues = Record<string, unknown>
 export function createEntry(
   collectionId: string,
   body: { title?: string; values?: EntryValues } = {},
+  /** databases/embed-linked-views — the view the entry is created from:
+   *  the server prefills what its filters impose without ambiguity. */
+  viewId?: string,
 ): Promise<Block> {
   const payload: Record<string, unknown> = {}
   if (body.title !== undefined) payload.title = body.title
   if (body.values && Object.keys(body.values).length > 0) {
     payload.values = body.values
   }
+  if (viewId) payload.viewId = viewId
   return request<Block>(`/blocks/${collectionId}/entries`, {
     method: 'POST',
     body: payload,
@@ -1261,6 +1266,51 @@ export function updateViewConfig(viewId: string, config: ViewConfig): Promise<Bl
       hiddenProperties: config.hiddenProperties,
     },
   })
+}
+
+/** databases/embed-linked-views — insert a linked view of a database
+ *  into a page. It starts as a copy of the database's first view. */
+export function createLinkedView(pageId: string, sourceCollectionId: string): Promise<Block> {
+  return request<Block>(`/blocks/${pageId}/linked-views`, {
+    method: 'POST',
+    body: { sourceCollectionId },
+  })
+}
+
+/** Replace a linked view's settings (write on its page). */
+export function updateLinkedViewConfig(viewId: string, config: ViewConfig): Promise<Block> {
+  return request<Block>(`/blocks/${viewId}/linked-view-config`, {
+    method: 'PATCH',
+    body: {
+      viewType: config.viewType,
+      filters: config.filters,
+      sorts: config.sorts,
+      groupBy: config.groupBy,
+      hiddenProperties: config.hiddenProperties,
+    },
+  })
+}
+
+/** An independent copy of a linked view under another page (paste). */
+export function copyLinkedView(viewId: string, parentId: string): Promise<Block> {
+  return request<Block>(`/blocks/${viewId}/linked-view-copy`, {
+    method: 'POST',
+    body: { parentId },
+  })
+}
+
+/** A linked view and the database it shows. */
+export async function getLinkedView(id: string): Promise<{ view: Block; source: Block }> {
+  const result = await graphqlClient
+    .query(LINKED_VIEW_QUERY, { id }, { requestPolicy: 'network-only' })
+    .toPromise()
+  if (result.error) {
+    const d = graphqlErrorDetails(result.error)
+    throw new ApiError(d.message, d.code, d.orphanProperty)
+  }
+  const data = result.data?.linkedView
+  if (!data?.view || !data?.source) throw new ApiError('Block not found', 'NOT_FOUND')
+  return { view: data.view as Block, source: data.source as Block }
 }
 
 /**

@@ -5,10 +5,8 @@ import { toast } from 'sonner'
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react'
 import { isValid, parseISO } from 'date-fns'
 import {
-  createEntry,
   listFilteredCollectionEntries,
   updateEntryValues,
-  updateViewConfig,
 } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
@@ -23,6 +21,7 @@ import { blockTitle, errorMessage } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import { parseSchema, rollupSourceIds } from './schema'
 import { DatabaseHeader } from './DatabaseHeader'
+import { useCreateEntryInView, useViewSource } from './viewSource'
 import { ActiveFilterChips } from './ActiveFilterChips'
 import { PropertyEditor } from './PropertyEditor'
 import { CalendarGrid } from './CalendarGrid'
@@ -108,6 +107,10 @@ export function CalendarView({
     const parsed = parseViewConfig(viewBlock.properties)
     return { ...parsed, viewType: 'calendar' }
   })
+  // databases/embed-linked-views — where settings are saved and whether
+  // they may be; new entries go through the view (prefill, hidden hint).
+  const viewSource = useViewSource()
+  const createEntryInView = useCreateEntryInView(collection, viewBlock, viewConfig)
 
   const [entries, setEntries] = useState<Block[]>([])
   const [loadingEntries, setLoadingEntries] = useState(true)
@@ -208,7 +211,8 @@ export function CalendarView({
   useDebouncedEffect(
     () => {
       if (!localDirty.current) return
-      updateViewConfig(viewBlock.id, viewConfig)
+      if (!viewSource.canEditConfig) return
+      viewSource.saveConfig(viewBlock, viewConfig)
         .then((updated) => {
           onViewBlockChanged?.(updated)
           localDirty.current = false
@@ -219,7 +223,7 @@ export function CalendarView({
           })
         })
     },
-    [viewConfig, viewBlock, onViewBlockChanged],
+    [viewConfig, viewBlock, onViewBlockChanged, viewSource],
     400,
     { flushOnUnmount: true },
   )
@@ -300,7 +304,7 @@ export function CalendarView({
       `Created entry on ${formatUtcDate(utcMidnight, 'd MMMM yyyy')}`,
     )
     try {
-      const created = await createEntry(collection.id, {
+      const created = await createEntryInView({
         values: { [dateAxisProperty.name]: iso } satisfies EntryValues,
       })
       if (!mountedRef.current) {

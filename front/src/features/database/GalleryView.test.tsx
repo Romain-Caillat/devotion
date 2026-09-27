@@ -172,7 +172,7 @@ describe('GalleryView', () => {
     const newButton = await screen.findByLabelText('Create new entry')
     fireEvent.click(newButton)
     await waitFor(() => {
-      expect(createEntry).toHaveBeenCalledWith('collection-uuid-1')
+      expect(createEntry).toHaveBeenCalledWith('collection-uuid-1', {}, expect.any(String))
       expect(navigateMock).toHaveBeenCalledWith('/page/new-1')
     })
   })

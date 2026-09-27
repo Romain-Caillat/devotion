@@ -22,6 +22,8 @@ export type BlockKind =
   | 'dashboard'
   /** global-query/save-global-views — a saved cross-database query. */
   | 'global-view'
+  /** databases/embed-linked-views — a database shown in another page. */
+  | 'linked-view'
 
 export interface Block {
   id: string
@@ -79,6 +81,7 @@ export function blockRouteSegment(
     case 'table':
     case 'callout':
     case 'collection-view':
+    case 'linked-view':
       return 'page'
     default: {
       // Compile-time exhaustiveness guard: if a new kind is added to

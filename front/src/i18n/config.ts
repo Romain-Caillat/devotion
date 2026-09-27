@@ -58,6 +58,7 @@ export const NAMESPACES = [
   'audit',
   'permissions',
   'calendarApps',
+  'linkedViews',
 ] as const
 export type Namespace = (typeof NAMESPACES)[number]
 

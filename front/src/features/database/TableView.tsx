@@ -5,11 +5,9 @@ import { toast } from 'sonner'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import {
   ApiError,
-  createEntry,
   getBlocksByIds,
   listFilteredCollectionEntries,
   updateEntryValues,
-  updateViewConfig,
 } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
@@ -25,6 +23,7 @@ import { PropertyEditor } from './PropertyEditor'
 import { ColumnHeaderMenu } from './ColumnHeaderMenu'
 import { CellRenderer } from './cells'
 import { DatabaseHeader } from './DatabaseHeader'
+import { useCreateEntryInView, useViewSource } from './viewSource'
 import { ActiveFilterChips } from './ActiveFilterChips'
 import { InlineNewRow } from './InlineNewRow'
 import { EntryCardList } from './EntryCardList'
@@ -106,6 +105,10 @@ export function TableView({
     const parsed = parseViewConfig(viewBlock.properties)
     return { ...parsed, viewType: 'table' }
   })
+  // databases/embed-linked-views — where settings are saved and whether
+  // they may be; new entries go through the view (prefill, hidden hint).
+  const viewSource = useViewSource()
+  const createEntryInView = useCreateEntryInView(collection, viewBlock, viewConfig)
 
   const [entries, setEntries] = useState<Block[]>([])
   const [loadingEntries, setLoadingEntries] = useState(true)
@@ -373,7 +376,8 @@ export function TableView({
   useDebouncedEffect(
     () => {
       if (!localDirty.current) return
-      updateViewConfig(viewBlock.id, viewConfig)
+      if (!viewSource.canEditConfig) return
+      viewSource.saveConfig(viewBlock, viewConfig)
         .then((updated) => {
           // Story 2.9 — bubble the latest block to the parent so its
           // per-viewType cache stays coherent (otherwise a tab flip
@@ -391,7 +395,7 @@ export function TableView({
           })
         })
     },
-    [viewConfig, viewBlock, onViewBlockChanged],
+    [viewConfig, viewBlock, onViewBlockChanged, viewSource],
     400,
     { flushOnUnmount: true },
   )
@@ -419,7 +423,8 @@ export function TableView({
     cancelPendingOrphanPersist()
     orphanDismissTimer.current = setTimeout(() => {
       orphanDismissTimer.current = null
-      updateViewConfig(viewBlock.id, cleaned)
+      if (!viewSource.canEditConfig) return
+      viewSource.saveConfig(viewBlock, cleaned)
         .then((updated) => onViewBlockChanged?.(updated))
         .catch((err) =>
           toast.error(errorMessage(err, 'Failed to save view config'), {
@@ -565,7 +570,7 @@ export function TableView({
     refetchSeq.current++
     try {
       setInlineRowError(null)
-      const created = await createEntry(collection.id, draft)
+      const created = await createEntryInView(draft)
       refetchSeq.current++
       setEntries((prev) => [...prev, created])
       setInlineRowKey((k) => k + 1)
@@ -580,7 +585,7 @@ export function TableView({
   const handleMobileCreate = async () => {
     refetchSeq.current++
     try {
-      const created = await createEntry(collection.id)
+      const created = await createEntryInView()
       refetchSeq.current++
       setEntries((prev) => [...prev, created])
       onEntryCreated?.(created)

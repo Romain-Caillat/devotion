@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ArrowUpRight } from 'lucide-react'
 import type { Block, Property, ViewConfig } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { DatabaseToolbar } from './DatabaseToolbar'
 import { PropertyEditor } from './PropertyEditor'
+import { useViewSource } from './viewSource'
 
 interface DatabaseHeaderProps {
   collection: Block
@@ -41,6 +44,13 @@ export function DatabaseHeader({
   titleAction,
   showColumns,
 }: DatabaseHeaderProps) {
+  const { t } = useTranslation('linkedViews')
+  // databases/embed-linked-views — a linked view shows its source's
+  // title as a link to the source (never renamed from here), and hides
+  // the controls its reader may not use: settings follow the host page,
+  // columns follow the source.
+  const { canEditConfig, canEditSchema, openSource } = useViewSource()
+  const title = blockTitle(collection, 'Untitled database')
   return (
     <div
       className={
@@ -50,14 +60,26 @@ export function DatabaseHeader({
       }
     >
       <h1
-        title={embedded ? blockTitle(collection, 'Untitled database') : undefined}
+        title={embedded ? title : undefined}
         className={
           embedded
             ? 'min-w-0 max-w-[40%] shrink-0 truncate text-sm font-medium text-foreground'
             : 'min-w-0 max-w-full break-words text-2xl font-semibold text-foreground'
         }
       >
-        {blockTitle(collection, 'Untitled database')}
+        {openSource ? (
+          <button
+            type="button"
+            onClick={openSource}
+            aria-label={t('header.openSource', { title })}
+            className="inline-flex max-w-full items-center gap-1 truncate rounded hover:underline"
+          >
+            <ArrowUpRight size={14} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+            <span className="truncate">{title}</span>
+          </button>
+        ) : (
+          title
+        )}
       </h1>
       {/* Embedded: revealed on hover or focus on desktop, always shown on
           touch. The "open as full page" affordance shares this cluster
@@ -71,20 +93,26 @@ export function DatabaseHeader({
         }
       >
         {titleAction && <div className="flex shrink-0 items-center">{titleAction}</div>}
-        <DatabaseToolbar
-          schema={schema}
-          config={config}
-          onConfigChange={onConfigChange}
-          viewTabs={viewTabs}
-          showColumns={showColumns}
-        />
-        <div className="shrink-0">
-          <PropertyEditor
-            collectionId={collection.id}
-            existingSchema={schema}
-            onPropertyAdded={onCollectionUpdated}
+        {canEditConfig ? (
+          <DatabaseToolbar
+            schema={schema}
+            config={config}
+            onConfigChange={onConfigChange}
+            viewTabs={viewTabs}
+            showColumns={showColumns}
           />
-        </div>
+        ) : (
+          viewTabs
+        )}
+        {canEditSchema && (
+          <div className="shrink-0">
+            <PropertyEditor
+              collectionId={collection.id}
+              existingSchema={schema}
+              onPropertyAdded={onCollectionUpdated}
+            />
+          </div>
+        )}
       </div>
     </div>
   )

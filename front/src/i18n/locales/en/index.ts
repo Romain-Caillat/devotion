@@ -24,6 +24,7 @@ import semanticIndex from './semanticIndex.json'
 import audit from './audit.json'
 import permissions from './permissions.json'
 import calendarApps from './calendarApps.json'
+import linkedViews from './linkedViews.json'
 
 export default {
   common,
@@ -49,4 +50,5 @@ export default {
   audit,
   permissions,
   calendarApps,
+  linkedViews,
 }
