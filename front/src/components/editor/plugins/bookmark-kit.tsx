@@ -8,6 +8,7 @@ import { BookmarkIcon, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { unfurlUrl, type UnfurlResult } from '@/lib/api';
 import { errorMessage } from '@/lib/utils';
+import { ItemMenu, ItemMenuItem } from '@/components/ui/item-menu';
 
 interface TBookmarkElement extends TElement {
   type: 'bookmark';
@@ -32,7 +33,8 @@ interface TBookmarkElement extends TElement {
  *  - **error**: fetch failed → shows URL + retry button
  *
  * Unfurl data is stored directly on the node so re-renders don't refetch.
- * Click the reload icon on hover to re-fetch and pick up updated metadata.
+ * Right-click, long press or Shift+F10 on the card opens Reload metadata,
+ * Copy link and Open in new tab (local change: shared item menu).
  */
 export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
   const editor = useEditorRef();
@@ -104,6 +106,14 @@ export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
   const handleReload = React.useCallback(() => {
     if (element.url) void fetchMetadata(element.url);
   }, [element.url, fetchMetadata]);
+
+  const handleCopyLink = React.useCallback(() => {
+    if (!element.url) return;
+    navigator.clipboard
+      ?.writeText(element.url)
+      .then(() => toast.success('Link copied to clipboard'))
+      .catch(() => toast.error('Failed to copy link', { duration: Infinity }));
+  }, [element.url]);
 
   // Empty state — show a small URL input form
   if (!hasUrl && !loading) {
@@ -180,7 +190,8 @@ export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
           <button
             type="button"
             onClick={handleReload}
-            className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
+            // Local change: Retry stays visible on touch and on keyboard focus.
+            className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
             aria-label="Retry"
             title="Retry"
           >
@@ -200,65 +211,65 @@ export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
         className="my-2"
         attributes={{ ...props.attributes, contentEditable: false }}
       >
-        <a
-          href={element.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="group flex overflow-hidden rounded-md border border-border bg-card no-underline transition-colors hover:bg-muted/40"
-        >
-          <div className="flex min-w-0 flex-1 flex-col justify-between gap-1 p-3">
-            <div className="flex items-start gap-2">
-              <span className="line-clamp-2 min-w-0 flex-1 text-sm font-medium text-foreground">
-                {element.title}
-              </span>
-              <ExternalLink
-                size={12}
-                className="mt-0.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
-              />
-            </div>
-            {element.description && (
-              <span className="line-clamp-2 text-xs text-muted-foreground">
-                {element.description}
-              </span>
-            )}
-            <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-              {element.favicon && (
-                <img
-                  src={element.favicon}
-                  alt=""
-                  className="h-3 w-3 shrink-0"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.display = 'none';
+        <ItemMenu
+          render={
+            <a
+              href={element.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group flex overflow-hidden rounded-md border border-border bg-card no-underline transition-colors hover:bg-muted/40"
+            >
+              <div className="flex min-w-0 flex-1 flex-col justify-between gap-1 p-3">
+                <div className="flex items-start gap-2">
+                  <span className="line-clamp-2 min-w-0 flex-1 text-sm font-medium text-foreground">
+                    {element.title}
+                  </span>
+                  <ExternalLink
+                    size={12}
+                    className="mt-0.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
+                  />
+                </div>
+                {element.description && (
+                  <span className="line-clamp-2 text-xs text-muted-foreground">
+                    {element.description}
+                  </span>
+                )}
+                <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                  {element.favicon && (
+                    <img
+                      src={element.favicon}
+                      alt=""
+                      className="h-3 w-3 shrink-0"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.display = 'none';
+                      }}
+                    />
+                  )}
+                  <span className="truncate">{element.siteName || element.url}</span>
+                </div>
+              </div>
+              {element.image && (
+                <div
+                  className="hidden h-24 w-32 shrink-0 bg-muted sm:block"
+                  style={{
+                    backgroundImage: `url(${element.image})`,
+                    backgroundSize: 'cover',
+                    backgroundPosition: 'center',
                   }}
+                  aria-hidden="true"
                 />
               )}
-              <span className="truncate">{element.siteName || element.url}</span>
-            </div>
-          </div>
-          {element.image && (
-            <div
-              className="hidden h-24 w-32 shrink-0 bg-muted sm:block"
-              style={{
-                backgroundImage: `url(${element.image})`,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
-              }}
-              aria-hidden="true"
-            />
-          )}
-        </a>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            e.preventDefault();
-            handleReload();
-          }}
-          className="mt-1 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus:opacity-100"
-          aria-label="Reload bookmark metadata"
+            </a>
+          }
         >
-          ↻ Reload
-        </button>
+          <ItemMenuItem onClick={handleReload}>Reload metadata</ItemMenuItem>
+          <ItemMenuItem onClick={handleCopyLink}>Copy link</ItemMenuItem>
+          <ItemMenuItem
+            onClick={() => window.open(element.url, '_blank', 'noopener,noreferrer')}
+          >
+            Open in new tab
+          </ItemMenuItem>
+        </ItemMenu>
         {props.children}
       </PlateElement>
     );
