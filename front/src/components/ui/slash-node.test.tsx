@@ -1,16 +1,21 @@
 import { describe, it, expect, vi } from 'vitest'
-import { groups } from './slash-node'
+import { i18n } from '@/i18n'
+import { localizeSlashGroups } from './slash-node'
+
+// Labels in the language on screen (English in tests).
+const slashGroups = () => localizeSlashGroups(i18n.getFixedT(null, 'editor'))
+const groups = slashGroups()
 import { defaultFilter } from './inline-combobox'
 
 describe('slash menu — Database item', () => {
   it('is listed in the Pages group next to New sub-page and Link to page', () => {
-    const pagesGroup = groups.find((g) => g.group === 'Pages')
+    const pagesGroup = groups.find((g) => g.id === 'pages')
     const labels = pagesGroup?.items.map((i) => i.label)
     expect(labels).toEqual(['New sub-page', 'Database', 'Link to page'])
   })
 
   it('dispatches devotion:create-database with the editor on select', () => {
-    const item = groups.find((g) => g.group === 'Pages')!.items.find((i) => i.label === 'Database')!
+    const item = groups.find((g) => g.id === 'pages')!.items.find((i) => i.label === 'Database')!
     const listener = vi.fn()
     window.addEventListener('devotion:create-database', listener)
 
@@ -61,6 +66,19 @@ describe('slash menu — search', () => {
 
   it('"titre 2" narrows to Heading 2', () => {
     expect(search('titre 2')).toEqual(['Heading 2'])
+  })
+
+  it('searches the French labels when the interface is in French', async () => {
+    await i18n.changeLanguage('fr')
+    const frItems = slashGroups().flatMap(({ group, items }) =>
+      items.map((item) => ({ ...item, group })),
+    )
+    const labels = (q: string) =>
+      frItems.filter((item) => defaultFilter(item, q)).map((item) => item.label)
+    expect(labels('titre 1')).toEqual(['Titre 1'])
+    expect(labels('encadré')).toContain('Encadré')
+    // English words stay findable in French.
+    expect(labels('heading')).toContain('Titre 1')
   })
 })
 

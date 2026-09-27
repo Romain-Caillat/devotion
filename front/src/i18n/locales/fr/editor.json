@@ -1,1 +1,48 @@
-{}
+{
+  "placeholder": {
+    "emptyPage": "Tapez « / » pour insérer un bloc, ou commencez simplement à écrire",
+    "emptyLine": "Tapez « / » pour insérer un bloc"
+  },
+  "plateEditor": {
+    "connecting": "Connexion…",
+    "ariaLabel": "Contenu de la page"
+  },
+  "slash": {
+    "empty": "Aucun résultat",
+    "groups": {
+      "pages": "Pages",
+      "basic": "Blocs de base",
+      "advanced": "Blocs avancés"
+    },
+    "items": {
+      "newSubpage": "Nouvelle sous-page",
+      "database": "Base de données",
+      "linkToPage": "Lien vers une page",
+      "text": "Texte",
+      "heading1": "Titre 1",
+      "heading2": "Titre 2",
+      "heading3": "Titre 3",
+      "bulletedList": "Liste à puces",
+      "numberedList": "Liste numérotée",
+      "todoList": "Liste de tâches",
+      "toggle": "Bloc dépliable",
+      "codeBlock": "Bloc de code",
+      "blockquote": "Citation",
+      "divider": "Séparateur",
+      "callout": "Encadré",
+      "toc": "Sommaire",
+      "equation": "Équation",
+      "date": "Date",
+      "image": "Image",
+      "video": "Vidéo",
+      "audio": "Audio",
+      "file": "Fichier",
+      "bookmark": "Signet",
+      "embed": "Contenu intégré",
+      "table": "Tableau",
+      "columns": "Colonnes",
+      "syncedBlock": "Bloc synchronisé",
+      "templateButton": "Bouton de modèle"
+    }
+  }
+}

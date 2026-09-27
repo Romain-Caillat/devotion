@@ -1,1 +1,48 @@
-{}
+{
+  "placeholder": {
+    "emptyPage": "Type '/' for commands, or just start writing",
+    "emptyLine": "Type '/' for commands"
+  },
+  "plateEditor": {
+    "connecting": "Connecting…",
+    "ariaLabel": "Page content editor"
+  },
+  "slash": {
+    "empty": "No results",
+    "groups": {
+      "pages": "Pages",
+      "basic": "Basic blocks",
+      "advanced": "Advanced blocks"
+    },
+    "items": {
+      "newSubpage": "New sub-page",
+      "database": "Database",
+      "linkToPage": "Link to page",
+      "text": "Text",
+      "heading1": "Heading 1",
+      "heading2": "Heading 2",
+      "heading3": "Heading 3",
+      "bulletedList": "Bulleted list",
+      "numberedList": "Numbered list",
+      "todoList": "To-do list",
+      "toggle": "Toggle",
+      "codeBlock": "Code Block",
+      "blockquote": "Blockquote",
+      "divider": "Divider",
+      "callout": "Callout",
+      "toc": "Table of Contents",
+      "equation": "Equation",
+      "date": "Date",
+      "image": "Image",
+      "video": "Video",
+      "audio": "Audio",
+      "file": "File",
+      "bookmark": "Bookmark",
+      "embed": "Embed",
+      "table": "Table",
+      "columns": "Columns",
+      "syncedBlock": "Synced block",
+      "templateButton": "Template button"
+    }
+  }
+}

@@ -1,5 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Plate, usePlateEditor } from 'platejs/react';
+import { BlockPlaceholderPlugin, Plate, usePlateEditor } from 'platejs/react';
+import { KEYS } from 'platejs';
+import { useTranslation } from 'react-i18next';
 import { MarkdownPlugin } from '@platejs/markdown';
 import type { Value } from 'platejs';
 
@@ -10,9 +12,6 @@ import { YjsPlugin, createLiveProvider } from './CollabKit';
 import { LiveSession, type LiveMode } from './liveSession';
 import { contentSaveMode } from '@/lib/liveBody';
 import { FileScopeProvider } from '@/lib/fileUrls';
-
-/** Hint on a blank page: the slash menu is the way to every block type. */
-const EMPTY_PAGE_PLACEHOLDER = "Type '/' for commands, or just start writing";
 
 const EMPTY_VALUE: Value = [
   { type: 'p', children: [{ text: '' }] },
@@ -85,6 +84,15 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
       plugins: DevotionEditorKit,
       value: initialContent && initialContent.length > 0 ? initialContent : EMPTY_VALUE,
     });
+
+    // The empty-line hint is a plugin option, set once at creation:
+    // relabel it whenever the language changes.
+    const { t, i18n } = useTranslation('editor');
+    useEffect(() => {
+      editor.setOption(BlockPlaceholderPlugin, 'placeholders', {
+        [KEYS.p]: t('placeholder.emptyLine'),
+      });
+    }, [editor, t, i18n.language]);
 
     // Set initial saved state
     useEffect(() => {
@@ -253,19 +261,19 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
         <EditorContainer style={{ contain: 'layout paint' }}>
           {connecting && (
             <p role="status" className="px-4 pt-4 text-xs text-muted-foreground md:px-16">
-              Connecting…
+              {t('plateEditor.connecting')}
             </p>
           )}
           <Editor
             variant="none"
             className="size-full px-4 pt-4 pb-72 text-base md:px-16"
-            aria-label="Page content editor"
+            aria-label={t('plateEditor.ariaLabel')}
             aria-busy={connecting || undefined}
             readOnly={readOnly || connecting}
             // Shown only while the whole page is empty; on an empty line
             // of a non-empty page BlockPlaceholderKit takes over with the
             // same hint, so the two never stack.
-            placeholder={readOnly || connecting ? undefined : EMPTY_PAGE_PLACEHOLDER}
+            placeholder={readOnly || connecting ? undefined : t('placeholder.emptyPage')}
           />
         </EditorContainer>
       </Plate>
