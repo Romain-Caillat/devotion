@@ -3,6 +3,8 @@
 `calendar-server/serve-caldav`. Every database with a Date column is
 served as a **read-only** calendar that phone and desktop calendar apps
 (iOS/macOS Calendar, DAVx⁵ on Android, Thunderbird) can subscribe to.
+People databases are also served as address books, on the same server
+address and app passwords: see `docs/carddav.md`.
 
 ## Connecting an app
 

@@ -262,6 +262,16 @@ reason. Do not convert them to Postgres ENUMs.
 - Request bodies: `deny_unknown_fields`. A stray client field must
   400, never be silently dropped.
 
+### An entry's `dav` key is the contacts app's resource name
+
+CardDAV apps choose a new contact's file name and expect it back
+byte for byte (`docs/carddav.md`). It lives in the entry's top-level
+`dav` property (`{name, uid}`), written in the same insert as the entry
+(`collection_service::create_entry_with`). The generic PATCH must keep
+refusing the key, and any path that copies an entry's `properties`
+wholesale must drop it (`duplicate_page` does): two entries with one
+name make one of them unreachable from the phone.
+
 ### Destructive re-targeting is not supported
 
 Changing a Relation property's target collection, or a widget's type,
@@ -303,8 +313,8 @@ guest.
 
 The middleware (`middleware/auth.rs`) refuses any request without a
 valid identity unless its route is on `is_public` (auth, health
-probes, first-run setup, device pairing, CalDAV (which authenticates
-itself with app passwords), GraphiQL in debug). **A new route is
+probes, first-run setup, device pairing, CalDAV/CardDAV (which
+authenticate themselves with app passwords), GraphiQL in debug). **A new route is
 private unless added there.** Files are no longer public: they are
 served only through a short-lived signed URL (`docs/file-urls.md`).
 A restricted device reaches only the closed list in `device_route`:
