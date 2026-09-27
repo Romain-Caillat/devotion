@@ -5,6 +5,7 @@ pub mod auth;
 pub mod backups;
 pub mod blocks;
 pub mod collections;
+pub mod debug_reports;
 pub mod device_requests;
 pub mod devices;
 pub mod export;

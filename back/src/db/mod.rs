@@ -1,6 +1,7 @@
 pub mod app_passwords;
 pub mod audit;
 pub mod blocks;
+pub mod debug_reports;
 pub mod device_requests;
 pub mod devices;
 pub mod external_calendars;
