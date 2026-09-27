@@ -420,7 +420,7 @@ page d'origine ouverte dans un autre onglet, et inversement.
 **Risques** — Deux éditeurs imbriqués (focus, annuler, raccourcis,
 menu « / »), boucles, charge de plusieurs documents en direct.
 
-✅ Livré le 27 septembre 2026 (branche, pas encore fusionnée) : « / Page
+✅ Livré le 27 septembre 2026 (fusionné dans main) : « / Page
 intégrée » et son sélecteur de pages (sans la page elle-même) ; le
 corps de la page choisie affiché dans un cadre à hauteur limitée qui
 défile, modifiable sur place par qui peut modifier cette page (même
@@ -441,19 +441,21 @@ réécriture des documents). Rien à changer côté serveur : les droits
 existants suffisent (écrire dans le direct demande de pouvoir modifier
 la page visée). Tests interface verts.
 
-**Reste** — Vérifier au navigateur que la frappe dans la page intégrée
-apparaît dans la page d'origine ouverte dans un autre onglet et
-inversement, et que cliquer puis taper dans la page intégrée marche
-(non mesuré : le cadre s'affiche modifiable dans l'application, mais ni
-la connexion au direct ni la frappe n'ont pu être constatées).
-Téléphone non vérifié. Une page
+Vérifié au navigateur le 27 septembre 2026, à largeur de téléphone :
+page A intégrant B, frappe dans le cadre, puis B ouverte dans un second
+onglet ; ce qui se tape d'un côté apparaît aussitôt de l'autre, dans
+les deux sens. B intégrant A à son tour : chaque page montre la phrase
+de boucle et « Ouvrir » au lieu de se répéter.
+
+**Reste** — Décider si un seul niveau rendu en direct suffit (choix du
+propriétaire). Largeur d'ordinateur non revue au navigateur. Une page
 intégrée repliée ne se connecte pas ; dépliées, plusieurs pages
 intégrées ouvrent chacune leur connexion (pas de chargement différé à
 l'affichage).
 
 ### `editor/run-action-buttons` · doing
 
-✅ Livré le 27 septembre 2026 (branche à relire) : le bouton de modèle
+✅ Livré le 27 septembre 2026 (fusionné dans main) : le bouton de modèle
 est devenu « Bouton d'action ». Clic droit (ou appui long) sur le
 bouton → « Modifier les étapes… » ouvre une liste de cartes d'étapes,
 à ajouter, retirer, monter ou descendre, chacune avec ses réglages :
@@ -476,7 +478,15 @@ boutons de modèle marchent tels quels (une étape « insérer ici » avec
 leur modèle), et le deviennent pour de bon au premier enregistrement.
 Pas de migration de base.
 
-**Reste** : essai à la main dans l'app (pas fait) ; le contenu à
+Essayé au navigateur le 27 septembre 2026 : un bouton « Nouvelle
+réunion » (créer une entrée « Réunion du {date} » dans Réunions, y
+insérer le bloc placé sous le bouton, l'ouvrir) crée l'entrée
+« Réunion du 27 septembre 2026 » avec son contenu et l'ouvre ; pointé
+vers une base mise à la corbeille, il s'arrête et dit « s'est arrêté à
+l'étape 1 : introuvable ».
+
+**Reste** : le message d'échec dit « Les étapes d'avant restent
+faites » même quand c'est la première étape qui échoue ; le contenu à
 insérer se prend encore sur le bloc placé sous le bouton, pas dans un
 petit éditeur intégré ; les listes de pages et de bases sont des
 listes déroulantes simples (pas de recherche) et ne proposent pas les
