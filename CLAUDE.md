@@ -60,7 +60,7 @@ implementation narration was retired: it now lives in
 
 ## Security Model
 
-4-tier encryption (Vault/YubiKey → Zero-knowledge/biometrics → Server-encrypted → At-rest).
+3 protection levels chosen per field and per file (Ordinary → Secret/biometrics → YubiKey), decided, not implemented.
 Zanzibar-style permissions (custom Rust, in-memory graph). Device management (trusted/restricted/guest).
 See `docs/security-model.md`, `docs/permission-gaps.md`, `docs/request-flow.md`.
 
