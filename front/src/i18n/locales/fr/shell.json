@@ -58,7 +58,7 @@
     "containsDatabase": "Une page qui contient une base de données ne se duplique pas encore : la copie partagerait la base de la page d'origine au lieu d'avoir la sienne."
   },
   "errorBoundary": {
-    "title": "Quelque chose s'est mal passé",
+    "title": "Un problème est survenu",
     "fallback": "Une erreur inattendue est survenue.",
     "retry": "Réessayer"
   },
