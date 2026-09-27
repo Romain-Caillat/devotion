@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
 import {
   ApiError,
   createView,
@@ -175,8 +176,8 @@ export function DatabaseView({
         if (cancelled) return
         const message =
           e instanceof NotADatabaseError
-            ? t('view.notDatabase')
-            : databaseErrorText(e, t('view.loadFailed'))
+            ? i18n.t('database:view.notDatabase')
+            : databaseErrorText(e, i18n.t('database:view.loadFailed'))
         setError(message)
         const gone = e instanceof ApiError && e.code === 'NOT_FOUND'
         if (gone) setNotFound(true)

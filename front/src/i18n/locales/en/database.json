@@ -370,5 +370,21 @@
     "deleteTitle": "Delete this view?",
     "deleteDescription": "\"{{name}}\" and its filters, sorts and grouping will be removed. The entries of the database are not affected.",
     "nameAriaLabel": "View name"
+  },
+  "entryMenu": {
+    "deleteTitle": "Delete this entry?",
+    "deleteDescription": "\"{{title}}\" moves to the trash.",
+    "duplicateFailed": "Failed to duplicate entry",
+    "deleteFailed": "Failed to delete entry"
+  },
+  "entryProperties": {
+    "ariaLabel": "Entry properties",
+    "updateFailed": "Failed to update property",
+    "markedAs": "marked as {{tags}}"
+  },
+  "columnMenu": {
+    "sortAscending": "Sort ascending",
+    "sortDescending": "Sort descending",
+    "hide": "Hide in this view"
   }
 }

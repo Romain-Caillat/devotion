@@ -373,5 +373,21 @@
     "deleteTitle": "Supprimer cette vue ?",
     "deleteDescription": "« {{name}} » sera supprimée avec ses filtres, tris et regroupement. Les entrées de la base ne sont pas touchées.",
     "nameAriaLabel": "Nom de la vue"
+  },
+  "entryMenu": {
+    "deleteTitle": "Supprimer cette entrée ?",
+    "deleteDescription": "« {{title}} » part à la corbeille.",
+    "duplicateFailed": "Impossible de dupliquer l'entrée.",
+    "deleteFailed": "Impossible de supprimer l'entrée."
+  },
+  "entryProperties": {
+    "ariaLabel": "Propriétés de l'entrée",
+    "updateFailed": "Impossible d'enregistrer la valeur.",
+    "markedAs": "marquée {{tags}}"
+  },
+  "columnMenu": {
+    "sortAscending": "Trier par ordre croissant",
+    "sortDescending": "Trier par ordre décroissant",
+    "hide": "Masquer dans cette vue"
   }
 }
