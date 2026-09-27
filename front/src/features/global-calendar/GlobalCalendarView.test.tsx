@@ -35,7 +35,6 @@ import {
 } from '@/lib/api'
 import type { ExternalEvent } from '@/lib/api'
 import { GlobalCalendarView } from './GlobalCalendarView'
-import { AGENDA_LONG_PRESS_MS } from '@/features/database/EntryAgenda'
 
 const BILLS: GlobalQuerySource = {
   id: 'db-bills',
@@ -286,23 +285,23 @@ describe('GlobalCalendarView on a phone', () => {
     expect(navigateMock).toHaveBeenCalledWith('/page/e-rome')
   })
 
-  it('moves a date to another day after a long press, in a writable database', async () => {
+  it('moves a date to another day from the long-press menu, in a writable database', async () => {
     vi.mocked(queryAcrossDatabases).mockResolvedValue(
       answer([match('e-rome', 'Rome', 'db-trips', 'Returns', '2026-04-10T00:00:00Z')]),
     )
     vi.mocked(updateEntryValues).mockResolvedValue({} as never)
     renderView()
     const rome = await screen.findByRole('button', { name: /Rome/ })
-    fireEvent.pointerDown(rome)
+    fireEvent.touchStart(rome, { touches: [{ clientX: 5, clientY: 5 }] })
     act(() => {
-      vi.advanceTimersByTime(AGENDA_LONG_PRESS_MS)
+      vi.advanceTimersByTime(600)
     })
-    fireEvent.pointerUp(rome)
-    // The lift after the hold does not also open the page.
-    fireEvent.click(rome)
+    fireEvent.touchEnd(rome)
+    // The hold opens the entry menu, not the page.
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move to another day' }))
     expect(navigateMock).not.toHaveBeenCalled()
 
-    const sheet = screen.getByRole('dialog', { name: 'Move Rome' })
+    const sheet = await screen.findByRole('dialog', { name: 'Move Rome' })
     const move = within(sheet).getByRole('button', { name: 'Move' })
     expect(move).toBeDisabled()
     fireEvent.change(within(sheet).getByLabelText('New day'), { target: { value: '2026-04-12' } })
@@ -320,13 +319,10 @@ describe('GlobalCalendarView on a phone', () => {
     )
     renderView()
     const bday = await screen.findByRole('button', { name: /Birthday/ })
-    fireEvent.pointerDown(bday)
-    act(() => {
-      vi.advanceTimersByTime(AGENDA_LONG_PRESS_MS * 2)
-    })
+    // Nothing to offer on this row: no menu, the browser keeps its own.
     fireEvent.contextMenu(bday)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    fireEvent.pointerUp(bday)
     fireEvent.click(bday)
     expect(navigateMock).toHaveBeenCalledWith('/page/e-bday')
   })

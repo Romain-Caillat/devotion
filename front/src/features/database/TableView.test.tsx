@@ -34,6 +34,8 @@ vi.mock('@/lib/api', () => ({
   updateBlock: vi.fn(),
   getCollectionTotals: vi.fn(async () => ({})),
   updatePropertyCalculation: vi.fn(),
+  deleteBlock: vi.fn(async () => undefined),
+  duplicatePage: vi.fn(async () => ({})),
 }))
 
 // Stub the realtime subscription hook — Story 2.3 TableView uses it for
@@ -44,6 +46,7 @@ vi.mock('@/lib/useBlockChangeSubscription', () => ({
 
 import {
   createEntry,
+  duplicatePage,
   getCollectionTotals,
   listFilteredCollectionEntries,
   updateEntryValues,
@@ -283,6 +286,33 @@ describe('TableView', () => {
     expect(
       screen.getByRole('link', { name: 'Open entry Internet' }),
     ).toBeInTheDocument()
+  })
+
+  it('the title cell carries the entry menu; editable cells keep the native one', async () => {
+    const collection = makeCollection([
+      { name: 'Title', type: 'text' },
+      { name: 'Amount', type: 'number' },
+    ])
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeEntry('e1', 'Rent', { Amount: 1200 }),
+    ])
+    render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
+
+    const title = await screen.findByRole('link', { name: 'Open entry Rent' })
+    fireEvent.contextMenu(screen.getByLabelText('Amount for entry Rent'))
+    expect(screen.queryByRole('menu')).toBeNull()
+
+    fireEvent.contextMenu(title)
+    await screen.findByRole('menu')
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
+      'Open',
+      'Duplicate',
+      'Delete',
+    ])
+    vi.mocked(listFilteredCollectionEntries).mockClear()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }))
+    await waitFor(() => expect(duplicatePage).toHaveBeenCalledWith('e1'))
+    await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
   })
 
   it('opens an inline new-row with a Title input when "+ New" is clicked', async () => {

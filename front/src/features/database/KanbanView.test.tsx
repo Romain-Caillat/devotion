@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import axe from 'axe-core'
 import { MemoryRouter } from 'react-router'
@@ -28,6 +28,8 @@ vi.mock('@/lib/api', () => ({
   updateEntryValues: vi.fn(),
   listFilteredCollectionEntries: vi.fn(async () => []),
   updateViewConfig: vi.fn(),
+  deleteBlock: vi.fn(async () => undefined),
+  duplicatePage: vi.fn(),
 }))
 
 // Records every drop target the board registers, so a test can check
@@ -50,6 +52,7 @@ vi.mock('@/lib/useBlockChangeSubscription', () => ({
 
 import {
   createEntry,
+  deleteBlock,
   listFilteredCollectionEntries,
   updateEntryValues,
   updateViewConfig,
@@ -343,5 +346,84 @@ describe('KanbanView on desktop', () => {
     )
     await screen.findByRole('region', { name: 'Kanban board' })
     expect(screen.queryByRole('group', { name: 'Kanban columns' })).not.toBeInTheDocument()
+  })
+})
+
+// platform/unify-item-menus — the card's entry menu against its drag.
+describe('KanbanView card menu', () => {
+  const renderBoard = async () => {
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeEntry('e1', 'Buy milk', { Status: 'To do' }),
+    ])
+    render(
+      withRouter(
+        <KanbanView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />,
+      ),
+    )
+    return screen.findByRole('button', { name: /Buy milk — drag/ })
+  }
+  const status = () => screen.getAllByRole('status').map((s) => s.textContent).join(' ')
+
+  it('right-click opens it; Delete trashes the entry after a confirm', async () => {
+    const card = await renderBoard()
+    fireEvent.contextMenu(card)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(deleteBlock).toHaveBeenCalledWith('e1'))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /Buy milk — drag/ })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('Shift+F10 on the focused card opens it without picking the card up', async () => {
+    const card = await renderBoard()
+    card.focus()
+    fireEvent.keyDown(card, { key: 'F10', code: 'F10', shiftKey: true })
+    const menu = await screen.findByRole('menu')
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true))
+    expect(status()).not.toContain('Picked up')
+  })
+
+  it('a still hold opens the menu and puts the lifted card back', async () => {
+    const card = await renderBoard()
+    vi.useFakeTimers()
+    try {
+      fireEvent.touchStart(card, { touches: [{ clientX: 50, clientY: 50 }] })
+      act(() => {
+        vi.advanceTimersByTime(300)
+      })
+      // The card lifted (dnd-kit's 250ms touch delay)...
+      expect(status()).toContain('Picked up Buy milk')
+      act(() => {
+        vi.advanceTimersByTime(300)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    // ...then the 500ms hold opened the menu and cancelled the drag.
+    expect(await screen.findByRole('menu')).toBeInTheDocument()
+    await waitFor(() => expect(status()).toContain('Move cancelled'))
+    expect(updateEntryValues).not.toHaveBeenCalled()
+  })
+
+  it('a hold that moves stays a drag, with no menu', async () => {
+    const card = await renderBoard()
+    vi.useFakeTimers()
+    try {
+      fireEvent.touchStart(card, { touches: [{ clientX: 50, clientY: 50 }] })
+      act(() => {
+        vi.advanceTimersByTime(300)
+      })
+      fireEvent.touchMove(card, { touches: [{ clientX: 50, clientY: 90 }] })
+      act(() => {
+        vi.advanceTimersByTime(600)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(status()).toContain('Picked up Buy milk')
+    expect(status()).not.toContain('Move cancelled')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    fireEvent.touchEnd(card)
   })
 })

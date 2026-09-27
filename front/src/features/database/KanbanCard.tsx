@@ -5,11 +5,24 @@ import type { Block, Property } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { CellRenderer } from './cells'
 import { pickPreviews } from './cardPreviews'
+import { EntryMenu } from './EntryMenu'
+import type { EntryActions } from './useEntryActions'
 
 interface KanbanCardProps {
   entry: Block
   schema: Property[]
   groupProperty: Property
+  /** Entry menu; none when omitted (e.g. the drag overlay copy). */
+  actions?: EntryActions
+}
+
+/**
+ * Ends the drag in progress. The pointer sensors cancel on Escape
+ * (dnd-kit listens for it on the document while a drag is pending or
+ * active); there is no other way to cancel from outside.
+ */
+function cancelDrag() {
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape' }))
 }
 
 /**
@@ -18,8 +31,15 @@ interface KanbanCardProps {
  * Preview rule (AC6): title + up to 3 non-group non-empty non-disabled
  * property values, each rendered as a terse key/value pair. The
  * disabled type (api-embed) and the group property itself are skipped. The title cell is always shown separately above the previews.
+ *
+ * `platform/unify-item-menus` — the card carries the entry menu. With a
+ * mouse there is no clash: a drag starts after 5px of movement, the
+ * menu on a right-click. With a finger the card lifts after 250ms and
+ * the menu comes at 500ms, unless the finger moved by then (Base UI
+ * cancels its hold past 10px). So a hold that stays still ends in the
+ * menu, and the lifted card is put back; a hold that moves is a drag.
  */
-export function KanbanCard({ entry, schema, groupProperty }: KanbanCardProps) {
+export function KanbanCard({ entry, schema, groupProperty, actions }: KanbanCardProps) {
   const navigate = useNavigate()
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: entry.id,
@@ -36,41 +56,52 @@ export function KanbanCard({ entry, schema, groupProperty }: KanbanCardProps) {
 
   return (
     <li ref={setNodeRef} style={style} className="list-none">
-      <button
-        type="button"
-        {...attributes}
-        {...listeners}
-        className="flex w-full flex-col gap-1 rounded border border-border bg-background px-2 py-1.5 text-left text-sm shadow-sm select-none [-webkit-touch-callout:none] transition-colors hover:bg-muted hover:border-foreground/20 focus:outline-none focus:ring-2 focus:ring-ring"
-        aria-label={`${title} — drag to move column`}
-        onClick={(e) => {
-          // Avoid navigation when the click was actually the end of a
-          // drag gesture — dnd-kit's activation constraint keeps small
-          // movements as clicks, so this branch only fires on genuine
-          // clicks.
-          if (e.defaultPrevented) return
-          navigate(`/page/${entry.id}`)
+      <EntryMenu
+        entry={entry}
+        {...actions}
+        // An optimistic placeholder has no block on the server yet.
+        disabled={!actions || entry.id.startsWith('tmp-')}
+        onOpenChange={(open) => {
+          if (open && isDragging) cancelDrag()
         }}
-      >
-        <span className="font-medium text-foreground">{title}</span>
-        {previews.length > 0 && (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-2 text-xs text-muted-foreground">
-            {previews.map(({ property, value }) => (
-              <div key={property.name} className="contents">
-                <dt className="truncate">{property.name}</dt>
-                <dd className="truncate">
-                  <CellRenderer
-                    property={property}
-                    value={value}
-                    onCommit={NOOP}
-                    ariaLabel={`${property.name}: preview`}
-                    variant="card"
-                  />
-                </dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </button>
+        render={
+          <button
+            type="button"
+            {...attributes}
+            {...listeners}
+            className="flex w-full flex-col gap-1 rounded border border-border bg-background px-2 py-1.5 text-left text-sm shadow-sm select-none [-webkit-touch-callout:none] transition-colors hover:bg-muted hover:border-foreground/20 focus:outline-none focus:ring-2 focus:ring-ring"
+            aria-label={`${title} — drag to move column`}
+            onClick={(e) => {
+              // Avoid navigation when the click was actually the end of a
+              // drag gesture — dnd-kit's activation constraint keeps small
+              // movements as clicks, so this branch only fires on genuine
+              // clicks.
+              if (e.defaultPrevented) return
+              navigate(`/page/${entry.id}`)
+            }}
+          >
+            <span className="font-medium text-foreground">{title}</span>
+            {previews.length > 0 && (
+              <dl className="grid grid-cols-[auto_1fr] gap-x-2 text-xs text-muted-foreground">
+                {previews.map(({ property, value }) => (
+                  <div key={property.name} className="contents">
+                    <dt className="truncate">{property.name}</dt>
+                    <dd className="truncate">
+                      <CellRenderer
+                        property={property}
+                        value={value}
+                        onCommit={NOOP}
+                        ariaLabel={`${property.name}: preview`}
+                        variant="card"
+                      />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </button>
+        }
+      />
     </li>
   )
 }

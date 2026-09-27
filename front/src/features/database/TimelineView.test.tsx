@@ -6,7 +6,6 @@ import { Toaster } from 'sonner'
 import { TimelineView } from './TimelineView'
 import type { Block } from '@/lib/types'
 import { stubViewport } from '@/test-fixtures'
-import { AGENDA_LONG_PRESS_MS } from './EntryAgenda'
 
 const { ApiError } = vi.hoisted(() => {
   class ApiError extends Error {
@@ -638,7 +637,7 @@ describe('TimelineView on a phone', () => {
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/page/new-entry-1'))
   })
 
-  it('moves an entry to another day after a long press on its row', async () => {
+  it('moves an entry to another day from the menu a long press on its row opens', async () => {
     vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
       makeEntry('late', 'Dentist', { Due: '2026-04-28T00:00:00Z' }),
     ])
@@ -655,16 +654,23 @@ describe('TimelineView on a phone', () => {
       ),
     )
     const row = await screen.findByRole('button', { name: /Dentist/ })
-    fireEvent.pointerDown(row)
+    fireEvent.touchStart(row, { touches: [{ clientX: 5, clientY: 5 }] })
     act(() => {
-      vi.advanceTimersByTime(AGENDA_LONG_PRESS_MS)
+      vi.advanceTimersByTime(600)
     })
-    fireEvent.pointerUp(row)
-    // The lift after the hold does not also open the page.
-    fireEvent.click(row)
+    fireEvent.touchEnd(row)
+    // The hold opens the shared entry menu, not the page.
+    await screen.findByRole('menu')
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
+      'Open',
+      'Duplicate',
+      'Move to another day',
+      'Delete',
+    ])
     expect(navigateMock).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to another day' }))
 
-    const sheet = screen.getByRole('dialog', { name: 'Move Dentist' })
+    const sheet = await screen.findByRole('dialog', { name: 'Move Dentist' })
     expect(within(sheet).getByLabelText('New day')).toHaveValue('2026-04-28')
     fireEvent.change(within(sheet).getByLabelText('New day'), { target: { value: '2026-04-30' } })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Move' }))
@@ -688,13 +694,12 @@ describe('TimelineView on a phone', () => {
       ),
     )
     const row = await screen.findByRole('button', { name: /Dentist/ })
-    fireEvent.pointerDown(row)
-    act(() => {
-      vi.advanceTimersByTime(AGENDA_LONG_PRESS_MS * 2)
-    })
     fireEvent.contextMenu(row)
+    await screen.findByRole('menu')
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Open'])
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    fireEvent.pointerUp(row)
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
     fireEvent.click(row)
     expect(navigateMock).toHaveBeenCalledWith('/page/late')
     expect(updateEntryValues).not.toHaveBeenCalled()

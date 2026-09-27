@@ -5,6 +5,8 @@ import type { Block, Property } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { CellRenderer } from './cells'
 import { pickPreviews } from './cardPreviews'
+import { EntryMenu } from './EntryMenu'
+import type { EntryActions } from './useEntryActions'
 
 interface EntryCardListProps {
   entries: Block[]
@@ -15,6 +17,8 @@ interface EntryCardListProps {
   error: string | null
   /** Omitted on the read-only guest surface: no create button. */
   onCreate?: () => Promise<void>
+  /** The table's entry menu, opened by a long press on a card. */
+  actions?: EntryActions
 }
 
 /**
@@ -26,7 +30,8 @@ interface EntryCardListProps {
  * that opens the entry page on tap, where every property is editable
  * with a finger. Filters, sorts and grouping are the table's own, so
  * switching between phone and desktop shows the same entries in the
- * same order.
+ * same order. A long press on a card opens the same entry menu as a
+ * row's title on desktop.
  */
 export function EntryCardList({
   entries,
@@ -35,6 +40,7 @@ export function EntryCardList({
   loading,
   error,
   onCreate,
+  actions,
 }: EntryCardListProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [creating, setCreating] = useState(false)
@@ -69,7 +75,7 @@ export function EntryCardList({
         </p>
       )}
       {groups === null ? (
-        <CardList entries={entries} schema={schema} />
+        <CardList entries={entries} schema={schema} actions={actions} />
       ) : (
         groups.map((group) => {
           const expanded = !collapsed.has(group.value)
@@ -90,7 +96,7 @@ export function EntryCardList({
                 <span>{group.value}</span>
                 <span className="text-muted-foreground">· {group.entries.length}</span>
               </button>
-              {expanded && <CardList entries={group.entries} schema={schema} />}
+              {expanded && <CardList entries={group.entries} schema={schema} actions={actions} />}
             </section>
           )
         })
@@ -111,7 +117,15 @@ export function EntryCardList({
   )
 }
 
-function CardList({ entries, schema }: { entries: Block[]; schema: Property[] }) {
+function CardList({
+  entries,
+  schema,
+  actions,
+}: {
+  entries: Block[]
+  schema: Property[]
+  actions?: EntryActions
+}) {
   if (entries.length === 0) return null
   return (
     <ul className="flex flex-col gap-2">
@@ -120,31 +134,38 @@ function CardList({ entries, schema }: { entries: Block[]; schema: Property[] })
         const previews = pickPreviews(entry, schema, { cap: 4 })
         return (
           <li key={entry.id}>
-            <Link
-              to={`/page/${entry.id}`}
-              aria-label={`Open entry ${title}`}
-              className="flex min-h-11 flex-col gap-1 rounded-lg border border-border bg-background px-3 py-2.5 text-left shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span className="truncate text-sm font-medium text-foreground">{title}</span>
-              {previews.length > 0 && (
-                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                  {previews.map(({ property, value }) => (
-                    <div key={property.name} className="contents">
-                      <dt className="truncate">{property.name}</dt>
-                      <dd className="min-w-0 truncate">
-                        <CellRenderer
-                          property={property}
-                          value={value}
-                          onCommit={NOOP}
-                          ariaLabel={`${property.name}: preview`}
-                          variant="card"
-                        />
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-            </Link>
+            <EntryMenu
+              entry={entry}
+              {...actions}
+              disabled={!actions}
+              render={
+                <Link
+                  to={`/page/${entry.id}`}
+                  aria-label={`Open entry ${title}`}
+                  className="flex min-h-11 flex-col gap-1 rounded-lg border border-border bg-background px-3 py-2.5 text-left shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span className="truncate text-sm font-medium text-foreground">{title}</span>
+                  {previews.length > 0 && (
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                      {previews.map(({ property, value }) => (
+                        <div key={property.name} className="contents">
+                          <dt className="truncate">{property.name}</dt>
+                          <dd className="min-w-0 truncate">
+                            <CellRenderer
+                              property={property}
+                              value={value}
+                              onCommit={NOOP}
+                              ariaLabel={`${property.name}: preview`}
+                              variant="card"
+                            />
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </Link>
+              }
+            />
           </li>
         )
       })}

@@ -20,6 +20,7 @@ import {
   utcStartOfWeekMonday,
 } from './calendarDate'
 import { TimelineBar } from './TimelineBar'
+import type { EntryActions } from './useEntryActions'
 
 /**
  * Story 2.8 — Pure presentational + interactive grid for the
@@ -88,6 +89,8 @@ interface TimelineGridProps {
    * edge — parent shifts viewport by one zoom-unit.
    */
   onViewportShift?: (direction: -1 | 1) => void
+  /** Entry menu on each bar; none when omitted. */
+  entryActions?: EntryActions
 }
 
 // ---------------------------------------------------------------------
@@ -201,6 +204,7 @@ export function TimelineGrid({
   onBarDragCancel,
   onLaneClick,
   onViewportShift,
+  entryActions,
 }: TimelineGridProps) {
   const todayDate = useMemo(() => today ?? new Date(), [today])
   const startSnapped = useMemo(
@@ -456,6 +460,8 @@ export function TimelineGrid({
                 barWidthPx={barWidth}
                 isOptimistic={optimisticEntryIds?.has(p.entry.id) ?? false}
                 onClick={() => onBarClick(p.entry.id)}
+                entry={p.entry}
+                actions={entryActions}
                 onDragStart={() => onBarDragStart?.(p.entry.id)}
                 onDrag={() => undefined}
                 onDragEnd={(deltaX) => {

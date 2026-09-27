@@ -15,13 +15,15 @@ vi.mock('@/lib/api', () => ({
   updateViewConfig: vi.fn(),
   updateBlock: vi.fn(),
   getBlocksByIds: vi.fn(async () => []),
+  deleteBlock: vi.fn(async () => undefined),
+  duplicatePage: vi.fn(),
 }))
 
 vi.mock('@/lib/useBlockChangeSubscription', () => ({
   useBlockChangeSubscription: vi.fn(),
 }))
 
-import { createEntry, listFilteredCollectionEntries } from '@/lib/api'
+import { createEntry, deleteBlock, listFilteredCollectionEntries } from '@/lib/api'
 
 const collection = makeBlock('col-1', {
   type: 'collection',
@@ -102,5 +104,31 @@ describe('TableView on a phone (platform/adapt-mobile-layout)', () => {
     renderTable(true)
     await screen.findByRole('link', { name: 'Open entry Milk' })
     expect(screen.queryByRole('button', { name: 'Create new entry' })).not.toBeInTheDocument()
+  })
+
+  it('a long press on a card opens the entry menu; Delete trashes it after a confirm', async () => {
+    renderTable()
+    const milk = await screen.findByRole('link', { name: 'Open entry Milk' })
+    vi.useFakeTimers()
+    try {
+      fireEvent.touchStart(milk, { touches: [{ clientX: 5, clientY: 5 }] })
+      vi.advanceTimersByTime(600)
+      fireEvent.touchEnd(milk)
+    } finally {
+      vi.useRealTimers()
+    }
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(deleteBlock).toHaveBeenCalledWith('e-1'))
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'Open entry Milk' })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('read-only: the card menu offers Open only', async () => {
+    renderTable(true)
+    fireEvent.contextMenu(await screen.findByRole('link', { name: 'Open entry Milk' }))
+    await screen.findByRole('menu')
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Open'])
   })
 })

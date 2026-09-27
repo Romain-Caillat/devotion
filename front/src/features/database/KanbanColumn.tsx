@@ -2,6 +2,7 @@ import { useDroppable } from '@dnd-kit/core'
 import type { Block, Property, SelectOption } from '@/lib/types'
 import { OPTION_COLOR_CLASSES, ORPHAN_CHIP_CLASSES } from './optionColors'
 import { KanbanCard } from './KanbanCard'
+import type { EntryActions } from './useEntryActions'
 
 interface KanbanColumnProps {
   /** `null` for the synthetic "(no value)" column. */
@@ -19,6 +20,8 @@ interface KanbanColumnProps {
   /** `platform/adapt-mobile-layout` — phone board: the column takes most
    *  of the screen width and snaps into place when the board is swiped. */
   mobile?: boolean
+  /** Entry menu on each card; none when omitted. */
+  entryActions?: EntryActions
 }
 
 /** Drop-target id of a column; the phone column tabs reuse it as their list key. */
@@ -41,6 +44,7 @@ export function KanbanColumn({
   isInlineNewOpen,
   inlineNewSlot,
   mobile = false,
+  entryActions,
 }: KanbanColumnProps) {
   // Story 2.5 — orphan columns are visual-only; they MUST NOT register
   // a drop target. Dropping a card on an orphan would either no-op
@@ -103,6 +107,7 @@ export function KanbanColumn({
             entry={entry}
             schema={schema}
             groupProperty={groupProperty}
+            actions={entryActions}
           />
         ))}
         {isInlineNewOpen && inlineNewSlot}

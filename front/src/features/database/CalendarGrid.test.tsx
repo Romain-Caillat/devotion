@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
 // Defensive restore — see CalendarView.test.tsx for rationale.
@@ -510,6 +510,56 @@ describe('CalendarGrid', () => {
       fireEvent.pointerMove(chip, { pointerId: 2, clientX: 200, clientY: 200 })
       fireEvent.pointerUp(chip, { pointerId: 2, clientX: 200, clientY: 200 })
       expect(onChipDrop).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('entry menu (platform/unify-item-menus)', () => {
+    const renderWithMenu = (id = 'entry-9') => {
+      const actions = { onOpen: vi.fn(), onDuplicate: vi.fn(), onDelete: vi.fn() }
+      const onCellClick = vi.fn()
+      const onChipDrop = vi.fn()
+      render(
+        <CalendarGrid
+          entries={[entry(id, 'Buy flowers', '2026-04-15T00:00:00Z')]}
+          dateAxisProperty={dueProp}
+          currentMonth={APRIL_2026}
+          today={TODAY_15_APRIL}
+          onCellClick={onCellClick}
+          onChipClick={vi.fn()}
+          onChipDrop={onChipDrop}
+          entryActions={actions}
+        />,
+      )
+      return { actions, onCellClick, onChipDrop }
+    }
+
+    it('right-click on a chip opens it, without creating an entry or moving the chip', async () => {
+      const { actions, onCellClick, onChipDrop } = renderWithMenu()
+      const chip = screen.getByRole('button', { name: 'Open Buy flowers' })
+      fireEvent.pointerDown(chip, { button: 2, pointerId: 1, clientX: 0, clientY: 0 })
+      fireEvent.contextMenu(chip)
+      await screen.findByRole('menu')
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }))
+      expect(actions.onDuplicate).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'entry-9' }),
+      )
+      expect(onCellClick).not.toHaveBeenCalled()
+      expect(onChipDrop).not.toHaveBeenCalled()
+    })
+
+    it('Shift+F10 on a focused chip opens it', async () => {
+      renderWithMenu()
+      const chip = screen.getByRole('button', { name: 'Open Buy flowers' })
+      chip.focus()
+      fireEvent.keyDown(chip, { key: 'F10', shiftKey: true })
+      const menu = await screen.findByRole('menu')
+      await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true))
+    })
+
+    it('an optimistic chip has no menu yet', () => {
+      renderWithMenu('tmp-1')
+      fireEvent.contextMenu(screen.getByRole('button', { name: 'Open Buy flowers' }))
+      expect(screen.queryByRole('menu')).toBeNull()
     })
   })
 })

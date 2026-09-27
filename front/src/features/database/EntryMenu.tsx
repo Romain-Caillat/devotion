@@ -3,7 +3,12 @@ import { Copy, ExternalLink, Trash2 } from 'lucide-react'
 
 import type { Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
-import { ItemMenu, ItemMenuItem, ItemMenuSeparator } from '@/components/ui/item-menu'
+import {
+  ItemMenu,
+  ItemMenuItem,
+  ItemMenuSeparator,
+  type ItemMenuProps,
+} from '@/components/ui/item-menu'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,6 +32,9 @@ export interface EntryMenuProps {
    *  shared ones and before Delete. */
   children?: ReactNode
   disabled?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** See ItemMenu: `false` when an extra item opens a dialog. */
+  finalFocus?: ItemMenuProps['finalFocus']
 }
 
 /**
@@ -49,6 +57,8 @@ export function EntryMenu({
   onDelete,
   children,
   disabled,
+  onOpenChange,
+  finalFocus,
 }: EntryMenuProps) {
   // The confirm lives beside the menu, not in it: the menu unmounts as
   // soon as an item is chosen.
@@ -58,7 +68,12 @@ export function EntryMenu({
 
   return (
     <>
-      <ItemMenu render={render} disabled={disabled}>
+      <ItemMenu
+        render={render}
+        disabled={disabled}
+        onOpenChange={onOpenChange}
+        finalFocus={finalFocus}
+      >
         {onOpen && (
           <ItemMenuItem onClick={() => onOpen(entry)}>
             <ExternalLink aria-hidden />

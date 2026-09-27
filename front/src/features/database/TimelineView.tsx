@@ -51,6 +51,7 @@ import {
   type TimelineZoom,
 } from './TimelineGrid'
 import { EntryAgenda, type AgendaBucket } from './EntryAgenda'
+import { useEntryActions } from './useEntryActions'
 import { useIsMobile } from '@/hooks/use-is-mobile'
 
 const ZOOM_LEVELS: readonly TimelineZoom[] = ['day', 'week', 'month', 'quarter'] as const
@@ -184,6 +185,13 @@ export function TimelineView({
       if (mountedRef.current && seq === refetchSeq.current) setLoadingEntries(false)
     }
   }, [collection.id, viewConfig])
+
+  const entryActions = useEntryActions({
+    readOnly,
+    setEntries,
+    refetchSeqRef: refetchSeq,
+    refetchEntries,
+  })
 
   // Dismiss the persistent error toast on unmount so it does not
   // outlive the Timeline view.
@@ -746,6 +754,7 @@ export function TimelineView({
                         ? undefined
                         : (entryId, newIso) => void handleAgendaReschedule(entryId, newIso)
                     }
+                    actions={entryActions}
                   />
                 ) : (
                 <>
@@ -765,6 +774,7 @@ export function TimelineView({
                   viewportEnd={viewportEnd}
                   optimisticEntryIds={optimisticEntryIds}
                   onBarClick={handleBarClick}
+                  entryActions={entryActions}
                   onBarDrag={handleBarDrag}
                   onBarDragStart={handleBarDragStart}
                   onBarDragCancel={handleBarDragCancel}

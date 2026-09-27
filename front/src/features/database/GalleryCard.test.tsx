@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { GalleryCard } from './GalleryCard'
@@ -108,5 +108,54 @@ describe('GalleryCard', () => {
     expect(img).not.toBeNull()
     expect(img).toHaveAttribute('src', 'https://example/c.jpg')
     expect(img).toHaveAttribute('alt', '')
+  })
+
+  describe('entry menu', () => {
+    const actions = () => ({ onOpen: vi.fn(), onDuplicate: vi.fn(), onDelete: vi.fn() })
+
+    it('right-click opens Open / Duplicate / Delete for this entry', async () => {
+      const a = actions()
+      const e = entry('e1', 'Soup')
+      render(withRouter(<GalleryCard entry={e} schema={SCHEMA} actions={a} />))
+      fireEvent.contextMenu(screen.getByRole('button', { name: /Soup — open/ }))
+      await screen.findByRole('menu')
+      expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
+        'Open',
+        'Duplicate',
+        'Delete',
+      ])
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }))
+      expect(a.onDuplicate).toHaveBeenCalledWith(e)
+      expect(navigateMock).not.toHaveBeenCalled()
+    })
+
+    it('a long press opens it on touch', async () => {
+      render(withRouter(<GalleryCard entry={entry('e1', 'Soup')} schema={SCHEMA} actions={actions()} />))
+      const card = screen.getByRole('button', { name: /Soup — open/ })
+      vi.useFakeTimers()
+      try {
+        fireEvent.touchStart(card, { touches: [{ clientX: 5, clientY: 5 }] })
+        vi.advanceTimersByTime(600)
+        fireEvent.touchEnd(card)
+      } finally {
+        vi.useRealTimers()
+      }
+      expect(await screen.findByRole('menu')).toBeInTheDocument()
+    })
+
+    it('Shift+F10 on the focused card opens it', async () => {
+      render(withRouter(<GalleryCard entry={entry('e1', 'Soup')} schema={SCHEMA} actions={actions()} />))
+      const card = screen.getByRole('button', { name: /Soup — open/ })
+      card.focus()
+      fireEvent.keyDown(card, { key: 'F10', shiftKey: true })
+      const menu = await screen.findByRole('menu')
+      await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true))
+    })
+
+    it('no actions: the native menu stays', () => {
+      render(withRouter(<GalleryCard entry={entry('e1', 'Soup')} schema={SCHEMA} />))
+      fireEvent.contextMenu(screen.getByRole('button', { name: /Soup — open/ }))
+      expect(screen.queryByRole('menu')).toBeNull()
+    })
   })
 })
