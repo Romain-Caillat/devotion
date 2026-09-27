@@ -21,7 +21,7 @@
 //! | ADR    | every address-named Text column (street component)    |
 //! | BDAY   | a Date column named Birthday / Anniversaire           |
 //! | NOTE   | a Text column named Note(s)                           |
-//! | UID    | the UID the app sent, else the entry id               |
+//! | UID    | the UID the app sent, else `urn:uuid:{entry id}`      |
 //! | REV    | entry `updated_at`                                    |
 //!
 //! Nothing else leaves the server (no other cell, no relation, no
@@ -331,7 +331,7 @@ pub fn card_of(book: &AddressBook, entry: &BlockRow, version: VcardVersion) -> C
     ];
     let uid = match dav_field(entry, "uid") {
         Some(u) => u.chars().filter(|c| !c.is_control()).collect(),
-        None if v3 => entry.id.to_string(),
+        // One UID whatever the version asked: phones de-duplicate by it.
         None => format!("urn:uuid:{}", entry.id),
     };
     lines.push(format!("UID:{uid}"));

@@ -40,7 +40,7 @@ One address book per database (named after it), one contact per entry.
 | `ADR` | every Address column (the whole text as the street; components joined by ", " on the way in) |
 | `BDAY` | the Birthday column (a birthday without a year is ignored and keeps the stored date) |
 | `NOTE` | the Note column |
-| `UID` | the UID the app sent; the entry id for entries made in Devotion |
+| `UID` | the UID the app sent; `urn:uuid:{entry id}` for entries made in Devotion |
 | `REV` | when the entry last changed |
 
 Served as vCard 3.0 (what Apple Contacts speaks), or 4.0 when the app
