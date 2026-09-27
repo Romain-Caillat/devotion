@@ -1,7 +1,10 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+import { act } from 'react'
 import { PlateEditor } from '@/features/editor/PlateEditor'
+import { getEffectiveRoleOnBlock } from '@/lib/api'
+import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 
 const pages: Record<string, { title: string; content: unknown[] }> = {}
 const roles: Record<string, string> = {}
@@ -57,11 +60,23 @@ function renderHost(content: unknown[], opts: { readOnly?: boolean } = {}) {
   )
 }
 
+/** The server says `id` changed, to every embed listening. */
+function announceUpdate(id: string) {
+  const listeners = vi.mocked(useBlockChangeSubscription).mock.calls.map((c) => c[0])
+  act(() => {
+    for (const listener of new Set(listeners)) {
+      listener({ id, eventType: 'UPDATE', blockType: 'page', parentId: null, collectionId: null })
+    }
+  })
+}
+
 function embeddedBody(title: string) {
   return screen.findByRole('region', { name: `Content of the embedded page ${title}` })
 }
 
 beforeEach(() => {
+  vi.mocked(useBlockChangeSubscription).mockClear()
+  vi.mocked(getEffectiveRoleOnBlock).mockImplementation(async (id: string) => (roles[id] ?? 'none') as never)
   for (const k of Object.keys(pages)) delete pages[k]
   for (const k of Object.keys(roles)) delete roles[k]
   pages.host = { title: 'Host', content: [] }
@@ -186,5 +201,26 @@ describe('Embedded page', () => {
     detail.onPick({ id: 'other' })
     expect(await screen.findByText('Other body')).toBeInTheDocument()
     expect(screen.queryByText('Target body')).toBeNull()
+  })
+  it('stays editable while the target is saved, even if a rights check fails', async () => {
+    roles.target = 'editor'
+    renderHost([embed('target')])
+    const body = await embeddedBody('Target')
+    await within(body).findByText('Target body')
+    vi.mocked(getEffectiveRoleOnBlock).mockRejectedValue(new Error('offline'))
+    pages.target.title = 'Target renamed'
+    announceUpdate('target')
+    const renamed = await embeddedBody('Target renamed')
+    expect(renamed.querySelector('[data-slate-editor]')!.getAttribute('contenteditable')).toBe('true')
+  })
+
+  it('a read-only body shows what was changed elsewhere', async () => {
+    roles.target = 'viewer'
+    renderHost([embed('target')])
+    const body = await embeddedBody('Target')
+    await within(body).findByText('Target body')
+    pages.target.content = [para('Changed elsewhere')]
+    announceUpdate('target')
+    expect(await screen.findByText('Changed elsewhere')).toBeInTheDocument()
   })
 })

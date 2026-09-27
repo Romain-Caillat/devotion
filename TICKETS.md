@@ -443,8 +443,10 @@ la page visée). Tests interface verts.
 
 **Reste** — Vérifier au navigateur que la frappe dans la page intégrée
 apparaît dans la page d'origine ouverte dans un autre onglet et
-inversement (non mesuré : le cadre se connecte bien au direct, la
-frappe n'a pas pu être rejouée). Téléphone non vérifié. Une page
+inversement, et que cliquer puis taper dans la page intégrée marche
+(non mesuré : le cadre s'affiche modifiable dans l'application, mais ni
+la connexion au direct ni la frappe n'ont pu être constatées).
+Téléphone non vérifié. Une page
 intégrée repliée ne se connecte pas ; dépliées, plusieurs pages
 intégrées ouvrent chacune leur connexion (pas de chargement différé à
 l'affichage).

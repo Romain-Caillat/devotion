@@ -125,9 +125,19 @@ export function EmbeddedPageElement(props: PlateElementProps<TEmbeddedPageElemen
       setLoaded({ status: 'absent' });
       return;
     }
-    void load().then(() => {
-      if (readOnlyBody) setBodyVersion((v) => v + 1);
-    });
+    // Each live save of the target lands here: refetch the page only.
+    // The rights stay as they were, so a failed or slow check can never
+    // turn a body being typed in into a read-only one.
+    void getPage(targetId)
+      .then((page) => {
+        setLoaded((prev) => (prev.status === 'ready' ? { ...prev, page } : prev));
+        if (readOnlyBody) setBodyVersion((v) => v + 1);
+      })
+      .catch((e) => {
+        if (e instanceof ApiError && (e.status === 404 || e.code === 'NOT_FOUND')) {
+          setLoaded({ status: 'absent' });
+        }
+      });
   });
 
   const collapsed = localCollapsed ?? !!element.collapsed;
