@@ -803,6 +803,20 @@ pub async fn update_entry_values(
         // Moved out of this database since it was validated.
         return Err(AppError::NotFound(format!("Entry {entry_id} not found")));
     }
+    // access/enforce-encryption-tiers — a column raised to protected
+    // after the validation above (the raise holds this row's lock while
+    // it checks the values): re-read its protection now that we hold it.
+    let locked_schema = parse_schema(&blocks::properties_in_tx(&mut tx, parent_id).await?)?;
+    for (key, value) in &canonical {
+        if value.is_null() || protected_value::is_envelope(value) {
+            continue;
+        }
+        if locked_schema.iter().any(|p| &p.name == key && p.protection.is_some()) {
+            return Err(AppError::ValidationError(format!(
+                "Invalid value for '{key}': this column is protected, send an encrypted value"
+            )));
+        }
+    }
 
     // Start from the existing values map (or empty) and apply the merge:
     // - Null → delete the key
@@ -2140,4 +2154,74 @@ mod tests {
         assert_eq!(normalize_title(Some("Rent".to_string())), "Rent");
         assert_eq!(normalize_title(Some("  Rent  ".to_string())), "Rent");
     }
+}
+
+/// access/enforce-encryption-tiers — set a column's protection level
+/// (`None` = ordinary).
+///
+/// Raising a column to `secret` / `yubikey` is the last step of
+/// protecting it, after the client has re-written every value as an
+/// envelope of that level:
+/// - an alive entry still holding a clear value (or an envelope of the
+///   other level) refuses the raise, `CLEAR_VALUES_REMAIN`: the server
+///   cannot encrypt it, and must not keep it;
+/// - a trashed entry cannot be written by the client, so its clear value
+///   is erased (the cell reads empty if restored);
+/// - every clear value of that column is erased from the history of
+///   every entry.
+///
+/// Backups taken before keep the clear values until they expire.
+///
+/// Lowering to ordinary changes nothing stored: the envelopes stay
+/// (readable by the client, opaque to the server) until re-written.
+pub async fn set_property_protection(
+    pool: &PgPool,
+    collection_id: Uuid,
+    property_name: &str,
+    level: Option<devotion_shared::models::property::ProtectionLevel>,
+) -> Result<BlockRow, AppError> {
+    let mut tx = pool.begin().await?;
+    let collection = blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
+    let mut schema = parse_schema(&collection.properties)?;
+    let lower = property_name.to_lowercase();
+    let idx = schema
+        .iter()
+        .position(|p| p.name.to_lowercase() == lower)
+        .ok_or_else(|| AppError::NotFound(format!("Property '{property_name}' not found")))?;
+    if level.is_some() && !schema[idx].property_type.is_protectable() {
+        return Err(AppError::ValidationError(
+            "Only text, number and date columns can be protected".into(),
+        ));
+    }
+    if schema[idx].protection == level {
+        return Ok(collection);
+    }
+    let name = schema[idx].name.clone();
+    if let Some(level) = level {
+        let children = blocks::lock_child_pages_in_tx(&mut tx, collection_id).await?;
+        let mut trashed_clear = Vec::new();
+        for child in &children {
+            let Some(v) = child.properties.get("values").and_then(|v| v.get(&name)) else { continue };
+            if v.is_null() || protected_value::level_of(v) == Some(level) {
+                continue;
+            }
+            if child.alive {
+                return Err(AppError::Forbidden("CLEAR_VALUES_REMAIN".into()));
+            }
+            trashed_clear.push(child.id);
+        }
+        if !trashed_clear.is_empty() {
+            blocks::remove_value_key_in_tx(&mut tx, &trashed_clear, &name).await?;
+        }
+        let ids: Vec<Uuid> = children.iter().map(|c| c.id).collect();
+        crate::db::revisions::erase_clear_values_in_tx(&mut tx, &ids, &name).await?;
+    }
+    schema[idx].protection = level;
+    let schema_json = serde_json::to_value(&schema)
+        .map_err(|e| AppError::internal("Failed to serialize collection schema", e))?;
+    let updated =
+        blocks::merge_block_properties_in_tx(&mut tx, collection_id, serde_json::json!({ "schema": schema_json }))
+            .await?;
+    tx.commit().await?;
+    Ok(updated)
 }

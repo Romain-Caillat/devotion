@@ -407,6 +407,33 @@ pub async fn update_property_options(
     Ok(ok(access.hide_one(&pool, block).await?))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PropertyProtectionBody {
+    pub name: String,
+    /// `"secret"`, `"yubikey"`, or `null` for ordinary.
+    pub level: Option<devotion_shared::models::property::ProtectionLevel>,
+}
+
+/// `PUT /api/blocks/{id}/property-protection` — access/enforce-encryption-tiers.
+/// Set a column's protection level (`{id}` is the collection). Raising
+/// it is refused with 403 `CLEAR_VALUES_REMAIN` while an entry still
+/// holds a clear value; otherwise the clear values left in the trash and
+/// in the page history are erased (see
+/// `collection_service::set_property_protection`).
+pub async fn set_property_protection(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    access: Access,
+    body: Result<Json<PropertyProtectionBody>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.linked_view_gate(&pool, id).await?;
+    access.write(id).await?;
+    let block = collection_service::set_property_protection(&pool, id, &body.name, body.level).await?;
+    Ok(ok(access.hide_one(&pool, block).await?))
+}
+
 // ============================================================
 // Story 2.3: Database entries (create + update-values).
 //

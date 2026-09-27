@@ -128,6 +128,23 @@ pub fn validate(value: &Value, ptype: PropertyType) -> Result<Value, String> {
     Ok(Value::Object(out))
 }
 
+/// Check the envelope of an encrypted upload: the value envelope minus
+/// `ct` (the ciphertext is the file itself). The preview is free text.
+pub fn validate_file_header(value: &Value) -> Result<Value, String> {
+    let obj = value.as_object().ok_or("encryption must be an object")?;
+    if obj.contains_key("ct") {
+        return Err("an encrypted file's ciphertext is the file, not a field".into());
+    }
+    let mut with_ct = obj.clone();
+    // Stand-in ciphertext so the one validator checks the header.
+    with_ct.insert("ct".into(), Value::from("AAAAAAAAAAAAAAAAAAAAAA"));
+    let mut out = validate(&Value::Object(with_ct), PropertyType::Text)?;
+    if let Some(o) = out.as_object_mut() {
+        o.remove("ct");
+    }
+    Ok(out)
+}
+
 /// Whether this caller may receive ciphertext. Only a signed-in person
 /// holds keys; a restricted device and a guest link hold none, so they
 /// get the preview and never the ciphertext (the security model's third

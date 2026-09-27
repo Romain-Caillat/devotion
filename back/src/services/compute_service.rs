@@ -769,7 +769,12 @@ pub fn cell<'a>(entry: &'a BlockRow, name: &str) -> Option<&'a Value> {
     if name.to_lowercase() == "title" {
         return entry.properties.get("title");
     }
-    entry.properties.get("values").and_then(|v| v.get(name))
+    // A protected value computes from its clear preview, never more.
+    entry
+        .properties
+        .get("values")
+        .and_then(|v| v.get(name))
+        .and_then(crate::services::protected_value::cleartext)
 }
 
 fn run_step(schema: &[Property], step: &FormulaStep, entry: &mut BlockRow) {

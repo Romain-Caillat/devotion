@@ -123,18 +123,21 @@ pub fn referenced_files(properties: &Value) -> Vec<Uuid> {
 
 /// Signed addresses for every existing upload `block_id` references.
 /// The caller's read access on the block is checked by the handler
-/// (`Access::read`) before this runs.
+/// (`Access::read`) before this runs. `with_encrypted = false` (a caller
+/// holding no key: restricted device, guest link) leaves out the files
+/// encrypted on the client: their bytes are of no use without a key.
 pub async fn signed_urls_for_block(
     pool: &PgPool,
     key: &[u8],
     block_id: Uuid,
+    with_encrypted: bool,
 ) -> Result<SignedUrls, AppError> {
     let block = db::blocks::get_block(pool, block_id).await?;
     let referenced = referenced_files(&block.properties);
     let existing = if referenced.is_empty() {
         Vec::new()
     } else {
-        db::files::existing_ids(pool, &referenced).await?
+        db::files::existing_ids(pool, &referenced, with_encrypted).await?
     };
     let exp = expiry_from_now();
     Ok(SignedUrls {

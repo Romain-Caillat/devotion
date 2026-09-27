@@ -455,6 +455,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .patch(api::rest::collections::update_property_tags),
         )
         .route(
+            // access/enforce-encryption-tiers — a column's protection level.
+            "/api/blocks/{id}/property-protection",
+            axum::routing::put(api::rest::collections::set_property_protection),
+        )
+        .route(
             // Story 2.3: create a database entry under this collection.
             // Body cap at 256 KiB so a runaway client cannot TOAST the
             // `properties` JSONB row with an oversized values payload

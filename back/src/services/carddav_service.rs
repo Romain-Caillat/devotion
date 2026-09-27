@@ -60,6 +60,7 @@ use crate::error::AppError;
 use crate::services::block_service;
 use crate::services::caldav_service::{escape_text, fold_line, title_of};
 use crate::services::collection_service;
+use crate::services::protected_value;
 use crate::services::permission_service::PermissionGraph;
 
 /// Normalised column names (see `normalize`). Email and phone accept a
@@ -295,7 +296,9 @@ fn cell<'a>(entry: &'a BlockRow, column: &str) -> Option<&'a str> {
     entry
         .properties
         .get("values")?
-        .get(column)?
+        .get(column)
+        // A protected cell shows its clear preview, or nothing.
+        .and_then(protected_value::cleartext)?
         .as_str()
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -667,7 +670,25 @@ pub async fn update_card(
     card: &ParsedCard,
     author: Uuid,
 ) -> Result<(), AppError> {
-    let w = write_of(&book.columns, card);
+    let mut w = write_of(&book.columns, card);
+    // access/enforce-encryption-tiers — the phone only ever saw a
+    // protected cell's preview (or nothing): writing that back would
+    // replace the ciphertext. A protected cell is never written from here.
+    let protected: Vec<String> = w
+        .values
+        .keys()
+        .filter(|k| {
+            entry
+                .properties
+                .get("values")
+                .and_then(|v| v.get(k.as_str()))
+                .is_some_and(protected_value::is_envelope)
+        })
+        .cloned()
+        .collect();
+    for k in protected {
+        w.values.remove(&k);
+    }
     collection_service::update_entry_values(pool, entry.id, w.values, author).await?;
     if title_of(entry, "") != w.title {
         block_service::update_block_properties(pool, entry.id, serde_json::json!({ "title": w.title }), author)

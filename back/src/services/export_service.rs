@@ -41,6 +41,7 @@ use uuid::Uuid;
 use crate::db::blocks::{self, BlockRow};
 use crate::db::files;
 use crate::error::AppError;
+use crate::services::protected_value;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::compute_service::{self, Viewer};
 use crate::services::export_markdown::{self, LinkResolver};
@@ -656,7 +657,9 @@ impl Tree {
                 let value = if property.property_type.is_computed() {
                     self.computed.get(&entry.row.id).and_then(|c| c.get(&property.name))
                 } else {
-                    entry_value(&entry.row, &property.name)
+                    // A protected value shows its clear preview; the
+                    // ciphertext travels in `devotion-blocks.json`.
+                    entry_value(&entry.row, &property.name).and_then(protected_value::cleartext)
                 };
                 let cell = value.map(|v| self.cell(property.property_type, v, &links)).unwrap_or_default();
                 cells.push(cell);

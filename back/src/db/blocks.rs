@@ -597,6 +597,52 @@ where
     Ok(updated)
 }
 
+/// access/enforce-encryption-tiers — lock every child page of `parent_id`
+/// (alive or trashed), in id order (the semantic index lock order:
+/// collection row first, then entry rows by id).
+pub async fn lock_child_pages_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    parent_id: Uuid,
+) -> Result<Vec<BlockRow>, AppError> {
+    let rows = sqlx::query_as::<_, BlockRow>(
+        "SELECT * FROM blocks WHERE parent_id = $1 AND type = 'page' ORDER BY id FOR UPDATE",
+    )
+    .bind(parent_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows)
+}
+
+/// Remove `values.<key>` from the given blocks, alive or trashed (a
+/// trashed entry's clear value must go when its column turns protected).
+pub async fn remove_value_key_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ids: &[Uuid],
+    key: &str,
+) -> Result<u64, AppError> {
+    let done = sqlx::query(
+        "UPDATE blocks SET properties = properties #- ARRAY['values', $2], version = version + 1
+          WHERE id = ANY($1) AND (properties -> 'values') ? $2",
+    )
+    .bind(ids)
+    .bind(key)
+    .execute(&mut **tx)
+    .await?;
+    Ok(done.rows_affected())
+}
+
+/// A block's `properties` as seen inside `tx` (no lock).
+pub async fn properties_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+) -> Result<serde_json::Value, AppError> {
+    let row: Option<(serde_json::Value,)> = sqlx::query_as("SELECT properties FROM blocks WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    row.map(|r| r.0).ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))
+}
+
 /// Replace (or delete) the `values` key of a block's `properties` JSONB.
 ///
 /// Story 2.3's entry-value write path. `new_values = Some(map)` replaces
@@ -1271,6 +1317,17 @@ fn property_paths(property: &Property, mask: Option<&str>) -> (String, String, S
             "properties->>'title'".to_string(),
             "properties->'title'".to_string(),
             "properties ? 'title'".to_string(),
+        )
+    } else if property.property_type.is_protectable() {
+        // access/enforce-encryption-tiers — a protected value (an object:
+        // no clear value of these types is one) filters, sorts and
+        // groups by its clear preview, never by its ciphertext.
+        let cell = format!("properties->'values'->'{}'", property.name);
+        let is_envelope = format!("jsonb_typeof({cell}) = 'object'");
+        (
+            format!("(CASE WHEN {is_envelope} THEN {cell}->>'preview' ELSE properties->'values'->>'{}' END)", property.name),
+            format!("(CASE WHEN {is_envelope} THEN {cell}->'preview' ELSE {cell} END)"),
+            format!("properties->'values' ? '{}'", property.name),
         )
     } else {
         (
