@@ -102,6 +102,7 @@
     "IMPORT_CELL_FILES_EXTRA_one": "Column “{{column}}”: only the first of {{count}} file was kept.",
     "IMPORT_CELL_FILES_EXTRA_other": "Column “{{column}}”: only the first of {{count}} files was kept.",
     "IMPORT_LINKS_OUTSIDE_one": "{{count}} link points outside the archive: kept as text.",
-    "IMPORT_LINKS_OUTSIDE_other": "{{count}} links point outside the archive: kept as text."
+    "IMPORT_LINKS_OUTSIDE_other": "{{count}} links point outside the archive: kept as text.",
+    "IMPORT_FILE_DISK_FULL": "Not imported: the server ran out of disk space."
   }
 }

@@ -114,6 +114,7 @@
     "IMPORT_CELL_FILES_EXTRA_other": "Colonne « {{column}} » : seul le premier des {{count}} fichiers a été gardé.",
     "IMPORT_LINKS_OUTSIDE_one": "{{count}} lien pointe hors de l'archive : gardé comme texte.",
     "IMPORT_LINKS_OUTSIDE_many": "{{count}} de liens pointent hors de l'archive : gardés comme texte.",
-    "IMPORT_LINKS_OUTSIDE_other": "{{count}} liens pointent hors de l'archive : gardés comme texte."
+    "IMPORT_LINKS_OUTSIDE_other": "{{count}} liens pointent hors de l'archive : gardés comme texte.",
+    "IMPORT_FILE_DISK_FULL": "Non importé : le serveur n'a plus de place sur le disque."
   }
 }

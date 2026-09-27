@@ -78,4 +78,9 @@ describe('code texts with a cause', () => {
       'Column “Total” not imported.',
     )
   })
+
+  it('picks the plural form from the count', () => {
+    expect(codeText('IMPORT_LINKS_OUTSIDE', { count: 1 }, 'import')).toBe('1 link points outside the archive: kept as text.')
+    expect(codeText('IMPORT_LINKS_OUTSIDE', { count: 3 }, 'import')).toBe('3 links point outside the archive: kept as text.')
+  })
 })

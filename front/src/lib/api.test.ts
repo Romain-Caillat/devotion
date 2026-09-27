@@ -766,3 +766,58 @@ describe('listPageTree — follows the cursor of every page', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2)
   })
 })
+
+// polish-errors-lang — a coded refusal brings the values its text needs.
+describe('refusal params', () => {
+  const originalWebSocket = globalThis.WebSocket
+  beforeEach(() => {
+    // @ts-expect-error — minimal stub, enough to satisfy graphql-ws
+    globalThis.WebSocket = class {
+      close() {}
+      addEventListener() {}
+      removeEventListener() {}
+    }
+    vi.resetModules()
+  })
+  afterEach(() => {
+    globalThis.WebSocket = originalWebSocket
+    vi.restoreAllMocks()
+  })
+
+  it('reads them from a REST answer', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 'VALIDATION_ERROR_FORMULA_UNKNOWN_COLUMN',
+            message: 'Formula refers to …',
+            details: { params: { column: 'Prix' } },
+          },
+        }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    const { duplicatePage } = await import('./api')
+    const err = await duplicatePage('p1').catch((e: unknown) => e)
+    expect(err).toMatchObject({ code: 'VALIDATION_ERROR_FORMULA_UNKNOWN_COLUMN', params: { column: 'Prix' } })
+  })
+
+  it('reads them from a GraphQL answer', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          errors: [
+            {
+              message: 'Filter on …',
+              extensions: { code: 'VALIDATION_ERROR_FILTER_VALUE', params: { property: 'Titre' } },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/graphql-response+json' } },
+      ),
+    )
+    const { getBlocksByIds } = await import('./api')
+    const err = await getBlocksByIds(['a']).catch((e: unknown) => e)
+    expect(err).toMatchObject({ code: 'VALIDATION_ERROR_FILTER_VALUE', params: { property: 'Titre' } })
+  })
+})

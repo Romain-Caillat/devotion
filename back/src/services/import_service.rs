@@ -455,7 +455,8 @@ pub fn build_plan(src: &mut Source, options: &ImportOptions) -> Result<Plan, App
                     }
                     csvs.insert(i, t);
                 }
-                Err(e) => plan.problem(&path, because("IMPORT_NOT_IMPORTED", "Not imported", &e)),
+                // The CSV codes say "not imported" themselves.
+                Err(e) => plan.problem(&path, Refusal { message: format!("Not imported: {}", e.message), ..e }),
             },
             Some(bytes) => {
                 let text = String::from_utf8_lossy(&bytes);
@@ -1136,7 +1137,7 @@ impl Runner<'_> {
 
     async fn upload_uncached(&mut self, file: usize, path: &str) -> Result<Option<Uploaded>, AppError> {
         if self.uploads_stopped {
-            self.problem(path, Refusal::new("IMPORT_DISK_FULL", "Not imported: the server ran out of disk space"));
+            self.problem(path, Refusal::new("IMPORT_FILE_DISK_FULL", "Not imported: the server ran out of disk space"));
             return Ok(None);
         }
         let Some(bytes) = self.read(file, import_source::MAX_ATTACHMENT_BYTES).await? else {
