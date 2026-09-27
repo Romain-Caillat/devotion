@@ -376,3 +376,123 @@ async fn an_address_opens_only_over_http() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+/// A template page owned by `owner`, holding `content`.
+async fn template_page(pool: &PgPool, owner: Uuid, content: Value) -> Uuid {
+    let graph = PermissionGraph::empty();
+    let template = block_service::create_page(pool, owner, &graph).await.unwrap().id;
+    block_service::update_block_properties(
+        pool,
+        template,
+        json!({ "title": "Agenda", "content": content }),
+        owner,
+    )
+    .await
+    .unwrap();
+    template
+}
+
+#[tokio::test]
+async fn a_template_page_fills_the_new_entry_with_its_current_body() {
+    let Some(pool) = connect_pool("actions").await else { return };
+    let f = fixture(&pool).await;
+    let mut body = agenda().as_array().unwrap().clone();
+    body.push(json!({ "type": "linked_view", "linkedViewId": "v", "children": [{ "text": "" }] }));
+    let template = template_page(&pool, f.owner, json!(body)).await;
+    // Changed again after the button was set up, through its live
+    // document: the run takes the body as it is now.
+    let docs = devotion_back::services::live_doc_service::LiveDocs::global();
+    docs.join(&pool, template).await.unwrap();
+    docs.leave(template).await;
+    let mut edited = body.clone();
+    edited.insert(0, json!({ "type": "p", "children": [{ "text": "Room {me}" }] }));
+    docs.write_body(&pool, template, None, &edited, f.owner).await.unwrap();
+
+    let (status, body) = run(
+        &pool,
+        &user_identity(f.owner),
+        f.home,
+        program(json!([
+            { "type": "createEntry", "id": "a", "databaseId": f.meetings, "title": "Meeting" },
+            { "type": "insertTemplate", "id": "b", "target": { "kind": "previous" }, "templateId": template }
+        ])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["outcome"], "done", "{body}");
+    let entry: Uuid = body["data"]["steps"][0]["blockId"].as_str().unwrap().parse().unwrap();
+    let content = block(&pool, entry).await["properties"]["content"].as_array().unwrap().clone();
+    let texts: Vec<&str> = content.iter().map(|n| n["children"][0]["text"].as_str().unwrap()).collect();
+    assert_eq!(texts, ["Room Romain", "Agenda 27 September 2026", "Taken by Romain"], "{content:?}");
+    assert!(content.iter().all(|n| n.get("id").is_none()), "copied nodes are new nodes");
+    // The template itself keeps its variables.
+    let kept = block(&pool, template).await["properties"]["content"].clone();
+    assert_eq!(kept[1]["children"][0]["text"], "Agenda {date}");
+}
+
+#[tokio::test]
+async fn a_template_inserted_here_goes_back_to_the_editor() {
+    let Some(pool) = connect_pool("actions").await else { return };
+    let f = fixture(&pool).await;
+    let template = template_page(&pool, f.owner, agenda()).await;
+    let before = block(&pool, f.home).await["properties"]["content"].clone();
+    let (_, body) = run(
+        &pool,
+        &user_identity(f.owner),
+        f.home,
+        program(json!([
+            { "type": "insertTemplate", "id": "a", "target": { "kind": "here" }, "templateId": template }
+        ])),
+    )
+    .await;
+    let insert = &body["data"]["steps"][0]["insert"];
+    assert_eq!(insert[0]["children"][0]["text"], "Agenda 27 September 2026", "{body}");
+    assert_eq!(block(&pool, f.home).await["properties"]["content"], before);
+}
+
+#[tokio::test]
+async fn an_unreadable_or_deleted_template_fails_as_not_found_and_writes_nothing() {
+    let Some(pool) = connect_pool("actions").await else { return };
+    let f = fixture(&pool).await;
+    let guest = person(&pool, "Alex").await;
+    share(&pool, f.home, "editor", guest).await;
+    let private = template_page(&pool, f.owner, agenda()).await;
+    let insert = |template: Uuid| {
+        program(json!([
+            { "type": "insertTemplate", "id": "a", "target": { "kind": "page", "pageId": f.home }, "templateId": template }
+        ]))
+    };
+    let before = block(&pool, f.home).await["properties"]["content"].clone();
+
+    let (_, unreadable) = run(&pool, &user_identity(guest), f.home, insert(private)).await;
+    assert_eq!(unreadable["data"]["outcome"], "failed", "{unreadable}");
+    assert_eq!(unreadable["data"]["steps"][0]["code"], "NOT_FOUND");
+
+    block_service::delete_block(&pool, private).await.unwrap();
+    let (_, deleted) = run(&pool, &user_identity(f.owner), f.home, insert(private)).await;
+    assert_eq!(deleted["data"]["steps"][0]["code"], "NOT_FOUND", "{deleted}");
+
+    assert_eq!(block(&pool, f.home).await["properties"]["content"], before);
+}
+
+#[tokio::test]
+async fn a_readable_template_still_needs_the_right_to_edit_the_target() {
+    let Some(pool) = connect_pool("actions").await else { return };
+    let f = fixture(&pool).await;
+    let guest = person(&pool, "Alex").await;
+    let template = template_page(&pool, f.owner, agenda()).await;
+    share(&pool, template, "viewer", guest).await;
+    share(&pool, f.home, "viewer", guest).await;
+    let before = block(&pool, f.home).await["properties"]["content"].clone();
+    let (_, body) = run(
+        &pool,
+        &user_identity(guest),
+        f.home,
+        program(json!([
+            { "type": "insertTemplate", "id": "a", "target": { "kind": "page", "pageId": f.home }, "templateId": template }
+        ])),
+    )
+    .await;
+    assert_eq!(body["data"]["steps"][0]["code"], "INSUFFICIENT_ROLE", "{body}");
+    assert_eq!(block(&pool, f.home).await["properties"]["content"], before);
+}

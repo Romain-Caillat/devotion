@@ -13,8 +13,10 @@
 //! { "version": 1, "steps": [
 //!   { "type": "createEntry", "id": "…", "databaseId": "…",
 //!     "title": "Réunion {today}", "values": { "Date": "{today}" } },
+//!   { "type": "insertTemplate", "id": "…",
+//!     "target": { "kind": "previous" }, "templateId": "…" },
 //!   { "type": "insertContent", "id": "…",
-//!     "target": { "kind": "previous" }, "content": [ …editor nodes… ] },
+//!     "target": { "kind": "here" }, "content": [ …editor nodes… ] },
 //!   { "type": "open", "id": "…", "target": { "kind": "previous" } }
 //! ] }
 //! ```
@@ -78,6 +80,14 @@ pub enum ActionStep {
         target: Target,
         content: Vec<serde_json::Value>,
     },
+    /// Insert the current body of a template page, read at run time
+    /// (the live document, not a copy taken when the step was saved),
+    /// where `InsertContent` would insert its nodes.
+    InsertTemplate {
+        id: String,
+        target: Target,
+        template_id: Uuid,
+    },
     /// A new entry in a database, with preset values (variables
     /// allowed in strings).
     CreateEntry {
@@ -112,6 +122,7 @@ impl ActionStep {
     pub fn id(&self) -> &str {
         match self {
             Self::InsertContent { id, .. }
+            | Self::InsertTemplate { id, .. }
             | Self::CreateEntry { id, .. }
             | Self::DuplicatePage { id, .. }
             | Self::SetProperty { id, .. }
@@ -123,6 +134,7 @@ impl ActionStep {
     pub fn type_name(&self) -> &'static str {
         match self {
             Self::InsertContent { .. } => "insertContent",
+            Self::InsertTemplate { .. } => "insertTemplate",
             Self::CreateEntry { .. } => "createEntry",
             Self::DuplicatePage { .. } => "duplicatePage",
             Self::SetProperty { .. } => "setProperty",
@@ -173,6 +185,12 @@ impl ActionProgram {
                         return Err(format!("Step {n}: content cannot be inserted into an address"));
                     }
                     content_bytes += serde_json::to_vec(content).map(|v| v.len()).unwrap_or(0);
+                    Some(target)
+                }
+                ActionStep::InsertTemplate { target, .. } => {
+                    if matches!(target, Target::Url { .. }) {
+                        return Err(format!("Step {n}: content cannot be inserted into an address"));
+                    }
                     Some(target)
                 }
                 ActionStep::CreateEntry { title, .. } | ActionStep::DuplicatePage { title, .. } => {
@@ -254,6 +272,15 @@ mod tests {
         }
         assert!(is_openable_url("https://example.test/a?b"));
         assert!(is_openable_url("HTTP://example.test"));
+    }
+
+    #[test]
+    fn a_template_is_never_inserted_into_an_address() {
+        let program = parse(json!({ "version": 1, "steps": [
+            { "type": "insertTemplate", "id": "a", "templateId": Uuid::nil(),
+              "target": { "kind": "url", "url": "https://x.test" } }
+        ]})).unwrap();
+        assert!(program.validate().is_err());
     }
 
     #[test]
