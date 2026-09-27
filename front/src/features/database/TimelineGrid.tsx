@@ -369,7 +369,10 @@ export function TimelineGrid({
   }, [startSnapped, todayDate, zoom, ticks.length])
 
   return (
-    <div className="relative overflow-x-auto rounded border border-border bg-background">
+    // Sideways scrolling is intended here: a thin scrollbar (not hidden, so
+    // mouse users without a trackpad keep it) and bottom padding so an
+    // overlay scrollbar never sits on the last row of bars.
+    <div className="relative overflow-x-auto rounded border border-border bg-background pb-2 [scrollbar-width:thin]">
       {/* Header tick row — purely visual; semantic structure lives on
           the entries list below. */}
       <div

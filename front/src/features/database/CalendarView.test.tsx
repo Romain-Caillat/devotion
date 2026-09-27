@@ -515,6 +515,23 @@ describe('CalendarView on a phone', () => {
     expect(navigateMock).toHaveBeenCalledWith('/page/late')
   })
 
+  it('lets the month header wrap, with the navigation grouped at the right', async () => {
+    render(
+      withRouter(
+        <CalendarView
+          collection={makeCollection()}
+          viewBlock={makeView()}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
+    const nav = await screen.findByTestId('calendar-month-nav')
+    expect(nav.parentElement).toHaveClass('flex-wrap')
+    expect(nav).toHaveClass('ml-auto', 'shrink-0')
+    expect(nav).toContainElement(screen.getByRole('button', { name: 'Previous month' }))
+    expect(nav).toContainElement(screen.getByRole('button', { name: 'Next month' }))
+  })
+
   it('creates an entry on today from the agenda', async () => {
     vi.mocked(createEntry).mockResolvedValue(
       makeEntry('new-entry-1', '', { Due: '2026-04-15T00:00:00Z' }),

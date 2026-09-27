@@ -22,7 +22,7 @@ import {
 import { blockTitle, errorMessage } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import { parseSchema, rollupSourceIds } from './schema'
-import { DatabaseToolbar } from './DatabaseToolbar'
+import { DatabaseHeader } from './DatabaseHeader'
 import { ActiveFilterChips } from './ActiveFilterChips'
 import { PropertyEditor } from './PropertyEditor'
 import { CalendarGrid } from './CalendarGrid'
@@ -454,35 +454,16 @@ export function CalendarView({
         }
       >
       <div className={embedded ? 'w-full' : "mx-auto flex w-full max-w-[1440px] flex-col"}>
-        <div className={embedded ? 'mb-1 flex items-center justify-between gap-3' : 'mb-4 flex flex-wrap items-center justify-between gap-3'}>
-          <h1 className={embedded ? 'shrink-0 whitespace-nowrap text-sm font-medium text-foreground' : 'text-2xl font-semibold text-foreground'}>
-            {blockTitle(collection, 'Untitled database')}
-          </h1>
-          <div
-            className={
-              embedded
-                ? 'flex min-w-0 items-center gap-2 overflow-x-auto opacity-0 pointer-coarse:opacity-100 transition-opacity focus-within:opacity-100 group-hover/db:opacity-100 group-focus-within/db:opacity-100'
-                : 'flex flex-wrap items-center gap-2'
-            }
-          >
-            {/* `nest-in-pages` — the "open as full page" affordance shares
-                this hover-revealed cluster instead of being layered over it
-                by the host node, which would draw it on top of the toolbar
-                buttons. */}
-            {titleAction}
-            <DatabaseToolbar
-              schema={schema}
-              config={viewConfig}
-              onConfigChange={userChangeViewConfig}
-              viewTabs={viewTabs}
-            />
-            <PropertyEditor
-              collectionId={collection.id}
-              existingSchema={schema}
-              onPropertyAdded={onCollectionUpdated}
-            />
-          </div>
-        </div>
+        <DatabaseHeader
+          collection={collection}
+          schema={schema}
+          config={viewConfig}
+          onConfigChange={userChangeViewConfig}
+          onCollectionUpdated={onCollectionUpdated}
+          embedded={embedded}
+          viewTabs={viewTabs}
+          titleAction={titleAction}
+        />
 
         <ActiveFilterChips
           filters={viewConfig.filters}
@@ -509,8 +490,10 @@ export function CalendarView({
           />
         ) : (
           <section role="region" aria-label="Calendar view">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <div className="flex items-baseline gap-3">
+            {/* Wraps on a narrow screen; the navigation buttons stay
+                grouped at the right edge of whichever line they land on. */}
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+              <div className="flex min-w-0 items-baseline gap-3">
                 <h2 className="text-lg font-semibold capitalize text-foreground">
                   {monthLabel}
                 </h2>
@@ -522,7 +505,7 @@ export function CalendarView({
                       : `${entries.length} entries`}
                 </p>
               </div>
-              <div className="flex items-center gap-1">
+              <div data-testid="calendar-month-nav" className="ml-auto flex shrink-0 items-center gap-1">
                 <button
                   type="button"
                   onClick={() => goToMonth(utcStartOfCurrentMonth())}

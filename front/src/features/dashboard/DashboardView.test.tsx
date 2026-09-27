@@ -152,6 +152,14 @@ describe('DashboardView (Story 3.1 base + Story 3.2 widget composition)', () => 
     ).toBeInTheDocument()
   })
 
+  it('lets the title shrink so the header buttons stay on a phone screen', async () => {
+    vi.mocked(getPage).mockResolvedValue(makeDashboard())
+    renderAt('/dashboard/dash-1')
+    const input = await screen.findByLabelText('Dashboard title')
+    // A flex item keeps its content width unless `min-w-0` lifts it.
+    expect(input).toHaveClass('min-w-0', 'flex-1', 'truncate')
+  })
+
   it('header contains exactly one h1 (sr-only) for landmark navigation', async () => {
     vi.mocked(getPage).mockResolvedValue(makeDashboard())
     renderAt('/dashboard/dash-1')

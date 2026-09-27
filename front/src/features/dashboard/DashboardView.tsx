@@ -503,7 +503,7 @@ export function DashboardView({
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Untitled dashboard"
                 aria-label="Dashboard title"
-                className="flex-1 bg-transparent text-3xl font-bold outline-none focus:ring-0"
+                className="min-w-0 flex-1 truncate bg-transparent text-3xl font-bold outline-none focus:ring-0"
               />
               {/* Story 3.2 AC10 — `+ Widget` header CTA only shows when
                *  the layout already has at least one widget. The empty-

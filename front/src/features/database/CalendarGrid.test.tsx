@@ -188,6 +188,44 @@ describe('CalendarGrid', () => {
     expect(onChipClick).toHaveBeenCalledWith('entry-9')
   })
 
+  it('shows the "+" of a day on touch, where there is no hover', () => {
+    render(
+      <CalendarGrid
+        entries={[entry('entry-9', 'Buy flowers', '2026-04-15T00:00:00Z')]}
+        dateAxisProperty={dueProp}
+        currentMonth={APRIL_2026}
+        today={TODAY_15_APRIL}
+        onCellClick={vi.fn()}
+        onChipClick={vi.fn()}
+      />,
+    )
+    const add = screen.getByRole('button', { name: 'Add entry on 15 avril 2026' })
+    expect(add).toHaveClass('opacity-0', 'group-hover:opacity-100', 'pointer-coarse:opacity-100')
+  })
+
+  it('Enter on a day that already has entries adds one (keyboard path to "+")', () => {
+    const onCellClick = vi.fn()
+    render(
+      <CalendarGrid
+        entries={[entry('entry-9', 'Buy flowers', '2026-04-15T00:00:00Z')]}
+        dateAxisProperty={dueProp}
+        currentMonth={APRIL_2026}
+        today={TODAY_15_APRIL}
+        onCellClick={onCellClick}
+        onChipClick={vi.fn()}
+      />,
+    )
+    const cell = screen
+      .getAllByRole('gridcell')
+      .find((c) => c.getAttribute('aria-current') === 'date')!
+    fireEvent.keyDown(cell, { key: 'Enter' })
+    expect(onCellClick).toHaveBeenCalledTimes(1)
+    expect((onCellClick.mock.calls[0][0] as Date).getUTCDate()).toBe(15)
+    // Enter on the chip opens the chip, it does not add an entry.
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Open Buy flowers' }), { key: 'Enter' })
+    expect(onCellClick).toHaveBeenCalledTimes(1)
+  })
+
   it('PageUp / PageDown invoke onMonthChange with -1 / +1', () => {
     const onMonthChange = vi.fn()
     render(
