@@ -240,11 +240,10 @@ export function CalendarGrid({
       case 'Enter':
       case ' ':
         e.preventDefault()
-        // Activating an empty cell creates an entry; activating a cell
-        // with chips is a no-op (each chip is its own tab stop).
-        if ((entriesByDay.get(formatUtcDayKey(date)) ?? []).length === 0) {
-          onCellClick(date)
-        }
+        // Activating a cell creates an entry on that day, chips or not:
+        // this is the keyboard path to the "+" button, which stays out
+        // of the tab order. Enter on a chip is stopped by the chip.
+        onCellClick(date)
         break
     }
   }
@@ -340,11 +339,13 @@ export function CalendarGrid({
                   ].join(' ')}
                 >
                   {/* Day-number row: number on the left (Notion-style),
-                      "+" affordance on the right that only appears on
-                      hover/focus of the cell. The "+" lets the user
-                      add a new entry to a day that already has chips —
-                      the empty-cell click path stops working as soon
-                      as a chip is rendered. */}
+                      "+" affordance on the right, shown on hover/focus
+                      of the cell and always on touch (no hover there).
+                      The "+" lets the user add a new entry to a day
+                      that already has chips — the empty-cell click path
+                      stops working as soon as a chip is rendered. It
+                      stays out of the tab order: Enter on the focused
+                      cell does the same. */}
                   <div className="flex items-center justify-between">
                     <span
                       className={[
@@ -366,7 +367,7 @@ export function CalendarGrid({
                         onCellClick(date)
                       }}
                       aria-label={`Add entry on ${formatUtcDate(date, 'd MMMM yyyy')}`}
-                      className="flex h-5 w-5 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus:opacity-100 focus:outline-none focus:ring-1 focus:ring-ring group-hover:opacity-100"
+                      className="flex h-5 w-5 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus:opacity-100 focus:outline-none focus:ring-1 focus:ring-ring group-hover:opacity-100 pointer-coarse:opacity-100"
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden />
                     </button>
