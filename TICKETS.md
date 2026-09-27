@@ -525,9 +525,11 @@ sans un mot d'anglais résiduel dans les écrans courants.
   référence de type, une clé mal tapée ne compile pas.
 - Pluriels natifs (`_one` / `_many` / `_other`, calculés par
   `Intl.PluralRules`), sans moteur ICU embarqué.
-- Chargement paresseux : un paquet par langue, seul celui affiché est
-  téléchargé ; `main.tsx` attend la langue avant le premier affichage
-  (pas de Suspense, pas d'éclair en anglais).
+- Chargement paresseux : un paquet par langue (environ 5 ko chacun).
+  En français, seul le français est téléchargé ; en anglais, le
+  français vient aussi, comme filet si une clé manquait (MESURÉ dans
+  le navigateur). `main.tsx` attend la langue avant le premier
+  affichage (pas de Suspense, pas d'éclair dans la mauvaise langue).
 - Aucun plugin de compilation : rien à brancher dans Vite 8 ni dans
   Tauri, fonctionne pareil dans le navigateur et dans l'application.
 - Écarté : Lingui (plus léger à l'exécution, ICU natif) — ses macros
@@ -603,6 +605,10 @@ fin, l'intégrateur l'ajoute à `common`.
   par mot. Suffixes usuels : `title`, `intro`, `label`, `hint`,
   `placeholder`, `ariaLabel`, `confirm`. Les verbes génériques viennent
   de `common:actions.*` (Annuler, Fermer, Supprimer…).
+- **Typographie française** — apostrophe droite `'`, points de
+  suspension `…`, espace ordinaire avant `? ! : ;` (choix de
+  simplicité, déjà suivi par `auth.json` et `errors.json` ; une espace
+  insécable fine pourra être posée d'un coup en fin de vague).
 - **Phrases entières** — jamais de phrase recollée par morceaux ; une
   variable s'insère avec `{{nom}}` : `t('trash:restored', { title })`.
 - **Pluriels** — `t('trash:itemCount', { count })` avec `itemCount_one`

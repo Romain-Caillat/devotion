@@ -13,8 +13,8 @@ import {
  * platform/translate-the-interface — the one i18next instance.
  *
  * - Each language is a lazily loaded chunk (`locales/<lang>/index.ts`);
- *   only the language on screen is downloaded (plus French, the
- *   fallback, if a key were ever missing).
+ *   French users download French only; English users also download
+ *   French, the fallback (i18next loads it up front, not on a miss).
  * - Plurals are i18next's own `_one` / `_many` / `_other` suffixes,
  *   resolved by `Intl.PluralRules`: no ICU runtime.
  * - `main.tsx` awaits `initI18n()` before the first render, so there
