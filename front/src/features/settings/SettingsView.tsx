@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import { ScrollText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { listAuditEvents } from '@/lib/api'
@@ -14,6 +15,7 @@ import { ExportDataPanel } from '@/features/export/ExportDataPanel'
 import { RebuildIndexPanel } from '@/features/semantic-index/RebuildIndexPanel'
 import { CalendarAppsPanel } from '@/features/calendar-apps/CalendarAppsPanel'
 import { LanguagePicker } from '@/components/LanguagePicker'
+import { HouseholdPanel } from '@/features/household/HouseholdPanel'
 
 interface Section {
   id: string
@@ -33,6 +35,7 @@ interface Group {
  * table of contents (replaced, not pushed, so Back leaves the page).
  */
 export function SettingsView({ pages }: { pages: Block[] }) {
+  const { t } = useTranslation('household')
   const navigate = useNavigate()
   const { hash } = useLocation()
   const isMobile = useIsMobile()
@@ -59,6 +62,7 @@ export function SettingsView({ pages }: { pages: Block[] }) {
       sections: [
         { id: 'passkeys', title: 'Passkeys', render: () => <PasskeysPanel /> },
         { id: 'devices', title: 'Devices', render: () => <DevicesPanel pages={pages} /> },
+        { id: 'household', title: t('section.title'), render: () => <HouseholdPanel /> },
         { id: 'language', title: 'Language', render: () => <LanguagePicker showHint /> },
       ],
     },

@@ -555,7 +555,9 @@ export function collectJoinRequest(secret: string): Promise<JoinAnswer> {
   return request<JoinAnswer>('/auth/join/collect', { method: 'POST', body: { secret }, anonymous: true })
 }
 
-export interface HouseholdMember {
+/** A person of the household: one account (not the older "household"
+ *  group, which leaves out the original owner). */
+export interface HouseholdAccount {
   id: string
   /** Null for the original owner, created before names existed. */
   name: string | null
@@ -580,11 +582,11 @@ export interface HouseholdInvitation {
   requestExpiresAt?: string
 }
 
-export function listHouseholdMembers(): Promise<HouseholdMember[]> {
-  return request<HouseholdMember[]>('/household/members')
+export function listHouseholdAccounts(): Promise<HouseholdAccount[]> {
+  return request<HouseholdAccount[]>('/household/members')
 }
 
-export function removeHouseholdMember(userId: string): Promise<void> {
+export function removeHouseholdAccount(userId: string): Promise<void> {
   return request<void>(`/household/members/${userId}`, { method: 'DELETE' })
 }
 
@@ -593,7 +595,7 @@ export function listHouseholdInvitations(): Promise<HouseholdInvitation[]> {
 }
 
 /** `joinUrl` is shown once: valid 7 days, single use. */
-export function inviteHouseholdMember(
+export function inviteHouseholdAccount(
   name: string,
   email: string,
 ): Promise<{ invitation: HouseholdInvitation; joinUrl: string }> {
@@ -607,8 +609,8 @@ export function withdrawHouseholdInvitation(id: string): Promise<void> {
   return request<void>(`/household/invitations/${id}`, { method: 'DELETE' })
 }
 
-export function approveHouseholdInvitation(id: string, stepUp: StepUpProof): Promise<HouseholdMember> {
-  return request<HouseholdMember>(`/household/invitations/${id}/approve`, {
+export function approveHouseholdInvitation(id: string, stepUp: StepUpProof): Promise<HouseholdAccount> {
+  return request<HouseholdAccount>(`/household/invitations/${id}/approve`, {
     method: 'POST',
     body: { stepUp },
   })
