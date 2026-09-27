@@ -96,7 +96,7 @@ fn date_properties(collection: &BlockRow) -> Vec<String> {
         .collect()
 }
 
-fn title_of(block: &BlockRow, fallback: &str) -> String {
+pub(crate) fn title_of(block: &BlockRow, fallback: &str) -> String {
     block
         .properties
         .get("title")
@@ -270,7 +270,7 @@ fn ical_date(d: NaiveDate) -> String {
 }
 
 /// RFC 5545 TEXT escaping.
-fn escape_text(s: &str) -> String {
+pub(crate) fn escape_text(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
@@ -289,7 +289,7 @@ fn escape_text(s: &str) -> String {
 /// RFC 5545 line folding: at most 75 octets per line, continuation
 /// lines start with a space, never splitting a UTF-8 character. Returns
 /// the line with its CRLF.
-fn fold_line(line: &str) -> String {
+pub(crate) fn fold_line(line: &str) -> String {
     let mut out = String::with_capacity(line.len() + 8);
     let mut width = 0;
     for c in line.chars() {
