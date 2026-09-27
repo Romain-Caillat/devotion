@@ -595,7 +595,7 @@ export function listHouseholdInvitations(): Promise<HouseholdInvitation[]> {
 }
 
 /** `joinUrl` is shown once: valid 7 days, single use. */
-export function inviteHouseholdAccount(
+export function inviteHouseholdMember(
   name: string,
   email: string,
 ): Promise<{ invitation: HouseholdInvitation; joinUrl: string }> {

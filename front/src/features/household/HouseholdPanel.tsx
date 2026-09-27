@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input'
 import { ItemMenuItem } from '@/components/ui/item-menu'
 import {
   ApiError,
-  inviteHouseholdAccount,
+  inviteHouseholdMember,
   listHouseholdInvitations,
   listHouseholdAccounts,
   removeHouseholdAccount,
@@ -341,7 +341,7 @@ function AddPersonForm({
     setBusy(true)
     setError(null)
     try {
-      const created = await inviteHouseholdAccount(name.trim(), email.trim())
+      const created = await inviteHouseholdMember(name.trim(), email.trim())
       onCreated(created.invitation.name, created.joinUrl)
     } catch (err) {
       const known = apiErrorMessage(err, 'household')

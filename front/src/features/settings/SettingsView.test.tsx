@@ -13,6 +13,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
 // page itself (table of contents, admin gating, hash) is under test.
 vi.mock('@/features/auth/PasskeysPanel', () => ({ PasskeysPanel: () => <p>passkeys panel</p> }))
 vi.mock('@/features/devices/DevicesPanel', () => ({ DevicesPanel: () => <p>devices panel</p> }))
+vi.mock('@/features/household/HouseholdPanel', () => ({ HouseholdPanel: () => <p>household panel</p> }))
 vi.mock('@/features/backups/BackupPanel', () => ({ BackupPanel: () => <p>backup panel</p> }))
 vi.mock('@/features/import/ImportDataPanel', () => ({ ImportDataPanel: () => <p>import panel</p> }))
 vi.mock('@/features/export/ExportDataPanel', () => ({ ExportDataPanel: () => <p>export panel</p> }))
@@ -55,6 +56,7 @@ describe('SettingsView', () => {
     for (const text of [
       'passkeys panel',
       'devices panel',
+      'household panel',
       'backup panel',
       'import panel',
       'export panel',
@@ -116,8 +118,12 @@ describe('SettingsView', () => {
       .forEach((li, i) => {
         li.getBoundingClientRect = () => ({ left: i * 100 - strip.scrollLeft, width: 100 }) as DOMRect
       })
+    const slot = within(strip)
+      .getAllByRole('link')
+      .findIndex((a) => a.textContent === 'Backups')
+    expect(slot).toBeGreaterThan(0)
     fireEvent.click(within(toc).getByRole('link', { name: 'Backups' }))
-    // Backups is the fourth link (after Language): slot 300..400.
-    expect(strip.scrollLeft).toBe(300)
+    // The strip scrolls just enough to show that slot.
+    expect(strip.scrollLeft).toBe(slot * 100)
   })
 })
