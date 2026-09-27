@@ -1,3 +1,4 @@
+export { AccountMenu } from './AccountMenu'
 export { Sidebar, SidebarToggle } from './Sidebar'
 export { MobileNav, MOBILE_NAV_INSET } from './MobileNav'
 export { PageTree } from './PageTree'

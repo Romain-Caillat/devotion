@@ -296,6 +296,9 @@ export function registerGuestToken(
 export interface AuthUser {
   id: string
   email: string
+  /** The name the household knows the person by; null for the original
+   *  owner, created before names existed. */
+  name?: string | null
 }
 
 export interface LoginResponse {

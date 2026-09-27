@@ -126,4 +126,28 @@ describe('saveQueue', () => {
     expect(localStorage.getItem('devotion:pending-edits:user-1')).not.toBeNull()
     expect(localStorage.getItem('devotion:pending-edits:user-2')).toBeNull()
   })
+
+  it('never sends a signed-out account’s edit once another account signs in', async () => {
+    mockUpdateBlock.mockResolvedValue(block({ title: 'A' }))
+    queueSave({ blockId: 'p1', field: 'title', value: 'A', base: '"Old"' }, { delay: 1_000 })
+    setSaveQueueUser(null)
+    setSaveQueueUser('user-2')
+    await vi.runAllTimersAsync()
+    expect(mockUpdateBlock).not.toHaveBeenCalled()
+    // Still on this device, for user-1's next sign-in.
+    expect(stored()['p1:title'].value).toBe('A')
+  })
+
+  it('a retry started for the previous account does not come back in the next one’s queue', async () => {
+    let reject!: (e: unknown) => void
+    mockUpdateBlock.mockReturnValueOnce(new Promise((_, r) => (reject = r)))
+    queueSave({ blockId: 'p1', field: 'title', value: 'A', base: '"Old"' })
+    const sending = flush('p1', 'title')
+    setSaveQueueUser('user-2')
+    reject(Object.assign(new Error('offline'), { status: 503 }))
+    await sending
+    await vi.runAllTimersAsync()
+    expect(mockUpdateBlock).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem('devotion:pending-edits:user-2')).toBeNull()
+  })
 })

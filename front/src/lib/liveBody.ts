@@ -170,6 +170,25 @@ export async function replayOfflineStates(): Promise<void> {
   )
 }
 
+/** True when this device holds page bodies of the signed-in user that
+ *  the server has not confirmed yet. Pages open in an editor are left
+ *  out: their copy lasts while they are open even though the socket
+ *  delivers every edit, and the editor stores it one last time as the
+ *  page goes away. */
+export function hasOfflineStates(): boolean {
+  if (!liveUser) return false
+  const prefix = `${PREFIX}${liveUser}:`
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k?.startsWith(prefix) && !livePages.has(k.slice(prefix.length))) return true
+    }
+  } catch {
+    // Storage blocked: nothing kept here.
+  }
+  return false
+}
+
 /** Scope the local copies to the signed-in user and send their leftovers. */
 export function setLiveBodyUser(id: string | null): void {
   if (id === liveUser) return

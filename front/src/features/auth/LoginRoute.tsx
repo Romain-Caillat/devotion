@@ -25,6 +25,10 @@ export function LoginRoute() {
   // access/sign-in-without-password — a server without a usable passkey
   // address offers no passkey button (it could only fail).
   const [serverPasskeys, setServerPasskeys] = useState(true)
+  const [statusKnown, setStatusKnown] = useState(false)
+  // access/account-menu — "Switch account" lands here with `?switch=1`:
+  // ask for a passkey of this device right away.
+  const switchAccount = new URLSearchParams(location.search).get('switch') === '1'
 
   useEffect(() => {
     if (!isAuthenticating && isAuthenticated) {
@@ -46,6 +50,7 @@ export function LoginRoute() {
       } catch {
         // Unknown: keep the login form.
       }
+      if (!cancelled) setStatusKnown(true)
     })()
     return () => {
       cancelled = true
@@ -57,6 +62,9 @@ export function LoginRoute() {
       <LoginForm
         passkeysAvailable={serverPasskeys}
         onSuccess={() => navigate(from, { replace: true })}
+        autoStart={switchAccount && statusKnown && !isAuthenticating && !isAuthenticated}
+        // A later reload of this screen must not ask again.
+        onAutoStarted={() => navigate({ search: '' }, { replace: true, state: location.state })}
       />
       <LanguagePicker />
     </main>

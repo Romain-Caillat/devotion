@@ -1,7 +1,4 @@
 {
-  "nav": {
-    "settings": "Réglages"
-  },
   "load": {
     "failed": "Impossible de charger les pages."
   },

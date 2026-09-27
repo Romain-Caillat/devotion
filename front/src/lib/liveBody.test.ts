@@ -8,6 +8,8 @@ vi.mock('./api', () => ({
 
 import {
   contentSaveMode,
+  hasOfflineStates,
+  markPageLive,
   pushState,
   readOfflineState,
   replayOfflineStates,
@@ -101,5 +103,17 @@ describe('offline copies of live documents', () => {
     mockPush.mockRejectedValue(new TypeError('Failed to fetch'))
     await replayOfflineStates()
     expect(readOfflineState('p1')).not.toBeNull()
+  })
+
+  it('count as unsent at sign-out, except the page open in an editor', () => {
+    expect(hasOfflineStates()).toBe(false)
+    storeOfflineState('p1', docWith('open'))
+    const close = markPageLive('p1')
+    // The open editor's socket carries its edits; no warning for it.
+    expect(hasOfflineStates()).toBe(false)
+    close()
+    expect(hasOfflineStates()).toBe(true)
+    setLiveBodyUser('user-2')
+    expect(hasOfflineStates()).toBe(false)
   })
 })

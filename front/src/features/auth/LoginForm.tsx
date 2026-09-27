@@ -10,6 +10,11 @@ interface LoginFormProps {
   onSuccess?: () => void
   /** False when the server cannot use passkeys: no passkey button. */
   passkeysAvailable?: boolean
+  /** access/account-menu — ask for a passkey of this device as soon as
+   *  the form shows (switch account), once. */
+  autoStart?: boolean
+  /** Called when the automatic request starts. */
+  onAutoStarted?: () => void
 }
 
 const primaryClass =
@@ -25,7 +30,12 @@ const secondaryClass =
  * passkey and device gets a recovery link from the server's operator.
  * Focus moves to the error region after a failed attempt (a11y).
  */
-export function LoginForm({ onSuccess, passkeysAvailable = true }: LoginFormProps = {}) {
+export function LoginForm({
+  onSuccess,
+  passkeysAvailable = true,
+  autoStart = false,
+  onAutoStarted,
+}: LoginFormProps = {}) {
   const { t } = useTranslation('auth')
   const { adoptSession } = useAuth()
   const [error, setError] = useState<string | null>(null)
@@ -41,7 +51,10 @@ export function LoginForm({ onSuccess, passkeysAvailable = true }: LoginFormProp
     }
   }, [error])
 
-  const signInWithPasskey = async () => {
+  // `quiet`: a request nobody clicked for (switch account) says nothing
+  // when it is dismissed, or refused for want of a click; the button is
+  // right there.
+  const signInWithPasskey = async (quiet = false) => {
     setError(null)
     setUsingPasskey(true)
     try {
@@ -50,14 +63,27 @@ export function LoginForm({ onSuccess, passkeysAvailable = true }: LoginFormProp
       adoptSession(await passkeySignInRequest(challenge.ceremonyId, credential))
       onSuccess?.()
     } catch (err) {
+      const tooMany = tooManyAttemptsMessage(err)
+      if (quiet && !tooMany && isPasskeyCancel(err)) return
       setError(
-        tooManyAttemptsMessage(err) ??
+        tooMany ??
           (isPasskeyCancel(err) ? t('login.passkeyCancelled') : t('login.passkeyRejected')),
       )
     } finally {
       setUsingPasskey(false)
     }
   }
+
+  // Guarded by a ref that survives StrictMode's remount: two ceremonies
+  // at once would cancel each other.
+  const autoStartedRef = useRef(false)
+  useEffect(() => {
+    if (!autoStart || !canUsePasskey || autoStartedRef.current) return
+    autoStartedRef.current = true
+    onAutoStarted?.()
+    void signInWithPasskey(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, at the first chance
+  }, [autoStart, canUsePasskey])
 
   if (askingDevice) {
     return <AskDeviceSignIn onBack={() => setAskingDevice(false)} onSignedIn={onSuccess} />

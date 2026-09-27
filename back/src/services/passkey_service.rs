@@ -43,7 +43,7 @@ use webauthn_rs_proto::ResidentKeyRequirement;
 use crate::config::Config;
 use crate::db;
 use crate::error::AppError;
-use crate::services::auth::{self, LoginOutput, UserPublic};
+use crate::services::auth::{self, LoginOutput};
 
 // Longer than the browser's own 5-minute prompt (webauthn-rs default),
 // so an answer given at the last second of the prompt is not refused
@@ -582,15 +582,13 @@ pub async fn finish_sign_in(
     .await?;
     let (access_token, refresh_token, access_expires_at, refresh_expires_at) =
         auth::issue_session(&mut tx, hmac_key, user_id, None).await?;
-    let (email,): (String,) = sqlx::query_as("SELECT email FROM users WHERE id = $1")
-        .bind(user_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| AppError::internal("user lookup", e))?;
+    let user = auth::user_public(&mut tx, user_id)
+        .await?
+        .ok_or_else(|| AppError::InternalError("user lookup: no such user".into()))?;
     tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
     Ok((
         LoginOutput {
-            user: UserPublic { id: user_id, email },
+            user,
             access_token,
             refresh_token,
             access_expires_at,

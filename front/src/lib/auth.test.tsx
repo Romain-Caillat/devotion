@@ -31,7 +31,19 @@ vi.mock('./api', () => ({
   beginSessionRestore: () => () => {},
 }))
 
+const reloadToMock = vi.fn()
+vi.mock('./pageReload', () => ({ reloadTo: (to: string) => reloadToMock(to) }))
+
 import { AuthProvider, useAuth } from './auth'
+
+function session(id: string) {
+  return {
+    user: { id, email: `${id}@example.com` },
+    access_token: `access-${id}`,
+    refresh_token: `refresh-${id}`,
+    access_expires_at: '2099-01-01T00:00:00Z',
+  }
+}
 
 function Probe({ onState }: { onState: (s: ReturnType<typeof useAuth>) => void }) {
   const state = useAuth()
@@ -50,6 +62,7 @@ let lastState: ReturnType<typeof useAuth> | null = null
 beforeEach(() => {
   refreshRequestMock.mockReset()
   logoutRequestMock.mockReset()
+  reloadToMock.mockReset()
   registerAuthBridgeMock.mockReset()
   lastState = null
 })
@@ -147,29 +160,80 @@ describe('AuthProvider (Story 4.1)', () => {
     expect(bridge!.getAccessToken()).toBe('access-8')
   })
 
-  it('logout() clears user + dispatches redirect event', async () => {
-    refreshRequestMock.mockResolvedValueOnce({
-      user: { id: 'u-3', email: 'rom@example.com' },
-      access_token: 'access-3',
-      refresh_token: 'refresh-3',
-      access_expires_at: '2099-01-01T00:00:00Z',
-    })
+  it('signing out ends the server session, then reloads onto the sign-in screen', async () => {
+    refreshRequestMock.mockResolvedValueOnce(session('u-3'))
     logoutRequestMock.mockResolvedValueOnce(undefined)
-    const eventSpy = vi.fn()
-    window.addEventListener('auth-redirect-to-login', eventSpy)
+    renderProvider()
+    await waitFor(() => expect(lastState?.isAuthenticated).toBe(true))
+    await act(async () => {
+      await lastState!.logout()
+    })
+    expect(logoutRequestMock).toHaveBeenCalled()
+    expect(bridge!.getAccessToken()).toBeNull()
+    expect(reloadToMock).toHaveBeenCalledWith('/login')
+  })
+
+  it('stays signed in, and says so, when the server cannot end the session', async () => {
+    // Only the server clears the sign-in cookie: reloading anyway would
+    // sign the same account back in on the next page.
+    refreshRequestMock.mockResolvedValueOnce(session('u-3'))
+    logoutRequestMock.mockRejectedValueOnce(Object.assign(new Error('Bad Gateway'), { status: 502 }))
+    renderProvider()
+    await waitFor(() => expect(lastState?.isAuthenticated).toBe(true))
+    await act(async () => {
+      await expect(lastState!.logout()).rejects.toThrow()
+    })
+    expect(reloadToMock).not.toHaveBeenCalled()
+    expect(lastState?.isAuthenticated).toBe(true)
+    expect(bridge!.getAccessToken()).toBe('access-u-3')
+  })
+
+  it('a session the server already ended counts as signed out', async () => {
+    refreshRequestMock.mockResolvedValueOnce(session('u-3'))
+    logoutRequestMock.mockRejectedValueOnce(Object.assign(new Error('Unauthorized'), { status: 401 }))
+    renderProvider()
+    await waitFor(() => expect(lastState?.isAuthenticated).toBe(true))
+    await act(async () => {
+      await lastState!.logout()
+    })
+    expect(reloadToMock).toHaveBeenCalledWith('/login')
+  })
+
+  it('switching account lands on the sign-in screen that asks for a passkey at once', async () => {
+    refreshRequestMock.mockResolvedValueOnce(session('u-3'))
+    logoutRequestMock.mockResolvedValueOnce(undefined)
+    renderProvider()
+    await waitFor(() => expect(lastState?.isAuthenticated).toBe(true))
+    await act(async () => {
+      await lastState!.logout({ switchAccount: true })
+    })
+    expect(reloadToMock).toHaveBeenCalledWith('/login?switch=1')
+  })
+
+  it('a tab leaves for the sign-in screen when another tab signs out', async () => {
+    refreshRequestMock.mockResolvedValueOnce(session('u-9'))
+    renderProvider()
+    await waitFor(() => expect(lastState?.isAuthenticated).toBe(true))
+    const otherTab = new BroadcastChannel('devotion-auth-session')
     try {
-      renderProvider()
-      await waitFor(() => {
-        expect(lastState?.isAuthenticated).toBe(true)
-      })
-      await act(async () => {
-        await lastState!.logout()
-      })
-      expect(lastState?.user).toBeNull()
-      expect(eventSpy).toHaveBeenCalled()
+      otherTab.postMessage({ type: 'signed-out' })
+      await waitFor(() => expect(reloadToMock).toHaveBeenCalledWith('/login'))
     } finally {
-      window.removeEventListener('auth-redirect-to-login', eventSpy)
+      otherTab.close()
     }
+  })
+
+  it('a renewal that answers with another account starts over instead of adopting it', async () => {
+    refreshRequestMock.mockResolvedValueOnce(session('u-a'))
+    renderProvider()
+    await waitFor(() => expect(lastState?.isAuthenticated).toBe(true))
+    refreshRequestMock.mockResolvedValueOnce(session('u-b'))
+    await act(async () => {
+      await bridge!.refresh()
+    })
+    expect(lastState?.user?.id).not.toBe('u-b')
+    expect(bridge!.getAccessToken()).toBeNull()
+    expect(reloadToMock).toHaveBeenCalledWith('/')
   })
 
   it('access token is never written to localStorage', async () => {

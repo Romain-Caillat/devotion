@@ -95,6 +95,24 @@ pub struct AuthState {
 pub struct UserPublic {
     pub id: Uuid,
     pub email: String,
+    /// The name the household knows the person by; `None` for the
+    /// original owner, created before names existed.
+    pub name: Option<String>,
+}
+
+/// Who a freshly issued session belongs to, as the sign-in responses
+/// show it. `None` when no such user exists.
+pub async fn user_public(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+) -> Result<Option<UserPublic>, AppError> {
+    let row: Option<(String, Option<String>)> =
+        sqlx::query_as("SELECT email, name FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(conn)
+            .await
+            .map_err(|e| AppError::internal("user lookup", e))?;
+    Ok(row.map(|(email, name)| UserPublic { id: user_id, email, name }))
 }
 
 #[derive(Debug, Serialize)]
@@ -209,11 +227,8 @@ pub async fn open_session(
         .begin()
         .await
         .map_err(|e| AppError::internal("begin tx", e))?;
-    let email: String = sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
-        .bind(user_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| AppError::internal("user lookup", e))?
+    let user = user_public(&mut tx, user_id)
+        .await?
         .ok_or_else(|| AppError::NotFound("No such user".into()))?;
     let (access_token, refresh_token, access_expires_at, refresh_expires_at) =
         issue_session(&mut tx, hmac_key, user_id, device_id).await?;
@@ -221,7 +236,7 @@ pub async fn open_session(
         .await
         .map_err(|e| AppError::internal("commit tx", e))?;
     Ok(LoginOutput {
-        user: UserPublic { id: user_id, email },
+        user,
         access_token,
         refresh_token,
         access_expires_at,
@@ -309,22 +324,17 @@ pub async fn refresh(
             .map_err(|e| AppError::InternalError(format!("touch device: {e}")))?;
     }
 
-    // Resolve user email for the response.
-    let user_email: (String,) = sqlx::query_as("SELECT email FROM users WHERE id = $1")
-        .bind(user_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| AppError::InternalError(format!("user lookup: {e}")))?;
+    // Resolve who the session belongs to, for the response.
+    let user = user_public(&mut tx, user_id)
+        .await?
+        .ok_or_else(|| AppError::InternalError("user lookup: no such user".into()))?;
 
     tx.commit()
         .await
         .map_err(|e| AppError::InternalError(format!("commit tx: {e}")))?;
 
     Ok(LoginOutput {
-        user: UserPublic {
-            id: user_id,
-            email: user_email.0,
-        },
+        user,
         access_token,
         refresh_token: new_refresh_token,
         access_expires_at,

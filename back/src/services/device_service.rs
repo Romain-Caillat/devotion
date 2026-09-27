@@ -30,7 +30,7 @@ use crate::db;
 use crate::db::devices::DeviceRow;
 use crate::error::AppError;
 use crate::services::auth::{
-    self, CallerIdentity, DeviceLevel, LoginOutput, SubjectType, UserPublic, hmac_token,
+    self, CallerIdentity, DeviceLevel, LoginOutput, SubjectType, hmac_token,
     random_token,
 };
 use crate::services::permission_service::{self, PermissionGraph, Relation};
@@ -364,13 +364,11 @@ async fn issue_credential_in_tx(
         LEVEL_TRUSTED => {
             let (access_token, refresh_token, access_expires_at, refresh_expires_at) =
                 auth::issue_session(tx, hmac_key, row.owner_id, Some(row.id)).await?;
-            let (email,): (String,) = sqlx::query_as("SELECT email FROM users WHERE id = $1")
-                .bind(row.owner_id)
-                .fetch_one(&mut **tx)
-                .await
-                .map_err(|e| AppError::InternalError(format!("user lookup: {e}")))?;
+            let user = auth::user_public(tx, row.owner_id)
+                .await?
+                .ok_or_else(|| AppError::InternalError("user lookup: no such user".into()))?;
             Paired::Trusted(LoginOutput {
-                user: UserPublic { id: row.owner_id, email },
+                user,
                 access_token,
                 refresh_token,
                 access_expires_at,
