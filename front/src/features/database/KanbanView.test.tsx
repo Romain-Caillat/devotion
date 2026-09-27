@@ -375,6 +375,15 @@ describe('KanbanView card menu', () => {
     )
   })
 
+  it('Shift+F10 on the focused card opens it without picking the card up', async () => {
+    const card = await renderBoard()
+    card.focus()
+    fireEvent.keyDown(card, { key: 'F10', code: 'F10', shiftKey: true })
+    const menu = await screen.findByRole('menu')
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true))
+    expect(status()).not.toContain('Picked up')
+  })
+
   it('a still hold opens the menu and puts the lifted card back', async () => {
     const card = await renderBoard()
     vi.useFakeTimers()
