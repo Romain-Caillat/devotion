@@ -162,6 +162,17 @@ chiffrement), prévu mais pas appliqué par `access/enforce-device-scope`.
 
 **Origine** — `epics.md` Story 4.7 · `MEMORY.md` (report « niveaux de chiffrement »)
 
+**Décisions**
+- 27 sept. 2026 — Le zéro-connaissance porte sur des **champs marqués
+  secrets** (passeport, IBAN, codes, notes médicales), déchiffrés sur
+  l'appareil après Face ID ou YubiKey. Titres et dates restent lisibles
+  par le serveur.
+- Récupération après perte de tous les appareils et de la YubiKey :
+  voir `docs/zero-knowledge-recovery.md`, le mémo sur la récupération
+  des champs secrets. Piste recommandée : moitié serveur plus un proche
+  du foyer, 72 h d'attente avec alertes et annulation, clé papier
+  facultative. **En attente du choix du propriétaire.**
+
 ---
 
 ## Épic `global-query`
