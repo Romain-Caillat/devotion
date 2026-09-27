@@ -41,7 +41,7 @@ import {
   type HouseholdGroupOutput,
   type UserSummary,
 } from '@/lib/api'
-import { apiErrorMessage } from '@/lib/errorMessages'
+import { errorText } from '@/features/settings/errorText'
 import { formatRelativeTime } from '@/lib/format'
 import type { PermissionTuple, Relation, ShareLink } from '@/lib/types'
 
@@ -174,7 +174,7 @@ export function ShareDialog({
       toast.success(t('link.created', { when: relative(out.expiresAt) }))
       refetchShareLinks()
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'permissions') ?? t('link.createFailed'))
+      toast.error(errorText(err, 'permissions', t('link.createFailed')))
     } finally {
       setLinkLoading(false)
     }
@@ -195,7 +195,7 @@ export function ShareDialog({
       setPendingLinkRevoke(null)
       refetchShareLinks()
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'permissions') ?? t('link.revokeFailed'))
+      toast.error(errorText(err, 'permissions', t('link.revokeFailed')))
     } finally {
       setLinkRevokeLoading(false)
     }
@@ -214,7 +214,7 @@ export function ShareDialog({
       toast.success(t('household.shared', { name: HOUSEHOLD_NAME, role: roleName('editor', t) }))
       void refetch()
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'permissions') ?? t('household.failed'))
+      toast.error(errorText(err, 'permissions', t('household.failed')))
     } finally {
       setHouseholdLoading(false)
     }
@@ -238,7 +238,7 @@ export function ShareDialog({
       setGrantUserId('')
       void refetch()
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'permissions') ?? t('people.failed'))
+      toast.error(errorText(err, 'permissions', t('people.failed')))
     } finally {
       setGrantLoading(false)
     }
@@ -253,7 +253,7 @@ export function ShareDialog({
       setPendingRevoke(null)
       void refetch()
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'permissions') ?? t('access.removeFailed'))
+      toast.error(errorText(err, 'permissions', t('access.removeFailed')))
     } finally {
       setRevokeLoading(false)
     }

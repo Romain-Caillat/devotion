@@ -12,7 +12,7 @@ import {
   type CreatedAppPassword,
 } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
-import { apiErrorMessage } from '@/lib/errorMessages'
+import { errorText } from '@/features/settings/errorText'
 import { formatDate } from '@/lib/format'
 
 /** The CalDAV address calendar apps connect to (same origin as the app). */
@@ -100,7 +100,7 @@ export function CalendarAppsPanel() {
         if (!cancelled) setPasswords(list)
       })
       .catch((error) => {
-        if (!cancelled) toast.error(apiErrorMessage(error, 'calendarApps') ?? t('panel.loadFailed'))
+        if (!cancelled) toast.error(errorText(error, 'calendarApps', t('panel.loadFailed')))
       })
     return () => {
       cancelled = true
@@ -118,7 +118,7 @@ export function CalendarAppsPanel() {
       setPasswords((prev) => [minted, ...(prev ?? [])])
       setName('')
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'calendarApps') ?? t('panel.createFailed'))
+      toast.error(errorText(error, 'calendarApps', t('panel.createFailed')))
     } finally {
       setBusy(false)
     }
@@ -130,7 +130,7 @@ export function CalendarAppsPanel() {
       setPasswords((prev) => (prev ?? []).filter((p) => p.id !== id))
       if (created?.id === id) setCreated(null)
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'calendarApps') ?? t('panel.revokeFailed'))
+      toast.error(errorText(error, 'calendarApps', t('panel.revokeFailed')))
     }
   }
 

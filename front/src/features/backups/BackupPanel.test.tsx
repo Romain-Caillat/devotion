@@ -5,7 +5,9 @@ import { BackupPanel } from './BackupPanel'
 import { BackupStatusIndicator } from './BackupStatusIndicator'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
-  ApiError: (await importOriginal<typeof import('@/lib/api')>()).ApiError,
+  ...(({ ApiError, tooManyAttemptsMessage }) => ({ ApiError, tooManyAttemptsMessage }))(
+    await importOriginal<typeof import('@/lib/api')>(),
+  ),
   getBackupStatus: vi.fn(),
 }))
 

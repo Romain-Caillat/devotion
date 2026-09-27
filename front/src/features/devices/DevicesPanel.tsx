@@ -26,7 +26,7 @@ import {
   type DevicePairing,
 } from '@/lib/api'
 import type { Block } from '@/lib/types'
-import { apiErrorMessage } from '@/lib/errorMessages'
+import { errorText } from '@/features/settings/errorText'
 import { formatRelativeTime } from '@/lib/format'
 import { SettingsItemRow } from '@/features/settings/SettingsItemRow'
 import { DeviceScopeFields, EMPTY_SCOPE, scopeInput, scopeIsSet, type DeviceScope } from './DeviceScopeFields'
@@ -71,7 +71,7 @@ export function DevicesPanel({ pages }: DevicesPanelProps) {
         setDevices(d)
         setLoadError(null)
       })
-      .catch((e) => setLoadError(apiErrorMessage(e, 'devices') ?? t('list.loadFailed')))
+      .catch((e) => setLoadError(errorText(e, 'devices', t('list.loadFailed'))))
   }, [t])
   useEffect(refresh, [refresh])
 
@@ -84,7 +84,7 @@ export function DevicesPanel({ pages }: DevicesPanelProps) {
       setPendingRevoke(null)
       refresh()
     } catch (e) {
-      toast.error(apiErrorMessage(e, 'devices') ?? t('revoke.failed'))
+      toast.error(errorText(e, 'devices', t('revoke.failed')))
     } finally {
       setRevoking(false)
     }
@@ -217,7 +217,7 @@ function DeviceRow({
       onRenamed()
       return true
     } catch (e) {
-      toast.error(apiErrorMessage(e, 'devices') ?? t('row.renameFailed'))
+      toast.error(errorText(e, 'devices', t('row.renameFailed')))
       return false
     }
   }
@@ -227,7 +227,7 @@ function DeviceRow({
     try {
       onNewLink(await renewDevicePairing(device.id))
     } catch (e) {
-      toast.error(apiErrorMessage(e, 'devices') ?? t('row.newLinkFailed'))
+      toast.error(errorText(e, 'devices', t('row.newLinkFailed')))
     } finally {
       setBusy(false)
     }
@@ -285,7 +285,7 @@ function AddDeviceForm({
       )
       onCreated(pairing)
     } catch (e) {
-      setError(apiErrorMessage(e, 'devices') ?? t('add.failed'))
+      setError(errorText(e, 'devices', t('add.failed')))
     } finally {
       setBusy(false)
     }

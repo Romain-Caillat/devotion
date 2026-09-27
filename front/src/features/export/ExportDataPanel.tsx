@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { Trans, useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { downloadDataExport } from '@/lib/api'
-import { apiErrorMessage } from '@/lib/errorMessages'
+import { errorText } from '@/features/settings/errorText'
 
 /** Hand the browser a file to save. */
 function saveBlob(blob: Blob, fileName: string) {
@@ -40,7 +40,7 @@ export function ExportDataPanel() {
         toast.success(t('panel.downloaded'))
       }
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'export') ?? t('panel.failed'))
+      toast.error(errorText(error, 'export', t('panel.failed')))
     } finally {
       setBusy(false)
     }

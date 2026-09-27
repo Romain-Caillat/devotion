@@ -6,7 +6,7 @@ import {
   rebuildSemanticIndex,
   type SemanticIndexStatus,
 } from '@/lib/api'
-import { apiErrorMessage } from '@/lib/errorMessages'
+import { errorText } from '@/features/settings/errorText'
 import { formatDateTime } from '@/lib/format'
 
 const POLL_MS = 1000
@@ -28,7 +28,7 @@ export function RebuildIndexPanel() {
     let cancelled = false
     getSemanticIndexStatus()
       .then((s) => !cancelled && setStatus(s))
-      .catch((e) => !cancelled && setError(apiErrorMessage(e, 'semanticIndex') ?? t('panel.statusFailed')))
+      .catch((e) => !cancelled && setError(errorText(e, 'semanticIndex', t('panel.statusFailed'))))
     return () => {
       cancelled = true
     }
@@ -42,7 +42,7 @@ export function RebuildIndexPanel() {
     const timer = setTimeout(() => {
       getSemanticIndexStatus()
         .then((s) => !cancelled && setStatus(s))
-        .catch((e) => !cancelled && setError(apiErrorMessage(e, 'semanticIndex') ?? t('panel.progressFailed')))
+        .catch((e) => !cancelled && setError(errorText(e, 'semanticIndex', t('panel.progressFailed'))))
     }, POLL_MS)
     return () => {
       cancelled = true
@@ -55,7 +55,7 @@ export function RebuildIndexPanel() {
     try {
       setStatus(await rebuildSemanticIndex())
     } catch (e) {
-      setError(apiErrorMessage(e, 'semanticIndex') ?? t('panel.startFailed'))
+      setError(errorText(e, 'semanticIndex', t('panel.startFailed')))
     }
   }
 

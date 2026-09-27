@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, CloudCheck, CloudOff } from 'lucide-react'
 import { getBackupStatus, type BackupStatus } from '@/lib/api'
 import { useTranslation } from 'react-i18next'
-import { apiErrorMessage } from '@/lib/errorMessages'
+import { errorText } from '@/features/settings/errorText'
 import { describeBackup, TONE_CLASS } from './BackupStatusIndicator'
 
 const REFRESH_MS = 60 * 1000
@@ -22,7 +22,7 @@ export function BackupPanel() {
           setStatus(s)
           setError(null)
         })
-        .catch((e) => !cancelled && setError(apiErrorMessage(e, 'backups') ?? t('panel.loadFailed')))
+        .catch((e) => !cancelled && setError(errorText(e, 'backups', t('panel.loadFailed'))))
     load()
     const timer = setInterval(load, REFRESH_MS)
     return () => {

@@ -13,7 +13,7 @@ import {
   type ImportReport,
   type ImportTreeNode,
 } from '@/lib/api'
-import { apiErrorMessage } from '@/lib/errorMessages'
+import { errorText } from '@/features/settings/errorText'
 
 type Choice = ImportColumnType | 'skip'
 
@@ -152,7 +152,7 @@ export function ImportDataPanel() {
       setPreview(p)
       setChoices(choicesFrom(p))
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'import') ?? t('panel.cannotImport'))
+      toast.error(errorText(error, 'import', t('panel.cannotImport')))
       setFile(null)
     } finally {
       setBusy(null)
@@ -168,7 +168,7 @@ export function ImportDataPanel() {
       const total = r.created.pages + r.created.databases + r.created.entries
       toast.success(total > 0 ? t('panel.finished') : t('panel.nothingNew'))
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'import') ?? t('panel.failed'))
+      toast.error(errorText(error, 'import', t('panel.failed')))
     } finally {
       setBusy(null)
     }

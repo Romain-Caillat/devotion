@@ -24,7 +24,7 @@ import {
 } from '@/lib/api'
 import { SettingsItemRow } from '@/features/settings/SettingsItemRow'
 import { passkeyErrorMessage } from '@/lib/passkeyErrors'
-import { apiErrorMessage } from '@/lib/errorMessages'
+import { errorText } from '@/features/settings/errorText'
 import { formatDate } from '@/lib/format'
 import { createPasskey, getPasskey, passkeysSupported } from '@/lib/webauthn'
 
@@ -55,7 +55,7 @@ export function PasskeysPanel() {
         setPasskeys(list)
         setLoadError(null)
       })
-      .catch((e) => setLoadError(apiErrorMessage(e, 'auth') ?? t('passkeys.loadFailed')))
+      .catch((e) => setLoadError(errorText(e, 'auth', t('passkeys.loadFailed'))))
   }, [t])
   useEffect(refresh, [refresh])
 

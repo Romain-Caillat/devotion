@@ -4,7 +4,9 @@ import { getSemanticIndexStatus, rebuildSemanticIndex, type SemanticIndexStatus 
 import { RebuildIndexPanel } from './RebuildIndexPanel'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
-  ApiError: (await importOriginal<typeof import('@/lib/api')>()).ApiError,
+  ...(({ ApiError, tooManyAttemptsMessage }) => ({ ApiError, tooManyAttemptsMessage }))(
+    await importOriginal<typeof import('@/lib/api')>(),
+  ),
   getSemanticIndexStatus: vi.fn(),
   rebuildSemanticIndex: vi.fn(),
 }))

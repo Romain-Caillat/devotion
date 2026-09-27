@@ -4,7 +4,9 @@ import { createAppPassword, listAppPasswords, revokeAppPassword } from '@/lib/ap
 import { CalendarAppsPanel } from './CalendarAppsPanel'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
-  ApiError: (await importOriginal<typeof import('@/lib/api')>()).ApiError,
+  ...(({ ApiError, tooManyAttemptsMessage }) => ({ ApiError, tooManyAttemptsMessage }))(
+    await importOriginal<typeof import('@/lib/api')>(),
+  ),
   listAppPasswords: vi.fn(),
   createAppPassword: vi.fn(),
   revokeAppPassword: vi.fn(),

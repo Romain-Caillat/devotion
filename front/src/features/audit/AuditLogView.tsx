@@ -9,7 +9,7 @@ import {
   type AuditFilters,
   type UserSummary,
 } from '@/lib/api'
-import { apiErrorMessage } from '@/lib/errorMessages'
+import { errorText } from '@/features/settings/errorText'
 import { formatDateTime } from '@/lib/format'
 import { CATEGORIES, categoryLabel, describeActor, describeEvent } from './describe'
 
@@ -76,7 +76,7 @@ export function AuditLogView() {
         if (e instanceof ApiError && e.status === 404) {
           setUnavailable(true)
         } else {
-          setError(apiErrorMessage(e, 'audit') ?? t('view.loadFailed'))
+          setError(errorText(e, 'audit', t('view.loadFailed')))
         }
       } finally {
         if (gen === generation.current) setLoading(false)

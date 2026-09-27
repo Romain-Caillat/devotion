@@ -4,7 +4,9 @@ import { downloadDataExport } from '@/lib/api'
 import { ExportDataPanel } from './ExportDataPanel'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
-  ApiError: (await importOriginal<typeof import('@/lib/api')>()).ApiError,
+  ...(({ ApiError, tooManyAttemptsMessage }) => ({ ApiError, tooManyAttemptsMessage }))(
+    await importOriginal<typeof import('@/lib/api')>(),
+  ),
   downloadDataExport: vi.fn(),
 }))
 
