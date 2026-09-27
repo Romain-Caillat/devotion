@@ -536,16 +536,19 @@ export interface NewKeyCopy {
   salt: string
   iv: string
   ct: string
-  stepUp: StepUpProof
 }
 
 export function listKeyCopies(): Promise<KeyCopy[]> {
   return request<KeyCopy[]>('/keys')
 }
 
-/** A passkey copy is bound to the passkey that signed `stepUp`. */
-export function addKeyCopy(copy: NewKeyCopy): Promise<KeyCopy> {
-  return request<KeyCopy>('/keys', { method: 'POST', body: { ...copy } })
+/**
+ * One or two copies (one per level, each its own salt) under one
+ * step-up, stored all or none. Every passkey copy is bound to the passkey
+ * that signed `stepUp`; a card copy replaces the previous card.
+ */
+export function addKeyCopies(copies: NewKeyCopy[], stepUp: StepUpProof): Promise<KeyCopy[]> {
+  return request<KeyCopy[]>('/keys', { method: 'POST', body: { copies, stepUp } })
 }
 
 /** 403 `LAST_KEY_COPY` for the last copy of a level's newest key. */

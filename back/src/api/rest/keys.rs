@@ -4,8 +4,10 @@
 //!
 //! - `GET    /api/keys` → every copy (the client picks the ones its
 //!   passkeys or the paper card can open);
-//! - `POST   /api/keys` → `{ level, keyVersion, keyId, wrapper, alg, salt,
-//!   iv, ct, stepUp }`, the step-up from
+//! - `POST   /api/keys` → `{ copies: [{ level, keyVersion, keyId, wrapper,
+//!   alg, salt, iv, ct }], stepUp }` → the new copies. One or two copies
+//!   (one per level), all bound to the passkey that signed; a card copy
+//!   replaces the previous card. The step-up comes from
 //!   `POST /api/passkeys/step-up { purpose: "manage_keys" }`;
 //! - `DELETE /api/keys/{id}` → `{ stepUp }`.
 
@@ -20,7 +22,7 @@ use uuid::Uuid;
 use super::access::Access;
 use super::response::{created, ok};
 use crate::error::AppError;
-use crate::services::key_service::{self, NewCopy};
+use crate::services::key_service::{self, NewCopies};
 use crate::services::passkey_service::{PasskeyState, StepUpProof};
 
 pub async fn list(State(pool): State<PgPool>, access: Access) -> Result<Response, AppError> {
@@ -32,7 +34,7 @@ pub async fn add(
     State(pool): State<PgPool>,
     Extension(passkeys): Extension<PasskeyState>,
     access: Access,
-    Json(body): Json<NewCopy>,
+    Json(body): Json<NewCopies>,
 ) -> Result<Response, AppError> {
     let user = access.user_id()?;
     Ok(created(key_service::add(&pool, &passkeys, user, body).await?).into_response())

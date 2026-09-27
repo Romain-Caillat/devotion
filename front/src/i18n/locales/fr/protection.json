@@ -86,5 +86,91 @@
     "unavailable": "Ce fichier protégé n'est pas disponible ici.",
     "uploadFailed": "Le fichier protégé n'a pas pu être envoyé.",
     "openFailed": "Le fichier protégé n'a pas pu être ouvert."
+  },
+  "intro": "Les champs Secret s'ouvrent avec Face ID, Touch ID ou l'une de vos clés d'accès. Les champs YubiKey ne s'ouvrent qu'avec une YubiKey. Le serveur ne garde que des copies chiffrées de vos clés.",
+  "prfUnsupported": "Ce navigateur indique qu'il ne sait pas ouvrir les champs protégés avec une clé d'accès. Essayez Safari, Chrome ou l'application installée.",
+  "setup": {
+    "title": "La protection n'est pas encore activée",
+    "body": "L'activer crée vos clés sur cet appareil et les range derrière la clé d'accès que vous toucherez. Vos données ordinaires ne changent pas.",
+    "withDevice": "Activer avec Face ID ou Touch ID",
+    "withYubikey": "Activer avec une YubiKey",
+    "browserYubikey": "Dans le navigateur, une YubiKey ne reçoit que la clé des champs Secret. Celle des champs YubiKey se crée dans l'application installée.",
+    "waiting": "Touchez votre clé d'accès…",
+    "done": "Protection activée. Vos champs Secret sont ouverts pour 15 minutes.",
+    "failed": "La protection n'a pas pu être activée."
+  },
+  "status": {
+    "ariaLabel": "Ce qui ouvre vos champs protégés",
+    "opensBoth": "Ouvre les champs Secret et YubiKey",
+    "opensSecret": "Ouvre les champs Secret",
+    "opensNothing": "N'ouvre pas encore les champs protégés",
+    "card": "Carte de récupération",
+    "cardCreated": "Créée le {{date}} · ouvre les champs Secret",
+    "noCard": "Pas encore de carte",
+    "loadFailed": "Impossible de charger l'état de la protection."
+  },
+  "warnings": {
+    "noCard": "Sans carte de récupération, perdre tous vos appareils et vos YubiKeys, c'est perdre vos champs Secret.",
+    "oneYubikey": "Une seule YubiKey ouvre vos champs YubiKey. Sans YubiKey de secours, la perdre, c'est perdre ces champs.",
+    "noYubikeyLevel": "Les champs YubiKey ne sont pas encore prêts : ajoutez une YubiKey depuis l'application installée.",
+    "noYubikeyLevelApp": "Les champs YubiKey ne sont pas encore prêts : ajoutez une YubiKey pour les activer."
+  },
+  "check": {
+    "button": "Tester le déverrouillage",
+    "done": "Champs Secret ouverts pour 15 minutes sur cet appareil.",
+    "failed": "Le déverrouillage n'a pas abouti."
+  },
+  "backup": {
+    "button": "Ajouter une YubiKey de secours",
+    "title": "YubiKey de secours",
+    "advice": "Rangez-la hors de la maison : chez un proche, au bureau, dans un coffre. C'est une copie complète, elle ouvre tout ce qu'ouvre la première.",
+    "steps": "Touchez d'abord une clé d'accès qui ouvre déjà vos champs, puis la nouvelle YubiKey, deux fois.",
+    "browser": "Dans le navigateur, elle ne reçoit que la clé des champs Secret. Refaites l'ajout depuis l'application installée pour les champs YubiKey.",
+    "nameLabel": "Nom de la YubiKey",
+    "namePlaceholder": "YubiKey de secours",
+    "submit": "Ajouter",
+    "waiting": "Touchez vos clés…",
+    "done": "« {{name}} » ouvre maintenant vos champs protégés. Rangez-la hors de la maison.",
+    "failed": "La YubiKey n'a pas pu être ajoutée."
+  },
+  "grant": {
+    "button": "Autoriser une clé d'accès",
+    "title": "Autoriser une clé d'accès",
+    "intro": "Sur un nouvel appareil, sa clé d'accès n'ouvre pas encore vos champs protégés. Ouvrez-les une fois avec une autre clé d'accès ou avec la carte, puis touchez la clé à autoriser. Si cet appareil n'a pas encore de clé d'accès, ajoutez-la d'abord dans Clés d'accès.",
+    "sourceLabel": "Ouvrir avec",
+    "sourcePasskey": "Une autre clé d'accès (YubiKey, téléphone)",
+    "sourceCard": "La carte de récupération",
+    "wordsLabel": "Les 24 mots de la carte",
+    "wordsHint": "Dans l'ordre, séparés par des espaces.",
+    "targetLabel": "Clé à autoriser",
+    "targetDevice": "La clé de cet appareil (Face ID, Touch ID)",
+    "targetYubikey": "Une YubiKey déjà enregistrée",
+    "submit": "Autoriser",
+    "waiting": "Touchez vos clés…",
+    "done": "Cette clé d'accès ouvre maintenant vos champs protégés.",
+    "failed": "La clé d'accès n'a pas pu être autorisée."
+  },
+  "card": {
+    "create": "Créer la carte de récupération",
+    "regenerate": "Refaire la carte de récupération",
+    "title": "Carte de récupération",
+    "intro": "24 mots, affichés une seule fois. Ils rouvrent vos champs Secret si vous perdez tous vos appareils. Ils n'ouvrent pas les champs YubiKey.",
+    "regenerateWarning": "La nouvelle carte remplace l'ancienne : les anciens mots n'ouvriront plus rien.",
+    "keepSafe": "Imprimez-la ou recopiez-la à la main, et rangez-la en lieu sûr, loin de vos appareils. Ne la photographiez pas.",
+    "generate": "Afficher les mots",
+    "wordsAriaLabel": "Les 24 mots de la carte",
+    "print": "Imprimer",
+    "written": "J'ai imprimé ou recopié ces mots",
+    "next": "Continuer",
+    "confirmIntro": "Pour vérifier la carte, tapez les mots demandés.",
+    "wordN": "Mot n° {{n}}",
+    "save": "Vérifier et enregistrer",
+    "saving": "Préparation de la carte, puis touchez votre clé d'accès…",
+    "mismatch": "Un mot ne correspond pas. Vérifiez votre carte.",
+    "done": "Carte de récupération enregistrée.",
+    "failed": "La carte n'a pas pu être enregistrée. Rien n'a changé.",
+    "printTitle": "Devotion — carte de récupération",
+    "printBody": "Ces 24 mots rouvrent vos champs Secret. Gardez cette carte en lieu sûr. Une nouvelle carte annule celle-ci.",
+    "printDate": "Créée le {{date}}"
   }
 }

@@ -13,14 +13,17 @@ const RAW = new Uint8Array(32).fill(7)
 
 const mocks = vi.hoisted(() => ({
   unlockWithPasskey: vi.fn(),
-  addPasskeyCopy: vi.fn(),
+  createLevelKey: vi.fn(),
   listKeyCopies: vi.fn(),
   toast: { error: vi.fn(), success: vi.fn(), message: vi.fn() },
 }))
 vi.mock('@/lib/crypto/unlock', async (orig) => ({
   ...(await orig<typeof import('@/lib/crypto/unlock')>()),
   unlockWithPasskey: mocks.unlockWithPasskey,
-  addPasskeyCopy: mocks.addPasskeyCopy,
+}))
+vi.mock('@/lib/crypto/enrol', async (orig) => ({
+  ...(await orig<typeof import('@/lib/crypto/enrol')>()),
+  createLevelKey: mocks.createLevelKey,
 }))
 vi.mock('@/lib/api', async (orig) => ({
   ...(await orig<typeof import('@/lib/api')>()),
@@ -46,7 +49,7 @@ beforeEach(() => {
   mocks.unlockWithPasskey.mockReset().mockImplementation(async (level: 'secret' | 'yubikey') => {
     await unlockSession.unlock(level, new Uint8Array(RAW), 1)
   })
-  mocks.addPasskeyCopy.mockReset()
+  mocks.createLevelKey.mockReset()
   mocks.listKeyCopies.mockReset().mockResolvedValue([secretCopy])
   Object.values(mocks.toast).forEach((f) => f.mockReset())
 })
@@ -196,10 +199,11 @@ describe('ProtectDialog', () => {
     const { CryptoError } = await import('@/lib/crypto/errors')
     mocks.unlockWithPasskey.mockRejectedValue(new CryptoError('NO_KEY_COPY'))
     let wrapped: Uint8Array | null = null
-    mocks.addPasskeyCopy.mockImplementation(async (level: string, raw: Uint8Array, kv: number, kind: string) => {
-      expect([level, kv, kind]).toEqual(['secret', 1, 'platform'])
+    mocks.createLevelKey.mockImplementation(async (level: 'secret' | 'yubikey') => {
+      expect(level).toBe('secret')
+      const raw = crypto.getRandomValues(new Uint8Array(32))
       wrapped = new Uint8Array(raw)
-      return {}
+      await unlockSession.unlock(level, raw, 1)
     })
     const onSealed = vi.fn()
     render(<ProtectDialog open onOpenChange={vi.fn()} type="date" onSealed={onSealed} />)

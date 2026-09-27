@@ -807,12 +807,57 @@ données du serveur).
   son indice ; glisser une fiche dont la date est protégée ne fait
   rien, pour ne jamais la réécrire en clair.
 
-**Reste** — La carte papier imprimée et vérifiée, et le parcours
-« nouvel appareil » (étape 5). Rendre ordinaire une valeur protégée
-(il faut la déchiffrer puis la réécrire). Protéger un fichier déjà
-joint en clair (il faut le renvoyer chiffré et effacer l'ancien). Le
-lien « Ouvrir dans l'application » n'ouvre rien : l'application n'a pas
-encore d'adresse à elle, il explique seulement. La copie de la clé Secret derrière la biométrie propre
+✅ Livré le 27 septembre 2026, sur une autre branche : les écrans
+d'inscription et de récupération (étape 5), dans Réglages, section
+« Protection des données ».
+- **Activer la protection** avec Face ID ou Touch ID, ou avec une
+  YubiKey. Un seul geste : les clés sont créées sur l'appareil et rangées
+  derrière la clé d'accès touchée, et les champs Secret restent ouverts
+  15 minutes. Un navigateur qui annonce ne pas savoir le faire est signalé
+  d'emblée ; une clé d'accès qui ne le sait pas est expliquée, et rien
+  n'est enregistré.
+- **État** : pour chaque clé d'accès, ce qu'elle ouvre (Secret, YubiKey,
+  ou rien encore), et la date de la carte. Deux avertissements : pas de
+  carte, une seule YubiKey.
+- **YubiKey de secours** : trois gestes (une clé qui ouvre déjà, la
+  nouvelle YubiKey pour l'inscrire, puis pour recevoir les clés), avec le
+  conseil de la ranger hors de la maison. La fenêtre ne propose que la
+  nouvelle YubiKey au dernier geste. Une YubiKey sans PRF n'est pas
+  inscrite.
+- **Carte de récupération** : 24 mots affichés une fois, imprimables,
+  trois mots à retaper avant tout enregistrement, puis un seul geste. Une
+  nouvelle carte remplace l'ancienne, dont les mots n'ouvrent plus rien.
+  Les mots ne quittent pas la fenêtre et s'effacent à sa fermeture.
+- **Nouvel appareil** (« Autoriser une clé d'accès ») : ouvrir une fois
+  avec une autre clé d'accès, ou avec la carte, puis toucher la clé de
+  l'appareil. Une faute de frappe dans les mots est signalée avant tout
+  geste.
+- Côté serveur, une copie ajoutée passe désormais par lots d'une ou deux
+  (une par niveau, chacune son sel), sous un seul geste, tout ou rien :
+  c'est ce qui permet à une YubiKey de recevoir les deux clés d'une
+  touche.
+- Tests : serveur (lots, sel partagé refusé, lot refusé en entier, carte
+  remplacée), appareil (parcours complets sur le vrai chiffrement, avec
+  des clés d'accès simulées : activation, carte puis nouvel appareil,
+  YubiKey de secours, absence de PRF), écran (état, activation refusée
+  faute de PRF, carte enregistrée seulement après les trois mots).
+
+⚠️ Écart assumé : dans le navigateur, la clé des champs YubiKey n'existe
+jamais. L'activation et la YubiKey de secours y couvrent les champs
+Secret seulement ; les champs YubiKey s'activent depuis l'application
+installée, en y ajoutant une YubiKey.
+
+🔴 NON MESURÉ : l'impression de la carte dans la fenêtre de l'application
+Mac ; les écrans n'ont pas été vus dans un vrai navigateur ; une vraie
+YubiKey qui rend deux sorties PRF d'une touche.
+
+**Reste** — Rendre ordinaire une valeur protégée (il faut la
+déchiffrer puis la réécrire). Protéger un fichier déjà joint en clair
+(il faut le renvoyer chiffré et effacer l'ancien). Le lien « Ouvrir dans
+l'application » n'ouvre rien : l'application n'a pas encore d'adresse à
+elle, il explique seulement. Un lien vers « Autoriser une clé d'accès »
+depuis le déverrouillage quand aucune clé de l'appareil n'ouvre les
+champs. La copie de la clé Secret derrière la biométrie propre
 à chaque appareil (Secure Enclave, Keystore) et sa transmission à un
 nouvel appareil lors de son autorisation, qui demandent du code natif.
 Le journal d'audit des copies ajoutées et retirées. Garder à

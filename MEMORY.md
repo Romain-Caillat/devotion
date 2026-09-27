@@ -252,6 +252,12 @@ bytes. Three rules follow, each silent when broken:
 - A passkey copy is bound to the passkey that signed the `manage_keys`
   step-up, never to an id in the body. The last copy of a level's newest
   key is never deleted, directly or through its passkey.
+- Two copies in one batch never share a salt: one PRF output must not
+  derive both levels' KEKs. One card at a time: a new card copy replaces
+  the old one in the same transaction.
+- Re-wrapping opens the raw key inside the flow and wipes it in `finally`
+  (`lib/crypto/enrol.ts`); never make the session's keys extractable to
+  "save a gesture", and never hold raw keys or card words in storage.
 - A cell turning protected erases its clear values from history in the
   same transaction; raising a column erases the trash's too. Backups keep
   them until they expire.
@@ -613,9 +619,10 @@ Cross-cutting work consciously postponed, with the reason. These are
   cursor. GraphQL collection entries and household-sized admin lists
   (devices, users, permissions, share tokens, app passwords) are still
   unbounded.
-- **Encryption levels** — key management, the server data model and
-  the protection, unlock and copy screens are built (see "Protected
-  values" above); the recovery card screens are not. The per-block `encryption_tier` column
+- **Encryption levels** — key management, the server data model, the
+  protection, unlock and copy screens, and the set-up and recovery
+  screens (Settings, "Data protection") are built (see "Protected
+  values" above). The per-block `encryption_tier` column
   predates the decision, is read by nothing, and is still to be removed
   (`access/enforce-encryption-tiers`).
 - **Accessibility auditing** — no axe-core in the suite. Adding the

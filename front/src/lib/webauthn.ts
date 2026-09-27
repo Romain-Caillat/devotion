@@ -60,7 +60,7 @@ function descriptors(list: unknown): PublicKeyCredentialDescriptor[] | undefined
 /** PRF extension results, as the browser reports them. */
 interface PrfOutputs {
   enabled?: boolean
-  results?: { first?: BufferSource }
+  results?: { first?: BufferSource; second?: BufferSource }
 }
 
 function prfOutputs(cred: PublicKeyCredential): PrfOutputs | undefined {
@@ -69,9 +69,11 @@ function prfOutputs(cred: PublicKeyCredential): PrfOutputs | undefined {
 }
 
 function toBytes(source: BufferSource): Uint8Array<ArrayBuffer> {
-  return source instanceof ArrayBuffer
-    ? new Uint8Array(source.slice(0))
-    : new Uint8Array(source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength) as ArrayBuffer)
+  // `isView`, not `instanceof ArrayBuffer`: a buffer from another realm
+  // (an extension's, a test runner's) fails `instanceof`.
+  return ArrayBuffer.isView(source)
+    ? new Uint8Array(source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength) as ArrayBuffer)
+    : new Uint8Array((source as ArrayBuffer).slice(0))
 }
 
 export interface CreatedPasskey {
@@ -125,6 +127,8 @@ export interface Assertion {
   credentialId: string
   /** The PRF output for the salt asked, or `null` (no PRF on it). */
   prf: Uint8Array<ArrayBuffer> | null
+  /** The PRF output for the `second` salt, when one was asked. */
+  prfSecond: Uint8Array<ArrayBuffer> | null
   /** `platform` (this device's own passkey) or `cross-platform` (a
    *  security key, or a phone reached by QR code); `null` when unknown. */
   attachment: string | null
@@ -151,7 +155,9 @@ export async function getPasskeyDetailed(
   const cred = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null
   if (!cred) throw new PasskeyCancelled()
   const response = cred.response as AuthenticatorAssertionResponse
-  const first = prfOutputs(cred)?.results?.first
+  const results = prfOutputs(cred)?.results
+  const first = results?.first
+  const second = results?.second
   return {
     credential: {
       id: cred.id,
@@ -166,6 +172,7 @@ export async function getPasskeyDetailed(
     },
     credentialId: bufferToBase64url(cred.rawId),
     prf: first ? toBytes(first) : null,
+    prfSecond: second ? toBytes(second) : null,
     attachment: cred.authenticatorAttachment ?? null,
   }
 }

@@ -8,6 +8,7 @@ import type { Block } from '@/lib/types'
 import { useIsMobile } from '@/hooks/use-is-mobile'
 import { scrollIntoStrip } from '@/lib/scrollIntoStrip'
 import { PasskeysPanel } from '@/features/auth/PasskeysPanel'
+import { ProtectionPanel } from '@/features/protection/ProtectionPanel'
 import { DevicesPanel } from '@/features/devices/DevicesPanel'
 import { BackupPanel } from '@/features/backups/BackupPanel'
 import { ImportDataPanel } from '@/features/import/ImportDataPanel'
@@ -63,6 +64,7 @@ export function SettingsView({ pages }: { pages: Block[] }) {
       title: t('groups.account'),
       sections: [
         { id: 'passkeys', title: t('sections.passkeys'), render: () => <PasskeysPanel /> },
+        { id: 'protection', title: t('sections.protection'), render: () => <ProtectionPanel /> },
         { id: 'devices', title: t('sections.devices'), render: () => <DevicesPanel pages={pages} /> },
         { id: 'household', title: t('household:section.title'), render: () => <HouseholdPanel /> },
         { id: 'language', title: t('sections.language'), render: () => <LanguagePicker showHint saveToAccount /> },

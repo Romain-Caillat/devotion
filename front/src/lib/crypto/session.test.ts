@@ -13,11 +13,11 @@ import { copySecret } from './clipboard'
 const apiMock = vi.hoisted(() => ({
   listKeyCopies: vi.fn(),
   stepUpOptions: vi.fn(),
-  addKeyCopy: vi.fn(),
+  addKeyCopies: vi.fn(),
 }))
 vi.mock('../api', () => apiMock)
 
-import { addPasskeyCopy, unlockWithPasskey } from './unlock'
+import { unlockWithPasskey } from './unlock'
 import { stepUpWithPrf, unlockAssertion } from './prf'
 
 const filled = (n: number, v: number) => new Uint8Array(n).fill(v)
@@ -121,7 +121,7 @@ afterEach(() => {
   vi.useRealTimers()
   apiMock.listKeyCopies.mockReset()
   apiMock.stepUpOptions.mockReset()
-  apiMock.addKeyCopy.mockReset()
+  apiMock.addKeyCopies.mockReset()
 })
 
 describe('PRF', () => {
@@ -182,24 +182,6 @@ describe('unlocking from the server copies', () => {
   it('without a copy for this level there is nothing to ask', async () => {
     const { session } = clockSession(true)
     expect(await codeOf(unlockWithPasskey('yubikey', session))).toBe('NO_KEY_COPY')
-  })
-
-  it('the YubiKey key is not wrapped for this device\'s own passkey, nor in a browser', async () => {
-    apiMock.stepUpOptions.mockResolvedValue({ ceremonyId: 'c1', options: { publicKey: { challenge: 'AAE' } } })
-    const get = stubGet({ prf: { results: { first: filled(32, 1).buffer } } }, undefined, 'platform')
-    const app = clockSession(true).session
-    expect(await codeOf(addPasskeyCopy('yubikey', raw, 1, 'security-key', app))).toBe('NOT_A_SECURITY_KEY')
-    expect(get.mock.calls[0][0].publicKey.hints).toEqual(['security-key'])
-    const browser = clockSession(false).session
-    expect(await codeOf(addPasskeyCopy('yubikey', raw, 1, 'security-key', browser))).toBe('YUBIKEY_NEEDS_APP')
-    expect(apiMock.addKeyCopy).not.toHaveBeenCalled()
-  })
-
-  it('adding a copy from a passkey without PRF sends nothing', async () => {
-    apiMock.stepUpOptions.mockResolvedValue({ ceremonyId: 'c1', options: { publicKey: { challenge: 'AAE' } } })
-    stubGet({})
-    expect(await codeOf(addPasskeyCopy('secret', raw, 1, 'platform'))).toBe('PRF_UNAVAILABLE')
-    expect(apiMock.addKeyCopy).not.toHaveBeenCalled()
   })
 })
 

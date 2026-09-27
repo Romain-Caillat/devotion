@@ -4,14 +4,14 @@ import { UnlockSession } from './session'
 
 const mocks = vi.hoisted(() => ({
   unlockWithPasskey: vi.fn(),
-  addPasskeyCopy: vi.fn(),
+  createLevelKey: vi.fn(),
   listKeyCopies: vi.fn(),
 }))
 vi.mock('./unlock', async (orig) => ({
   ...(await orig<typeof import('./unlock')>()),
   unlockWithPasskey: mocks.unlockWithPasskey,
-  addPasskeyCopy: mocks.addPasskeyCopy,
 }))
+vi.mock('./enrol', () => ({ createLevelKey: mocks.createLevelKey }))
 vi.mock('../api', () => ({ listKeyCopies: mocks.listKeyCopies }))
 
 import { CryptoError } from './errors'
@@ -21,7 +21,7 @@ const existing = [{ level: 'secret', keyVersion: 1, wrapper: 'passkey', credenti
 
 beforeEach(() => {
   mocks.unlockWithPasskey.mockReset()
-  mocks.addPasskeyCopy.mockReset()
+  mocks.createLevelKey.mockReset()
   mocks.listKeyCopies.mockReset().mockResolvedValue(existing)
 })
 
@@ -47,7 +47,7 @@ describe('ensureUnlocked', () => {
     mocks.unlockWithPasskey.mockRejectedValue(new CryptoError('NO_KEY_COPY'))
     const err = await ensureUnlocked('secret', { session, create: true }).catch((e: unknown) => e)
     expect(isCryptoError(err, 'NO_KEY_COPY')).toBe(true)
-    expect(mocks.addPasskeyCopy).not.toHaveBeenCalled()
+    expect(mocks.createLevelKey).not.toHaveBeenCalled()
   })
 
   it('refuses YubiKey in the browser without asking for anything', async () => {

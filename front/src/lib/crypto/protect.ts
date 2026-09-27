@@ -9,9 +9,10 @@
 import { listKeyCopies } from '../api'
 import { CryptoError, isCryptoError } from './errors'
 import { type ClearFile, type FileEncryption, decryptFile, encryptFile } from './files'
-import { type Level, generateLevelKey } from './keys'
+import { type Level } from './keys'
 import { type UnlockSession, type UnlockedKey, unlockSession } from './session'
-import { addPasskeyCopy, currentCopies, unlockWithPasskey } from './unlock'
+import { createLevelKey } from './enrol'
+import { currentCopies, unlockWithPasskey } from './unlock'
 import { type Envelope, type RedactedValue, decryptValue, encryptValue, isEnvelope, isRedacted } from './values'
 
 const inflight = new Map<Level, Promise<UnlockedKey>>()
@@ -19,22 +20,6 @@ const inflight = new Map<Level, Promise<UnlockedKey>>()
 /** Whether `level` has a key yet (any wrapped copy of it). */
 export async function levelHasKey(level: Level): Promise<boolean> {
   return currentCopies(await listKeyCopies(), level).length > 0
-}
-
-/**
- * Create `level`'s first key, wrapped for the passkey about to answer,
- * and open the level with it. The only way to open these fields is then
- * that passkey, until a spare copy is added.
- */
-async function createLevelKey(level: Level, session: UnlockSession): Promise<void> {
-  const raw = generateLevelKey()
-  try {
-    // `addPasskeyCopy` leaves `raw` alone; `unlock` wipes it, so it goes last.
-    await addPasskeyCopy(level, raw, 1, level === 'yubikey' ? 'security-key' : 'platform', session)
-    await session.unlock(level, raw, 1)
-  } finally {
-    raw.fill(0)
-  }
 }
 
 /**

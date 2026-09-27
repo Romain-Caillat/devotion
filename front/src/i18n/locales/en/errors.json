@@ -74,6 +74,10 @@
     "NOT_A_SECURITY_KEY": "The key of YubiKey fields can only be stored in a YubiKey.",
     "LOCKED": "Protected fields are locked. Unlock them to continue.",
     "INVALID_RECOVERY_WORDS": "These words are not a valid recovery card. Check each word and their order.",
-    "UNSUPPORTED_ENVELOPE": "This field was protected by a newer version of Devotion. Update the app."
+    "UNSUPPORTED_ENVELOPE": "This field was protected by a newer version of Devotion. Update the app.",
+    "ALREADY_HAS_COPY": "This passkey already opens your protected fields. Nothing changed.",
+    "WRONG_PASSKEY": "That is not the YubiKey you just added. Touch the new YubiKey.",
+    "ALREADY_SET_UP": "Protection is already set up on this account.",
+    "REGISTERED_WITHOUT_KEYS": "The YubiKey is registered but did not receive your keys. Finish with “Give a passkey access”, then “A YubiKey already registered”."
   }
 }

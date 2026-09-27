@@ -13,9 +13,12 @@
 //!   authenticator that can open it.
 //! - `recovery` copies: `K_secret` only, wrapped under Argon2id of the
 //!   paper card's words (`kdf` holds the parameters). The paper card
-//!   never opens YubiKey fields (decided model).
+//!   never opens YubiKey fields (decided model). There is one card at a
+//!   time: a new card copy replaces the old one in the same transaction.
 //!
-//! Adding or removing a copy takes a fresh passkey assertion
+//! Copies are added in batches of one or two under a single step-up, so
+//! one touch of a YubiKey (PRF `first` and `second`, one salt per level)
+//! wraps both keys for it. Adding or removing a copy takes a fresh passkey assertion
 //! (`StepUpPurpose::ManageKeys`): a stolen session alone cannot plant a
 //! copy it could open later, nor delete the copies that open the data.
 //! The last copy of a level's current key cannot be removed: it would
@@ -77,6 +80,7 @@ pub enum Wrapper {
     Recovery { kdf: Kdf },
 }
 
+/// One wrapped copy in a `POST /api/keys` batch.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct NewCopy {
@@ -88,10 +92,22 @@ pub struct NewCopy {
     pub salt: String,
     pub iv: String,
     pub ct: String,
+}
+
+/// Copies added under one step-up. Every passkey copy in it is bound to
+/// the passkey that signed, so one touch of a YubiKey wraps both level
+/// keys for it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct NewCopies {
+    pub copies: Vec<NewCopy>,
     pub step_up: StepUpProof,
 }
 
-#[derive(Debug, Serialize)]
+/// Copies per batch: both levels for one passkey, or one card.
+const MAX_BATCH: usize = 2;
+
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CopyView {
     pub id: Uuid,
@@ -184,71 +200,105 @@ fn validate_shape(c: &NewCopy) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Store a wrapped copy for the caller. The step-up is spent first (a
-/// refused shape costs no gesture: it is checked before).
+/// Batch rules that need no database: 1 or 2 copies, at most one per
+/// level, each with its own salt.
+fn validate_batch(copies: &[NewCopy]) -> Result<(), AppError> {
+    if copies.is_empty() || copies.len() > MAX_BATCH {
+        return Err(AppError::ValidationError(format!("copies must hold 1 to {MAX_BATCH} copies")));
+    }
+    for c in copies {
+        validate_shape(c)?;
+    }
+    for (i, c) in copies.iter().enumerate() {
+        if copies[..i].iter().any(|o| o.level == c.level) {
+            return Err(AppError::ValidationError("at most one copy per level in a batch".into()));
+        }
+        // One PRF output must never derive both levels' wrapping keys.
+        if copies[..i].iter().any(|o| o.salt == c.salt) {
+            return Err(AppError::ValidationError("each copy needs its own salt".into()));
+        }
+    }
+    Ok(())
+}
+
+/// Store wrapped copies for the caller, all or none. The step-up is spent
+/// after the shape checks (a refused shape costs no gesture).
+///
+/// A card copy **replaces** the caller's previous card in the same
+/// transaction: regenerating the card makes the old words open nothing.
 pub async fn add(
     pool: &PgPool,
     passkeys: &PasskeyState,
     user_id: Uuid,
-    copy: NewCopy,
-) -> Result<CopyView, AppError> {
-    validate_shape(&copy)?;
-    let NewCopy { level, key_version, key_id, wrapper, alg, salt, iv, ct, step_up } = copy;
+    batch: NewCopies,
+) -> Result<Vec<CopyView>, AppError> {
+    validate_batch(&batch.copies)?;
+    let NewCopies { copies, step_up } = batch;
     let signer = passkey_service::verify_step_up(pool, passkeys, user_id, StepUpPurpose::ManageKeys, step_up).await?;
-
-    let level_wire = level.as_wire_str();
-    let (wrapper_wire, passkey_id, authenticator, kdf) = match wrapper {
-        Wrapper::Passkey { authenticator } => ("passkey", Some(signer), Some(authenticator.wire()), None),
-        Wrapper::Recovery { kdf } => (
-            "recovery",
-            None,
-            None,
-            Some(serde_json::to_value(kdf).map_err(|e| AppError::internal("serialize kdf", e))?),
-        ),
-    };
 
     let mut tx = pool.begin().await?;
     if !db::lock_user_in_tx(&mut tx, user_id).await? {
         return Err(AppError::NotFound("User not found".into()));
     }
     let existing = db::list_by_user_in_tx(&mut tx, user_id).await?;
-    if existing.len() >= MAX_COPIES {
+    let adds_card = copies.iter().any(|c| matches!(c.wrapper, Wrapper::Recovery { .. }));
+    let old_cards: Vec<Uuid> =
+        if adds_card { existing.iter().filter(|r| r.wrapper == "recovery").map(|r| r.id).collect() } else { Vec::new() };
+    if existing.len() - old_cards.len() + copies.len() > MAX_COPIES {
         return Err(AppError::Forbidden("KEY_COPIES_LIMIT".into()));
     }
-    let same_level: Vec<&WrappedKeyRow> = existing.iter().filter(|r| r.level == level_wire).collect();
-    // One key per version: every copy of a version wraps the same key.
-    if same_level.iter().any(|r| r.key_version == key_version && r.key_id != key_id) {
-        return Err(AppError::Forbidden("KEY_ID_MISMATCH".into()));
+    for c in &copies {
+        let level_wire = c.level.as_wire_str();
+        // One key per version (every copy of a version wraps the same
+        // key), and a key id belongs to one version (a rotation brings a
+        // new key).
+        if existing
+            .iter()
+            .filter(|r| r.level == level_wire)
+            .any(|r| (r.key_version == c.key_version) != (r.key_id == c.key_id))
+        {
+            return Err(AppError::Forbidden("KEY_ID_MISMATCH".into()));
+        }
     }
-    // A key id belongs to one version: a rotation brings a new key.
-    if same_level.iter().any(|r| r.key_version != key_version && r.key_id == key_id) {
-        return Err(AppError::Forbidden("KEY_ID_MISMATCH".into()));
+    for id in &old_cards {
+        db::delete_in_tx(&mut tx, user_id, *id).await?;
     }
-    let id = db::insert_in_tx(
-        &mut tx,
-        &NewWrappedKey {
-            user_id,
-            level: level_wire,
-            key_version,
-            key_id: &key_id,
-            wrapper: wrapper_wire,
-            passkey_id,
-            authenticator,
-            alg: &alg,
-            salt: &salt,
-            kdf: kdf.as_ref(),
-            iv: &iv,
-            ct: &ct,
-        },
-    )
-    .await?
-    .ok_or_else(|| AppError::Forbidden("KEY_COPY_EXISTS".into()))?;
-    tx.commit().await?;
-    list(pool, user_id)
+    let mut ids = Vec::with_capacity(copies.len());
+    for c in copies {
+        let NewCopy { level, key_version, key_id, wrapper, alg, salt, iv, ct } = c;
+        let (wrapper_wire, passkey_id, authenticator, kdf) = match wrapper {
+            Wrapper::Passkey { authenticator } => ("passkey", Some(signer), Some(authenticator.wire()), None),
+            Wrapper::Recovery { kdf } => (
+                "recovery",
+                None,
+                None,
+                Some(serde_json::to_value(kdf).map_err(|e| AppError::internal("serialize kdf", e))?),
+            ),
+        };
+        let id = db::insert_in_tx(
+            &mut tx,
+            &NewWrappedKey {
+                user_id,
+                level: level.as_wire_str(),
+                key_version,
+                key_id: &key_id,
+                wrapper: wrapper_wire,
+                passkey_id,
+                authenticator,
+                alg: &alg,
+                salt: &salt,
+                kdf: kdf.as_ref(),
+                iv: &iv,
+                ct: &ct,
+            },
+        )
         .await?
-        .into_iter()
-        .find(|c| c.id == id)
-        .ok_or_else(|| AppError::internal("new key copy vanished", id))
+        .ok_or_else(|| AppError::Forbidden("KEY_COPY_EXISTS".into()))?;
+        ids.push(id);
+    }
+    tx.commit().await?;
+    let all = list(pool, user_id).await?;
+    Ok(ids.iter().filter_map(|id| all.iter().find(|c| c.id == *id)).cloned().collect())
 }
 
 /// Remove one of the caller's copies. Someone else's id is a 404, like a
