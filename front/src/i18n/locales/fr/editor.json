@@ -93,7 +93,19 @@
   },
   "media": {
     "embedPlaceholder": "Collez le lien à intégrer…",
-    "caption": "Légende"
+    "caption": "Légende",
+    "captionPlaceholder": "Ajoutez une légende…",
+    "addAudio": "Ajouter un fichier audio",
+    "addFile": "Ajouter un fichier",
+    "addImage": "Ajouter une image",
+    "addVideo": "Ajouter une vidéo",
+    "size": {
+      "bytes": "{{size}} octets",
+      "kb": "{{size}} Ko",
+      "mb": "{{size}} Mo",
+      "gb": "{{size}} Go",
+      "tb": "{{size}} To"
+    }
   },
   "mention": {
     "noPages": "Aucune page trouvée"
@@ -276,5 +288,52 @@
       "list": "Liste",
       "paragraph": "Paragraphe"
     }
+  },
+  "bookmark": {
+    "loadFailed": "Impossible de charger l'aperçu",
+    "failedToast": "Signet : {{message}}",
+    "linkCopied": "Lien copié",
+    "urlPlaceholder": "Collez une adresse pour afficher un aperçu…",
+    "submit": "Intégrer",
+    "loading": "Chargement de l'aperçu…",
+    "reload": "Recharger l'aperçu",
+    "copyLink": "Copier le lien",
+    "openInNewTab": "Ouvrir dans un nouvel onglet"
+  },
+  "synced": {
+    "loadFailed": "Impossible de charger la source",
+    "loading": "Chargement du bloc synchronisé…",
+    "from": "Synchronisé depuis",
+    "refresh": "Actualiser"
+  },
+  "templateButton": {
+    "defaultLabel": "Insérer le modèle",
+    "labelPrompt": "Libellé du bouton :",
+    "nothingBelow": "Ajoutez d'abord un bloc sous le bouton, puis cliquez sur « Définir le modèle ».",
+    "captured": "Modèle enregistré à partir du bloc du dessous.",
+    "editLabel": "Modifier le libellé",
+    "captureHint": "Utiliser le bloc du dessous comme modèle",
+    "capture": "Définir le modèle"
+  },
+  "embed": {
+    "urlPlaceholder": "Collez l'adresse d'une vidéo YouTube, Vimeo, d'un tweet ou d'un autre contenu…",
+    "submit": "Intégrer",
+    "youtubeTitle": "Vidéo YouTube",
+    "frameTitle": "Contenu intégré",
+    "unsupported": "Service non pris en charge :"
+  },
+  "upload": {
+    "invalidSize": "Taille invalide : {{files}}",
+    "invalidType": "Type de fichier non accepté : {{files}}",
+    "tooLarge": "Trop volumineux (maximum {{max}}) : {{files}}",
+    "tooFew_one": "Il faut au moins {{count}} fichier de type {{type}}",
+    "tooFew_many": "Il faut au moins {{count}} fichiers de type {{type}}",
+    "tooFew_other": "Il faut au moins {{count}} fichiers de type {{type}}",
+    "tooMany_one": "{{count}} fichier au maximum",
+    "tooMany_many": "{{count}} fichiers au maximum",
+    "tooMany_other": "{{count}} fichiers au maximum",
+    "tooManyOfType_one": "{{count}} fichier de type {{type}} au maximum",
+    "tooManyOfType_many": "{{count}} fichiers de type {{type}} au maximum",
+    "tooManyOfType_other": "{{count}} fichiers de type {{type}} au maximum"
   }
 }

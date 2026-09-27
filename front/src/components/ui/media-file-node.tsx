@@ -12,6 +12,7 @@ import { PlateElement, useReadOnly, withHOC } from 'platejs/react';
 import { useSignedFileUrl } from '@/lib/fileUrls';
 
 import { Caption, CaptionTextarea } from './caption';
+import { useTranslation } from 'react-i18next';
 
 export const FileElement = withHOC(
   ResizableProvider,
@@ -19,6 +20,7 @@ export const FileElement = withHOC(
     const readOnly = useReadOnly();
     const { name, unsafeUrl } = useMediaState();
     const href = useSignedFileUrl(unsafeUrl);
+    const { t } = useTranslation('editor');
 
     return (
       <PlateElement className="my-px rounded-sm" {...props}>
@@ -40,7 +42,7 @@ export const FileElement = withHOC(
             <CaptionTextarea
               className="text-left"
               readOnly={readOnly}
-              placeholder="Write a caption..."
+              placeholder={t('media.captionPlaceholder')}
             />
           </Caption>
         </a>

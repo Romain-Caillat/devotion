@@ -9,6 +9,7 @@ import {
 } from 'platejs/react';
 import type { TElement } from 'platejs';
 import { Copy, Edit2 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 interface TTemplateButtonElement extends TElement {
   type: 'template_button';
@@ -27,11 +28,12 @@ export function TemplateButtonElement(
   props: PlateElementProps<TTemplateButtonElement>,
 ) {
   const editor = useEditorRef();
+  const { t } = useTranslation('editor');
   // A read-only page (e.g. opened through a share link) never saves, so
   // inserting or editing there would only fake a change.
   const readOnly = useReadOnly();
   const element = props.element;
-  const label = element.label || 'Insert template';
+  const label = element.label || t('templateButton.defaultLabel');
   const template = element.template || [];
 
   const handleInsert = () => {
@@ -49,7 +51,7 @@ export function TemplateButtonElement(
   };
 
   const handleEditLabel = () => {
-    const newLabel = window.prompt('Template button label:', label);
+    const newLabel = window.prompt(t('templateButton.labelPrompt'), label);
     if (newLabel && newLabel !== label) {
       const path = editor.api.findPath(element);
       if (path) {
@@ -68,7 +70,7 @@ export function TemplateButtonElement(
     nextPath[nextPath.length - 1] = (nextPath[nextPath.length - 1] as number) + 1;
     const nextNode = editor.api.node(nextPath);
     if (!nextNode) {
-      window.alert('Add a block below the button first, then click Capture.');
+      window.alert(t('templateButton.nothingBelow'));
       return;
     }
     const captured = [JSON.parse(JSON.stringify(nextNode[0]))] as TElement[];
@@ -76,7 +78,7 @@ export function TemplateButtonElement(
       { template: captured } as Partial<TTemplateButtonElement>,
       { at: path },
     );
-    window.alert('Template captured from the block below.');
+    window.alert(t('templateButton.captured'));
   };
 
   return (
@@ -103,8 +105,8 @@ export function TemplateButtonElement(
             type="button"
             onClick={handleEditLabel}
             className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label="Edit label"
-            title="Edit label"
+            aria-label={t('templateButton.editLabel')}
+            title={t('templateButton.editLabel')}
           >
             <Edit2 size={12} />
           </button>
@@ -112,9 +114,9 @@ export function TemplateButtonElement(
             type="button"
             onClick={handleCaptureTemplate}
             className="text-xs text-muted-foreground hover:text-foreground"
-            title="Capture the block below as template"
+            title={t('templateButton.captureHint')}
           >
-            Set template
+            {t('templateButton.capture')}
           </button>
         </>
       )}

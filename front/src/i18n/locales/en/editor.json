@@ -93,7 +93,19 @@
   },
   "media": {
     "embedPlaceholder": "Paste the embed link...",
-    "caption": "Caption"
+    "caption": "Caption",
+    "captionPlaceholder": "Write a caption...",
+    "addAudio": "Add an audio file",
+    "addFile": "Add a file",
+    "addImage": "Add an image",
+    "addVideo": "Add a video",
+    "size": {
+      "bytes": "{{size}} Bytes",
+      "kb": "{{size}} KB",
+      "mb": "{{size}} MB",
+      "gb": "{{size}} GB",
+      "tb": "{{size}} TB"
+    }
   },
   "mention": {
     "noPages": "No pages found"
@@ -276,5 +288,49 @@
       "list": "List",
       "paragraph": "Paragraph"
     }
+  },
+  "bookmark": {
+    "loadFailed": "Failed to load preview",
+    "failedToast": "Bookmark: {{message}}",
+    "linkCopied": "Link copied to clipboard",
+    "urlPlaceholder": "Paste a URL to preview...",
+    "submit": "Embed",
+    "loading": "Loading preview…",
+    "reload": "Reload metadata",
+    "copyLink": "Copy link",
+    "openInNewTab": "Open in new tab"
+  },
+  "synced": {
+    "loadFailed": "Failed to load source",
+    "loading": "Loading synced block…",
+    "from": "Synced from",
+    "refresh": "Refresh"
+  },
+  "templateButton": {
+    "defaultLabel": "Insert template",
+    "labelPrompt": "Template button label:",
+    "nothingBelow": "Add a block below the button first, then click Capture.",
+    "captured": "Template captured from the block below.",
+    "editLabel": "Edit label",
+    "captureHint": "Capture the block below as template",
+    "capture": "Set template"
+  },
+  "embed": {
+    "urlPlaceholder": "Paste a YouTube, Vimeo, Tweet, or other embed URL...",
+    "submit": "Embed",
+    "youtubeTitle": "youtube",
+    "frameTitle": "embed",
+    "unsupported": "Unsupported embed provider:"
+  },
+  "upload": {
+    "invalidSize": "The size of files {{files}} is invalid",
+    "invalidType": "The type of files {{files}} is invalid",
+    "tooLarge": "The size of files {{files}} is larger than {{max}}",
+    "tooFew_one": "The minimum number of files is {{count}} for {{type}}",
+    "tooFew_other": "The minimum number of files is {{count}} for {{type}}",
+    "tooMany_one": "The maximum number of files is {{count}}",
+    "tooMany_other": "The maximum number of files is {{count}}",
+    "tooManyOfType_one": "The maximum number of files is {{count}} for {{type}}",
+    "tooManyOfType_other": "The maximum number of files is {{count}} for {{type}}"
   }
 }

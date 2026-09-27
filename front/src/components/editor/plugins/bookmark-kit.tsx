@@ -7,8 +7,9 @@ import type { TElement } from 'platejs';
 import { BookmarkIcon, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { unfurlUrl, type UnfurlResult } from '@/lib/api';
-import { errorMessage } from '@/lib/utils';
+import { apiErrorMessage } from '@/lib/errorMessages';
 import { ItemMenu, ItemMenuItem } from '@/components/ui/item-menu';
+import { useTranslation } from 'react-i18next';
 
 interface TBookmarkElement extends TElement {
   type: 'bookmark';
@@ -45,6 +46,7 @@ export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
 
   const [loading, setLoading] = React.useState(false);
   const [inputValue, setInputValue] = React.useState('');
+  const { t } = useTranslation(['editor', 'common']);
 
   const updateElement = React.useCallback(
     (patch: Partial<TBookmarkElement>) => {
@@ -71,7 +73,8 @@ export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
           errorMessage: undefined,
         });
       } catch (e) {
-        const message = errorMessage(e, 'Failed to load preview');
+        // Stored on the node: written in the language of whoever tried.
+        const message = apiErrorMessage(e, 'editor') ?? t('bookmark.loadFailed');
         updateElement({
           url,
           title: undefined,
@@ -81,12 +84,12 @@ export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
           siteName: undefined,
           errorMessage: message,
         });
-        toast.error(`Bookmark: ${message}`, { duration: Infinity });
+        toast.error(t('bookmark.failedToast', { message }), { duration: Infinity });
       } finally {
         setLoading(false);
       }
     },
-    [updateElement],
+    [updateElement, t],
   );
 
   const handleSubmitUrl = React.useCallback(
@@ -111,9 +114,9 @@ export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
     if (!element.url) return;
     navigator.clipboard
       ?.writeText(element.url)
-      .then(() => toast.success('Link copied to clipboard'))
-      .catch(() => toast.error('Failed to copy link', { duration: Infinity }));
-  }, [element.url]);
+      .then(() => toast.success(t('bookmark.linkCopied')))
+      .catch(() => toast.error(t('blockMenu.copyFailed'), { duration: Infinity }));
+  }, [element.url, t]);
 
   // Empty state — show a small URL input form
   if (!hasUrl && !loading) {
@@ -132,7 +135,7 @@ export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
             type="url"
             value={inputValue}
             onChange={(ev) => setInputValue(ev.target.value)}
-            placeholder="Paste a URL to preview..."
+            placeholder={t('bookmark.urlPlaceholder')}
             autoFocus
             className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
@@ -141,7 +144,7 @@ export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
             disabled={!inputValue.trim()}
             className="rounded border border-border bg-background px-2 py-0.5 text-xs hover:bg-muted disabled:opacity-50"
           >
-            Embed
+            {t('bookmark.submit')}
           </button>
         </form>
         {props.children}
@@ -159,7 +162,7 @@ export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
       >
         <div className="flex items-center gap-3 rounded-md border border-border bg-muted/20 px-4 py-3">
           <Loader2 size={16} className="shrink-0 animate-spin text-muted-foreground" />
-          <span className="text-sm text-muted-foreground">Loading preview…</span>
+          <span className="text-sm text-muted-foreground">{t('bookmark.loading')}</span>
         </div>
         {props.children}
       </PlateElement>
@@ -192,8 +195,8 @@ export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
             onClick={handleReload}
             // Local change: Retry stays visible on touch and on keyboard focus.
             className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-            aria-label="Retry"
-            title="Retry"
+            aria-label={t('common:actions.retry')}
+            title={t('common:actions.retry')}
           >
             <RefreshCw size={14} />
           </button>
@@ -262,12 +265,12 @@ export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
             </a>
           }
         >
-          <ItemMenuItem onClick={handleReload}>Reload metadata</ItemMenuItem>
-          <ItemMenuItem onClick={handleCopyLink}>Copy link</ItemMenuItem>
+          <ItemMenuItem onClick={handleReload}>{t('bookmark.reload')}</ItemMenuItem>
+          <ItemMenuItem onClick={handleCopyLink}>{t('bookmark.copyLink')}</ItemMenuItem>
           <ItemMenuItem
             onClick={() => window.open(element.url, '_blank', 'noopener,noreferrer')}
           >
-            Open in new tab
+            {t('bookmark.openInNewTab')}
           </ItemMenuItem>
         </ItemMenu>
         {props.children}

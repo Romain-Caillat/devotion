@@ -22,6 +22,7 @@ import {
   Resizable,
   ResizeHandle,
 } from './resize-handle';
+import { useTranslation } from 'react-i18next';
 
 export const MediaEmbedElement = withHOC(
   ResizableProvider,
@@ -29,6 +30,7 @@ export const MediaEmbedElement = withHOC(
     const editor = useEditorRef();
     const element = props.element;
     const [inputValue, setInputValue] = React.useState('');
+    const { t } = useTranslation('editor');
     const {
       align = 'center',
       embed,
@@ -78,7 +80,7 @@ export const MediaEmbedElement = withHOC(
               type="url"
               value={inputValue}
               onChange={(ev) => setInputValue(ev.target.value)}
-              placeholder="Paste a YouTube, Vimeo, Tweet, or other embed URL..."
+              placeholder={t('embed.urlPlaceholder')}
               autoFocus
               className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
@@ -87,7 +89,7 @@ export const MediaEmbedElement = withHOC(
               disabled={!inputValue.trim()}
               className="rounded border border-border bg-background px-2 py-0.5 text-xs hover:bg-muted disabled:opacity-50"
             >
-              Embed
+              {t('embed.submit')}
             </button>
           </form>
           {props.children}
@@ -119,7 +121,7 @@ export const MediaEmbedElement = withHOC(
                 isYoutube ? (
                   <LiteYouTubeEmbed
                     id={embed!.id!}
-                    title="youtube"
+                    title={t('embed.youtubeTitle')}
                     wrapperClass={cn(
                       'rounded-sm',
                       focused && selected && 'ring-2 ring-ring ring-offset-2',
@@ -153,7 +155,7 @@ export const MediaEmbedElement = withHOC(
                         isVideo && 'border-0',
                         focused && selected && 'ring-2 ring-ring ring-offset-2'
                       )}
-                      title="embed"
+                      title={t('embed.frameTitle')}
                       src={embed!.url}
                       allowFullScreen
                     />
@@ -178,7 +180,7 @@ export const MediaEmbedElement = withHOC(
                 <div className="flex items-center gap-2 rounded-md border border-border bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
                   <Globe size={14} className="shrink-0" />
                   <span className="truncate">
-                    Unsupported embed provider:{' '}
+                    {t('embed.unsupported')}{' '}
                     <a
                       href={element.url}
                       target="_blank"
@@ -198,7 +200,7 @@ export const MediaEmbedElement = withHOC(
             </Resizable>
 
             <Caption style={{ width }} align={align}>
-              <CaptionTextarea placeholder="Write a caption..." />
+              <CaptionTextarea placeholder={t('media.captionPlaceholder')} />
             </Caption>
           </figure>
 

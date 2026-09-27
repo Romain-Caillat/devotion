@@ -7,6 +7,8 @@ import type { TElement } from 'platejs';
 import { Link2, RefreshCw } from 'lucide-react';
 import { ApiError, getPage } from '@/lib/api';
 import { blockTitle } from '@/lib/utils';
+import { useTranslation } from 'react-i18next';
+import { apiErrorMessage } from '@/lib/errorMessages';
 
 interface TSyncedBlockElement extends TElement {
   type: 'synced_block';
@@ -27,6 +29,7 @@ export function SyncedBlockElement(props: PlateElementProps<TSyncedBlockElement>
   const [sourceIcon, setSourceIcon] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const { t } = useTranslation('editor');
   // access/hide-inaccessible-objects — a source the viewer cannot read
   // (or a deleted one: the server answers both alike) is absent.
   const [absent, setAbsent] = React.useState(false);
@@ -45,11 +48,11 @@ export function SyncedBlockElement(props: PlateElementProps<TSyncedBlockElement>
         if (e instanceof ApiError && (e.status === 404 || e.code === 'NOT_FOUND')) {
           setAbsent(true);
         } else {
-          setError(e.message ?? 'Failed to load source');
+          setError(apiErrorMessage(e, 'editor') ?? t('synced.loadFailed'));
         }
       })
       .finally(() => setLoading(false));
-  }, [element.sourcePageId]);
+  }, [element.sourcePageId, t]);
 
   React.useEffect(() => {
     loadSource();
@@ -87,12 +90,12 @@ export function SyncedBlockElement(props: PlateElementProps<TSyncedBlockElement>
     >
       <div className="flex items-center gap-2 text-sm">
         <Link2 size={14} className="shrink-0 text-primary" />
-        {loading && <span className="text-muted-foreground">Loading synced block…</span>}
+        {loading && <span className="text-muted-foreground">{t('synced.loading')}</span>}
         {error && <span className="text-destructive">{error}</span>}
         {!loading && !error && (
           <>
             <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Synced from
+              {t('synced.from')}
             </span>
             <button
               type="button"
@@ -106,8 +109,8 @@ export function SyncedBlockElement(props: PlateElementProps<TSyncedBlockElement>
               type="button"
               onClick={loadSource}
               className="ml-auto rounded p-1 text-muted-foreground hover:bg-muted"
-              aria-label="Refresh"
-              title="Refresh"
+              aria-label={t('synced.refresh')}
+              title={t('synced.refresh')}
             >
               <RefreshCw size={12} />
             </button>
