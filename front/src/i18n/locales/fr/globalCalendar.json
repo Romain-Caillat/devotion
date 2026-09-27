@@ -38,6 +38,7 @@
     "namePlaceholder": "Nom, par exemple Travail",
     "nameLabel": "Nom du calendrier",
     "urlLabel": "Adresse du calendrier",
+    "urlPlaceholder": "webcal://… ou https://….ics",
     "add": "Ajouter le calendrier",
     "adding": "Ajout…",
     "none": "Aucun calendrier externe pour l'instant.",

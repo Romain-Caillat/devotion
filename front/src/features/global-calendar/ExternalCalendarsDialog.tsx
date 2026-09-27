@@ -139,7 +139,7 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
           <Input
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="webcal://… or https://….ics"
+            placeholder={t('external.urlPlaceholder')}
             aria-label={t('external.urlLabel')}
             autoComplete="off"
             spellCheck={false}
