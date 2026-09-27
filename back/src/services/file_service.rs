@@ -118,6 +118,35 @@ pub async fn store_file(
     mime_type: &str,
     bytes: &[u8],
 ) -> Result<FileRow, AppError> {
+    store_file_with(pool, filename, mime_type, bytes, None).await
+}
+
+/// access/enforce-encryption-tiers — an upload encrypted on the client:
+/// `bytes` are ciphertext, `encryption` the rest of its envelope. The
+/// server cannot look inside, so there is no content sniffing; the real
+/// name and type are inside the ciphertext, and the stored ones are
+/// neutral (`protected.bin`, `application/octet-stream`, always served
+/// as a download).
+pub async fn store_encrypted_file(
+    pool: &PgPool,
+    bytes: &[u8],
+    encryption: &serde_json::Value,
+) -> Result<FileRow, AppError> {
+    let header = crate::services::protected_value::validate_file_header(encryption)
+        .map_err(AppError::ValidationError)?;
+    store_file_with(pool, PROTECTED_FILENAME, PROTECTED_MIME, bytes, Some(&header)).await
+}
+
+pub const PROTECTED_FILENAME: &str = "protected.bin";
+pub const PROTECTED_MIME: &str = "application/octet-stream";
+
+async fn store_file_with(
+    pool: &PgPool,
+    filename: &str,
+    mime_type: &str,
+    bytes: &[u8],
+    encryption: Option<&serde_json::Value>,
+) -> Result<FileRow, AppError> {
     // Validate filename — no path traversal, reasonable length
     if filename.is_empty() || filename.len() > 255 {
         return Err(AppError::ValidationError("Invalid filename".into()));
@@ -140,7 +169,8 @@ pub async fn store_file(
     // Determine the effective MIME type:
     //   * If magic bytes recognize the format → use the detected MIME
     //   * Otherwise, trust the client-declared MIME (still subject to allowlist)
-    let effective_mime = match detect_mime(bytes) {
+    let effective_mime = match detect_mime(bytes).filter(|_| encryption.is_none()) {
+        None if encryption.is_some() => PROTECTED_MIME.to_string(),
         Some(detected) => {
             if !is_mime_allowed(&detected) {
                 return Err(AppError::ValidationError(format!(
@@ -205,6 +235,7 @@ pub async fn store_file(
         &effective_mime,
         bytes.len() as i64,
         &storage_filename,
+        encryption,
     )
     .await
 }

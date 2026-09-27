@@ -413,13 +413,15 @@ K_secret  (256-bit random, one per user)   -> Secret fields and files
               the paper card     (24 words)
 K_yubikey (256-bit random, one per user)   -> YubiKey fields and files
   wrapped by: each YubiKey only  (hmac-secret, "devotion/k-yubikey/v1")
-Each field value / file: XChaCha20-Poly1305 or AES-256-GCM under a
-  per-field DEK wrapped by the tier key, AAD = block_id || property_id || v
+Each field value / file: AES-256-GCM under the tier key itself,
+  AAD = format version || level || key version
+  (as built; docs/security-model.md, technical appendix, says why there
+  is no per-field DEK and no block or column in the AAD)
 ```
 
 Every wrapped copy is ciphertext stored on the server; the YubiKey never
 holds the key itself, it derives the unwrapping secret. The clear preview is
-a separate, ordinary property value typed by the user. Unlock session:
+typed by the user and stored in clear inside the value's envelope. Unlock session:
 K_secret stays in memory 15 minutes per device, dropped on screen sleep;
 K_yubikey is dropped right after each open.
 

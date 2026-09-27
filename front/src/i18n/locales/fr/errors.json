@@ -53,7 +53,12 @@
     "BACKUP_NOT_CONFIGURED": "Les sauvegardes ne sont pas configurées sur le serveur.",
     "BACKUP_DISK_FULL": "Pas assez de place sur le disque des sauvegardes : {{neededMb}} Mo nécessaires, {{freeMb}} Mo libres.",
     "BACKUP_DUMP_FAILED": "La copie de la base de données a échoué (voir les journaux du serveur).",
-    "BACKUP_WRITE_FAILED": "L'écriture de l'archive a échoué (voir les journaux du serveur)."
+    "BACKUP_WRITE_FAILED": "L'écriture de l'archive a échoué (voir les journaux du serveur).",
+    "LAST_KEY_COPY": "C'est la dernière façon d'ouvrir vos champs protégés. Ajoutez une autre clé d'accès ou la carte de récupération avant de retirer celle-ci.",
+    "KEY_ID_MISMATCH": "Cette copie ne correspond pas à votre clé actuelle. Rien n'a changé ; rouvrez vos champs protégés puis réessayez.",
+    "KEY_COPY_EXISTS": "Cette clé d'accès ouvre déjà vos champs protégés.",
+    "KEY_COPIES_LIMIT": "Trop de copies de vos clés. Retirez celles des appareils que vous n'utilisez plus.",
+    "CLEAR_VALUES_REMAIN": "Des fiches ont encore une valeur lisible dans cette colonne. Chiffrez-les d'abord, puis réessayez."
   },
   "save": {
     "failed": "L'enregistrement a échoué",
@@ -62,5 +67,15 @@
   },
   "upload": {
     "failed": "L'envoi du fichier a échoué"
+  },
+  "crypto": {
+    "PRF_UNAVAILABLE": "Cette clé d'accès ne sait pas ouvrir les champs protégés. Utilisez Face ID, Touch ID ou une YubiKey récente.",
+    "NO_KEY_COPY": "Aucune de vos clés d'accès sur cet appareil n'ouvre ces champs. Utilisez-en une autre, ou la carte de récupération.",
+    "WRONG_KEY": "Ce champ n'a pas pu être ouvert : la clé ne correspond pas, ou la valeur a été modifiée.",
+    "YUBIKEY_NEEDS_APP": "Les champs YubiKey ne s'ouvrent que dans l'application installée, pas dans le navigateur.",
+    "NOT_A_SECURITY_KEY": "La clé des champs YubiKey ne se range que dans une YubiKey.",
+    "LOCKED": "Les champs protégés sont verrouillés. Déverrouillez-les pour continuer.",
+    "INVALID_RECOVERY_WORDS": "Ces mots ne forment pas une carte de récupération valide. Vérifiez chaque mot et leur ordre.",
+    "UNSUPPORTED_ENVELOPE": "Ce champ a été protégé par une version plus récente de Devotion. Mettez l'application à jour."
   }
 }

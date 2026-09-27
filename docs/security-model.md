@@ -2,7 +2,7 @@
 
 **Version:** 2.0
 **Date:** 2026-09-27
-**Status:** Design — encryption levels decided, not implemented
+**Status:** Encryption levels decided; key management and the server data model implemented (see the technical appendix), protection choice and unlock screens not yet
 
 This document defines the security architecture for Devotion. It covers the encryption model, device management, authentication, and permission boundaries.
 
@@ -63,8 +63,9 @@ No friction: nothing to unlock, and every feature works on it.
 
 Every wrapped copy is ciphertext stored on the server. A YubiKey never holds a
 key; it derives the secret that unwraps the stored copy. Each value or file is
-encrypted on the device (AEAD, associated data binding block, property and
-schema version) under a per-field data key wrapped by the level key.
+encrypted on the device (AES-256-GCM) under the level key, its associated data
+binding the format version, the level and the key version (why not a per-field
+key, nor the block and column: see the technical appendix at the end).
 
 **Clear preview.** At entry the user types a readable hint next to a protected
 value: the last 4 digits of an IBAN, the expiry date of a passport. The hint is
@@ -293,3 +294,154 @@ open with a biometric check for a 15-minute session, YubiKey ones only with a
 YubiKey in the installed app. A clear preview typed at entry keeps protected
 values findable. Combined with per-device isolation and Zanzibar permissions,
 the effective access is the intersection of three independent layers.
+
+---
+
+## Technical Appendix: Protected Values (key management and server data model)
+
+Implemented by `access/enforce-encryption-tiers`, steps "key management
+and wrapping" and the server data model (migration `039_wrapped_keys.sql`).
+The protection choice in the interface, the unlock screens and the recovery
+card screens are later steps; this appendix is what they build on.
+
+### Invariants
+
+1. **The server never decrypts.** It holds no level key and no secret that
+   derives one. It stores ciphertext (wrapped key copies, envelopes,
+   encrypted files) and hands it back to its owner.
+2. **Ciphertext is opaque.** Every server path that reads a value as data
+   (semantic index, view filters and sorts, formulas and rollups, CalDAV,
+   CardDAV, CSV export) reads a protected value's `preview`, never its `ct`.
+3. **The preview is the only clear part** of a protected value, and it is
+   whatever the person chose to type as a hint.
+4. **A keyless caller never receives ciphertext.** Restricted devices and
+   guest links get `{v, level, preview?, redacted: true}` and no signed
+   address for an encrypted file.
+
+### Keys
+
+| Key | Generated | Wrapped by | Unwraps where |
+|-----|-----------|------------|---------------|
+| `K_secret` (32 random bytes) | on the client | every passkey with PRF (platform passkeys and YubiKeys), the paper card | browser and installed app |
+| `K_yubikey` (32 random bytes) | on the client | security keys only (client-declared `authenticator: "security-key"`) | installed app only (the client refuses in a browser) |
+
+- **Key id**: `HKDF-SHA256(K, salt = "", info = "devotion/key-id/v1")`,
+  16 bytes, public. Every copy of one key version carries the same id; the
+  server refuses a copy whose id disagrees with the version's
+  (`KEY_ID_MISMATCH`) and a key id reused under another version.
+- **Versions**: `key_version` counts rotations of a level key. Values carry
+  the version they were encrypted under (`kv`). Old versions' copies stay
+  until the client has re-encrypted and removes them.
+
+### Wrapped copies (`wrapped_keys`)
+
+```
+KEK = HKDF-SHA256(ikm = secret, salt = copy.salt, info = "devotion/k-<level>/v1")
+copy.ct = AES-256-GCM(KEK, iv = copy.iv, aad = "devotion/wrap/v1|<level>|<keyVersion>|<keyId>", K)
+```
+
+- `secret` is a passkey's **WebAuthn PRF** output for `copy.salt` (CTAP2
+  `hmac-secret` on a YubiKey), or for the paper card
+  `Argon2id(entropy of the 24 words, copy.salt, kdf)` (`kdf` stored with the
+  copy; the server refuses less than 19 MiB and 2 passes; the client default
+  is 64 MiB, 3 passes).
+- The distinct `info` per level means one PRF output never opens both
+  levels' copies.
+- The paper card never wraps `K_yubikey` (CHECK constraint and service
+  rule): the YubiKey level promises "only with a YubiKey".
+- `GET /api/keys`, `POST /api/keys`, `DELETE /api/keys/{id}`: user only
+  (hidden from restricted devices, 401 for guests). Adding and removing
+  need a step-up `POST /api/passkeys/step-up {purpose: "manage_keys"}`.
+- **A passkey copy is bound to the passkey that answered the step-up**: the
+  body names no passkey. The client evaluates the PRF in that same
+  assertion (`extensions.prf.eval`), so one gesture proves the step-up and
+  yields the wrapping secret; the PRF output never enters the JSON sent to
+  the server.
+- The last copy of a level's newest key cannot be removed
+  (`LAST_KEY_COPY`), neither directly nor by deleting the passkey that holds
+  it (its copies go by FK cascade; the delete is refused instead).
+- Unlocking needs no server ceremony: the client lists the copies, asks
+  `navigator.credentials.get` with a local challenge, `allowCredentials` =
+  the copies' credential ids and `prf.evalByCredential` = their salts, then
+  unwraps the answering one.
+
+### Protected value envelope
+
+Stored in the entry's `properties.values.<column>`:
+
+```json
+{ "v": 1, "level": "secret", "alg": "A256GCM", "kv": 1,
+  "iv": "<12 bytes b64url>", "ct": "<ciphertext+tag b64url>", "preview": "…4521" }
+```
+
+- `ct = AES-256-GCM(K_level, iv, aad = "devotion/value/v1|<level>|<kv>", UTF-8(JSON(value)))`.
+- **Deviation from the research note** (per-field DEK, AAD binding block
+  and property): values are encrypted directly under the level key, and the
+  AAD binds the header only. A per-field DEK wrapped by the level key buys
+  nothing here (rotating the level key rewrites as many rows either way, and
+  nothing is shared per field). Binding the block id would make duplicated
+  pages and templates undecryptable (they copy `properties` wholesale), and
+  binding the column name would break on rename. ⚠️ Accepted consequence: a
+  server that is compromised *while running* could swap two ciphertexts of
+  the same user and level between cells. It still reads nothing, and the
+  same attacker can already trap the web page (see *Accepted trade-off:
+  browser unlock*).
+- Server validation (`services/protected_value.rs`): exact key set,
+  `v = 1`, `alg = A256GCM`, sizes of `iv` and `ct`, `preview` typed like the
+  column (a date preview is a date, so deadlines and CalDAV still work;
+  text previews at most 200 characters). Only text, number and date columns
+  can hold envelopes.
+- **Column protection**: `schema[].protection = "secret" | "yubikey"`
+  (absent = ordinary). A protected column refuses clear values and
+  envelopes of the other level, re-checked under the entry's row lock.
+  `PUT /api/blocks/{id}/property-protection {name, level}` raises it only
+  once no alive entry holds a clear value (`CLEAR_VALUES_REMAIN`): the
+  client re-writes each value encrypted first, which an ordinary column
+  accepts.
+- **History and trash**: a cell written as an envelope has its clear values
+  erased from every revision of that page, in the same transaction.
+  Raising a column erases the clear values left in trashed entries (they
+  cannot be written by the client) and in every entry's history. ⚠️ Backups
+  taken before keep the clear value until they expire.
+- **Exports** keep the envelope (ciphertext) in `devotion-blocks.json`; the
+  CSV shows the preview.
+
+### Encrypted files
+
+- Upload: multipart part `encryption` = `{v, level, alg, kv, iv, preview?}`
+  before the `file` part (the ciphertext). No content sniffing; stored as
+  `protected.bin`, `application/octet-stream`, always served as a download.
+- Plaintext framing: `u32 BE header length || JSON {name, type} || bytes`,
+  so the real name and type are encrypted too. AAD
+  `"devotion/file/v1|<level>|<kv>"`.
+- `files.encryption` holds the header. `GET /api/blocks/{id}/file-urls`
+  signs no encrypted file for a keyless caller.
+
+### Client (`front/src/lib/crypto/`)
+
+- `keys.ts` (generation, key id, KEK, wrap/unwrap), `values.ts`, `files.ts`,
+  `prf.ts` (PRF on top of `lib/webauthn.ts`; every registration now asks
+  for the `prf` extension, since a YubiKey credential must be created with
+  `hmac-secret`), `recovery.ts` (BIP-39 English words, Argon2id through
+  `@noble/hashes`), `session.ts`, `clipboard.ts`, `unlock.ts` (the flows).
+- **Unlock session**: in memory only, as non-extractable `CryptoKey`s (page
+  script can use them, not read them out). Secret: 15 minutes from the
+  unlock. YubiKey: 3 minutes after each use, and refused outside the
+  installed app (`__TAURI_INTERNALS__`). Everything drops when the page is
+  hidden or frozen, and on sign-out. Nothing in localStorage or IndexedDB.
+- **Copy without showing**: clipboard cleared after 60 seconds, unless it no
+  longer holds the value; cleared anyway when the page may not read it.
+- A passkey that answers without a PRF output raises `PRF_UNAVAILABLE`
+  (translated under `errors:crypto.*`), distinct from a wrong key.
+
+### Not measured
+
+- PRF in real browsers and in Tauri's WKWebView / Android WebView; whether
+  `prf.enabled` at registration is reported; `hmac-secret` through Safari to
+  a roaming YubiKey (documented as not forwarded on iOS).
+- webauthn-rs tolerating the `hmac-secret` authenticator extension on
+  registration and assertion: read in its source (it logs extensions and
+  does not refuse unsolicited ones), not exercised: the software
+  authenticator used in tests has no PRF.
+- Unlock uses the page's host as relying party id; a server configured
+  with a different `DEVOTION_WEBAUTHN_RP_ID` needs it passed explicitly.

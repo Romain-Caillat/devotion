@@ -376,6 +376,12 @@ export interface Property {
   rollup?: RollupConfig
   /** `databases/compute-columns` — footer total shown in the Table view. */
   total?: Aggregate
+  /**
+   * access/enforce-encryption-tiers — absent for an ordinary column. A
+   * protected column holds only envelopes of that level
+   * (`lib/crypto/values.ts`); the server refuses a clear value there.
+   */
+  protection?: 'secret' | 'yubikey'
 }
 
 /**

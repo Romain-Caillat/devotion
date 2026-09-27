@@ -1,6 +1,7 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
 use crate::services::history_service;
+use crate::services::protected_value;
 use crate::services::permission_service::{self, PermissionGraph};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
@@ -779,14 +780,24 @@ pub async fn create_entry_with(
         properties.insert("values".to_string(), serde_json::Value::Object(canonical));
     }
 
-    let entry = blocks::create_block(
-        pool,
+    // access/enforce-encryption-tiers — a column raised to protected
+    // since the validation above must not receive a clear value: re-read
+    // the schema under a share lock (the raise locks the collection row
+    // for update), in the insert's own transaction.
+    let mut tx = pool.begin().await?;
+    let locked_schema = parse_schema(&blocks::properties_for_share_in_tx(&mut tx, collection_id).await?)?;
+    if let Some(values) = properties.get("values").and_then(|v| v.as_object()) {
+        ensure_no_clear_value_in_protected(&locked_schema, values)?;
+    }
+    let entry = blocks::create_block_in_tx(
+        &mut tx,
         "page",
         Some(collection_id),
         serde_json::Value::Object(properties),
         DEFAULT_ENCRYPTION_TIER,
     )
     .await?;
+    tx.commit().await?;
     // Story 4.3 — register the entry in the in-memory permission
     // graph so `can_access(user, entry, _)` walks find the parent
     // collection's tuples. No explicit owner tuple needed — entries
@@ -840,6 +851,13 @@ pub async fn update_entry_values(
     let schema: Vec<Property> = parse_schema(&parent.properties)?;
 
     let canonical = validate_and_canonicalize_values(&schema, raw_values)?;
+    // access/enforce-encryption-tiers — cells now written encrypted: any
+    // clear value they held is erased from the page's history below.
+    let now_protected: Vec<String> = canonical
+        .iter()
+        .filter(|(_, v)| protected_value::is_envelope(v))
+        .map(|(k, _)| k.clone())
+        .collect();
 
     // Locked so the merge below reads the values it overwrites (two
     // cells edited at once must both survive), and so the page-history
@@ -850,6 +868,11 @@ pub async fn update_entry_values(
         // Moved out of this database since it was validated.
         return Err(AppError::NotFound(format!("Entry {entry_id} not found")));
     }
+    // access/enforce-encryption-tiers — a column raised to protected
+    // after the validation above (the raise holds this row's lock while
+    // it checks the values): re-read its protection now that we hold it.
+    let locked_schema = parse_schema(&blocks::properties_in_tx(&mut tx, parent_id).await?)?;
+    ensure_no_clear_value_in_protected(&locked_schema, &canonical)?;
 
     // Start from the existing values map (or empty) and apply the merge:
     // - Null → delete the key
@@ -877,6 +900,11 @@ pub async fn update_entry_values(
 
     let updated = blocks::set_entry_values_in_tx(&mut tx, entry_id, new_values).await?;
     history_service::record_in_tx(&mut tx, &entry, &updated.properties, author).await?;
+    // After the history write: that write may itself have kept the prior
+    // (clear) state as the first version.
+    for key in &now_protected {
+        crate::db::revisions::erase_clear_values_in_tx(&mut tx, &[entry_id], key).await?;
+    }
     tx.commit().await?;
     Ok(updated)
 }
@@ -995,6 +1023,34 @@ pub(crate) fn validate_and_canonicalize_values(
         // Null passes through untouched — caller's semantic.
         if incoming_value.is_null() {
             out.insert(canonical_name.clone(), serde_json::Value::Null);
+            continue;
+        }
+
+        // access/enforce-encryption-tiers — an envelope encrypted on the
+        // client is stored as is, never read. A protected column takes
+        // nothing else, and only its own level: a clear value there
+        // would put the full value on the server.
+        if protected_value::is_envelope(&incoming_value) {
+            match protected_value::validate(&incoming_value, property_type) {
+                Ok(envelope) => match prop.protection {
+                    Some(level) if protected_value::level_of(&envelope) != Some(level) => {
+                        errors.push(format!(
+                            "Invalid value for '{canonical_name}': this column is protected at the '{}' level",
+                            level.as_wire_str()
+                        ));
+                    }
+                    _ => {
+                        out.insert(canonical_name.clone(), envelope);
+                    }
+                },
+                Err(msg) => errors.push(format!("Invalid value for '{canonical_name}': {msg}")),
+            }
+            continue;
+        }
+        if prop.protection.is_some() {
+            errors.push(format!(
+                "Invalid value for '{canonical_name}': this column is protected, send an encrypted value"
+            ));
             continue;
         }
 
@@ -1193,6 +1249,7 @@ fn validate_new_property(
         formula,
         rollup,
         total: None,
+        protection: None,
     })
 }
 
@@ -1622,6 +1679,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Due Date".to_string(),
@@ -1634,6 +1692,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Amount".to_string(),
@@ -1646,6 +1705,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
         ];
 
@@ -1825,6 +1885,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Status".to_string(),
@@ -1837,6 +1898,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
         ]
     }
@@ -1897,6 +1959,7 @@ mod tests {
             formula: None,
             rollup: None,
             total: None,
+            protection: None,
         });
         let mut input = serde_json::Map::new();
         input.insert("Status".to_string(), serde_json::json!("Ghost"));
@@ -1922,6 +1985,7 @@ mod tests {
             formula: None,
             rollup: None,
             total: None,
+            protection: None,
         }];
 
         let target_lower = "nonexistent".to_lowercase();
@@ -1948,6 +2012,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Amount".to_string(),
@@ -1960,6 +2025,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Due Date".to_string(),
@@ -1972,6 +2038,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
             Property {
                 name: "Paid".to_string(),
@@ -1984,6 +2051,7 @@ mod tests {
                 formula: None,
                 rollup: None,
                 total: None,
+                protection: None,
             },
         ]
     }
@@ -2142,4 +2210,94 @@ mod tests {
         assert_eq!(normalize_title(Some("Rent".to_string())), "Rent");
         assert_eq!(normalize_title(Some("  Rent  ".to_string())), "Rent");
     }
+}
+
+/// access/enforce-encryption-tiers — the check of
+/// `validate_and_canonicalize_values`, repeated against a schema read
+/// inside the write's transaction.
+fn ensure_no_clear_value_in_protected(
+    schema: &[Property],
+    values: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), AppError> {
+    for (key, value) in values {
+        if value.is_null() || protected_value::is_envelope(value) {
+            continue;
+        }
+        if schema.iter().any(|p| &p.name == key && p.protection.is_some()) {
+            return Err(AppError::ValidationError(format!(
+                "Invalid value for '{key}': this column is protected, send an encrypted value"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// access/enforce-encryption-tiers — set a column's protection level
+/// (`None` = ordinary).
+///
+/// Raising a column to `secret` / `yubikey` is the last step of
+/// protecting it, after the client has re-written every value as an
+/// envelope of that level:
+/// - an alive entry still holding a clear value (or an envelope of the
+///   other level) refuses the raise, `CLEAR_VALUES_REMAIN`: the server
+///   cannot encrypt it, and must not keep it;
+/// - a trashed entry cannot be written by the client, so its clear value
+///   is erased (the cell reads empty if restored);
+/// - every clear value of that column is erased from the history of
+///   every entry.
+///
+/// Backups taken before keep the clear values until they expire.
+///
+/// Lowering to ordinary changes nothing stored: the envelopes stay
+/// (readable by the client, opaque to the server) until re-written.
+pub async fn set_property_protection(
+    pool: &PgPool,
+    collection_id: Uuid,
+    property_name: &str,
+    level: Option<devotion_shared::models::property::ProtectionLevel>,
+) -> Result<BlockRow, AppError> {
+    let mut tx = pool.begin().await?;
+    let collection = blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
+    let mut schema = parse_schema(&collection.properties)?;
+    let lower = property_name.to_lowercase();
+    let idx = schema
+        .iter()
+        .position(|p| p.name.to_lowercase() == lower)
+        .ok_or_else(|| AppError::NotFound(format!("Property '{property_name}' not found")))?;
+    if level.is_some() && !schema[idx].property_type.is_protectable() {
+        return Err(AppError::ValidationError(
+            "Only text, number and date columns can be protected".into(),
+        ));
+    }
+    if schema[idx].protection == level {
+        return Ok(collection);
+    }
+    let name = schema[idx].name.clone();
+    if let Some(level) = level {
+        let children = blocks::lock_child_pages_in_tx(&mut tx, collection_id).await?;
+        let mut trashed_clear = Vec::new();
+        for child in &children {
+            let Some(v) = child.properties.get("values").and_then(|v| v.get(&name)) else { continue };
+            if v.is_null() || protected_value::level_of(v) == Some(level) {
+                continue;
+            }
+            if child.alive {
+                return Err(AppError::Forbidden("CLEAR_VALUES_REMAIN".into()));
+            }
+            trashed_clear.push(child.id);
+        }
+        if !trashed_clear.is_empty() {
+            blocks::remove_value_key_in_tx(&mut tx, &trashed_clear, &name).await?;
+        }
+        let ids: Vec<Uuid> = children.iter().map(|c| c.id).collect();
+        crate::db::revisions::erase_clear_values_in_tx(&mut tx, &ids, &name).await?;
+    }
+    schema[idx].protection = level;
+    let schema_json = serde_json::to_value(&schema)
+        .map_err(|e| AppError::internal("Failed to serialize collection schema", e))?;
+    let updated =
+        blocks::merge_block_properties_in_tx(&mut tx, collection_id, serde_json::json!({ "schema": schema_json }))
+            .await?;
+    tx.commit().await?;
+    Ok(updated)
 }

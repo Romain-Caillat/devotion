@@ -179,6 +179,8 @@ pub fn event_of(calendar: &Calendar, entry: &BlockRow) -> Option<Event> {
         .properties
         .get("values")
         .and_then(|v| v.get(&calendar.property))
+        // A protected date shows its clear preview, or no event.
+        .and_then(crate::services::protected_value::cleartext)
         .and_then(parse_date_cell)?;
     let mut lines = vec![
         "BEGIN:VCALENDAR".to_string(),

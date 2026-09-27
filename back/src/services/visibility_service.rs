@@ -28,6 +28,7 @@ use crate::error::AppError;
 use crate::services::auth::CallerIdentity;
 use crate::services::permission_service::{self, PermissionGraph};
 use crate::services::collection_service;
+use crate::services::protected_value;
 
 /// Memoised read checks for one request.
 struct Readable<'a> {
@@ -84,6 +85,15 @@ pub async fn hide_unreadable_relations(
     caller: &CallerIdentity,
     mut rows: Vec<BlockRow>,
 ) -> Result<Vec<BlockRow>, AppError> {
+    // access/enforce-encryption-tiers — a caller holding no key (a
+    // restricted device, a guest link) gets a protected value's clear
+    // preview and never its ciphertext. Every response carrying entries
+    // passes here, so this is the one place it happens.
+    if !protected_value::caller_holds_keys(caller) {
+        for row in rows.iter_mut() {
+            protected_value::redact_values(&mut row.properties);
+        }
+    }
     let mut readable = Readable::new(graph, caller);
 
     for row in rows.iter_mut() {

@@ -11,7 +11,7 @@ use super::response::{created, ok};
 use crate::db::files::FileRow;
 use crate::error::AppError;
 use crate::services::auth::AuthState;
-use crate::services::{file_service, file_url_service};
+use crate::services::{file_service, file_url_service, protected_value};
 
 /// The upload's metadata plus a signed address, so the uploader can
 /// show the file before the page that will reference it is saved.
@@ -32,11 +32,24 @@ pub async fn upload_file(
     mut multipart: Multipart,
 ) -> Result<impl IntoResponse, AppError> {
     access.user_id()?;
+    // access/enforce-encryption-tiers — an `encryption` part (JSON, sent
+    // before `file`) marks the file as encrypted on the client.
+    let mut encryption: Option<serde_json::Value> = None;
     while let Some(field) = multipart
         .next_field()
         .await
         .map_err(|e| AppError::bad_request_hidden("Invalid multipart upload", e))?
     {
+        if field.name() == Some("encryption") {
+            let text = field
+                .text()
+                .await
+                .map_err(|e| AppError::bad_request_hidden("Failed to read upload body", e))?;
+            let value = serde_json::from_str(&text)
+                .map_err(|_| AppError::ValidationError("encryption must be JSON".into()))?;
+            encryption = Some(value);
+            continue;
+        }
         if field.name() != Some("file") {
             continue;
         }
@@ -52,7 +65,10 @@ pub async fn upload_file(
             .bytes()
             .await
             .map_err(|e| AppError::bad_request_hidden("Failed to read upload body", e))?;
-        let row = file_service::store_file(&pool, &filename, &mime_type, &bytes).await?;
+        let row = match &encryption {
+            Some(header) => file_service::store_encrypted_file(&pool, &bytes, header).await?,
+            None => file_service::store_file(&pool, &filename, &mime_type, &bytes).await?,
+        };
         let exp = file_url_service::expiry_from_now();
         let body = UploadedFile {
             signed_url: file_url_service::signed_url(&auth.hmac_key, row.id, exp),
@@ -75,7 +91,8 @@ pub async fn block_file_urls(
 ) -> Result<impl IntoResponse, AppError> {
     access.linked_view_gate(&pool, block_id).await?;
     access.read(block_id).await?;
-    let urls = file_url_service::signed_urls_for_block(&pool, &auth.hmac_key, block_id).await?;
+    let with_encrypted = protected_value::caller_holds_keys(&access.caller);
+    let urls = file_url_service::signed_urls_for_block(&pool, &auth.hmac_key, block_id, with_encrypted).await?;
     Ok(ok(urls))
 }
 
@@ -97,7 +114,7 @@ pub async fn get_file(
     let row = file_service::get_file_metadata(&pool, id).await?;
     let bytes = file_service::load_file(&row).await?;
     let mime = row.mime_type.clone();
-    let disposition_type = if file_service::should_serve_inline(&mime) {
+    let disposition_type = if row.encryption.is_none() && file_service::should_serve_inline(&mime) {
         "inline"
     } else {
         "attachment"

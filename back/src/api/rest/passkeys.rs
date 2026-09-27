@@ -206,6 +206,8 @@ pub enum StepUpFor {
     Approve,
     /// access/manage-household — `requestId` is the invitation's id.
     ApproveMember,
+    /// access/enforce-encryption-tiers — adding or removing a wrapped key.
+    ManageKeys,
 }
 
 #[derive(Debug, Deserialize)]
@@ -229,6 +231,7 @@ pub async fn step_up_options(
     let user = access.user_id()?;
     let purpose = match (body.purpose, body.request_id, body.number) {
         (StepUpFor::AddPasskey, None, None) => StepUpPurpose::AddPasskey,
+        (StepUpFor::ManageKeys, None, None) => StepUpPurpose::ManageKeys,
         (StepUpFor::Approve, Some(id), Some(number)) => {
             // Someone else's or a closed request: 404, before the number
             // is even compared. A wrong number: no challenge.

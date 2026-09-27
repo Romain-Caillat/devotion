@@ -491,14 +491,87 @@ export function removePasskey(id: string): Promise<void> {
 export function stepUpOptions(
   ...args:
     | ['add_passkey']
+    | ['manage_keys']
     | ['approve', requestId: string, number: number]
     | ['approve_member', requestId: string, number: number]
 ): Promise<PasskeyChallenge> {
   const [purpose, requestId, number] = args
   return request<PasskeyChallenge>('/passkeys/step-up', {
     method: 'POST',
-    body: purpose === 'add_passkey' ? { purpose } : { purpose, requestId, number },
+    body: purpose === 'add_passkey' || purpose === 'manage_keys' ? { purpose } : { purpose, requestId, number },
   })
+}
+
+// ----------- access/enforce-encryption-tiers ------------
+
+/** A wrapped copy of one of the user's level keys (ciphertext only). */
+export interface KeyCopy {
+  id: string
+  level: 'secret' | 'yubikey'
+  keyVersion: number
+  keyId: string
+  wrapper: 'passkey' | 'recovery'
+  /** Passkey copies: the passkey it is bound to, and its credential id. */
+  passkeyId?: string
+  credentialId?: string
+  passkeyName?: string
+  authenticator?: 'platform' | 'security-key'
+  alg: 'A256GCM'
+  salt: string
+  /** Recovery copies: Argon2id parameters. */
+  kdf?: { alg: 'argon2id'; m: number; t: number; p: number }
+  iv: string
+  ct: string
+  createdAt: string
+}
+
+export interface NewKeyCopy {
+  level: 'secret' | 'yubikey'
+  keyVersion: number
+  keyId: string
+  wrapper:
+    | { kind: 'passkey'; authenticator: 'platform' | 'security-key' }
+    | { kind: 'recovery'; kdf: { alg: 'argon2id'; m: number; t: number; p: number } }
+  alg: 'A256GCM'
+  salt: string
+  iv: string
+  ct: string
+  stepUp: StepUpProof
+}
+
+export function listKeyCopies(): Promise<KeyCopy[]> {
+  return request<KeyCopy[]>('/keys')
+}
+
+/** A passkey copy is bound to the passkey that signed `stepUp`. */
+export function addKeyCopy(copy: NewKeyCopy): Promise<KeyCopy> {
+  return request<KeyCopy>('/keys', { method: 'POST', body: { ...copy } })
+}
+
+/** 403 `LAST_KEY_COPY` for the last copy of a level's newest key. */
+export function removeKeyCopy(id: string, stepUp: StepUpProof): Promise<void> {
+  return request<void>(`/keys/${id}`, { method: 'DELETE', body: { stepUp } })
+}
+
+/** Raise (or lower) a column's protection. 403 `CLEAR_VALUES_REMAIN`
+ *  while an entry still holds a clear value in it. */
+export function setPropertyProtection(
+  collectionId: string,
+  name: string,
+  level: 'secret' | 'yubikey' | null,
+): Promise<Block> {
+  return request<Block>(`/blocks/${collectionId}/property-protection`, {
+    method: 'PUT',
+    body: { name, level },
+  })
+}
+
+/** Upload a file encrypted on this device (`lib/crypto/files.ts`). */
+export function uploadEncryptedFile(ciphertext: Uint8Array, encryption: object): Promise<FileMetadata> {
+  const formData = new FormData()
+  formData.append('encryption', JSON.stringify(encryption))
+  formData.append('file', new Blob([new Uint8Array(ciphertext)], { type: 'application/octet-stream' }), 'protected.bin')
+  return request<FileMetadata>('/files/upload', { method: 'POST', body: formData })
 }
 
 /** Never carries the number: the approver types it from the new device. */
@@ -1774,6 +1847,9 @@ export interface FileMetadata {
   /** Short-lived address to show the upload before a page references it. */
   signedUrl: string
   signedUrlExpiresAt: string
+  /** access/enforce-encryption-tiers — set for a file encrypted on the
+   *  client: the bytes are ciphertext (`lib/crypto/files.ts`). */
+  encryption?: { v: 1; level: 'secret' | 'yubikey'; alg: 'A256GCM'; kv: number; iv: string; preview?: string }
 }
 
 export function uploadFile(file: File): Promise<FileMetadata> {
