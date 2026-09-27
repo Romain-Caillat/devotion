@@ -1,14 +1,9 @@
-import { useCallback, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useCallback, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical, MoreVertical } from 'lucide-react'
+import { GripVertical } from 'lucide-react'
 import { toast } from 'sonner'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { ItemMenu, ItemMenuItem } from '@/components/ui/item-menu'
 import { addWidget, ApiError, removeWidget } from '@/lib/api'
 import {
   WIDGET_TYPE_LABELS,
@@ -37,8 +32,8 @@ interface WidgetFrameProps {
   /** Called after `patchWidget` (via the config dialog) succeeds with
    * the updated dashboard `Block`. */
   onPatched?: (updated: Block) => void
-  /** Story 3.4 — when true, render drag handle + resize corner, hide
-   * the kebab menu, freeze the body (`pointer-events: none`), enable
+  /** Story 3.4 — when true, render drag handle + resize corner, turn
+   * off the header menu, freeze the body (`pointer-events: none`), enable
    * keyboard arrow-key positioning. Default `false`. */
   editMode?: boolean
   /** Story 3.4 — called once per gesture commit (drag-end, resize-end,
@@ -48,7 +43,7 @@ interface WidgetFrameProps {
     widgetId: string,
     geom: { x: number; y: number; w: number; h: number },
   ) => void
-  /** Story 3.6 — when true, the kebab menu (Configure / Remove) is
+  /** Story 3.6 — when true, the header menu (Configure / Remove) is
    * suppressed and the prop is forwarded to the body slot
    * (`<CalendarWidgetBody>` suppresses chip click navigation;
    * `<ListWidgetBody>` suppresses row click navigation and forwards
@@ -83,9 +78,16 @@ function clampResize(x: number, y: number, w: number, h: number) {
 
 /**
  * Story 3.2 → 3.4 — per-widget frame. Story 3.4 adds the edit-mode
- * affordance: drag handle + resize corner, kebab hidden, body frozen,
+ * affordance: drag handle + resize corner, header menu off, body frozen,
  * keyboard arrows / Shift+arrows wired to the same `onGeometryChange`
  * the DnD `onDragEnd` calls.
+ *
+ * `platform/unify-item-menus` — Configure and Remove open from the
+ * header (right-click, long press, Shift+F10 on the focused header),
+ * not from a "..." button. Only the header carries the menu: the body
+ * holds its own controls (entry rows, quick-add input) whose
+ * right-click must stay theirs. The menu is off in edit mode (a long
+ * press there means drag) and in wall mode.
  */
 export function WidgetFrame({
   entry,
@@ -100,6 +102,10 @@ export function WidgetFrame({
 }: WidgetFrameProps) {
   const [configOpen, setConfigOpen] = useState(false)
   const [removing, setRemoving] = useState(false)
+  // Configure opens a dialog: the closing menu must not pull focus
+  // back to the header, or the dialog would lose it.
+  const configureChosen = useRef(false)
+  const menuEnabled = !editMode && !wallMode
 
   // Story 3.4 — drag + resize hooks. Both stay mounted unconditionally
   // (rules of hooks); the `disabled` flag short-circuits when edit-mode
@@ -275,59 +281,64 @@ export function WidgetFrame({
           ...dragStyle,
         }}
       >
-        <header className="flex items-center justify-between text-sm font-medium">
-          <div className="flex items-start gap-2">
-            {editMode && (
-              <button
-                ref={dragHandle.setActivatorNodeRef}
-                {...dragHandle.listeners}
-                {...dragHandle.attributes}
-                type="button"
-                aria-label="Move widget"
-                className="-ml-1 cursor-grab rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring active:cursor-grabbing"
-              >
-                <GripVertical size={16} aria-hidden />
-              </button>
-            )}
-            <div className="flex flex-col">
-              <span>{kindLabel}</span>
-              {sourceLabel && (
-                <span className="text-xs font-normal text-muted-foreground">
-                  {sourceLabel}
-                </span>
-              )}
-            </div>
-          </div>
-          {!editMode && !wallMode && (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                type="button"
-                aria-label="Widget options"
-                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring pointer-coarse:p-3"
-              >
-                <MoreVertical size={16} aria-hidden />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent sheet align="end" className="min-w-[160px]">
-                <DropdownMenuItem
-                  onClick={() => setConfigOpen(true)}
-                  aria-label="Configure widget"
-                >
-                  Configure
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => void handleRemove()}
-                  aria-label="Remove widget"
-                  disabled={removing}
-                >
-                  Remove
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </header>
+        <ItemMenu
+          disabled={!menuEnabled}
+          finalFocus={() => {
+            const back = !configureChosen.current
+            configureChosen.current = false
+            return back
+          }}
+          render={
+            <header
+              tabIndex={menuEnabled ? 0 : undefined}
+              className="-m-1 flex items-center justify-between rounded p-1 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <div className="flex items-start gap-2">
+                {editMode && (
+                  <button
+                    ref={dragHandle.setActivatorNodeRef}
+                    {...dragHandle.listeners}
+                    {...dragHandle.attributes}
+                    type="button"
+                    aria-label="Move widget"
+                    className="-ml-1 cursor-grab rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring active:cursor-grabbing"
+                  >
+                    <GripVertical size={16} aria-hidden />
+                  </button>
+                )}
+                <div className="flex flex-col">
+                  <span>{kindLabel}</span>
+                  {sourceLabel && (
+                    <span className="text-xs font-normal text-muted-foreground">
+                      {sourceLabel}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </header>
+          }
+        >
+          <ItemMenuItem
+            onClick={() => {
+              configureChosen.current = true
+              setConfigOpen(true)
+            }}
+            aria-label="Configure widget"
+          >
+            Configure
+          </ItemMenuItem>
+          <ItemMenuItem
+            variant="destructive"
+            onClick={() => void handleRemove()}
+            aria-label="Remove widget"
+            disabled={removing}
+          >
+            Remove
+          </ItemMenuItem>
+        </ItemMenu>
         {/* Story 3.3 AC4 — body slot dispatches on `entry.type`. Story
          *  3.4 — in edit-mode the body wrapper is `pointer-events: none`
-         *  + `aria-hidden` so chip clicks / QuickAddInput / kebab opens
+         *  + `aria-hidden` so chip clicks / QuickAddInput opens
          *  cannot fire while the user lays out the dashboard. */}
         <div
           className={`mt-2 min-h-[120px] flex-1 overflow-hidden ${editMode ? 'pointer-events-none opacity-80' : ''}`}

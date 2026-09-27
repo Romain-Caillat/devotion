@@ -53,6 +53,11 @@ function withDndAndRouter(node: React.ReactNode) {
 
 afterEach(() => vi.clearAllMocks())
 
+/** `platform/unify-item-menus` — the widget menu opens from the header. */
+function widgetHeader(kind: string) {
+  return screen.getByText(kind).closest('header') as HTMLElement
+}
+
 const collection: Block = {
   id: 'coll-1',
   type: 'collection',
@@ -110,7 +115,7 @@ describe('WidgetFrame (Story 3.2)', () => {
     expect(screen.getByRole('region', { name: /list of tasks/i })).toBeInTheDocument()
   })
 
-  it('opens the kebab menu and shows "Configure" + "Remove" for non-Text', async () => {
+  it('right-click on the header shows "Configure" + "Remove" for non-Text', async () => {
     render(
       withRouter(
         <WidgetFrame
@@ -120,7 +125,7 @@ describe('WidgetFrame (Story 3.2)', () => {
         />,
       ),
     )
-    fireEvent.click(screen.getByRole('button', { name: /widget options/i }))
+    fireEvent.contextMenu(widgetHeader('List'))
     await waitFor(() => {
       expect(
         screen.getByRole('menuitem', { name: /configure widget/i }),
@@ -141,7 +146,7 @@ describe('WidgetFrame (Story 3.2)', () => {
         />,
       ),
     )
-    fireEvent.click(screen.getByRole('button', { name: /widget options/i }))
+    fireEvent.contextMenu(widgetHeader('Text'))
     await waitFor(() => {
       expect(
         screen.getByRole('menuitem', { name: /remove widget/i }),
@@ -168,7 +173,11 @@ describe('WidgetFrame (Story 3.2)', () => {
         </>,
       ),
     )
-    fireEvent.click(screen.getByRole('button', { name: /widget options/i }))
+    // Keyboard path: Shift+F10 on the focused header.
+    const header = widgetHeader('List')
+    expect(header).toHaveAttribute('tabindex', '0')
+    header.focus()
+    fireEvent.keyDown(header, { key: 'F10', shiftKey: true })
     fireEvent.click(await screen.findByRole('menuitem', { name: /remove widget/i }))
     await waitFor(() => {
       expect(removeWidget).toHaveBeenCalledWith('dash-1', 'w-1')
@@ -286,7 +295,7 @@ describe('WidgetFrame (Story 3.2)', () => {
       }
     }
 
-    it('renders drag handle + resize handle and HIDES the kebab when editMode=true', () => {
+    it('renders drag handle + resize handle and turns the header menu OFF when editMode=true', () => {
       render(
         withDndAndRouter(
           <WidgetFrame
@@ -299,10 +308,13 @@ describe('WidgetFrame (Story 3.2)', () => {
       )
       expect(screen.getByRole('button', { name: /move widget/i })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /resize widget/i })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: /widget options/i })).toBeNull()
+      const header = widgetHeader('Metrics')
+      expect(header).not.toHaveAttribute('tabindex')
+      fireEvent.contextMenu(header)
+      expect(screen.queryByRole('menuitem', { name: /configure widget/i })).toBeNull()
     })
 
-    it('renders kebab and NO drag/resize handles when editMode=false (Story 3.3 contract)', () => {
+    it('has no "..." button and NO drag/resize handles when editMode=false', () => {
       render(
         withRouter(
           <WidgetFrame
@@ -312,7 +324,9 @@ describe('WidgetFrame (Story 3.2)', () => {
           />,
         ),
       )
-      expect(screen.getByRole('button', { name: /widget options/i })).toBeInTheDocument()
+      // `platform/unify-item-menus` — the menu lives on the header.
+      expect(screen.queryByRole('button', { name: /widget options/i })).toBeNull()
+      expect(widgetHeader('Metrics')).toHaveAttribute('tabindex', '0')
       expect(screen.queryByRole('button', { name: /move widget/i })).toBeNull()
       expect(screen.queryByRole('button', { name: /resize widget/i })).toBeNull()
     })
@@ -471,7 +485,7 @@ describe('WidgetFrame (Story 3.2)', () => {
   })
 
   describe('wall mode (Story 3.6)', () => {
-    it('hides the kebab menu trigger when wallMode is true', () => {
+    it('turns the header menu off when wallMode is true', () => {
       // Use a metrics widget so the body's listFilteredCollectionEntries
       // mock is enough (no extra navigation surface to interfere).
       const entry: WidgetLayoutEntry = {
@@ -494,10 +508,10 @@ describe('WidgetFrame (Story 3.2)', () => {
           />,
         ),
       )
-      // Standard mode would expose `aria-label="Widget options"`.
-      expect(
-        screen.queryByRole('button', { name: /widget options/i }),
-      ).toBeNull()
+      const header = widgetHeader('Metrics')
+      expect(header).not.toHaveAttribute('tabindex')
+      fireEvent.contextMenu(header)
+      expect(screen.queryByRole('menuitem', { name: /remove widget/i })).toBeNull()
     })
   })
 })

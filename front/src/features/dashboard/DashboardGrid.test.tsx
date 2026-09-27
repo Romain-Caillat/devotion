@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { DashboardGrid } from './DashboardGrid'
 import type { Block, WidgetLayoutEntry } from '@/lib/types'
@@ -463,7 +463,7 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
   })
 
   describe('wall mode (Story 3.6)', () => {
-    it('forwards wallMode to every WidgetFrame so the kebab is suppressed grid-wide', () => {
+    it('forwards wallMode to every WidgetFrame so the header menu is off grid-wide', () => {
       const collection: Block = {
         id: 'coll-1',
         type: 'collection',
@@ -508,11 +508,15 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
           />,
         ),
       )
-      // Standard mode would expose two `aria-label="Widget options"`
-      // kebab triggers; wall mode suppresses both.
-      expect(
-        screen.queryAllByRole('button', { name: /widget options/i }),
-      ).toHaveLength(0)
+      // Wall mode turns every widget's header menu off: no header is
+      // focusable and a right-click opens nothing.
+      const headers = screen.getAllByText('Metrics').map((el) => el.closest('header')!)
+      expect(headers).toHaveLength(2)
+      for (const header of headers) {
+        expect(header).not.toHaveAttribute('tabindex')
+        fireEvent.contextMenu(header)
+      }
+      expect(screen.queryByRole('menuitem')).toBeNull()
     })
 
     it('forwards wallMode to DashboardEmptyState (read-only message, no CTA)', () => {
