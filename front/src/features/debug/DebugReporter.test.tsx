@@ -41,7 +41,7 @@ afterEach(() => {
 
 describe('debug reporter', () => {
   it('stays out of sight until debug mode is turned on in the settings', () => {
-    render(
+    const first = render(
       <>
         <DebugModeToggle />
         <Screen onSave={() => {}} />
@@ -50,7 +50,10 @@ describe('debug reporter', () => {
     expect(screen.queryByRole('button', { name: 'Debug' })).toBeNull()
     fireEvent.click(screen.getByLabelText('Show the Debug button in the sidebar'))
     expect(screen.getByRole('button', { name: 'Debug' })).toBeInTheDocument()
-    expect(localStorage.getItem('devotion.debugMode')).toBe('on')
+    // Remembered on this device: still there on the next visit.
+    first.unmount()
+    render(<Screen onSave={() => {}} />)
+    expect(screen.getByRole('button', { name: 'Debug' })).toBeInTheDocument()
   })
 
   it('picks elements without pressing them, and sends them with the prompt and context', async () => {
