@@ -1,8 +1,11 @@
 import { useEffect, useId, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { listPageTree } from '@/lib/api'
 import { type Block } from '@/lib/types'
-import { blockTitle, errorMessage } from '@/lib/utils'
+import { blockTitle } from '@/lib/utils'
+import { databaseErrorText } from './errorText'
 
 interface RelationTargetPickerProps {
   /** Currently selected target collection id (controlled). */
@@ -30,6 +33,8 @@ export function RelationTargetPicker({
   value,
   onChange,
 }: RelationTargetPickerProps) {
+  const { t } = useTranslation(['database', 'common'])
+  const untitled = t('untitledDatabase')
   const [open, setOpen] = useState(false)
   const [collections, setCollections] = useState<Block[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -54,7 +59,7 @@ export function RelationTargetPicker({
       })
       .catch((err) => {
         if (cancelled) return
-        setError(errorMessage(err, 'Failed to load databases'))
+        setError(databaseErrorText(err, i18n.t('database:relationTarget.loadFailed')))
       })
     return () => {
       cancelled = true
@@ -66,47 +71,47 @@ export function RelationTargetPicker({
     const q = search.trim().toLowerCase()
     if (!q) return collections
     return collections.filter((c) =>
-      blockTitle(c, 'Untitled database').toLowerCase().includes(q),
+      blockTitle(c, untitled).toLowerCase().includes(q),
     )
-  }, [collections, search])
+  }, [collections, search, untitled])
 
   const selected = collections?.find((c) => c.id === value)
 
   return (
     <div className="flex flex-col gap-1 text-xs">
-      <span className="font-medium text-foreground">Target database</span>
+      <span className="font-medium text-foreground">{t('relationTarget.label')}</span>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           type="button"
           className="rounded border border-input bg-background px-2 py-1 text-left text-sm hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
-          aria-label="Pick target database"
+          aria-label={t('relationTarget.pickAriaLabel')}
           aria-haspopup="listbox"
           aria-expanded={open}
         >
           {selected ? (
-            <span>{blockTitle(selected, 'Untitled database')}</span>
+            <span>{blockTitle(selected, untitled)}</span>
           ) : value ? (
             // value set but not yet loaded into `collections` (popover
             // never opened on this mount). Show the id as a placeholder
             // so the editor doesn't claim "Pick…" when something IS set.
-            <span className="text-muted-foreground">Selected</span>
+            <span className="text-muted-foreground">{t('relationTarget.selected')}</span>
           ) : (
-            <span className="text-muted-foreground">Pick a database…</span>
+            <span className="text-muted-foreground">{t('relationTarget.placeholder')}</span>
           )}
         </PopoverTrigger>
         <PopoverContent
           sheet
           align="start"
           className="w-72 p-2"
-          aria-label="Target database picker"
+          aria-label={t('relationTarget.pickerAriaLabel')}
         >
           <input
             type="text"
             className="mb-2 w-full rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search databases…"
-            aria-label="Search databases"
+            placeholder={t('relationTarget.searchPlaceholder')}
+            aria-label={t('relationTarget.searchAriaLabel')}
             aria-controls={id}
           />
           {error && (
@@ -115,16 +120,16 @@ export function RelationTargetPicker({
             </p>
           )}
           {!error && collections == null && (
-            <p className="text-xs text-muted-foreground">Loading…</p>
+            <p className="text-xs text-muted-foreground">{t('common:status.loading')}</p>
           )}
           {!error && collections != null && filtered.length === 0 && (
             <p className="text-xs text-muted-foreground">
               {collections.length === 0
-                ? 'No databases yet — create one first.'
-                : 'No matches.'}
+                ? t('relationTarget.noDatabases')
+                : t('relationTarget.noMatch')}
             </p>
           )}
-          <ul id={id} role="listbox" aria-label="Databases">
+          <ul id={id} role="listbox" aria-label={t('relationTarget.listAriaLabel')}>
             {filtered.map((c) => (
               <li
                 key={c.id}
@@ -139,7 +144,7 @@ export function RelationTargetPicker({
                   setOpen(false)
                 }}
               >
-                {blockTitle(c, 'Untitled database')}
+                {blockTitle(c, untitled)}
               </li>
             ))}
           </ul>

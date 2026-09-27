@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
 import { getIncomingRelations } from '@/lib/api'
 import {
-  AGGREGATE_LABELS,
   ALL_AGGREGATES,
   aggregateNeedsProperty,
   type Aggregate,
@@ -9,7 +10,9 @@ import {
   type Property,
   type RollupConfig,
 } from '@/lib/types'
-import { blockTitle, errorMessage } from '@/lib/utils'
+import { blockTitle } from '@/lib/utils'
+import { databaseErrorText } from './errorText'
+import { aggregateLabel } from './labels'
 
 /**
  * `databases/compute-columns` — the definition fields of the two
@@ -22,43 +25,40 @@ interface FormulaFieldProps {
 }
 
 export function FormulaField({ value, onChange }: FormulaFieldProps) {
+  const { t } = useTranslation('database')
+  const code = { code: <code /> }
   return (
     <div className="flex flex-col gap-1 text-xs">
       <label className="flex flex-col gap-1">
-        <span className="font-medium text-foreground">Formula</span>
+        <span className="font-medium text-foreground">{t('formula.label')}</span>
         <textarea
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder='prop("Price") * prop("Quantity")'
+          placeholder={t('formula.placeholder')}
           rows={3}
           maxLength={2000}
           spellCheck={false}
           className="rounded border border-input bg-background px-2 py-1 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-          aria-label="Formula"
+          aria-label={t('formula.label')}
         />
       </label>
       <details className="text-[11px] text-muted-foreground">
-        <summary className="cursor-pointer">Formula help</summary>
+        <summary className="cursor-pointer">{t('formula.help.title')}</summary>
         <ul className="mt-1 list-disc space-y-0.5 pl-4">
           <li>
-            Read a column with <code>prop("Name")</code>.
+            <Trans t={t} i18nKey="formula.help.read" components={code} />
           </li>
           <li>
-            Math: <code>+ - * /</code>, <code>round(x, 2)</code>, <code>floor</code>,{' '}
-            <code>ceil</code>, <code>abs</code>, <code>min</code>, <code>max</code>
+            <Trans t={t} i18nKey="formula.help.math" components={code} />
           </li>
           <li>
-            Conditions: <code>if prop("Done") {'{ 0 }'} else {'{ 1 }'}</code>,{' '}
-            <code>{'== != < > && || !'}</code>, <code>empty(x)</code>
+            <Trans t={t} i18nKey="formula.help.conditions" components={code} />
           </li>
           <li>
-            Text: <code>+</code> joins, <code>upper</code>, <code>lower</code>, <code>trim</code>,{' '}
-            <code>length</code>, <code>contains</code>, <code>text</code>, <code>number</code>
+            <Trans t={t} i18nKey="formula.help.text" components={code} />
           </li>
           <li>
-            Dates: <code>today()</code>, <code>now()</code>,{' '}
-            <code>date_between(prop("Due"), today(), "days")</code>,{' '}
-            <code>date_add(d, 1, "months")</code>, <code>format_date(d, "%d/%m/%Y")</code>
+            <Trans t={t} i18nKey="formula.help.dates" components={code} />
           </li>
         </ul>
       </details>
@@ -92,6 +92,7 @@ function schemaOf(block: Block): Property[] {
  * rollup reads "the entries that link here".
  */
 export function RollupField({ collectionId, value, onChange }: RollupFieldProps) {
+  const { t } = useTranslation('database')
   const [sources, setSources] = useState<RollupSource[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -112,7 +113,7 @@ export function RollupField({ collectionId, value, onChange }: RollupFieldProps)
         setSources(out)
       })
       .catch((e) => {
-        if (!cancelled) setLoadError(errorMessage(e, 'Failed to load linked databases'))
+        if (!cancelled) setLoadError(databaseErrorText(e, i18n.t('database:rollup.loadFailed')))
       })
     return () => {
       cancelled = true
@@ -146,13 +147,12 @@ export function RollupField({ collectionId, value, onChange }: RollupFieldProps)
     return <p className="text-[11px] text-destructive">{loadError}</p>
   }
   if (sources === null) {
-    return <p className="text-[11px] text-muted-foreground">Loading linked databases…</p>
+    return <p className="text-[11px] text-muted-foreground">{t('rollup.loading')}</p>
   }
   if (sources.length === 0) {
     return (
       <p className="text-[11px] text-muted-foreground">
-        No database links to this one yet. Add a Relation column pointing here in another
-        database (for example Tasks → Project), then come back.
+        {t('rollup.noSources')}
       </p>
     )
   }
@@ -160,7 +160,7 @@ export function RollupField({ collectionId, value, onChange }: RollupFieldProps)
   return (
     <div className="flex flex-col gap-2 text-xs">
       <label className="flex flex-col gap-1">
-        <span className="font-medium text-foreground">Linked entries</span>
+        <span className="font-medium text-foreground">{t('rollup.linkedEntries')}</span>
         <select
           value={selected?.key ?? ''}
           onChange={(e) => {
@@ -176,35 +176,38 @@ export function RollupField({ collectionId, value, onChange }: RollupFieldProps)
             })
           }}
           className="rounded border border-input bg-background px-2 py-1 text-sm"
-          aria-label="Linked entries"
+          aria-label={t('rollup.linkedEntries')}
         >
-          <option value="">Choose…</option>
+          <option value="">{t('rollup.choose')}</option>
           {sources.map((s) => (
             <option key={s.key} value={s.key}>
-              {blockTitle(s.collection, 'Untitled database')} (via {s.relation})
+              {t('rollup.source', {
+                database: blockTitle(s.collection, t('untitledDatabase')),
+                relation: s.relation,
+              })}
             </option>
           ))}
         </select>
       </label>
       <label className="flex flex-col gap-1">
-        <span className="font-medium text-foreground">Calculate</span>
+        <span className="font-medium text-foreground">{t('rollup.calculate')}</span>
         <select
           value={fn}
           onChange={(e) => emit({ function: e.target.value as Aggregate })}
           disabled={!selected}
           className="rounded border border-input bg-background px-2 py-1 text-sm disabled:opacity-50"
-          aria-label="Rollup calculation"
+          aria-label={t('rollup.calculationAriaLabel')}
         >
           {ALL_AGGREGATES.map((a) => (
             <option key={a} value={a}>
-              {AGGREGATE_LABELS[a]}
+              {aggregateLabel(a)}
             </option>
           ))}
         </select>
       </label>
       {aggregateNeedsProperty(fn) && (
         <label className="flex flex-col gap-1">
-          <span className="font-medium text-foreground">Of column</span>
+          <span className="font-medium text-foreground">{t('rollup.ofColumn')}</span>
           <select
             value={
               readable.find(
@@ -214,9 +217,9 @@ export function RollupField({ collectionId, value, onChange }: RollupFieldProps)
             onChange={(e) => emit({ targetProperty: e.target.value || undefined })}
             disabled={!selected}
             className="rounded border border-input bg-background px-2 py-1 text-sm disabled:opacity-50"
-            aria-label="Rollup column"
+            aria-label={t('rollup.columnAriaLabel')}
           >
-            <option value="">Choose…</option>
+            <option value="">{t('rollup.choose')}</option>
             {readable.map((p) => (
               <option key={p.name} value={p.name}>
                 {p.name}

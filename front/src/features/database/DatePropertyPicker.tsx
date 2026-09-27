@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { Property } from '@/lib/types'
 
@@ -17,6 +18,7 @@ export function DatePropertyPicker({
   dateProperties,
   onPick,
 }: DatePropertyPickerProps) {
+  const { t } = useTranslation('database')
   const [open, setOpen] = useState(true)
 
   useEffect(() => {
@@ -27,19 +29,19 @@ export function DatePropertyPicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         className="mb-3 inline-flex items-center gap-2 self-start rounded border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
-        aria-label="Choose a date property"
+        aria-label={t('datePropertyPicker.trigger')}
       >
-        Choose a date property
+        {t('datePropertyPicker.trigger')}
       </PopoverTrigger>
       <PopoverContent
         sheet
         align="start"
         sideOffset={4}
         className="w-64 p-3"
-        aria-label="Date property options"
+        aria-label={t('datePropertyPicker.popoverAriaLabel')}
       >
         <p className="mb-2 text-xs text-muted-foreground">
-          Pick a Date column to render entries on the calendar:
+          {t('datePropertyPicker.intro')}
         </p>
         <div className="flex flex-col gap-1">
           {dateProperties.map((p) => (

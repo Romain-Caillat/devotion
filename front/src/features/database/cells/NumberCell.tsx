@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { formatNumber } from '@/lib/format'
 
 interface NumberCellProps {
   value: unknown
@@ -16,6 +18,7 @@ interface NumberCellProps {
  * `Number`), so a bad value can't leak through either layer.
  */
 export function NumberCell({ value, onCommit, ariaLabel, alwaysEditing }: NumberCellProps) {
+  useTranslation() // re-render on a language switch (number format)
   const displayValue = typeof value === 'number' && Number.isFinite(value) ? value : null
   const [editing, setEditing] = useState(alwaysEditing ?? false)
   const [draft, setDraft] = useState<string>(displayValue != null ? String(displayValue) : '')
@@ -67,7 +70,7 @@ export function NumberCell({ value, onCommit, ariaLabel, alwaysEditing }: Number
         }}
       >
         {displayValue != null ? (
-          displayValue.toLocaleString()
+          formatNumber(displayValue)
         ) : (
           <span className="text-muted-foreground">—</span>
         )}

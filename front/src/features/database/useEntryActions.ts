@@ -1,9 +1,10 @@
 import { useMemo, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { useTranslation } from 'react-i18next'
 import { deleteBlock, duplicatePage } from '@/lib/api'
 import type { Block } from '@/lib/types'
-import { errorMessage } from '@/lib/utils'
+import { databaseErrorText } from './errorText'
 
 /** The callbacks an EntryMenu takes; a missing one hides its item. */
 export interface EntryActions {
@@ -41,6 +42,7 @@ export function useEntryActions({
   refetchEntries,
   onOpen,
 }: UseEntryActionsOptions): EntryActions {
+  const { t } = useTranslation('database')
   const navigate = useNavigate()
   return useMemo(() => {
     const open = onOpen ?? ((entry: Block) => navigate(`/page/${entry.id}`))
@@ -52,7 +54,7 @@ export function useEntryActions({
         try {
           await duplicatePage(entry.id)
         } catch (err) {
-          toast.error(errorMessage(err, 'Failed to duplicate entry'))
+          toast.error(databaseErrorText(err, t('entryMenu.duplicateFailed')))
           return
         }
         await refetchEntries()
@@ -64,9 +66,9 @@ export function useEntryActions({
           refetchSeqRef.current++
           setEntries((prev) => prev.filter((e) => e.id !== entry.id))
         } catch (err) {
-          toast.error(errorMessage(err, 'Failed to delete entry'))
+          toast.error(databaseErrorText(err, t('entryMenu.deleteFailed')))
         }
       },
     }
-  }, [readOnly, setEntries, refetchSeqRef, refetchEntries, onOpen, navigate])
+  }, [readOnly, setEntries, refetchSeqRef, refetchEntries, onOpen, navigate, t])
 }

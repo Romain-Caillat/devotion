@@ -1,1 +1,390 @@
-{}
+{
+  "untitledDatabase": "Untitled database",
+  "propertyType": {
+    "text": "Text",
+    "number": "Number",
+    "date": "Date",
+    "boolean": "Boolean",
+    "select": "Select",
+    "multiSelect": "Multi-select",
+    "relation": "Relation",
+    "file": "File",
+    "formula": "Formula",
+    "rollup": "Rollup",
+    "apiEmbed": "API / Embed"
+  },
+  "semanticTag": {
+    "deadline": {
+      "label": "Deadline",
+      "description": "Date properties that appear in the global calendar"
+    },
+    "event": {
+      "label": "Event",
+      "description": "Calendar events aggregated in transversal views"
+    },
+    "location": {
+      "label": "Location",
+      "description": "Addresses and places for geospatial queries"
+    },
+    "amount": {
+      "label": "Amount",
+      "description": "Monetary values — aggregated across databases"
+    },
+    "person": {
+      "label": "Person",
+      "description": "People / relation targets for CRM-style queries"
+    },
+    "status": {
+      "label": "Status",
+      "description": "Workflow status values (paid, overdue, pending...)"
+    }
+  },
+  "decorator": {
+    "zeroKnowledge": {
+      "label": "Zero-knowledge",
+      "description": "Client-side encrypted — the server cannot read this column"
+    },
+    "encryptedServer": {
+      "label": "Server-encrypted",
+      "description": "Encrypted on the server with an audit log on every access"
+    },
+    "encryptedRest": {
+      "label": "Encrypted at rest",
+      "description": "Encrypted by the database storage layer"
+    },
+    "workflow": {
+      "label": "Workflow",
+      "description": "Changes trigger automation workflows"
+    },
+    "autoCaptured": {
+      "label": "Auto-captured",
+      "description": "Filled automatically by the capture pipeline"
+    }
+  },
+  "behavioralTag": {
+    "required": {
+      "label": "Required",
+      "description": "Cannot be empty on an entry"
+    },
+    "indexed": {
+      "label": "Indexed",
+      "description": "Fast to search and filter"
+    },
+    "shared": {
+      "label": "Shared",
+      "description": "Visible to the household group by default"
+    },
+    "deprecated": {
+      "label": "Deprecated",
+      "description": "Legacy — hidden from new entries"
+    }
+  },
+  "aggregate": {
+    "count": "Count all",
+    "countValues": "Count values",
+    "countEmpty": "Count empty",
+    "countChecked": "Count checked",
+    "countUnchecked": "Count unchecked",
+    "sum": "Sum",
+    "average": "Average",
+    "min": "Min",
+    "max": "Max"
+  },
+  "filterOperator": {
+    "equals": "Equals",
+    "notEquals": "Does not equal",
+    "contains": "Contains",
+    "notContains": "Does not contain",
+    "startsWith": "Starts with",
+    "endsWith": "Ends with",
+    "gt": "Greater than",
+    "gte": "≥",
+    "lt": "Less than",
+    "lte": "≤",
+    "before": "Before",
+    "after": "After",
+    "onOrBefore": "On or before",
+    "onOrAfter": "On or after",
+    "isEmpty": "Is empty",
+    "isNotEmpty": "Is not empty",
+    "containsAny": "Contains any of",
+    "containsAll": "Contains all of"
+  },
+  "viewType": {
+    "table": "Table",
+    "kanban": "Kanban",
+    "calendar": "Calendar",
+    "gallery": "Gallery",
+    "timeline": "Timeline"
+  },
+  "errors": {
+    "VALIDATION_ERROR_ORPHAN_PROPERTY": "This column no longer exists in the database.",
+    "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND": "The linked entry cannot be found; it may have been deleted.",
+    "NOT_FOUND": "Not found; it may have been deleted."
+  },
+  "cells": {
+    "clearSelection": "Clear selection",
+    "boolean": {
+      "checkedAriaLabel": "{{label}}: true",
+      "uncheckedAriaLabel": "{{label}}: false"
+    },
+    "computed": {
+      "error": "Error",
+      "errorAriaLabel": "{{label}}: error, {{error}}",
+      "calculated": "Calculated",
+      "yes": "Yes",
+      "no": "No"
+    },
+    "placeholder": {
+      "notEditable": "The {{type}} editor is not available yet."
+    },
+    "select": {
+      "searchPlaceholder": "Search options…",
+      "listAriaLabel": "{{name}} options",
+      "noMatch": "No match",
+      "noOptions": "No options defined — open the property editor to add some.",
+      "orphanTitle": "Value '{{label}}' is no longer a declared option."
+    },
+    "relation": {
+      "cardAriaLabel_one": "{{label}}: {{count}} link",
+      "cardAriaLabel_other": "{{label}}: {{count}} links",
+      "searchFailed": "Failed to search entries",
+      "createFailed": "Failed to create entry",
+      "openAriaLabel": "Relation: {{title}}, opens entry",
+      "unresolvedAriaLabel": "Unresolved relation",
+      "unresolved": "Unresolved",
+      "searchPlaceholder": "Search entries…",
+      "listAriaLabel": "{{name}} entries",
+      "empty": "No entries yet",
+      "noMatch": "No entries match `{{query}}`",
+      "createAriaLabel": "Create new entry: {{query}}",
+      "create": "+ Create \"{{query}}\""
+    }
+  },
+  "filter": {
+    "trigger": "Filter",
+    "triggerCount": "Filter · {{count}}",
+    "popoverAriaLabel": "Filters",
+    "empty": "No filters yet.",
+    "rowLegend": "Filter row {{index}}: {{property}} {{operator}}",
+    "propertyAriaLabel": "Filter property",
+    "operatorAriaLabel": "Filter operator",
+    "valueAriaLabel": "Filter value for {{name}}",
+    "removeAriaLabel": "Remove filter: {{property}} {{operator}}",
+    "removeWithValueAriaLabel": "Remove filter: {{property}} {{operator}} {{value}}",
+    "add": "+ Add filter",
+    "activeAriaLabel": "Active filters",
+    "chip": "{{property}} {{operator}}",
+    "chipWithValue": "{{property}} {{operator}} {{value}}"
+  },
+  "sort": {
+    "trigger": "Sort",
+    "triggerCount": "Sort · {{count}}",
+    "popoverAriaLabel": "Sorts",
+    "empty": "No sorts yet.",
+    "rowLegend": "Sort row {{index}}: {{property}} {{direction}}",
+    "propertyAriaLabel": "Sort property",
+    "directionAriaLabel": "Direction for {{property}}: {{direction}}. Click to toggle.",
+    "direction": {
+      "asc": "ascending",
+      "desc": "descending"
+    },
+    "moveUpAriaLabel": "Move sort {{index}} up",
+    "moveDownAriaLabel": "Move sort {{index}} down",
+    "removeAriaLabel": "Remove sort: {{property}} {{direction}}",
+    "add": "+ Add sort"
+  },
+  "group": {
+    "trigger": "Group",
+    "triggerWithValue": "Group: {{name}}",
+    "ariaLabel": "Group by",
+    "empty": "Add a Select column to enable grouping.",
+    "propertyAriaLabel": "Group by property",
+    "none": "None"
+  },
+  "columns": {
+    "trigger": "Columns",
+    "triggerHidden_one": "Columns ({{count}} hidden)",
+    "triggerHidden_other": "Columns ({{count}} hidden)",
+    "ariaLabel": "Columns",
+    "onlyTitle": "This database has only its title column."
+  },
+  "toolbar": {
+    "ariaLabel": "Database view controls",
+    "disabledAriaLabel": "Database view controls (disabled)",
+    "groupDisabled": {
+      "kanban": "Kanban groups by its Select column",
+      "calendar": "Calendar groups by its Date column",
+      "timeline": "Timeline groups by its Date column"
+    }
+  },
+  "propertyEditor": {
+    "editTitle": "Edit property",
+    "addTitle": "Add property",
+    "editAriaLabel": "Edit property {{name}}",
+    "editAriaLabelTagged": "Edit property {{name}} - marked as {{tags}}",
+    "name": "Name",
+    "namePlaceholder": "Property name",
+    "type": "Type",
+    "typeAriaLabel": "Property type",
+    "comingSoon": "Coming soon",
+    "typeComingSoon": "{{label}} — Coming soon",
+    "apiEmbedNote": "The API/Embed type is coming soon.",
+    "advanced": "Advanced",
+    "semanticTags": "Semantic Tags",
+    "decorators": "Decorators",
+    "behavioralTags": "Behavioral Tags",
+    "adding": "Add...",
+    "saving": "Save...",
+    "errors": {
+      "formulaRequired": "Write a formula.",
+      "rollupIncomplete": "Choose the linked entries and what to calculate.",
+      "nameRequired": "Name is required",
+      "duplicateName": "A property with this name already exists",
+      "typeUnsupported": "This type is not yet supported",
+      "relationTargetRequired": "Pick a target database for this relation.",
+      "optionsInvalid": "Fix the option list errors before saving",
+      "updateFailed": "Failed to update property",
+      "addFailed": "Failed to add property"
+    }
+  },
+  "selectOptions": {
+    "groupAriaLabel": "Select options",
+    "legend": "Options",
+    "empty": "No options yet — add some so entries can pick one.",
+    "nameAriaLabel": "Option {{index}} name",
+    "moveUpAriaLabel": "Move option {{index}} up",
+    "moveDownAriaLabel": "Move option {{index}} down",
+    "removeAriaLabel": "Remove option {{index}}",
+    "add": "+ Add option",
+    "colorAriaLabel": "Option {{index}} colour",
+    "noColor": "No colour",
+    "color": {
+      "gray": "Gray",
+      "red": "Red",
+      "orange": "Orange",
+      "yellow": "Yellow",
+      "green": "Green",
+      "blue": "Blue",
+      "purple": "Purple",
+      "pink": "Pink"
+    },
+    "errors": {
+      "empty": "Name cannot be empty",
+      "tooLong": "Name exceeds {{max}} characters",
+      "duplicate": "Duplicate name"
+    }
+  },
+  "relationTarget": {
+    "label": "Target database",
+    "pickAriaLabel": "Pick target database",
+    "selected": "Selected",
+    "placeholder": "Pick a database…",
+    "pickerAriaLabel": "Target database picker",
+    "searchPlaceholder": "Search databases…",
+    "searchAriaLabel": "Search databases",
+    "noDatabases": "No databases yet — create one first.",
+    "noMatch": "No matches.",
+    "listAriaLabel": "Databases",
+    "loadFailed": "Failed to load databases"
+  },
+  "formula": {
+    "label": "Formula",
+    "placeholder": "prop(\"Price\") * prop(\"Quantity\")",
+    "help": {
+      "title": "Formula help",
+      "read": "Read a column with <code>prop(\"Name\")</code>.",
+      "math": "Math: <code>+ - * /</code>, <code>round(x, 2)</code>, <code>floor</code>, <code>ceil</code>, <code>abs</code>, <code>min</code>, <code>max</code>",
+      "conditions": "Conditions: <code>if prop(\"Done\") { 0 } else { 1 }</code>, <code>== != < > && || !</code>, <code>empty(x)</code>",
+      "text": "Text: <code>+</code> joins, <code>upper</code>, <code>lower</code>, <code>trim</code>, <code>length</code>, <code>contains</code>, <code>text</code>, <code>number</code>",
+      "dates": "Dates: <code>today()</code>, <code>now()</code>, <code>date_between(prop(\"Due\"), today(), \"days\")</code>, <code>date_add(d, 1, \"months\")</code>, <code>format_date(d, \"%d/%m/%Y\")</code>"
+    }
+  },
+  "rollup": {
+    "loadFailed": "Failed to load linked databases",
+    "loading": "Loading linked databases…",
+    "noSources": "No database links to this one yet. Add a Relation column pointing here in another database (for example Tasks → Project), then come back.",
+    "linkedEntries": "Linked entries",
+    "choose": "Choose…",
+    "source": "{{database}} (via {{relation}})",
+    "calculate": "Calculate",
+    "calculationAriaLabel": "Rollup calculation",
+    "ofColumn": "Of column",
+    "columnAriaLabel": "Rollup column"
+  },
+  "datePropertyPicker": {
+    "trigger": "Choose a date property",
+    "popoverAriaLabel": "Date property options",
+    "intro": "Pick a Date column to render entries on the calendar:"
+  },
+  "table": {
+    "ariaLabel": "Database table view",
+    "loading": "Loading entries…",
+    "loadFailed": "Failed to load entries",
+    "saveViewFailed": "Failed to save view config",
+    "orphanRemoved": "Removed stale filter/sort/group referring to '{{name}}' (property no longer exists).",
+    "orphanRemovedMany_one": "Removed stale filter/sort/group referring to '{{count}} property' (property no longer exists).",
+    "orphanRemovedMany_other": "Removed stale filter/sort/group referring to '{{count}} properties' (property no longer exists).",
+    "undo": "Undo",
+    "restoreFailed": "Cannot restore: property '{{name}}' is still missing from the schema.",
+    "schemaMalformed": "Database schema is malformed: {{detail}}",
+    "updateCellFailed": "Failed to update cell",
+    "createEntryFailed": "Failed to create entry",
+    "toggleGroupAriaLabel": "Toggle group {{name}}",
+    "newEntryAriaLabel": "Create new entry",
+    "newEntry": "+ New",
+    "cellAriaLabel": "{{property}} for entry {{title}}",
+    "newRowTitleAriaLabel": "Title for new entry",
+    "newRowCellAriaLabel": "{{property}} for new entry",
+    "openEntryAriaLabel": "Open entry {{title}}"
+  },
+  "footer": {
+    "saveFailed": "Failed to save the total",
+    "calculate": "Calculate",
+    "totalAriaLabel": "Total for {{name}}",
+    "none": "None"
+  },
+  "view": {
+    "loadFailed": "Failed to load database",
+    "notDatabase": "This block is not a database",
+    "rememberViewFailed": "Failed to remember the open view",
+    "addViewFailed": "Failed to add the view",
+    "renameViewFailed": "Failed to rename the view",
+    "duplicateViewFailed": "Failed to duplicate the view",
+    "moveViewFailed": "Failed to move the view",
+    "deleteViewFailed": "Failed to delete the view",
+    "loadingAriaLabel": "Loading database",
+    "notFound": "Database not found",
+    "backHome": "Back to home",
+    "noView": "This database has no view.",
+    "panelAriaLabel": "Database view",
+    "share": "Share"
+  },
+  "viewTabs": {
+    "hintKanban": "Add a Select column to enable Kanban.",
+    "hintDate": "Add a Date column to enable {{view}}.",
+    "listAriaLabel": "Database views",
+    "moveLeft": "Move left",
+    "moveRight": "Move right",
+    "addAriaLabel": "Add a view",
+    "deleteTitle": "Delete this view?",
+    "deleteDescription": "\"{{name}}\" and its filters, sorts and grouping will be removed. The entries of the database are not affected.",
+    "nameAriaLabel": "View name"
+  },
+  "entryMenu": {
+    "deleteTitle": "Delete this entry?",
+    "deleteDescription": "\"{{title}}\" moves to the trash.",
+    "duplicateFailed": "Failed to duplicate entry",
+    "deleteFailed": "Failed to delete entry"
+  },
+  "entryProperties": {
+    "ariaLabel": "Entry properties",
+    "updateFailed": "Failed to update property",
+    "markedAs": "marked as {{tags}}"
+  },
+  "columnMenu": {
+    "sortAscending": "Sort ascending",
+    "sortDescending": "Sort descending",
+    "hide": "Hide in this view"
+  }
+}

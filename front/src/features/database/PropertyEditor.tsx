@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ItemMenu, ItemMenuItem, ItemMenuSeparator } from '@/components/ui/item-menu'
 import {
@@ -7,20 +9,12 @@ import {
   updatePropertyOptions,
   updatePropertyTags,
 } from '@/lib/api'
-import { errorMessage } from '@/lib/utils'
 import {
   ALL_BEHAVIORAL_TAGS,
   ALL_DECORATORS,
   ALL_PROPERTY_TYPES,
   ALL_SEMANTIC_TAGS,
-  BEHAVIORAL_TAG_DESCRIPTIONS,
-  BEHAVIORAL_TAG_LABELS,
-  DECORATOR_DESCRIPTIONS,
-  DECORATOR_LABELS,
   DISABLED_PROPERTY_TYPES,
-  PROPERTY_TYPE_LABELS,
-  SEMANTIC_TAG_DESCRIPTIONS,
-  SEMANTIC_TAG_LABELS,
   type BehavioralTag,
   type Block,
   type Decorator,
@@ -35,6 +29,14 @@ import { TagChipField } from './TagChipField'
 import { SelectOptionsEditor } from './SelectOptionsEditor'
 import { RelationTargetPicker } from './RelationTargetPicker'
 import { FormulaField, RollupField, isRollupComplete } from './ComputedPropertyFields'
+import { databaseErrorText } from './errorText'
+import {
+  behavioralTagTexts,
+  decoratorTexts,
+  propertyTypeLabel,
+  semanticTagLabel,
+  semanticTagTexts,
+} from './labels'
 
 interface PropertyEditorProps {
   collectionId: string
@@ -58,11 +60,14 @@ function hasSemanticTags(property: Property): boolean {
 }
 
 function buildHeaderAccessibleName(property: Property): string {
-  const base = `Edit property ${property.name}`
   const tags = property.semanticTags ?? []
-  if (tags.length === 0) return base
-  const labels = tags.map((t) => SEMANTIC_TAG_LABELS[t] ?? t).join(', ')
-  return `${base} - marked as ${labels}`
+  if (tags.length === 0) {
+    return i18n.t('database:propertyEditor.editAriaLabel', { name: property.name })
+  }
+  return i18n.t('database:propertyEditor.editAriaLabelTagged', {
+    name: property.name,
+    tags: tags.map(semanticTagLabel).join(', '),
+  })
 }
 
 /**
@@ -87,6 +92,7 @@ export function PropertyEditor({
   editingProperty,
   headerMenu,
 }: PropertyEditorProps) {
+  const { t } = useTranslation(['database', 'common'])
   const isEditMode = editingProperty != null
 
   const [open, setOpen] = useState(false)
@@ -162,9 +168,9 @@ export function PropertyEditor({
   }, [open, editingProperty])
 
   const validateComputed = (): string | null => {
-    if (type === 'formula' && !formula.trim()) return 'Write a formula.'
+    if (type === 'formula' && !formula.trim()) return t('propertyEditor.errors.formulaRequired')
     if (type === 'rollup' && !isRollupComplete(rollup)) {
-      return 'Choose the linked entries and what to calculate.'
+      return t('propertyEditor.errors.rollupIncomplete')
     }
     return null
   }
@@ -172,16 +178,16 @@ export function PropertyEditor({
   const validateLocal = (value: string): string | null => {
     if (isEditMode) return validateComputed()
     const trimmed = value.trim()
-    if (!trimmed) return 'Name is required'
+    if (!trimmed) return t('propertyEditor.errors.nameRequired')
     const duplicate = existingSchema.some(
       (p) => p.name.toLowerCase() === trimmed.toLowerCase(),
     )
-    if (duplicate) return 'A property with this name already exists'
-    if (DISABLED_PROPERTY_TYPES.has(type)) return 'This type is not yet supported'
+    if (duplicate) return t('propertyEditor.errors.duplicateName')
+    if (DISABLED_PROPERTY_TYPES.has(type)) return t('propertyEditor.errors.typeUnsupported')
     // Story 2.10 — Relation MUST have a target. Backend rejects this
     // too (AC1.1); the local check saves a useless round-trip.
     if (type === 'relation' && !targetCollectionId) {
-      return 'Pick a target database for this relation.'
+      return t('propertyEditor.errors.relationTargetRequired')
     }
     return validateComputed()
   }
@@ -195,7 +201,7 @@ export function PropertyEditor({
       return
     }
     if (type === 'select' && optionsHasErrors) {
-      setError('Fix the option list errors before saving')
+      setError(t('propertyEditor.errors.optionsInvalid'))
       return
     }
     submittingRef.current = true
@@ -260,9 +266,11 @@ export function PropertyEditor({
       onPropertyAdded(updated)
       setOpen(false)
     } catch (e) {
-      const message = errorMessage(
+      const message = databaseErrorText(
         e,
-        isEditMode ? 'Failed to update property' : 'Failed to add property',
+        isEditMode
+          ? t('propertyEditor.errors.updateFailed')
+          : t('propertyEditor.errors.addFailed'),
       )
       setError(message)
     } finally {
@@ -271,8 +279,12 @@ export function PropertyEditor({
     }
   }
 
-  const submitLabel = isEditMode ? 'Save' : 'Add'
-  const triggerLabel = isEditMode ? 'Edit property' : 'Add property'
+  const submitLabel = isEditMode ? t('common:actions.save') : t('common:actions.add')
+  const submittingLabel = isEditMode ? t('propertyEditor.saving') : t('propertyEditor.adding')
+  const triggerLabel = isEditMode ? t('propertyEditor.editTitle') : t('propertyEditor.addTitle')
+  const semantic = semanticTagTexts()
+  const decorator = decoratorTexts()
+  const behavioral = behavioralTagTexts()
 
   const headerTrigger = isEditMode ? (
     <PopoverTrigger
@@ -306,7 +318,7 @@ export function PropertyEditor({
               setTimeout(() => setOpen(true))
             }}
           >
-            Edit property
+            {t('propertyEditor.editTitle')}
           </ItemMenuItem>
           <ItemMenuSeparator />
           {headerMenu}
@@ -317,16 +329,16 @@ export function PropertyEditor({
         <PopoverTrigger
           type="button"
           className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium pointer-coarse:min-h-11 text-muted-foreground hover:bg-muted hover:text-foreground"
-          aria-label="Add property"
+          aria-label={t('propertyEditor.addTitle')}
         >
           <Plus size={12} aria-hidden="true" />
-          Add property
+          {t('propertyEditor.addTitle')}
         </PopoverTrigger>
       )}
       <PopoverContent sheet className="w-80" align="start" aria-label={triggerLabel}>
         <form onSubmit={handleSubmit} className="flex flex-col gap-2.5">
           <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-foreground">Name</span>
+            <span className="font-medium text-foreground">{t('propertyEditor.name')}</span>
             <input
               ref={nameInputRef}
               type="text"
@@ -335,7 +347,7 @@ export function PropertyEditor({
                 setName(e.target.value)
                 if (error) setError(null)
               }}
-              placeholder="Property name"
+              placeholder={t('propertyEditor.namePlaceholder')}
               maxLength={128}
               readOnly={isEditMode}
               className="rounded border border-input bg-background px-2 py-1 text-sm pointer-coarse:min-h-11 read-only:bg-muted/40 read-only:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
@@ -344,7 +356,7 @@ export function PropertyEditor({
             />
           </label>
           <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-foreground">Type</span>
+            <span className="font-medium text-foreground">{t('propertyEditor.type')}</span>
             <select
               value={type}
               onChange={(e) => {
@@ -357,10 +369,10 @@ export function PropertyEditor({
               }}
               disabled={isEditMode}
               className="rounded border border-input bg-background px-2 py-1 text-sm pointer-coarse:min-h-11 disabled:bg-muted/40 disabled:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-              aria-label="Property type"
+              aria-label={t('propertyEditor.typeAriaLabel')}
             >
-              {ALL_PROPERTY_TYPES.map((t) => {
-                const disabled = DISABLED_PROPERTY_TYPES.has(t)
+              {ALL_PROPERTY_TYPES.map((pt) => {
+                const disabled = DISABLED_PROPERTY_TYPES.has(pt)
                 return (
                   // `title` on <option> is honored in the accessibility
                   // tree (screen readers read it) but is NOT rendered as
@@ -369,13 +381,14 @@ export function PropertyEditor({
                   // below the picker. Do not remove the title attribute
                   // (assistive tech depends on it).
                   <option
-                    key={t}
-                    value={t}
+                    key={pt}
+                    value={pt}
                     disabled={disabled}
-                    title={disabled ? 'Coming soon' : undefined}
+                    title={disabled ? t('propertyEditor.comingSoon') : undefined}
                   >
-                    {PROPERTY_TYPE_LABELS[t]}
-                    {disabled ? ' — Coming soon' : ''}
+                    {disabled
+                      ? t('propertyEditor.typeComingSoon', { label: propertyTypeLabel(pt) })
+                      : propertyTypeLabel(pt)}
                   </option>
                 )
               })}
@@ -389,7 +402,7 @@ export function PropertyEditor({
           */}
           {!isEditMode && (
             <p className="text-[11px] text-muted-foreground">
-              The API/Embed type is coming soon.
+              {t('propertyEditor.apiEmbedNote')}
             </p>
           )}
           {type === 'select' && (
@@ -434,30 +447,30 @@ export function PropertyEditor({
             className="border-t border-border pt-2"
           >
             <summary className="cursor-pointer list-none text-xs font-medium text-muted-foreground marker:hidden [&::-webkit-details-marker]:hidden">
-              {advancedOpen ? '▼ Advanced' : '▶ Advanced'}
+              {`${advancedOpen ? '▼' : '▶'} ${t('propertyEditor.advanced')}`}
             </summary>
             <div className="mt-2 flex flex-col gap-3">
               <TagChipField
-                legend="Semantic Tags"
+                legend={t('propertyEditor.semanticTags')}
                 options={ALL_SEMANTIC_TAGS}
-                labels={SEMANTIC_TAG_LABELS}
-                descriptions={SEMANTIC_TAG_DESCRIPTIONS}
+                labels={semantic.labels}
+                descriptions={semantic.descriptions}
                 selected={semanticTags}
                 onChange={setSemanticTags}
               />
               <TagChipField
-                legend="Decorators"
+                legend={t('propertyEditor.decorators')}
                 options={ALL_DECORATORS}
-                labels={DECORATOR_LABELS}
-                descriptions={DECORATOR_DESCRIPTIONS}
+                labels={decorator.labels}
+                descriptions={decorator.descriptions}
                 selected={decorators}
                 onChange={setDecorators}
               />
               <TagChipField
-                legend="Behavioral Tags"
+                legend={t('propertyEditor.behavioralTags')}
                 options={ALL_BEHAVIORAL_TAGS}
-                labels={BEHAVIORAL_TAG_LABELS}
-                descriptions={BEHAVIORAL_TAG_DESCRIPTIONS}
+                labels={behavioral.labels}
+                descriptions={behavioral.descriptions}
                 selected={behavioralTags}
                 onChange={setBehavioralTags}
               />
@@ -478,14 +491,14 @@ export function PropertyEditor({
               onClick={() => setOpen(false)}
               className="rounded px-2 py-1 text-xs pointer-coarse:min-h-11 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
-              Cancel
+              {t('common:actions.cancel')}
             </button>
             <button
               type="submit"
               disabled={submitting}
               className="rounded bg-primary px-2 py-1 text-xs font-medium pointer-coarse:min-h-11 text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
-              {submitting ? `${submitLabel}...` : submitLabel}
+              {submitting ? submittingLabel : submitLabel}
             </button>
           </div>
         </form>

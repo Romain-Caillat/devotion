@@ -4,7 +4,8 @@ import axe from 'axe-core'
 import { PropertyEditor } from './PropertyEditor'
 import type { Block, Property } from '@/lib/types'
 
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ApiError: (await importOriginal<typeof import('@/lib/api')>()).ApiError,
   addProperty: vi.fn(),
   updatePropertyTags: vi.fn(),
   updatePropertyOptions: vi.fn(),
@@ -53,7 +54,7 @@ vi.mock('@/lib/api', () => ({
   ]),
 }))
 
-import { addProperty, updatePropertyCalculation, updatePropertyTags } from '@/lib/api'
+import { ApiError, addProperty, updatePropertyCalculation, updatePropertyTags } from '@/lib/api'
 
 const collectionId = 'collection-uuid-1'
 const baseSchema: Property[] = [{ name: 'Title', type: 'text' }]
@@ -172,9 +173,9 @@ describe('PropertyEditor', () => {
     expect(addProperty).not.toHaveBeenCalled()
   })
 
-  it('shows the backend error message inline on rejection', async () => {
+  it("shows the server's validation message inline on rejection", async () => {
     vi.mocked(addProperty).mockRejectedValueOnce(
-      new Error('Property type formula is not yet supported'),
+      new ApiError('Property type formula is not yet supported', 'VALIDATION_ERROR', undefined, 400),
     )
     renderEditor()
     fireEvent.click(screen.getByRole('button', { name: 'Add property' }))
@@ -184,6 +185,16 @@ describe('PropertyEditor', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /not yet supported/i,
     )
+  })
+
+  it('shows a translated text when the call fails without a validation message', async () => {
+    vi.mocked(addProperty).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    renderEditor()
+    fireEvent.click(screen.getByRole('button', { name: 'Add property' }))
+    const nameInput = await screen.findByPlaceholderText('Property name')
+    fireEvent.change(nameInput, { target: { value: 'Estimate' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to add property')
   })
 
   it('disabled property types cannot be selected via the picker', async () => {

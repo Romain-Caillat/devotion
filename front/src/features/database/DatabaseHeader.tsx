@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { Block, Property, ViewConfig } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { DatabaseToolbar } from './DatabaseToolbar'
@@ -41,6 +42,8 @@ export function DatabaseHeader({
   titleAction,
   showColumns,
 }: DatabaseHeaderProps) {
+  const { t } = useTranslation('database')
+  const title = blockTitle(collection, t('untitledDatabase'))
   return (
     <div
       className={
@@ -50,14 +53,14 @@ export function DatabaseHeader({
       }
     >
       <h1
-        title={embedded ? blockTitle(collection, 'Untitled database') : undefined}
+        title={embedded ? title : undefined}
         className={
           embedded
             ? 'min-w-0 max-w-[40%] shrink-0 truncate text-sm font-medium text-foreground'
             : 'min-w-0 max-w-full break-words text-2xl font-semibold text-foreground'
         }
       >
-        {blockTitle(collection, 'Untitled database')}
+        {title}
       </h1>
       {/* Embedded: revealed on hover or focus on desktop, always shown on
           touch. The "open as full page" affordance shares this cluster

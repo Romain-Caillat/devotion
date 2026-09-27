@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, EyeOff } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 import { ItemMenuItem } from '@/components/ui/item-menu'
 import type { Property, SortDirection, ViewConfig } from '@/lib/types'
@@ -26,6 +27,7 @@ export function ColumnHeaderMenu({
   onConfigChange,
   canHide,
 }: ColumnHeaderMenuProps) {
+  const { t } = useTranslation('database')
   const sortBy = (direction: SortDirection) =>
     onConfigChange({ ...config, sorts: [{ property: property.name, direction }] })
 
@@ -35,11 +37,11 @@ export function ColumnHeaderMenu({
         <>
           <ItemMenuItem onClick={() => sortBy('asc')}>
             <ArrowUp size={14} aria-hidden />
-            Sort ascending
+            {t('columnMenu.sortAscending')}
           </ItemMenuItem>
           <ItemMenuItem onClick={() => sortBy('desc')}>
             <ArrowDown size={14} aria-hidden />
-            Sort descending
+            {t('columnMenu.sortDescending')}
           </ItemMenuItem>
         </>
       )}
@@ -53,7 +55,7 @@ export function ColumnHeaderMenu({
           }
         >
           <EyeOff size={14} aria-hidden />
-          Hide in this view
+          {t('columnMenu.hide')}
         </ItemMenuItem>
       )}
     </>

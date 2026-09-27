@@ -3,10 +3,12 @@ import { act, renderHook } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import type { ReactNode } from 'react'
 import type { Block } from '@/lib/types'
+import { ApiError } from '@/lib/api'
 
 const deleteBlock = vi.fn()
 const duplicatePage = vi.fn()
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ApiError: (await importOriginal<typeof import('@/lib/api')>()).ApiError,
   deleteBlock: (id: string) => deleteBlock(id),
   duplicatePage: (id: string) => duplicatePage(id),
 }))
@@ -58,7 +60,9 @@ describe('useEntryActions', () => {
     expect(duplicatePage).toHaveBeenCalledWith('e1')
     expect(refetchEntries).toHaveBeenCalledTimes(1)
 
-    duplicatePage.mockRejectedValue(new Error('This page holds a database'))
+    duplicatePage.mockRejectedValue(
+      new ApiError('This page holds a database', 'VALIDATION_ERROR', undefined, 400),
+    )
     await act(async () => actions.onDuplicate!(entry))
     expect(toastError).toHaveBeenCalledWith('This page holds a database')
     expect(refetchEntries).toHaveBeenCalledTimes(1)

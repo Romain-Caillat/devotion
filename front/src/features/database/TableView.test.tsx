@@ -391,7 +391,9 @@ describe('TableView', () => {
       { name: 'Title', type: 'text' },
       { name: 'Amount', type: 'number' },
     ])
-    vi.mocked(createEntry).mockRejectedValue(new Error("Invalid value for 'Amount': not finite"))
+    vi.mocked(createEntry).mockRejectedValue(
+      new ApiError("Invalid value for 'Amount': not finite", 'VALIDATION_ERROR'),
+    )
     render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
 
     await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())
@@ -606,7 +608,7 @@ describe('TableView', () => {
 
     // Wait for the initial load + chip render.
     const chip = await screen.findByRole('button', {
-      name: /Remove filter: Status equals/,
+      name: /Remove filter: Status Equals/,
     })
 
     // Switch to fake timers AFTER the initial load resolves so we
@@ -672,7 +674,7 @@ describe('TableView', () => {
 
     // Ghost chip is no longer in the DOM (removed locally).
     expect(
-      screen.queryByRole('button', { name: /Remove filter: Ghost equals/ }),
+      screen.queryByRole('button', { name: /Remove filter: Ghost Equals/ }),
     ).toBeNull()
 
     // Undo validates against the current schema — 'Ghost' is still
@@ -682,7 +684,7 @@ describe('TableView', () => {
     fireEvent.click(undoButton)
     await screen.findByText(/Cannot restore: property 'Ghost' is still missing/)
     expect(
-      screen.queryByRole('button', { name: /Remove filter: Ghost equals/ }),
+      screen.queryByRole('button', { name: /Remove filter: Ghost Equals/ }),
     ).toBeNull()
   })
 

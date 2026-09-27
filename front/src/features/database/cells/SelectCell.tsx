@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useTranslation } from 'react-i18next'
 import type { Property, SelectOption } from '@/lib/types'
 import { OPTION_COLOR_CLASSES, ORPHAN_CHIP_CLASSES } from '../optionColors'
 
@@ -30,6 +31,7 @@ export function SelectCell({
   ariaLabel,
   alwaysEditing,
 }: SelectCellProps) {
+  const { t } = useTranslation('database')
   const options: SelectOption[] = property.options ?? []
   const stored = typeof value === 'string' && value ? value : null
 
@@ -158,7 +160,7 @@ export function SelectCell({
         aria-controls={listboxId}
         className="w-full rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
         value={search}
-        placeholder={stored ?? 'Search options…'}
+        placeholder={stored ?? t('cells.select.searchPlaceholder')}
         onFocus={() => setDismissed(false)}
         onChange={(e) => {
           // Re-show the listbox if the user starts typing again.
@@ -196,12 +198,12 @@ export function SelectCell({
             ref={listboxRef}
             id={listboxId}
             role="listbox"
-            aria-label={`${property.name} options`}
+            aria-label={t('cells.select.listAriaLabel', { name: property.name })}
             className="fixed z-50 max-h-56 overflow-y-auto rounded border border-border bg-popover p-1 shadow-md"
             style={{ left: popupPos.left, top: popupPos.top, width: popupPos.width }}
           >
             {filteredOptions.length === 0 && (
-              <li className="px-2 py-1 text-xs text-muted-foreground">No match</li>
+              <li className="px-2 py-1 text-xs text-muted-foreground">{t('cells.select.noMatch')}</li>
             )}
             {filteredOptions.map((opt, idx) => (
               <li
@@ -231,7 +233,7 @@ export function SelectCell({
                     commit(null)
                   }}
                 >
-                  Clear selection
+                  {t('cells.clearSelection')}
                 </button>
               </li>
             )}
@@ -246,7 +248,7 @@ export function SelectCell({
             className="fixed z-50 rounded border border-border bg-popover p-2 text-xs text-muted-foreground shadow-md"
             style={{ left: popupPos.left, top: popupPos.top, width: popupPos.width }}
           >
-            No options defined — open the property editor to add some.
+            {t('cells.select.noOptions')}
           </div>,
           document.body,
         )}
@@ -260,6 +262,7 @@ interface ChipProps {
 }
 
 function Chip({ option, label }: ChipProps) {
+  const { t } = useTranslation('database')
   const colourClass = option?.color
     ? OPTION_COLOR_CLASSES[option.color]
     : option
@@ -267,7 +270,7 @@ function Chip({ option, label }: ChipProps) {
       : ORPHAN_CHIP_CLASSES
   const title = option
     ? undefined
-    : `Value '${label}' is no longer a declared option.`
+    : t('cells.select.orphanTitle', { label })
   return (
     <span
       className={`inline-flex items-center rounded px-1.5 py-0.5 text-xs ${colourClass}`}

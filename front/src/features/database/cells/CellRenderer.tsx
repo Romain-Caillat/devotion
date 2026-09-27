@@ -9,6 +9,8 @@ import { RelationCell } from './RelationCell'
 import { ComputedCell, formatComputed } from './ComputedCell'
 import { computedError, isComputedType } from '@/lib/types'
 import { Link2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { formatDate, formatNumber, formatRelativeTime } from '@/lib/format'
 import { OPTION_COLOR_CLASSES } from '../optionColors'
 
 interface CellRendererProps {
@@ -155,7 +157,7 @@ interface CardPreviewCellProps {
 /**
  * Compact read-only preview used inside KanbanCard previews (AC6).
  *
- * - Date → relative ("2 days ago", "in 3 hours") via `Intl.RelativeTimeFormat`.
+ * - Date → relative ("2 days ago", "in 3 hours") in the language on screen.
  * - Boolean → filled / empty circle (no text).
  * - Select → small colour-tinted chip via `OPTION_COLOR_CLASSES`.
  * - Number → right-aligned tabular figure.
@@ -166,17 +168,22 @@ interface CardPreviewCellProps {
  * cell can't leak raw JSON to the user.
  */
 function CardPreviewCell({ property, value, ariaLabel }: CardPreviewCellProps) {
+  const { t } = useTranslation('database')
   if (value == null || value === '') return <span aria-label={ariaLabel} />
-  const t = property.type
-  if (isComputedType(t)) {
+  const type = property.type
+  if (isComputedType(type)) {
     if (computedError(value)) return <span aria-label={ariaLabel} />
     return <span aria-label={ariaLabel}>{formatComputed(value)}</span>
   }
-  if (t === 'boolean') {
+  if (type === 'boolean') {
     const checked = !!value
     return (
       <span
-        aria-label={`${ariaLabel}: ${checked ? 'true' : 'false'}`}
+        aria-label={
+          checked
+            ? t('cells.boolean.checkedAriaLabel', { label: ariaLabel })
+            : t('cells.boolean.uncheckedAriaLabel', { label: ariaLabel })
+        }
         className={
           checked
             ? 'inline-block h-2.5 w-2.5 rounded-full bg-foreground'
@@ -185,18 +192,18 @@ function CardPreviewCell({ property, value, ariaLabel }: CardPreviewCellProps) {
       />
     )
   }
-  if (t === 'date' && typeof value === 'string') {
+  if (type === 'date' && typeof value === 'string') {
     const formatted = formatRelativeDate(value)
     return <span aria-label={ariaLabel}>{formatted}</span>
   }
-  if (t === 'number') {
+  if (type === 'number') {
     return (
       <span aria-label={ariaLabel} className="text-right tabular-nums">
-        {String(value)}
+        {typeof value === 'number' ? formatNumber(value) : String(value)}
       </span>
     )
   }
-  if (t === 'select' && typeof value === 'string') {
+  if (type === 'select' && typeof value === 'string') {
     const matching = property.options?.find(
       (o) => o.name.toLowerCase() === value.toLowerCase(),
     )
@@ -209,13 +216,13 @@ function CardPreviewCell({ property, value, ariaLabel }: CardPreviewCellProps) {
       </span>
     )
   }
-  if (t === 'relation' && typeof value === 'string' && value) {
+  if (type === 'relation' && typeof value === 'string' && value) {
     // Story 2.10 — card preview never resolves the target title (would
     // re-trigger the per-card lookup the batched cache closes only on
     // TableView). Compact icon + always-1 count keeps the card tight.
     return (
       <span
-        aria-label={`${ariaLabel}: 1 link`}
+        aria-label={t('cells.relation.cardAriaLabel', { label: ariaLabel, count: 1 })}
         className="inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
       >
         <Link2 size={10} aria-hidden="true" /> 1
@@ -230,26 +237,13 @@ function CardPreviewCell({ property, value, ariaLabel }: CardPreviewCellProps) {
   return <span aria-label={ariaLabel} />
 }
 
-const RELATIVE_TIME_FORMATTER = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
-
+/**
+ * Relative date for card previews ("in 3 hours", "il y a 2 jours")
+ * within 30 days, then the date itself — both in the language on screen.
+ */
 function formatRelativeDate(iso: string): string {
   const ts = Date.parse(iso)
   if (Number.isNaN(ts)) return iso
-  const diffMs = ts - Date.now()
-  const absMs = Math.abs(diffMs)
-  const minute = 60_000
-  const hour = 60 * minute
-  const day = 24 * hour
-  if (absMs < hour) {
-    return RELATIVE_TIME_FORMATTER.format(Math.round(diffMs / minute), 'minute')
-  }
-  if (absMs < day) {
-    return RELATIVE_TIME_FORMATTER.format(Math.round(diffMs / hour), 'hour')
-  }
-  if (absMs < 30 * day) {
-    return RELATIVE_TIME_FORMATTER.format(Math.round(diffMs / day), 'day')
-  }
-  // Fall back to ISO date for distant timestamps so months / years look
-  // unambiguous regardless of locale.
-  return iso.slice(0, 10)
+  if (Math.abs(ts - Date.now()) < 30 * 24 * 60 * 60_000) return formatRelativeTime(ts)
+  return formatDate(ts, { dateStyle: 'medium', timeZone: 'UTC' })
 }

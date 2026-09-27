@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import { updateBlock } from '@/lib/api'
 import type { Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
@@ -30,7 +31,8 @@ interface TitleCellProps {
  * only.
  */
 export function TitleCell({ entry, actions }: TitleCellProps) {
-  const title = blockTitle(entry, 'Untitled')
+  const { t } = useTranslation(['database', 'common'])
+  const title = blockTitle(entry, t('common:untitled'))
   return (
     <EntryMenu
       entry={entry}
@@ -40,7 +42,7 @@ export function TitleCell({ entry, actions }: TitleCellProps) {
         <Link
           to={`/page/${entry.id}`}
           className="block max-w-full truncate px-3 py-1.5 text-sm text-foreground underline-offset-4 hover:bg-muted hover:underline focus:outline-none focus:ring-2 focus:ring-ring focus:ring-inset"
-          aria-label={`Open entry ${title}`}
+          aria-label={t('table.openEntryAriaLabel', { title })}
         >
           {title}
         </Link>
@@ -71,6 +73,7 @@ export function InlineTitleInput({
   ariaLabel,
   autoFocus,
 }: InlineTitleInputProps) {
+  const { t } = useTranslation('common')
   const ref = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -86,7 +89,7 @@ export function InlineTitleInput({
       className="w-full bg-transparent px-3 py-1.5 text-sm focus:outline-none focus:bg-background focus:ring-2 focus:ring-ring focus:ring-inset"
       value={value}
       maxLength={512}
-      placeholder="Untitled"
+      placeholder={t('untitled')}
       aria-label={ariaLabel}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {

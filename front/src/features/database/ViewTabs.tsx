@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
 import {
   CalendarDays,
   Columns3,
@@ -10,9 +12,7 @@ import {
 } from 'lucide-react'
 import {
   ALL_VIEW_TYPES,
-  VIEW_TYPE_LABELS,
   parseViewConfig,
-  viewName,
   type Block,
   type Property,
   type ViewType,
@@ -35,6 +35,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { displayViewName as viewName, viewTypeLabel } from './labels'
 
 const VIEW_TYPE_ICONS: Record<ViewType, LucideIcon> = {
   table: Table2,
@@ -65,10 +66,10 @@ interface ViewTabsProps {
 /** Precondition hint for a presentation, surfaced as the tab's title. */
 function presentationHint(viewType: ViewType, schema: Property[]): string | undefined {
   if (viewType === 'kanban' && !schema.some((p) => p.type === 'select')) {
-    return 'Add a Select column to enable Kanban.'
+    return i18n.t('database:viewTabs.hintKanban')
   }
   if ((viewType === 'calendar' || viewType === 'timeline') && !schema.some((p) => p.type === 'date')) {
-    return `Add a Date column to enable ${VIEW_TYPE_LABELS[viewType]}.`
+    return i18n.t('database:viewTabs.hintDate', { view: viewTypeLabel(viewType) })
   }
   return undefined
 }
@@ -82,6 +83,7 @@ function presentationHint(viewType: ViewType, schema: Property[]): string | unde
  * Double-clicking a tab also renames it.
  */
 export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: ViewTabsProps) {
+  const { t } = useTranslation(['database', 'common'])
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<Block | null>(null)
   // Rename moves focus to its field, which commits on blur: the closing
@@ -101,7 +103,7 @@ export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: Vie
           variant="line"
           scrollable
           className="h-8 pointer-coarse:h-11"
-          aria-label="Database views"
+          aria-label={t('viewTabs.listAriaLabel')}
         >
           {views.map((view, index) => {
             const viewType = parseViewConfig(view.properties).viewType
@@ -143,17 +145,19 @@ export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: Vie
                     setRenamingId(view.id)
                   }}
                 >
-                  Rename
+                  {t('common:actions.rename')}
                 </ItemMenuItem>
-                <ItemMenuItem onClick={() => actions.onDuplicate(view)}>Duplicate</ItemMenuItem>
+                <ItemMenuItem onClick={() => actions.onDuplicate(view)}>
+                  {t('common:actions.duplicate')}
+                </ItemMenuItem>
                 <ItemMenuItem disabled={index === 0} onClick={() => actions.onMove(view, -1)}>
-                  Move left
+                  {t('viewTabs.moveLeft')}
                 </ItemMenuItem>
                 <ItemMenuItem
                   disabled={index === views.length - 1}
                   onClick={() => actions.onMove(view, 1)}
                 >
-                  Move right
+                  {t('viewTabs.moveRight')}
                 </ItemMenuItem>
                 <ItemMenuSeparator />
                 <ItemMenuItem
@@ -161,7 +165,7 @@ export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: Vie
                   disabled={views.length <= 1}
                   onClick={() => setPendingDelete(view)}
                 >
-                  Delete
+                  {t('common:actions.delete')}
                 </ItemMenuItem>
               </ItemMenu>
             )
@@ -182,7 +186,7 @@ export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: Vie
         <DropdownMenu>
           <DropdownMenuTrigger
             type="button"
-            aria-label="Add a view"
+            aria-label={t('viewTabs.addAriaLabel')}
             className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
           >
             <Plus size={14} aria-hidden />
@@ -193,7 +197,7 @@ export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: Vie
               return (
                 <DropdownMenuItem key={viewType} onClick={() => actions.onCreate(viewType)}>
                   <Icon size={14} aria-hidden />
-                  {VIEW_TYPE_LABELS[viewType]}
+                  {viewTypeLabel(viewType)}
                 </DropdownMenuItem>
               )
             })}
@@ -209,15 +213,15 @@ export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: Vie
         >
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete this view?</AlertDialogTitle>
+              <AlertDialogTitle>{t('viewTabs.deleteTitle')}</AlertDialogTitle>
               <AlertDialogDescription>
                 {pendingDelete
-                  ? `"${viewName(pendingDelete)}" and its filters, sorts and grouping will be removed. The entries of the database are not affected.`
+                  ? t('viewTabs.deleteDescription', { name: viewName(pendingDelete) })
                   : ''}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogCancel>{t('common:actions.cancel')}</AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
                 onClick={() => {
@@ -225,7 +229,7 @@ export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: Vie
                   setPendingDelete(null)
                 }}
               >
-                Delete
+                {t('common:actions.delete')}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -244,6 +248,7 @@ function RenameInput({
   initial: string
   onDone: (next: string | null) => void
 }) {
+  const { t } = useTranslation('database')
   const [value, setValue] = useState(initial)
   const ref = useRef<HTMLInputElement>(null)
   const done = useRef(false)
@@ -262,7 +267,7 @@ function RenameInput({
   return (
     <input
       ref={ref}
-      aria-label="View name"
+      aria-label={t('viewTabs.nameAriaLabel')}
       value={value}
       maxLength={100}
       onChange={(e) => setValue(e.target.value)}

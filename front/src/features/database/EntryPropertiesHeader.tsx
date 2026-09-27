@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Tag } from 'lucide-react'
 import { toast } from 'sonner'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
 import { getBlocksByIds, getPage, updateEntryValues } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import {
-  SEMANTIC_TAG_LABELS,
   isComputedType,
   type Block,
   type EntryValues,
   type Property,
 } from '@/lib/types'
-import { blockTitle, errorMessage } from '@/lib/utils'
+import { blockTitle } from '@/lib/utils'
+import { databaseErrorText } from './errorText'
+import { semanticTagLabel } from './labels'
 import { CellRenderer } from './cells'
 import { rollupSourceIds } from './schema'
 
@@ -36,6 +39,7 @@ export function EntryPropertiesHeader({
   parent,
   onEntryUpdated,
 }: EntryPropertiesHeaderProps) {
+  const { t } = useTranslation('database')
   const schema = useMemo(() => {
     const raw = parent.properties.schema
     return Array.isArray(raw) ? (raw as Property[]) : []
@@ -85,7 +89,7 @@ export function EntryPropertiesHeader({
       })
       onEntryUpdated(updated)
     } catch (err) {
-      toast.error(errorMessage(err, 'Failed to update property'))
+      toast.error(databaseErrorText(err, t('entryProperties.updateFailed')))
     }
   }
 
@@ -148,7 +152,7 @@ export function EntryPropertiesHeader({
 
   return (
     <section
-      aria-label="Entry properties"
+      aria-label={t('entryProperties.ariaLabel')}
       className="mt-4 rounded-md border border-border/60 bg-muted/20 p-4"
     >
       <dl className="grid grid-cols-[160px_1fr] items-center gap-x-4 gap-y-2">
@@ -196,6 +200,7 @@ function PropertyRow({
   resolvedRelationTarget,
   onCommit,
 }: PropertyRowProps) {
+  const { t } = useTranslation(['database', 'common'])
   const hasSemanticTags = (property.semanticTags?.length ?? 0) > 0
   return (
     <>
@@ -214,7 +219,10 @@ function PropertyRow({
           property={property}
           value={value}
           onCommit={onCommit}
-          ariaLabel={`${property.name} for entry ${blockTitle(entry, 'Untitled')}`}
+          ariaLabel={t('table.cellAriaLabel', {
+            property: property.name,
+            title: blockTitle(entry, t('common:untitled')),
+          })}
           resolvedRelationTarget={resolvedRelationTarget}
           sourceEntryId={entry.id}
           sourceCollectionId={parent.id}
@@ -227,6 +235,7 @@ function PropertyRow({
 function semanticTagsLabel(property: Property): string {
   const tags = property.semanticTags ?? []
   if (tags.length === 0) return ''
-  const labels = tags.map((t) => SEMANTIC_TAG_LABELS[t] ?? t).join(', ')
-  return `marked as ${labels}`
+  return i18n.t('database:entryProperties.markedAs', {
+    tags: tags.map(semanticTagLabel).join(', '),
+  })
 }

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { useTranslation } from 'react-i18next'
 import { getCollectionTotals, updatePropertyCalculation } from '@/lib/api'
 import {
-  AGGREGATE_LABELS,
   ALL_AGGREGATES,
   computedError,
   type Aggregate,
@@ -10,7 +10,8 @@ import {
   type Filter,
   type Property,
 } from '@/lib/types'
-import { errorMessage } from '@/lib/utils'
+import { databaseErrorText } from './errorText'
+import { aggregateLabel } from './labels'
 import { formatComputed } from './cells/ComputedCell'
 
 interface TableFooterProps {
@@ -41,6 +42,7 @@ export function TableFooter({
   onCollectionUpdated,
   readOnly = false,
 }: TableFooterProps) {
+  const { t } = useTranslation('database')
   const [totals, setTotals] = useState<Record<string, unknown>>({})
   const seq = useRef(0)
   const hasTotals = schema.some((p) => p.total)
@@ -72,7 +74,7 @@ export function TableFooter({
       })
       onCollectionUpdated(updated)
     } catch (err) {
-      toast.error(errorMessage(err, 'Failed to save the total'))
+      toast.error(databaseErrorText(err, t('footer.saveFailed')))
     }
   }
 
@@ -90,7 +92,7 @@ export function TableFooter({
                 {property.total ? (
                   <>
                     <span className="uppercase tracking-wide">
-                      {AGGREGATE_LABELS[property.total]}
+                      {aggregateLabel(property.total)}
                     </span>
                     <span
                       className={
@@ -98,7 +100,7 @@ export function TableFooter({
                       }
                       title={error ?? undefined}
                     >
-                      {error ? 'Error' : formatComputed(value)}
+                      {error ? t('cells.computed.error') : formatComputed(value)}
                     </span>
                   </>
                 ) : (
@@ -106,23 +108,23 @@ export function TableFooter({
                   // touch, where the cell would otherwise look empty.
                   !readOnly && (
                     <span className="opacity-0 transition-opacity group-hover/total:opacity-100 group-focus-within/total:opacity-100 pointer-coarse:opacity-100">
-                      Calculate
+                      {t('footer.calculate')}
                     </span>
                   )
                 )}
                 {!readOnly && (
                   <select
                     className="absolute inset-0 cursor-pointer opacity-0"
-                    aria-label={`Total for ${property.name}`}
+                    aria-label={t('footer.totalAriaLabel', { name: property.name })}
                     value={property.total ?? ''}
                     onChange={(e) =>
                       void setTotal(property, (e.target.value || null) as Aggregate | null)
                     }
                   >
-                    <option value="">None</option>
+                    <option value="">{t('footer.none')}</option>
                     {ALL_AGGREGATES.map((a) => (
                       <option key={a} value={a}>
-                        {AGGREGATE_LABELS[a]}
+                        {aggregateLabel(a)}
                       </option>
                     ))}
                   </select>

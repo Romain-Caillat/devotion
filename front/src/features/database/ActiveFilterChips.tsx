@@ -1,5 +1,7 @@
 import { X } from 'lucide-react'
-import { FILTER_OPERATOR_LABELS, operatorTakesValue, type Filter } from '@/lib/types'
+import { useTranslation } from 'react-i18next'
+import { operatorTakesValue, type Filter } from '@/lib/types'
+import { filterOperatorLabel } from './labels'
 
 interface ActiveFilterChipsProps {
   filters: Filter[]
@@ -13,24 +15,27 @@ interface ActiveFilterChipsProps {
  * screen readers announce it as a single actionable unit.
  */
 export function ActiveFilterChips({ filters, onRemove }: ActiveFilterChipsProps) {
+  const { t } = useTranslation('database')
   if (filters.length === 0) return null
 
   return (
     <div
       role="region"
-      aria-label="Active filters"
+      aria-label={t('filter.activeAriaLabel')}
       className="mb-3 flex flex-wrap gap-1.5"
     >
       {filters.map((filter, idx) => {
-        const opLabel = FILTER_OPERATOR_LABELS[filter.operator] ?? filter.operator
-        const takesValue = operatorTakesValue(filter.operator)
-        const valueLabel = takesValue ? formatFilterValue(filter.value) : ''
-        const displayText = takesValue
-          ? `${filter.property} ${opLabel} ${valueLabel}`.trim()
-          : `${filter.property} ${opLabel}`
-        const ariaText = takesValue
-          ? `Remove filter: ${filter.property} ${filter.operator} ${valueLabel}`.trim()
-          : `Remove filter: ${filter.property} ${filter.operator}`
+        const operator = filterOperatorLabel(filter.operator)
+        const valueLabel = operatorTakesValue(filter.operator)
+          ? formatFilterValue(filter.value)
+          : ''
+        const vars = { property: filter.property, operator, value: valueLabel }
+        const displayText = valueLabel
+          ? t('filter.chipWithValue', vars)
+          : t('filter.chip', vars)
+        const ariaText = valueLabel
+          ? t('filter.removeWithValueAriaLabel', vars)
+          : t('filter.removeAriaLabel', vars)
         return (
           <button
             key={idx}

@@ -1,5 +1,6 @@
 import { useState, type ReactElement, type ReactNode } from 'react'
 import { Copy, ExternalLink, Trash2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 import type { Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
@@ -62,8 +63,9 @@ export function EntryMenu({
 }: EntryMenuProps) {
   // The confirm lives beside the menu, not in it: the menu unmounts as
   // soon as an item is chosen.
+  const { t } = useTranslation(['database', 'common'])
   const [confirming, setConfirming] = useState(false)
-  const title = blockTitle(entry)
+  const title = blockTitle(entry, t('common:untitled'))
   const shared = onOpen || onDuplicate
 
   return (
@@ -77,13 +79,13 @@ export function EntryMenu({
         {onOpen && (
           <ItemMenuItem onClick={() => onOpen(entry)}>
             <ExternalLink aria-hidden />
-            Open
+            {t('common:actions.open')}
           </ItemMenuItem>
         )}
         {onDuplicate && (
           <ItemMenuItem onClick={() => onDuplicate(entry)}>
             <Copy aria-hidden />
-            Duplicate
+            {t('common:actions.duplicate')}
           </ItemMenuItem>
         )}
         {children}
@@ -92,7 +94,7 @@ export function EntryMenu({
             {(shared || children) && <ItemMenuSeparator />}
             <ItemMenuItem variant="destructive" onClick={() => setConfirming(true)}>
               <Trash2 aria-hidden />
-              Delete
+              {t('common:actions.delete')}
             </ItemMenuItem>
           </>
         )}
@@ -101,13 +103,13 @@ export function EntryMenu({
         <AlertDialog open={confirming} onOpenChange={setConfirming}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete this entry?</AlertDialogTitle>
+              <AlertDialogTitle>{t('entryMenu.deleteTitle')}</AlertDialogTitle>
               <AlertDialogDescription>
-                {`"${title}" moves to the trash.`}
+                {t('entryMenu.deleteDescription', { title })}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogCancel>{t('common:actions.cancel')}</AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
                 onClick={() => {
@@ -115,7 +117,7 @@ export function EntryMenu({
                   onDelete(entry)
                 }}
               >
-                Delete
+                {t('common:actions.delete')}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

@@ -29,7 +29,7 @@ describe('PlaceholderCell', () => {
     expect(screen.getByLabelText('Tags')).toHaveTextContent('red, blue')
   })
 
-  it('exposes the future-story tooltip via the title attribute', () => {
+  it('says in a tooltip that the type cannot be edited yet', () => {
     // Story 2.10 — `relation` is no longer a placeholder type
     // (RelationCell ships); switched to `multi-select` which is the
     // next deferred type.
@@ -43,7 +43,7 @@ describe('PlaceholderCell', () => {
     const cell = screen.getByLabelText('Tags')
     expect(cell).toHaveAttribute(
       'title',
-      expect.stringContaining('a follow-up story'),
+      'The Multi-select editor is not available yet.',
     )
   })
 })
