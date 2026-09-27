@@ -1020,7 +1020,8 @@ pub async fn set_view_config(
     let row = sqlx::query_as::<_, BlockRow>(
         r#"
         UPDATE blocks
-        SET properties = (properties - 'filters' - 'sorts' - 'groupBy' - 'viewType' - 'hiddenProperties') || $2,
+        SET properties = (properties - 'filters' - 'sorts' - 'groupBy' - 'viewType'
+                          - 'hiddenProperties' - 'hiddenOptions') || $2,
             version = version + 1
         WHERE id = $1 AND alive = true
         RETURNING *
@@ -1032,6 +1033,105 @@ pub async fn set_view_config(
     .await?
     .ok_or_else(|| AppError::NotFound(format!("Block {view_id} not found")))?;
     Ok(row)
+}
+
+/// `set_view_config` inside the caller's transaction, alive or trashed
+/// (a view in the trash is cleaned too, so restoring it brings back a
+/// configuration that still validates). Same strip list: every
+/// configuration key a view can hold must be in it.
+pub async fn set_view_config_any_state_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    view_id: Uuid,
+    partial: serde_json::Value,
+) -> Result<(), AppError> {
+    sqlx::query(
+        r#"
+        UPDATE blocks
+        SET properties = (properties - 'filters' - 'sorts' - 'groupBy' - 'viewType'
+                          - 'hiddenProperties' - 'hiddenOptions') || $2,
+            version = version + 1
+        WHERE id = $1
+        "#,
+    )
+    .bind(view_id)
+    .bind(partial)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Every block, alive or trashed, that is either a child of `parent_id`
+/// of type `child_type`, or of type `ref_type` whose text property
+/// `ref_key` names `parent_id`. The caller owns the wire types and the
+/// key (the views of a database and the linked views of it).
+pub async fn list_children_or_referrers_any_state_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    parent_id: Uuid,
+    child_type: &str,
+    ref_type: &str,
+    ref_key: &str,
+) -> Result<Vec<BlockRow>, AppError> {
+    let rows = sqlx::query_as::<_, BlockRow>(
+        r#"
+        SELECT * FROM blocks
+        WHERE (parent_id = $1 AND type = $2)
+           OR (type = $3 AND properties->>$4 = $1::text)
+        ORDER BY id
+        "#,
+    )
+    .bind(parent_id)
+    .bind(child_type)
+    .bind(ref_type)
+    .bind(ref_key)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows)
+}
+
+/// Replace `properties.schema` of block `id` inside the caller's
+/// transaction (the caller has locked the row and checked its type).
+pub async fn set_schema_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+    schema: &serde_json::Value,
+) -> Result<(), AppError> {
+    sqlx::query(
+        r#"
+        UPDATE blocks
+        SET properties = jsonb_set(properties, '{schema}', $2, true),
+            version = version + 1
+        WHERE id = $1
+        "#,
+    )
+    .bind(id)
+    .bind(schema)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Remove `properties.values[key]` from every child of `parent_id`,
+/// alive or trashed. Returns the number of blocks changed.
+pub async fn remove_value_key_of_children_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    parent_id: Uuid,
+    key: &str,
+) -> Result<u64, AppError> {
+    let result = sqlx::query(
+        r#"
+        UPDATE blocks
+        SET properties = properties #- ARRAY['values', $2],
+            version = version + 1
+        WHERE parent_id = $1
+          AND jsonb_typeof(properties -> 'values') = 'object'
+          AND (properties -> 'values') ? $2
+        "#,
+    )
+    .bind(parent_id)
+    .bind(key)
+    .execute(&mut **tx)
+    .await?;
+    Ok(result.rows_affected())
 }
 
 /// Lock a block's row inside an open transaction and verify its type.

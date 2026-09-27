@@ -447,7 +447,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/blocks/{id}/properties",
             post(api::rest::collections::add_property)
-                .patch(api::rest::collections::update_property_tags),
+                .patch(api::rest::collections::update_property_tags)
+                .delete(api::rest::collections::delete_property),
         )
         .route(
             // Story 2.3: create a database entry under this collection.

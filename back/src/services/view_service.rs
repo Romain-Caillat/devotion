@@ -3,7 +3,8 @@
 //!
 //! A view is a `collection-view` block under its collection. It carries
 //! a `name`, a presentation (`viewType`), its own filters / sorts /
-//! group-by, and the columns it hides (`hiddenProperties`). Tab order is
+//! group-by, the columns it hides (`hiddenProperties`) and the Kanban
+//! columns it hides (`hiddenOptions`, Select option ids). Tab order is
 //! the block's `sort_order`. The collection remembers the open view as
 //! `activeViewId`.
 //!
@@ -49,6 +50,10 @@ pub const MAX_VIEW_NAME_CHARS: usize = 100;
 /// Bound on the `hiddenProperties` list a client may send. Above the
 /// schema's own cap, so a legitimate list never hits it.
 const MAX_HIDDEN_PROPERTIES: usize = 256;
+
+/// Bound on the `hiddenOptions` list (hidden Kanban columns). Above
+/// what a schema can hold in practice.
+const MAX_HIDDEN_OPTIONS: usize = 1024;
 
 /// Map a `ViewType` enum to its canonical snake_case wire string.
 pub(crate) fn view_type_wire_str(t: ViewType) -> &'static str {
@@ -375,12 +380,13 @@ pub async fn set_active_view(
 /// Hidden columns are display-only and deliberately lenient: names that
 /// no longer resolve are dropped instead of refused, so a column deleted
 /// since cannot make every later filter edit fail. The title column is
-/// never hidden.
+/// never hidden. Hidden Kanban columns (`hidden.options`) are just as
+/// lenient: ids that are no option of a Select column are dropped.
 pub async fn update_view_config(
     pool: &PgPool,
     view_id: Uuid,
     new_config: ViewConfig,
-    hidden_properties: Vec<String>,
+    hidden: Hidden,
 ) -> Result<BlockRow, AppError> {
     let (_, parent_id) = load_view(pool, view_id).await?;
     let parent = blocks::get_block(pool, parent_id).await?;
@@ -388,8 +394,16 @@ pub async fn update_view_config(
         return Err(AppError::NotFound(format!("Block {view_id} not found")));
     }
     let schema = collection_service::parse_schema(&parent.properties)?;
-    let partial = config_partial(&schema, &new_config, &hidden_properties)?;
+    let partial = config_partial(&schema, &new_config, &hidden)?;
     blocks::set_view_config(pool, view_id, partial).await
+}
+
+/// What a view hides: columns (property names) and, on a Kanban, board
+/// columns (Select option ids).
+#[derive(Debug, Default, Clone)]
+pub struct Hidden {
+    pub properties: Vec<String>,
+    pub options: Vec<Uuid>,
 }
 
 /// Validate a view configuration against `schema` and build the partial
@@ -399,15 +413,21 @@ pub async fn update_view_config(
 pub(crate) fn config_partial(
     schema: &[Property],
     new_config: &ViewConfig,
-    hidden_properties: &[String],
+    hidden: &Hidden,
 ) -> Result<Value, AppError> {
     validate_view_config(schema, new_config)?;
-    if hidden_properties.len() > MAX_HIDDEN_PROPERTIES {
+    if hidden.properties.len() > MAX_HIDDEN_PROPERTIES {
         return Err(AppError::ValidationError(format!(
             "hiddenProperties exceeds {MAX_HIDDEN_PROPERTIES} entries"
         )));
     }
-    let hidden = canonical_hidden_properties(schema, hidden_properties);
+    if hidden.options.len() > MAX_HIDDEN_OPTIONS {
+        return Err(AppError::ValidationError(format!(
+            "hiddenOptions exceeds {MAX_HIDDEN_OPTIONS} entries"
+        )));
+    }
+    let hidden_options = canonical_hidden_options(schema, &hidden.options);
+    let hidden = canonical_hidden_properties(schema, &hidden.properties);
 
     // Serialize the new config — `skip_serializing_if` on the struct
     // ensures empty Vecs / None group-by are absent from the output.
@@ -426,6 +446,9 @@ pub(crate) fn config_partial(
         if !hidden.is_empty() {
             obj.insert("hiddenProperties".to_string(), serde_json::json!(hidden));
         }
+        if !hidden_options.is_empty() {
+            obj.insert("hiddenOptions".to_string(), serde_json::json!(hidden_options));
+        }
     }
     Ok(partial)
 }
@@ -433,8 +456,14 @@ pub(crate) fn config_partial(
 /// The configuration keys of a stored view (`collection-view` or
 /// `linked-view`): presentation, filters, sorts, group-by and hidden
 /// columns, and nothing else (no `name`, no source id).
-pub(crate) const CONFIG_KEYS: &[&str] =
-    &["viewType", "filters", "sorts", "groupBy", "hiddenProperties"];
+pub(crate) const CONFIG_KEYS: &[&str] = &[
+    "viewType",
+    "filters",
+    "sorts",
+    "groupBy",
+    "hiddenProperties",
+    "hiddenOptions",
+];
 
 /// Copy only the configuration keys of a stored view's properties.
 pub(crate) fn config_keys_of(properties: &Value) -> serde_json::Map<String, Value> {
@@ -540,6 +569,95 @@ fn canonical_hidden_properties(schema: &[Property], requested: &[String]) -> Vec
         .filter(|p| wanted.contains(&p.name.to_lowercase()))
         .map(|p| p.name.clone())
         .collect()
+}
+
+/// Resolve hidden Kanban columns: ids that are an option of a Select
+/// column of `schema` (any of them, so switching the grouped column and
+/// back keeps the choice), no duplicates, request order.
+fn canonical_hidden_options(schema: &[Property], requested: &[Uuid]) -> Vec<Uuid> {
+    let known: HashSet<Uuid> = schema
+        .iter()
+        .filter(|p| p.property_type == PropertyType::Select)
+        .flat_map(|p| p.options.iter().map(|o| o.id))
+        .collect();
+    let mut seen = HashSet::new();
+    requested
+        .iter()
+        .copied()
+        .filter(|id| known.contains(id) && seen.insert(*id))
+        .collect()
+}
+
+/// The configuration keys of a stored view once `property` (deleted
+/// from its database) is forgotten: filters and sorts on it dropped,
+/// group-by cleared when it named it, the column no longer hidden, its
+/// options no longer hidden Kanban columns. `None` when nothing named
+/// it. Lenient on purpose: whatever else is stale in the view stays as
+/// it is, so an unrelated old filter never blocks deleting a column.
+pub(crate) fn config_forgetting_property(
+    properties: &Value,
+    property: &Property,
+) -> Option<Value> {
+    let mut config = config_keys_of(properties);
+    let lower = property.name.to_lowercase();
+    let names_it = |v: &Value| {
+        v.get("property")
+            .and_then(Value::as_str)
+            .is_some_and(|n| n.to_lowercase() == lower)
+    };
+    let option_ids: HashSet<String> =
+        property.options.iter().map(|o| o.id.to_string()).collect();
+    let mut changed = false;
+    for key in ["filters", "sorts"] {
+        if let Some(Value::Array(list)) = config.get_mut(key) {
+            let before = list.len();
+            list.retain(|v| !names_it(v));
+            changed |= list.len() != before;
+        }
+    }
+    if config
+        .get("groupBy")
+        .and_then(Value::as_str)
+        .is_some_and(|g| g.to_lowercase() == lower)
+    {
+        config.remove("groupBy");
+        changed = true;
+    }
+    if let Some(Value::Array(list)) = config.get_mut("hiddenProperties") {
+        let before = list.len();
+        list.retain(|v| v.as_str().is_none_or(|n| n.to_lowercase() != lower));
+        changed |= list.len() != before;
+    }
+    if let Some(Value::Array(list)) = config.get_mut("hiddenOptions") {
+        let before = list.len();
+        list.retain(|v| v.as_str().is_none_or(|id| !option_ids.contains(id)));
+        changed |= list.len() != before;
+    }
+    changed.then_some(Value::Object(config))
+}
+
+/// Forget a deleted column in every view of `collection_id` and every
+/// linked view of it, trashed ones included, inside the caller's
+/// transaction. Only the views that named it are written.
+pub(crate) async fn forget_property_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    collection_id: Uuid,
+    property: &Property,
+) -> Result<(), AppError> {
+    let views = blocks::list_children_or_referrers_any_state_in_tx(
+        tx,
+        collection_id,
+        "collection-view",
+        crate::services::linked_view_service::WIRE,
+        crate::services::linked_view_service::SOURCE_KEY,
+    )
+    .await?;
+    for view in views {
+        if let Some(partial) = config_forgetting_property(&view.properties, property) {
+            blocks::set_view_config_any_state_in_tx(tx, view.id, partial).await?;
+        }
+    }
+    Ok(())
 }
 
 /// List the filtered entries of a collection for the given view
