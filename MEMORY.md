@@ -479,7 +479,10 @@ Client-side aggregation reduces over JS doubles. Sums approaching
   `features/database/EntryMenu.tsx`). Never a "..." button on the
   item, never a hover-only control. Exception: the page header menu,
   because the title is editable text and must keep the native menu.
-  A long press on a drag grip means drag, not menu.
+  A long press on a drag grip means drag, not menu. Exception: the
+  editor's block grip and table row grip open their menu on long
+  press, because the editor's drag-and-drop is mouse-only; moving the
+  finger cancels the hold.
 
 ---
 

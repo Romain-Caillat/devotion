@@ -27,7 +27,9 @@ import {
  *
  * A long press on a DRAG grip means "drag", not "menu": the grip stops
  * `touchstart` and `contextmenu` from reaching the trigger (see the
- * grip in features/sidebar/PageTree.tsx).
+ * grip in features/sidebar/PageTree.tsx). Exception: the editor's block
+ * grip and table row grip open their menu on long press, since the
+ * editor's drag-and-drop is mouse-only.
  *
  * `render` is the item itself: the trigger merges its handlers, ref and
  * classes into that element, so no wrapper node is added. The element

@@ -619,6 +619,29 @@ clavier, et aucun bandeau n'affiche de barre de défilement parasite.
 arborescence, blocs) ; cellules modifiables ; menu natif du texte
 perdu ; bulle iOS de sélection.
 
+✅ Livré le 27 septembre 2026 : menu d'entrée partagé (Ouvrir,
+Dupliquer, Supprimer) sur le titre des lignes de tableau, les cartes
+téléphone, galerie et Kanban, les événements du calendrier, les barres
+de frise et l'agenda mobile ; menus sur les favoris et récents, la
+corbeille, les widgets (le bouton « … » disparaît), appareils et clés
+d'accès, calendriers externes, en-têtes de colonne du tableau et du
+Kanban ; éditeur : menu du bloc et des lignes de tableau par appui long
+sur la poignée, menu des signets et des commentaires, actions des
+suggestions et des commentaires visibles au toucher ; en-tête de base
+commun où seuls les onglets défilent, bandeaux mobiles sans barre de
+défilement, fil d'Ariane tronqué, « + » et « Calculer » visibles au
+toucher. 870 tests verts ; vérifié au navigateur sur ordinateur et en
+largeur téléphone.
+
+**Reste** — Appui long sur un vrai téléphone iOS et Android, sur chaque
+surface (tap parasite après l'appui sur l'agenda, glisser sous le menu
+sur calendrier et frise, bulle iOS). Supprimer une propriété depuis
+l'en-tête et masquer une colonne Kanban attendent le serveur. Pas de
+menu dans la vue « + N de plus » du calendrier, le calendrier global et
+le widget calendrier. Poignée de bloc à moitié hors de l'écran sur
+téléphone. Décision : les widgets n'ont plus d'indice visible pour
+Configurer et Retirer.
+
 ---
 
 ### `platform/gather-settings` · doing
