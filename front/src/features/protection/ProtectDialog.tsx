@@ -15,6 +15,19 @@ import { unlockSession } from '@/lib/crypto/session'
 import type { Envelope } from '@/lib/crypto/values'
 import { type ProtectableType, parseTyped, protectionErrorText, toInput } from './protectionText'
 
+/**
+ * The dialog is rendered inside a cell or a new row, and React events
+ * bubble out of portals to those ancestors: Enter here must not commit
+ * the new row before the value is sealed, nor a right-click open the
+ * row's menu.
+ */
+export const stayInDialog = {
+  onKeyDown: (e: React.SyntheticEvent) => e.stopPropagation(),
+  onClick: (e: React.SyntheticEvent) => e.stopPropagation(),
+  onPointerDown: (e: React.SyntheticEvent) => e.stopPropagation(),
+  onContextMenu: (e: React.SyntheticEvent) => e.stopPropagation(),
+}
+
 export interface ProtectDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -122,7 +135,7 @@ export function ProtectDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
       <DialogContent>
-        <form onSubmit={submit} className="flex flex-col gap-3">
+        <form onSubmit={submit} className="flex flex-col gap-3" {...stayInDialog}>
           <DialogHeader>
             <DialogTitle>{editing ? t('form.editTitle') : t('form.protectTitle')}</DialogTitle>
             {replacesClearValue && <DialogDescription>{t('form.erasure')}</DialogDescription>}

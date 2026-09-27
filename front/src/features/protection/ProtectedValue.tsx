@@ -138,7 +138,13 @@ export function ProtectedValue({ type, columnLevel, value, onCommit, ariaLabel, 
     'inline-flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50 pointer-coarse:size-11'
 
   return (
-    <span className="flex min-w-0 items-center gap-1 px-2 py-0.5 text-sm">
+    // Enter on these buttons must not also commit an enclosing new row.
+    <span
+      className="flex min-w-0 items-center gap-1 px-2 py-0.5 text-sm"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') e.stopPropagation()
+      }}
+    >
       {envelope ? (
         <>
           <Lock size={12} aria-hidden="true" className="shrink-0 text-muted-foreground" />

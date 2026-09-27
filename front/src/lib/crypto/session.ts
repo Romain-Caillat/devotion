@@ -104,6 +104,14 @@ export class UnlockSession {
     return h ? Math.max(0, h.expiresAt - this.now()) : 0
   }
 
+  /** Drop the keys whose time is up, without counting as a use (unlike
+   *  `get`, which restarts a YubiKey key's few minutes). */
+  sweep(): void {
+    for (const [level, h] of this.held) {
+      if (this.now() >= h.expiresAt) this.lock(level)
+    }
+  }
+
   lock(level: Level): void {
     if (this.held.delete(level)) this.emit()
   }
@@ -141,9 +149,9 @@ export function installAutoLock(session: UnlockSession = unlockSession, doc: Doc
   doc.addEventListener('visibilitychange', onHidden)
   doc.addEventListener('freeze', onLeave)
   window.addEventListener('pagehide', onLeave)
-  const timer = window.setInterval(() => {
-    for (const level of ['secret', 'yubikey'] as const) session.get(level)
-  }, 1000)
+  // `sweep`, not `get`: a check is not a use, or the YubiKey key would
+  // never expire while the page stays visible.
+  const timer = window.setInterval(() => session.sweep(), 1000)
   return () => {
     doc.removeEventListener('visibilitychange', onHidden)
     doc.removeEventListener('freeze', onLeave)

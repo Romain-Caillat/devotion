@@ -120,6 +120,36 @@ describe('ProtectedValue', () => {
     expect(mocks.unlockWithPasskey).toHaveBeenCalledWith('yubikey', expect.anything())
   })
 
+  it('in the installed app, every YubiKey value asks for the key again', async () => {
+    ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {}
+    const a = await sealed('first', undefined, 'yubikey')
+    const b = await sealed('second', undefined, 'yubikey')
+    render(
+      <>
+        <ProtectedValue type="text" value={a} onCommit={vi.fn()} ariaLabel="A" />
+        <ProtectedValue type="text" value={b} onCommit={vi.fn()} ariaLabel="B" />
+      </>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Show A' }))
+    await screen.findByText('first')
+    fireEvent.click(screen.getByRole('button', { name: 'Show B' }))
+    await screen.findByText('second')
+    expect(mocks.unlockWithPasskey).toHaveBeenCalledTimes(2)
+  })
+
+  it('Enter in the dialog does not reach an enclosing new row', async () => {
+    const rowKeyDown = vi.fn()
+    render(
+      <div onKeyDown={rowKeyDown}>
+        <ProtectedValue type="text" columnLevel="secret" value={null} onCommit={vi.fn()} ariaLabel="IBAN" />
+      </div>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Edit IBAN' }))
+    const input = await screen.findByLabelText('Value')
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(rowKeyDown).not.toHaveBeenCalled()
+  })
+
   it('a keyless reader sees the hint only', () => {
     render(
       <ProtectedValue

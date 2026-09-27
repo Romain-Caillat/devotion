@@ -445,6 +445,10 @@ Stored in the entry's `properties.values.<column>`:
   that answers, then opens it), `sealValue` / `openValue`,
   `sealFile` / `openFile`, and `cellClearValue`, the client mirror of the
   server's `cleartext`.
+- Opening a YubiKey value or file asks for the key every time
+  (`fresh`); the key held for a few minutes after that gesture only
+  serves saving what was just opened. The auto-lock clock uses
+  `sweep`, which is not a use, so the held key does expire.
 - Raising an existing column (`protectColumn.ts`): open the level, list
   the entries, write each clear value back sealed, then
   `PUT property-protection`; one more pass on `CLEAR_VALUES_REMAIN`.

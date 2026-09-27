@@ -5,7 +5,8 @@ import { useUnlockSession } from '@/lib/crypto/useUnlockSession'
 
 /**
  * access/enforce-encryption-tiers — while protected fields are open on
- * this device, a pill at the top of the window says so (Secret: the
+ * this device, a pill at the top centre of the window (clear of the
+ * page header's icon and share controls) says so (Secret: the
  * minutes left) with "Verrouiller maintenant". Nothing shows while
  * everything is locked. It floats over the page rather than sitting in
  * the sidebar, so it stays in sight on a phone, whose sidebar is a
@@ -20,7 +21,7 @@ export function LockIndicator() {
     <div
       role="status"
       aria-label={t('lock.ariaLabel')}
-      className="fixed top-[max(0.5rem,env(safe-area-inset-top))] right-2 z-40 flex items-center gap-2 rounded-full border border-amber-500/40 bg-background/95 py-1 pr-1 pl-3 text-xs shadow-sm backdrop-blur"
+      className="fixed top-[max(0.5rem,env(safe-area-inset-top))] left-1/2 z-40 -translate-x-1/2 flex items-center gap-2 rounded-full border border-amber-500/40 bg-background/95 py-1 pr-1 pl-3 text-xs shadow-sm backdrop-blur"
     >
       <LockOpen size={13} aria-hidden="true" className="text-amber-600 dark:text-amber-400" />
       {secret && <span>{t('lock.secret', { count: minutes })}</span>}

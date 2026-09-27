@@ -12,6 +12,7 @@ import { unlockSession } from '@/lib/crypto/session'
 import { useLevelUnlocked } from '@/lib/crypto/useUnlockSession'
 import { type ProtectedFileNode, fetchProtectedFile, previewKind, saveClearFile, uploadProtectedFile } from './fileProtection'
 import { protectionErrorText } from './protectionText'
+import { stayInDialog } from './ProtectDialog'
 
 export interface ProtectFileDialogProps {
   open: boolean
@@ -74,7 +75,7 @@ export function ProtectFileDialog({ open, onOpenChange, nodeType, onUploaded }: 
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
       <DialogContent>
-        <form onSubmit={submit} className="flex flex-col gap-3">
+        <form onSubmit={submit} className="flex flex-col gap-3" {...stayInDialog}>
           <DialogHeader>
             <DialogTitle>{t('file.title')}</DialogTitle>
           </DialogHeader>

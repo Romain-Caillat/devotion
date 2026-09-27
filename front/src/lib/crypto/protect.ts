@@ -40,14 +40,17 @@ async function createLevelKey(level: Level, session: UnlockSession): Promise<voi
 /**
  * The key of `level`, asking for the passkey gesture when the level is
  * locked. With `create`, a level that has no key yet gets one (first
- * protected value); without it, `NO_KEY_COPY`.
+ * protected value); without it, `NO_KEY_COPY`. With `fresh`, a YubiKey
+ * level asks for the key even when it is still held.
  */
 export function ensureUnlocked(
   level: Level,
-  opts: { create?: boolean; session?: UnlockSession } = {},
+  opts: { create?: boolean; fresh?: boolean; session?: UnlockSession } = {},
 ): Promise<UnlockedKey> {
   const session = opts.session ?? unlockSession
-  const held = session.get(level)
+  // `fresh`: opening a YubiKey value asks for the key every time; the
+  // key held from the last gesture only serves saving what was opened.
+  const held = opts.fresh && level === 'yubikey' ? null : session.get(level)
   if (held) return Promise.resolve(held)
   if (!session.canUnlock(level)) return Promise.reject(new CryptoError('YUBIKEY_NEEDS_APP'))
   let p = inflight.get(level)
@@ -78,9 +81,10 @@ export async function sealValue(
   return encryptValue(key, { level, kv }, value, preview)
 }
 
-/** Decrypt a stored envelope (asking for the gesture when locked). */
+/** Decrypt a stored envelope (asking for the gesture when locked; a
+ *  YubiKey value asks every time). */
 export async function openValue(envelope: Envelope, session?: UnlockSession): Promise<unknown> {
-  const { key } = await ensureUnlocked(envelope.level, { session })
+  const { key } = await ensureUnlocked(envelope.level, { session, fresh: true })
   return decryptValue(key, envelope)
 }
 
@@ -99,7 +103,7 @@ export async function openFile(
   ciphertext: Uint8Array,
   session?: UnlockSession,
 ): Promise<ClearFile> {
-  const { key } = await ensureUnlocked(encryption.level, { session })
+  const { key } = await ensureUnlocked(encryption.level, { session, fresh: true })
   return decryptFile(key, encryption, ciphertext)
 }
 
