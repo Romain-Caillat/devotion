@@ -36,7 +36,8 @@ function TextWidgetBodyImpl({ entry }: TextWidgetBodyProps) {
   if (!markdown.trim()) {
     return (
       <p className="text-sm text-muted-foreground" data-testid="text-widget-empty">
-        Click <span className="font-medium">Configure</span> to add a note.
+        Right-click or long-press the title, then choose{' '}
+        <span className="font-medium">Configure</span> to add a note.
       </p>
     )
   }
