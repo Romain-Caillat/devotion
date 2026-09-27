@@ -64,7 +64,7 @@
   "access": {
     "title": "Accès actuels",
     "loadFailed": "Impossible de charger la liste des accès.",
-    "empty": "Vous seul voyez ceci. Ajoutez le foyer ou une personne précise pour partager.",
+    "empty": "Personne d'autre que vous n'y a accès. Ajoutez le foyer ou une personne précise pour partager.",
     "revoke": "Retirer",
     "removed": "{{name}} n'a plus accès à {{object}}",
     "removeFailed": "Impossible de retirer l'accès.",
