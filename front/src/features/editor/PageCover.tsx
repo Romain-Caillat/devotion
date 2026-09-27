@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
 import { ImagePlus, Upload, X } from 'lucide-react'
 import { uploadFile, fileUrl } from '@/lib/api'
-import { errorMessage } from '@/lib/utils'
+import { useTranslation } from 'react-i18next'
+import { apiErrorMessage } from '@/lib/errorMessages'
 import { rememberUploadedFile, useSignedFileUrl } from '@/lib/fileUrls'
 import { toast } from 'sonner'
 
@@ -20,6 +21,7 @@ interface PageCoverProps {
 export function PageCover({ pageId, cover, onChange }: PageCoverProps) {
   const coverSrc = useSignedFileUrl(cover, pageId)
   const [uploading, setUploading] = useState(false)
+  const { t } = useTranslation(['editor', 'common'])
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const handleUploadClick = () => {
@@ -30,7 +32,7 @@ export function PageCover({ pageId, cover, onChange }: PageCoverProps) {
     const file = e.target.files?.[0]
     if (!file) return
     if (!file.type.startsWith('image/')) {
-      toast.error('Cover must be an image')
+      toast.error(t('cover.notAnImage'))
       return
     }
     setUploading(true)
@@ -38,9 +40,9 @@ export function PageCover({ pageId, cover, onChange }: PageCoverProps) {
       const metadata = await uploadFile(file)
       rememberUploadedFile(metadata.id, metadata.signedUrl, metadata.signedUrlExpiresAt)
       onChange(fileUrl(metadata.id))
-      toast.success('Cover uploaded')
+      toast.success(t('cover.uploaded'))
     } catch (err) {
-      toast.error(errorMessage(err, 'Upload failed'), { duration: Infinity })
+      toast.error(apiErrorMessage(err, 'editor') ?? t('cover.uploadFailed'), { duration: Infinity })
     } finally {
       setUploading(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
@@ -61,7 +63,7 @@ export function PageCover({ pageId, cover, onChange }: PageCoverProps) {
           className="absolute left-0 top-0 flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100 hover:bg-muted disabled:opacity-50"
         >
           <ImagePlus size={14} />
-          {uploading ? 'Uploading…' : 'Add cover'}
+          {uploading ? t('cover.uploading') : t('cover.add')}
         </button>
         <input
           ref={fileInputRef}
@@ -85,7 +87,7 @@ export function PageCover({ pageId, cover, onChange }: PageCoverProps) {
           className="flex items-center gap-1 rounded-md bg-background/90 px-2 py-1 text-xs backdrop-blur hover:bg-background disabled:opacity-50"
         >
           <Upload size={12} />
-          {uploading ? 'Uploading…' : 'Change cover'}
+          {uploading ? t('cover.uploading') : t('cover.change')}
         </button>
         <button
           type="button"
@@ -93,7 +95,7 @@ export function PageCover({ pageId, cover, onChange }: PageCoverProps) {
           className="flex items-center gap-1 rounded-md bg-background/90 px-2 py-1 text-xs backdrop-blur hover:bg-background"
         >
           <X size={12} />
-          Remove
+          {t('common:actions.remove')}
         </button>
       </div>
       <input

@@ -21,6 +21,7 @@ import {
   Resizable,
   ResizeHandle,
 } from './resize-handle';
+import { useTranslation } from 'react-i18next';
 
 export const VideoElement = withHOC(
   ResizableProvider,
@@ -39,6 +40,7 @@ export const VideoElement = withHOC(
       urlParsers: [parseTwitterUrl, parseVideoUrl],
     });
     const width = useResizableValue('width');
+    const { t } = useTranslation('editor');
     const fileVideo = useSignedMediaUrl<HTMLVideoElement>(unsafeUrl);
 
     const isEditorMounted = useEditorMounted();
@@ -80,7 +82,7 @@ export const VideoElement = withHOC(
                 <div ref={handleRef}>
                   <LiteYouTubeEmbed
                     id={embed!.id!}
-                    title="youtube"
+                    title={t('embed.youtubeTitle')}
                     wrapperClass={cn(
                       'aspect-video rounded-sm',
                       'relative block cursor-pointer bg-black bg-center bg-cover [contain:content]',
@@ -127,7 +129,7 @@ export const VideoElement = withHOC(
           <Caption style={{ width }} align={align}>
             <CaptionTextarea
               readOnly={readOnly}
-              placeholder="Write a caption..."
+              placeholder={t('media.captionPlaceholder')}
             />
           </Caption>
         </figure>

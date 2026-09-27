@@ -18,6 +18,7 @@ import {
   InlineComboboxInput,
   InlineComboboxItem,
 } from './inline-combobox';
+import { useTranslation } from 'react-i18next';
 
 const TRAILING_COLON_REGEX = /:$/;
 
@@ -25,6 +26,7 @@ export function EmojiInputElement(props: PlateElementProps) {
   const { children, editor, element } = props;
   const data = usePluginOption(EmojiPlugin, 'data')!;
   const [value, setValue] = React.useState('');
+  const { t } = useTranslation('editor');
   const debouncedValue = useDebounce(value, 100);
   const isPending = value !== debouncedValue;
 
@@ -49,7 +51,7 @@ export function EmojiInputElement(props: PlateElementProps) {
         <InlineComboboxInput />
 
         <InlineComboboxContent>
-          {!isPending && <InlineComboboxEmpty>No results</InlineComboboxEmpty>}
+          {!isPending && <InlineComboboxEmpty>{t('emoji.noResults')}</InlineComboboxEmpty>}
 
           <InlineComboboxGroup>
             {filteredEmojis.map((emoji) => (

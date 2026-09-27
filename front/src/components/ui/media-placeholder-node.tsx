@@ -16,33 +16,36 @@ import { useFilePicker } from 'use-file-picker';
 
 import { cn } from '@/lib/utils';
 import { useUploadFile } from '@/hooks/use-upload-file';
+import { useTranslation } from 'react-i18next';
+import type { ParseKeys, TFunction } from 'i18next';
+import { formatNumber } from '@/lib/format';
 
 const CONTENT: Record<
   string,
   {
     accept: string[];
-    content: React.ReactNode;
+    contentKey: ParseKeys<'editor'>;
     icon: React.ReactNode;
   }
 > = {
   [KEYS.audio]: {
     accept: ['audio/*'],
-    content: 'Add an audio file',
+    contentKey: 'media.addAudio',
     icon: <AudioLines />,
   },
   [KEYS.file]: {
     accept: ['*'],
-    content: 'Add a file',
+    contentKey: 'media.addFile',
     icon: <FileUp />,
   },
   [KEYS.img]: {
     accept: ['image/*'],
-    content: 'Add an image',
+    contentKey: 'media.addImage',
     icon: <ImageIcon />,
   },
   [KEYS.video]: {
     accept: ['video/*'],
-    content: 'Add a video',
+    contentKey: 'media.addVideo',
     icon: <Film />,
   },
 };
@@ -53,6 +56,7 @@ export const PlaceholderElement = withHOC(
     const { editor, element } = props;
 
     const { api } = useEditorPlugin(PlaceholderPlugin);
+    const { t } = useTranslation('editor');
 
     const { isUploading, progress, uploadedFile, uploadFile, uploadingFile } =
       useUploadFile();
@@ -152,12 +156,12 @@ export const PlaceholderElement = withHOC(
             </div>
             <div className="whitespace-nowrap text-muted-foreground text-sm">
               <div>
-                {loading ? uploadingFile?.name : currentContent.content}
+                {loading ? uploadingFile?.name : t(currentContent.contentKey)}
               </div>
 
               {loading && !isImage && (
                 <div className="mt-1 flex items-center gap-1.5">
-                  <div>{formatBytes(uploadingFile?.size ?? 0)}</div>
+                  <div>{formatBytes(uploadingFile?.size ?? 0, t)}</div>
                   <div>–</div>
                   <div className="flex items-center">
                     <Loader2Icon className="mr-1 size-3.5 animate-spin text-muted-foreground" />
@@ -229,25 +233,16 @@ export function ImageProgress({
   );
 }
 
-function formatBytes(
-  bytes: number,
-  opts: {
-    decimals?: number;
-    sizeType?: 'accurate' | 'normal';
-  } = {}
-) {
-  const { decimals = 0, sizeType = 'normal' } = opts;
+const SIZE_UNITS: ParseKeys<'editor'>[] = [
+  'media.size.bytes',
+  'media.size.kb',
+  'media.size.mb',
+  'media.size.gb',
+  'media.size.tb',
+];
 
-  const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
-  const accurateSizes = ['Bytes', 'KiB', 'MiB', 'GiB', 'TiB'];
-
-  if (bytes === 0) return '0 Byte';
-
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-
-  return `${(bytes / 1024 ** i).toFixed(decimals)} ${
-    sizeType === 'accurate'
-      ? (accurateSizes[i] ?? 'Bytest')
-      : (sizes[i] ?? 'Bytes')
-  }`;
+/** "3 MB" / "3 Mo": a file size in the language on screen. */
+function formatBytes(bytes: number, t: TFunction<'editor'>) {
+  const i = bytes > 0 ? Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), SIZE_UNITS.length - 1) : 0;
+  return t(SIZE_UNITS[i], { size: formatNumber(Math.round(bytes / 1024 ** i)) });
 }

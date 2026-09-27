@@ -19,6 +19,7 @@ import {
   Resizable,
   ResizeHandle,
 } from './resize-handle';
+import { useTranslation } from 'react-i18next';
 
 export const ImageElement = withHOC(
   ResizableProvider,
@@ -26,6 +27,7 @@ export const ImageElement = withHOC(
     const { align = 'center', focused, readOnly, selected } = useMediaState();
     const width = useResizableValue('width');
     const src = useSignedFileUrl(props.element.url);
+    const { t } = useTranslation('editor');
 
     const { isDragging, handleRef } = useDraggable({
       element: props.element,
@@ -71,7 +73,7 @@ export const ImageElement = withHOC(
                 onFocus={(e) => {
                   e.preventDefault();
                 }}
-                placeholder="Write a caption..."
+                placeholder={t('media.captionPlaceholder')}
               />
             </Caption>
           </figure>

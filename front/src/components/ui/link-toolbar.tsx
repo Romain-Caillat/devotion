@@ -30,6 +30,7 @@ import {
 
 import { buttonVariants } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
+import { useTranslation } from 'react-i18next';
 
 const popoverVariants = cva(
   'z-50 w-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md outline-hidden'
@@ -44,6 +45,7 @@ export function LinkFloatingToolbar({
 }: {
   state?: LinkFloatingToolbarState;
 }) {
+  const { t } = useTranslation('editor');
   const activeCommentId = usePluginOption({ key: KEYS.comment }, 'activeId');
   const activeSuggestionId = usePluginOption(
     { key: KEYS.suggestion },
@@ -107,7 +109,7 @@ export function LinkFloatingToolbar({
 
         <FloatingLinkUrlInput
           className={inputVariants()}
-          placeholder="Paste link"
+          placeholder={t('link.pastePlaceholder')}
           data-plate-focus
         />
       </div>
@@ -118,7 +120,7 @@ export function LinkFloatingToolbar({
         </div>
         <input
           className={inputVariants()}
-          placeholder="Text to display"
+          placeholder={t('link.textPlaceholder')}
           data-plate-focus
           {...textInputProps}
         />
@@ -135,7 +137,7 @@ export function LinkFloatingToolbar({
         type="button"
         {...editButtonProps}
       >
-        Edit link
+        {t('link.edit')}
       </button>
 
       <Separator orientation="vertical" />
@@ -171,6 +173,7 @@ export function LinkFloatingToolbar({
 }
 
 function LinkOpenButton() {
+  const { t } = useTranslation('editor');
   const editor = useEditorRef();
   const selection = useEditorSelection();
 
@@ -199,7 +202,7 @@ function LinkOpenButton() {
       onMouseOver={(e) => {
         e.stopPropagation();
       }}
-      aria-label="Open link in a new tab"
+      aria-label={t('link.openInNewTab')}
       target="_blank"
     >
       <ExternalLink width={18} />

@@ -12,7 +12,6 @@ import {
   isYesterday,
   parseISO,
 } from 'date-fns';
-import { fr } from 'date-fns/locale';
 
 import { Calendar } from '@/components/ui/calendar';
 import {
@@ -21,6 +20,9 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { dateFnsLocale, formatDate } from '@/lib/format';
+import { i18n } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 /**
  * Parse whatever string the element happens to carry into a Date.
@@ -45,23 +47,25 @@ function serializeDate(date: Date): string {
 
 /**
  * Format a stored date for display in the page.
- * Uses French locale with friendly relative labels for today/yesterday/tomorrow
- * and a compact "12 avr. 2026" format otherwise.
+ * In the language on screen, with friendly labels for today/yesterday/
+ * tomorrow and a compact "12 avr. 2026" / "12 Apr 2026" otherwise.
  */
 function formatDateLabel(raw: unknown): string {
   const date = parseStoredDate(raw);
-  if (!date) return 'Choisir une date';
+  if (!date) return i18n.t('editor:date.pick');
 
-  if (isToday(date)) return "Aujourd'hui";
-  if (isYesterday(date)) return 'Hier';
-  if (isTomorrow(date)) return 'Demain';
+  if (isToday(date)) return i18n.t('editor:date.today');
+  if (isYesterday(date)) return i18n.t('editor:date.yesterday');
+  if (isTomorrow(date)) return i18n.t('editor:date.tomorrow');
 
-  return format(date, 'd MMM yyyy', { locale: fr });
+  return formatDate(date, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export function DateElement(props: PlateElementProps<TDateElement>) {
   const { editor, element } = props;
   const readOnly = useReadOnly();
+  // Subscribes to language changes; the label helpers read i18n.
+  const { t } = useTranslation('editor');
   const label = formatDateLabel(element.date);
   const selected = parseStoredDate(element.date) ?? undefined;
 
@@ -101,7 +105,7 @@ export function DateElement(props: PlateElementProps<TDateElement>) {
               className={cn(
                 'cursor-pointer rounded-sm bg-muted px-1 text-muted-foreground hover:bg-muted-foreground/15',
               )}
-              aria-label="Choisir une date"
+              aria-label={t('date.pick')}
             />
           }
         >
@@ -118,7 +122,7 @@ export function DateElement(props: PlateElementProps<TDateElement>) {
               );
             }}
             mode="single"
-            locale={fr}
+            locale={dateFnsLocale()}
             initialFocus
           />
         </PopoverContent>

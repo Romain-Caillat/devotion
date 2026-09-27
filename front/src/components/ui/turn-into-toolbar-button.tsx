@@ -39,78 +39,87 @@ import {
 } from '@/components/editor/transforms';
 
 import { ToolbarButton, ToolbarMenuGroup } from './toolbar';
+import { useTranslation } from 'react-i18next';
+import type { ParseKeys } from 'i18next';
 
-export const turnIntoItems = [
+type TurnIntoItem = {
+  icon: React.ReactNode;
+  keywords?: string[];
+  labelKey: ParseKeys<'editor'>;
+  value: string;
+};
+
+export const turnIntoItems: TurnIntoItem[] = [
   {
     icon: <PilcrowIcon />,
     keywords: ['paragraph'],
-    label: 'Text',
+    labelKey: 'turnInto.items.text',
     value: KEYS.p,
   },
   {
     icon: <Heading1Icon />,
     keywords: ['title', 'h1'],
-    label: 'Heading 1',
+    labelKey: 'turnInto.items.heading1',
     value: 'h1',
   },
   {
     icon: <Heading2Icon />,
     keywords: ['subtitle', 'h2'],
-    label: 'Heading 2',
+    labelKey: 'turnInto.items.heading2',
     value: 'h2',
   },
   {
     icon: <Heading3Icon />,
     keywords: ['subtitle', 'h3'],
-    label: 'Heading 3',
+    labelKey: 'turnInto.items.heading3',
     value: 'h3',
   },
   {
     icon: <Heading4Icon />,
     keywords: ['subtitle', 'h4'],
-    label: 'Heading 4',
+    labelKey: 'turnInto.items.heading4',
     value: 'h4',
   },
   {
     icon: <Heading5Icon />,
     keywords: ['subtitle', 'h5'],
-    label: 'Heading 5',
+    labelKey: 'turnInto.items.heading5',
     value: 'h5',
   },
   {
     icon: <Heading6Icon />,
     keywords: ['subtitle', 'h6'],
-    label: 'Heading 6',
+    labelKey: 'turnInto.items.heading6',
     value: 'h6',
   },
   {
     icon: <ListIcon />,
     keywords: ['unordered', 'ul', '-'],
-    label: 'Bulleted list',
+    labelKey: 'turnInto.items.bulletedList',
     value: KEYS.ul,
   },
   {
     icon: <ListOrderedIcon />,
     keywords: ['ordered', 'ol', '1'],
-    label: 'Numbered list',
+    labelKey: 'turnInto.items.numberedList',
     value: KEYS.ol,
   },
   {
     icon: <SquareIcon />,
     keywords: ['checklist', 'task', 'checkbox', '[]'],
-    label: 'To-do list',
+    labelKey: 'turnInto.items.todoList',
     value: KEYS.listTodo,
   },
   {
     icon: <ChevronRightIcon />,
     keywords: ['collapsible', 'expandable'],
-    label: 'Toggle list',
+    labelKey: 'turnInto.items.toggleList',
     value: KEYS.toggle,
   },
   {
     icon: <FileCodeIcon />,
     keywords: ['```'],
-    label: 'Code',
+    labelKey: 'turnInto.items.code',
     value: KEYS.codeBlock,
   },
   {
@@ -123,23 +132,24 @@ export const turnIntoItems = [
       'flowchart',
       'mermaid',
     ],
-    label: 'Code Drawing',
+    labelKey: 'turnInto.items.codeDrawing',
     value: KEYS.codeDrawing,
   },
   {
     icon: <QuoteIcon />,
     keywords: ['citation', 'blockquote', '>'],
-    label: 'Quote',
+    labelKey: 'turnInto.items.quote',
     value: KEYS.blockquote,
   },
   {
     icon: <Columns3Icon />,
-    label: '3 columns',
+    labelKey: 'turnInto.items.threeColumns',
     value: 'action_three_columns',
   },
 ];
 
 export function TurnIntoToolbarButton(props: DropdownMenuProps) {
+  const { t } = useTranslation('editor');
   const editor = useEditorRef();
   const [open, setOpen] = React.useState(false);
 
@@ -156,7 +166,7 @@ export function TurnIntoToolbarButton(props: DropdownMenuProps) {
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen} modal={false} {...props}>
-      <DropdownMenuTrigger render={<ToolbarButton className="min-w-[125px]" pressed={open} tooltip="Turn into" isDropdown />}>{selectedItem.label}</DropdownMenuTrigger>
+      <DropdownMenuTrigger render={<ToolbarButton className="min-w-[125px]" pressed={open} tooltip={t('turnInto.tooltip')} isDropdown />}>{t(selectedItem.labelKey)}</DropdownMenuTrigger>
 
       <DropdownMenuContent
         className="ignore-click-outside/toolbar min-w-0"
@@ -171,9 +181,9 @@ export function TurnIntoToolbarButton(props: DropdownMenuProps) {
           onValueChange={(type) => {
             setBlockType(editor, type);
           }}
-          label="Turn into"
+          label={t('turnInto.tooltip')}
         >
-          {turnIntoItems.map(({ icon, label, value: itemValue }) => (
+          {turnIntoItems.map(({ icon, labelKey, value: itemValue }) => (
             <DropdownMenuRadioItem
               key={itemValue}
               className="min-w-[180px] pl-2 *:first:[span]:hidden"
@@ -185,7 +195,7 @@ export function TurnIntoToolbarButton(props: DropdownMenuProps) {
                 </DropdownMenuItemIndicator>
               </span>
               {icon}
-              {label}
+              {t(labelKey)}
             </DropdownMenuRadioItem>
           ))}
         </ToolbarMenuGroup>

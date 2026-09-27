@@ -40,9 +40,46 @@ import {
 import { cn } from '@/lib/utils';
 
 import { ToolbarButton, ToolbarMenuGroup } from './toolbar';
+import { useTranslation } from 'react-i18next';
+import type { ParseKeys, TFunction } from 'i18next';
 
 const MAX_CUSTOM_COLORS = 19;
 const HEX_COLOR_RE = /^#[\da-f]{6}$/i;
+
+const COLOR_NAME = /^(?:(light|dark) )?([a-z ]+?)(?: (\d))?$/;
+
+/**
+ * The tooltip of a palette swatch, in the language on screen. Palette
+ * names read "light red berry 3": a hue, an optional light/dark tone
+ * and an optional step. A custom colour is named by its hex value,
+ * shown as is.
+ */
+function colorLabel(name: string, t: TFunction<'editor'>): string {
+  const match = COLOR_NAME.exec(name);
+  const hue = match && HUE_KEYS[match[2]];
+  if (!match || !hue) return name;
+  const [, tone, , step] = match;
+  let label = t(hue);
+  if (tone === 'light') label = t('color.tone.light', { hue: label });
+  if (tone === 'dark') label = t('color.tone.dark', { hue: label });
+  return step ? t('color.tone.step', { color: label, step }) : label;
+}
+
+const HUE_KEYS: Record<string, ParseKeys<'editor'>> = {
+  black: 'color.hue.black',
+  white: 'color.hue.white',
+  grey: 'color.hue.grey',
+  'red berry': 'color.hue.redBerry',
+  red: 'color.hue.red',
+  orange: 'color.hue.orange',
+  yellow: 'color.hue.yellow',
+  green: 'color.hue.green',
+  cyan: 'color.hue.cyan',
+  'cornflower blue': 'color.hue.cornflowerBlue',
+  blue: 'color.hue.blue',
+  purple: 'color.hue.purple',
+  magenta: 'color.hue.magenta',
+};
 
 function normalizeColor(color: string): string {
   return color.toLowerCase();
@@ -238,9 +275,10 @@ function PureColorPicker({
   color?: string;
   updatedColor?: string;
 }) {
+  const { t } = useTranslation('editor');
   return (
     <div className={cn('flex flex-col', className)} {...props}>
-      <ToolbarMenuGroup label="Custom Colors">
+      <ToolbarMenuGroup label={t('color.custom')}>
         <ColorCustom
           className="px-2"
           color={color}
@@ -253,7 +291,7 @@ function PureColorPicker({
           updatedColor={updatedColor}
         />
       </ToolbarMenuGroup>
-      <ToolbarMenuGroup label="Default Colors">
+      <ToolbarMenuGroup label={t('color.default')}>
         <ColorDropdownMenuItems
           className="px-2"
           color={color}
@@ -265,7 +303,7 @@ function PureColorPicker({
         <ToolbarMenuGroup>
           <DropdownMenuItem className="p-2" onClick={clearColor}>
             <EraserIcon />
-            <span>Clear</span>
+            <span>{t('color.clear')}</span>
           </DropdownMenuItem>
         </ToolbarMenuGroup>
       )}
@@ -304,6 +342,7 @@ function ColorCustom({
   color?: string;
   updatedColor?: string;
 } & React.ComponentPropsWithoutRef<'div'>) {
+  const { t } = useTranslation('editor');
   const [value, setValue] = React.useState<string>(color || '#000000');
 
   const fullCustomColors = React.useMemo(
@@ -412,7 +451,7 @@ function ColorCustom({
               e.preventDefault();
             }}
           >
-            <span className="sr-only">Custom</span>
+            <span className="sr-only">{t('color.addCustom')}</span>
             <PlusIcon />
           </DropdownMenuItem>
         </ColorInput>
@@ -475,6 +514,7 @@ function ColorDropdownMenuItem({
   updateColor: (color: string) => void;
   name?: string;
 } & DropdownMenuItemProps) {
+  const { t } = useTranslation('editor');
   const content = (
     <DropdownMenuItem
       className={cn(
@@ -500,7 +540,7 @@ function ColorDropdownMenuItem({
   return name ? (
     <Tooltip>
       <TooltipTrigger>{content}</TooltipTrigger>
-      <TooltipContent className="mb-1 capitalize">{name}</TooltipContent>
+      <TooltipContent className="mb-1 capitalize">{colorLabel(name, t)}</TooltipContent>
     </Tooltip>
   ) : (
     content

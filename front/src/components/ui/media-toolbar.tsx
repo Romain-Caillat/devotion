@@ -31,6 +31,7 @@ import {
 import { Separator } from '@/components/ui/separator';
 
 import { CaptionButton } from './caption';
+import { useTranslation } from 'react-i18next';
 
 const inputVariants = cva(
   'flex h-[28px] w-full rounded-md border-none bg-transparent px-1.5 py-1 text-base placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-transparent md:text-sm'
@@ -45,6 +46,7 @@ export function MediaToolbar({
 }) {
   const editor = useEditorRef();
   const readOnly = useReadOnly();
+  const { t } = useTranslation('editor');
   const selected = useSelected();
   const isFocusedLast = useFocusedLast();
   const selectionCollapsed = useEditorSelector(
@@ -87,7 +89,7 @@ export function MediaToolbar({
 
               <FloatingMediaPrimitive.UrlInput
                 className={inputVariants()}
-                placeholder="Paste the embed link..."
+                placeholder={t('media.embedPlaceholder')}
                 options={{ plugin }}
               />
             </div>
@@ -97,11 +99,11 @@ export function MediaToolbar({
             <FloatingMediaPrimitive.EditButton
               className={buttonVariants({ size: 'sm', variant: 'ghost' })}
             >
-              Edit link
+              {t('link.edit')}
             </FloatingMediaPrimitive.EditButton>
 
             <CaptionButton size="sm" variant="ghost">
-              Caption
+              {t('media.caption')}
             </CaptionButton>
 
             <Separator orientation="vertical" className="mx-1 h-6" />

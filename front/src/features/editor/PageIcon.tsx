@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { FileText, Smile } from 'lucide-react'
 import {
   Popover,
@@ -46,7 +47,8 @@ interface PageIconProps {
  * Shows the current emoji (or a default FileText icon) and lets the user
  * pick from a preset grid, type a custom emoji, or remove the icon.
  */
-export function PageIcon({ icon, onChange, size = 'md', ariaLabel = 'Page icon' }: PageIconProps) {
+export function PageIcon({ icon, onChange, size = 'md', ariaLabel }: PageIconProps) {
+  const { t } = useTranslation(['editor', 'common'])
   const [open, setOpen] = useState(false)
   const [customInput, setCustomInput] = useState('')
 
@@ -80,7 +82,7 @@ export function PageIcon({ icon, onChange, size = 'md', ariaLabel = 'Page icon' 
           <button
             type="button"
             className="inline-flex shrink-0 items-center justify-center rounded-md p-1 hover:bg-muted pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-            aria-label={ariaLabel}
+            aria-label={ariaLabel ?? t('pageIcon.ariaLabel')}
           />
         }
       >
@@ -95,7 +97,7 @@ export function PageIcon({ icon, onChange, size = 'md', ariaLabel = 'Page icon' 
       <PopoverContent sheet className="w-80 p-3" align="start">
         <div className="mb-2 flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Pick an icon
+            {t('pageIcon.title')}
           </span>
           {icon && (
             <button
@@ -103,7 +105,7 @@ export function PageIcon({ icon, onChange, size = 'md', ariaLabel = 'Page icon' 
               onClick={handleRemove}
               className="text-xs text-muted-foreground hover:text-foreground"
             >
-              Remove
+              {t('common:actions.remove')}
             </button>
           )}
         </div>
@@ -114,7 +116,7 @@ export function PageIcon({ icon, onChange, size = 'md', ariaLabel = 'Page icon' 
               type="button"
               onClick={() => handlePick(emoji)}
               className="flex h-7 w-7 items-center justify-center rounded text-base hover:bg-muted"
-              aria-label={`Pick ${emoji}`}
+              aria-label={t('pageIcon.pickEmoji', { emoji })}
             >
               {emoji}
             </button>
@@ -126,7 +128,7 @@ export function PageIcon({ icon, onChange, size = 'md', ariaLabel = 'Page icon' 
             type="text"
             value={customInput}
             onChange={(e) => setCustomInput(e.target.value)}
-            placeholder="Or type any emoji…"
+            placeholder={t('pageIcon.customPlaceholder')}
             maxLength={8}
             className="flex-1 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-ring"
           />
@@ -135,7 +137,7 @@ export function PageIcon({ icon, onChange, size = 'md', ariaLabel = 'Page icon' 
             disabled={!customInput.trim()}
             className="rounded border border-border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
           >
-            Set
+            {t('pageIcon.set')}
           </button>
         </form>
       </PopoverContent>

@@ -10,7 +10,6 @@ import {
   differenceInDays,
   differenceInHours,
   differenceInMinutes,
-  format,
 } from 'date-fns';
 import {
   ArrowUpIcon,
@@ -46,6 +45,9 @@ import {
 } from '@/components/editor/plugins/discussion-kit';
 
 import { Editor, EditorContainer } from './editor';
+import { useTranslation } from 'react-i18next';
+import { formatDate } from '@/lib/format';
+import { i18n } from '@/i18n';
 
 export type TComment = {
   id: string;
@@ -76,6 +78,7 @@ export function Comment(props: {
     showDocumentContent = false,
     onEditorClick,
   } = props;
+  const { t } = useTranslation('editor');
 
   const editor = useEditorRef();
   const userInfo = usePluginOption(discussionPlugin, 'user', comment.userId);
@@ -236,7 +239,7 @@ export function Comment(props: {
               <span className="mr-1">
                 {formatCommentDate(new Date(comment.createdAt))}
               </span>
-              {comment.isEdited && <span>(edited)</span>}
+              {comment.isEdited && <span>{t('comment.edited')}</span>}
             </div>
 
             {isMyComment && index === 0 && !isEditing && (
@@ -246,7 +249,7 @@ export function Comment(props: {
                   className="h-6 p-1 text-muted-foreground"
                   onClick={onResolveComment}
                   type="button"
-                  aria-label="Resolve"
+                  aria-label={t('comment.resolve')}
                 >
                   <CheckIcon className="size-4" />
                 </Button>
@@ -314,16 +317,16 @@ export function Comment(props: {
     >
       <ItemMenuItem onClick={onEditComment}>
         <PencilIcon className="size-4" />
-        Edit comment
+        {t('comment.edit')}
       </ItemMenuItem>
       <ItemMenuItem onClick={onDeleteComment}>
         <TrashIcon className="size-4" />
-        Delete comment
+        {t('comment.delete')}
       </ItemMenuItem>
       {index === 0 && (
         <ItemMenuItem onClick={onResolveComment}>
           <CheckIcon className="size-4" />
-          Resolve
+          {t('comment.resolve')}
         </ItemMenuItem>
       )}
     </ItemMenu>
@@ -358,6 +361,7 @@ export function CommentCreateForm({
   discussionId?: string;
   focusOnMount?: boolean;
 }) {
+  const { t } = useTranslation('editor');
   const discussions = usePluginOption(discussionPlugin, 'discussions');
 
   const editor = useEditorRef();
@@ -516,7 +520,7 @@ export function CommentCreateForm({
                   onAddComment();
                 }
               }}
-              placeholder="Reply..."
+              placeholder={t('comment.replyPlaceholder')}
               autoComplete="off"
               autoFocus={autoFocus}
             />
@@ -549,14 +553,14 @@ export const formatCommentDate = (date: Date) => {
   const diffDays = differenceInDays(now, date);
 
   if (diffMinutes < 60) {
-    return `${diffMinutes}m`;
+    return i18n.t('editor:comment.ageMinutes', { n: diffMinutes });
   }
   if (diffHours < 24) {
-    return `${diffHours}h`;
+    return i18n.t('editor:comment.ageHours', { n: diffHours });
   }
   if (diffDays < 2) {
-    return `${diffDays}d`;
+    return i18n.t('editor:comment.ageDays', { n: diffDays });
   }
 
-  return format(date, 'MM/dd/yyyy');
+  return formatDate(date, { dateStyle: 'short' });
 };

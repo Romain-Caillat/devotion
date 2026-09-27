@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router'
+import { useTranslation } from 'react-i18next'
+import { apiErrorMessage } from '@/lib/errorMessages'
+import { i18n } from '@/i18n'
 import {
   createDatabase,
   createPage,
@@ -15,7 +18,7 @@ import { PageHistoryDialog } from './PageHistoryDialog'
 import { restorableColumnNames, valuesRestorePatch } from './pageHistory'
 import { blockContent, blockCover, blockIcon, blockPageWidth, type Block } from '@/lib/types'
 import { EntryPropertiesHeader } from '@/features/database/EntryPropertiesHeader'
-import { blockTitle, errorMessage, toastError } from '@/lib/utils'
+import { blockTitle, toastError } from '@/lib/utils'
 import { PlateEditor, type PlateEditorHandle } from './PlateEditor'
 import { PagePicker } from './PagePicker'
 import { PageSkeleton } from './PageSkeleton'
@@ -147,6 +150,7 @@ export function PageView({
   readOnly = false,
   blockId,
 }: PageViewProps) {
+  const { t } = useTranslation(['editor', 'common'])
   const { id: routeId } = useParams<{ id: string }>()
   const id = blockId ?? routeId
   // `location.state.focusTitle` is set by `App.handleRenamePage` so we
@@ -203,7 +207,7 @@ export function PageView({
             })
         }
       })
-      .catch((e) => setError(e.message ?? 'Failed to load page'))
+      .catch((e) => setError(apiErrorMessage(e, 'editor') ?? i18n.t('editor:pageView.loadFailed')))
       .finally(() => setLoading(false))
   }, [id])
 
@@ -335,7 +339,7 @@ export function PageView({
         // A silent failure here is indistinguishable from "the slash
         // menu item does nothing": no database, no marker, no feedback.
         // Surface it stickily — the user's intent was dropped.
-        toastError(errorMessage(err, 'Failed to create the database'))
+        toastError(apiErrorMessage(err, 'editor') ?? i18n.t('editor:pageView.createDatabaseFailed'))
       }
     }
     window.addEventListener('devotion:create-database', handler)
@@ -418,12 +422,12 @@ export function PageView({
             onPageUpdated?.(updated)
           }
         }
-        toast.success('Version restored')
+        toast.success(t('pageView.versionRestored'))
       } catch (err) {
-        toastError(errorMessage(err, 'Failed to restore this version'))
+        toastError(apiErrorMessage(err, 'editor') ?? t('pageView.restoreFailed'))
       }
     },
-    [page, parentCollection, onPageUpdated],
+    [page, parentCollection, onPageUpdated, t],
   )
 
   if (loading) {
@@ -441,7 +445,7 @@ export function PageView({
   if (!page) {
     return (
       <div className="flex flex-1 items-center justify-center text-muted-foreground">
-        Page not found
+        {t('pageView.notFound')}
       </div>
     )
   }
@@ -473,7 +477,7 @@ export function PageView({
                 onPageUpdated?.(updated)
               })
               .catch(() => {
-                toast.error('Failed to update cover', { duration: Infinity })
+                toast.error(t('pageView.coverFailed'), { duration: Infinity })
               })
           }}
         />
@@ -481,7 +485,7 @@ export function PageView({
           <PageIcon
             icon={blockIcon(page)}
             size="lg"
-            ariaLabel="Set page icon"
+            ariaLabel={t('pageView.setIcon')}
             onChange={(newIcon) => {
               if (!id) return
               updateBlock(id, { icon: newIcon ?? '' })
@@ -490,7 +494,7 @@ export function PageView({
                   onPageUpdated?.(updated)
                 })
                 .catch(() => {
-                  toast.error('Failed to update icon', { duration: Infinity })
+                  toast.error(t('pageView.iconFailed'), { duration: Infinity })
                 })
             }}
           />
@@ -503,11 +507,11 @@ export function PageView({
                 onClick={() => setShareOpen(true)}
                 data-testid="page-share-trigger"
               >
-                Share
+                {t('pageView.share')}
               </Button>
             )}
             <PageMenu
-              title={title || 'Untitled'}
+              title={title || t('common:untitled')}
               onExportMarkdown={() => editorRef.current?.serializeMarkdown() ?? ''}
               onExportHtml={() => editorRef.current?.serializeHtml() ?? ''}
               onImportMarkdown={(md) => void editorRef.current?.replaceWithMarkdown(md)}
@@ -522,7 +526,7 @@ export function PageView({
                     onPageUpdated?.(updated)
                   })
                   .catch(() => {
-                    toast.error('Failed to change page width', { duration: Infinity })
+                    toast.error(t('pageView.widthFailed'), { duration: Infinity })
                   })
               }}
             />
@@ -547,7 +551,7 @@ export function PageView({
         )}
         {readOnly ? (
           <h1 className="-mx-1 w-[calc(100%+0.5rem)] px-1 text-4xl font-bold tracking-tight text-foreground">
-            {title || 'Untitled'}
+            {title || t('common:untitled')}
           </h1>
         ) : (
           <input
@@ -557,9 +561,9 @@ export function PageView({
             // setState setters are stable across renders, so we can pass
             // the update inline — no useCallback wrapper needed.
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Untitled"
+            placeholder={t('common:untitled')}
             className="-mx-1 w-[calc(100%+0.5rem)] rounded-md border-none bg-transparent px-1 text-4xl font-bold tracking-tight text-foreground outline-none placeholder:text-muted-foreground focus:bg-muted/40"
-            aria-label="Page title"
+            aria-label={t('pageView.titleAriaLabel')}
           />
         )}
         {parentCollection && page && (

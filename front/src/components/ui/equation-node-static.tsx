@@ -7,6 +7,7 @@ import { RadicalIcon } from 'lucide-react';
 import { SlateElement } from 'platejs/static';
 
 import { cn } from '@/lib/utils';
+import { i18n } from '@/i18n';
 
 export function EquationElementStatic(
   props: SlateElementProps<TEquationElement>
@@ -45,7 +46,7 @@ export function EquationElementStatic(
         ) : (
           <div className="flex h-7 w-full items-center gap-2 whitespace-nowrap text-muted-foreground text-sm">
             <RadicalIcon className="size-6 text-muted-foreground/80" />
-            <div>Add a Tex equation</div>
+            <div>{i18n.t('editor:equation.addBlock')}</div>
           </div>
         )}
       </div>
@@ -110,7 +111,7 @@ export function EquationElementDocx(
   if (!element.texExpression || element.texExpression.length === 0) {
     return (
       <SlateElement {...props}>
-        <p style={{ color: '#888', fontStyle: 'italic' }}>[Empty equation]</p>
+        <p style={{ color: '#888', fontStyle: 'italic' }}>{i18n.t('editor:equation.emptyBlockDocx')}</p>
         {props.children}
       </SlateElement>
     );
@@ -145,7 +146,7 @@ export function InlineEquationElementDocx(
   if (!element.texExpression || element.texExpression.length === 0) {
     return (
       <SlateElement {...props} as="span">
-        <span style={{ color: '#888', fontStyle: 'italic' }}>[equation]</span>
+        <span style={{ color: '#888', fontStyle: 'italic' }}>{i18n.t('editor:equation.emptyInlineDocx')}</span>
         {props.children}
       </SlateElement>
     );

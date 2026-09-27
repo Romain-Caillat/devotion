@@ -38,6 +38,9 @@ import {
   CommentCreateForm,
   formatCommentDate,
 } from './comment';
+import { useTranslation } from 'react-i18next';
+import { i18n } from '@/i18n';
+import type { ParseKeys } from 'i18next';
 
 export interface ResolvedSuggestion extends TResolvedSuggestion {
   comments: TComment[];
@@ -45,34 +48,53 @@ export interface ResolvedSuggestion extends TResolvedSuggestion {
 
 const BLOCK_SUGGESTION = '__block__';
 
-const TYPE_TEXT_MAP: Record<string, (node?: TElement) => string> = {
-  [KEYS.audio]: () => 'Audio',
-  [KEYS.blockquote]: () => 'Blockquote',
-  [KEYS.callout]: () => 'Callout',
-  [KEYS.codeBlock]: () => 'Code Block',
-  [KEYS.column]: () => 'Column',
-  [KEYS.equation]: () => 'Equation',
-  [KEYS.file]: () => 'File',
-  [KEYS.h1]: () => 'Heading 1',
-  [KEYS.h2]: () => 'Heading 2',
-  [KEYS.h3]: () => 'Heading 3',
-  [KEYS.h4]: () => 'Heading 4',
-  [KEYS.h5]: () => 'Heading 5',
-  [KEYS.h6]: () => 'Heading 6',
-  [KEYS.hr]: () => 'Horizontal Rule',
-  [KEYS.img]: () => 'Image',
-  [KEYS.mediaEmbed]: () => 'Media',
-  [KEYS.p]: (node) => {
-    if (node?.[KEYS.listType] === KEYS.listTodo) return 'Todo List';
-    if (node?.[KEYS.listType] === KEYS.ol) return 'Ordered List';
-    if (node?.[KEYS.listType] === KEYS.ul) return 'List';
+const MARK_KEYS: Record<string, ParseKeys<'editor'>> = {
+  bold: 'suggestion.marks.bold',
+  italic: 'suggestion.marks.italic',
+  underline: 'suggestion.marks.underline',
+  strikethrough: 'suggestion.marks.strikethrough',
+  code: 'suggestion.marks.code',
+  color: 'suggestion.marks.color',
+  backgroundColor: 'suggestion.marks.backgroundColor',
+  kbd: 'suggestion.marks.kbd',
+  superscript: 'suggestion.marks.superscript',
+  subscript: 'suggestion.marks.subscript',
+};
 
-    return 'Paragraph';
+/** A formatting property ("bold") as the interface names it; unknown ones stay raw. */
+function markLabel(key: string): string {
+  const k = MARK_KEYS[key];
+  return k ? i18n.t(k, { ns: 'editor' }) : key;
+}
+
+const TYPE_TEXT_MAP: Record<string, (node?: TElement) => string> = {
+  [KEYS.audio]: () => i18n.t('editor:suggestion.blocks.audio'),
+  [KEYS.blockquote]: () => i18n.t('editor:suggestion.blocks.blockquote'),
+  [KEYS.callout]: () => i18n.t('editor:suggestion.blocks.callout'),
+  [KEYS.codeBlock]: () => i18n.t('editor:suggestion.blocks.codeBlock'),
+  [KEYS.column]: () => i18n.t('editor:suggestion.blocks.column'),
+  [KEYS.equation]: () => i18n.t('editor:suggestion.blocks.equation'),
+  [KEYS.file]: () => i18n.t('editor:suggestion.blocks.file'),
+  [KEYS.h1]: () => i18n.t('editor:suggestion.blocks.heading1'),
+  [KEYS.h2]: () => i18n.t('editor:suggestion.blocks.heading2'),
+  [KEYS.h3]: () => i18n.t('editor:suggestion.blocks.heading3'),
+  [KEYS.h4]: () => i18n.t('editor:suggestion.blocks.heading4'),
+  [KEYS.h5]: () => i18n.t('editor:suggestion.blocks.heading5'),
+  [KEYS.h6]: () => i18n.t('editor:suggestion.blocks.heading6'),
+  [KEYS.hr]: () => i18n.t('editor:suggestion.blocks.divider'),
+  [KEYS.img]: () => i18n.t('editor:suggestion.blocks.image'),
+  [KEYS.mediaEmbed]: () => i18n.t('editor:suggestion.blocks.media'),
+  [KEYS.p]: (node) => {
+    if (node?.[KEYS.listType] === KEYS.listTodo) return i18n.t('editor:suggestion.blocks.todoList');
+    if (node?.[KEYS.listType] === KEYS.ol) return i18n.t('editor:suggestion.blocks.orderedList');
+    if (node?.[KEYS.listType] === KEYS.ul) return i18n.t('editor:suggestion.blocks.list');
+
+    return i18n.t('editor:suggestion.blocks.paragraph');
   },
-  [KEYS.table]: () => 'Table',
-  [KEYS.toc]: () => 'Table of Contents',
-  [KEYS.toggle]: () => 'Toggle',
-  [KEYS.video]: () => 'Video',
+  [KEYS.table]: () => i18n.t('editor:suggestion.blocks.table'),
+  [KEYS.toc]: () => i18n.t('editor:suggestion.blocks.toc'),
+  [KEYS.toggle]: () => i18n.t('editor:suggestion.blocks.toggle'),
+  [KEYS.video]: () => i18n.t('editor:suggestion.blocks.video'),
 };
 
 export function BlockSuggestionCard({
@@ -85,6 +107,7 @@ export function BlockSuggestionCard({
   suggestion: ResolvedSuggestion;
 }) {
   const { api, editor } = useEditorPlugin(SuggestionPlugin);
+  const { t } = useTranslation('editor');
 
   const userInfo = usePluginOption(discussionPlugin, 'user', suggestion.userId);
 
@@ -101,7 +124,7 @@ export function BlockSuggestionCard({
   };
 
   const suggestionText2Array = (text: string) => {
-    if (text === BLOCK_SUGGESTION) return ['line breaks'];
+    if (text === BLOCK_SUGGESTION) return [t('suggestion.lineBreaks')];
 
     return text.split(BLOCK_SUGGESTION).filter(Boolean);
   };
@@ -135,7 +158,7 @@ export function BlockSuggestionCard({
             {suggestion.type === 'remove' &&
               suggestionText2Array(suggestion.text!).map((text, index) => (
                 <div key={index} className="flex items-center gap-2">
-                  <span className="text-muted-foreground text-sm">Delete:</span>
+                  <span className="text-muted-foreground text-sm">{t('suggestion.delete')}</span>
 
                   <span key={index} className="text-sm">
                     {text}
@@ -146,10 +169,10 @@ export function BlockSuggestionCard({
             {suggestion.type === 'insert' &&
               suggestionText2Array(suggestion.newText!).map((text, index) => (
                 <div key={index} className="flex items-center gap-2">
-                  <span className="text-muted-foreground text-sm">Add:</span>
+                  <span className="text-muted-foreground text-sm">{t('suggestion.add')}</span>
 
                   <span key={index} className="text-sm">
-                    {text || 'line breaks'}
+                    {text || t('suggestion.lineBreaks')}
                   </span>
                 </div>
               ))}
@@ -163,8 +186,8 @@ export function BlockSuggestionCard({
                         key={index}
                         className="flex items-start gap-2 text-brand/80"
                       >
-                        <span className="text-sm">with:</span>
-                        <span className="text-sm">{text || 'line breaks'}</span>
+                        <span className="text-sm">{t('suggestion.with')}</span>
+                        <span className="text-sm">{text || t('suggestion.lineBreaks')}</span>
                       </div>
                     </React.Fragment>
                   )
@@ -174,9 +197,9 @@ export function BlockSuggestionCard({
                   <React.Fragment key={index}>
                     <div key={index} className="flex items-start gap-2">
                       <span className="text-muted-foreground text-sm">
-                        {index === 0 ? 'Replace:' : 'Delete:'}
+                        {index === 0 ? t('suggestion.replace') : t('suggestion.delete')}
                       </span>
-                      <span className="text-sm">{text || 'line breaks'}</span>
+                      <span className="text-sm">{text || t('suggestion.lineBreaks')}</span>
                     </div>
                   </React.Fragment>
                 ))}
@@ -187,12 +210,12 @@ export function BlockSuggestionCard({
               <div className="flex items-center gap-2">
                 <span className="text-muted-foreground text-sm">
                   {Object.keys(suggestion.properties).map((key) => (
-                    <span key={key}>Un{key}</span>
+                    <span key={key}>{t('suggestion.markRemoved', { key, label: markLabel(key) })}</span>
                   ))}
 
                   {Object.keys(suggestion.newProperties).map((key) => (
                     <span key={key}>
-                      {key.charAt(0).toUpperCase() + key.slice(1)}
+                      {t('suggestion.markAdded', { Key: key.charAt(0).toUpperCase() + key.slice(1), label: markLabel(key) })}
                     </span>
                   ))}
                 </span>
@@ -219,7 +242,7 @@ export function BlockSuggestionCard({
           <Button
             variant="ghost"
             className="size-6 p-1 text-muted-foreground pointer-coarse:size-9"
-            aria-label="Accept suggestion"
+            aria-label={t('suggestion.accept')}
             onClick={() => accept(suggestion)}
           >
             <CheckIcon className="size-4" />
@@ -228,7 +251,7 @@ export function BlockSuggestionCard({
           <Button
             variant="ghost"
             className="size-6 p-1 text-muted-foreground pointer-coarse:size-9"
-            aria-label="Reject suggestion"
+            aria-label={t('suggestion.reject')}
             onClick={() => reject(suggestion)}
           >
             <XIcon className="size-4" />

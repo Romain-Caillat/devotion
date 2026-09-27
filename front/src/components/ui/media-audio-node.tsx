@@ -11,12 +11,14 @@ import { PlateElement, withHOC } from 'platejs/react';
 import { useSignedMediaUrl } from '@/lib/fileUrls';
 
 import { Caption, CaptionTextarea } from './caption';
+import { useTranslation } from 'react-i18next';
 
 export const AudioElement = withHOC(
   ResizableProvider,
   function AudioElement(props: PlateElementProps<TAudioElement>) {
     const { align = 'center', readOnly, unsafeUrl } = useMediaState();
     const audio = useSignedMediaUrl<HTMLAudioElement>(unsafeUrl);
+    const { t } = useTranslation('editor');
 
     return (
       <PlateElement {...props} className="mb-1">
@@ -32,7 +34,7 @@ export const AudioElement = withHOC(
             <CaptionTextarea
               className="h-20"
               readOnly={readOnly}
-              placeholder="Write a caption..."
+              placeholder={t('media.captionPlaceholder')}
             />
           </Caption>
         </figure>

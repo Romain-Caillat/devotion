@@ -28,9 +28,12 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 
 export function CodeBlockElement(props: PlateElementProps<TCodeBlockElement>) {
   const { editor, element } = props;
+  const { t } = useTranslation('editor');
 
   return (
     <PlateElement
@@ -52,7 +55,7 @@ export function CodeBlockElement(props: PlateElementProps<TCodeBlockElement>) {
               variant="ghost"
               className="size-6 text-xs"
               onClick={() => formatCodeBlock(editor, { element })}
-              title="Format code"
+              title={t('codeBlock.format')}
             >
               <BracesIcon className="!size-3.5 text-muted-foreground" />
             </Button>
@@ -79,23 +82,27 @@ function CodeBlockCombobox() {
   const element = useElement<TCodeBlockElement>();
   const value = element.lang || 'plaintext';
   const [searchValue, setSearchValue] = React.useState('');
+  const { t } = useTranslation('editor');
 
+  // Filter on the displayed name, so "texte" finds Plain Text in French.
   const items = React.useMemo(
     () =>
-      languages.filter(
-        (language) =>
-          !searchValue ||
-          language.label.toLowerCase().includes(searchValue.toLowerCase())
-      ),
-    [searchValue]
+      languages
+        .map((language) => ({ ...language, label: languageLabel(language, t) }))
+        .filter(
+          (language) =>
+            !searchValue ||
+            language.label.toLowerCase().includes(searchValue.toLowerCase())
+        ),
+    [searchValue, t]
   );
+  const current = languages.find((language) => language.value === value);
 
   if (readOnly) return null;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button size="sm" variant="ghost" className="h-6 select-none justify-between gap-1 px-2 text-muted-foreground text-xs" aria-expanded={open} role="combobox" />}>{languages.find((language) => language.value === value)?.label ??
-                      'Plain Text'}</PopoverTrigger>
+      <PopoverTrigger render={<Button size="sm" variant="ghost" className="h-6 select-none justify-between gap-1 px-2 text-muted-foreground text-xs" aria-expanded={open} role="combobox" />}>{current ? languageLabel(current, t) : t('codeBlock.plainText')}</PopoverTrigger>
       <PopoverContent
         className="w-[200px] p-0"
         onCloseAutoFocus={() => setSearchValue('')}
@@ -105,9 +112,9 @@ function CodeBlockCombobox() {
             className="h-9"
             value={searchValue}
             onValueChange={(value) => setSearchValue(value)}
-            placeholder="Search language..."
+            placeholder={t('codeBlock.searchPlaceholder')}
           />
-          <CommandEmpty>No language found.</CommandEmpty>
+          <CommandEmpty>{t('codeBlock.noLanguage')}</CommandEmpty>
 
           <CommandList className="h-[344px] overflow-y-auto">
             <CommandGroup>
@@ -149,6 +156,7 @@ function CopyButton({
   'value'
 >) {
   const [hasCopied, setHasCopied] = React.useState(false);
+  const { t } = useTranslation('editor');
 
   React.useEffect(() => {
     setTimeout(() => {
@@ -166,7 +174,7 @@ function CopyButton({
       }}
       {...props}
     >
-      <span className="sr-only">Copy</span>
+      <span className="sr-only">{t('codeBlock.copy')}</span>
       {hasCopied ? (
         <CheckIcon className="!size-3" />
       ) : (
@@ -186,7 +194,17 @@ export function CodeSyntaxLeaf(props: PlateLeafProps<TCodeSyntaxLeaf>) {
   return <PlateLeaf className={tokenClassName} {...props} />;
 }
 
-const languages: { label: string; value: string }[] = [
+type Language = { label: string; value: string };
+
+/** A language's name on screen: the few that are words, not names, are translated. */
+function languageLabel(language: Language, t: TFunction<'editor'>): string {
+  if (language.value === 'auto') return t('codeBlock.auto');
+  if (language.value === 'plaintext') return t('codeBlock.plainText');
+  if (language.value === 'notion') return t('codeBlock.notionFormula');
+  return language.label;
+}
+
+const languages: Language[] = [
   { label: 'Auto', value: 'auto' },
   { label: 'Plain Text', value: 'plaintext' },
   { label: 'ABAP', value: 'abap' },

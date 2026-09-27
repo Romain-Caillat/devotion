@@ -1,7 +1,7 @@
 import { MoreHorizontal, Download, Upload, MoveHorizontal, History } from 'lucide-react'
 import { useRef } from 'react'
 import { toast } from 'sonner'
-import { errorMessage } from '@/lib/utils'
+import { useTranslation } from 'react-i18next'
 import type { PageWidth } from '@/lib/types'
 import { escapeHtml } from './PlateEditor'
 import {
@@ -44,6 +44,7 @@ export function PageMenu({
   onOpenHistory,
 }: PageMenuProps) {
   const importInputRef = useRef<HTMLInputElement>(null)
+  const { t } = useTranslation('editor')
 
   const downloadFile = (filename: string, content: string, mimeType: string) => {
     const blob = new Blob([content], { type: mimeType })
@@ -61,9 +62,9 @@ export function PageMenu({
     try {
       const markdown = onExportMarkdown()
       downloadFile(`${sanitizedTitle}.md`, markdown, 'text/markdown')
-      toast.success('Exported as Markdown')
-    } catch (e) {
-      toast.error(errorMessage(e, 'Export failed'))
+      toast.success(t('pageMenu.exportedMarkdown'))
+    } catch {
+      toast.error(t('pageMenu.exportFailed'))
     }
   }
 
@@ -83,9 +84,9 @@ ${html}
 </body>
 </html>`
       downloadFile(`${sanitizedTitle}.html`, fullHtml, 'text/html')
-      toast.success('Exported as HTML')
-    } catch (e) {
-      toast.error(errorMessage(e, 'Export failed'))
+      toast.success(t('pageMenu.exportedHtml'))
+    } catch {
+      toast.error(t('pageMenu.exportFailed'))
     }
   }
 
@@ -105,15 +106,15 @@ ${html}
       const text = await file.text()
       if (file.name.endsWith('.md') || file.name.endsWith('.markdown')) {
         onImportMarkdown(text)
-        toast.success('Imported Markdown')
+        toast.success(t('pageMenu.importedMarkdown'))
       } else if (file.name.endsWith('.html') || file.name.endsWith('.htm')) {
         onImportHtml(text)
-        toast.success('Imported HTML')
+        toast.success(t('pageMenu.importedHtml'))
       } else {
-        toast.error('Unsupported file type. Use .md or .html')
+        toast.error(t('pageMenu.unsupportedFile'))
       }
-    } catch (err) {
-      toast.error(errorMessage(err, 'Import failed'))
+    } catch {
+      toast.error(t('pageMenu.importFailed'))
     } finally {
       if (importInputRef.current) importInputRef.current.value = ''
     }
@@ -127,7 +128,7 @@ ${html}
             <button
               type="button"
               className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:p-3"
-              aria-label="Page menu"
+              aria-label={t('pageMenu.ariaLabel')}
             />
           }
         >
@@ -142,7 +143,7 @@ ${html}
                   onCheckedChange={(checked) => onPageWidthChange(checked ? 'full' : 'normal')}
                 >
                   <MoveHorizontal size={14} className="mr-2" />
-                  Full width
+                  {t('pageMenu.fullWidth')}
                 </DropdownMenuCheckboxItem>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
@@ -153,14 +154,14 @@ ${html}
               <DropdownMenuGroup>
                 <DropdownMenuItem onClick={onOpenHistory}>
                   <History size={14} className="mr-2" />
-                  Page history
+                  {t('history.title')}
                 </DropdownMenuItem>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
             </>
           )}
           <DropdownMenuGroup>
-            <DropdownMenuLabel>Export</DropdownMenuLabel>
+            <DropdownMenuLabel>{t('pageMenu.export')}</DropdownMenuLabel>
             <DropdownMenuItem onClick={handleExportMarkdown}>
               <Download size={14} className="mr-2" />
               Markdown (.md)
@@ -171,15 +172,15 @@ ${html}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={handleExportPdf}>
               <Download size={14} className="mr-2" />
-              PDF (print)
+              {t('pageMenu.pdf')}
             </DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuLabel>Import</DropdownMenuLabel>
+            <DropdownMenuLabel>{t('pageMenu.import')}</DropdownMenuLabel>
             <DropdownMenuItem onClick={handleImportClick}>
               <Upload size={14} className="mr-2" />
-              Import .md or .html
+              {t('pageMenu.importFile')}
             </DropdownMenuItem>
           </DropdownMenuGroup>
         </DropdownMenuContent>

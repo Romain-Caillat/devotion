@@ -1,1 +1,438 @@
-{}
+{
+  "placeholder": {
+    "emptyPage": "Tapez « / » pour insérer un bloc, ou commencez simplement à écrire",
+    "emptyLine": "Tapez « / » pour insérer un bloc"
+  },
+  "plateEditor": {
+    "connecting": "Connexion…",
+    "ariaLabel": "Contenu de la page"
+  },
+  "slash": {
+    "empty": "Aucun résultat",
+    "groups": {
+      "pages": "Pages",
+      "basic": "Blocs de base",
+      "advanced": "Blocs avancés"
+    },
+    "items": {
+      "newSubpage": "Nouvelle sous-page",
+      "database": "Base de données",
+      "linkToPage": "Lien vers une page",
+      "text": "Texte",
+      "heading1": "Titre 1",
+      "heading2": "Titre 2",
+      "heading3": "Titre 3",
+      "bulletedList": "Liste à puces",
+      "numberedList": "Liste numérotée",
+      "todoList": "Liste de tâches",
+      "toggle": "Bloc dépliable",
+      "codeBlock": "Bloc de code",
+      "blockquote": "Citation",
+      "divider": "Séparateur",
+      "callout": "Encadré",
+      "toc": "Sommaire",
+      "equation": "Équation",
+      "date": "Date",
+      "image": "Image",
+      "video": "Vidéo",
+      "audio": "Audio",
+      "file": "Fichier",
+      "bookmark": "Signet",
+      "embed": "Contenu intégré",
+      "table": "Tableau",
+      "columns": "Colonnes",
+      "syncedBlock": "Bloc synchronisé",
+      "templateButton": "Bouton de modèle"
+    }
+  },
+  "turnInto": {
+    "tooltip": "Transformer en",
+    "items": {
+      "text": "Texte",
+      "heading1": "Titre 1",
+      "heading2": "Titre 2",
+      "heading3": "Titre 3",
+      "heading4": "Titre 4",
+      "heading5": "Titre 5",
+      "heading6": "Titre 6",
+      "bulletedList": "Liste à puces",
+      "numberedList": "Liste numérotée",
+      "todoList": "Liste de tâches",
+      "toggleList": "Liste dépliable",
+      "code": "Code",
+      "codeDrawing": "Diagramme",
+      "quote": "Citation",
+      "threeColumns": "3 colonnes"
+    }
+  },
+  "toolbar": {
+    "aiCommands": "Commandes IA",
+    "askAi": "Demander à l'IA",
+    "bold": "Gras (⌘+B)",
+    "italic": "Italique (⌘+I)",
+    "underline": "Souligné (⌘+U)",
+    "strikethrough": "Barré (⌘+⇧+M)",
+    "code": "Code (⌘+E)",
+    "textColor": "Couleur du texte",
+    "backgroundColor": "Couleur de fond",
+    "suggestOff": "Arrêter les suggestions",
+    "suggestOn": "Suggérer des modifications",
+    "equation": "Transformer en équation",
+    "comment": "Commenter",
+    "link": "Lien",
+    "more": "Insérer",
+    "kbd": "Touche du clavier",
+    "superscript": "Exposant",
+    "subscript": "Indice"
+  },
+  "link": {
+    "pastePlaceholder": "Collez un lien",
+    "textPlaceholder": "Texte à afficher",
+    "edit": "Modifier le lien",
+    "openInNewTab": "Ouvrir le lien dans un nouvel onglet"
+  },
+  "media": {
+    "embedPlaceholder": "Collez le lien à intégrer…",
+    "caption": "Légende",
+    "captionPlaceholder": "Ajoutez une légende…",
+    "addAudio": "Ajouter un fichier audio",
+    "addFile": "Ajouter un fichier",
+    "addImage": "Ajouter une image",
+    "addVideo": "Ajouter une vidéo",
+    "size": {
+      "bytes": "{{size}} octets",
+      "kb": "{{size}} Ko",
+      "mb": "{{size}} Mo",
+      "gb": "{{size}} Go",
+      "tb": "{{size}} To"
+    }
+  },
+  "mention": {
+    "noPages": "Aucune page trouvée"
+  },
+  "emoji": {
+    "tooltip": "Émoji",
+    "noResults": "Aucun résultat",
+    "clear": "Effacer",
+    "pick": "Choisissez un émoji…",
+    "search": "Rechercher un émoji",
+    "noResultsTitle": "Oups !",
+    "noResultsSubtitle": "Aucun émoji ne correspond",
+    "searchResults": "Résultats",
+    "categories": {
+      "activity": "Activités",
+      "custom": "Personnalisés",
+      "flags": "Drapeaux",
+      "foods": "Nourriture et boissons",
+      "frequent": "Utilisés souvent",
+      "nature": "Animaux et nature",
+      "objects": "Objets",
+      "people": "Smileys et personnes",
+      "places": "Voyages et lieux",
+      "symbols": "Symboles"
+    },
+    "skins": {
+      "default": "Par défaut",
+      "light": "Clair",
+      "mediumLight": "Moyennement clair",
+      "medium": "Intermédiaire",
+      "mediumDark": "Moyennement foncé",
+      "dark": "Foncé",
+      "choose": "Choisir le teint par défaut"
+    }
+  },
+  "color": {
+    "custom": "Couleurs personnalisées",
+    "default": "Couleurs par défaut",
+    "clear": "Effacer",
+    "addCustom": "Couleur personnalisée",
+    "tone": {
+      "light": "{{hue}} clair",
+      "dark": "{{hue}} foncé",
+      "step": "{{color}} {{step}}"
+    },
+    "hue": {
+      "black": "noir",
+      "white": "blanc",
+      "grey": "gris",
+      "redBerry": "rouge baie",
+      "red": "rouge",
+      "orange": "orange",
+      "yellow": "jaune",
+      "green": "vert",
+      "cyan": "cyan",
+      "cornflowerBlue": "bleu bleuet",
+      "blue": "bleu",
+      "purple": "violet",
+      "magenta": "magenta"
+    }
+  },
+  "blockMenu": {
+    "linkCopied": "Lien du bloc copié",
+    "copyFailed": "Impossible de copier le lien",
+    "copyLink": "Copier le lien du bloc",
+    "paragraph": "Paragraphe",
+    "indent": "Augmenter le retrait",
+    "outdent": "Diminuer le retrait",
+    "align": "Aligner",
+    "alignLeft": "À gauche",
+    "alignCenter": "Au centre",
+    "alignRight": "À droite",
+    "addBelowAriaLabel": "Ajouter un bloc en dessous",
+    "addBelow": "Ajouter un bloc en dessous",
+    "dragToMove": "Glisser pour déplacer"
+  },
+  "column": {
+    "dragToMove": "Glisser pour déplacer la colonne"
+  },
+  "toc": {
+    "empty": "Ajoutez un titre pour afficher le sommaire."
+  },
+  "equation": {
+    "addBlock": "Ajouter une équation TeX",
+    "newInline": "Nouvelle équation",
+    "done": "Terminé",
+    "emptyBlockDocx": "[Équation vide]",
+    "emptyInlineDocx": "[équation]"
+  },
+  "databaseView": {
+    "openFullPage": "Ouvrir en pleine page",
+    "deleted": "Base de données supprimée"
+  },
+  "date": {
+    "pick": "Choisir une date",
+    "today": "Aujourd'hui",
+    "yesterday": "Hier",
+    "tomorrow": "Demain"
+  },
+  "table": {
+    "mergeCells": "Fusionner les cellules",
+    "splitCell": "Scinder la cellule",
+    "cellBorders": "Bordures des cellules",
+    "deleteTable": "Supprimer le tableau",
+    "insertRowBefore": "Insérer une ligne avant",
+    "insertRowAfter": "Insérer une ligne après",
+    "deleteRow": "Supprimer la ligne",
+    "insertColumnBefore": "Insérer une colonne avant",
+    "insertColumnAfter": "Insérer une colonne après",
+    "deleteColumn": "Supprimer la colonne",
+    "borders": {
+      "top": "Bordure du haut",
+      "right": "Bordure de droite",
+      "bottom": "Bordure du bas",
+      "left": "Bordure de gauche",
+      "none": "Aucune bordure",
+      "outer": "Bordures extérieures"
+    },
+    "colors": "Couleurs",
+    "rowActions": "Actions sur la ligne",
+    "insertRowAbove": "Insérer une ligne au-dessus",
+    "insertRowBelow": "Insérer une ligne en dessous",
+    "duplicateRow": "Dupliquer la ligne"
+  },
+  "comment": {
+    "edited": "(modifié)",
+    "resolve": "Résoudre",
+    "edit": "Modifier le commentaire",
+    "delete": "Supprimer le commentaire",
+    "replyPlaceholder": "Répondre…",
+    "ageMinutes": "{{n}} min",
+    "ageHours": "{{n}} h",
+    "ageDays": "{{n}} j"
+  },
+  "suggestion": {
+    "lineBreaks": "sauts de ligne",
+    "delete": "Supprimer :",
+    "add": "Ajouter :",
+    "with": "par :",
+    "replace": "Remplacer :",
+    "accept": "Accepter la suggestion",
+    "reject": "Refuser la suggestion",
+    "markRemoved": "Retirer : {{label}}",
+    "markAdded": "Appliquer : {{label}}",
+    "marks": {
+      "bold": "gras",
+      "italic": "italique",
+      "underline": "souligné",
+      "strikethrough": "barré",
+      "code": "code",
+      "color": "couleur du texte",
+      "backgroundColor": "couleur de fond",
+      "kbd": "touche du clavier",
+      "superscript": "exposant",
+      "subscript": "indice"
+    },
+    "blocks": {
+      "audio": "Audio",
+      "blockquote": "Citation",
+      "callout": "Encadré",
+      "codeBlock": "Bloc de code",
+      "column": "Colonne",
+      "equation": "Équation",
+      "file": "Fichier",
+      "heading1": "Titre 1",
+      "heading2": "Titre 2",
+      "heading3": "Titre 3",
+      "heading4": "Titre 4",
+      "heading5": "Titre 5",
+      "heading6": "Titre 6",
+      "divider": "Séparateur",
+      "image": "Image",
+      "media": "Média",
+      "table": "Tableau",
+      "toc": "Sommaire",
+      "toggle": "Bloc dépliable",
+      "video": "Vidéo",
+      "todoList": "Liste de tâches",
+      "orderedList": "Liste numérotée",
+      "list": "Liste",
+      "paragraph": "Paragraphe"
+    }
+  },
+  "bookmark": {
+    "loadFailed": "Impossible de charger l'aperçu",
+    "failedToast": "Signet : {{message}}",
+    "linkCopied": "Lien copié",
+    "urlPlaceholder": "Collez une adresse pour afficher un aperçu…",
+    "submit": "Intégrer",
+    "loading": "Chargement de l'aperçu…",
+    "reload": "Recharger l'aperçu",
+    "copyLink": "Copier le lien",
+    "openInNewTab": "Ouvrir dans un nouvel onglet"
+  },
+  "synced": {
+    "loadFailed": "Impossible de charger la source",
+    "loading": "Chargement du bloc synchronisé…",
+    "from": "Synchronisé depuis",
+    "refresh": "Actualiser"
+  },
+  "templateButton": {
+    "defaultLabel": "Insérer le modèle",
+    "labelPrompt": "Libellé du bouton :",
+    "nothingBelow": "Ajoutez d'abord un bloc sous le bouton, puis cliquez sur « Définir le modèle ».",
+    "captured": "Modèle enregistré à partir du bloc du dessous.",
+    "editLabel": "Modifier le libellé",
+    "captureHint": "Utiliser le bloc du dessous comme modèle",
+    "capture": "Définir le modèle"
+  },
+  "embed": {
+    "urlPlaceholder": "Collez l'adresse d'une vidéo YouTube, Vimeo, d'un tweet ou d'un autre contenu…",
+    "submit": "Intégrer",
+    "youtubeTitle": "Vidéo YouTube",
+    "frameTitle": "Contenu intégré",
+    "unsupported": "Service non pris en charge :"
+  },
+  "upload": {
+    "invalidSize": "Taille invalide : {{files}}",
+    "invalidType": "Type de fichier non accepté : {{files}}",
+    "tooLarge": "Trop volumineux (maximum {{max}}) : {{files}}",
+    "tooFew_one": "Il faut au moins {{count}} fichier de type {{type}}",
+    "tooFew_many": "Il faut au moins {{count}} fichiers de type {{type}}",
+    "tooFew_other": "Il faut au moins {{count}} fichiers de type {{type}}",
+    "tooMany_one": "{{count}} fichier au maximum",
+    "tooMany_many": "{{count}} fichiers au maximum",
+    "tooMany_other": "{{count}} fichiers au maximum",
+    "tooManyOfType_one": "{{count}} fichier de type {{type}} au maximum",
+    "tooManyOfType_many": "{{count}} fichiers de type {{type}} au maximum",
+    "tooManyOfType_other": "{{count}} fichiers de type {{type}} au maximum"
+  },
+  "codeBlock": {
+    "format": "Mettre en forme le code",
+    "searchPlaceholder": "Rechercher un langage…",
+    "noLanguage": "Aucun langage trouvé.",
+    "copy": "Copier",
+    "auto": "Automatique",
+    "plainText": "Texte brut",
+    "notionFormula": "Formule Notion"
+  },
+  "history": {
+    "title": "Historique de la page",
+    "intro": "Les versions précédentes de cette page. Choisissez-en une pour voir ce qui a changé.",
+    "empty": "Pas encore de version précédente. Elles apparaissent dès que la page est modifiée.",
+    "versionsAriaLabel": "Versions",
+    "today": "Aujourd'hui, {{time}}",
+    "yesterday": "Hier, {{time}}",
+    "earlierVersion": "Version précédente",
+    "someone": "Quelqu'un",
+    "current": "Actuelle · {{authors}}",
+    "valueName": "{{name}} :",
+    "emptyPage": "Page vide",
+    "isCurrent": "C'est la version actuelle",
+    "restore": "Restaurer cette version",
+    "loadFailed": "Impossible de charger l'historique",
+    "versionLoadFailed": "Impossible de charger cette version",
+    "pageFallback": "Page",
+    "placeholders": {
+      "image": "[Image]",
+      "video": "[Vidéo]",
+      "audio": "[Audio]",
+      "file": "[Fichier]",
+      "embed": "[Contenu intégré]",
+      "divider": "———",
+      "database": "[Base de données]",
+      "table": "[Tableau]",
+      "equation": "[Équation]",
+      "toc": "[Sommaire]"
+    }
+  },
+  "pageMenu": {
+    "ariaLabel": "Menu de la page",
+    "fullWidth": "Pleine largeur",
+    "export": "Exporter",
+    "pdf": "PDF (impression)",
+    "import": "Importer",
+    "importFile": "Importer un fichier .md ou .html",
+    "exportedMarkdown": "Exporté en Markdown",
+    "exportedHtml": "Exporté en HTML",
+    "exportFailed": "L'export a échoué",
+    "importedMarkdown": "Markdown importé",
+    "importedHtml": "HTML importé",
+    "unsupportedFile": "Type de fichier non pris en charge. Utilisez un fichier .md ou .html",
+    "importFailed": "L'import a échoué"
+  },
+  "pageView": {
+    "loadFailed": "Impossible de charger la page",
+    "createDatabaseFailed": "Impossible de créer la base de données",
+    "versionRestored": "Version restaurée",
+    "restoreFailed": "Impossible de restaurer cette version",
+    "notFound": "Page introuvable",
+    "coverFailed": "Impossible de modifier la couverture",
+    "setIcon": "Choisir l'icône de la page",
+    "iconFailed": "Impossible de modifier l'icône",
+    "share": "Partager",
+    "widthFailed": "Impossible de modifier la largeur de la page",
+    "titleAriaLabel": "Titre de la page",
+    "loading": "Chargement de la page"
+  },
+  "pageIcon": {
+    "ariaLabel": "Icône de la page",
+    "title": "Choisir une icône",
+    "pickEmoji": "Choisir {{emoji}}",
+    "customPlaceholder": "Ou tapez n'importe quel émoji…",
+    "set": "Valider"
+  },
+  "cover": {
+    "notAnImage": "La couverture doit être une image",
+    "uploaded": "Couverture ajoutée",
+    "uploadFailed": "L'envoi a échoué",
+    "uploading": "Envoi…",
+    "add": "Ajouter une couverture",
+    "change": "Changer la couverture"
+  },
+  "saveIndicator": {
+    "saving": "Enregistrement…",
+    "saved": "Enregistré",
+    "offline": "Hors ligne — conservé sur cet appareil",
+    "error": "Non enregistré"
+  },
+  "emptyState": {
+    "title": "Rien ici pour l'instant",
+    "intro": "Créez votre première page, base de données ou tableau de bord pour commencer",
+    "createPage": "Créer votre première page",
+    "createDatabase": "Créer votre première base de données",
+    "createDashboard": "Créer votre premier tableau de bord"
+  },
+  "pagePicker": {
+    "searchPlaceholder": "Rechercher une page…"
+  }
+}
