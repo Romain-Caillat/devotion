@@ -19,6 +19,10 @@ import {
 import { useSelected } from 'platejs/react';
 
 import { openInsertMenuBelow } from '@/components/editor/insert-menu';
+import {
+  BLOCK_GRIP_ATTR,
+  isTouchContextMenu,
+} from '@/components/ui/block-context-menu';
 import { Button } from '@/components/ui/button';
 import {
   Tooltip,
@@ -160,9 +164,11 @@ function Draggable(props: PlateElementProps) {
               <Button
                 ref={handleRef}
                 variant="ghost"
-                className="-left-0 absolute h-6 w-full p-0"
+                className="-left-0 absolute h-6 w-full p-0 [-webkit-touch-callout:none]"
                 style={{ top: `${dragButtonTop + 3}px` }}
                 data-plate-prevent-deselect
+                // Local change: a long press on the grip opens the block menu on touch.
+                {...{ [BLOCK_GRIP_ATTR]: element.id as string }}
               >
                 <DragHandle
                   isDragging={isDragging}
@@ -186,11 +192,13 @@ function Draggable(props: PlateElementProps) {
       <div
         ref={nodeRef}
         className="slate-blockWrapper flow-root"
-        onContextMenu={(event) =>
+        onContextMenu={(event) => {
+          // Local change: a touch long press on the text keeps the native menu.
+          if (isTouchContextMenu(event)) return event.stopPropagation();
           editor
             .getApi(BlockSelectionPlugin)
-            .blockSelection.addOnContextMenu({ element, event })
-        }
+            .blockSelection.addOnContextMenu({ element, event });
+        }}
       >
         <MemoizedChildren>{children}</MemoizedChildren>
         <DropLine />
@@ -223,6 +231,8 @@ function Gutter({
           : 'group-hover:opacity-100',
         isSelectionAreaVisible && 'hidden',
         !selected && 'opacity-0',
+        // Local change: on touch the grip of the block with the caret shows.
+        selected && 'pointer-coarse:opacity-100!',
         className
       )}
       contentEditable={false}
