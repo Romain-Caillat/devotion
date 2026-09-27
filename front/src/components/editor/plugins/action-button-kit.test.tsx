@@ -121,7 +121,39 @@ describe('action button', () => {
     const message = vi.mocked(toast.error).mock.calls[0][0] as string
     expect(message).toContain('step 2')
     expect(message).toContain('not found')
+    expect(message).toContain('stay done')
     expect(current!.children[1]).toMatchObject({ children: [{ text: 'kept' }] })
+  })
+
+  it('does not claim earlier steps stay done when the first one fails', async () => {
+    run.mockResolvedValue(
+      report({
+        outcome: 'failed',
+        failedStep: 1,
+        steps: [
+          { id: 'a', type: 'insertTemplate', status: 'failed', code: 'NOT_FOUND' },
+          { id: 'b', type: 'open', status: 'skipped' },
+        ],
+      }),
+    )
+    const button = {
+      type: 'template_button',
+      label: 'Weekly',
+      actions: {
+        version: 1,
+        steps: [
+          { type: 'insertTemplate', id: 'a', target: { kind: 'here' }, templateId: 'gone' },
+          { type: 'open', id: 'b', target: { kind: 'previous' } },
+        ],
+      },
+      children: [{ text: '' }],
+    }
+    render(<Harness value={[button] as Value} />)
+    fireEvent.click(screen.getByRole('button', { name: /Weekly/ }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    const message = vi.mocked(toast.error).mock.calls[0][0] as string
+    expect(message).toContain('step 1')
+    expect(message).not.toContain('stay done')
   })
 
   it('does not run a step from a newer version, and says why', async () => {

@@ -335,7 +335,8 @@
       "loadFailed": "Impossible de charger vos pages et vos bases."
     },
     "types": {
-      "insertContent": "Insérer un contenu",
+      "insertTemplate": "Insérer une page modèle",
+      "insertContent": "Insérer le bloc copié sous le bouton",
       "createEntry": "Créer une entrée dans une base",
       "duplicatePage": "Créer une page depuis un modèle",
       "setProperty": "Modifier une propriété",
@@ -370,6 +371,8 @@
       "database": "Base",
       "pickDatabase": "Choisir une base",
       "template": "Page modèle",
+      "templateLive": "Son contenu est repris tel qu'il est au moment du clic.",
+      "searchPage": "Rechercher une page",
       "parent": "Ranger la copie dans",
       "parentSame": "À côté du modèle",
       "title": "Titre",
@@ -396,6 +399,7 @@
     },
     "run": {
       "failed": "« {{label}} » s'est arrêté à l'étape {{step}} : {{reason}}. Les étapes d'avant restent faites.",
+      "failedNothingDone": "« {{label}} » s'est arrêté à l'étape {{step}} : {{reason}}.",
       "requestFailed": "Impossible de lancer « {{label}} » : {{reason}}"
     },
     "errors": {

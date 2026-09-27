@@ -413,6 +413,54 @@ fn is_blank_body(nodes: &[Value]) -> bool {
     }
 }
 
+/// Insert `nodes` (variables already filled in) where `target` says:
+/// handed back for the editor below the button (`here`), or appended
+/// to another page's body.
+async fn insert_nodes(
+    pool: &PgPool,
+    scope: &RunScope<'_>,
+    target: &Target,
+    previous: Option<Uuid>,
+    nodes: Vec<Value>,
+) -> Result<Done, StepError> {
+    let page_id = target_block(scope, target, previous)?;
+    gate(pool, scope, page_id, Relation::Editor).await?;
+    let page = blocks::get_block(pool, page_id).await?;
+    if page.block_type != BlockType::Page {
+        return Err(step_error("ACTION_NOT_A_PAGE"));
+    }
+    if matches!(target, Target::Here) {
+        return Ok(Done { block_id: Some(page_id), insert: Some(nodes), open: None });
+    }
+    if nodes.is_empty() {
+        return Ok(Done { block_id: Some(page_id), insert: None, open: None });
+    }
+    // Append to the body as it is now, and say so (`base`): the live
+    // document then merges only this insertion, never undoing what
+    // someone typed meanwhile.
+    crate::services::live_doc_service::LiveDocs::global()
+        .save_if_open(page_id)
+        .await?;
+    let current: Vec<Value> = blocks::get_block(pool, page_id)
+        .await?
+        .properties
+        .get("content")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut body = if is_blank_body(&current) { Vec::new() } else { current.clone() };
+    body.extend(nodes);
+    block_service::update_block_properties_from(
+        pool,
+        page_id,
+        json!({ "content": body }),
+        Some(current),
+        scope.caller.subject_id,
+    )
+    .await?;
+    Ok(Done { block_id: Some(page_id), insert: None, open: None })
+}
+
 async fn run_step(
     pool: &PgPool,
     scope: &RunScope<'_>,
@@ -423,40 +471,29 @@ async fn run_step(
     let author = scope.caller.subject_id;
     match step {
         ActionStep::InsertContent { target, content, .. } => {
-            let nodes = vars.content(content);
-            let page_id = target_block(scope, target, previous)?;
-            gate(pool, scope, page_id, Relation::Editor).await?;
-            let page = blocks::get_block(pool, page_id).await?;
-            if page.block_type != BlockType::Page {
-                return Err(step_error("ACTION_NOT_A_PAGE"));
-            }
-            if matches!(target, Target::Here) {
-                return Ok(Done { block_id: Some(page_id), insert: Some(nodes), open: None });
-            }
-            // Append to the body as it is now, and say so (`base`): the
-            // live document then merges only this insertion, never
-            // undoing what someone typed meanwhile.
+            insert_nodes(pool, scope, target, previous, vars.content(content)).await
+        }
+        ActionStep::InsertTemplate { target, template_id, .. } => {
+            // Reading the template needs only the right to read it; one
+            // the clicker cannot see (or that is gone) is "not found".
+            gate(pool, scope, *template_id, Relation::Viewer).await?;
+            // Its body as it is now: what an open live document has not
+            // stored yet is stored first (the same read as "Duplicate").
             crate::services::live_doc_service::LiveDocs::global()
-                .save_if_open(page_id)
+                .save_if_open(*template_id)
                 .await?;
-            let current: Vec<Value> = blocks::get_block(pool, page_id)
-                .await?
+            let template = blocks::get_block(pool, *template_id).await?;
+            if template.block_type != BlockType::Page {
+                return Err(step_error("NOT_FOUND"));
+            }
+            let body: Vec<Value> = template
                 .properties
                 .get("content")
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
-            let mut body = if is_blank_body(&current) { Vec::new() } else { current.clone() };
-            body.extend(nodes);
-            block_service::update_block_properties_from(
-                pool,
-                page_id,
-                json!({ "content": body }),
-                Some(current),
-                author,
-            )
-            .await?;
-            Ok(Done { block_id: Some(page_id), insert: None, open: None })
+            let nodes = if is_blank_body(&body) { Vec::new() } else { vars.content(&body) };
+            insert_nodes(pool, scope, target, previous, nodes).await
         }
         ActionStep::CreateEntry { database_id, title, values, .. } => {
             gate(pool, scope, *database_id, Relation::Editor).await?;
