@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { Property } from '@/lib/types'
 
@@ -20,6 +21,7 @@ export function KanbanColumnPicker({
   selectProperties,
   onPick,
 }: KanbanColumnPickerProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const [open, setOpen] = useState(true)
 
   // Auto-open when the underlying Select-list grows from 1 to many
@@ -32,18 +34,18 @@ export function KanbanColumnPicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         className="mb-3 inline-flex items-center gap-2 self-start rounded border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
-        aria-label="Choose a column property"
+        aria-label={t('kanban.picker.label')}
       >
-        Choose a column
+        {t('kanban.picker.trigger')}
       </PopoverTrigger>
       <PopoverContent
         sheet
         align="start"
         className="w-64 p-3"
-        aria-label="Choose a column property"
+        aria-label={t('kanban.picker.label')}
       >
         <p className="mb-2 text-xs text-muted-foreground">
-          Pick a Select column to drive the Kanban board:
+          {t('kanban.picker.intro')}
         </p>
         <div className="flex flex-col gap-1">
           {selectProperties.map((p) => (

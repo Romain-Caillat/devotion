@@ -11,7 +11,9 @@
     "today": "Aujourd'hui",
     "openEntry": "Ouvrir {{title}}",
     "checkedValue": "{{name}} : oui",
-    "rescheduleFailed": "Impossible de changer la date de l'entrée"
+    "rescheduleFailed": "Impossible de changer la date de l'entrée",
+    "loadingEntries": "Chargement des entrées…",
+    "previewLabel": "{{name}} : aperçu"
   },
   "calendar": {
     "region": "Vue calendrier",
@@ -107,6 +109,55 @@
       "barsLabel_one": "Barres de la frise : {{count}} entrée",
       "barsLabel_many": "Barres de la frise : {{count}} d'entrées",
       "barsLabel_other": "Barres de la frise : {{count}} entrées"
+    }
+  },
+  "kanban": {
+    "region": "Tableau Kanban",
+    "card": "la carte",
+    "noValue": "(sans valeur)",
+    "orphanColumn": "(hors liste : {{value}})",
+    "pickedUp": "« {{title}} » saisie dans {{column}}",
+    "moveCancelled": "Déplacement annulé, « {{title}} » revient dans sa colonne",
+    "moved": "« {{title}} » déplacée dans {{column}}",
+    "moveFailed": "Impossible de déplacer la carte",
+    "updateColumnFailed": "Impossible de modifier la colonne",
+    "cardLabel": "{{title}} : faire glisser pour changer de colonne",
+    "empty": {
+      "title": "Le Kanban a besoin d'une colonne Sélection. En ajouter une ?",
+      "hint": "Le Kanban range les entrées en colonnes, d'après une propriété Sélection."
+    },
+    "column": {
+      "createIn": "Créer une entrée dans {{column}}",
+      "new": "+ Nouvelle",
+      "color": "Couleur",
+      "noColor": "Sans couleur",
+      "colors": {
+        "gray": "Gris",
+        "red": "Rouge",
+        "orange": "Orange",
+        "yellow": "Jaune",
+        "green": "Vert",
+        "blue": "Bleu",
+        "purple": "Violet",
+        "pink": "Rose"
+      },
+      "deleteOption": "Supprimer l'option",
+      "deleteTitle": "Supprimer cette option ?",
+      "deleteDescription_one": "« {{name}} » disparaît des choix. Les entrées qui l'utilisent gardent leur valeur et passent dans une colonne à part, « (hors liste) », jusqu'à ce que vous leur choisissiez une autre option.",
+      "deleteDescription_many": "« {{name}} » disparaît des choix. Les entrées qui l'utilisent gardent leur valeur et passent dans une colonne à part, « (hors liste) », jusqu'à ce que vous leur choisissiez une autre option.",
+      "deleteDescription_other": "« {{name}} » disparaît des choix. Les entrées qui l'utilisent gardent leur valeur et passent dans une colonne à part, « (hors liste) », jusqu'à ce que vous leur choisissiez une autre option.",
+      "optionName": "Nom de l'option"
+    },
+    "tabs": {
+      "label": "Colonnes du Kanban",
+      "tabLabel_one": "{{column}}, {{count}} carte",
+      "tabLabel_many": "{{column}}, {{count}} de cartes",
+      "tabLabel_other": "{{column}}, {{count}} cartes"
+    },
+    "picker": {
+      "label": "Choisir la propriété des colonnes",
+      "trigger": "Choisir une colonne",
+      "intro": "Choisissez la colonne Sélection qui organise le Kanban :"
     }
   }
 }

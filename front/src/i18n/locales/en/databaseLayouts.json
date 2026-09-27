@@ -10,7 +10,9 @@
     "today": "Today",
     "openEntry": "Open {{title}}",
     "checkedValue": "{{name}}: yes",
-    "rescheduleFailed": "Failed to reschedule entry"
+    "rescheduleFailed": "Failed to reschedule entry",
+    "loadingEntries": "Loading entries…",
+    "previewLabel": "{{name}}: preview"
   },
   "calendar": {
     "region": "Calendar view",
@@ -96,6 +98,53 @@
       },
       "barsLabel_one": "Timeline bars: {{count}} entry",
       "barsLabel_other": "Timeline bars: {{count}} entries"
+    }
+  },
+  "kanban": {
+    "region": "Kanban board",
+    "card": "card",
+    "noValue": "(no value)",
+    "orphanColumn": "(orphan: {{value}})",
+    "pickedUp": "Picked up {{title}} in {{column}}",
+    "moveCancelled": "Move cancelled, {{title}} returned to its column",
+    "moved": "Moved {{title}} to {{column}}",
+    "moveFailed": "Failed to move card",
+    "updateColumnFailed": "Could not update the column",
+    "cardLabel": "{{title}} — drag to move column",
+    "empty": {
+      "title": "Kanban needs a Select column — Add one?",
+      "hint": "Kanban boards group entries into columns by a Select property."
+    },
+    "column": {
+      "createIn": "Create entry in {{column}}",
+      "new": "+ New",
+      "color": "Color",
+      "noColor": "No color",
+      "colors": {
+        "gray": "Gray",
+        "red": "Red",
+        "orange": "Orange",
+        "yellow": "Yellow",
+        "green": "Green",
+        "blue": "Blue",
+        "purple": "Purple",
+        "pink": "Pink"
+      },
+      "deleteOption": "Delete option",
+      "deleteTitle": "Delete this option?",
+      "deleteDescription_one": "\"{{name}}\" is removed from the choices. Its entry keeps the value and move to a separate \"(orphan)\" column until you pick another option.",
+      "deleteDescription_other": "\"{{name}}\" is removed from the choices. Its entries keep the value and move to a separate \"(orphan)\" column until you pick another option.",
+      "optionName": "Option name"
+    },
+    "tabs": {
+      "label": "Kanban columns",
+      "tabLabel_one": "{{column}}, {{count}} card",
+      "tabLabel_other": "{{column}}, {{count}} cards"
+    },
+    "picker": {
+      "label": "Choose a column property",
+      "trigger": "Choose a column",
+      "intro": "Pick a Select column to drive the Kanban board:"
     }
   }
 }

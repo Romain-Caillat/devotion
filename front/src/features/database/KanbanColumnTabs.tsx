@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { SelectOption } from '@/lib/types'
 import { OPTION_COLOR_CLASSES, ORPHAN_CHIP_CLASSES } from './optionColors'
 import { kanbanColumnKey } from './KanbanColumn'
@@ -32,6 +33,7 @@ interface KanbanColumnTabsProps {
  * never hides where you are.
  */
 export function KanbanColumnTabs({ columns, activeIndex, onPick }: KanbanColumnTabsProps) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const stripRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const strip = stripRef.current
@@ -43,7 +45,7 @@ export function KanbanColumnTabs({ columns, activeIndex, onPick }: KanbanColumnT
     <div
       ref={stripRef}
       role="group"
-      aria-label="Kanban columns"
+      aria-label={t('kanban.tabs.label')}
       className="-mx-1 mb-2 flex gap-1.5 overflow-x-auto overflow-y-hidden px-1 py-0.5 scrollbar-hide"
     >
       {columns.map((column, index) => (
@@ -67,6 +69,7 @@ function KanbanColumnTab({
   active: boolean
   onPick: () => void
 }) {
+  const { t } = useTranslation(['databaseLayouts', 'common'])
   const { option, label, count, orphan } = column
   const colorClass = orphan
     ? ORPHAN_CHIP_CLASSES
@@ -78,7 +81,7 @@ function KanbanColumnTab({
       type="button"
       onClick={onPick}
       aria-pressed={active}
-      aria-label={`${label}, ${count} ${count === 1 ? 'card' : 'cards'}`}
+      aria-label={t('kanban.tabs.tabLabel', { column: label, count })}
       className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
         active ? 'border-foreground/40 bg-muted' : 'border-border bg-background'
       }`}
