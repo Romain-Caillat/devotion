@@ -222,6 +222,32 @@ CSV carries the values computed for the exporting reader, its
 - Restore replaces a blank install (no blocks, no uploads) freely and
   needs `--force` otherwise; old uploads are moved aside, not deleted.
 
+### Protected values: the server never decrypts
+
+(access/enforce-encryption-tiers; design in `docs/security-model.md`,
+technical appendix.) The server holds no level key and nothing that
+derives one: only wrapped copies (`wrapped_keys`), envelopes
+(`{v, level, alg, kv, iv, ct, preview?}` in `values`) and encrypted file
+bytes. Three rules follow, each silent when broken:
+- **Ciphertext is opaque.** Any new server path that reads a cell as data
+  (index, filter, sort, formula, DAV, CSV, AI) goes through
+  `protected_value::cleartext` and sees the preview only. `->>` on an
+  envelope returns the whole object, ciphertext included.
+- **The preview is the only clear part.** Never add a clear field to the
+  envelope; the validator refuses unknown keys on purpose.
+- **Keyless callers never get ciphertext.** Restricted devices and guest
+  links get the redacted shape through `hide_unreadable_relations` (the
+  one chokepoint every entry response passes); a new route returning
+  entries must pass there too. No signed URL for an encrypted file.
+- A path that writes a cell back from a reader that only saw the preview
+  (CardDAV) must skip protected cells, or it overwrites the ciphertext.
+- A passkey copy is bound to the passkey that signed the `manage_keys`
+  step-up, never to an id in the body. The last copy of a level's newest
+  key is never deleted, directly or through its passkey.
+- A cell turning protected erases its clear values from history in the
+  same transaction; raising a column erases the trash's too. Backups keep
+  them until they expire.
+
 ### Semantic index lock order
 
 Collection row → entry rows (id order) → collection advisory lock →
@@ -568,12 +594,10 @@ Cross-cutting work consciously postponed, with the reason. These are
   cursor. GraphQL collection entries and household-sized admin lists
   (devices, users, permissions, share tokens, app passwords) are still
   unbounded.
-- **Encryption levels** — decided, not implemented: three protection
-  levels chosen per property value and per file (Ordinary, Secret
-  behind biometrics/passkey, YubiKey), with a clear-preview hint kept
-  as ordinary data; see `docs/security-model.md`. The per-block
-  `encryption_tier` column predates the decision, is read by nothing,
-  and will be replaced by the implementation
+- **Encryption levels** — key management and the server data model are
+  built (see "Protected values" above); the protection choice, unlock
+  and recovery screens are not. The per-block `encryption_tier` column
+  predates the decision, is read by nothing, and is still to be removed
   (`access/enforce-encryption-tiers`).
 - **Accessibility auditing** — no axe-core in the suite. Adding the
   dependency and retrofitting the existing test files is

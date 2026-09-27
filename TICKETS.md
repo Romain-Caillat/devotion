@@ -731,7 +731,62 @@ La liste des membres de l'écran vient de `/api/household/members` (tous
 les comptes), pas de l'ancien `/api/groups/household/members` (groupe
 « foyer », qui n'inclut pas le propriétaire d'origine).
 
-### `access/enforce-encryption-tiers` · todo
+### `access/enforce-encryption-tiers` · doing
+
+✅ Livré le 27 septembre 2026, sur une branche, sans écran : les
+fondations cryptographiques (étape « Clés et emballage » et le modèle de
+données du serveur).
+- Les deux clés, Secret et YubiKey, naissent sur l'appareil. Le serveur
+  n'en garde que des copies chiffrées : une par passkey capable de PRF
+  (Face ID, Touch ID, YubiKey) pour la clé Secret, une par YubiKey pour
+  la clé YubiKey, et une pour la carte papier de 24 mots, qui n'ouvre
+  que les champs Secret.
+- Ajouter ou retirer une copie demande un geste de passkey. Une copie
+  est toujours attachée à la passkey qui vient de répondre. La dernière
+  façon d'ouvrir un niveau ne peut être retirée, ni directement, ni en
+  supprimant sa passkey.
+- Une passkey sans PRF est signalée clairement (« cette clé d'accès ne
+  sait pas ouvrir les champs protégés »), sans être confondue avec une
+  mauvaise clé.
+- Un champ protégé est chiffré sur l'appareil ; le serveur ne lit que
+  son indice en clair : recherche, index sémantique, filtres, formules,
+  agendas et carnets d'adresses, export tableur. Un appareil restreint
+  ou un lien invité ne reçoit que l'indice, et aucun fichier protégé.
+  Le téléphone n'écrase jamais un champ protégé par synchronisation.
+- Une colonne peut être déclarée Secret ou YubiKey : elle refuse alors
+  toute valeur lisible. La passer en protégé n'est possible qu'une fois
+  toutes ses valeurs chiffrées, et efface l'ancienne valeur lisible de
+  l'historique et de la corbeille. ⚠️ Les sauvegardes déjà faites la
+  gardent jusqu'à leur expiration.
+- Fichiers joints protégés : nom, type et contenu chiffrés, toujours
+  proposés en téléchargement.
+- Session de déverrouillage en mémoire seulement : 15 minutes pour
+  Secret, quelques minutes après chaque usage pour YubiKey, tout se
+  referme quand la page est masquée ou à la déconnexion ; les champs
+  YubiKey sont refusés dans le navigateur. « Copier » vide le
+  presse-papiers après 60 secondes.
+- Tests serveur (copies, geste, niveaux, dernière copie, indice seul pour
+  les appareils restreints et les invités, index, historique et
+  corbeille) et interface (vecteurs publiés, formats, session, absence
+  de PRF, presse-papiers) verts.
+
+**Reste** — Les écrans : choix de protection par champ et par fichier
+avec l'indice, déverrouillage, copie, carte papier imprimée et vérifiée
+(étapes 2 à 5). La copie de la clé Secret derrière la biométrie propre
+à chaque appareil (Secure Enclave, Keystore) et sa transmission à un
+nouvel appareil lors de son autorisation, qui demandent du code natif.
+Le journal d'audit des copies ajoutées et retirées. Retirer l'ancienne
+colonne de niveau par bloc, lue par personne. 🔴 NON MESURÉ : le PRF
+dans un vrai navigateur, dans la fenêtre de l'application Mac et avec
+une vraie YubiKey (le faux authentificateur des tests n'a pas de PRF) ;
+le serveur accepte, d'après son code, la réponse d'une passkey qui porte
+le PRF, sans que ce soit exercé.
+
+Écarts assumés par rapport à la tâche : la carte papier n'emballe pas la
+clé YubiKey (décision du 27 septembre), et chaque valeur est chiffrée
+directement sous la clé du niveau, sans clé par champ, ce qui permet de
+dupliquer une page ou de renommer une colonne sans rien perdre (détail
+dans `docs/security-model.md`, annexe technique).
 
 **Pourquoi** — La colonne qui porte le niveau de chiffrement existe en
 base mais n'est lue par personne. Aujourd'hui, un numéro de passeport
