@@ -3,9 +3,13 @@ import { Link } from 'react-router'
 import { updateBlock } from '@/lib/api'
 import type { Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
+import { EntryMenu } from './EntryMenu'
+import type { EntryActions } from './useEntryActions'
 
 interface TitleCellProps {
   entry: Block
+  /** Entry menu of the row; none when omitted. */
+  actions?: EntryActions
 }
 
 /**
@@ -16,21 +20,32 @@ interface TitleCellProps {
  * Read mode: a router `<Link>` to `/page/{entryId}` (AC5 — clicking the
  * title opens the full page view).
  *
+ * The row's entry menu (right-click, long press, Shift+F10) sits on
+ * this link only: the other cells are edited in place and keep the
+ * browser's own text menu.
+ *
  * Renaming happens from the full-page view (the title H1 there edits via
  * `updateBlock`). Inline rename inside the Table is deferred to a
  * follow-up polish — AC4 scopes the Table's click-to-edit to data cells
  * only.
  */
-export function TitleCell({ entry }: TitleCellProps) {
+export function TitleCell({ entry, actions }: TitleCellProps) {
   const title = blockTitle(entry, 'Untitled')
   return (
-    <Link
-      to={`/page/${entry.id}`}
-      className="block max-w-full truncate px-3 py-1.5 text-sm text-foreground underline-offset-4 hover:bg-muted hover:underline focus:outline-none focus:ring-2 focus:ring-ring focus:ring-inset"
-      aria-label={`Open entry ${title}`}
-    >
-      {title}
-    </Link>
+    <EntryMenu
+      entry={entry}
+      {...actions}
+      disabled={!actions}
+      render={
+        <Link
+          to={`/page/${entry.id}`}
+          className="block max-w-full truncate px-3 py-1.5 text-sm text-foreground underline-offset-4 hover:bg-muted hover:underline focus:outline-none focus:ring-2 focus:ring-ring focus:ring-inset"
+          aria-label={`Open entry ${title}`}
+        >
+          {title}
+        </Link>
+      }
+    />
   )
 }
 

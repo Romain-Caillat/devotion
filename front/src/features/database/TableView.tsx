@@ -27,6 +27,7 @@ import { DatabaseToolbar } from './DatabaseToolbar'
 import { ActiveFilterChips } from './ActiveFilterChips'
 import { InlineNewRow } from './InlineNewRow'
 import { EntryCardList } from './EntryCardList'
+import { useEntryActions, type EntryActions } from './useEntryActions'
 import { useIsMobile } from '@/hooks/use-is-mobile'
 import { useNavigate } from 'react-router'
 import { TitleCell } from './TitleCell'
@@ -188,6 +189,8 @@ export function TableView({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collection.id, viewConfig])
+
+  const entryActions = useEntryActions({ readOnly, setEntries, refetchSeq, refetchEntries })
 
   // Story 2.9 — debounce GET fetches at 200 ms so a flurry of viewConfig
   // edits (typing into a Filter) collapses into one round-trip.
@@ -646,6 +649,7 @@ export function TableView({
             loading={loadingEntries}
             error={entriesError}
             onCreate={readOnly ? undefined : handleMobileCreate}
+            actions={entryActions}
           />
         ) : (
         <div
@@ -744,6 +748,7 @@ export function TableView({
                       handleCellCommit,
                       resolvedRelations,
                       collection.id,
+                      entryActions,
                       // Header is row 1, entries start at 2; absolute
                       // index across the virtual list, not the visible
                       // window (screen-readers use this to announce
@@ -765,6 +770,7 @@ export function TableView({
                     handleCellCommit,
                     resolvedRelations,
                     collection.id,
+                    entryActions,
                     idx + 2,
                   ),
                 )
@@ -818,6 +824,7 @@ export function TableView({
                               handleCellCommit,
                               resolvedRelations,
                               collection.id,
+                              entryActions,
                               runningIdx,
                             )
                           })}
@@ -884,6 +891,7 @@ function renderRow(
   onCellCommit: (entry: Block, name: string, value: unknown) => Promise<void>,
   resolvedRelations: Map<string, Block | null>,
   collectionId: string,
+  entryActions: EntryActions,
   ariaRowIndex?: number,
 ) {
   return (
@@ -908,7 +916,7 @@ function renderRow(
         return (
           <td key={property.name} className="p-0 align-middle">
             {idx === 0 ? (
-              <TitleCell entry={entry} />
+              <TitleCell entry={entry} actions={entryActions} />
             ) : (
               <CellRenderer
                 property={property}
