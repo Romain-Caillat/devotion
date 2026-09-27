@@ -72,6 +72,11 @@ import { useElementSelector } from 'platejs/react';
 
 import { Button } from '@/components/ui/button';
 import {
+  ItemMenu,
+  ItemMenuItem,
+  ItemMenuSeparator,
+} from '@/components/ui/item-menu';
+import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -1223,25 +1228,74 @@ function useTableCellPresentation(element: TTableCellElement) {
   };
 }
 
+/** A deep copy of a node without its ids, so the editor assigns new ones. */
+function withoutIds<T>(node: T): T {
+  if (Array.isArray(node)) return node.map(withoutIds) as T;
+  if (!node || typeof node !== 'object') return node;
+  const { id: _id, ...rest } = node as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(rest).map(([key, value]) => [key, withoutIds(value)])
+  ) as T;
+}
+
+// Local change: the row grip carries the row menu (shared item menu:
+// right-click, long press, Shift+F10) and shows on touch for the row
+// holding the caret.
 function RowDragHandle({ dragRef }: { dragRef: React.Ref<any> }) {
-  const editor = useEditorRef();
+  const { editor, tf } = useEditorPlugin(TablePlugin);
   const element = useElement();
+  const selected = useSelected();
+
+  const rowPath = () => editor.api.findPath(element);
+  const insertRow = (before: boolean) => {
+    const at = rowPath();
+    if (at) tf.insert.tableRow({ fromRow: at, before });
+  };
 
   return (
-    <Button
-      ref={dragRef}
-      variant="outline"
-      className={cn(
-        '-translate-y-1/2 absolute top-1/2 left-0 z-51 h-6 w-4 p-0 focus-visible:ring-0 focus-visible:ring-offset-0',
-        'cursor-grab active:cursor-grabbing',
-        'opacity-0 transition-opacity duration-100 group-hover/row:opacity-100 group-data-[table-resizing=true]/row:opacity-0'
-      )}
-      onClick={() => {
-        editor.tf.select(element);
-      }}
+    <ItemMenu
+      render={
+        <Button
+          ref={dragRef}
+          variant="outline"
+          aria-label="Row actions"
+          className={cn(
+            '-translate-y-1/2 absolute top-1/2 left-0 z-51 h-6 w-4 p-0 focus-visible:ring-0 focus-visible:ring-offset-0',
+            'cursor-grab active:cursor-grabbing',
+            'opacity-0 transition-opacity duration-100 group-hover/row:opacity-100 focus-visible:opacity-100 group-data-[table-resizing=true]/row:opacity-0',
+            selected && 'pointer-coarse:opacity-100'
+          )}
+          onClick={() => {
+            editor.tf.select(element);
+          }}
+        >
+          <GripVertical className="text-muted-foreground" />
+        </Button>
+      }
     >
-      <GripVertical className="text-muted-foreground" />
-    </Button>
+      <ItemMenuItem onClick={() => insertRow(true)}>Insert row above</ItemMenuItem>
+      <ItemMenuItem onClick={() => insertRow(false)}>Insert row below</ItemMenuItem>
+      <ItemMenuItem
+        onClick={() => {
+          const at = rowPath();
+          if (at) {
+            editor.tf.insertNodes(withoutIds(element), { at: PathApi.next(at) });
+          }
+        }}
+      >
+        Duplicate row
+      </ItemMenuItem>
+      <ItemMenuSeparator />
+      <ItemMenuItem
+        variant="destructive"
+        onClick={() => {
+          editor.tf.select(element);
+          tf.remove.tableRow();
+        }}
+      >
+        Delete row
+      </ItemMenuItem>
+    </ItemMenu>
   );
 }
 
