@@ -12,6 +12,10 @@ vi.mock('@/lib/useBlockChangeSubscription', () => ({
 
 vi.mock('@/lib/api', () => ({
   listFilteredCollectionEntries: vi.fn(),
+  // apiErrorMessage checks `instanceof ApiError`; the mock must export it.
+  ApiError: class ApiError extends Error {
+    code?: string
+  },
 }))
 
 import { listFilteredCollectionEntries } from '@/lib/api'

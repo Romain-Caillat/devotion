@@ -52,6 +52,10 @@ const collections: Block[] = [
 
 vi.mock('@/lib/api', () => ({
   listPageTree: vi.fn(),
+  // apiErrorMessage checks `instanceof ApiError`; the mock must export it.
+  ApiError: class ApiError extends Error {
+    code?: string
+  },
 }))
 
 import { listPageTree } from '@/lib/api'
