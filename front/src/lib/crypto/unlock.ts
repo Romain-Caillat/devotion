@@ -72,14 +72,29 @@ export async function addPasskeyCopy(
   rawKey: Uint8Array,
   keyVersion: number,
   authenticator: AuthenticatorKind,
+  session: UnlockSession = unlockSession,
 ): Promise<KeyCopy> {
+  // K_yubikey never sits in a browser page's memory, and is wrapped for a
+  // security key only.
+  if (!session.canUnlock(level)) throw new CryptoError('YUBIKEY_NEEDS_APP')
   if (level === 'yubikey' && authenticator !== 'security-key') {
     throw new CryptoError('NOT_A_SECURITY_KEY')
   }
   const salt = newSalt()
   const challenge = await stepUpOptions('manage_keys')
-  const { proof, output } = await stepUpWithPrf(challenge.ceremonyId, challenge.options as Record<string, unknown>, salt)
+  const { proof, output, attachment } = await stepUpWithPrf(
+    challenge.ceremonyId,
+    challenge.options as Record<string, unknown>,
+    salt,
+    { securityKey: authenticator === 'security-key' },
+  )
   try {
+    // The person may touch Face ID instead of the key: this device's own
+    // passkey is never a security key. (A phone reached by QR code also
+    // reports `cross-platform`: not caught here.)
+    if (authenticator === 'security-key' && attachment === 'platform') {
+      throw new CryptoError('NOT_A_SECURITY_KEY')
+    }
     const keyId = await keyIdOf(rawKey)
     const kek = await deriveKek(output, salt, level)
     const wrapped = await wrapLevelKey(rawKey, kek, { level, keyVersion, keyId })

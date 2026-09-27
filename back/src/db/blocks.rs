@@ -631,6 +631,20 @@ pub async fn remove_value_key_in_tx(
     Ok(done.rows_affected())
 }
 
+/// A block's `properties` under a share lock: a concurrent `FOR UPDATE`
+/// on it (a schema change) waits for `tx`, and `tx` sees it committed.
+pub async fn properties_for_share_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+) -> Result<serde_json::Value, AppError> {
+    let row: Option<(serde_json::Value,)> =
+        sqlx::query_as("SELECT properties FROM blocks WHERE id = $1 AND alive = true FOR SHARE")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    row.map(|r| r.0).ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))
+}
+
 /// A block's `properties` as seen inside `tx` (no lock).
 pub async fn properties_in_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,

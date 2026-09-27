@@ -775,7 +775,11 @@ avec l'indice, déverrouillage, copie, carte papier imprimée et vérifiée
 (étapes 2 à 5). La copie de la clé Secret derrière la biométrie propre
 à chaque appareil (Secure Enclave, Keystore) et sa transmission à un
 nouvel appareil lors de son autorisation, qui demandent du code natif.
-Le journal d'audit des copies ajoutées et retirées. Retirer l'ancienne
+Le journal d'audit des copies ajoutées et retirées. Garder à
+l'inscription le mode de connexion de chaque passkey, pour que le
+serveur vérifie lui-même que la clé YubiKey n'est rangée que dans une
+YubiKey : aujourd'hui l'appareil refuse Face ID ou Touch ID, mais un
+téléphone utilisé par QR code passerait (🔴 NON MESURÉ). Retirer l'ancienne
 colonne de niveau par bloc, lue par personne. 🔴 NON MESURÉ : le PRF
 dans un vrai navigateur, dans la fenêtre de l'application Mac et avec
 une vraie YubiKey (le faux authentificateur des tests n'a pas de PRF) ;

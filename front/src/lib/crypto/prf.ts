@@ -81,10 +81,24 @@ export async function stepUpWithPrf(
   ceremonyId: string,
   options: Record<string, unknown>,
   salt: Uint8Array,
-): Promise<{ proof: { ceremonyId: string; credential: Record<string, unknown> }; credentialId: string; output: Bytes }> {
-  const answer = await getPasskeyDetailed(options, {
+  opts: { securityKey?: boolean } = {},
+): Promise<{
+  proof: { ceremonyId: string; credential: Record<string, unknown> }
+  credentialId: string
+  output: Bytes
+  attachment: string | null
+}> {
+  // `hints` steers the browser's prompt to a plugged-in or tapped key.
+  const pk = (options.publicKey ?? {}) as Record<string, unknown>
+  const asked = opts.securityKey ? { ...options, publicKey: { ...pk, hints: ['security-key'] } } : options
+  const answer = await getPasskeyDetailed(asked, {
     prf: { eval: { first: new Uint8Array(salt) } },
   } as AuthenticationExtensionsClientInputs)
   if (!answer.prf) throw new CryptoError('PRF_UNAVAILABLE', 'this passkey gave no PRF output')
-  return { proof: { ceremonyId, credential: answer.credential }, credentialId: answer.credentialId, output: answer.prf }
+  return {
+    proof: { ceremonyId, credential: answer.credential },
+    credentialId: answer.credentialId,
+    output: answer.prf,
+    attachment: answer.attachment,
+  }
 }

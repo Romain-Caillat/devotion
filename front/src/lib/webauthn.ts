@@ -125,6 +125,9 @@ export interface Assertion {
   credentialId: string
   /** The PRF output for the salt asked, or `null` (no PRF on it). */
   prf: Uint8Array<ArrayBuffer> | null
+  /** `platform` (this device's own passkey) or `cross-platform` (a
+   *  security key, or a phone reached by QR code); `null` when unknown. */
+  attachment: string | null
 }
 
 /**
@@ -163,6 +166,7 @@ export async function getPasskeyDetailed(
     },
     credentialId: bufferToBase64url(cred.rawId),
     prf: first ? toBytes(first) : null,
+    attachment: cred.authenticatorAttachment ?? null,
   }
 }
 

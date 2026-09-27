@@ -725,14 +725,24 @@ pub async fn create_entry_with(
         properties.insert("values".to_string(), serde_json::Value::Object(canonical));
     }
 
-    let entry = blocks::create_block(
-        pool,
+    // access/enforce-encryption-tiers — a column raised to protected
+    // since the validation above must not receive a clear value: re-read
+    // the schema under a share lock (the raise locks the collection row
+    // for update), in the insert's own transaction.
+    let mut tx = pool.begin().await?;
+    let locked_schema = parse_schema(&blocks::properties_for_share_in_tx(&mut tx, collection_id).await?)?;
+    if let Some(values) = properties.get("values").and_then(|v| v.as_object()) {
+        ensure_no_clear_value_in_protected(&locked_schema, values)?;
+    }
+    let entry = blocks::create_block_in_tx(
+        &mut tx,
         "page",
         Some(collection_id),
         serde_json::Value::Object(properties),
         DEFAULT_ENCRYPTION_TIER,
     )
     .await?;
+    tx.commit().await?;
     // Story 4.3 — register the entry in the in-memory permission
     // graph so `can_access(user, entry, _)` walks find the parent
     // collection's tuples. No explicit owner tuple needed — entries
@@ -807,16 +817,7 @@ pub async fn update_entry_values(
     // after the validation above (the raise holds this row's lock while
     // it checks the values): re-read its protection now that we hold it.
     let locked_schema = parse_schema(&blocks::properties_in_tx(&mut tx, parent_id).await?)?;
-    for (key, value) in &canonical {
-        if value.is_null() || protected_value::is_envelope(value) {
-            continue;
-        }
-        if locked_schema.iter().any(|p| &p.name == key && p.protection.is_some()) {
-            return Err(AppError::ValidationError(format!(
-                "Invalid value for '{key}': this column is protected, send an encrypted value"
-            )));
-        }
-    }
+    ensure_no_clear_value_in_protected(&locked_schema, &canonical)?;
 
     // Start from the existing values map (or empty) and apply the merge:
     // - Null → delete the key
@@ -2154,6 +2155,26 @@ mod tests {
         assert_eq!(normalize_title(Some("Rent".to_string())), "Rent");
         assert_eq!(normalize_title(Some("  Rent  ".to_string())), "Rent");
     }
+}
+
+/// access/enforce-encryption-tiers — the check of
+/// `validate_and_canonicalize_values`, repeated against a schema read
+/// inside the write's transaction.
+fn ensure_no_clear_value_in_protected(
+    schema: &[Property],
+    values: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), AppError> {
+    for (key, value) in values {
+        if value.is_null() || protected_value::is_envelope(value) {
+            continue;
+        }
+        if schema.iter().any(|p| &p.name == key && p.protection.is_some()) {
+            return Err(AppError::ValidationError(format!(
+                "Invalid value for '{key}': this column is protected, send an encrypted value"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// access/enforce-encryption-tiers — set a column's protection level

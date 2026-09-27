@@ -84,11 +84,12 @@ describe('unlock session', () => {
 
 type Ext = { prf?: { results?: { first?: ArrayBuffer } } }
 
-function stubGet(ext: Ext, rawId = new Uint8Array([9, 9]).buffer) {
+function stubGet(ext: Ext, rawId = new Uint8Array([9, 9]).buffer, authenticatorAttachment = 'cross-platform') {
   const get = vi.fn().mockResolvedValue({
     id: 'CQk',
     rawId,
     type: 'public-key',
+    authenticatorAttachment,
     response: {
       authenticatorData: new Uint8Array([1]).buffer,
       clientDataJSON: new Uint8Array([2]).buffer,
@@ -167,6 +168,17 @@ describe('unlocking from the server copies', () => {
   it('without a copy for this level there is nothing to ask', async () => {
     const { session } = clockSession(true)
     expect(await codeOf(unlockWithPasskey('yubikey', session))).toBe('NO_KEY_COPY')
+  })
+
+  it('the YubiKey key is not wrapped for this device\'s own passkey, nor in a browser', async () => {
+    apiMock.stepUpOptions.mockResolvedValue({ ceremonyId: 'c1', options: { publicKey: { challenge: 'AAE' } } })
+    const get = stubGet({ prf: { results: { first: filled(32, 1).buffer } } }, undefined, 'platform')
+    const app = clockSession(true).session
+    expect(await codeOf(addPasskeyCopy('yubikey', raw, 1, 'security-key', app))).toBe('NOT_A_SECURITY_KEY')
+    expect(get.mock.calls[0][0].publicKey.hints).toEqual(['security-key'])
+    const browser = clockSession(false).session
+    expect(await codeOf(addPasskeyCopy('yubikey', raw, 1, 'security-key', browser))).toBe('YUBIKEY_NEEDS_APP')
+    expect(apiMock.addKeyCopy).not.toHaveBeenCalled()
   })
 
   it('adding a copy from a passkey without PRF sends nothing', async () => {

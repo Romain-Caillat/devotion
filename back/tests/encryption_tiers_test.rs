@@ -23,13 +23,22 @@ use webauthn_rs_proto::AllowCredentials;
 mod common;
 use common::{connect_pool, create_user, session};
 
+use devotion_back::api::graphql::{DevotionSchema, build_schema};
 use devotion_back::api::rest;
-use devotion_back::services::auth::AuthState;
+use devotion_back::services::auth::{AuthState, CallerIdentity};
 use devotion_back::services::passkey_service::PasskeyState;
 use devotion_back::services::permission_service::PermissionGraph;
 use devotion_back::services::throttle_service::SignInThrottle;
 
 const KEY: &[u8] = &[29u8; 32];
+
+async fn graphql_handler(
+    schema: axum::Extension<DevotionSchema>,
+    axum::Extension(caller): axum::Extension<CallerIdentity>,
+    req: async_graphql_axum::GraphQLRequest,
+) -> async_graphql_axum::GraphQLResponse {
+    schema.execute(req.into_inner().data(caller)).await.into()
+}
 const ORIGIN: &str = "http://localhost:3334";
 
 struct Env {
@@ -41,7 +50,11 @@ async fn setup() -> Option<Env> {
     let pool = connect_pool("encryption_tiers").await?;
     let graph = Arc::new(PermissionGraph::build_from_db(&pool).await.expect("graph"));
     let passkeys = PasskeyState::new("localhost", &[ORIGIN.to_string()]).expect("relying party");
+    let (events, _) = tokio::sync::broadcast::channel(64);
+    let schema = build_schema(pool.clone(), events, graph.clone());
     let app = Router::new()
+        .route("/api/graphql", post(graphql_handler))
+        .route("/api/blocks/pages/search", get(rest::blocks::search_pages))
         .route("/api/passkeys", get(rest::passkeys::list).post(rest::passkeys::register))
         .route("/api/passkeys/{id}", delete(rest::passkeys::remove))
         .route("/api/passkeys/options", post(rest::passkeys::registration_options))
@@ -60,6 +73,7 @@ async fn setup() -> Option<Env> {
         .route("/api/blocks/{id}/history/{revision_id}", get(rest::history::get))
         .route("/api/share-tokens", post(rest::share_tokens::create))
         .with_state(pool.clone())
+        .layer(axum::Extension(schema))
         .layer(axum::middleware::from_fn(
             devotion_back::middleware::auth::caller_identity_middleware,
         ))
@@ -418,20 +432,59 @@ async fn keyless_callers_get_the_preview_and_never_the_ciphertext() {
     let r = call(&env, As::User(&p.token), "POST", "/api/share-tokens", Some(json!({ "objectId": db.id, "expiresInSeconds": 3600 }))).await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     let guest = r.body["data"]["url"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
-    let r = call(&env, As::User(&p.token), "POST", "/api/devices", Some(json!({ "name": "Wall", "kind": "restricted", "allowedDatabases": [db.id] }))).await;
+    let r = call(&env, As::User(&p.token), "POST", "/api/devices", Some(json!({
+        "name": "Wall", "kind": "restricted", "allowedDatabases": [db.id],
+        "allowedActions": ["create_entry", "update_entry"],
+    }))).await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     let pairing = r.body["data"]["pairingUrl"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
     let r = call(&env, As::Nobody, "POST", "/api/devices/pair", Some(json!({ "code": pairing }))).await;
     let wall = r.set_cookie.unwrap().split(';').next().unwrap().strip_prefix("devotion_device=").unwrap().to_string();
 
-    for who in [As::Guest(&guest), As::Device(&wall)] {
-        let r = call(&env, who, "GET", &format!("/api/blocks/{}", db.entry), None).await;
-        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let ct = envelope("secret", None)["ct"].as_str().unwrap().to_string();
+    let entries = format!(
+        "{{ collectionEntries(collectionId: \"{}\") {{ id properties }} blocksByIds(ids: [\"{}\"]) {{ id properties }} }}",
+        db.id, db.entry
+    );
+    let title: String = sqlx::query_scalar("SELECT properties->>'title' FROM blocks WHERE id = $1")
+        .bind(db.entry).fetch_one(&env.pool).await.unwrap();
+    for (name, who) in [("guest", As::Guest(&guest)), ("device", As::Device(&wall))] {
+        let who2 = || match &who { As::Guest(g) => As::Guest(g), As::Device(d) => As::Device(d), _ => unreachable!() };
+        let r = call(&env, who2(), "GET", &format!("/api/blocks/{}", db.entry), None).await;
+        assert_eq!(r.status, StatusCode::OK, "{name}: {}", r.body);
         let cell = &r.body["data"]["properties"]["values"]["Passport"];
         assert_eq!(cell["preview"], "…4521");
         assert!(cell.get("ct").is_none() && cell.get("iv").is_none(), "{cell}");
-        assert!(!r.body.to_string().contains("Y2lwaGVy"), "no ciphertext anywhere in the answer");
+
+        // Every other way to read the entry: GraphQL (what a wall uses)
+        // and search.
+        let r = call(&env, who2(), "POST", "/api/graphql", Some(json!({ "query": entries }))).await;
+        assert_eq!(r.status, StatusCode::OK, "{name}: {}", r.body);
+        assert!(r.body["data"]["collectionEntries"].as_array().is_some_and(|a| !a.is_empty()), "{name}: {}", r.body);
+        assert!(!r.body.to_string().contains(&ct), "{name}: ciphertext through GraphQL: {}", r.body);
+        let r = call(&env, who2(), "GET", &format!("/api/blocks/pages/search?q={}", urlencode(&title)), None).await;
+        assert!(!r.body.to_string().contains(&ct), "{name}: ciphertext through search: {}", r.body);
     }
+
+    // A device allowed to edit gets the edited entry back: still no
+    // ciphertext for the cell it did not touch.
+    let r = call(&env, As::Device(&wall), "PATCH", &format!("/api/blocks/{}/values", db.entry),
+        Some(json!({ "values": { "Expiry": "2031-05-01T00:00:00Z" } }))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["data"]["properties"]["values"]["Passport"]["preview"], "…4521");
+    assert!(!r.body.to_string().contains(&ct), "ciphertext in a device's write answer: {}", r.body);
+    // And what it echoes back of a protected cell is refused, not stored.
+    let echoed = r.body["data"]["properties"]["values"]["Passport"].clone();
+    let r = call(&env, As::Device(&wall), "PATCH", &format!("/api/blocks/{}/values", db.entry),
+        Some(json!({ "values": { "Passport": echoed } }))).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    let stored: Value = sqlx::query_scalar("SELECT properties->'values'->'Passport' FROM blocks WHERE id = $1")
+        .bind(db.entry).fetch_one(&env.pool).await.unwrap();
+    assert_eq!(stored["ct"], ct.as_str());
+}
+
+fn urlencode(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 #[tokio::test]
