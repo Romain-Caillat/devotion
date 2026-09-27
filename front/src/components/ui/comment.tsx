@@ -15,7 +15,6 @@ import {
 import {
   ArrowUpIcon,
   CheckIcon,
-  MoreHorizontalIcon,
   PencilIcon,
   TrashIcon,
   XIcon,
@@ -38,13 +37,7 @@ import {
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { ItemMenu, ItemMenuItem } from '@/components/ui/item-menu';
 import { cn } from '@/lib/utils';
 import { BasicMarksKit } from '@/components/editor/plugins/basic-marks-kit';
 import {
@@ -177,217 +170,163 @@ export function Comment(props: {
   const isLast = index === discussionLength - 1;
   const isEditing = editingId && editingId === comment.id;
 
-  const [hovering, setHovering] = React.useState(false);
-  const [dropdownOpen, setDropdownOpen] = React.useState(false);
+  // Local change: the comment carries its own menu (shared item menu:
+  // right-click, long press, Shift+F10) instead of a hover-only "..."
+  // button. None while editing, so the inline editor keeps the native
+  // menu, and none on someone else's comment.
+  const editChosen = React.useRef(false);
+  const menuDisabled = !isMyComment || !!isEditing;
+
+  const onEditComment = () => {
+    editChosen.current = true;
+    setEditingId(comment.id);
+    setTimeout(() => {
+      commentEditor.tf.focus({ edge: 'endEditor' });
+    }, 0);
+  };
+
+  const onDeleteComment = () => {
+    const updatedDiscussions = editor
+      .getOption(discussionPlugin, 'discussions')
+      .map((discussion) =>
+        discussion.id === comment.discussionId
+          ? {
+              ...discussion,
+              comments: discussion.comments.filter((c) => c.id !== comment.id),
+            }
+          : discussion
+      );
+    editor.setOption(discussionPlugin, 'discussions', updatedDiscussions);
+
+    if (discussionLength === 1) {
+      tf.comment.unsetMark({ id: comment.discussionId });
+      void removeDiscussion(comment.discussionId);
+    }
+  };
 
   return (
-    <div
-      onMouseEnter={() => setHovering(true)}
-      onMouseLeave={() => setHovering(false)}
-    >
-      <div className="relative flex items-center">
-        <Avatar className="size-5">
-          <AvatarImage alt={userInfo?.name} src={userInfo?.avatarUrl} />
-          <AvatarFallback>{userInfo?.name?.[0]}</AvatarFallback>
-        </Avatar>
-        <h4 className="mx-2 font-semibold text-sm leading-none">
-          {/* Replace to your own backend or refer to potion */}
-          {userInfo?.name}
-        </h4>
+    <ItemMenu
+      disabled={menuDisabled}
+      finalFocus={() => {
+        const back = !editChosen.current;
+        editChosen.current = false;
+        return back;
+      }}
+      contentClassName="w-48"
+      render={
+        <div
+          tabIndex={menuDisabled ? undefined : 0}
+          className="group/comment rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          // A disabled menu must not hand the event to an enclosing block menu.
+          onContextMenu={(e) => {
+            if (menuDisabled) e.stopPropagation();
+          }}
+        >
+          <div className="relative flex items-center">
+            <Avatar className="size-5">
+              <AvatarImage alt={userInfo?.name} src={userInfo?.avatarUrl} />
+              <AvatarFallback>{userInfo?.name?.[0]}</AvatarFallback>
+            </Avatar>
+            <h4 className="mx-2 font-semibold text-sm leading-none">
+              {/* Replace to your own backend or refer to potion */}
+              {userInfo?.name}
+            </h4>
 
-        <div className="text-muted-foreground/80 text-xs leading-none">
-          <span className="mr-1">
-            {formatCommentDate(new Date(comment.createdAt))}
-          </span>
-          {comment.isEdited && <span>(edited)</span>}
-        </div>
+            <div className="text-muted-foreground/80 text-xs leading-none">
+              <span className="mr-1">
+                {formatCommentDate(new Date(comment.createdAt))}
+              </span>
+              {comment.isEdited && <span>(edited)</span>}
+            </div>
 
-        {isMyComment && (hovering || dropdownOpen) && (
-          <div className="absolute top-0 right-0 flex space-x-1">
-            {index === 0 && (
-              <Button
-                variant="ghost"
-                className="h-6 p-1 text-muted-foreground"
-                onClick={onResolveComment}
-                type="button"
-              >
-                <CheckIcon className="size-4" />
-              </Button>
-            )}
-
-            <CommentMoreDropdown
-              onCloseAutoFocus={() => {
-                setTimeout(() => {
-                  commentEditor.tf.focus({ edge: 'endEditor' });
-                }, 0);
-              }}
-              onRemoveComment={() => {
-                if (discussionLength === 1) {
-                  tf.comment.unsetMark({ id: comment.discussionId });
-                  void removeDiscussion(comment.discussionId);
-                }
-              }}
-              comment={comment}
-              dropdownOpen={dropdownOpen}
-              setDropdownOpen={setDropdownOpen}
-              setEditingId={setEditingId}
-            />
-          </div>
-        )}
-      </div>
-
-      {isFirst && showDocumentContent && (
-        <div className="relative mt-1 flex pl-[32px] text-sm text-subtle-foreground">
-          {discussionLength > 1 && (
-            <div className="absolute top-[5px] left-3 h-full w-0.5 shrink-0 bg-muted" />
-          )}
-          <div className="my-px w-0.5 shrink-0 bg-highlight" />
-          {documentContent && <div className="ml-2">{documentContent}</div>}
-        </div>
-      )}
-
-      <div className="relative my-1 pl-[26px]">
-        {!isLast && (
-          <div className="absolute top-0 left-3 h-full w-0.5 shrink-0 bg-muted" />
-        )}
-        <Plate readOnly={!isEditing} editor={commentEditor}>
-          <EditorContainer variant="comment">
-            <Editor
-              variant="comment"
-              className="w-auto grow"
-              onClick={() => onEditorClick?.()}
-            />
-
-            {isEditing && (
-              <div className="ml-auto flex shrink-0 gap-1">
+            {isMyComment && index === 0 && !isEditing && (
+              <div className="absolute top-0 right-0 flex space-x-1 opacity-0 transition-opacity group-hover/comment:opacity-100 group-focus-within/comment:opacity-100 pointer-coarse:opacity-100">
                 <Button
-                  size="icon"
                   variant="ghost"
-                  className="size-[28px]"
-                  onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
-                    e.stopPropagation();
-                    void onCancel();
-                  }}
+                  className="h-6 p-1 text-muted-foreground"
+                  onClick={onResolveComment}
+                  type="button"
+                  aria-label="Resolve"
                 >
-                  <div className="flex size-5 shrink-0 items-center justify-center rounded-[50%] bg-primary/40">
-                    <XIcon className="size-3 stroke-[3px] text-background" />
-                  </div>
-                </Button>
-
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
-                    e.stopPropagation();
-                    void onSave();
-                  }}
-                >
-                  <div className="flex size-5 shrink-0 items-center justify-center rounded-[50%] bg-brand">
-                    <CheckIcon className="size-3 stroke-[3px] text-background" />
-                  </div>
+                  <CheckIcon className="size-4" />
                 </Button>
               </div>
             )}
-          </EditorContainer>
-        </Plate>
-      </div>
-    </div>
-  );
-}
+          </div>
 
-function CommentMoreDropdown(props: {
-  comment: TComment;
-  dropdownOpen: boolean;
-  setDropdownOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  setEditingId: React.Dispatch<React.SetStateAction<string | null>>;
-  onCloseAutoFocus?: () => void;
-  onRemoveComment?: () => void;
-}) {
-  const {
-    comment,
-    dropdownOpen,
-    setDropdownOpen,
-    setEditingId,
-    onCloseAutoFocus,
-    onRemoveComment,
-  } = props;
+          {isFirst && showDocumentContent && (
+            <div className="relative mt-1 flex pl-[32px] text-sm text-subtle-foreground">
+              {discussionLength > 1 && (
+                <div className="absolute top-[5px] left-3 h-full w-0.5 shrink-0 bg-muted" />
+              )}
+              <div className="my-px w-0.5 shrink-0 bg-highlight" />
+              {documentContent && <div className="ml-2">{documentContent}</div>}
+            </div>
+          )}
 
-  const editor = useEditorRef();
+          <div className="relative my-1 pl-[26px]">
+            {!isLast && (
+              <div className="absolute top-0 left-3 h-full w-0.5 shrink-0 bg-muted" />
+            )}
+            <Plate readOnly={!isEditing} editor={commentEditor}>
+              <EditorContainer variant="comment">
+                <Editor
+                  variant="comment"
+                  className="w-auto grow"
+                  onClick={() => onEditorClick?.()}
+                />
 
-  const selectedEditCommentRef = React.useRef<boolean>(false);
+                {isEditing && (
+                  <div className="ml-auto flex shrink-0 gap-1">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-[28px]"
+                      onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
+                        e.stopPropagation();
+                        void onCancel();
+                      }}
+                    >
+                      <div className="flex size-5 shrink-0 items-center justify-center rounded-[50%] bg-primary/40">
+                        <XIcon className="size-3 stroke-[3px] text-background" />
+                      </div>
+                    </Button>
 
-  const onDeleteComment = React.useCallback(() => {
-    if (!comment.id)
-      return alert('You are operating too quickly, please try again later.');
-
-    // Find and update the discussion
-    const updatedDiscussions = editor
-      .getOption(discussionPlugin, 'discussions')
-      .map((discussion) => {
-        if (discussion.id !== comment.discussionId) {
-          return discussion;
-        }
-
-        const commentIndex = discussion.comments.findIndex(
-          (c) => c.id === comment.id
-        );
-        if (commentIndex === -1) {
-          return discussion;
-        }
-
-        return {
-          ...discussion,
-          comments: [
-            ...discussion.comments.slice(0, commentIndex),
-            ...discussion.comments.slice(commentIndex + 1),
-          ],
-        };
-      });
-
-    // Save back to session storage
-    editor.setOption(discussionPlugin, 'discussions', updatedDiscussions);
-    onRemoveComment?.();
-  }, [comment.discussionId, comment.id, editor, onRemoveComment]);
-
-  const onEditComment = React.useCallback(() => {
-    selectedEditCommentRef.current = true;
-
-    if (!comment.id)
-      return alert('You are operating too quickly, please try again later.');
-
-    setEditingId(comment.id);
-  }, [comment.id, setEditingId]);
-
-  return (
-    <DropdownMenu
-      open={dropdownOpen}
-      onOpenChange={setDropdownOpen}
-      modal={false}
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
+                        e.stopPropagation();
+                        void onSave();
+                      }}
+                    >
+                      <div className="flex size-5 shrink-0 items-center justify-center rounded-[50%] bg-brand">
+                        <CheckIcon className="size-3 stroke-[3px] text-background" />
+                      </div>
+                    </Button>
+                  </div>
+                )}
+              </EditorContainer>
+            </Plate>
+          </div>
+        </div>
+      }
     >
-      <DropdownMenuTrigger onClick={(e) => e.stopPropagation()} render={<Button variant="ghost" className={cn('h-6 p-1 text-muted-foreground')} />}><MoreHorizontalIcon className="size-4" /></DropdownMenuTrigger>
-      <DropdownMenuContent
-        className="w-48"
-        onCloseAutoFocus={(e) => {
-          if (selectedEditCommentRef.current) {
-            onCloseAutoFocus?.();
-            selectedEditCommentRef.current = false;
-          }
-
-          return e.preventDefault();
-        }}
-      >
-        <DropdownMenuGroup>
-          <DropdownMenuItem onClick={onEditComment}>
-            <PencilIcon className="size-4" />
-            Edit comment
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={onDeleteComment}>
-            <TrashIcon className="size-4" />
-            Delete comment
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      <ItemMenuItem onClick={onEditComment}>
+        <PencilIcon className="size-4" />
+        Edit comment
+      </ItemMenuItem>
+      <ItemMenuItem onClick={onDeleteComment}>
+        <TrashIcon className="size-4" />
+        Delete comment
+      </ItemMenuItem>
+      {index === 0 && (
+        <ItemMenuItem onClick={onResolveComment}>
+          <CheckIcon className="size-4" />
+          Resolve
+        </ItemMenuItem>
+      )}
+    </ItemMenu>
   );
 }
 
