@@ -578,6 +578,14 @@ profond ouvre la bonne page.
 
 ### `platform/gather-settings` · doing
 
+✅ Livré le 27 septembre 2026 : un seul écran « Settings » qui défile,
+sommaire à gauche (bande horizontale en haut sur téléphone), un clic
+descend à la rubrique et l'adresse garde la rubrique pour y revenir
+directement. Le journal d'audit n'apparaît qu'aux administrateurs. La
+barre latérale n'a plus qu'une entrée « Settings », plus l'état des
+sauvegardes quand il y a un problème. Vérifié au navigateur, ordinateur
+et téléphone. Reste : rien.
+
 **Pourquoi** — Le bas de la barre latérale empile sept entrées
 d'administration (sauvegardes, import, export, appareils, clés
 d'accès, journal, index de recherche, applications agenda) au milieu
