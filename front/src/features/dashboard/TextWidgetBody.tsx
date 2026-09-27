@@ -1,4 +1,5 @@
 import { memo, useMemo, type ReactNode } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import { parseTextConfig, type WidgetLayoutEntry } from '@/lib/types'
 
 interface TextWidgetBodyProps {
@@ -31,13 +32,17 @@ interface TextWidgetBodyProps {
  * is read-only.
  */
 function TextWidgetBodyImpl({ entry }: TextWidgetBodyProps) {
+  const { t } = useTranslation('dashboard')
   const { markdown } = useMemo(() => parseTextConfig(entry.config), [entry.config])
 
   if (!markdown.trim()) {
     return (
       <p className="text-sm text-muted-foreground" data-testid="text-widget-empty">
-        Right-click or long-press the title, then choose{' '}
-        <span className="font-medium">Configure</span> to add a note.
+        <Trans
+          t={t}
+          i18nKey="text.empty"
+          components={{ strong: <span className="font-medium" /> }}
+        />
       </p>
     )
   }

@@ -1,10 +1,12 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import { Skeleton } from '@/components/ui/skeleton'
 import { createEntry, listFilteredCollectionEntries } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { emptyViewConfig, type Block, type WidgetLayoutEntry } from '@/lib/types'
-import { blockTitle, errorMessage } from '@/lib/utils'
+import { blockTitle } from '@/lib/utils'
+import { apiErrorMessage } from '@/lib/errorMessages'
 import { QuickAddInput } from './QuickAddInput'
 
 interface ListWidgetBodyProps {
@@ -53,8 +55,11 @@ function ListWidgetBodyImpl({
   wallMode = false,
   readOnly = false,
 }: ListWidgetBodyProps) {
+  const { t } = useTranslation(['dashboard', 'common'])
   const navigate = useNavigate()
   const [entries, setEntries] = useState<Block[] | null>(null)
+  // The server's translated wording for a failed fetch, '' when none is
+  // known (the generic text is picked at render, in the current language).
   const [error, setError] = useState<string | null>(null)
   const refetchSeq = useRef(0)
   const mountedRef = useRef(true)
@@ -78,7 +83,7 @@ function ListWidgetBodyImpl({
       setError(null)
     } catch (err) {
       if (!mountedRef.current || seq !== refetchSeq.current) return
-      setError(errorMessage(err, 'Failed to load entries'))
+      setError(apiErrorMessage(err, 'dashboard') ?? '')
     }
   }, [sourceId])
 
@@ -131,14 +136,14 @@ function ListWidgetBodyImpl({
   if (!dataSource) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-muted-foreground">
-        <p>Database not found.</p>
-        <p>Edit the widget to pick a different source.</p>
+        <p>{t('widget.databaseNotFound')}</p>
+        <p>{t('list.pickOtherSource')}</p>
       </div>
     )
   }
 
   // ---- Loading ----
-  if (entries === null && !error) {
+  if (entries === null && error === null) {
     return (
       <div className="flex flex-col gap-2">
         <Skeleton className="h-4 w-3/4" />
@@ -149,18 +154,18 @@ function ListWidgetBodyImpl({
   }
 
   // ---- Error ----
-  if (error) {
+  if (error !== null) {
     return (
       <div className="flex flex-col items-start gap-2 text-xs">
         <p role="alert" className="text-destructive">
-          {error}
+          {error || t('widget.loadEntriesFailed')}
         </p>
         <button
           type="button"
           onClick={() => void refetchEntries()}
           className="rounded border border-input px-2 py-0.5 text-xs hover:bg-muted"
         >
-          Retry
+          {t('common:actions.retry')}
         </button>
       </div>
     )
@@ -172,7 +177,7 @@ function ListWidgetBodyImpl({
   return (
     <div className="flex h-full flex-col gap-2 overflow-hidden">
       {visible.length === 0 ? (
-        <p className="text-center text-xs text-muted-foreground">No entries yet.</p>
+        <p className="text-center text-xs text-muted-foreground">{t('list.empty')}</p>
       ) : (
         <ul className="flex-1 list-none space-y-1 overflow-y-auto text-sm">
           {visible.map((row) => (
@@ -195,7 +200,7 @@ function ListWidgetBodyImpl({
                     {row.properties.icon as string}
                   </span>
                 ) : null}
-                <span className="truncate">{blockTitle(row, 'Untitled')}</span>
+                <span className="truncate">{blockTitle(row, t('common:untitled'))}</span>
               </button>
             </li>
           ))}
@@ -204,8 +209,10 @@ function ListWidgetBodyImpl({
       {!readOnly && (
         <QuickAddInput
           onCommit={handleQuickAdd}
-          placeholder="Add an entry…"
-          ariaLabel={`Add an entry to ${blockTitle(dataSource, 'Untitled database')}`}
+          placeholder={t('quickAdd.placeholder')}
+          ariaLabel={t('list.addAriaLabel', {
+            database: blockTitle(dataSource, t('untitledDatabase')),
+          })}
           wallMode={wallMode}
         />
       )}

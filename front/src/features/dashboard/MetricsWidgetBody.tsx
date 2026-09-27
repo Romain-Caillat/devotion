@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Skeleton } from '@/components/ui/skeleton'
 import { listFilteredCollectionEntries } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
@@ -9,7 +10,8 @@ import {
   type MetricsAggregate,
   type WidgetLayoutEntry,
 } from '@/lib/types'
-import { errorMessage } from '@/lib/utils'
+import { apiErrorMessage } from '@/lib/errorMessages'
+import { formatNumber } from '@/lib/format'
 
 interface MetricsWidgetBodyProps {
   entry: WidgetLayoutEntry
@@ -21,14 +23,6 @@ interface MetricsWidgetBodyProps {
  *  unbounded aggregate query, at which point the warning copy goes
  *  away. */
 const SOFT_AGG_LIMIT = 1000
-
-const AGGREGATE_LABELS: Record<MetricsAggregate, string> = {
-  count: 'Count',
-  sum: 'Sum',
-  avg: 'Average',
-  min: 'Min',
-  max: 'Max',
-}
 
 /**
  * Story 3.3 — Metrics widget body. Mounts → fetches the source's
@@ -44,7 +38,10 @@ const AGGREGATE_LABELS: Record<MetricsAggregate, string> = {
  * isn't authoritative until 3.4 lands.
  */
 function MetricsWidgetBodyImpl({ entry, dataSource }: MetricsWidgetBodyProps) {
+  const { t } = useTranslation(['dashboard', 'common'])
   const [entries, setEntries] = useState<Block[] | null>(null)
+  // The server's translated wording for a failed fetch, '' when none is
+  // known (the generic text is picked at render, in the current language).
   const [error, setError] = useState<string | null>(null)
   const refetchSeq = useRef(0)
   const mountedRef = useRef(true)
@@ -69,7 +66,7 @@ function MetricsWidgetBodyImpl({ entry, dataSource }: MetricsWidgetBodyProps) {
       setError(null)
     } catch (err) {
       if (!mountedRef.current || seq !== refetchSeq.current) return
-      setError(errorMessage(err, 'Failed to load entries'))
+      setError(apiErrorMessage(err, 'dashboard') ?? '')
     }
   }, [sourceId])
 
@@ -97,13 +94,13 @@ function MetricsWidgetBodyImpl({ entry, dataSource }: MetricsWidgetBodyProps) {
   if (!dataSource) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-muted-foreground">
-        <p>Database not found.</p>
+        <p>{t('widget.databaseNotFound')}</p>
       </div>
     )
   }
 
   // ---- Loading ----
-  if (entries === null && !error) {
+  if (entries === null && error === null) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2">
         <Skeleton className="h-10 w-24" />
@@ -113,18 +110,18 @@ function MetricsWidgetBodyImpl({ entry, dataSource }: MetricsWidgetBodyProps) {
   }
 
   // ---- Error ----
-  if (error) {
+  if (error !== null) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-1 text-center text-xs">
         <p role="alert" className="text-destructive">
-          {error}
+          {error || t('widget.loadEntriesFailed')}
         </p>
         <button
           type="button"
           onClick={() => void refetchEntries()}
           className="rounded border border-input px-2 py-0.5 hover:bg-muted"
         >
-          Retry
+          {t('common:actions.retry')}
         </button>
       </div>
     )
@@ -149,12 +146,16 @@ function MetricsWidgetBodyImpl({ entry, dataSource }: MetricsWidgetBodyProps) {
       ? null
       : computeAggregate(sample, cfg.aggregate, cfg.property)
   const formatted = formatAggregateValue(value, cfg.aggregate)
-  const captionTarget = cfg.aggregate === 'count' ? 'entries' : cfg.property ?? 'entries'
-  const caption = `${AGGREGATE_LABELS[cfg.aggregate]} of ${captionTarget}`
+  const caption =
+    cfg.aggregate === 'count'
+      ? t('metrics.caption.count')
+      : cfg.property
+        ? t(`metrics.caption.${cfg.aggregate}`, { property: cfg.property })
+        : t(`metrics.captionEntries.${cfg.aggregate}`)
   const truncationWarning = truncated
     ? aggregateUnreliableWhenTruncated
-      ? 'Too many entries — full aggregate awaits server-side pushdown'
-      : `~ first ${SOFT_AGG_LIMIT}`
+      ? t('metrics.tooMany')
+      : t('metrics.firstN', { limit: SOFT_AGG_LIMIT })
     : null
 
   return (
@@ -214,13 +215,12 @@ function computeAggregate(
 
 function formatAggregateValue(value: number | null, aggregate: MetricsAggregate): string {
   if (value === null) return '—'
-  // Locale-aware: codebase uses `fr` for dates; numbers follow the same
-  // convention. `count` is always an integer; the others can have
-  // fractions, so cap at 2 decimals (typical financial precision).
+  // In the language on screen. `count` is always an integer; the others
+  // can have fractions, so cap at 2 decimals (typical financial precision).
   if (aggregate === 'count') {
-    return value.toLocaleString('fr-FR', { maximumFractionDigits: 0 })
+    return formatNumber(value, { maximumFractionDigits: 0 })
   }
-  return value.toLocaleString('fr-FR', { maximumFractionDigits: 2 })
+  return formatNumber(value, { maximumFractionDigits: 2 })
 }
 
 export const MetricsWidgetBody = memo(

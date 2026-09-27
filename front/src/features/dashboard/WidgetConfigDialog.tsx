@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import {
   Dialog,
@@ -18,7 +19,7 @@ import {
   type Property,
   type WidgetLayoutEntry,
 } from '@/lib/types'
-import { errorMessage } from '@/lib/utils'
+import { apiErrorMessage } from '@/lib/errorMessages'
 import { parseSchema } from '@/features/database/schema'
 import { CollectionListPicker } from './CollectionListPicker'
 
@@ -32,13 +33,7 @@ interface WidgetConfigDialogProps {
 
 const MAX_TEXT_MARKDOWN_CHARS = 10_000
 
-const AGGREGATE_OPTIONS: { id: MetricsAggregate; label: string }[] = [
-  { id: 'count', label: 'Count' },
-  { id: 'sum', label: 'Sum' },
-  { id: 'avg', label: 'Average' },
-  { id: 'min', label: 'Min' },
-  { id: 'max', label: 'Max' },
-]
+const AGGREGATE_OPTIONS: readonly MetricsAggregate[] = ['count', 'sum', 'avg', 'min', 'max']
 
 /**
  * Story 3.2 + 3.3 — modal dialog. Reconfigures the per-type config
@@ -70,6 +65,7 @@ export function WidgetConfigDialog({
   onOpenChange,
   onPatched,
 }: WidgetConfigDialogProps) {
+  const { t } = useTranslation(['dashboard', 'common'])
   const isTextKind = entry.type === 'text'
 
   // Source picker state.
@@ -106,7 +102,8 @@ export function WidgetConfigDialog({
   // Distinguish "schema fetch failed" from "schema has no number/date
   // column". On reject, the empty-state "no number column" was misleading
   // — the database might have plenty of columns and the GraphQL fetch
-  // simply failed. Surface a real retry instead.
+  // simply failed. Surface a real retry instead. Holds the server's
+  // translated wording, '' when none is known.
   const [pickedSourceError, setPickedSourceError] = useState<string | null>(null)
   const [pickedSourceRetryToken, setPickedSourceRetryToken] = useState(0)
 
@@ -154,7 +151,7 @@ export function WidgetConfigDialog({
       .catch((err) => {
         if (cancelled) return
         setPickedSource(null)
-        setPickedSourceError(errorMessage(err, 'Failed to load schema'))
+        setPickedSourceError(apiErrorMessage(err, 'dashboard') ?? '')
       })
       .finally(() => {
         if (cancelled) return
@@ -177,13 +174,7 @@ export function WidgetConfigDialog({
     return r.kind === 'ok' ? r.value.filter((p) => p.type === 'date') : []
   }, [pickedSource])
 
-  const titleByType: Record<string, string> = {
-    text: 'Edit text widget',
-    list: 'Configure list widget',
-    metrics: 'Configure metrics widget',
-    calendar: 'Configure calendar widget',
-  }
-  const dialogTitle = titleByType[entry.type]
+  const dialogTitle = t(`config.title.${entry.type}`)
 
   const buildConfig = useCallback((): Record<string, unknown> | undefined => {
     if (entry.type === 'text') {
@@ -257,13 +248,13 @@ export function WidgetConfigDialog({
     try {
       const updated = await patchWidget(dashboardId, entry.id, body)
       onPatched?.(updated)
-      toast.success('Widget updated')
+      toast.success(t('config.updated'))
       onOpenChange(false)
     } catch (err) {
       if (err instanceof ApiError) {
         switch (err.code) {
           case 'VALIDATION_ERROR_WIDGET_DATA_SOURCE_INVALID':
-            toast.error('Selected database not found. It may have been deleted.')
+            toast.error(t('source.gone'))
             break
           case 'VALIDATION_ERROR_WIDGET_DATA_SOURCE_TYPE': {
             // The same code is intentionally re-used by `widget_service`
@@ -276,34 +267,34 @@ export function WidgetConfigDialog({
             //      message needle so the user knows what to fix.
             const msg = err.message ?? ''
             if (/is not a number column/i.test(msg)) {
-              toast.error('Pick a number column for this aggregate.')
+              toast.error(t('config.pickNumberColumn'))
             } else if (/is not a date column/i.test(msg)) {
-              toast.error('Pick a date column for the calendar.')
+              toast.error(t('config.pickDateColumn'))
             } else {
-              toast.error("That isn't a database — pick a database, not a page.")
+              toast.error(t('source.notDatabase'))
             }
             break
           }
           case 'VALIDATION_ERROR_WIDGET_CONFIG_TEXT':
-            toast.error('Text content is too long.')
+            toast.error(t('config.textTooLong'))
             break
           case 'VALIDATION_ERROR_WIDGET_CONFIG_METRICS':
-            toast.error("Selected number column isn't on this database.")
+            toast.error(t('config.numberColumnMissing'))
             break
           case 'VALIDATION_ERROR_WIDGET_CONFIG_CALENDAR':
-            toast.error("Selected date column isn't on this database.")
+            toast.error(t('config.dateColumnMissing'))
             break
           case 'VALIDATION_ERROR_WIDGET_NOT_FOUND':
-            toast.error('Widget already removed. Refreshing dashboard.')
+            toast.error(t('frame.alreadyRemoved'))
             onOpenChange(false)
             break
           default:
-            toast.error(errorMessage(err, 'Failed to update widget'), {
+            toast.error(apiErrorMessage(err, 'dashboard') ?? t('config.updateFailed'), {
               duration: Infinity,
             })
         }
       } else {
-        toast.error(errorMessage(err, 'Failed to update widget'), {
+        toast.error(apiErrorMessage(err, 'dashboard') ?? t('config.updateFailed'), {
           duration: Infinity,
         })
       }
@@ -319,6 +310,7 @@ export function WidgetConfigDialog({
     onOpenChange,
     onPatched,
     submitting,
+    t,
   ])
 
   return (
@@ -337,7 +329,7 @@ export function WidgetConfigDialog({
           {entry.type === 'text' && (
             <div className="flex flex-col gap-1">
               <label htmlFor="widget-text-markdown" className="text-xs font-medium">
-                Markdown
+                {t('config.markdownLabel')}
               </label>
               <textarea
                 id="widget-text-markdown"
@@ -347,14 +339,14 @@ export function WidgetConfigDialog({
                 className="resize-y rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
               />
               <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                <span>Markdown supported (headings, bold, links, lists).</span>
+                <span>{t('config.markdownHint')}</span>
                 <span data-testid="text-char-counter">
                   {textMarkdown.length} / {MAX_TEXT_MARKDOWN_CHARS}
                 </span>
               </div>
               {textMarkdown.length > MAX_TEXT_MARKDOWN_CHARS && (
                 <p className="text-[11px] text-destructive" role="alert">
-                  Text exceeds the {MAX_TEXT_MARKDOWN_CHARS}-char limit.
+                  {t('config.textOverLimit', { max: MAX_TEXT_MARKDOWN_CHARS })}
                 </p>
               )}
             </div>
@@ -365,7 +357,7 @@ export function WidgetConfigDialog({
             <div className="flex flex-col gap-2">
               <div className="flex flex-col gap-1">
                 <label htmlFor="widget-metrics-aggregate" className="text-xs font-medium">
-                  Aggregate
+                  {t('config.aggregateLabel')}
                 </label>
                 <select
                   id="widget-metrics-aggregate"
@@ -377,16 +369,16 @@ export function WidgetConfigDialog({
                   }}
                   className="rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
                 >
-                  {AGGREGATE_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label}
+                  {AGGREGATE_OPTIONS.map((agg) => (
+                    <option key={agg} value={agg}>
+                      {t(`aggregate.${agg}`)}
                     </option>
                   ))}
                 </select>
               </div>
               <div className="flex flex-col gap-1">
                 <label htmlFor="widget-metrics-property" className="text-xs font-medium">
-                  Property
+                  {t('config.propertyLabel')}
                 </label>
                 <select
                   id="widget-metrics-property"
@@ -395,32 +387,35 @@ export function WidgetConfigDialog({
                   onChange={(e) => setMetricsProp(e.target.value || null)}
                   className="rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-60"
                 >
-                  <option value="">— pick a number column —</option>
+                  <option value="">{t('config.pickNumberOption')}</option>
                   {numberColumns.map((p) => (
                     <option key={p.name} value={p.name}>
                       {p.name}
                     </option>
                   ))}
                 </select>
-                {pickedSourceError && (
+                {pickedSourceError !== null && (
                   <p className="flex items-center gap-2 text-[11px] text-destructive" role="alert">
-                    <span>Failed to load schema. {pickedSourceError}</span>
+                    <span>
+                      {pickedSourceError
+                        ? `${t('config.schemaFailed')} ${pickedSourceError}`
+                        : t('config.schemaFailed')}
+                    </span>
                     <button
                       type="button"
                       onClick={() => setPickedSourceRetryToken((n) => n + 1)}
                       className="rounded border border-input px-1.5 py-0.5 hover:bg-muted"
                     >
-                      Retry
+                      {t('common:actions.retry')}
                     </button>
                   </p>
                 )}
-                {!pickedSourceError &&
+                {pickedSourceError === null &&
                   metricsAgg !== 'count' &&
                   !pickedSourceLoading &&
                   numberColumns.length === 0 && (
                     <p className="text-[11px] text-muted-foreground">
-                      This database has no number column. Pick a different source or change the
-                      aggregate to Count.
+                      {t('config.noNumberColumn')}
                     </p>
                   )}
               </div>
@@ -431,7 +426,7 @@ export function WidgetConfigDialog({
           {entry.type === 'calendar' && (
             <div className="flex flex-col gap-1">
               <label htmlFor="widget-calendar-date" className="text-xs font-medium">
-                Date column
+                {t('config.dateColumnLabel')}
               </label>
               <select
                 id="widget-calendar-date"
@@ -439,28 +434,32 @@ export function WidgetConfigDialog({
                 onChange={(e) => setCalendarDateProp(e.target.value || null)}
                 className="rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
               >
-                <option value="">— auto-pick —</option>
+                <option value="">{t('config.autoPickOption')}</option>
                 {dateColumns.map((p) => (
                   <option key={p.name} value={p.name}>
                     {p.name}
                   </option>
                 ))}
               </select>
-              {pickedSourceError && (
+              {pickedSourceError !== null && (
                 <p className="flex items-center gap-2 text-[11px] text-destructive" role="alert">
-                  <span>Failed to load schema. {pickedSourceError}</span>
+                  <span>
+                    {pickedSourceError
+                      ? `${t('config.schemaFailed')} ${pickedSourceError}`
+                      : t('config.schemaFailed')}
+                  </span>
                   <button
                     type="button"
                     onClick={() => setPickedSourceRetryToken((n) => n + 1)}
                     className="rounded border border-input px-1.5 py-0.5 hover:bg-muted"
                   >
-                    Retry
+                    {t('common:actions.retry')}
                   </button>
                 </p>
               )}
-              {!pickedSourceError && !pickedSourceLoading && dateColumns.length === 0 && (
+              {pickedSourceError === null && !pickedSourceLoading && dateColumns.length === 0 && (
                 <p className="text-[11px] text-muted-foreground">
-                  This database has no date column. Pick a different source or add one.
+                  {t('config.noDateColumn')}
                 </p>
               )}
             </div>
@@ -473,14 +472,14 @@ export function WidgetConfigDialog({
             onClick={() => onOpenChange(false)}
             disabled={submitting}
           >
-            Cancel
+            {t('common:actions.cancel')}
           </Button>
           <Button
             type="button"
             onClick={() => void handleSave()}
             disabled={submitting || !canSave}
           >
-            Save
+            {t('common:actions.save')}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,16 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { addWidget, ApiError } from '@/lib/api'
-import {
-  ALL_WIDGET_TYPES,
-  WIDGET_TYPE_DESCRIPTIONS,
-  WIDGET_TYPE_LABELS,
-  type Block,
-  type WidgetType,
-} from '@/lib/types'
-import { errorMessage } from '@/lib/utils'
+import { ALL_WIDGET_TYPES, type Block, type WidgetType } from '@/lib/types'
+import { apiErrorMessage } from '@/lib/errorMessages'
 import { CollectionListPicker } from './CollectionListPicker'
 
 interface WidgetPickerProps {
@@ -29,7 +24,7 @@ interface WidgetPickerProps {
   /** Optional `aria-describedby` on the trigger — used by the empty
    * state to tie the helper sentence to the button. */
   triggerAriaDescribedBy?: string
-  /** ARIA label on the trigger. Defaults to "Add widget". */
+  /** ARIA label on the trigger. Defaults to the translated "Add widget". */
   triggerAriaLabel?: string
   /** Called after `addWidget` resolves with the updated dashboard
    * `Block`. The parent (`DashboardView`) replaces its in-memory block
@@ -59,9 +54,10 @@ export function WidgetPicker({
   triggerLabel,
   triggerClassName,
   triggerAriaDescribedBy,
-  triggerAriaLabel = 'Add widget',
+  triggerAriaLabel,
   onWidgetAdded,
 }: WidgetPickerProps) {
+  const { t } = useTranslation(['dashboard', 'common'])
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState<Step>('type')
   const [pickedType, setPickedType] = useState<WidgetType | null>(null)
@@ -86,21 +82,21 @@ export function WidgetPicker({
         if (err instanceof ApiError) {
           switch (err.code) {
             case 'VALIDATION_ERROR_WIDGET_DATA_SOURCE_FORBIDDEN':
-              toast.error("Text widgets don't have a data source.")
+              toast.error(t('picker.textNoSource'))
               break
             case 'VALIDATION_ERROR_WIDGET_DATA_SOURCE_INVALID':
-              toast.error('Selected database not found. It may have been deleted.')
+              toast.error(t('source.gone'))
               break
             case 'VALIDATION_ERROR_WIDGET_DATA_SOURCE_TYPE':
-              toast.error("That isn't a database — pick a database, not a page.")
+              toast.error(t('source.notDatabase'))
               break
             default:
-              toast.error(errorMessage(err, 'Failed to add widget'), {
+              toast.error(apiErrorMessage(err, 'dashboard') ?? t('picker.addFailed'), {
                 duration: Infinity,
               })
           }
         } else {
-          toast.error(errorMessage(err, 'Failed to add widget'), {
+          toast.error(apiErrorMessage(err, 'dashboard') ?? t('picker.addFailed'), {
             duration: Infinity,
           })
         }
@@ -108,7 +104,7 @@ export function WidgetPicker({
         setSubmitting(false)
       }
     },
-    [dashboardId, onWidgetAdded, reset, submitting],
+    [dashboardId, onWidgetAdded, reset, submitting, t],
   )
 
   const handleTypePick = useCallback(
@@ -157,7 +153,7 @@ export function WidgetPicker({
       <PopoverTrigger
         type="button"
         className={triggerClassName}
-        aria-label={triggerAriaLabel}
+        aria-label={triggerAriaLabel ?? t('view.addWidgetAriaLabel')}
         aria-describedby={triggerAriaDescribedBy}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -176,29 +172,29 @@ export function WidgetPicker({
         // hear the documented popover-as-dialog contract from AC8.
         role="dialog"
         aria-modal="false"
-        aria-label="Widget picker"
+        aria-label={t('picker.ariaLabel')}
       >
         {step === 'type' ? (
           <div className="flex flex-col gap-1">
-            <h3 className="px-1 pb-2 text-sm font-medium">Add a widget</h3>
+            <h3 className="px-1 pb-2 text-sm font-medium">{t('picker.title')}</h3>
             {/* Review patch (P5) — these are command items (each click
              *  fires `addWidget` or advances to Step 2), NOT a
              *  selection list. Use `role="menu"` / `role="menuitem"`
              *  instead of the previous `listbox`/`option` which
              *  required `aria-selected` tracking the picked entry. */}
-            <ul role="menu" aria-label="Widget types" className="flex flex-col gap-1">
-              {ALL_WIDGET_TYPES.map((t) => (
-                <li key={t} role="none">
+            <ul role="menu" aria-label={t('picker.typesAriaLabel')} className="flex flex-col gap-1">
+              {ALL_WIDGET_TYPES.map((type) => (
+                <li key={type} role="none">
                   <button
                     type="button"
                     role="menuitem"
-                    onClick={() => handleTypePick(t)}
+                    onClick={() => handleTypePick(type)}
                     disabled={submitting}
                     className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
                   >
-                    <div className="font-medium">{WIDGET_TYPE_LABELS[t]}</div>
+                    <div className="font-medium">{t(`widgetType.${type}.label`)}</div>
                     <div className="text-xs text-muted-foreground">
-                      {WIDGET_TYPE_DESCRIPTIONS[t]}
+                      {t(`widgetType.${type}.description`)}
                     </div>
                   </button>
                 </li>
@@ -211,15 +207,15 @@ export function WidgetPicker({
               <button
                 type="button"
                 onClick={reset}
-                aria-label="Back to widget type"
+                aria-label={t('picker.backAriaLabel')}
                 className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
               >
-                <ArrowLeft size={12} aria-hidden /> Back
+                <ArrowLeft size={12} aria-hidden /> {t('common:actions.back')}
               </button>
               <h3 className="text-sm font-medium">
                 {pickedType
-                  ? `Pick a database for ${WIDGET_TYPE_LABELS[pickedType]}`
-                  : 'Pick a database'}
+                  ? t(`picker.pickDatabaseFor.${pickedType}`)
+                  : t('picker.pickDatabase')}
               </h3>
             </div>
             <CollectionListPicker

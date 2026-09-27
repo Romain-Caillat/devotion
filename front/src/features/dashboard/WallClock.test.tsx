@@ -1,13 +1,16 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
+import { i18n } from '@/i18n'
 import { WallClock } from './WallClock'
 
 describe('WallClock (Story 3.6)', () => {
-  afterEach(() => {
+  afterEach(async () => {
     vi.useRealTimers()
+    await act(() => i18n.changeLanguage('en'))
   })
 
-  it('renders the current HH:mm and a localised date on initial mount', () => {
+  it('renders the current HH:mm and a localised date on initial mount', async () => {
+    await act(() => i18n.changeLanguage('fr'))
     vi.useFakeTimers()
     // 2026-04-29 at 15:42:30 UTC (the user's locale at test runtime
     // may render a slightly different HH:mm — assert via a regex
@@ -23,6 +26,13 @@ describe('WallClock (Story 3.6)', () => {
     expect(timer.textContent ?? '').toMatch(/\d{2}:\d{2}/)
     // The french date string is rendered (e.g. "mercredi 29 avril").
     expect(timer.textContent ?? '').toMatch(/avril/i)
+  })
+
+  it('writes the date in the language on screen', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-04-29T15:42:30Z'))
+    render(<WallClock />)
+    expect(screen.getByRole('timer').textContent ?? '').toMatch(/April/)
   })
 
   it('advances the clock at the next minute boundary, not a fixed 60 s after mount', () => {

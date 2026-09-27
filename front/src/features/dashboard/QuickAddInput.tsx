@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { apiErrorMessage } from '@/lib/errorMessages'
 
 interface QuickAddInputProps {
   /** Called with the trimmed entry title; resolves when the call completes. */
   onCommit: (title: string) => Promise<void>
-  /** Placeholder copy. Defaults to "Add an entry…". */
+  /** Placeholder copy. Defaults to the translated "Add an entry…". */
   placeholder?: string
   /** Optional aria-label override; defaults to the placeholder. */
   ariaLabel?: string
@@ -40,10 +42,12 @@ interface QuickAddInputProps {
  */
 export function QuickAddInput({
   onCommit,
-  placeholder = 'Add an entry…',
+  placeholder: placeholderProp,
   ariaLabel,
   wallMode = false,
 }: QuickAddInputProps) {
+  const { t } = useTranslation('dashboard')
+  const placeholder = placeholderProp ?? t('quickAdd.placeholder')
   const [draft, setDraft] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -74,7 +78,7 @@ export function QuickAddInput({
       setDraft('')
     } catch (err) {
       if (!mountedRef.current) return
-      setError(err instanceof Error ? err.message : 'Failed to add entry')
+      setError(apiErrorMessage(err, 'dashboard') ?? t('quickAdd.failed'))
     } finally {
       submittingRef.current = false
       if (mountedRef.current) setSubmitting(false)

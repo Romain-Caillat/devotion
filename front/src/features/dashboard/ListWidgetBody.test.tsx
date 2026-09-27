@@ -16,6 +16,10 @@ vi.mock('@/lib/useBlockChangeSubscription', () => ({
 vi.mock('@/lib/api', () => ({
   listFilteredCollectionEntries: vi.fn(),
   createEntry: vi.fn(),
+  // apiErrorMessage checks `instanceof ApiError`; the mock must export it.
+  ApiError: class ApiError extends Error {
+    code?: string
+  },
 }))
 
 import { listFilteredCollectionEntries, createEntry } from '@/lib/api'
@@ -178,7 +182,7 @@ describe('ListWidgetBody (Story 3.3)', () => {
   it('renders an inline alert + Retry button on fetch failure', async () => {
     vi.mocked(listFilteredCollectionEntries).mockRejectedValue(new Error('Network down'))
     renderWith(<ListWidgetBody entry={entryFor()} dataSource={collection} />)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Network down')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load entries')
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument()
   })
 

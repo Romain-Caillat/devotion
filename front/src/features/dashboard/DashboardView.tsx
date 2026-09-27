@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LayoutGrid, Plus } from 'lucide-react'
 import { useLocation, useNavigate, useParams } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ApiError, getBlocksByIds, getPage, patchLayout } from '@/lib/api'
 import {
@@ -9,6 +10,7 @@ import {
   type WidgetLayoutEntry,
 } from '@/lib/types'
 import { blockTitle, errorMessage } from '@/lib/utils'
+import { apiErrorMessage } from '@/lib/errorMessages'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { flush, queueSave, serializeField } from '@/lib/saveQueue'
 import { DashboardGrid } from './DashboardGrid'
@@ -76,10 +78,13 @@ export function DashboardView({
 }: DashboardViewProps = {}) {
   const { id: routeId } = useParams<{ id: string }>()
   const id = blockId ?? routeId
+  const { t } = useTranslation('dashboard')
   const navigate = useNavigate()
   const location = useLocation() as { state?: { focusTitle?: boolean } | null }
   const [block, setBlock] = useState<Block | null>(null)
   const [loading, setLoading] = useState(true)
+  // The server's translated wording for a failed load, '' when none is
+  // known (the generic text is picked at render, in the current language).
   const [error, setError] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   // Story 4.3 — Share dialog state. Suppressed in wallMode (read-only
@@ -157,7 +162,7 @@ export function DashboardView({
         lastSavedTitle.current = t
       })
       .catch((e) => {
-        if (!cancelled) setError(e.message ?? 'Failed to load dashboard')
+        if (!cancelled) setError(apiErrorMessage(e, 'dashboard') ?? '')
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -217,11 +222,11 @@ export function DashboardView({
         },
         onRejected: () => {
           if (currentLoadedIdRef.current === loadedId) setTitle(lastSavedTitle.current)
-          toast.error('Failed to rename dashboard', { duration: Infinity })
+          toast.error(t('view.renameFailed'), { duration: Infinity })
         },
       },
     )
-  }, [loadedId, title, wallMode])
+  }, [loadedId, title, wallMode, t])
 
   useEffect(() => {
     if (!loadedId) return
@@ -289,11 +294,11 @@ export function DashboardView({
       .then(applyServerBlock)
       .catch((e) => {
         // Soft-fail; the next user action will retry.
-        toast.error(errorMessage(e, 'Failed to refresh dashboard'), {
+        toast.error(apiErrorMessage(e, 'dashboard') ?? t('view.refreshFailed'), {
           duration: 5000,
         })
       })
-  }, [applyServerBlock, id])
+  }, [applyServerBlock, id, t])
 
   useBlockChangeSubscription(
     useCallback(
@@ -365,18 +370,18 @@ export function DashboardView({
       setEditingDraft(null)
       setEditMode(false)
       editModeRef.current = false
-      toast.success('Layout saved')
+      toast.success(t('view.layoutSaved'))
     } catch (err) {
       if (err instanceof ApiError && err.code === 'VALIDATION_ERROR_WIDGET_NOT_FOUND') {
         // Cross-tab race: a widget the user was editing was removed.
         // Force-exit edit-mode and refetch the canonical layout.
-        toast.error('A widget was removed by another tab — reloading dashboard.')
+        toast.error(t('view.widgetGone'))
         setEditingDraft(null)
         setEditMode(false)
         editModeRef.current = false
         refetchDashboard()
       } else if (err instanceof ApiError && err.code === 'VALIDATION_ERROR_LAYOUT_ENTRY_GEOMETRY') {
-        toast.error('Some widgets are out of bounds — adjust and try again.', {
+        toast.error(t('view.outOfBounds'), {
           duration: Infinity,
         })
         // Stay in edit-mode so the user can fix and retry.
@@ -385,7 +390,7 @@ export function DashboardView({
         // server-side dedup; not realistically reachable from the
         // client (we never patch the same id twice in one body), but
         // surface a clear message instead of the generic toast.
-        toast.error('Duplicate widget id in the layout — please refresh the page.', {
+        toast.error(t('view.duplicateId'), {
           duration: Infinity,
         })
         setEditingDraft(null)
@@ -406,19 +411,16 @@ export function DashboardView({
         // but a future extension could surface them. Show a clear
         // toast pointing back to the per-widget Configure dialog
         // instead of the generic "Failed to save layout".
-        toast.error(
-          'A widget configuration is invalid — open the widget and use Configure to fix it.',
-          { duration: Infinity },
-        )
+        toast.error(t('view.invalidConfig'), { duration: Infinity })
       } else {
-        toast.error(errorMessage(err, 'Failed to save layout'), {
+        toast.error(apiErrorMessage(err, 'dashboard') ?? t('view.saveLayoutFailed'), {
           duration: Infinity,
         })
       }
     } finally {
       setSavingLayout(false)
     }
-  }, [applyServerBlock, block, editingDraft, refetchDashboard, savingLayout])
+  }, [applyServerBlock, block, editingDraft, refetchDashboard, savingLayout, t])
 
   const handleBack = useCallback(() => navigate('/'), [navigate])
 
@@ -429,15 +431,15 @@ export function DashboardView({
         aria-busy="true"
         aria-live="polite"
       >
-        Loading dashboard…
+        {t('view.loading')}
       </div>
     )
   }
 
-  if (error) {
+  if (error !== null) {
     return (
       <div className="flex flex-1 items-center justify-center text-muted-foreground">
-        <p>{error}</p>
+        <p>{error || t('view.loadFailed')}</p>
       </div>
     )
   }
@@ -445,13 +447,13 @@ export function DashboardView({
   if (!block) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground">
-        <p>Dashboard not found.</p>
+        <p>{t('view.notFound')}</p>
         <button
           type="button"
           onClick={handleBack}
           className="text-sm text-primary underline-offset-4 hover:underline"
         >
-          Back to home
+          {t('view.backHome')}
         </button>
       </div>
     )
@@ -460,13 +462,13 @@ export function DashboardView({
   if (block.type !== 'dashboard') {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground">
-        <p>This is not a dashboard.</p>
+        <p>{t('view.notDashboard')}</p>
         <button
           type="button"
           onClick={handleBack}
           className="text-sm text-primary underline-offset-4 hover:underline"
         >
-          Back to home
+          {t('view.backHome')}
         </button>
       </div>
     )
@@ -490,7 +492,7 @@ export function DashboardView({
         {wallMode ? (
           <header role="banner" className="flex flex-col gap-2">
             <h1 className="text-3xl font-bold">
-              {title || 'Untitled dashboard'}
+              {title || t('view.untitled')}
             </h1>
           </header>
         ) : (
@@ -501,8 +503,8 @@ export function DashboardView({
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Untitled dashboard"
-                aria-label="Dashboard title"
+                placeholder={t('view.untitled')}
+                aria-label={t('view.titleAriaLabel')}
                 className="min-w-0 flex-1 truncate bg-transparent text-3xl font-bold outline-none focus:ring-0"
               />
               {/* Story 3.2 AC10 — `+ Widget` header CTA only shows when
@@ -521,7 +523,7 @@ export function DashboardView({
                       onClick={() => setShareOpen(true)}
                       data-testid="dashboard-share-trigger"
                     >
-                      Share
+                      {t('view.share')}
                     </Button>
                   )}
                   <WidgetPicker
@@ -529,19 +531,19 @@ export function DashboardView({
                     onWidgetAdded={applyServerBlock}
                     triggerLabel={
                       <span className="inline-flex items-center gap-1">
-                        <Plus size={14} aria-hidden /> Widget
+                        <Plus size={14} aria-hidden /> {t('view.addWidget')}
                       </span>
                     }
-                    triggerAriaLabel="Add widget"
+                    triggerAriaLabel={t('view.addWidgetAriaLabel')}
                     triggerClassName="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
                   />
                   <button
                     type="button"
                     onClick={handleEnterEditMode}
-                    aria-label="Edit layout"
+                    aria-label={t('view.editLayout')}
                     className="hidden shrink-0 items-center gap-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring md:inline-flex"
                   >
-                    <LayoutGrid size={14} aria-hidden /> Edit layout
+                    <LayoutGrid size={14} aria-hidden /> {t('view.editLayout')}
                   </button>
                 </div>
               )}
@@ -553,7 +555,7 @@ export function DashboardView({
                 />
               )}
             </div>
-            <h1 className="sr-only">{title || 'Untitled dashboard'}</h1>
+            <h1 className="sr-only">{title || t('view.untitled')}</h1>
           </header>
         )}
         <DashboardGrid

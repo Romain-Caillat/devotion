@@ -29,7 +29,7 @@ describe('QuickAddInput (Story 3.3)', () => {
     const input = screen.getByRole('textbox') as HTMLInputElement
     fireEvent.change(input, { target: { value: 'oops' } })
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(await screen.findByRole('alert')).toHaveTextContent('Network down')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to add entry')
     expect(input.value).toBe('oops')
   })
 })

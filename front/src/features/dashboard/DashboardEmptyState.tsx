@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { LayoutDashboard } from 'lucide-react'
 import { type Block } from '@/lib/types'
 import { WidgetPicker } from './WidgetPicker'
@@ -34,22 +35,21 @@ export function DashboardEmptyState({
   onWidgetAdded,
   wallMode = false,
 }: DashboardEmptyStateProps) {
+  const { t } = useTranslation('dashboard')
   return (
     <section
       role="region"
-      aria-label="Empty dashboard"
+      aria-label={t('emptyState.ariaLabel')}
       className="flex min-h-[60vh] items-center justify-center"
     >
       <div className="flex flex-col items-center gap-4 text-center">
         <LayoutDashboard size={48} className="text-muted-foreground" />
         <div>
           <h2 className="text-xl font-semibold text-foreground">
-            This dashboard is empty
+            {t('emptyState.title')}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {wallMode
-              ? 'No widgets yet. Add some from the editing dashboard.'
-              : 'Widgets show data from your databases at a glance.'}
+            {wallMode ? t('emptyState.wallIntro') : t('emptyState.intro')}
           </p>
         </div>
         {!wallMode && (
@@ -57,13 +57,13 @@ export function DashboardEmptyState({
             <WidgetPicker
               dashboardId={dashboardId}
               onWidgetAdded={onWidgetAdded}
-              triggerLabel="Add your first widget"
-              triggerAriaLabel="Add your first widget"
+              triggerLabel={t('emptyState.addFirst')}
+              triggerAriaLabel={t('emptyState.addFirst')}
               triggerAriaDescribedBy="add-widget-hint"
               triggerClassName="inline-flex items-center gap-2 rounded-md border border-border bg-background px-4 py-2 text-sm font-medium hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
             />
             <p id="add-widget-hint" className="sr-only">
-              Pick a widget type, then a database to display.
+              {t('emptyState.hint')}
             </p>
           </>
         )}

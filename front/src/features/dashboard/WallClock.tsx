@@ -1,27 +1,15 @@
 import { useEffect, useState } from 'react'
-import { format } from 'date-fns'
-import { fr } from 'date-fns/locale'
+import { useTranslation } from 'react-i18next'
+import { formatDate, formatDateTime, formatTime } from '@/lib/format'
 
-// **Review patch P3** — locale-explicit French formatting so the time
-// matches the date below (which is hard-coded `fr` via date-fns).
-// Devotion's UI is uniformly French (CLAUDE.md communication rule);
-// prior `Intl.DateTimeFormat(undefined, ...)` would render time in the
-// runtime locale and date in French, mixing two locales on one
-// surface. Blind Hunter finding B10.
-const HHMM = new Intl.DateTimeFormat('fr', {
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
+// **Review patch P3** — time and date share one locale: the language on
+// screen, through `lib/format` (never the runtime locale, which could
+// mix two languages on one surface — Blind Hunter finding B10).
+const HHMM: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hour12: false }
 
-const FULL = new Intl.DateTimeFormat('fr', {
-  hour: '2-digit',
-  minute: '2-digit',
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-  hour12: false,
-})
+const DAY: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'long' }
+
+const FULL: Intl.DateTimeFormatOptions = { ...HHMM, ...DAY }
 
 /**
  * Story 3.6 — live clock + localised date for the wall display.
@@ -36,6 +24,8 @@ const FULL = new Intl.DateTimeFormat('fr', {
  * `12:00 → 12:01` transition does not visually wobble.
  */
 export function WallClock() {
+  // Re-render on a language change: the formatters read it at call time.
+  useTranslation()
   const [now, setNow] = useState(() => new Date())
 
   useEffect(() => {
@@ -64,13 +54,13 @@ export function WallClock() {
     }
   }, [])
 
-  const hhmm = HHMM.format(now)
-  const dateStr = format(now, 'EEEE d MMMM', { locale: fr })
+  const hhmm = formatTime(now, HHMM)
+  const dateStr = formatDate(now, DAY)
 
   return (
     <div
       role="timer"
-      aria-label={FULL.format(now)}
+      aria-label={formatDateTime(now, FULL)}
       className="flex flex-col items-center py-6 md:py-8"
     >
       <span className="text-5xl font-bold tabular-nums">{hhmm}</span>

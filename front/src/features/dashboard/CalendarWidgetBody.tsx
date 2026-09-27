@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { listFilteredCollectionEntries, patchWidget } from '@/lib/api'
@@ -11,7 +12,7 @@ import {
   type Property,
   type WidgetLayoutEntry,
 } from '@/lib/types'
-import { errorMessage } from '@/lib/utils'
+import { apiErrorMessage } from '@/lib/errorMessages'
 import { CalendarGrid } from '@/features/database/CalendarGrid'
 import { parseSchema } from '@/features/database/schema'
 import {
@@ -59,8 +60,11 @@ function CalendarWidgetBodyImpl({
   onPatched,
   wallMode = false,
 }: CalendarWidgetBodyProps) {
+  const { t } = useTranslation(['dashboard', 'common'])
   const navigate = useNavigate()
   const [entries, setEntries] = useState<Block[] | null>(null)
+  // The server's translated wording for a failure, '' when none is
+  // known (the generic text is picked at render, in the current language).
   const [error, setError] = useState<string | null>(null)
   const [currentMonth, setCurrentMonth] = useState<Date>(() => utcStartOfCurrentMonth())
   const [picking, setPicking] = useState(false)
@@ -105,7 +109,7 @@ function CalendarWidgetBodyImpl({
       setError(null)
     } catch (err) {
       if (!mountedRef.current || seq !== refetchSeq.current) return
-      setError(errorMessage(err, 'Failed to load entries'))
+      setError(apiErrorMessage(err, 'dashboard') ?? '')
     }
   }, [sourceId])
 
@@ -156,19 +160,19 @@ function CalendarWidgetBodyImpl({
         })
         onPatched?.(updated)
       } catch (err) {
-        setError(errorMessage(err, 'Failed to set date column'))
+        setError(apiErrorMessage(err, 'dashboard') ?? t('calendar.setColumnFailed'))
       } finally {
         setPicking(false)
       }
     },
-    [dashboardId, entry.id, onPatched, picking],
+    [dashboardId, entry.id, onPatched, picking, t],
   )
 
   // ---- Soft-deleted source guard ----
   if (!dataSource) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-muted-foreground">
-        <p>Database not found.</p>
+        <p>{t('widget.databaseNotFound')}</p>
       </div>
     )
   }
@@ -177,8 +181,8 @@ function CalendarWidgetBodyImpl({
   if (dateProperties.length === 0) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-muted-foreground">
-        <p>This database has no Date column.</p>
-        <p>Add one or pick a different source to see a calendar.</p>
+        <p>{t('calendar.noDateColumn')}</p>
+        <p>{t('calendar.noDateColumnHint')}</p>
       </div>
     )
   }
@@ -195,10 +199,10 @@ function CalendarWidgetBodyImpl({
       <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs">
         {staleConfiguredName ? (
           <p className="text-muted-foreground">
-            Date column &ldquo;{staleConfiguredName}&rdquo; no longer exists. Pick another.
+            {t('calendar.staleColumn', { name: staleConfiguredName })}
           </p>
         ) : (
-          <p className="text-muted-foreground">Pick the date column to display.</p>
+          <p className="text-muted-foreground">{t('calendar.pickColumn')}</p>
         )}
         <ul className="flex flex-col gap-1">
           {dateProperties.map((p) => (
@@ -214,9 +218,9 @@ function CalendarWidgetBodyImpl({
             </li>
           ))}
         </ul>
-        {error && (
+        {error !== null && (
           <p role="alert" className="text-destructive">
-            {error}
+            {error || t('widget.loadEntriesFailed')}
           </p>
         )}
       </div>
@@ -224,7 +228,7 @@ function CalendarWidgetBodyImpl({
   }
 
   // ---- Loading ----
-  if (entries === null && !error) {
+  if (entries === null && error === null) {
     return (
       <div className="flex h-full flex-col gap-2">
         <Skeleton className="h-6 w-2/3" />
@@ -234,18 +238,18 @@ function CalendarWidgetBodyImpl({
   }
 
   // ---- Error ----
-  if (error) {
+  if (error !== null) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-1 text-center text-xs">
         <p role="alert" className="text-destructive">
-          {error}
+          {error || t('widget.loadEntriesFailed')}
         </p>
         <button
           type="button"
           onClick={() => void refetchEntries()}
           className="rounded border border-input px-2 py-0.5 hover:bg-muted"
         >
-          Retry
+          {t('common:actions.retry')}
         </button>
       </div>
     )
@@ -266,7 +270,7 @@ function CalendarWidgetBodyImpl({
         <button
           type="button"
           onClick={() => stepMonth(-1)}
-          aria-label="Previous month"
+          aria-label={t('calendar.previousMonth')}
           className="rounded p-1 hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
         >
           <ChevronLeft size={14} aria-hidden />
@@ -275,7 +279,7 @@ function CalendarWidgetBodyImpl({
         <button
           type="button"
           onClick={() => stepMonth(1)}
-          aria-label="Next month"
+          aria-label={t('calendar.nextMonth')}
           className="rounded p-1 hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
         >
           <ChevronRight size={14} aria-hidden />
