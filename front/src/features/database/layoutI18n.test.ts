@@ -45,6 +45,11 @@ describe('layoutErrorMessage', () => {
     expect(layoutErrorMessage(refusal, 'fallback')).toBe('Calendar name cannot be empty')
   })
 
+  it('recognises a GraphQL validation refusal by its code alone', () => {
+    const refusal = new ApiError('Option name exceeds 60 characters', 'VALIDATION_ERROR_OPTION_NAME')
+    expect(layoutErrorMessage(refusal, 'fallback')).toBe('Option name exceeds 60 characters')
+  })
+
   it('uses the fallback for any other server failure', () => {
     const boom = new ApiError('database exploded', 'INTERNAL_ERROR', undefined, 500)
     expect(layoutErrorMessage(boom, 'fallback')).toBe('fallback')

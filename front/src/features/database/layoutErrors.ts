@@ -19,6 +19,9 @@ export function layoutErrorMessage(
 ): string {
   const known = apiErrorMessage(err, ns)
   if (known) return known
-  if (err instanceof ApiError && err.status === 400 && err.message) return err.message
+  // REST answers carry the HTTP status; GraphQL answers only the code.
+  const refusal =
+    err instanceof ApiError && (err.status === 400 || err.code.startsWith('VALIDATION_ERROR'))
+  if (refusal && err.message) return err.message
   return fallback
 }
