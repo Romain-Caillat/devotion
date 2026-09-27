@@ -1659,6 +1659,41 @@ export function duplicatePage(id: string): Promise<Block> {
   return request<Block>(`/blocks/${id}/duplicate`, { method: 'POST' })
 }
 
+/** editor/run-action-buttons — when the run happens, on this device. */
+export interface ActionRunClock {
+  today: string
+  now: string
+  todayText: string
+  nowText: string
+}
+
+export interface ActionStepReport {
+  id: string
+  type: string
+  status: 'done' | 'failed' | 'skipped'
+  blockId?: string
+  /** Nodes to insert below the button (insert "here"). */
+  insert?: unknown[]
+  code?: string
+}
+
+export interface ActionRunReport {
+  outcome: 'done' | 'failed'
+  steps: ActionStepReport[]
+  /** 1-based. */
+  failedStep?: number
+  open?: { kind: 'page'; pageId: string } | { kind: 'url'; url: string }
+}
+
+/** Run an action button's steps with the caller's rights. `hostId` is
+ *  the page (or entry) holding the button. */
+export function runActions(
+  hostId: string,
+  body: { label: string; actions: unknown; clock: ActionRunClock },
+): Promise<ActionRunReport> {
+  return request<ActionRunReport>(`/blocks/${hostId}/actions/run`, { method: 'POST', body })
+}
+
 export function searchPages(query: string): Promise<Block[]> {
   const q = encodeURIComponent(query)
   return request<Block[]>(`/blocks/pages/search?q=${q}`)

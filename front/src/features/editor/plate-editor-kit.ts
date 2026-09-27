@@ -34,7 +34,7 @@ import { SlashKit } from '@/components/editor/plugins/slash-kit';
 import { SuggestionKit } from '@/components/editor/plugins/suggestion-kit';
 import { SyncedBlockKit } from '@/components/editor/plugins/synced-block-kit';
 import { TableKit } from '@/components/editor/plugins/table-kit';
-import { TemplateButtonKit } from '@/components/editor/plugins/template-button-kit';
+import { ActionButtonKit } from '@/components/editor/plugins/action-button-kit';
 import { TocKit } from '@/components/editor/plugins/toc-kit';
 import { ToggleKit } from '@/components/editor/plugins/toggle-kit';
 import { PageLinkKit } from '@/components/editor/plugins/page-link-kit';
@@ -57,7 +57,7 @@ export const DevotionEditorKit = [
   ...TableKit,
   ...ColumnKit,
   ...SyncedBlockKit,
-  ...TemplateButtonKit,
+  ...ActionButtonKit,
   ...BookmarkKit,
   ...PageLinkKit,
   ...DatabaseViewKit,

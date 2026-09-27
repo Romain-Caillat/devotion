@@ -58,8 +58,8 @@ describe('slash menu — search', () => {
     ['base de données', 'Database'],
     ['sous-page', 'New sub-page'],
     ['synchro', 'Synced block'],
-    ['modèle', 'Template button'],
-    ['template', 'Template button'],
+    ['modèle', 'Action button'],
+    ['template', 'Action button'],
     ['vue liée', 'Linked view'],
     ['linked', 'Linked view'],
   ])('"%s" finds %s', (query, label) => {

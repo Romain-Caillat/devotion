@@ -176,6 +176,11 @@ export function describeEvent(entry: AuditEntry): string {
       return t('events.shareLinkOpened', { object: objectName(entry) })
     case 'data_exported':
       return t('events.dataExported')
+    // editor/run-action-buttons
+    case 'action_run':
+      return d.outcome === 'failed'
+        ? t('events.actionRunFailed', { label: quoted(d.label), object: objectName(entry), step: String(d.failedStep ?? '?') })
+        : t('events.actionRun', { label: quoted(d.label), object: objectName(entry) })
     case 'permanently_deleted': {
       const n = Array.isArray(d.deletedIds) ? d.deletedIds.length : 1
       return t('events.permanentlyDeleted', { count: n })
