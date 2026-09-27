@@ -40,6 +40,7 @@ import {
   utcStartOfCurrentMonth,
   utcStartOfMonth,
 } from './calendarDate'
+import { isProtected } from '@/lib/crypto/values'
 
 interface CalendarViewProps {
   collection: Block
@@ -385,6 +386,9 @@ export function CalendarView({
       typeof values === 'object' && values !== null
         ? (values as Record<string, unknown>)[dateAxisProperty.name]
         : undefined
+    // access/enforce-encryption-tiers — a protected date is never moved
+    // by drag: the move would write it back in clear.
+    if (dateAxisProperty.protection || isProtected(currentRaw)) return
     // No-op gate via UTC day-keys (was slice(0,10)). Both sides go
     // through `formatUtcDayKey(parseISO(...))` so timezone-bearing
     // strings normalise consistently.

@@ -55,6 +55,7 @@ import {
 import { EntryAgenda, type AgendaBucket } from './EntryAgenda'
 import { useEntryActions } from './useEntryActions'
 import { useIsMobile } from '@/hooks/use-is-mobile'
+import { isProtected } from '@/lib/crypto/values'
 
 const ZOOM_LEVELS: readonly TimelineZoom[] = ['day', 'week', 'month', 'quarter'] as const
 
@@ -393,6 +394,8 @@ export function TimelineView({
       typeof entry.properties.values === 'object'
         ? (entry.properties.values as Record<string, unknown>)[dateAxisProperty.name]
         : undefined
+    // access/enforce-encryption-tiers — a protected date is never moved
+    // by drag (it would be written back in clear); a string only here.
     if (typeof rawValue !== 'string' || !rawValue) {
       handleBarDragCancel(entryId)
       return
@@ -424,6 +427,8 @@ export function TimelineView({
     if (preDragSnapshots.current.has(entryId)) return
     const entry = entries.find((e) => e.id === entryId)
     if (!entry) return
+    const current = (entry.properties.values as Record<string, unknown> | undefined)?.[dateAxisProperty.name]
+    if (dateAxisProperty.protection || isProtected(current)) return
     handleBarDragStart(entryId)
     await commitMove(entry, newIso)
   }
