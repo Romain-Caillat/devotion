@@ -23,7 +23,7 @@ function setup(readOnly = false) {
   const refetchEntries = vi.fn().mockResolvedValue(undefined)
   const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter>{children}</MemoryRouter>
   const { result } = renderHook(
-    () => useEntryActions({ readOnly, setEntries, refetchSeq, refetchEntries }),
+    () => useEntryActions({ readOnly, setEntries, refetchSeqRef: refetchSeq, refetchEntries }),
     { wrapper },
   )
   return { actions: result.current, setEntries, refetchSeq, refetchEntries }

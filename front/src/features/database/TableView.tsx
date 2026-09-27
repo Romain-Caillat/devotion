@@ -190,7 +190,12 @@ export function TableView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collection.id, viewConfig])
 
-  const entryActions = useEntryActions({ readOnly, setEntries, refetchSeq, refetchEntries })
+  const entryActions = useEntryActions({
+    readOnly,
+    setEntries,
+    refetchSeqRef: refetchSeq,
+    refetchEntries,
+  })
 
   // Story 2.9 — debounce GET fetches at 200 ms so a flurry of viewConfig
   // edits (typing into a Filter) collapses into one round-trip.

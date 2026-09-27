@@ -169,7 +169,12 @@ export function CalendarView({
     }
   }, [collection.id, viewConfig])
 
-  const entryActions = useEntryActions({ readOnly, setEntries, refetchSeq, refetchEntries })
+  const entryActions = useEntryActions({
+    readOnly,
+    setEntries,
+    refetchSeqRef: refetchSeq,
+    refetchEntries,
+  })
 
   // Story 2.9 — debounce GET fetches at 200ms.
   useDebouncedEffect(

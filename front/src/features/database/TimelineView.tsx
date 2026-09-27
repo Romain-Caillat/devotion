@@ -186,7 +186,12 @@ export function TimelineView({
     }
   }, [collection.id, viewConfig])
 
-  const entryActions = useEntryActions({ readOnly, setEntries, refetchSeq, refetchEntries })
+  const entryActions = useEntryActions({
+    readOnly,
+    setEntries,
+    refetchSeqRef: refetchSeq,
+    refetchEntries,
+  })
 
   // Dismiss the persistent error toast on unmount so it does not
   // outlive the Timeline view.

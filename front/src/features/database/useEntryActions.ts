@@ -17,7 +17,7 @@ interface UseEntryActionsOptions {
   readOnly: boolean
   setEntries: Dispatch<SetStateAction<Block[]>>
   /** The view's "newest refetch wins" counter (Bug D guard). */
-  refetchSeq: MutableRefObject<number>
+  refetchSeqRef: MutableRefObject<number>
   refetchEntries: () => Promise<void>
   /** Defaults to the entry's full page. */
   onOpen?: (entry: Block) => void
@@ -37,7 +37,7 @@ interface UseEntryActionsOptions {
 export function useEntryActions({
   readOnly,
   setEntries,
-  refetchSeq,
+  refetchSeqRef,
   refetchEntries,
   onOpen,
 }: UseEntryActionsOptions): EntryActions {
@@ -48,7 +48,7 @@ export function useEntryActions({
     return {
       onOpen: open,
       onDuplicate: async (entry: Block) => {
-        refetchSeq.current++
+        refetchSeqRef.current++
         try {
           await duplicatePage(entry.id)
         } catch (err) {
@@ -58,15 +58,15 @@ export function useEntryActions({
         await refetchEntries()
       },
       onDelete: async (entry: Block) => {
-        refetchSeq.current++
+        refetchSeqRef.current++
         try {
           await deleteBlock(entry.id)
-          refetchSeq.current++
+          refetchSeqRef.current++
           setEntries((prev) => prev.filter((e) => e.id !== entry.id))
         } catch (err) {
           toast.error(errorMessage(err, 'Failed to delete entry'))
         }
       },
     }
-  }, [readOnly, setEntries, refetchSeq, refetchEntries, onOpen, navigate])
+  }, [readOnly, setEntries, refetchSeqRef, refetchEntries, onOpen, navigate])
 }

@@ -165,7 +165,12 @@ export function GalleryView({
     }
   }, [collection.id, viewConfig])
 
-  const entryActions = useEntryActions({ readOnly, setEntries, refetchSeq, refetchEntries })
+  const entryActions = useEntryActions({
+    readOnly,
+    setEntries,
+    refetchSeqRef: refetchSeq,
+    refetchEntries,
+  })
 
   // Dismiss the persistent error toast on unmount so it does not
   // outlive the Gallery view (e.g. when the user navigates away).
