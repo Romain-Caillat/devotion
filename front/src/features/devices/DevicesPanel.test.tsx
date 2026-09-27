@@ -81,6 +81,25 @@ describe('DevicesPanel', () => {
     expect(await screen.findByText('No devices yet.')).toBeInTheDocument()
   })
 
+  it('keeps Revoke visible and puts Rename and New link in the row menu', async () => {
+    vi.mocked(listDevices).mockResolvedValue([{ ...wall, status: 'pending' }])
+    render(<DevicesPanel pages={[]} />)
+    const row = (await screen.findByText('Kitchen wall')).closest('li') as HTMLElement
+    expect(within(row).queryByRole('button', { name: 'Rename' })).toBeNull()
+    expect(within(row).queryByRole('button', { name: 'New link' })).toBeNull()
+    fireEvent.contextMenu(row)
+    expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'New link' })).toBeInTheDocument()
+  })
+
+  it('a paired device offers no New link', async () => {
+    render(<DevicesPanel pages={[]} />)
+    const row = (await screen.findByText('Kitchen wall')).closest('li') as HTMLElement
+    fireEvent.contextMenu(row)
+    expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'New link' })).toBeNull()
+  })
+
   it('registers a wall display with the databases its dashboard reads, then shows the pairing link', async () => {
     vi.mocked(listDevices).mockResolvedValue([])
     vi.mocked(registerDevice).mockResolvedValue({

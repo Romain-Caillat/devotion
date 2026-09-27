@@ -17,6 +17,12 @@ interface SortPopoverProps {
  */
 const UNSORTABLE_TYPES = new Set(['api-embed'])
 
+/** Whether a column can be sorted on (the sort picker and the column
+ *  header menu share the rule). */
+export function isSortable(property: Property): boolean {
+  return !UNSORTABLE_TYPES.has(property.type)
+}
+
 /**
  * Sort popover — multi-sort list with direction toggle and up/down
  * reorder controls. The ↑/↓ arrows satisfy AC3's "drag-to-reorder
@@ -32,7 +38,7 @@ export function SortPopover({
 }: SortPopoverProps) {
   const count = sorts.length
   const sortable = useMemo(
-    () => schema.filter((p) => !UNSORTABLE_TYPES.has(p.type)),
+    () => schema.filter(isSortable),
     [schema],
   )
 

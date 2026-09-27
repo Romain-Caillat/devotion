@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { ItemMenu, ItemMenuItem, ItemMenuSeparator } from '@/components/ui/item-menu'
 import {
   addProperty,
   updatePropertyCalculation,
@@ -45,6 +46,11 @@ interface PropertyEditorProps {
    * opens in CREATE mode with the "+ Add property" trigger.
    */
   editingProperty?: Property | null
+  /** `platform/unify-item-menus` — edit mode only: the column header
+   *  also opens an item menu (right-click, long press, Shift+F10) with
+   *  "Edit property" followed by these items. A click still opens the
+   *  editor directly. */
+  headerMenu?: ReactNode
 }
 
 function hasSemanticTags(property: Property): boolean {
@@ -79,10 +85,14 @@ export function PropertyEditor({
   existingSchema,
   onPropertyAdded,
   editingProperty,
+  headerMenu,
 }: PropertyEditorProps) {
   const isEditMode = editingProperty != null
 
   const [open, setOpen] = useState(false)
+  // "Edit property" from the header menu: the editor takes focus, so
+  // the closing menu must not send it back to the header.
+  const editChosen = useRef(false)
 
   const [name, setName] = useState('')
   const [type, setType] = useState<PropertyType>('text')
@@ -264,19 +274,45 @@ export function PropertyEditor({
   const submitLabel = isEditMode ? 'Save' : 'Add'
   const triggerLabel = isEditMode ? 'Edit property' : 'Add property'
 
+  const headerTrigger = isEditMode ? (
+    <PopoverTrigger
+      type="button"
+      className="inline-flex w-full items-center gap-1 px-3 py-1.5 text-left text-xs pointer-coarse:min-h-11 font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+      aria-label={buildHeaderAccessibleName(editingProperty)}
+    >
+      <span>{editingProperty.name}</span>
+      {hasSemanticTags(editingProperty) && (
+        <Tag size={11} aria-hidden="true" className="text-muted-foreground" />
+      )}
+    </PopoverTrigger>
+  ) : null
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      {isEditMode ? (
-        <PopoverTrigger
-          type="button"
-          className="inline-flex w-full items-center gap-1 px-3 py-1.5 text-left text-xs pointer-coarse:min-h-11 font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-          aria-label={buildHeaderAccessibleName(editingProperty)}
+      {headerTrigger && headerMenu ? (
+        <ItemMenu
+          render={headerTrigger}
+          finalFocus={() => {
+            const back = !editChosen.current
+            editChosen.current = false
+            return back
+          }}
         >
-          <span>{editingProperty.name}</span>
-          {hasSemanticTags(editingProperty) && (
-            <Tag size={11} aria-hidden="true" className="text-muted-foreground" />
-          )}
-        </PopoverTrigger>
+          <ItemMenuItem
+            onClick={() => {
+              editChosen.current = true
+              // Open once the menu is gone: an open menu takes back the
+              // focus the editor's name field asks for.
+              setTimeout(() => setOpen(true))
+            }}
+          >
+            Edit property
+          </ItemMenuItem>
+          <ItemMenuSeparator />
+          {headerMenu}
+        </ItemMenu>
+      ) : headerTrigger ? (
+        headerTrigger
       ) : (
         <PopoverTrigger
           type="button"

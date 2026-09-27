@@ -5,6 +5,7 @@ import { listTrashedPages, permanentDeleteBlock, restorePage } from '@/lib/api'
 import type { Block } from '@/lib/types'
 import { blockNoun, blockTitle, errorMessage } from '@/lib/utils'
 import { BlockIcon } from '@/components/BlockIcon'
+import { ItemMenu, ItemMenuItem, ItemMenuSeparator } from '@/components/ui/item-menu'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -82,41 +83,59 @@ export function TrashView({ onRestored }: TrashViewProps) {
             <ul className="divide-y divide-border rounded-md border border-border">
               {items.map((page) => {
                 const title = blockTitle(page)
+                // `platform/unify-item-menus` — the row also opens its
+                // menu (right-click, long press, Shift+F10). The inline
+                // buttons stay: in a trash list they are the main action.
                 return (
-                  <li
+                  <ItemMenu
                     key={page.id}
-                    className="flex items-center justify-between gap-4 px-4 py-3"
+                    render={
+                      <li
+                        tabIndex={0}
+                        className="flex items-center justify-between gap-4 px-4 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <BlockIcon block={page} size={16} />
+                          <div className="flex min-w-0 flex-col">
+                            <span className="truncate text-sm">{title}</span>
+                            <span className="truncate text-xs text-muted-foreground">
+                              {formatDeletedAt(page.updatedAt)}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleRestore(page)}
+                            className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                            aria-label={`Restore ${title}`}
+                          >
+                            <RotateCcw size={12} />
+                            Restore
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPendingDelete(page)}
+                            className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
+                            aria-label={`Delete ${title} permanently`}
+                          >
+                            <Trash2 size={12} />
+                            Delete
+                          </button>
+                        </div>
+                      </li>
+                    }
                   >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <BlockIcon block={page} size={16} />
-                      <div className="flex min-w-0 flex-col">
-                        <span className="truncate text-sm">{title}</span>
-                        <span className="truncate text-xs text-muted-foreground">
-                          {formatDeletedAt(page.updatedAt)}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleRestore(page)}
-                        className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-                        aria-label={`Restore ${title}`}
-                      >
-                        <RotateCcw size={12} />
-                        Restore
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPendingDelete(page)}
-                        className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
-                        aria-label={`Delete ${title} permanently`}
-                      >
-                        <Trash2 size={12} />
-                        Delete
-                      </button>
-                    </div>
-                  </li>
+                    <ItemMenuItem onClick={() => handleRestore(page)}>
+                      <RotateCcw size={14} aria-hidden />
+                      Restore
+                    </ItemMenuItem>
+                    <ItemMenuSeparator />
+                    <ItemMenuItem variant="destructive" onClick={() => setPendingDelete(page)}>
+                      <Trash2 size={14} aria-hidden />
+                      Delete permanently
+                    </ItemMenuItem>
+                  </ItemMenu>
                 )
               })}
             </ul>

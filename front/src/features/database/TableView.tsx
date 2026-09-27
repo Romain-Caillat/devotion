@@ -22,6 +22,7 @@ import {
 } from '@/lib/types'
 import { blockTitle, errorMessage } from '@/lib/utils'
 import { PropertyEditor } from './PropertyEditor'
+import { ColumnHeaderMenu } from './ColumnHeaderMenu'
 import { CellRenderer } from './cells'
 import { DatabaseToolbar } from './DatabaseToolbar'
 import { ActiveFilterChips } from './ActiveFilterChips'
@@ -702,7 +703,7 @@ export function TableView({
                     : 'border-b border-border bg-muted/30'
                 }
               >
-                {columns.map((property: Property) => (
+                {columns.map((property: Property, index) => (
                   <th
                     key={property.name}
                     scope="col"
@@ -713,6 +714,16 @@ export function TableView({
                       existingSchema={schema}
                       onPropertyAdded={onCollectionUpdated}
                       editingProperty={property}
+                      headerMenu={
+                        readOnly ? undefined : (
+                          <ColumnHeaderMenu
+                            property={property}
+                            config={viewConfig}
+                            onConfigChange={userChangeViewConfig}
+                            canHide={index > 0}
+                          />
+                        )
+                      }
                     />
                   </th>
                 ))}

@@ -388,7 +388,7 @@ describe('DashboardView (Story 3.1 base + Story 3.2 widget composition)', () => 
     // `removeWidget` is followed by a fresh getPage of the dashboard
     // (so a concurrent realtime event re-adding the widget does not
     // race the optimistic remove). Verified by driving the flow
-    // through the WidgetFrame's kebab menu → Remove.
+    // through the WidgetFrame's header menu → Remove.
     vi.mocked(getPage)
       .mockResolvedValueOnce(
         makeDashboard({
@@ -412,8 +412,8 @@ describe('DashboardView (Story 3.1 base + Story 3.2 widget composition)', () => 
     // Initial getPage on mount.
     expect(getPage).toHaveBeenCalledTimes(1)
 
-    // Open the widget's kebab menu and click Remove.
-    fireEvent.click(screen.getByRole('button', { name: /widget options/i }))
+    // Open the widget's header menu (right-click) and click Remove.
+    fireEvent.contextMenu(screen.getByText('Text').closest('header')!)
     fireEvent.click(await screen.findByRole('menuitem', { name: /remove widget/i }))
 
     // removeWidget is awaited; THEN refetchDashboard fires getPage.

@@ -3,6 +3,7 @@ import type { Block, Property, SelectOption } from '@/lib/types'
 import { OPTION_COLOR_CLASSES, ORPHAN_CHIP_CLASSES } from './optionColors'
 import { KanbanCard } from './KanbanCard'
 import type { EntryActions } from './useEntryActions'
+import { KanbanColumnHeader } from './KanbanColumnHeader'
 
 interface KanbanColumnProps {
   /** `null` for the synthetic "(no value)" column. */
@@ -22,6 +23,9 @@ interface KanbanColumnProps {
   mobile?: boolean
   /** Entry menu on each card; none when omitted. */
   entryActions?: EntryActions
+  /** `platform/unify-item-menus` — saves the column's edited option, or
+   *  deletes it on `null`; turns on the header menu. */
+  onEditOption?: (next: SelectOption | null) => void
 }
 
 /** Drop-target id of a column; the phone column tabs reuse it as their list key. */
@@ -45,6 +49,7 @@ export function KanbanColumn({
   inlineNewSlot,
   mobile = false,
   entryActions,
+  onEditOption,
 }: KanbanColumnProps) {
   // Story 2.5 — orphan columns are visual-only; they MUST NOT register
   // a drop target. Dropping a card on an orphan would either no-op
@@ -77,25 +82,16 @@ export function KanbanColumn({
         isOver ? 'ring-2 ring-ring' : ''
       }`}
     >
-      <div className="flex items-center gap-2">
-        <span
-          id={headingId}
-          className={`inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium ${colorClass}`}
-        >
-          {label}
-        </span>
-        <span className="text-xs text-muted-foreground">· {entries.length}</span>
-        {!orphan && (
-          <button
-            type="button"
-            className="ml-auto rounded px-1.5 py-0.5 text-xs text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11 hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-            aria-label={`Create entry in ${label}`}
-            onClick={onAddEntry}
-          >
-            + New
-          </button>
-        )}
-      </div>
+      <KanbanColumnHeader
+        option={option}
+        label={label}
+        headingId={headingId}
+        colorClass={colorClass}
+        count={entries.length}
+        orphan={orphan}
+        onAddEntry={onAddEntry}
+        onEditOption={orphan ? undefined : onEditOption}
+      />
       <ol
         ref={setNodeRef}
         role="list"

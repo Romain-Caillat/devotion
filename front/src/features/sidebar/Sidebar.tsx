@@ -292,6 +292,10 @@ export function Sidebar({
                 pageIds={favorites}
                 activePage={activePage}
                 onSelectPage={onSelectPage}
+                onRenamePage={onRenamePage}
+                onToggleFavorite={onToggleFavorite}
+                isFavorite={isFavorite}
+                onDeletePage={onDeletePage}
               />
             )}
             {recent.length > 0 && (
@@ -302,6 +306,10 @@ export function Sidebar({
                 pageIds={recent}
                 activePage={activePage}
                 onSelectPage={onSelectPage}
+                onRenamePage={onRenamePage}
+                onToggleFavorite={onToggleFavorite}
+                isFavorite={isFavorite}
+                onDeletePage={onDeletePage}
               />
             )}
             {/* Story 3.5 — Dashboards section header is always rendered

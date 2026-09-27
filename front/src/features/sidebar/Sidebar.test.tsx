@@ -215,29 +215,43 @@ describe('Sidebar (Story 3.1 — dashboards)', () => {
     )
   })
 
-  it('exposes a context menu only on the Dashboards section, not on Favorites or Recent (Story 3.5)', () => {
+  // `platform/unify-item-menus` — Favorites and Recent rows carry the
+  // same item menu as the other sections, so a favorite can be removed
+  // from the Favorites list itself.
+  function sectionRow(sectionName: RegExp, rowName: RegExp) {
+    const header = screen.getByRole('button', { name: sectionName })
+    // Walk up: header → flex-wrapper div → outer section div (`mb-1`).
+    const section = header.closest('div')?.parentElement as HTMLElement
+    return within(section).getByRole('button', { name: rowName })
+  }
+
+  it('a Favorites row opens the item menu; Remove from favorites calls onToggleFavorite', () => {
+    const onToggleFavorite = vi.fn()
     const pages = [
       makeBlock({ id: 'p1', type: 'page', properties: { title: 'My page' } }),
     ]
-    renderSidebar({ pages, favorites: ['p1'], recent: ['p1'] })
+    renderSidebar({ pages, favorites: ['p1'], isFavorite: () => true, onToggleFavorite })
 
-    // Right-click in the Favorites row should NOT open a context menu
-    // (the Favorites section is read-only by design — no rename / delete
-    // affordances). Locating the Favorites row by its position next to
-    // the Star header keeps the assertion robust to multiple buttons
-    // sharing the same accessible name across sections.
-    const favoritesHeader = screen.getByRole('button', { name: /favorites/i })
-    // Walk up: header → flex-wrapper div → outer section div (`mb-1`).
-    const favoritesSection = favoritesHeader.closest('div')?.parentElement
-    expect(favoritesSection).not.toBeNull()
-    const favoriteRow = within(favoritesSection as HTMLElement).getByRole(
-      'button',
-      { name: /my page/i },
-    )
-    fireEvent.contextMenu(favoriteRow)
-    expect(
-      screen.queryByRole('menuitem', { name: /^rename$/i }),
-    ).toBeNull()
+    fireEvent.contextMenu(sectionRow(/favorites/i, /my page/i))
+    expect(screen.getByRole('menuitem', { name: /^rename$/i })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /copy link/i })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /^delete$/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: /remove from favorites/i }))
+    expect(onToggleFavorite).toHaveBeenCalledWith('p1')
+  })
+
+  it('a Recent row opens the item menu from the keyboard (Shift+F10)', async () => {
+    const onDeletePage = vi.fn()
+    const pages = [
+      makeBlock({ id: 'p1', type: 'page', properties: { title: 'My page' } }),
+    ]
+    renderSidebar({ pages, recent: ['p1'], onDeletePage })
+
+    const row = sectionRow(/recent/i, /my page/i)
+    row.focus()
+    fireEvent.keyDown(row, { key: 'F10', shiftKey: true })
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^delete$/i }))
+    expect(onDeletePage).toHaveBeenCalledWith('p1')
   })
 
   it('Dashboards section renders with the dashboard pages when at least one exists, and the page tree excludes dashboards', () => {

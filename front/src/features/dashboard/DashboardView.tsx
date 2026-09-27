@@ -34,7 +34,7 @@ interface DashboardViewProps {
    * focusTitle effect and title autosave are short-circuited, and the
    * `<main>` wrapper goes full-bleed (no max-width cap). Forwarded to
    * `<DashboardGrid>` which in turn threads it down to
-   * `<WidgetFrame>` (kebab hidden) and the widget bodies (Calendar /
+   * `<WidgetFrame>` (header menu off) and the widget bodies (Calendar /
    * List nav-suppression + QuickAddInput 66 px touch target). Default
    * `false`; existing `/dashboard/:id` callers keep their behaviour.
    */
@@ -269,7 +269,7 @@ export function DashboardView({
         if (cancelled) return
         // Review patch (P13) — AC8.4 prescribes a SILENT fallback when
         // a data-source title fails to resolve; WidgetFrame already
-        // shows "Unknown source" + a kebab-menu hint, so a toast on
+        // shows "Unknown source" + a header-menu hint, so a toast on
         // top of that is duplicate noise. Log the error for ops/dev
         // but don't disrupt the user.
         console.warn('Failed to resolve widget sources:', errorMessage(err, ''))

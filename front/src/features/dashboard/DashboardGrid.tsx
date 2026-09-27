@@ -45,7 +45,7 @@ interface DashboardGridProps {
     widgetId: string,
     geom: { x: number; y: number; w: number; h: number },
   ) => void
-  /** Story 3.6 — when true, forwarded to every `<WidgetFrame>` (kebab
+  /** Story 3.6 — when true, forwarded to every `<WidgetFrame>` (header menu
    * suppressed) and to `<DashboardEmptyState>` (read-only message).
    * Mutually exclusive with `editMode` in practice (wall mode hides
    * the entry point). Default `false`. */

@@ -21,6 +21,7 @@ import {
   stepUpOptions,
   type Passkey,
 } from '@/lib/api'
+import { SettingsItemRow } from '@/features/settings/SettingsItemRow'
 import { passkeyErrorMessage } from '@/lib/passkeyErrors'
 import { errorMessage } from '@/lib/utils'
 import { createPasskey, getPasskey, passkeysSupported } from '@/lib/webauthn'
@@ -156,67 +157,29 @@ function PasskeyRow({
   onRenamed: () => void
   onRemove: () => void
 }) {
-  const [editing, setEditing] = useState(false)
-  const [name, setName] = useState(passkey.name)
-  const [busy, setBusy] = useState(false)
-
-  const save = async () => {
-    const trimmed = name.trim()
-    if (!trimmed || trimmed === passkey.name) {
-      setEditing(false)
-      setName(passkey.name)
-      return
-    }
-    setBusy(true)
+  const saveName = async (next: string) => {
     try {
-      await renamePasskey(passkey.id, trimmed)
-      setEditing(false)
+      await renamePasskey(passkey.id, next)
       onRenamed()
+      return true
     } catch (e) {
       toast.error(passkeyErrorMessage(e, 'Could not rename the passkey'))
-    } finally {
-      setBusy(false)
+      return false
     }
   }
 
+  // Remove stays visible; Rename is in the row menu.
   return (
-    <li className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2 py-1.5">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        {editing ? (
-          <Input
-            autoFocus
-            value={name}
-            aria-label="Passkey name"
-            maxLength={80}
-            disabled={busy}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void save()
-              if (e.key === 'Escape') {
-                setEditing(false)
-                setName(passkey.name)
-              }
-            }}
-            onBlur={() => void save()}
-          />
-        ) : (
-          <span className="truncate font-medium">{passkey.name}</span>
-        )}
-        <span className="text-xs text-muted-foreground">
-          Added {formatDate(passkey.createdAt)} · Last used {formatDate(passkey.lastUsedAt)}
-        </span>
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        {!editing && (
-          <Button variant="ghost" size="sm" onClick={() => setEditing(true)} disabled={busy}>
-            Rename
-          </Button>
-        )}
-        <Button variant="ghost" size="sm" onClick={onRemove} disabled={busy}>
+    <SettingsItemRow
+      name={passkey.name}
+      detail={`Added ${formatDate(passkey.createdAt)} · Last used ${formatDate(passkey.lastUsedAt)}`}
+      rename={{ label: 'Passkey name', maxLength: 80, onSave: saveName }}
+      primary={
+        <Button variant="ghost" size="sm" onClick={onRemove}>
           Remove
         </Button>
-      </div>
-    </li>
+      }
+    />
   )
 }
 
