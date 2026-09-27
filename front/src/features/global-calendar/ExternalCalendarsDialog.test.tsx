@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  ApiError,
   createExternalCalendar,
   deleteExternalCalendar,
   listExternalCalendars,
@@ -9,7 +10,8 @@ import {
 } from '@/lib/api'
 import { ExternalCalendarsDialog } from './ExternalCalendarsDialog'
 
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ApiError: (await importOriginal<typeof import('@/lib/api')>()).ApiError,
   listExternalCalendars: vi.fn(),
   createExternalCalendar: vi.fn(),
   refreshExternalCalendar: vi.fn(),
@@ -65,8 +67,15 @@ describe('ExternalCalendarsDialog', () => {
 
   it('tells why an address was refused', async () => {
     vi.mocked(listExternalCalendars).mockResolvedValue([])
+    // A validation refusal with no translated text: the server's
+    // sentence says why, and is shown as is.
     vi.mocked(createExternalCalendar).mockRejectedValue(
-      new Error('Could not read this calendar: The address did not return a calendar'),
+      new ApiError(
+        'Could not read this calendar: The address did not return a calendar',
+        'VALIDATION_ERROR',
+        undefined,
+        400,
+      ),
     )
     renderDialog()
     await screen.findByText('No external calendar yet.')

@@ -1,1 +1,60 @@
-{}
+{
+  "title": "Calendrier",
+  "externalButton": "Calendriers externes",
+  "today": "Aujourd'hui",
+  "previousMonth": "Mois précédent",
+  "nextMonth": "Mois suivant",
+  "legend": "Bases",
+  "truncated": "Trop de dates ce mois-ci : seules les premières sont affichées.",
+  "loading": "Chargement du calendrier…",
+  "newEntryOn": "Nouvelle entrée le {{date}}",
+  "emptyMonth": "Rien ce mois-ci",
+  "chooseTarget": "Choisissez où l'ajouter.",
+  "movedTo": "Déplacée au {{date}}",
+  "noWritableDatabase": "Aucune des bases de ce calendrier ne vous permet d'ajouter des entrées.",
+  "untitledDatabase": "Base sans titre",
+  "untitledEvent": "Événement sans titre",
+  "externalSource": "{{name}} (externe)",
+  "empty": {
+    "title": "Aucune base n'apparaît encore dans le calendrier",
+    "hint": "Pour afficher une base ici, modifiez l'une de ses colonnes de date et marquez-la comme échéance ou comme événement. Pour afficher un agenda Google, iCloud ou Outlook, ajoutez-le dans Calendriers externes."
+  },
+  "event": {
+    "description": "Vient du calendrier externe {{calendar}}. En lecture seule : modifiez-le dans son calendrier d'origine.",
+    "when": "Quand",
+    "where": "Où",
+    "allDay": "{{days}}, toute la journée",
+    "dateAtTime": "{{date}} à {{time}}"
+  },
+  "errors": {
+    "load": "Impossible de charger le calendrier",
+    "loadExternal": "Impossible de charger les calendriers externes",
+    "reschedule": "Impossible de changer la date de l'entrée",
+    "create": "Impossible de créer l'entrée"
+  },
+  "external": {
+    "title": "Calendriers externes",
+    "intro": "Affichez ici un agenda Google, iCloud ou Outlook, en lecture seule. Collez son adresse ICS ou webcal (pour Google : l'adresse secrète au format iCal). Vous seul le voyez, et il est mis à jour toutes les demi-heures.",
+    "namePlaceholder": "Nom, par exemple Travail",
+    "nameLabel": "Nom du calendrier",
+    "urlLabel": "Adresse du calendrier",
+    "add": "Ajouter le calendrier",
+    "adding": "Ajout…",
+    "none": "Aucun calendrier externe pour l'instant.",
+    "eventCount_one": "{{count}} événement",
+    "eventCount_many": "{{count}} d'événements",
+    "eventCount_other": "{{count}} événements",
+    "statusUpdated": "{{count}} · mis à jour le {{when}}",
+    "lastError": "Échec de la dernière mise à jour : {{error}}",
+    "refresh": "Actualiser",
+    "refreshing": "Actualisation…",
+    "refreshLabel": "Actualiser {{name}}",
+    "removeLabel": "Retirer {{name}}",
+    "errors": {
+      "load": "Impossible de charger les calendriers externes",
+      "add": "Impossible d'ajouter ce calendrier",
+      "refresh": "Impossible d'actualiser ce calendrier",
+      "remove": "Impossible de retirer ce calendrier"
+    }
+  }
+}

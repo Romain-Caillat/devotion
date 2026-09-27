@@ -23,7 +23,10 @@ import {
   type SelectOption,
   type SemanticTag,
 } from '@/lib/types'
-import { errorMessage } from '@/lib/utils'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
+import { formatDate, formatTime } from '@/lib/format'
+import { layoutErrorMessage } from '@/features/database/layoutErrors'
 import { useIsMobile } from '@/hooks/use-is-mobile'
 import {
   Dialog,
@@ -86,6 +89,7 @@ interface CreateTarget {
  * gives one colour per source for free.
  */
 export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) {
+  const { t, i18n: i18nInstance } = useTranslation(['globalCalendar', 'common'])
   const navigate = useNavigate()
   const isMobile = useIsMobile()
   const [month, setMonth] = useState<Date>(() => utcStartOfCurrentMonth())
@@ -132,7 +136,7 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
       setError(null)
     } catch (err) {
       if (!mountedRef.current || seq !== querySeq.current) return
-      setError(errorMessage(err, 'Failed to load the calendar'))
+      setError(loadError(err))
     }
   }, [range])
 
@@ -145,7 +149,7 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
       setSources(list)
     } catch (err) {
       if (!mountedRef.current || seq !== sourcesSeq.current) return
-      setError(errorMessage(err, 'Failed to load the calendar'))
+      setError(loadError(err))
     }
   }, [])
 
@@ -165,7 +169,9 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
       setExternalError(null)
     } catch (err) {
       if (!mountedRef.current || seq !== externalSeq.current) return
-      setExternalError(errorMessage(err, 'Failed to load external calendars'))
+      setExternalError(
+        layoutErrorMessage(err, i18n.t('globalCalendar:errors.loadExternal'), 'globalCalendar'),
+      )
     }
   }, [range])
 
@@ -202,7 +208,12 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
     200,
   )
 
-  const view = useMemo(() => buildRows(result, sources, external), [result, sources, external])
+  const view = useMemo(
+    () => buildRows(result, sources, external),
+    // The row titles carry text ("Untitled event"): rebuild on a language change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [result, sources, external, i18nInstance.language],
+  )
 
   const targets: CreateTarget[] = useMemo(
     () =>
@@ -213,11 +224,11 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
             .filter((p) => p.type === 'date')
             .map((p) => ({
               databaseId: s.id,
-              databaseTitle: s.title || 'Untitled database',
+              databaseTitle: s.title || t('untitledDatabase'),
               property: p.name,
             })),
         ),
-    [sources],
+    [sources, t],
   )
 
   const openEntry = (rowId: string) => {
@@ -246,16 +257,16 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
     try {
       await updateEntryValues(origin.entryId, { [origin.property]: newIso })
       if (!mountedRef.current) return
-      toast.success(`Moved to ${formatUtcDate(new Date(newIso), 'd MMMM yyyy')}`)
+      toast.success(t('movedTo', { date: formatUtcDate(new Date(newIso), 'd MMMM yyyy') }))
       void refetch()
     } catch (err) {
-      toast.error(errorMessage(err, 'Failed to reschedule entry'))
+      toast.error(layoutErrorMessage(err, t('errors.reschedule'), 'globalCalendar'))
     }
   }
 
   const askWhereToCreate = (day: Date) => {
     if (targets.length === 0) {
-      toast.info('None of the databases on this calendar lets you add entries.')
+      toast.info(t('noWritableDatabase'))
       return
     }
     setChoosingFor(day)
@@ -275,7 +286,7 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
       onEntryCreated?.(created)
       navigate(`/page/${created.id}`)
     } catch (err) {
-      toast.error(errorMessage(err, 'Failed to create entry'))
+      toast.error(layoutErrorMessage(err, t('errors.create'), 'globalCalendar'))
     } finally {
       if (mountedRef.current) setCreating(false)
     }
@@ -289,7 +300,7 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
     <div className="flex flex-1 flex-col overflow-auto px-4 py-6 md:px-12 md:py-8">
       <div className="mx-auto flex w-full max-w-[1440px] flex-col">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold text-foreground">Calendar</h1>
+          <h1 className="text-2xl font-semibold text-foreground">{t('title')}</h1>
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -297,19 +308,19 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
               className="mr-2 flex items-center gap-1.5 rounded border border-border bg-background px-2.5 py-1 pointer-coarse:min-h-11 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
             >
               <CalendarPlus className="h-4 w-4" aria-hidden />
-              External calendars
+              {t('externalButton')}
             </button>
             <button
               type="button"
               onClick={() => setMonth(utcStartOfCurrentMonth())}
               className="rounded border border-border bg-background px-2.5 py-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              Today
+              {t('today')}
             </button>
             <button
               type="button"
               onClick={() => setMonth((m) => utcAddMonths(m, -1))}
-              aria-label="Previous month"
+              aria-label={t('previousMonth')}
               className="rounded border border-border bg-background p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden />
@@ -317,7 +328,7 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
             <button
               type="button"
               onClick={() => setMonth((m) => utcAddMonths(m, 1))}
-              aria-label="Next month"
+              aria-label={t('nextMonth')}
               className="rounded border border-border bg-background p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             >
               <ChevronRight className="h-4 w-4" aria-hidden />
@@ -330,7 +341,7 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
             {formatUtcDate(month, 'LLLL yyyy')}
           </h2>
           {view.legend.length > 0 && (
-            <ul aria-label="Databases" className="flex flex-wrap gap-1.5">
+            <ul aria-label={t('legend')} className="flex flex-wrap gap-1.5">
               {view.legend.map((o) => (
                 <li
                   key={o.id}
@@ -353,7 +364,7 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
 
         {(result?.truncated || external?.truncated) && (
           <p role="status" className="mb-3 text-xs text-muted-foreground">
-            Too many dates this month: only the first ones are shown.
+            {t('truncated')}
           </p>
         )}
 
@@ -372,7 +383,7 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
               }}
               className="rounded-md border border-destructive/40 px-2 py-1 text-xs text-destructive hover:bg-destructive/20 focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              Retry
+              {t('common:actions.retry')}
             </button>
           </div>
         )}
@@ -380,16 +391,12 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
         {noSource ? (
           <div className="mt-4 flex flex-col items-center justify-center gap-3 rounded border border-dashed border-border px-6 py-10 text-center">
             <CalendarIcon size={32} aria-hidden className="text-muted-foreground" />
-            <p className="text-sm font-medium text-foreground">No database is on the calendar yet</p>
-            <p className="max-w-md text-xs text-muted-foreground">
-              To show a database here, edit one of its date columns and mark it as a deadline or
-              an event. To show a Google, iCloud or Outlook calendar, add it under External
-              calendars.
-            </p>
+            <p className="text-sm font-medium text-foreground">{t('empty.title')}</p>
+            <p className="max-w-md text-xs text-muted-foreground">{t('empty.hint')}</p>
           </div>
         ) : loading && !error ? (
           <p role="status" aria-busy="true" className="py-10 text-center text-sm text-muted-foreground">
-            Loading the calendar…
+            {t('loading')}
           </p>
         ) : isMobile ? (
           <EntryAgenda
@@ -402,8 +409,8 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
             todayKey={formatUtcDayKey(localToday())}
             onOpen={openEntry}
             onCreate={targets.length > 0 ? () => askWhereToCreate(defaultCreateDay(month)) : undefined}
-            createLabel={`New entry on ${formatUtcDate(defaultCreateDay(month), 'd MMMM')}`}
-            emptyLabel="Nothing this month"
+            createLabel={t('newEntryOn', { date: formatUtcDate(defaultCreateDay(month), 'd MMMM') })}
+            emptyLabel={t('emptyMonth')}
             onReschedule={(rowId, newIso) => void reschedule(rowId, newIso)}
             canReschedule={canReschedule}
           />
@@ -429,19 +436,18 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
       <Dialog open={showing !== null} onOpenChange={(open) => !open && setShowing(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{showing?.event.title || 'Untitled event'}</DialogTitle>
+            <DialogTitle>{showing?.event.title || t('untitledEvent')}</DialogTitle>
             <DialogDescription>
-              From the external calendar {showing?.calendarName}. Read-only: change it in the
-              calendar it comes from.
+              {t('event.description', { calendar: showing?.calendarName ?? '' })}
             </DialogDescription>
           </DialogHeader>
           {showing && (
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
-              <dt className="text-muted-foreground">When</dt>
+              <dt className="text-muted-foreground">{t('event.when')}</dt>
               <dd className="text-foreground">{describeWhen(showing.event)}</dd>
               {showing.event.location && (
                 <>
-                  <dt className="text-muted-foreground">Where</dt>
+                  <dt className="text-muted-foreground">{t('event.where')}</dt>
                   <dd className="text-foreground">{showing.event.location}</dd>
                 </>
               )}
@@ -454,21 +460,23 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              New entry on {choosingFor ? formatUtcDate(choosingFor, 'd MMMM yyyy') : ''}
+              {t('newEntryOn', {
+                date: choosingFor ? formatUtcDate(choosingFor, 'd MMMM yyyy') : '',
+              })}
             </DialogTitle>
-            <DialogDescription>Choose where to add it.</DialogDescription>
+            <DialogDescription>{t('chooseTarget')}</DialogDescription>
           </DialogHeader>
           <ul className="flex flex-col gap-1.5">
-            {targets.map((t) => (
-              <li key={`${t.databaseId}:${t.property}`}>
+            {targets.map((target) => (
+              <li key={`${target.databaseId}:${target.property}`}>
                 <button
                   type="button"
                   disabled={creating}
-                  onClick={() => void create(t)}
+                  onClick={() => void create(target)}
                   className="flex min-h-11 w-full items-center justify-between gap-3 rounded-md border border-border px-3 py-2 text-left text-sm hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                 >
-                  <span className="font-medium text-foreground">{t.databaseTitle}</span>
-                  <span className="text-xs text-muted-foreground">{t.property}</span>
+                  <span className="font-medium text-foreground">{target.databaseTitle}</span>
+                  <span className="text-xs text-muted-foreground">{target.property}</span>
                 </button>
               </li>
             ))}
@@ -521,13 +529,18 @@ function buildRows(
   for (const c of external?.calendars ?? []) externalNames.set(c.id, c.name)
   const externalIds = [...externalNames.keys()].sort()
   for (const id of externalIds) {
-    titles.set(`ext:${id}`, `${externalNames.get(id) || 'Untitled'} (external)`)
+    titles.set(
+      `ext:${id}`,
+      i18n.t('globalCalendar:externalSource', {
+        name: externalNames.get(id) || i18n.t('common:untitled'),
+      }),
+    )
   }
   ids.push(...externalIds.map((id) => `ext:${id}`))
   const usedNames = new Map<string, number>()
   const optionOf = new Map<string, SelectOption>()
   ids.forEach((id, i) => {
-    const base = titles.get(id) || 'Untitled database'
+    const base = titles.get(id) || i18n.t('globalCalendar:untitledDatabase')
     // The grid matches options by name: two databases with the same
     // title must still get two colours.
     const n = (usedNames.get(base) ?? 0) + 1
@@ -560,7 +573,14 @@ function buildRows(
       if (externalOf.has(rowId)) return
       externalOf.set(rowId, shown)
       rows.push(
-        syntheticRow(rowId, `ext:${ev.calendarId}`, ev.title || 'Untitled event', day, option.name, rows.length),
+        syntheticRow(
+          rowId,
+          `ext:${ev.calendarId}`,
+          ev.title || i18n.t('globalCalendar:untitledEvent'),
+          day,
+          option.name,
+          rows.length,
+        ),
       )
     })
   }
@@ -624,7 +644,7 @@ function describeWhen(ev: ExternalEvent): string {
     const fmt = (d: Date) => formatUtcDate(d, 'd MMMM yyyy')
     const last = new Date(Math.max(start.getTime(), end.getTime() - DAY_MS))
     const days = fmt(start) === fmt(last) ? fmt(start) : `${fmt(start)} – ${fmt(last)}`
-    return `${days}, all day`
+    return i18n.t('globalCalendar:event.allDay', { days })
   }
   const date: Intl.DateTimeFormatOptions = {
     weekday: 'long',
@@ -633,13 +653,18 @@ function describeWhen(ev: ExternalEvent): string {
     year: 'numeric',
   }
   const time: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
-  const from = `${start.toLocaleDateString(undefined, date)}, ${start.toLocaleTimeString(undefined, time)}`
+  // Timed events read in the reader's own time zone.
+  const at = (d: Date) =>
+    i18n.t('globalCalendar:event.dateAtTime', { date: formatDate(d, date), time: formatTime(d, time) })
+  const from = at(start)
   if (end.getTime() <= start.getTime()) return from
   const sameDay = start.toDateString() === end.toDateString()
-  const to = sameDay
-    ? end.toLocaleTimeString(undefined, time)
-    : `${end.toLocaleDateString(undefined, date)}, ${end.toLocaleTimeString(undefined, time)}`
+  const to = sameDay ? formatTime(end, time) : at(end)
   return `${from} – ${to}`
+}
+
+function loadError(err: unknown): string {
+  return layoutErrorMessage(err, i18n.t('globalCalendar:errors.load'), 'globalCalendar')
 }
 
 /** Whole-second UTC instant, the storage convention of Date values. */
