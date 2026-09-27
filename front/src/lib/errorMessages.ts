@@ -20,11 +20,36 @@ const CODE_LIKE = /^[A-Z][A-Z0-9_]+$/
  */
 export function apiErrorMessage(err: unknown, ns?: Namespace): string | null {
   if (!(err instanceof ApiError)) return null
-  const t = i18n.t as unknown as (key: string) => string
   for (const code of [err.code, err.message]) {
-    if (!code || !CODE_LIKE.test(code)) continue
-    if (ns && i18n.exists(`${ns}:errors.${code}`)) return t(`${ns}:errors.${code}`)
-    if (i18n.exists(`errors:codes.${code}`)) return t(`errors:codes.${code}`)
+    const text = codeText(code, err.params, ns)
+    if (text) return text
+  }
+  return null
+}
+
+/**
+ * polish-errors-lang — the text of a server code, filled with its
+ * values (`params`), or null when no text is known. Same lookup as
+ * `apiErrorMessage`, for codes that do not come as an error: an import
+ * problem, the last backup failure, an external calendar's last
+ * failure. A `reasonCode` param (a problem caused by another refusal)
+ * is turned into that refusal's text, as `reason`.
+ */
+export function codeText(
+  code: string | null | undefined,
+  params?: Record<string, unknown> | null,
+  ns?: Namespace,
+): string | null {
+  if (!code || !CODE_LIKE.test(code)) return null
+  const t = i18n.t as unknown as (key: string, values?: Record<string, unknown>) => string
+  const { reasonCode, ...values } = params ?? {}
+  // `<key>_withReason` says the same with the cause, when it is known.
+  const reason = typeof reasonCode === 'string' ? codeText(reasonCode, values, ns) : null
+  if (reason) values.reason = reason
+  const keys = [...(ns ? [`${ns}:errors.${code}`] : []), `errors:codes.${code}`]
+  for (const key of keys) {
+    if (reason && i18n.exists(`${key}_withReason`, values)) return t(`${key}_withReason`, values)
+    if (i18n.exists(key, values)) return t(key, values)
   }
   return null
 }

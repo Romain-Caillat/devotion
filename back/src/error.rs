@@ -1,12 +1,19 @@
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use serde_json::json;
+use serde_json::{Map, Value, json};
 
 #[derive(Debug)]
 pub enum AppError {
     NotFound(String),
     ValidationError(String),
+    /// polish-errors-lang — a 400 refusal with its own stable code and
+    /// the values its text needs (a column name, a limit). The screen
+    /// shows the translated text of `code` filled with `params`; the
+    /// English `message` is for logs. Prefer this over a new
+    /// `classify_validation` needle for any refusal that reaches a
+    /// screen. Code shape: `VALIDATION_ERROR_<FAMILY>_<CASE>`.
+    Refused(Refusal),
     InternalError(String),
     /// Story 4.1 — auth-related 401 with a structured machine-readable
     /// code (e.g. `INVALID_PASSKEY`, `INVALID_REFRESH_TOKEN`,
@@ -32,6 +39,61 @@ pub enum AppError {
     TooManyRequests { retry_after_secs: u64 },
 }
 
+/// See `AppError::Refused`.
+#[derive(Debug, Clone)]
+pub struct Refusal {
+    pub code: &'static str,
+    pub message: String,
+    pub params: Map<String, Value>,
+}
+
+impl Refusal {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Refusal { code, message: message.into(), params: Map::new() }
+    }
+
+    /// Adds one value for the text.
+    pub fn with(mut self, key: &str, value: impl Into<Value>) -> Self {
+        self.params.insert(key.to_string(), value.into());
+        self
+    }
+}
+
+impl From<Refusal> for AppError {
+    fn from(r: Refusal) -> Self {
+        AppError::Refused(r)
+    }
+}
+
+impl AppError {
+    /// A coded refusal (400). Add values with `.with(key, value)`.
+    pub fn refused(code: &'static str, message: impl Into<String>) -> Self {
+        AppError::Refused(Refusal::new(code, message))
+    }
+
+    /// Adds one value for the refusal's text. No-op on other variants.
+    pub fn with(mut self, key: &str, value: impl Into<Value>) -> Self {
+        if let AppError::Refused(r) = &mut self {
+            r.params.insert(key.to_string(), value.into());
+        }
+        self
+    }
+
+    /// A 400 refusal (coded or not) as a `Refusal`, for callers that
+    /// turn it into a report line instead of an error (the import).
+    /// `None` for any other error.
+    pub fn as_refusal(&self) -> Option<Refusal> {
+        match self {
+            AppError::ValidationError(msg) => {
+                let d = classify_validation(msg);
+                Some(Refusal { code: d.code, message: msg.clone(), params: d.params })
+            }
+            AppError::Refused(r) => Some(r.clone()),
+            _ => None,
+        }
+    }
+}
+
 /// Parsed details extracted from a validation-error message. The
 /// REST and GraphQL paths use this to surface a more specific `code`
 /// (and optional `orphanProperty` field) so the frontend's orphan-
@@ -39,6 +101,8 @@ pub enum AppError {
 pub struct ErrorDetails {
     pub code: &'static str,
     pub orphan_property: Option<String>,
+    /// Values the translated text of `code` needs.
+    pub params: Map<String, Value>,
 }
 
 /// Detect orphan-property messages (any of the three shapes emitted
@@ -61,6 +125,7 @@ pub fn classify_validation(message: &str) -> ErrorDetails {
         return ErrorDetails {
             code: "VALIDATION_ERROR_ORPHAN_PROPERTY",
             orphan_property: Some(name.to_string()),
+            params: Map::new(),
         };
     }
     // Story 2.10: Relation target validation surfaces a unique needle so
@@ -72,6 +137,7 @@ pub fn classify_validation(message: &str) -> ErrorDetails {
         return ErrorDetails {
             code: "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND",
             orphan_property: None,
+            params: Map::new(),
         };
     }
     // Story 3.2: per-widget validation surfaces distinct codes so the
@@ -82,6 +148,7 @@ pub fn classify_validation(message: &str) -> ErrorDetails {
         return ErrorDetails {
             code: "VALIDATION_ERROR_WIDGET_DATA_SOURCE_FORBIDDEN",
             orphan_property: None,
+            params: Map::new(),
         };
     }
     // Review patch (P10) — `Widget data source required for type 'X'`
@@ -91,24 +158,28 @@ pub fn classify_validation(message: &str) -> ErrorDetails {
         return ErrorDetails {
             code: "VALIDATION_ERROR_WIDGET_DATA_SOURCE_REQUIRED",
             orphan_property: None,
+            params: Map::new(),
         };
     }
     if message.starts_with("Widget data source ") && message.contains(" not found") {
         return ErrorDetails {
             code: "VALIDATION_ERROR_WIDGET_DATA_SOURCE_INVALID",
             orphan_property: None,
+            params: Map::new(),
         };
     }
     if message.starts_with("Widget data source ") && message.contains(" is not a collection") {
         return ErrorDetails {
             code: "VALIDATION_ERROR_WIDGET_DATA_SOURCE_TYPE",
             orphan_property: None,
+            params: Map::new(),
         };
     }
     if message.starts_with("Widget ") && message.contains(" not found in dashboard ") {
         return ErrorDetails {
             code: "VALIDATION_ERROR_WIDGET_NOT_FOUND",
             orphan_property: None,
+            params: Map::new(),
         };
     }
     if message.starts_with("Layout entry has invalid shape")
@@ -118,18 +189,21 @@ pub fn classify_validation(message: &str) -> ErrorDetails {
         return ErrorDetails {
             code: "VALIDATION_ERROR_LAYOUT_ENTRY_SHAPE",
             orphan_property: None,
+            params: Map::new(),
         };
     }
     if message.starts_with("Layout entry has out-of-range geometry") {
         return ErrorDetails {
             code: "VALIDATION_ERROR_LAYOUT_ENTRY_GEOMETRY",
             orphan_property: None,
+            params: Map::new(),
         };
     }
     if message.starts_with("Layout has duplicate widget id ") {
         return ErrorDetails {
             code: "VALIDATION_ERROR_LAYOUT_DUPLICATE_ID",
             orphan_property: None,
+            params: Map::new(),
         };
     }
     // Story 3.3 — per-type widget config arms. Distinct needles per kind
@@ -143,24 +217,28 @@ pub fn classify_validation(message: &str) -> ErrorDetails {
         return ErrorDetails {
             code: "VALIDATION_ERROR_WIDGET_CONFIG_TEXT",
             orphan_property: None,
+            params: Map::new(),
         };
     }
     if message.starts_with("Widget config list shape:") {
         return ErrorDetails {
             code: "VALIDATION_ERROR_WIDGET_CONFIG_LIST",
             orphan_property: None,
+            params: Map::new(),
         };
     }
     if message.starts_with("Widget config metrics shape:") {
         return ErrorDetails {
             code: "VALIDATION_ERROR_WIDGET_CONFIG_METRICS",
             orphan_property: None,
+            params: Map::new(),
         };
     }
     if message.starts_with("Widget config calendar shape:") {
         return ErrorDetails {
             code: "VALIDATION_ERROR_WIDGET_CONFIG_CALENDAR",
             orphan_property: None,
+            params: Map::new(),
         };
     }
     // Story 4.4 — guest share-link validation. Distinct needles so the
@@ -170,17 +248,37 @@ pub fn classify_validation(message: &str) -> ErrorDetails {
         return ErrorDetails {
             code: "VALIDATION_ERROR_SHARE_SCOPE_ESCAPES_ANCHOR",
             orphan_property: None,
+            params: Map::new(),
         };
     }
     if message.starts_with("Share TTL out of range") {
         return ErrorDetails {
             code: "VALIDATION_ERROR_SHARE_TTL_OUT_OF_RANGE",
             orphan_property: None,
+            params: Map::new(),
+        };
+    }
+    // polish-errors-lang — `view_service::validate_filter`: a filter
+    // whose value does not fit its operator (most often: no value yet).
+    // After the orphan arm: a `; `-joined message reports its first
+    // orphan before any bad value.
+    let needle = "Filter on '";
+    if let Some(start) = message.find(needle)
+        && let Some(end_rel) = message[start + needle.len()..].find("': ")
+    {
+        let name = &message[start + needle.len()..start + needle.len() + end_rel];
+        let mut params = Map::new();
+        params.insert("property".into(), Value::String(name.to_string()));
+        return ErrorDetails {
+            code: "VALIDATION_ERROR_FILTER_VALUE",
+            orphan_property: None,
+            params,
         };
     }
     ErrorDetails {
         code: "VALIDATION_ERROR",
         orphan_property: None,
+        params: Map::new(),
     }
 }
 
@@ -223,6 +321,16 @@ impl IntoResponse for AppError {
                 let mut err = json!({ "error": { "code": details.code, "message": msg } });
                 if let Some(name) = details.orphan_property {
                     err["error"]["details"] = json!({ "orphanProperty": name });
+                }
+                if !details.params.is_empty() {
+                    err["error"]["details"]["params"] = Value::Object(details.params);
+                }
+                (StatusCode::BAD_REQUEST, err)
+            }
+            AppError::Refused(r) => {
+                let mut err = json!({ "error": { "code": r.code, "message": r.message } });
+                if !r.params.is_empty() {
+                    err["error"]["details"] = json!({ "params": r.params });
                 }
                 (StatusCode::BAD_REQUEST, err)
             }
@@ -418,6 +526,28 @@ mod tests {
             classify_validation("Share TTL out of range: 60s (allowed 300..=7776000)").code,
             "VALIDATION_ERROR_SHARE_TTL_OUT_OF_RANGE"
         );
+    }
+
+    #[tokio::test]
+    async fn refused_error_carries_its_code_and_params() {
+        let err = AppError::refused("VALIDATION_ERROR_FORMULA_UNKNOWN_COLUMN", "Formula refers to …")
+            .with("column", "Price");
+        let (status, json) = error_to_json(err).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json["error"]["code"], "VALIDATION_ERROR_FORMULA_UNKNOWN_COLUMN");
+        assert_eq!(json["error"]["details"]["params"]["column"], "Price");
+    }
+
+    #[tokio::test]
+    async fn filter_without_value_gets_its_code_and_property() {
+        let msg = "Filter on 'Title': Operator 'contains' requires a value";
+        let (status, json) = error_to_json(AppError::ValidationError(msg.into())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json["error"]["code"], "VALIDATION_ERROR_FILTER_VALUE");
+        assert_eq!(json["error"]["details"]["params"]["property"], "Title");
+        // A stale filter reported first still wins (orphan recovery).
+        let both = "Unknown property 'Ghost' in filter #1; Filter on 'Title': x";
+        assert_eq!(classify_validation(both).code, "VALIDATION_ERROR_ORPHAN_PROPERTY");
     }
 
     #[tokio::test]

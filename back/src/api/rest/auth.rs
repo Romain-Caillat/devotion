@@ -153,6 +153,29 @@ pub async fn refresh(
     Ok(response.into_response())
 }
 
+// ------------------------ PUT /api/me/language -----------------------------
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LanguageBody {
+    pub language: String,
+}
+
+/// polish-errors-lang — the signed-in person's interface language, so
+/// it follows them to their other devices (applied at sign-in). People
+/// only: a guest link or a restricted device has no account to store
+/// it on (the device gets 404 from `device_route`).
+pub async fn set_language(
+    Extension(auth_state): Extension<AuthState>,
+    access: crate::api::rest::access::Access,
+    body: Result<Json<LanguageBody>, axum::extract::rejection::JsonRejection>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    let Json(body) = body.map_err(|e| AppError::ValidationError(e.body_text()))?;
+    auth::set_language(&auth_state.pool, user_id, &body.language).await?;
+    Ok(crate::api::rest::response::ok(serde_json::json!({ "language": body.language })).into_response())
+}
+
 // -------------------------- POST /api/auth/logout --------------------------
 
 pub async fn logout(

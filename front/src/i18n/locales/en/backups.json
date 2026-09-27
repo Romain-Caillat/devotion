@@ -19,6 +19,7 @@
     "staleDetail": "Backups have stopped running. Check the server logs.",
     "ok": "Backed up {{when}}",
     "okDetail_one": "{{count}} backup kept.",
-    "okDetail_other": "{{count}} backups kept."
+    "okDetail_other": "{{count}} backups kept.",
+    "failedUnknown": "The backup failed (see the server logs)."
   }
 }

@@ -98,6 +98,10 @@ pub struct UserPublic {
     /// The name the household knows the person by; `None` for the
     /// original owner, created before names existed.
     pub name: Option<String>,
+    /// polish-errors-lang — the interface language the person chose
+    /// (`fr` / `en`), applied at sign-in on any device; `None` until
+    /// they choose.
+    pub language: Option<String>,
 }
 
 /// Who a freshly issued session belongs to, as the sign-in responses
@@ -106,13 +110,31 @@ pub async fn user_public(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
 ) -> Result<Option<UserPublic>, AppError> {
-    let row: Option<(String, Option<String>)> =
-        sqlx::query_as("SELECT email, name FROM users WHERE id = $1")
+    let row: Option<(String, Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT email, name, language FROM users WHERE id = $1")
             .bind(user_id)
             .fetch_optional(conn)
             .await
             .map_err(|e| AppError::internal("user lookup", e))?;
-    Ok(row.map(|(email, name)| UserPublic { id: user_id, email, name }))
+    Ok(row.map(|(email, name, language)| UserPublic { id: user_id, email, name, language }))
+}
+
+/// Interface languages a person can choose (mirrors the interface's).
+pub const LANGUAGES: [&str; 2] = ["fr", "en"];
+
+/// polish-errors-lang — store the interface language of `user_id`.
+pub async fn set_language(pool: &PgPool, user_id: Uuid, language: &str) -> Result<(), AppError> {
+    if !LANGUAGES.contains(&language) {
+        return Err(AppError::refused("VALIDATION_ERROR_LANGUAGE", "Unsupported language")
+            .with("language", language));
+    }
+    sqlx::query("UPDATE users SET language = $2, updated_at = now() WHERE id = $1")
+        .bind(user_id)
+        .bind(language)
+        .execute(pool)
+        .await
+        .map_err(|e| AppError::internal("set user language", e))?;
+    Ok(())
 }
 
 #[derive(Debug, Serialize)]

@@ -199,6 +199,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // password sign-in (access/sign-in-without-password).
         .route("/api/auth/refresh", post(api::rest::auth::refresh))
         .route("/api/auth/logout", post(api::rest::auth::logout))
+        // polish-errors-lang — the signed-in person's interface language.
+        .route(
+            "/api/me/language",
+            axum::routing::put(api::rest::auth::set_language)
+                .layer(axum::extract::DefaultBodyLimit::max(1024)),
+        )
         // access/sign-in-without-password — passkey sign-in and new-device
         // requests (public), the account's passkeys and the approvals
         // (private; hidden from restricted devices by `device_route`).

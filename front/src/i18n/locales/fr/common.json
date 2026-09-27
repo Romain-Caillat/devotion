@@ -21,7 +21,8 @@
   "untitled": "Sans titre",
   "language": {
     "label": "Langue",
-    "hint": "Mémorisée sur cet appareil."
+    "hint": "Suit votre compte sur tous vos appareils ; avant la connexion, celle choisie sur cet appareil.",
+    "saveFailed": "La langue n'a pas pu être enregistrée sur votre compte : elle ne vaut que sur cet appareil."
   },
   "toast": {
     "region": "Notifications"

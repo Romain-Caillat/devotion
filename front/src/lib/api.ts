@@ -299,6 +299,15 @@ export interface AuthUser {
   /** The name the household knows the person by; null for the original
    *  owner, created before names existed. */
   name?: string | null
+  /** polish-errors-lang — the interface language the person chose on
+   *  any device; null until they choose (the device decides). */
+  language?: string | null
+}
+
+/** polish-errors-lang — remember the interface language on the
+ *  signed-in account, so the next sign-in on any device uses it. */
+export function setAccountLanguage(language: string): Promise<{ language: string }> {
+  return request<{ language: string }>('/me/language', { method: 'PUT', body: { language } })
 }
 
 export interface LoginResponse {
@@ -637,6 +646,9 @@ export class ApiError extends Error {
   readonly status?: number
   /** access/rate-limit-sign-in — seconds to wait after a 429. */
   readonly retryAfterSeconds?: number
+  /** polish-errors-lang — the values the code's text needs (a column
+   *  name, a limit), from `details.params` / the `params` extension. */
+  readonly params?: Record<string, unknown>
 
   constructor(
     message: string,
@@ -644,6 +656,7 @@ export class ApiError extends Error {
     orphanProperty?: string,
     status?: number,
     retryAfterSeconds?: number,
+    params?: Record<string, unknown>,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -651,6 +664,7 @@ export class ApiError extends Error {
     this.orphanProperty = orphanProperty
     this.status = status
     this.retryAfterSeconds = retryAfterSeconds
+    this.params = params
   }
 }
 
@@ -695,14 +709,26 @@ function graphqlErrorDetails(err: {
     message: string
   }>
   message: string
-}): { code: string; message: string; orphanProperty?: string } {
+}): { code: string; message: string; orphanProperty?: string; params?: Record<string, unknown> } {
   const first = err.graphQLErrors?.[0]
   const ext = first?.extensions ?? {}
   const code = typeof ext.code === 'string' ? ext.code : 'UNKNOWN_ERROR'
   const orphanProperty =
     typeof ext.orphanProperty === 'string' ? ext.orphanProperty : undefined
   const message = first?.message ?? err.message
-  return { code, message, orphanProperty }
+  return { code, message, orphanProperty, params: paramsOf(ext.params) }
+}
+
+/** The `ApiError` for a failed GraphQL call. */
+function graphqlApiError(err: Parameters<typeof graphqlErrorDetails>[0]): ApiError {
+  const d = graphqlErrorDetails(err)
+  return new ApiError(d.message, d.code, d.orphanProperty, undefined, undefined, d.params)
+}
+
+function paramsOf(raw: unknown): Record<string, unknown> | undefined {
+  return raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : undefined
 }
 
 interface RequestOptions extends Omit<RequestInit, 'body'> {
@@ -977,7 +1003,14 @@ async function requestJson(url: string, options: RequestOptions = {}): Promise<a
     if (code === 'INVALID_DEVICE_TOKEN' && deviceMode) {
       onDeviceTokenInvalid?.()
     }
-    throw new ApiError(message, code, orphan, response.status, retryAfterOf(response, json))
+    throw new ApiError(
+      message,
+      code,
+      orphan,
+      response.status,
+      retryAfterOf(response, json),
+      paramsOf(json?.error?.details?.params),
+    )
   }
   return json
 }
@@ -1241,8 +1274,7 @@ export async function getBlockGql(id: string): Promise<Block> {
     .query(BLOCK_QUERY, { id }, { requestPolicy: 'network-only' })
     .toPromise()
   if (result.error) {
-    const d = graphqlErrorDetails(result.error)
-    throw new ApiError(d.message, d.code, d.orphanProperty)
+    throw graphqlApiError(result.error)
   }
   if (!result.data?.block) throw new ApiError('Block not found', 'NOT_FOUND')
   return result.data.block as Block
@@ -1306,8 +1338,7 @@ export async function listCollectionEntries(collectionId: string): Promise<Block
     .query(COLLECTION_ENTRIES_QUERY, { collectionId }, { requestPolicy: 'network-only' })
     .toPromise()
   if (result.error) {
-    const d = graphqlErrorDetails(result.error)
-    throw new ApiError(d.message, d.code, d.orphanProperty)
+    throw graphqlApiError(result.error)
   }
   const entries = result.data?.collectionEntries
   if (!Array.isArray(entries)) {
@@ -1352,8 +1383,7 @@ export async function listFilteredCollectionEntries(
     })
     .toPromise()
   if (result.error) {
-    const d = graphqlErrorDetails(result.error)
-    throw new ApiError(d.message, d.code, d.orphanProperty)
+    throw graphqlApiError(result.error)
   }
   const entries = result.data?.collectionEntries
   if (!Array.isArray(entries)) {
@@ -1419,8 +1449,7 @@ export async function getLinkedView(id: string): Promise<{ view: Block; source: 
     .query(LINKED_VIEW_QUERY, { id }, { requestPolicy: 'network-only' })
     .toPromise()
   if (result.error) {
-    const d = graphqlErrorDetails(result.error)
-    throw new ApiError(d.message, d.code, d.orphanProperty)
+    throw graphqlApiError(result.error)
   }
   const data = result.data?.linkedView
   if (!data?.view || !data?.source) throw new ApiError('Block not found', 'NOT_FOUND')
@@ -1437,8 +1466,7 @@ export async function getCollectionViews(collectionId: string): Promise<Block[]>
     .query(COLLECTION_VIEWS_QUERY, { collectionId }, { requestPolicy: 'network-only' })
     .toPromise()
   if (result.error) {
-    const d = graphqlErrorDetails(result.error)
-    throw new ApiError(d.message, d.code, d.orphanProperty)
+    throw graphqlApiError(result.error)
   }
   const views = result.data?.collectionViews
   if (!Array.isArray(views)) {
@@ -1521,8 +1549,7 @@ export async function searchCollectionEntries(
     })
     .toPromise()
   if (result.error) {
-    const d = graphqlErrorDetails(result.error)
-    throw new ApiError(d.message, d.code, d.orphanProperty)
+    throw graphqlApiError(result.error)
   }
   const entries = result.data?.searchCollectionEntries
   if (!Array.isArray(entries)) {
@@ -1562,8 +1589,7 @@ async function fetchBlocksByIds(ids: string[]): Promise<Block[]> {
     .query(BLOCKS_BY_IDS_QUERY, { ids }, { requestPolicy: 'network-only' })
     .toPromise()
   if (result.error) {
-    const d = graphqlErrorDetails(result.error)
-    throw new ApiError(d.message, d.code, d.orphanProperty)
+    throw graphqlApiError(result.error)
   }
   const blocks = result.data?.blocksByIds
   if (!Array.isArray(blocks)) {
@@ -1621,8 +1647,7 @@ export async function getCollectionTotals(
     .query(COLLECTION_TOTALS_QUERY, variables, { requestPolicy: 'network-only' })
     .toPromise()
   if (result.error) {
-    const d = graphqlErrorDetails(result.error)
-    throw new ApiError(d.message, d.code, d.orphanProperty)
+    throw graphqlApiError(result.error)
   }
   const totals = result.data?.collectionTotals
   if (typeof totals !== 'object' || totals === null || Array.isArray(totals)) {
@@ -1637,8 +1662,7 @@ export async function getIncomingRelations(collectionId: string): Promise<Block[
     .query(INCOMING_RELATIONS_QUERY, { collectionId }, { requestPolicy: 'network-only' })
     .toPromise()
   if (result.error) {
-    const d = graphqlErrorDetails(result.error)
-    throw new ApiError(d.message, d.code, d.orphanProperty)
+    throw graphqlApiError(result.error)
   }
   const blocks = result.data?.incomingRelations
   if (!Array.isArray(blocks)) {
@@ -1808,8 +1832,7 @@ export async function listPermissionsByObjectGql(objectId: string): Promise<Perm
     )
     .toPromise()
   if (result.error) {
-    const { code, message, orphanProperty } = graphqlErrorDetails(result.error)
-    throw new ApiError(message, code, orphanProperty)
+    throw graphqlApiError(result.error)
   }
   return result.data?.permissionsByObject ?? []
 }
@@ -1824,8 +1847,7 @@ export async function getEffectiveRoleOnBlock(blockId: string): Promise<Effectiv
     )
     .toPromise()
   if (result.error) {
-    const { code, message, orphanProperty } = graphqlErrorDetails(result.error)
-    throw new ApiError(message, code, orphanProperty)
+    throw graphqlApiError(result.error)
   }
   return result.data?.effectiveRoleOnBlock ?? 'none'
 }
@@ -1929,8 +1951,7 @@ export async function getShareTokenContext(): Promise<ShareTokenContext> {
     )
     .toPromise()
   if (result.error) {
-    const { code, message, orphanProperty } = graphqlErrorDetails(result.error)
-    throw new ApiError(message, code, orphanProperty)
+    throw graphqlApiError(result.error)
   }
   if (!result.data?.shareTokenContext) {
     throw new ApiError('Share link not found', 'NOT_FOUND')
@@ -1949,7 +1970,10 @@ export interface BackupStatus {
   keep: number
   lastAttemptAt: string | null
   lastSuccessAt: string | null
+  /** The operator's English detail; the screen shows `lastErrorCode`. */
   lastError: string | null
+  lastErrorCode?: string | null
+  lastErrorParams?: Record<string, unknown> | null
   lastSizeBytes: number | null
   archiveCount: number
 }
@@ -2028,6 +2052,10 @@ export interface ImportTreeNode {
 
 export interface ImportProblem {
   path: string
+  /** What happened (`IMPORT_*`), shown translated with `params`. */
+  code: string
+  params?: Record<string, unknown>
+  /** The same in English, for logs. */
   message: string
 }
 
@@ -2417,8 +2445,11 @@ export interface ExternalCalendar {
   createdAt: string
   lastSyncedAt: string | null
   lastAttemptAt: string | null
-  /** Why the last fetch failed; null after a success. */
+  /** Why the last fetch failed, in English (logs); null after a
+   *  success. The screen shows `lastErrorCode` with its params. */
   lastError: string | null
+  lastErrorCode?: string | null
+  lastErrorParams?: Record<string, unknown> | null
   eventCount: number
 }
 

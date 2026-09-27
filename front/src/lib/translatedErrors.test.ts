@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { i18n } from '@/i18n'
 import { ApiError, tooManyAttemptsMessage } from './api'
-import { apiErrorMessage } from './errorMessages'
+import { apiErrorMessage, codeText } from './errorMessages'
 import { passkeyErrorMessage } from './passkeyErrors'
 
 // platform/translate-the-interface — lib/ error texts follow the
@@ -59,5 +59,28 @@ describe('apiErrorMessage', () => {
   it('never returns the server sentence', () => {
     expect(apiErrorMessage(new ApiError('Some English text', 'VALIDATION_ERROR', undefined, 400))).toBeNull()
     expect(apiErrorMessage(new Error('LAST_PASSKEY'))).toBeNull()
+  })
+
+  it("fills a refusal's text with the values the server sent", () => {
+    const err = new ApiError('Formula refers to …', 'VALIDATION_ERROR_FORMULA_UNKNOWN_COLUMN', undefined, 400, undefined, {
+      column: 'Prix',
+    })
+    expect(apiErrorMessage(err)).toBe("The formula uses a column that does not exist: “Prix”.")
+  })
+})
+
+describe('code texts with a cause', () => {
+  it('says the cause when its code has a text, and stays whole without it', () => {
+    expect(
+      codeText('IMPORT_COLUMN_NOT_IMPORTED', { column: 'Total', reasonCode: 'VALIDATION_ERROR_FORMULA_SELF' }, 'import'),
+    ).toBe('Column “Total” not imported: A formula cannot use its own column.')
+    expect(codeText('IMPORT_COLUMN_NOT_IMPORTED', { column: 'Total', reasonCode: 'SOMETHING_NEW' }, 'import')).toBe(
+      'Column “Total” not imported.',
+    )
+  })
+
+  it('picks the plural form from the count', () => {
+    expect(codeText('IMPORT_LINKS_OUTSIDE', { count: 1 }, 'import')).toBe('1 link points outside the archive: kept as text.')
+    expect(codeText('IMPORT_LINKS_OUTSIDE', { count: 3 }, 'import')).toBe('3 links point outside the archive: kept as text.')
   })
 })

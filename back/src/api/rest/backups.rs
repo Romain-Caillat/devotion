@@ -18,6 +18,10 @@ struct BackupStatusView {
     last_attempt_at: Option<DateTime<Utc>>,
     last_success_at: Option<DateTime<Utc>>,
     last_error: Option<String>,
+    /// polish-errors-lang — the failure's code and values, translated
+    /// on screen; `lastError` stays for the operator.
+    last_error_code: Option<String>,
+    last_error_params: Option<serde_json::Map<String, serde_json::Value>>,
     last_size_bytes: Option<u64>,
     archive_count: usize,
 }
@@ -38,6 +42,8 @@ pub async fn status(
         last_attempt_at: status.last_attempt_at,
         last_success_at: status.last_success_at,
         last_error: status.last_error,
+        last_error_code: status.last_error_code,
+        last_error_params: status.last_error_params,
         last_size_bytes: status.last_size_bytes,
         archive_count: backup_service::list_archives(&cfg.backup_dir).len(),
     })

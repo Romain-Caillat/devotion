@@ -5,6 +5,7 @@ import { FilterPopover } from './FilterPopover'
 import { SortPopover } from './SortPopover'
 import { GroupPopover } from './GroupPopover'
 import { ColumnsPopover } from './ColumnsPopover'
+import { useFilterDraft } from './filterDraft'
 
 interface DatabaseToolbarProps {
   schema: Property[]
@@ -39,9 +40,14 @@ export function DatabaseToolbar({
 }: DatabaseToolbarProps) {
   const { t } = useTranslation('database')
   const [openPopover, setOpenPopover] = useState<OpenPopover>(null)
+  // A filter row reaches the view (and the server) only once it has a
+  // value; until then it lives here, shown in the popover.
+  const filterDraft = useFilterDraft(config.filters, (filters) => onConfigChange({ ...config, filters }))
 
   const toggle = (which: OpenPopover) => (isOpen: boolean) => {
     if (disabled) return
+    // An unfinished filter is dropped with the popover that holds it.
+    if (!isOpen && which === 'filter') filterDraft.reset()
     setOpenPopover(isOpen ? which : null)
   }
 
@@ -100,8 +106,8 @@ export function DatabaseToolbar({
         {viewTabs && <span className="mx-1 h-4 w-px bg-border" aria-hidden />}
         <FilterPopover
           schema={schema}
-          filters={config.filters}
-          onChange={(filters) => onConfigChange({ ...config, filters })}
+          filters={filterDraft.filters}
+          onChange={filterDraft.change}
           open={openPopover === 'filter'}
           onOpenChange={toggle('filter')}
         />

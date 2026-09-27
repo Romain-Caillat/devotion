@@ -150,3 +150,25 @@ async fn backup_restores_pages_files_and_permissions_on_a_blank_install() {
     }
     src.close().await;
 }
+
+#[tokio::test]
+async fn a_failed_backup_records_a_code_the_screen_can_translate() {
+    // No passphrase: the run stops before touching the database, so a
+    // pool that never connects is enough.
+    let pool = PgPool::connect_lazy("postgres://nobody@127.0.0.1:1/none").unwrap();
+    let dir = scratch_dir("unconfigured");
+    let cfg = BackupConfig {
+        database_url: String::new(),
+        backup_dir: dir.clone(),
+        storage_root: dir.join("uploads"),
+        passphrase: None,
+        interval_hours: 24,
+        keep: 2,
+        pg_bin_dir: None,
+        token_hmac_key: None,
+    };
+    assert!(backup_service::run_backup(&pool, &cfg).await.is_err());
+    let status = backup_service::read_status(&dir);
+    assert_eq!(status.last_error_code.as_deref(), Some("BACKUP_NOT_CONFIGURED"));
+    assert!(status.last_error.is_some(), "the operator's detail stays");
+}

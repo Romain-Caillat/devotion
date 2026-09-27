@@ -23,11 +23,12 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::db::external_calendars::{self as db, CalendarRow, NewEvent};
-use crate::error::AppError;
+use crate::error::{AppError, Refusal};
 use crate::services::ics_feed;
 use crate::services::outbound_http::{self, FetchError, FetchLimits};
 
@@ -106,7 +107,12 @@ pub struct ExternalCalendar {
     pub created_at: DateTime<Utc>,
     pub last_synced_at: Option<DateTime<Utc>>,
     pub last_attempt_at: Option<DateTime<Utc>>,
+    /// The last failure in English, for logs and support.
     pub last_error: Option<String>,
+    /// polish-errors-lang — its code and values, which the screen shows
+    /// translated. `None` for a failure stored before codes existed.
+    pub last_error_code: Option<String>,
+    pub last_error_params: Option<Value>,
     pub event_count: i32,
 }
 
@@ -120,6 +126,8 @@ impl From<CalendarRow> for ExternalCalendar {
             last_synced_at: r.last_synced_at,
             last_attempt_at: r.last_attempt_at,
             last_error: r.last_error,
+            last_error_code: r.last_error_code,
+            last_error_params: r.last_error_params,
             event_count: r.event_count,
         }
     }
@@ -158,10 +166,10 @@ pub struct ExternalEvents {
 pub fn normalize_url(raw: &str) -> Result<url::Url, AppError> {
     let raw = raw.trim();
     if raw.is_empty() {
-        return Err(AppError::ValidationError("Calendar address cannot be empty".into()));
+        return Err(AppError::refused("CALENDAR_ADDRESS_EMPTY", "Calendar address cannot be empty"));
     }
     if raw.len() > MAX_URL_LEN {
-        return Err(AppError::ValidationError("Calendar address is too long".into()));
+        return Err(AppError::refused("CALENDAR_ADDRESS_TOO_LONG", "Calendar address is too long"));
     }
     let lower = raw.to_ascii_lowercase();
     let rewritten = if lower.starts_with("webcal://") {
@@ -172,19 +180,21 @@ pub fn normalize_url(raw: &str) -> Result<url::Url, AppError> {
         raw.to_string()
     };
     // The parser's message may quote the input: keep it out.
-    let url = url::Url::parse(&rewritten)
-        .map_err(|_| AppError::ValidationError("This is not a valid calendar address".into()))?;
+    let invalid = || AppError::refused("CALENDAR_ADDRESS_INVALID", "This is not a valid calendar address");
+    let url = url::Url::parse(&rewritten).map_err(|_| invalid())?;
     if url.scheme() != "https" && url.scheme() != "http" {
-        return Err(AppError::ValidationError(
-            "Calendar address must start with https://, http:// or webcal://".into(),
+        return Err(AppError::refused(
+            "CALENDAR_ADDRESS_SCHEME",
+            "Calendar address must start with https://, http:// or webcal://",
         ));
     }
     if url.host_str().is_none_or(str::is_empty) {
-        return Err(AppError::ValidationError("This is not a valid calendar address".into()));
+        return Err(invalid());
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(AppError::ValidationError(
-            "Calendar addresses with a user name or password are not supported".into(),
+        return Err(AppError::refused(
+            "CALENDAR_ADDRESS_CREDENTIALS",
+            "Calendar addresses with a user name or password are not supported",
         ));
     }
     Ok(url)
@@ -193,12 +203,14 @@ pub fn normalize_url(raw: &str) -> Result<url::Url, AppError> {
 fn clean_name(name: &str) -> Result<String, AppError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(AppError::ValidationError("Calendar name cannot be empty".into()));
+        return Err(AppError::refused("CALENDAR_NAME_EMPTY", "Calendar name cannot be empty"));
     }
     if name.chars().count() > MAX_NAME_CHARS {
-        return Err(AppError::ValidationError(format!(
-            "Calendar name exceeds {MAX_NAME_CHARS} characters"
-        )));
+        return Err(AppError::refused(
+            "CALENDAR_NAME_TOO_LONG",
+            format!("Calendar name exceeds {MAX_NAME_CHARS} characters"),
+        )
+        .with("max", MAX_NAME_CHARS));
     }
     Ok(name.to_string())
 }
@@ -208,6 +220,38 @@ fn clean_name(name: &str) -> Result<String, AppError> {
 pub enum SyncError {
     Fetch(FetchError),
     NotACalendar,
+}
+
+impl SyncError {
+    /// polish-errors-lang — the stable code the screen translates, for
+    /// a refused subscription and for the stored last failure alike.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Fetch(FetchError::InvalidAddress(_)) => "CALENDAR_ADDRESS_INVALID",
+            Self::Fetch(FetchError::Blocked) => "CALENDAR_FETCH_PRIVATE_NETWORK",
+            Self::Fetch(FetchError::Unreachable) => "CALENDAR_FETCH_UNREACHABLE",
+            Self::Fetch(FetchError::Timeout) => "CALENDAR_FETCH_TIMEOUT",
+            Self::Fetch(FetchError::Status(_)) => "CALENDAR_FETCH_HTTP_STATUS",
+            Self::Fetch(FetchError::TooManyRedirects) => "CALENDAR_FETCH_REDIRECTS",
+            Self::Fetch(FetchError::TooLarge(_)) => "CALENDAR_FETCH_TOO_LARGE",
+            Self::NotACalendar => "CALENDAR_FETCH_NOT_A_CALENDAR",
+        }
+    }
+
+    /// The values the code's text needs.
+    pub fn params(&self) -> Map<String, Value> {
+        let mut m = Map::new();
+        match self {
+            Self::Fetch(FetchError::Status(status)) => {
+                m.insert("status".into(), Value::from(*status));
+            }
+            Self::Fetch(FetchError::TooLarge(max)) => {
+                m.insert("maxMb".into(), Value::from(max.div_ceil(1024 * 1024)));
+            }
+            _ => {}
+        }
+        m
+    }
 }
 
 impl std::fmt::Display for SyncError {
@@ -269,13 +313,19 @@ pub async fn create(
     let name = clean_name(name)?;
     let url = normalize_url(raw_url)?;
     if db::count_for_user(pool, user_id).await? >= MAX_PER_USER {
-        return Err(AppError::ValidationError(format!(
-            "At most {MAX_PER_USER} external calendars; remove one first"
-        )));
+        return Err(AppError::refused(
+            "CALENDAR_LIMIT",
+            format!("At most {MAX_PER_USER} external calendars; remove one first"),
+        )
+        .with("max", MAX_PER_USER));
     }
-    let occurrences = fetch_occurrences(&url, cfg)
-        .await
-        .map_err(|e| AppError::ValidationError(format!("Could not read this calendar: {e}")))?;
+    let occurrences = fetch_occurrences(&url, cfg).await.map_err(|e| {
+        AppError::Refused(Refusal {
+            code: e.code(),
+            message: format!("Could not read this calendar: {e}"),
+            params: e.params(),
+        })
+    })?;
     let row = db::insert(pool, user_id, &name, url.as_str()).await?;
     store(pool, row.id, &occurrences).await?;
     let row = db::get_for_user(pool, user_id, row.id)
@@ -328,7 +378,7 @@ pub async fn sync_one(pool: &PgPool, cfg: &ExternalCalendarConfig, id: Uuid) -> 
         }
         Err(e) => {
             tracing::warn!(calendar_id = %id, "external calendar fetch failed: {e}");
-            db::mark_failed(pool, id, &e.to_string()).await?;
+            db::mark_failed(pool, id, &e.to_string(), e.code(), &Value::Object(e.params())).await?;
         }
     }
     Ok(())
@@ -424,7 +474,7 @@ mod tests {
     #[test]
     fn a_refused_address_is_not_echoed_back() {
         let secret = "https://exa mple.com/private-secret-token";
-        let AppError::ValidationError(msg) = normalize_url(secret).unwrap_err() else { panic!() };
-        assert!(!msg.contains("secret"));
+        let AppError::Refused(r) = normalize_url(secret).unwrap_err() else { panic!() };
+        assert!(!r.message.contains("secret") && !format!("{:?}", r.params).contains("secret"));
     }
 }

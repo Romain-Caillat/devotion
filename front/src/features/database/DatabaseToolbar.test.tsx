@@ -1,8 +1,9 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
+import { useState } from 'react'
 import axe from 'axe-core'
 import { DatabaseToolbar } from './DatabaseToolbar'
-import { emptyViewConfig, type Property } from '@/lib/types'
+import { emptyViewConfig, type Property, type ViewConfig } from '@/lib/types'
 
 function schema(): Property[] {
   return [
@@ -158,5 +159,48 @@ describe('DatabaseToolbar', () => {
       />,
     )
     expect(screen.getByRole('button', { name: 'Group by' })).toBeInTheDocument()
+  })
+
+  describe('a filter without a value (polish-errors-lang)', () => {
+    function Harness({ onConfigChange }: { onConfigChange: (c: ViewConfig) => void }) {
+      const [config, setConfig] = useState<ViewConfig>(emptyViewConfig())
+      return (
+        <DatabaseToolbar
+          schema={schema()}
+          config={config}
+          onConfigChange={(next) => {
+            onConfigChange(next)
+            setConfig(next)
+          }}
+        />
+      )
+    }
+
+    it('stays on screen, unsent, until it gets a value', () => {
+      const onConfigChange = vi.fn()
+      render(<Harness onConfigChange={onConfigChange} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+      fireEvent.click(screen.getByRole('button', { name: '+ Add filter' }))
+      expect(screen.getByLabelText('Filter property')).toBeInTheDocument()
+      expect(onConfigChange).not.toHaveBeenCalled()
+
+      // A value-free operator makes the row complete: it is sent.
+      fireEvent.change(screen.getByLabelText('Filter operator'), { target: { value: 'is_empty' } })
+      expect(onConfigChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ filters: [{ property: 'Title', operator: 'is_empty', value: undefined }] }),
+      )
+    })
+
+    it('is dropped when the popover closes without a value', () => {
+      const onConfigChange = vi.fn()
+      render(<Harness onConfigChange={onConfigChange} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+      fireEvent.click(screen.getByRole('button', { name: '+ Add filter' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+      expect(screen.getByText('No filters yet.')).toBeInTheDocument()
+      expect(screen.queryByLabelText('Filter property')).toBeNull()
+      expect(onConfigChange).not.toHaveBeenCalled()
+    })
   })
 })

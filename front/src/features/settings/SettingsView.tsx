@@ -65,7 +65,7 @@ export function SettingsView({ pages }: { pages: Block[] }) {
         { id: 'passkeys', title: t('sections.passkeys'), render: () => <PasskeysPanel /> },
         { id: 'devices', title: t('sections.devices'), render: () => <DevicesPanel pages={pages} /> },
         { id: 'household', title: t('household:section.title'), render: () => <HouseholdPanel /> },
-        { id: 'language', title: t('sections.language'), render: () => <LanguagePicker showHint /> },
+        { id: 'language', title: t('sections.language'), render: () => <LanguagePicker showHint saveToAccount /> },
         { id: 'theme', title: t('sections.theme'), render: () => <ThemePicker /> },
       ],
     },

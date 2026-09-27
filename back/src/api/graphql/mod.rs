@@ -890,16 +890,23 @@ fn app_error_to_gql(err: crate::error::AppError) -> async_graphql::Error {
             |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "NOT_FOUND"),
         ),
         crate::error::AppError::ValidationError(msg) => {
-            let ErrorDetails { code, orphan_property } = classify_validation(&msg);
+            let ErrorDetails { code, orphan_property, params } = classify_validation(&msg);
             async_graphql::Error::new(msg).extend_with(
                 move |_, e: &mut async_graphql::ErrorExtensionValues| {
                     e.set("code", code);
                     if let Some(name) = &orphan_property {
                         e.set("orphanProperty", name.as_str());
                     }
+                    set_params(e, &params);
                 },
             )
         }
+        crate::error::AppError::Refused(r) => async_graphql::Error::new(r.message).extend_with(
+            move |_, e: &mut async_graphql::ErrorExtensionValues| {
+                e.set("code", r.code);
+                set_params(e, &r.params);
+            },
+        ),
         crate::error::AppError::InternalError(_) => {
             async_graphql::Error::new("An internal error occurred").extend_with(
                 |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "INTERNAL_ERROR"),
@@ -923,6 +930,20 @@ fn app_error_to_gql(err: crate::error::AppError) -> async_graphql::Error {
                 },
             )
         }
+    }
+}
+
+/// polish-errors-lang — the values a coded refusal's text needs, as the
+/// `params` extension (same shape as REST's `details.params`).
+fn set_params(
+    e: &mut async_graphql::ErrorExtensionValues,
+    params: &serde_json::Map<String, serde_json::Value>,
+) {
+    if params.is_empty() {
+        return;
+    }
+    if let Ok(v) = async_graphql::Value::from_json(serde_json::Value::Object(params.clone())) {
+        e.set("params", v);
     }
 }
 

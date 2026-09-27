@@ -21,7 +21,8 @@
   "untitled": "Untitled",
   "language": {
     "label": "Language",
-    "hint": "Remembered on this device."
+    "hint": "Follows your account on all your devices; before signing in, the one chosen on this device.",
+    "saveFailed": "The language could not be saved to your account: it applies to this device only."
   },
   "toast": {
     "region": "Notifications"

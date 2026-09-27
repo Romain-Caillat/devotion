@@ -61,8 +61,9 @@ async fn receive(mut multipart: Multipart) -> Result<Upload, AppError> {
                 {
                     written += chunk.len() as u64;
                     if written > import_source::MAX_IMPORT_BYTES {
-                        return Err(AppError::ValidationError(
-                            "The import is too large: files up to 512 MB are accepted".into(),
+                        return Err(AppError::refused(
+                            "IMPORT_TOO_LARGE_UPLOAD",
+                            "The import is too large: files up to 512 MB are accepted",
                         ));
                     }
                     if written >= next_check {
@@ -73,7 +74,7 @@ async fn receive(mut multipart: Multipart) -> Result<Upload, AppError> {
                 }
                 out.flush().await.map_err(|e| AppError::internal("import: staging the upload", e))?;
                 if written == 0 {
-                    return Err(AppError::ValidationError("Empty file".into()));
+                    return Err(AppError::refused("IMPORT_FILE_EMPTY", "Empty file"));
                 }
                 staged = Some((temp, file_name));
             }

@@ -22,6 +22,7 @@ use age::secrecy::SecretString;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use serde_json::{Map, Value};
 use sqlx::PgPool;
 
 /// Bumped when the archive layout changes; restore refuses newer formats.
@@ -98,7 +99,13 @@ struct Manifest {
 pub struct BackupStatus {
     pub last_attempt_at: Option<DateTime<Utc>>,
     pub last_success_at: Option<DateTime<Utc>>,
+    /// The last failure in English, for the operator (may name paths).
     pub last_error: Option<String>,
+    /// polish-errors-lang — its kind as a stable code the screen
+    /// translates (`BACKUP_*`), and the values its text needs. Absent
+    /// from a status written before codes existed.
+    pub last_error_code: Option<String>,
+    pub last_error_params: Option<Map<String, Value>>,
     pub last_archive: Option<String>,
     pub last_size_bytes: Option<u64>,
 }
@@ -171,6 +178,8 @@ pub async fn run_backup(pool: &PgPool, cfg: &BackupConfig) -> Result<BackupOutco
         Ok(outcome) => {
             status.last_success_at = status.last_attempt_at;
             status.last_error = None;
+            status.last_error_code = None;
+            status.last_error_params = None;
             status.last_archive = outcome
                 .archive
                 .file_name()
@@ -179,21 +188,40 @@ pub async fn run_backup(pool: &PgPool, cfg: &BackupConfig) -> Result<BackupOutco
             tracing::info!(archive = %outcome.archive.display(), size = outcome.size_bytes, "backup written");
         }
         Err(e) => {
-            status.last_error = Some(e.clone());
-            tracing::error!(error = %e, "backup failed");
+            status.last_error = Some(e.message.clone());
+            status.last_error_code = Some(e.code.to_string());
+            status.last_error_params = Some(e.params.clone());
+            tracing::error!(error = %e.message, "backup failed");
         }
     }
     if let Err(e) = write_status(&cfg.backup_dir, &status) {
         tracing::error!(error = %e, "could not write backup status file");
     }
-    result
+    result.map_err(|e| e.message)
 }
 
-async fn backup_inner(pool: &PgPool, cfg: &BackupConfig) -> Result<BackupOutcome, String> {
-    let passphrase = cfg
-        .passphrase
-        .clone()
-        .ok_or("backups are not configured: set DEVOTION_BACKUP_PASSPHRASE")?;
+/// Why a backup failed: a kind the screen can say, and the operator's
+/// English detail.
+struct Failure {
+    code: &'static str,
+    message: String,
+    params: Map<String, Value>,
+}
+
+impl From<String> for Failure {
+    /// Any step's own error: the dump, or writing the archive.
+    fn from(message: String) -> Self {
+        let code = if message.contains("pg_dump") { "BACKUP_DUMP_FAILED" } else { "BACKUP_WRITE_FAILED" };
+        Failure { code, message, params: Map::new() }
+    }
+}
+
+async fn backup_inner(pool: &PgPool, cfg: &BackupConfig) -> Result<BackupOutcome, Failure> {
+    let passphrase = cfg.passphrase.clone().ok_or_else(|| Failure {
+        code: "BACKUP_NOT_CONFIGURED",
+        message: "backups are not configured: set DEVOTION_BACKUP_PASSPHRASE".into(),
+        params: Map::new(),
+    })?;
 
     // Refuse cleanly before writing anything: the dump is staged next to
     // the archive, so the destination needs room for both.
@@ -206,18 +234,25 @@ async fn backup_inner(pool: &PgPool, cfg: &BackupConfig) -> Result<BackupOutcome
     let available = fs4::available_space(&cfg.backup_dir)
         .map_err(|e| format!("cannot read free space on {}: {e}", cfg.backup_dir.display()))?;
     if available < needed {
-        return Err(format!(
-            "not enough disk space on {}: {} MB needed, {} MB free",
-            cfg.backup_dir.display(),
-            needed / 1_000_000,
-            available / 1_000_000
-        ));
+        let mut params = Map::new();
+        params.insert("neededMb".into(), Value::from(needed / 1_000_000));
+        params.insert("freeMb".into(), Value::from(available / 1_000_000));
+        return Err(Failure {
+            code: "BACKUP_DISK_FULL",
+            message: format!(
+                "not enough disk space on {}: {} MB needed, {} MB free",
+                cfg.backup_dir.display(),
+                needed / 1_000_000,
+                available / 1_000_000
+            ),
+            params,
+        });
     }
 
     let cfg = cfg.clone();
-    tokio::task::spawn_blocking(move || write_archive(&cfg, passphrase))
+    Ok(tokio::task::spawn_blocking(move || write_archive(&cfg, passphrase))
         .await
-        .map_err(|e| format!("backup task panicked: {e}"))?
+        .map_err(|e| format!("backup task panicked: {e}"))??)
 }
 
 fn write_archive(cfg: &BackupConfig, passphrase: String) -> Result<BackupOutcome, String> {

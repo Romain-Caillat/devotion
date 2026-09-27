@@ -27,12 +27,14 @@ pub(crate) struct CalendarRow {
     pub last_attempt_at: Option<DateTime<Utc>>,
     pub last_synced_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
+    pub last_error_code: Option<String>,
+    pub last_error_params: Option<serde_json::Value>,
     pub event_count: i32,
 }
 
 const CALENDAR_COLUMNS: &str = "id, name,
     COALESCE(substring(url from '^[A-Za-z]+://([^/:?#]+)'), '') AS host,
-    created_at, last_attempt_at, last_synced_at, last_error, event_count";
+    created_at, last_attempt_at, last_synced_at, last_error, last_error_code, last_error_params, event_count";
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub(crate) struct EventRow {
@@ -190,7 +192,8 @@ pub(crate) async fn replace_events(
     }
     sqlx::query(
         "UPDATE external_calendars
-         SET last_attempt_at = now(), last_synced_at = now(), last_error = NULL, event_count = $2
+         SET last_attempt_at = now(), last_synced_at = now(), last_error = NULL,
+             last_error_code = NULL, last_error_params = NULL, event_count = $2
          WHERE id = $1",
     )
     .bind(id)
@@ -203,10 +206,22 @@ pub(crate) async fn replace_events(
 }
 
 /// A failed attempt: the previous events stay.
-pub(crate) async fn mark_failed(pool: &PgPool, id: Uuid, error: &str) -> Result<(), AppError> {
-    sqlx::query("UPDATE external_calendars SET last_attempt_at = now(), last_error = $2 WHERE id = $1")
+pub(crate) async fn mark_failed(
+    pool: &PgPool,
+    id: Uuid,
+    error: &str,
+    code: &str,
+    params: &serde_json::Value,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE external_calendars
+         SET last_attempt_at = now(), last_error = $2, last_error_code = $3, last_error_params = $4
+         WHERE id = $1",
+    )
         .bind(id)
         .bind(error)
+        .bind(code)
+        .bind(params)
         .execute(pool)
         .await
         .map_err(db_err("mark external calendar failed"))?;

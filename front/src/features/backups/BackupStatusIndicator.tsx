@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
 import { getBackupStatus, type BackupStatus } from '@/lib/api'
 import { formatRelativeTime } from '@/lib/format'
+import { codeText } from '@/lib/errorMessages'
 
 const REFRESH_MS = 5 * 60 * 1000
 
@@ -12,7 +13,8 @@ type Tone = 'ok' | 'warn' | 'error'
 /**
  * What the sidebar says about backups, from the server's last runs, in
  * the language on screen (read at call time: call it while rendering).
- * `lastError` is the server's own report and is shown as it comes.
+ * A failure is said from its code (`lastErrorCode`); the server's
+ * English `lastError` is for the operator and never shown.
  */
 export function describeBackup(
   status: BackupStatus,
@@ -26,12 +28,13 @@ export function describeBackup(
   const success = status.lastSuccessAt ? Date.parse(status.lastSuccessAt) : null
   const attempt = status.lastAttemptAt ? Date.parse(status.lastAttemptAt) : null
   if (status.lastError && attempt !== null && (success === null || attempt > success)) {
+    const error = codeText(status.lastErrorCode, status.lastErrorParams) ?? t('status.failedUnknown')
     return {
       tone: 'error',
       label: t('status.failed'),
       detail: status.lastSuccessAt
-        ? t('status.failedDetail', { error: status.lastError, when: ago(status.lastSuccessAt) })
-        : status.lastError,
+        ? t('status.failedDetail', { error, when: ago(status.lastSuccessAt) })
+        : error,
     }
   }
   if (success === null || !status.lastSuccessAt) {

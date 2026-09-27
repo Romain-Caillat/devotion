@@ -88,7 +88,12 @@ describe('ExternalCalendarsDialog', () => {
 
   it('shows a failed update, refreshes and removes', async () => {
     vi.mocked(listExternalCalendars).mockResolvedValue([
-      { ...WORK, lastError: 'The address answered with HTTP 404' },
+      {
+        ...WORK,
+        lastError: 'server wording',
+        lastErrorCode: 'CALENDAR_FETCH_HTTP_STATUS',
+        lastErrorParams: { status: 404 },
+      },
     ])
     vi.mocked(refreshExternalCalendar).mockResolvedValue({ ...WORK, eventCount: 3 })
     vi.mocked(deleteExternalCalendar).mockResolvedValue(undefined)

@@ -249,6 +249,9 @@ async fn refresh_replaces_events_and_a_failure_keeps_the_last_ones() {
     assert_eq!(status, StatusCode::OK);
     let error = refreshed["data"]["lastError"].as_str().unwrap();
     assert!(error.contains("500"), "{error}");
+    // The screen says it in its own language, from the code and status.
+    assert_eq!(refreshed["data"]["lastErrorCode"], "CALENDAR_FETCH_HTTP_STATUS");
+    assert_eq!(refreshed["data"]["lastErrorParams"]["status"], 500);
     assert!(!refreshed.to_string().contains("s3cr3t"));
     let (_, events) = call(&pool, owner, Method::GET, &range(start, 10), None).await;
     assert_eq!(events["data"]["events"].as_array().unwrap().len(), 1);
@@ -277,14 +280,14 @@ async fn addresses_that_are_private_or_not_calendars_are_refused() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(body.to_string().contains("private network"), "{body}");
+    assert_eq!(body["error"]["code"], "CALENDAR_FETCH_PRIVATE_NETWORK", "{body}");
     assert!(!body.to_string().contains("s3cr3t"));
 
     // A login page is not a calendar.
     *feed.lock().unwrap() = (200, "<html>Sign in</html>".into());
     let (status, body) = call(&pool, owner, Method::POST, "/api/external-calendars", Some(json!({ "name": "Login", "url": url }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(body.to_string().contains("did not return a calendar"), "{body}");
+    assert_eq!(body["error"]["code"], "CALENDAR_FETCH_NOT_A_CALENDAR", "{body}");
 
     for bad in ["not an address", "ftp://example.com/a.ics", "https://user:pw@example.com/a.ics"] {
         let (status, _) = call(&pool, owner, Method::POST, "/api/external-calendars", Some(json!({ "name": "Bad", "url": bad }))).await;

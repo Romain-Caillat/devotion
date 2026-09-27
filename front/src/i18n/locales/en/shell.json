@@ -51,8 +51,7 @@
     "dashboardNotYet": "Dashboards cannot be duplicated yet",
     "viewNever": "Views cannot be duplicated",
     "done": "Page duplicated",
-    "failed": "Failed to duplicate page",
-    "containsDatabase": "Cannot duplicate a page that contains a database yet: the copy would share the original's database instead of getting its own"
+    "failed": "Failed to duplicate page"
   },
   "errorBoundary": {
     "title": "Something went wrong",

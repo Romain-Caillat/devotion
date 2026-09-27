@@ -51,8 +51,7 @@
     "dashboardNotYet": "Les tableaux de bord ne se dupliquent pas encore",
     "viewNever": "Les vues ne se dupliquent pas",
     "done": "Page dupliquée",
-    "failed": "Impossible de dupliquer la page",
-    "containsDatabase": "Une page qui contient une base de données ne se duplique pas encore : la copie partagerait la base de la page d'origine au lieu d'avoir la sienne."
+    "failed": "Impossible de dupliquer la page"
   },
   "errorBoundary": {
     "title": "Un problème est survenu",
