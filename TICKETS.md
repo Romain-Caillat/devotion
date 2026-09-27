@@ -576,6 +576,38 @@ profond ouvre la bonne page.
 
 **Origine** — `epics.md` Story 10.4
 
+### `platform/gather-settings` · doing
+
+**Pourquoi** — Le bas de la barre latérale empile sept entrées
+d'administration (sauvegardes, import, export, appareils, clés
+d'accès, journal, index de recherche, applications agenda) au milieu
+des pages. La barre latérale doit rester aux pages.
+
+**Périmètre** — Un seul écran « Settings », une page qui défile, avec
+à gauche un sommaire : cliquer une entrée descend directement à sa
+rubrique. Rubriques : Account (clés d'accès, appareils), Data
+(sauvegardes, import, export, index de recherche), Calendars
+(applications agenda), Security (journal d'audit, réservé aux
+administrateurs). Le contenu des anciennes fenêtres s'affiche dans la
+page, sans changer ce qu'il sait faire. La barre latérale garde une
+seule entrée « Settings », plus l'état des sauvegardes seulement quand
+il y a un problème. Sur téléphone, le sommaire passe en haut.
+
+**Étapes** — Extraire le contenu de chaque fenêtre en bloc affichable
+dans la page · écrire l'écran et son sommaire · alléger la barre
+latérale · tests · vérification navigateur, ordinateur et téléphone.
+
+**Fini quand** — La barre latérale n'a plus d'entrée d'administration
+hormis « Settings », chaque rubrique est atteignable d'un clic dans le
+sommaire, et une sauvegarde ratée reste visible depuis n'importe quel
+écran.
+
+**Risques** — Des tests visent les anciens boutons de la barre
+latérale ; les fenêtres imbriquées (confirmation de suppression d'une
+clé, appairage) doivent rester des fenêtres.
+
+---
+
 ### `platform/adapt-mobile-layout` · doing
 
 ✅ Livré le 25 septembre 2026 : barre de navigation basse, bouton de
