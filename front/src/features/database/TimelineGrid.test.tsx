@@ -49,6 +49,13 @@ function setup(zoom: TimelineZoom, entries: Block[]) {
 }
 
 describe('TimelineGrid', () => {
+  it('scrolls sideways with a thin scrollbar and room under the last row', () => {
+    setup('day', [])
+    const scroller = screen.getByTestId('timeline-header').parentElement
+    expect(scroller).toHaveClass('overflow-x-auto', '[scrollbar-width:thin]', 'pb-2')
+    expect(scroller).not.toHaveClass('scrollbar-hide')
+  })
+
   it('renders the correct number of header tick columns per zoom (Day)', () => {
     setup('day', [])
     // 2026-04-01 → 2026-06-01 inclusive = 62 days.
