@@ -32,6 +32,7 @@ pub async fn collab_ws_handler(
     session: Option<axum::Extension<crate::services::auth::AccessSession>>,
 ) -> Result<axum::response::Response, crate::error::AppError> {
     access.user_id()?;
+    access.linked_view_gate(&pool, page_id).await?;
     access.write(page_id).await?;
     let peer = Peer {
         caller: access.caller.clone(),

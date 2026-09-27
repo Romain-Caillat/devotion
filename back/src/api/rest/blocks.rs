@@ -101,6 +101,7 @@ pub async fn push_live_state(
     body: axum::body::Bytes,
 ) -> Result<impl IntoResponse, AppError> {
     let author = access.user_id()?;
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     crate::services::live_doc_service::LiveDocs::global()
         .push_update(&pool, id, &body, author)
@@ -257,6 +258,7 @@ pub async fn move_page(
     access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     if let Some(parent) = body.parent_id {
+        access.linked_view_gate(&pool, parent).await?;
         access.write(parent).await?;
     }
     let block =
@@ -311,10 +313,12 @@ pub async fn add_widget(
     access: Access,
     Json(body): Json<AddWidgetBody>,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, dashboard_id).await?;
     access.write(dashboard_id).await?;
     // A widget displays its source: pointing it at a database the
     // caller cannot read would leak that database on the dashboard.
     if let Some(source) = body.data_source_id {
+        access.linked_view_gate(&pool, source).await?;
         access.read(source).await?;
     }
     let block = widget_service::add_widget(
@@ -336,6 +340,7 @@ pub async fn patch_widget(
     access: Access,
     Json(body): Json<PatchWidgetBody>,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, dashboard_id).await?;
     access.write(dashboard_id).await?;
     // Map `serde_json::Value` → `Option<Option<Uuid>>` for dataSourceId.
     let parsed_source: Option<Option<Uuid>> = match body.data_source_id {
@@ -354,6 +359,7 @@ pub async fn patch_widget(
     };
 
     if let Some(Some(source)) = parsed_source {
+        access.linked_view_gate(&pool, source).await?;
         access.read(source).await?;
     }
     let block = widget_service::patch_widget(
@@ -375,6 +381,7 @@ pub async fn remove_widget(
     Path((dashboard_id, widget_id)): Path<(Uuid, Uuid)>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, dashboard_id).await?;
     access.write(dashboard_id).await?;
     widget_service::remove_widget(&pool, dashboard_id, widget_id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -413,6 +420,7 @@ pub async fn patch_layout(
     access: Access,
     Json(body): Json<PatchLayoutBody>,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, dashboard_id).await?;
     access.write(dashboard_id).await?;
     let patches = body
         .widgets

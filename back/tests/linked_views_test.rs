@@ -26,6 +26,7 @@ fn app(pool: PgPool) -> Router {
             "/api/blocks/{id}",
             get(blocks::get_block).patch(blocks::update_block).delete(blocks::delete_block),
         )
+        .route("/api/blocks/{id}/live-state", post(blocks::push_live_state))
         .route("/api/blocks/{id}/restore", post(blocks::restore_page))
         .route("/api/blocks/{id}/permanent", delete(blocks::permanent_delete_block))
         .route("/api/blocks/{id}/duplicate", post(blocks::duplicate_page))
@@ -221,6 +222,7 @@ async fn a_page_reader_who_cannot_read_the_source_sees_nothing() {
         ("PATCH", format!("/api/blocks/{}/linked-view-config", f.view), Some(json!({}))),
         ("POST", format!("/api/blocks/{}/linked-view-copy", f.view), Some(json!({ "parentId": f.page }))),
         ("DELETE", format!("/api/blocks/{}", f.view), None),
+        ("POST", format!("/api/blocks/{}/live-state", f.view), None),
         ("PATCH", format!("/api/blocks/{}/view-config", f.view), Some(json!({}))),
     ] {
         let (status, json) = call(as_user(&pool, &who), method, &uri, body).await;

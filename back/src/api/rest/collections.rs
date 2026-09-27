@@ -273,12 +273,16 @@ pub async fn add_property(
     // A relation points at its target database: one the caller cannot
     // read answers exactly like one that does not exist.
     let target_readable = match body.target_collection_id {
-        Some(target) => access.read(target).await.is_ok(),
+        Some(target) => {
+            access.linked_view_gate(&pool, target).await.is_ok()
+                && access.read(target).await.is_ok()
+        }
         None => true,
     };
     // A rollup reads another database: the caller must be able to read
     // it, and an unreadable one is as absent as a missing one (404).
     if let Some(cfg) = &body.rollup {
+        access.linked_view_gate(&pool, cfg.source_collection_id).await?;
         access.read(cfg.source_collection_id).await?;
     }
     let (semantic_tags, decorators, behavioral_tags) =
@@ -325,6 +329,7 @@ pub async fn update_property_calculation(
     access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     if let Some(cfg) = &body.rollup {
+        access.linked_view_gate(&pool, cfg.source_collection_id).await?;
         access.read(cfg.source_collection_id).await?;
     }
     let block = collection_service::update_property_calculation(
