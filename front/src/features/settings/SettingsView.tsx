@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { listAuditEvents } from '@/lib/api'
 import type { Block } from '@/lib/types'
 import { useIsMobile } from '@/hooks/use-is-mobile'
+import { scrollIntoStrip } from '@/lib/scrollIntoStrip'
 import { PasskeysPanel } from '@/features/auth/PasskeysPanel'
 import { DevicesPanel } from '@/features/devices/DevicesPanel'
 import { BackupPanel } from '@/features/backups/BackupPanel'
@@ -145,10 +146,24 @@ export function SettingsView({ pages }: { pages: Block[] }) {
     return () => observer.disconnect()
   }, [sectionIds])
 
+  // Phone: the table of contents is one sideways strip with no visible
+  // scrollbar. Keep the highlighted link inside it as the page scrolls,
+  // moving the strip only (never the page, never focus).
+  const stripRef = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    const strip = stripRef.current
+    const link = strip?.querySelector<HTMLElement>('[aria-current="location"]')
+    const item = link?.closest('li')
+    if (strip && item) scrollIntoStrip(strip, item)
+  }, [active, isMobile])
+
   const toc = (
     <nav aria-label="Settings sections">
       {isMobile ? (
-        <ul className="flex gap-1 overflow-x-auto whitespace-nowrap">
+        <ul
+          ref={stripRef}
+          className="flex gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap scrollbar-hide"
+        >
           {groups.flatMap((g) =>
             g.sections.map((s) => (
               <li key={s.id}>

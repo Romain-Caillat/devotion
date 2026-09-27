@@ -23,6 +23,9 @@ vi.mock('@/features/calendar-apps/CalendarAppsPanel', () => ({
   CalendarAppsPanel: () => <p>calendar apps panel</p>,
 }))
 
+const viewport = vi.hoisted(() => ({ mobile: false }))
+vi.mock('@/hooks/use-is-mobile', () => ({ useIsMobile: () => viewport.mobile }))
+
 function Where() {
   const { pathname, hash } = useLocation()
   return <p data-testid="where">{pathname + hash}</p>
@@ -43,6 +46,7 @@ function renderSettings(entry = '/settings') {
 describe('SettingsView', () => {
   beforeEach(() => {
     vi.mocked(listAuditEvents).mockReset()
+    viewport.mobile = false
   })
 
   it('shows every section on one page, each reachable from the table of contents', async () => {
@@ -94,5 +98,26 @@ describe('SettingsView', () => {
       // @ts-expect-error jsdom has no scrollIntoView; put that back.
       delete Element.prototype.scrollIntoView
     }
+  })
+
+  it('on a phone, the strip hides its scrollbar and keeps the active link in view', () => {
+    vi.mocked(listAuditEvents).mockRejectedValue(new ApiError('Not found', 'NOT_FOUND', undefined, 404))
+    viewport.mobile = true
+    renderSettings()
+    const toc = screen.getByRole('navigation', { name: 'Settings sections' })
+    const strip = within(toc).getByRole('list')
+    expect(strip).toHaveClass('overflow-x-auto', 'overflow-y-hidden', 'scrollbar-hide')
+
+    // jsdom has no layout: a 100px strip, each link in a 100px slot.
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 100 })
+    strip.getBoundingClientRect = () => ({ left: 0, width: 100 }) as DOMRect
+    within(strip)
+      .getAllByRole('listitem')
+      .forEach((li, i) => {
+        li.getBoundingClientRect = () => ({ left: i * 100 - strip.scrollLeft, width: 100 }) as DOMRect
+      })
+    fireEvent.click(within(toc).getByRole('link', { name: 'Backups' }))
+    // Backups is the third link: slot 200..300.
+    expect(strip.scrollLeft).toBe(200)
   })
 })
