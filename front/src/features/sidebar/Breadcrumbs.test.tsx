@@ -1,9 +1,25 @@
-import { render, fireEvent } from '@testing-library/react'
-import { describe, it, expect, vi } from 'vitest'
+import { render, fireEvent, screen } from '@testing-library/react'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { Breadcrumbs } from './Breadcrumbs'
 import { makePage } from '@/test-fixtures'
 
+const viewport = vi.hoisted(() => ({ mobile: false }))
+vi.mock('@/hooks/use-is-mobile', () => ({ useIsMobile: () => viewport.mobile }))
+
+function deepPath() {
+  return [
+    makePage('a', 'Home'),
+    makePage('b', 'Projects', 'a'),
+    makePage('c', 'Renovation', 'b'),
+    makePage('d', 'Kitchen', 'c'),
+  ]
+}
+
 describe('Breadcrumbs', () => {
+  beforeEach(() => {
+    viewport.mobile = false
+  })
+
   it('renders nothing for root-level pages', () => {
     const pages = [makePage('a', 'Root Page')]
     const { container } = render(
@@ -61,5 +77,44 @@ describe('Breadcrumbs', () => {
       <Breadcrumbs pageId="c" pages={pages} onSelectPage={vi.fn()} />,
     )
     expect(container.querySelector('[aria-label="Breadcrumbs"]')).toBeTruthy()
+  })
+
+  it('lets every level truncate instead of overflowing', () => {
+    render(<Breadcrumbs pageId="d" pages={deepPath()} onSelectPage={vi.fn()} />)
+    expect(screen.getByRole('navigation', { name: 'Breadcrumbs' })).toHaveClass(
+      'min-w-0',
+      'overflow-hidden',
+    )
+    const ancestor = screen.getByRole('button', { name: 'Projects' })
+    expect(ancestor).toHaveClass('truncate', 'min-w-0')
+    expect(ancestor).toHaveAttribute('title', 'Projects')
+    expect(screen.getByText('Kitchen')).toHaveClass('truncate')
+  })
+
+  it('on a phone, shows the last two levels behind a menu of the hidden ones', async () => {
+    viewport.mobile = true
+    const onSelectPage = vi.fn()
+    render(<Breadcrumbs pageId="d" pages={deepPath()} onSelectPage={onSelectPage} />)
+    expect(screen.queryByRole('button', { name: 'Home' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Projects' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Renovation' })).toBeInTheDocument()
+    expect(screen.getByText('Kitchen')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show parent pages' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Projects' }))
+    expect(onSelectPage).toHaveBeenCalledWith('b')
+  })
+
+  it('on a phone, a two-level path needs no menu', () => {
+    viewport.mobile = true
+    render(
+      <Breadcrumbs
+        pageId="c"
+        pages={[makePage('p', 'Parent'), makePage('c', 'Child', 'p')]}
+        onSelectPage={vi.fn()}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Show parent pages' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Parent' })).toBeInTheDocument()
   })
 })
