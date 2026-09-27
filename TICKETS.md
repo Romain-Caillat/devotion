@@ -420,6 +420,35 @@ page d'origine ouverte dans un autre onglet, et inversement.
 **Risques** — Deux éditeurs imbriqués (focus, annuler, raccourcis,
 menu « / »), boucles, charge de plusieurs documents en direct.
 
+✅ Livré le 27 septembre 2026 (branche, pas encore fusionnée) : « / Page
+intégrée » et son sélecteur de pages (sans la page elle-même) ; le
+corps de la page choisie affiché dans un cadre à hauteur limitée qui
+défile, modifiable sur place par qui peut modifier cette page (même
+document partagé que la page elle-même), en lecture seule sinon (mention
+« Lecture seule », rafraîchi quand elle change), rien du tout sans
+accès ; barre de titre avec repli, titre et bouton « Ouvrir » ; menu du
+bloc par clic droit, appui long, Maj+F10 : Ouvrir, Replier/Déplier,
+Changer de page, Retirer (les deux derniers absents d'une page en
+lecture seule). Une page déjà affichée autour du bloc, ou une page
+intégrée dans une page intégrée, montre une phrase et « Ouvrir » au
+lieu du contenu : un seul niveau rendu en direct (hypothèse retenue
+pour « coupées au deuxième niveau »). Dans la page intégrée : pas de
+glisser-déposer de blocs, pas de vol du curseur à l'ouverture,
+annulation propre à chaque page, « / » qui crée sous-page, base et vue
+liée dans la page intégrée et non dans la page ouverte. Les anciens
+blocs synchronisés s'affichent tels quels en pages intégrées (aucune
+réécriture des documents). Rien à changer côté serveur : les droits
+existants suffisent (écrire dans le direct demande de pouvoir modifier
+la page visée). Tests interface verts.
+
+**Reste** — Vérifier au navigateur que la frappe dans la page intégrée
+apparaît dans la page d'origine ouverte dans un autre onglet et
+inversement (non mesuré : le cadre se connecte bien au direct, la
+frappe n'a pas pu être rejouée). Téléphone non vérifié. Une page
+intégrée repliée ne se connecte pas ; dépliées, plusieurs pages
+intégrées ouvrent chacune leur connexion (pas de chargement différé à
+l'affichage).
+
 ### `editor/run-action-buttons` · doing
 
 **Pourquoi** — Le bouton de modèle ne sait qu'insérer un contenu. On

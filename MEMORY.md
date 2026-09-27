@@ -272,6 +272,20 @@ refusing the key, and any path that copies an entry's `properties`
 wholesale must drop it (`duplicate_page` does): two entries with one
 name make one of them unreachable from the phone.
 
+### An embedded page is stored as `synced_block`
+
+The editable embedded page (editor/embed-editable-pages) keeps the old
+node type and field (`synced_block`, `sourcePageId`). Page bodies are
+server-held Yjs documents, so renaming a node type means rewriting
+every stored document; a SQL pass over `content` would be undone by the
+next save. Do not "rename it properly".
+
+Its body is a second `PlateEditor` (`embedded`) on the target's own
+live document. Anything reacting to an editor event must act on the
+page that editor belongs to (`LinkedViewPlugin.hostPageId`,
+`editorFlush`), never the route's page: a slash command typed in an
+embedded page otherwise creates its sub-page under the page open.
+
 ### Destructive re-targeting is not supported
 
 Changing a Relation property's target collection, or a widget's type,
