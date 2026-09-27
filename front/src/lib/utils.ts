@@ -27,9 +27,9 @@ export function blockTitle(block: Block, fallback = i18n.t("common:untitled")): 
  * with its gender. Shared by the sidebar toasts and the trash, which
  * since `databases/nest-in-pages` lists databases too.
  */
-export type BlockKind = "page" | "database" | "dashboard" | "view"
+export type NavigableKind = "page" | "database" | "dashboard" | "view"
 
-export function blockKind(block: Pick<Block, "type"> | undefined | null): BlockKind {
+export function blockKind(block: Pick<Block, "type"> | undefined | null): NavigableKind {
   if (block?.type === "collection") return "database"
   if (block?.type === "dashboard") return "dashboard"
   if (block?.type === "global-view") return "view"

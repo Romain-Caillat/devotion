@@ -1,1 +1,14 @@
-{}
+{
+  "view": {
+    "loadingAriaLabel": "Loading shared content",
+    "banner": "Shared with you — read only"
+  },
+  "expired": {
+    "title": "This link has expired",
+    "body": "This sharing link has expired or been revoked. Ask the person who shared it for a new link."
+  },
+  "notFound": {
+    "title": "Not available",
+    "body": "This link doesn't give you access to that page."
+  }
+}
