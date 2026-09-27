@@ -399,6 +399,53 @@ source hides then brings back the view with its config.
 
 ## Épic `editor`
 
+### `editor/embed-editable-pages` · doing
+
+**Pourquoi** — Le « bloc synchronisé » n'affiche qu'un aperçu en
+lecture d'une autre page, et son nom trompe. On veut poser une page
+dans une autre, la lire et la modifier sur place.
+
+**Périmètre** — Bloc « Page intégrée » (menu « / ») : choisir une
+page, l'afficher en entier et la modifier sur place, en direct avec la
+page d'origine (même document partagé). Droits : modification si on
+peut modifier l'origine, lecture sinon, rien du tout sans accès.
+Boucles (A dans B dans A) coupées au deuxième niveau par un lien
+« Ouvrir ». Hauteur limitée avec défilement, repliable, bouton
+« Ouvrir ». Menu du bloc par clic droit / appui long. Les anciens
+blocs synchronisés deviennent des pages intégrées.
+
+**Fini quand** — Modifier la page intégrée se voit aussitôt dans la
+page d'origine ouverte dans un autre onglet, et inversement.
+
+**Risques** — Deux éditeurs imbriqués (focus, annuler, raccourcis,
+menu « / »), boucles, charge de plusieurs documents en direct.
+
+### `editor/run-action-buttons` · doing
+
+**Pourquoi** — Le bouton de modèle ne sait qu'insérer un contenu. On
+veut un bouton qui enchaîne des étapes, comme l'app Raccourcis
+d'Apple.
+
+**Périmètre** — Bloc « Bouton d'action » : un libellé et une liste
+d'étapes réglées par clic droit « Modifier les étapes », lancées par
+un clic. Étapes : insérer un contenu type (ici ou dans une autre
+page), créer une entrée dans une base avec des valeurs d'avance,
+créer une page depuis une page modèle, modifier une propriété de
+l'entrée qui porte le bouton, ouvrir une page ou une adresse. Une
+étape peut viser le résultat de la précédente. Variables remplies au
+clic : date, aujourd'hui, moi. Le bouton n'agit qu'avec les droits de
+celui qui clique, chaque exécution est journalisée, une étape en
+échec arrête la suite et dit laquelle. Les boutons de modèle
+existants deviennent des boutons d'action à une étape. Hors
+périmètre : déclencheurs automatiques (`intelligence/automate-workflows`
+réutilisera ces étapes), notification, IA.
+
+**Fini quand** — Un bouton « Nouvelle réunion » crée l'entrée dans la
+base Réunions, y insère l'ordre du jour et l'ouvre, en un clic.
+
+**Risques** — Exécution à moitié faite (pas de transaction entre
+étapes), références vers une base ou une page supprimée, droits.
+
 ---
 
 ## Épic `dashboards`
