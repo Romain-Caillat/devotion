@@ -1,0 +1,95 @@
+{
+  "section": {
+    "title": "Foyer"
+  },
+  "panel": {
+    "intro": "Les personnes qui partagent cette instance. Chacune entre avec sa propre clé d'accès, sur son propre appareil, après votre accord.",
+    "loadFailed": "Impossible de charger le foyer.",
+    "retry": "Réessayer"
+  },
+  "members": {
+    "title": "Membres",
+    "admin": "Administrateur",
+    "member": "Membre",
+    "you": "{{name}} (vous)",
+    "joined": "{{role}} · arrivé le {{date}}",
+    "remove": "Retirer",
+    "copyEmail": "Copier l'e-mail",
+    "emailCopied": "E-mail copié"
+  },
+  "remove": {
+    "title": "Retirer {{name}} du foyer ?",
+    "lost": "Son compte est supprimé tout de suite : sessions ouvertes, appareils (écrans muraux compris), clés d'accès et mots de passe d'appli cessent de fonctionner.",
+    "moved": "Ses pages et ses bases vous reviennent. Les partages qu'il ou elle avait faits restent, à votre nom. Ses liens invités sont révoqués.",
+    "cancel": "Annuler",
+    "confirm": "Retirer du foyer",
+    "removing": "Retrait…",
+    "removed": "{{name}} ne fait plus partie du foyer",
+    "failed": "Impossible de retirer ce membre."
+  },
+  "add": {
+    "open": "Ajouter une personne",
+    "name": "Nom",
+    "email": "E-mail",
+    "submit": "Créer le lien d'invitation",
+    "submitting": "Création…",
+    "cancel": "Annuler",
+    "nameRequired": "Indiquez le nom et l'e-mail de la personne.",
+    "invalid": "Vérifiez le nom et l'e-mail : cet e-mail appartient peut-être déjà à un membre ou à une invitation en cours.",
+    "failed": "Impossible de créer l'invitation."
+  },
+  "link": {
+    "title": "Lien pour {{name}}",
+    "hint": "Envoyez ce lien à la personne. Elle l'ouvre sur son propre appareil. Il sert une seule fois, pendant 7 jours, et ne sera plus affiché ensuite.",
+    "copy": "Copier",
+    "copied": "Lien copié",
+    "done": "Terminé"
+  },
+  "invitations": {
+    "title": "Invitations en cours",
+    "invited": "Invitée le {{date}} · lien valable jusqu'au {{expires}}",
+    "codeExpired": "Lien expiré · retirez puis invitez à nouveau",
+    "requested": "Demande depuis {{description}} · à autoriser",
+    "requestExpired": "Demande expirée · retirez puis invitez à nouveau",
+    "withdraw": "Retirer",
+    "withdrawn": "Invitation retirée",
+    "withdrawFailed": "Impossible de retirer l'invitation.",
+    "approve": "Autoriser"
+  },
+  "approve": {
+    "title": "Laisser entrer {{name}} ?",
+    "description": "{{name}} ({{email}}) demande à entrer depuis {{description}}.",
+    "numberLabel": "Numéro affiché sur son appareil",
+    "hint": "Si vous n'attendez pas cette personne, refusez.",
+    "submit": "Autoriser avec une clé d'accès",
+    "waiting": "En attente de votre clé d'accès…",
+    "deny": "Refuser",
+    "denied": "Demande refusée",
+    "denyFailed": "Impossible de refuser la demande.",
+    "approved": "{{name}} fait maintenant partie du foyer",
+    "gone": "Cette demande n'attend plus.",
+    "failed": "Impossible d'autoriser la demande."
+  },
+  "join": {
+    "title": "Rejoindre le foyer",
+    "intro": "Vous avez été invité à rejoindre un foyer Devotion. Créez votre clé d'accès sur cet appareil (Face ID, Touch ID ou une clé de sécurité), puis donnez le numéro affiché à la personne qui vous a invité.",
+    "welcome": "Bonjour {{name}} ({{email}}).",
+    "submit": "Créer ma clé d'accès",
+    "submitting": "Création de la clé d'accès…",
+    "incomplete": "Ce lien est incomplet. Demandez un nouveau lien à la personne qui vous a invité.",
+    "browserCannotCreate": "Ce navigateur ne peut pas créer de clé d'accès ici. Ouvrez le lien dans Safari, Chrome ou Firefox, sur une adresse sécurisée.",
+    "passkeyNotCreated": "Aucune clé d'accès n'a été créée. Réessayez.",
+    "typeThisNumber": "Donnez ce numéro à la personne qui vous a invité. Elle le tape sur son appareil pour vous laisser entrer.",
+    "numberLabel": "Numéro : {{number}}",
+    "waiting": "En attente de son accord…",
+    "closed": "La demande est close : refusée, expirée ou trois numéros erronés. Demandez une nouvelle invitation.",
+    "failed": "Impossible de terminer. Réessayez."
+  },
+  "errors": {
+    "INVALID_INVITATION": "Ce lien d'invitation ne marche plus : déjà utilisé, retiré ou expiré. Demandez-en un nouveau.",
+    "CANNOT_REMOVE_SELF": "Vous ne pouvez pas vous retirer vous-même du foyer.",
+    "INSUFFICIENT_ROLE_TO_MANAGE_HOUSEHOLD": "Seul un administrateur peut gérer le foyer.",
+    "WRONG_APPROVAL_NUMBER": "Ce n'est pas le numéro affiché sur son appareil. Vérifiez-le et tapez-le à nouveau.",
+    "APPROVAL_NUMBER_EXHAUSTED": "Trois numéros erronés : la demande est close. Retirez l'invitation puis invitez à nouveau."
+  }
+}

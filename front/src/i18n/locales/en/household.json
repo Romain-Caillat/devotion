@@ -1,0 +1,95 @@
+{
+  "section": {
+    "title": "Household"
+  },
+  "panel": {
+    "intro": "The people who share this instance. Each one signs in with their own passkey, on their own device, once you let them in.",
+    "loadFailed": "Could not load the household.",
+    "retry": "Try again"
+  },
+  "members": {
+    "title": "Members",
+    "admin": "Administrator",
+    "member": "Member",
+    "you": "{{name}} (you)",
+    "joined": "{{role}} · joined {{date}}",
+    "remove": "Remove",
+    "copyEmail": "Copy email",
+    "emailCopied": "Email copied"
+  },
+  "remove": {
+    "title": "Remove {{name}} from the household?",
+    "lost": "Their account is deleted right away: open sessions, devices (wall displays included), passkeys and app passwords stop working.",
+    "moved": "Their pages and databases come to you. The shares they made stay, in your name. Their guest links are revoked.",
+    "cancel": "Cancel",
+    "confirm": "Remove from household",
+    "removing": "Removing…",
+    "removed": "{{name}} is no longer in the household",
+    "failed": "Could not remove this member."
+  },
+  "add": {
+    "open": "Add a person",
+    "name": "Name",
+    "email": "Email",
+    "submit": "Create the invitation link",
+    "submitting": "Creating…",
+    "cancel": "Cancel",
+    "nameRequired": "Enter the person's name and email.",
+    "invalid": "Check the name and email: this email may already belong to a member or an open invitation.",
+    "failed": "Could not create the invitation."
+  },
+  "link": {
+    "title": "Link for {{name}}",
+    "hint": "Send this link to the person. They open it on their own device. It works once, for 7 days, and will not be shown again.",
+    "copy": "Copy",
+    "copied": "Link copied",
+    "done": "Done"
+  },
+  "invitations": {
+    "title": "Open invitations",
+    "invited": "Invited {{date}} · link valid until {{expires}}",
+    "codeExpired": "Link expired · withdraw, then invite again",
+    "requested": "Asking from {{description}} · needs your approval",
+    "requestExpired": "Request expired · withdraw, then invite again",
+    "withdraw": "Withdraw",
+    "withdrawn": "Invitation withdrawn",
+    "withdrawFailed": "Could not withdraw the invitation.",
+    "approve": "Approve"
+  },
+  "approve": {
+    "title": "Let {{name}} in?",
+    "description": "{{name}} ({{email}}) is asking to join from {{description}}.",
+    "numberLabel": "Number shown on their device",
+    "hint": "If you are not expecting this person, decline.",
+    "submit": "Approve with a passkey",
+    "waiting": "Waiting for your passkey…",
+    "deny": "Decline",
+    "denied": "Request declined",
+    "denyFailed": "Could not decline the request.",
+    "approved": "{{name}} is now in the household",
+    "gone": "This request is no longer waiting.",
+    "failed": "Could not approve the request."
+  },
+  "join": {
+    "title": "Join the household",
+    "intro": "You have been invited to a Devotion household. Create your passkey on this device (Face ID, Touch ID or a security key), then give the number shown to the person who invited you.",
+    "welcome": "Hello {{name}} ({{email}}).",
+    "submit": "Create my passkey",
+    "submitting": "Creating the passkey…",
+    "incomplete": "This link is incomplete. Ask the person who invited you for a new one.",
+    "browserCannotCreate": "This browser cannot create a passkey here. Open the link in Safari, Chrome or Firefox, on a secure address.",
+    "passkeyNotCreated": "No passkey was created. Try again.",
+    "typeThisNumber": "Give this number to the person who invited you. They type it on their device to let you in.",
+    "numberLabel": "Number: {{number}}",
+    "waiting": "Waiting for their approval…",
+    "closed": "The request is closed: declined, expired or three wrong numbers. Ask for a new invitation.",
+    "failed": "Could not finish. Try again."
+  },
+  "errors": {
+    "INVALID_INVITATION": "This invitation link no longer works: already used, withdrawn or expired. Ask for a new one.",
+    "CANNOT_REMOVE_SELF": "You cannot remove yourself from the household.",
+    "INSUFFICIENT_ROLE_TO_MANAGE_HOUSEHOLD": "Only an administrator can manage the household.",
+    "WRONG_APPROVAL_NUMBER": "That is not the number shown on their device. Check it and type it again.",
+    "APPROVAL_NUMBER_EXHAUSTED": "Three wrong numbers: the request is closed. Withdraw the invitation, then invite again."
+  }
+}

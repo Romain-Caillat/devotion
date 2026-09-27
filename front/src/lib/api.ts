@@ -476,12 +476,15 @@ export function removePasskey(id: string): Promise<void> {
  * (403 `WRONG_APPROVAL_NUMBER`, the last one `APPROVAL_NUMBER_EXHAUSTED`).
  */
 export function stepUpOptions(
-  ...args: ['add_passkey'] | ['approve', requestId: string, number: number]
+  ...args:
+    | ['add_passkey']
+    | ['approve', requestId: string, number: number]
+    | ['approve_member', requestId: string, number: number]
 ): Promise<PasskeyChallenge> {
   const [purpose, requestId, number] = args
   return request<PasskeyChallenge>('/passkeys/step-up', {
     method: 'POST',
-    body: purpose === 'approve' ? { purpose, requestId, number } : { purpose },
+    body: purpose === 'add_passkey' ? { purpose } : { purpose, requestId, number },
   })
 }
 
@@ -507,6 +510,112 @@ export function approveDeviceRequest(
 
 export function denyDeviceRequest(id: string): Promise<void> {
   return request<void>(`/devices/requests/${id}/deny`, { method: 'POST' })
+}
+
+// ----------- access/manage-household ------------
+
+/** An invitation link opened: who is invited, and the passkey challenge. */
+export interface JoinStart extends PasskeyChallenge {
+  name: string
+  email: string
+}
+
+/** Join step 1: check the invitation code (not spent yet). Anonymous: a
+ *  bad code is 401 `INVALID_INVITATION`, never a reason to refresh. */
+export function beginJoinRequest(code: string): Promise<JoinStart> {
+  return request<JoinStart>('/auth/join/options', { method: 'POST', body: { code }, anonymous: true })
+}
+
+export interface JoinRequest {
+  /** Kept by this browser only; collects the answer. */
+  secret: string
+  /** The four-digit number to show; the administrator types it. */
+  matchNumber: number
+  expiresAt: string
+}
+
+/** Join step 2: spend the code, store the passkey, ask to be let in. */
+export function finishJoinRequest(
+  ceremonyId: string,
+  credential: PasskeyCredentialJson,
+): Promise<JoinRequest> {
+  return request<JoinRequest>('/auth/join', {
+    method: 'POST',
+    body: { ceremonyId, credential },
+    anonymous: true,
+  })
+}
+
+export type JoinAnswer =
+  | { status: 'pending' }
+  | { status: 'closed' }
+  | ({ status: 'approved'; kind: 'trusted' } & LoginResponse)
+
+export function collectJoinRequest(secret: string): Promise<JoinAnswer> {
+  return request<JoinAnswer>('/auth/join/collect', { method: 'POST', body: { secret }, anonymous: true })
+}
+
+export interface HouseholdMember {
+  id: string
+  /** Null for the original owner, created before names existed. */
+  name: string | null
+  email: string
+  isAdmin: boolean
+  joinedAt: string
+}
+
+export type InvitationState = 'invited' | 'code_expired' | 'requested' | 'request_expired'
+
+/** Never carries the code nor the number. */
+export interface HouseholdInvitation {
+  id: string
+  name: string
+  email: string
+  state: InvitationState
+  createdAt: string
+  codeExpiresAt: string
+  /** "Safari on iPhone" — once the person has asked to join. */
+  description?: string
+  requestedAt?: string
+  requestExpiresAt?: string
+}
+
+export function listHouseholdMembers(): Promise<HouseholdMember[]> {
+  return request<HouseholdMember[]>('/household/members')
+}
+
+export function removeHouseholdMember(userId: string): Promise<void> {
+  return request<void>(`/household/members/${userId}`, { method: 'DELETE' })
+}
+
+export function listHouseholdInvitations(): Promise<HouseholdInvitation[]> {
+  return request<HouseholdInvitation[]>('/household/invitations')
+}
+
+/** `joinUrl` is shown once: valid 7 days, single use. */
+export function inviteHouseholdMember(
+  name: string,
+  email: string,
+): Promise<{ invitation: HouseholdInvitation; joinUrl: string }> {
+  return request<{ invitation: HouseholdInvitation; joinUrl: string }>('/household/invitations', {
+    method: 'POST',
+    body: { name, email },
+  })
+}
+
+export function withdrawHouseholdInvitation(id: string): Promise<void> {
+  return request<void>(`/household/invitations/${id}`, { method: 'DELETE' })
+}
+
+export function approveHouseholdInvitation(id: string, stepUp: StepUpProof): Promise<HouseholdMember> {
+  return request<HouseholdMember>(`/household/invitations/${id}/approve`, {
+    method: 'POST',
+    body: { stepUp },
+  })
+}
+
+export function denyHouseholdInvitation(id: string): Promise<void> {
+  return request<void>(`/household/invitations/${id}/deny`, { method: 'POST' })
 }
 
 /**

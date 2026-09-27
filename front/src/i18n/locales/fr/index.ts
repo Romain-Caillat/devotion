@@ -26,6 +26,7 @@ import semanticIndex from './semanticIndex.json'
 import audit from './audit.json'
 import permissions from './permissions.json'
 import calendarApps from './calendarApps.json'
+import household from './household.json'
 
 export default {
   common,
@@ -51,4 +52,5 @@ export default {
   audit,
   permissions,
   calendarApps,
+  household,
 }
