@@ -15,7 +15,6 @@ import { LoginRoute, RecoverRoute, RequireAuth, SetupRoute } from '@/features/au
 import { JoinRoute } from '@/features/household/JoinRoute'
 import { AUTH_REDIRECT_EVENT, useAuth } from '@/lib/auth'
 import {
-  ApiError,
   createDashboard,
   createDatabase,
   createGlobalView,
@@ -422,17 +421,9 @@ function Layout() {
         // Surface the server's reason instead of a flat "Failed": the
         // backend refuses a page that owns a nested database (a shallow
         // copy would make both pages share one database), and that
-        // explanation is the whole value of the refusal.
-        // The server has no dedicated code for it yet: from here (pages
-        // only, dashboards and views bail above) a validation refusal
-        // is that one.
-        const refusedForDatabase = e instanceof ApiError && e.code === 'VALIDATION_ERROR'
-        toast.error(
-          refusedForDatabase
-            ? t('duplicate.containsDatabase')
-            : apiErrorText(e, t('duplicate.failed'), 'shell'),
-          { duration: Infinity },
-        )
+        // explanation is the whole value of the refusal. It comes with
+        // its own code (`VALIDATION_ERROR_DUPLICATE_HAS_DATABASE`).
+        toast.error(apiErrorText(e, t('duplicate.failed'), 'shell'), { duration: Infinity })
       }
     },
     [pages, t],

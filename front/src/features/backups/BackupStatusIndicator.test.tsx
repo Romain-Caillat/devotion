@@ -49,11 +49,16 @@ describe('describeBackup', () => {
       ...base,
       lastSuccessAt: '2026-09-24T09:00:00Z',
       lastAttemptAt: '2026-09-25T09:00:00Z',
-      lastError: 'not enough disk space',
+      lastError: 'not enough disk space on /srv/backups: 900 MB needed, 12 MB free',
+      lastErrorCode: 'BACKUP_DISK_FULL',
+      lastErrorParams: { neededMb: 900, freeMb: 12 },
     }
     const out = describeBackup(s, NOW)
     expect(out.tone).toBe('error')
-    expect(out.detail).toContain('not enough disk space')
+    // Said from the code in the language on screen; the operator's
+    // detail (a server path) stays off the screen.
+    expect(out.detail).toContain('Not enough room on the backup disk: 900 MB needed, 12 MB free')
+    expect(out.detail).not.toContain('/srv/backups')
   })
 
   it('warns when the last success is older than two intervals', () => {

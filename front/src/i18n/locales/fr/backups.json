@@ -22,6 +22,7 @@
     "ok": "Sauvegardé {{when}}",
     "okDetail_one": "{{count}} sauvegarde conservée.",
     "okDetail_many": "{{count}} sauvegardes conservées.",
-    "okDetail_other": "{{count}} sauvegardes conservées."
+    "okDetail_other": "{{count}} sauvegardes conservées.",
+    "failedUnknown": "La sauvegarde a échoué (voir les journaux du serveur)."
   }
 }

@@ -61,7 +61,14 @@ describe('ImportDataPanel', () => {
     vi.mocked(runImport).mockResolvedValue({
       created: { pages: 2, databases: 1, entries: 3, files: 1 },
       alreadyImported: 0,
-      problems: [{ path: 'Home/Tasks.csv › row 3', message: "Column 'Estimate': 'soon' is not a number; cell left empty" }],
+      problems: [
+        {
+          path: 'Home/Tasks.csv › row 3',
+          code: 'IMPORT_CELL_NOT_A_NUMBER',
+          params: { column: 'Estimate', value: 'soon' },
+          message: 'server log wording',
+        },
+      ],
       moreProblems: 0,
       roots: ['r1'],
     })
@@ -86,7 +93,9 @@ describe('ImportDataPanel', () => {
       },
     })
     // What could not be imported is listed, not hidden.
-    expect(screen.getByTestId('import-problems')).toHaveTextContent("'soon' is not a number")
+    // Said from its code, in the language on screen, not in the server's words.
+    expect(screen.getByTestId('import-problems')).toHaveTextContent('Column “Estimate”: “soon” is not a number')
+    expect(screen.getByTestId('import-problems')).not.toHaveTextContent('server log wording')
 
     // The panel stays on the page: the user can start over with another file.
     fireEvent.click(screen.getByRole('button', { name: 'Import another file' }))

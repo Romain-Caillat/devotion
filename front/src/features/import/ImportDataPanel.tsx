@@ -13,6 +13,7 @@ import {
   type ImportReport,
   type ImportTreeNode,
 } from '@/lib/api'
+import { codeText } from '@/lib/errorMessages'
 import { errorText } from '@/features/settings/errorText'
 
 type Choice = ImportColumnType | 'skip'
@@ -109,7 +110,8 @@ function Problems({ problems, more = 0 }: { problems: ImportProblem[]; more?: nu
       <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto" data-testid="import-problems">
         {problems.map((p, i) => (
           <li key={i} className="break-words">
-            <span className="text-muted-foreground">{p.path}</span> — {p.message}
+            <span className="text-muted-foreground">{p.path}</span> —{' '}
+            {codeText(p.code, p.params, 'import') ?? t('problems.unknown')}
           </li>
         ))}
         {more > 0 && <li className="text-muted-foreground">{t('problems.more', { count: more })}</li>}

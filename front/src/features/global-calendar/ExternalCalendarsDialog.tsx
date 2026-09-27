@@ -20,6 +20,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
 import { formatDateTime } from '@/lib/format'
+import { codeText } from '@/lib/errorMessages'
 import { layoutErrorMessage } from '@/features/database/layoutErrors'
 
 interface ExternalCalendarsDialogProps {
@@ -178,7 +179,11 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
                           </p>
                           {c.lastError && (
                             <p role="alert" className="text-destructive">
-                              {t('external.lastError', { error: c.lastError })}
+                              {t('external.lastError', {
+                                error:
+                                  codeText(c.lastErrorCode, c.lastErrorParams, 'globalCalendar') ??
+                                  t('external.lastErrorUnknown'),
+                              })}
                             </p>
                           )}
                         </div>

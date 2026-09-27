@@ -56,6 +56,7 @@
       "add": "Impossible d'ajouter ce calendrier",
       "refresh": "Impossible d'actualiser ce calendrier",
       "remove": "Impossible de retirer ce calendrier"
-    }
+    },
+    "lastErrorUnknown": "raison inconnue"
   }
 }

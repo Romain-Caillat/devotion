@@ -55,6 +55,7 @@
       "add": "Could not add this calendar",
       "refresh": "Could not refresh this calendar",
       "remove": "Could not remove this calendar"
-    }
+    },
+    "lastErrorUnknown": "unknown reason"
   }
 }
