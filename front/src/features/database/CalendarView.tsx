@@ -482,8 +482,10 @@ export function CalendarView({
           />
         ) : (
           <section role="region" aria-label="Calendar view">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <div className="flex items-baseline gap-3">
+            {/* Wraps on a narrow screen; the navigation buttons stay
+                grouped at the right edge of whichever line they land on. */}
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+              <div className="flex min-w-0 items-baseline gap-3">
                 <h2 className="text-lg font-semibold capitalize text-foreground">
                   {monthLabel}
                 </h2>
@@ -495,7 +497,7 @@ export function CalendarView({
                       : `${entries.length} entries`}
                 </p>
               </div>
-              <div className="flex items-center gap-1">
+              <div data-testid="calendar-month-nav" className="ml-auto flex shrink-0 items-center gap-1">
                 <button
                   type="button"
                   onClick={() => goToMonth(utcStartOfCurrentMonth())}
