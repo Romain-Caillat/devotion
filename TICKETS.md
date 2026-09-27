@@ -1205,6 +1205,25 @@ serveur s'affiche d'après son code. Vérifié au navigateur en français
 bascule en anglais comprise. Les notifications disent aussi « Fermer »
 en français aux lecteurs d'écran.
 
+✅ Livré le 27 septembre 2026 (lot de finition A, branche à fusionner) :
+- les refus du serveur qui arrivaient en anglais s'affichent en
+  français ou en anglais selon la langue choisie, avec les noms
+  utiles dedans : filtre sans valeur, formules et agrégations mal
+  écrites, page qui contient une base et ne se duplique pas, fichiers
+  refusés à l'import, problèmes listés après un import, échec de la
+  dernière sauvegarde, échec de mise à jour d'un calendrier externe ;
+  un échec enregistré avant cette version s'affiche avec un texte
+  générique traduit, jamais en anglais brut ;
+- un filtre qu'on vient d'ajouter reste dans le panneau des filtres
+  tant qu'il n'a pas de valeur, au lieu d'être envoyé puis refusé
+  (les cinq vues) ; fermé sans valeur, il disparaît. Choix assumé :
+  un texte vide ou une liste vide comptent comme « pas de valeur » ;
+- la langue suit le compte : choisie dans Réglages, elle est
+  enregistrée sur le compte et appliquée dès la connexion sur tout
+  autre appareil ; avant la connexion, c'est celle de l'appareil qui
+  vaut (et l'appareil garde la dernière langue du compte).
+🔴 NON MESURÉ au navigateur : tests automatiques seulement.
+
 **Reste** :
 - mots communs dupliqués dans les espaces des zones, à regrouper dans
   `common` : Aujourd'hui / Hier / Demain, Copier, Terminé, Annuler (une
@@ -1216,11 +1235,11 @@ en français aux lecteurs d'écran.
   tableau de bord et les vues globales (à faire passer par les libellés
   traduits des bases) ; six barres d'outils de l'éditeur jamais
   utilisées, à supprimer ;
-- phrases du serveur restées en anglais faute de code : refus de
-  validation (formules, filtre sans valeur « Filter on 'Title': … »,
-  duplication d'une page qui contient une base), problèmes d'import,
-  erreur de la dernière sauvegarde, erreur de synchronisation d'un
-  calendrier externe (décision backend) ;
+- phrases du serveur encore en anglais : la raison d'une formule qui
+  échoue dans une cellule (au survol), les autres refus sans code
+  (tailles de page, propriétés, partage…) qui s'affichent encore
+  dans les mots du serveur ; nombres des messages non formatés
+  (« 2000 caractères ») ;
 - titres par défaut encore écrits en anglais dans les données
   (« Untitled » d'une sous-page créée par « / ») ; le curseur partagé
   s'appelle « You » chez les autres ;
@@ -1267,11 +1286,10 @@ sans un mot d'anglais résiduel dans les écrans courants.
   de détection), instance unique, catalogues `locales/{fr,en}/<ns>.json`.
 - Détection : choix fait sur l'appareil, sinon première langue du
   navigateur ou du système que Devotion parle, sinon français.
-- ⚠️ Choix mémorisé **par appareil**, pas par personne : le serveur n'a
-  aucun mécanisme de préférences (MESURÉ : rien dans `users` ni dans
-  les routes). Suite possible : une préférence de langue portée par le
-  compte, pour qu'elle suive la personne d'un appareil à l'autre.
-  Aucune migration écrite.
+- Choix porté par le **compte** une fois connecté (appliqué à la
+  connexion, écrit par le sélecteur de Réglages) ; avant la connexion,
+  celui de l'appareil. Les sélecteurs des écrans de connexion ne
+  touchent que l'appareil.
 - `front/src/lib/format.ts` : dates, heures, nombres, monnaies (euro par
   défaut), temps relatif et locale date-fns, dans la langue affichée.
   L'anglais est britannique (jour avant le mois, 24 h). MESURÉ : `lib/`

@@ -512,8 +512,17 @@ Client-side aggregation reduces over JS doubles. Sums approaching
 - **Error codes:** structured string codes on the wire
   (`VALIDATION_ERROR_*`, `INSUFFICIENT_ROLE_TO_GRANT`). One variant
   covers a family; do not mint an HTTP-status-specific code when an
-  existing family fits. Beware: `error::classify_validation` matches
-  on message needles — the arm order is load-bearing and fragile.
+  existing family fits. A new refusal that reaches a screen uses
+  `AppError::refused(code, message).with(key, value)`: the values go
+  out as `details.params` (GraphQL: `params`) and fill the translated
+  text. Beware: `error::classify_validation` matches on message
+  needles — the arm order is load-bearing and fragile; do not add
+  needles when `refused` fits. A caller that turns a refusal into
+  something else must match `Refused` too (`AppError::as_refusal`):
+  matching `ValidationError(_)` alone silently misses coded ones.
+  Failures stored as data (import problems, backup status, external
+  calendar) carry `code` + `params` too; screens read them with
+  `codeText`.
 - **Additive props over forks.** New behaviour on a shared component
   ships as an optional prop with a default that keeps every existing
   caller byte-identical (`density`, `wallMode`, `readOnly`). Forking
@@ -545,8 +554,10 @@ Client-side aggregation reduces over JS doubles. Sums approaching
   money only through `lib/format.ts` (no `Intl`/`toLocale*`/`'fr-FR'`/
   `date-fns/locale` in features). Server errors are shown by code via
   `apiErrorMessage(err, ns)`; the server's English message is logs-only.
-  Tests run in English. The language choice is per device
-  (localStorage), not per account.
+  Tests run in English. The language choice is stored on the account
+  (`users.language`, `PUT /api/me/language`) and applied when the
+  account arrives at sign-in; the device choice (localStorage) is the
+  fallback before sign-in and keeps the last account language.
 
 ---
 
