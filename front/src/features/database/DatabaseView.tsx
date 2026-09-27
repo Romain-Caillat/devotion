@@ -10,9 +10,11 @@ import {
   duplicateView,
   getBlockGql,
   getCollectionViews,
+  getLinkedView,
   renameView,
   reorderViews,
   setActiveView,
+  updateLinkedViewConfig,
 } from '@/lib/api'
 import { parseActiveViewId, parseViewConfig, type Block } from '@/lib/types'
 import { databaseErrorText } from './errorText'
@@ -29,6 +31,7 @@ import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
 import { ShareDialog, useEffectiveRole } from '@/features/permissions'
 import { Button } from '@/components/ui/button'
 import { effectiveAtLeast } from '@/lib/types'
+import { ViewSourceContext, type ViewSource } from './viewSource'
 
 /** The view to open: the remembered one when it still exists, else the
  *  first view of the database. */
@@ -98,6 +101,15 @@ interface DatabaseViewProps {
    * the host node, which put it on the same corner as the toolbar.
    */
   titleAction?: ReactNode
+  /**
+   * `databases/embed-linked-views` — render this linked view instead of
+   * a database's own views: its single view (no tab strip), its own
+   * settings (saved on the linked view, editable by the host page's
+   * editors), the source's entries and columns (editable by the
+   * source's editors). A linked view the reader may not see answers
+   * NOT_FOUND, which takes `notFoundFallback` like a deleted database.
+   */
+  linkedViewId?: string
 }
 
 export function DatabaseView({
@@ -107,9 +119,10 @@ export function DatabaseView({
   embedded = false,
   notFoundFallback,
   titleAction,
+  linkedViewId,
 }: DatabaseViewProps = {}) {
   const { id: routeId } = useParams<{ id: string }>()
-  const id = blockId ?? routeId
+  const id = linkedViewId ?? blockId ?? routeId
   const { t } = useTranslation(['database', 'common'])
   const navigate = useNavigate()
   const [collection, setCollection] = useState<Block | null>(null)
@@ -122,11 +135,15 @@ export function DatabaseView({
   // Story 4.3 — Share dialog mounted at the tabpanel level so the
   // trigger persists across view switches.
   const [shareOpen, setShareOpen] = useState(false)
-  const effectiveRole = useEffectiveRole(id ?? null)
+  // A linked view's entries and columns follow its source; its settings
+  // follow its host page (the role on the linked view itself).
+  const effectiveRole = useEffectiveRole(linkedViewId ? (collection?.id ?? null) : (id ?? null))
+  const pageRole = useEffectiveRole(linkedViewId ?? null)
   const canShare = effectiveAtLeast(effectiveRole, 'admin')
   // Managing views and remembering the open one are writes: offered to
-  // editors only, never on the read-only guest surface.
-  const canEditViews = !readOnly && effectiveAtLeast(effectiveRole, 'editor')
+  // editors only, never on the read-only guest surface. A linked view
+  // has one view and no tab strip.
+  const canEditViews = !linkedViewId && !readOnly && effectiveAtLeast(effectiveRole, 'editor')
   const [error, setError] = useState<string | null>(null)
   // `databases/nest-in-pages` — set only when the collection itself is
   // gone (NOT_FOUND), never on a transient failure. Gates
@@ -157,6 +174,10 @@ export function DatabaseView({
     setActiveViewId(null)
     activeViewDirty.current = false
     const load = async () => {
+      if (linkedViewId) {
+        const { view, source } = await getLinkedView(linkedViewId)
+        return { block: source, list: [view] }
+      }
       const block = await getBlockGql(id)
       if (block.type !== 'collection') {
         throw new NotADatabaseError()
@@ -169,7 +190,9 @@ export function DatabaseView({
         if (cancelled) return
         setCollection(block)
         setViews(list)
-        setActiveViewId(pickActiveView(list, parseActiveViewId(block.properties)))
+        setActiveViewId(
+          pickActiveView(list, linkedViewId ? null : parseActiveViewId(block.properties)),
+        )
       })
       .catch((e) => {
         if (cancelled) return
@@ -191,7 +214,7 @@ export function DatabaseView({
     return () => {
       cancelled = true
     }
-  }, [id, retryCounter, hasNotFoundFallback])
+  }, [id, linkedViewId, retryCounter, hasNotFoundFallback])
 
   const refetchViews = useCallback(async (collectionId: string) => {
     const list = await getCollectionViews(collectionId)
@@ -207,6 +230,16 @@ export function DatabaseView({
     useCallback(
       (event) => {
         if (!collection) return
+        // The linked view's own settings changed (another tab, another
+        // editor of the page): take them unless the view is gone.
+        if (linkedViewId && event.id === linkedViewId) {
+          getLinkedView(linkedViewId)
+            .then(({ view }) => setViews([view]))
+            .catch(() => {
+              /* keep the current settings */
+            })
+          return
+        }
         // Filter at the source: events from other databases never reach
         // a refetch.
         if (event.collectionId && event.collectionId !== collection.id) return
@@ -227,7 +260,7 @@ export function DatabaseView({
             })
         }
       },
-      [collection, refetchViews],
+      [collection, refetchViews, linkedViewId],
     ),
   )
 
@@ -340,6 +373,27 @@ export function DatabaseView({
     }
   }, [collection, canEditViews, runViewOp, refetchViews, views, activeViewId, t])
 
+  // `databases/embed-linked-views` — settings saved on the linked view
+  // by the page's editors; columns added by the source's editors; the
+  // title opens the source.
+  const collectionIdForSource = collection?.id
+  const linkedSource: ViewSource | null = useMemo(() => {
+    if (!linkedViewId) return null
+    return {
+      saveConfig: (viewBlock, config) => updateLinkedViewConfig(viewBlock.id, config),
+      canEditConfig: !readOnly && effectiveAtLeast(pageRole, 'editor'),
+      canEditSchema: !readOnly && effectiveAtLeast(effectiveRole, 'editor'),
+      openSource: () => {
+        if (!collectionIdForSource) return
+        window.dispatchEvent(
+          new CustomEvent('devotion:navigate-page', {
+            detail: { pageId: collectionIdForSource, kind: 'database' },
+          }),
+        )
+      },
+    }
+  }, [linkedViewId, readOnly, pageRole, effectiveRole, collectionIdForSource])
+
   const handleRetry = useCallback(() => {
     setRetryCounter((n) => n + 1)
   }, [])
@@ -404,7 +458,7 @@ export function DatabaseView({
   }
 
   const schemaResult = parseSchema(collection.properties)
-  const viewTabs = (
+  const viewTabs = linkedViewId ? undefined : (
     <ViewTabs
       views={views}
       activeViewId={currentView.id}
@@ -425,7 +479,8 @@ export function DatabaseView({
     viewTabs,
     onViewBlockChanged: handleViewBlockChanged,
     onEntryCreated: onPageCreated,
-    readOnly,
+    // A linked view's cells and "New" follow the source's role.
+    readOnly: linkedSource ? readOnly || !effectiveAtLeast(effectiveRole, 'editor') : readOnly,
     embedded,
     titleAction,
   } as const
@@ -468,7 +523,11 @@ export function DatabaseView({
           objectKindLabel="database"
         />
       )}
-      {dispatched}
+      {linkedSource ? (
+        <ViewSourceContext.Provider value={linkedSource}>{dispatched}</ViewSourceContext.Provider>
+      ) : (
+        dispatched
+      )}
     </div>
   )
 }

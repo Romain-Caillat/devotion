@@ -34,6 +34,10 @@ describe('page history diff', () => {
       'x',
       '[Image]',
     ])
+    // databases/embed-linked-views — removing a linked view shows too.
+    expect(contentLines([{ type: 'linked_view', linkedViewId: 'lv', children: [{ text: '' }] }])).toEqual([
+      '[Linked view]',
+    ])
   })
 
   it('lists entry values that changed', () => {

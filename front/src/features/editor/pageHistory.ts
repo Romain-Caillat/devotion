@@ -41,6 +41,7 @@ export function contentLines(content: unknown): string[] {
     const node = raw as AnyNode
     const text = nodeText(node).trim()
     if (text) lines.push(text)
+    else if (node.type === 'linked_view') lines.push(i18n.t('linkedViews:history.placeholder'))
     else if (node.type && PLACEHOLDERS[node.type]) lines.push(i18n.t(PLACEHOLDERS[node.type], { ns: 'editor' }))
   }
   return lines

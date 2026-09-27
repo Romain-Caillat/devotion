@@ -56,6 +56,10 @@ pub async fn create(
     Json(body): Json<CreateShareTokenBody>,
 ) -> Result<Response, AppError> {
     let caller_id = access.user_id()?;
+    crate::services::linked_view_service::refuse_as_share_target(&pool, body.object_id).await?;
+    for scoped in &body.scoped_blocks {
+        crate::services::linked_view_service::refuse_as_share_target(&pool, *scoped).await?;
+    }
 
     let minted = share_token_service::mint(
         &pool,
@@ -91,6 +95,7 @@ pub async fn list_by_object(
     Path(object_id): Path<Uuid>,
 ) -> Result<Response, AppError> {
     let caller_id = access.user_id()?;
+    crate::services::linked_view_service::refuse_as_share_target(&pool, object_id).await?;
     let rows: Vec<ShareLinkRow> =
         share_token_service::list_by_object(&pool, &access.graph, caller_id, object_id).await?;
     Ok(ok(rows).into_response())

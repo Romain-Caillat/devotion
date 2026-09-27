@@ -1,0 +1,26 @@
+{
+  "picker": {
+    "placeholder": "Rechercher une base…",
+    "empty": "Aucune base trouvée",
+    "untitled": "Base sans titre"
+  },
+  "header": {
+    "openSource": "Ouvrir la base « {{title}} »",
+    "untitled": "Base sans titre"
+  },
+  "view": {
+    "loading": "Chargement de la vue liée",
+    "failed": "Impossible d'afficher cette vue liée",
+    "retry": "Réessayer"
+  },
+  "toast": {
+    "hiddenByFilters": "Créée dans « {{database}} », masquée par les filtres de cette vue",
+    "open": "Ouvrir",
+    "createFailed": "Impossible d'insérer la vue liée",
+    "copyFailed": "Impossible de copier la vue liée dans cette page",
+    "saveFailed": "Impossible d'enregistrer les réglages de la vue"
+  },
+  "history": {
+    "placeholder": "[Vue liée]"
+  }
+}

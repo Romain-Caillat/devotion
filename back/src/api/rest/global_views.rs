@@ -57,6 +57,7 @@ pub async fn results(
     Path(id): Path<Uuid>,
     access: Access,
 ) -> Result<Response, AppError> {
+    access.linked_view_gate(&pool, id).await?;
     access.read(id).await?;
     let view = global_view_service::get_view(&pool, id).await?;
     let q = global_view_service::stored_query(&view)?;
@@ -72,6 +73,7 @@ pub async fn set_query(
     access: Access,
     body: Result<Json<QuerySpec>, JsonRejection>,
 ) -> Result<Response, AppError> {
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     let Json(spec) = body.map_err(|e| AppError::ValidationError(e.body_text()))?;
     let view = global_view_service::set_query(&pool, id, &spec).await?;

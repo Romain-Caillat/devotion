@@ -13,6 +13,7 @@ import {
   Copy as CopyIcon,
   ColumnsIcon,
   Table2 as DatabaseIcon,
+  SquareArrowOutUpRight as LinkedViewIcon,
   FileIcon,
   FileTextIcon,
   Globe as GlobeIcon,
@@ -107,7 +108,7 @@ function withDefaultInsert(item: GroupItemInput): GroupItem {
  * The block the page picker inserts once a page is chosen: a plain link
  * (`page_link`) or a synced block mirroring the source (`synced_block`).
  */
-export type PagePickerKind = 'page_link' | 'synced_block';
+export type PagePickerKind = 'page_link' | 'synced_block' | 'linked_view';
 
 function openPagePicker(editor: PlateEditor, kind: PagePickerKind) {
   // Delay to let the slash menu close first
@@ -153,6 +154,17 @@ const groups: Group[] = [
             detail: { editor },
           }))
         },
+      },
+      {
+        // databases/embed-linked-views — show a database living elsewhere.
+        icon: <LinkedViewIcon />,
+        keywords: [
+          'linked view', 'linked', 'view', 'database', 'embed',
+          'vue liée', 'vue', 'liée', 'base liée', 'base', 'afficher une base',
+        ],
+        labelKey: 'slash.items.linkedView',
+        value: 'linked_view',
+        onSelect: (editor: PlateEditor) => openPagePicker(editor, 'linked_view'),
       },
       {
         icon: <Link2Icon />,

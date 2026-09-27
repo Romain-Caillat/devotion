@@ -17,6 +17,7 @@
     "items": {
       "newSubpage": "Nouvelle sous-page",
       "database": "Base de données",
+      "linkedView": "Vue liée",
       "linkToPage": "Lien vers une page",
       "text": "Texte",
       "heading1": "Titre 1",

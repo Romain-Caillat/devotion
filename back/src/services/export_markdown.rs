@@ -214,6 +214,9 @@ fn render_block(node: &Value, links: &dyn LinkResolver) -> String {
         }
         "page_link" => block_link(node, "pageId", links),
         "database_view" => block_link(node, "collectionId", links),
+        // databases/embed-linked-views — the resolver maps the linked
+        // view to its source; nothing when the source is not exported.
+        "linked_view" => block_link(node, "linkedViewId", links),
         "equation" => match str_attr(node, "texExpression") {
             Some(tex) => format!("$$\n{tex}\n$$"),
             None => String::new(),

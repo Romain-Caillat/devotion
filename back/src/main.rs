@@ -513,6 +513,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/blocks/{id}/view",
             axum::routing::delete(api::rest::collections::delete_view),
         )
+        // databases/embed-linked-views — a database shown in another
+        // page: insert one, replace its settings, copy it (paste).
+        .route(
+            "/api/blocks/{id}/linked-views",
+            post(api::rest::linked_views::create)
+                .layer(axum::extract::DefaultBodyLimit::max(8 * 1024)),
+        )
+        .route(
+            "/api/blocks/{id}/linked-view-config",
+            axum::routing::patch(api::rest::linked_views::update_config)
+                .layer(axum::extract::DefaultBodyLimit::max(256 * 1024)),
+        )
+        .route(
+            "/api/blocks/{id}/linked-view-copy",
+            post(api::rest::linked_views::copy)
+                .layer(axum::extract::DefaultBodyLimit::max(8 * 1024)),
+        )
         .route(
             // Keep this limit aligned with MAX_SIZE in file_service::store_file
             // (50 MB). The Axum layer has to match or the upload aborts with

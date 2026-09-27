@@ -27,6 +27,7 @@ import audit from './audit.json'
 import permissions from './permissions.json'
 import calendarApps from './calendarApps.json'
 import household from './household.json'
+import linkedViews from './linkedViews.json'
 
 export default {
   common,
@@ -53,4 +54,5 @@ export default {
   permissions,
   calendarApps,
   household,
+  linkedViews,
 }

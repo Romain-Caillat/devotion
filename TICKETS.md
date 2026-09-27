@@ -41,7 +41,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 Corrections sur du déjà livré. Les vues et les bases existent, mais
 s'écartent de ce qu'on attend d'un outil de cette famille.
 
-### `databases/embed-linked-views` · todo
+### `databases/embed-linked-views` · doing
 
 **Pourquoi** — Afficher dans une page une base qui vit ailleurs, avec
 des filtres propres à cet endroit. C'est ce qui permet à une page de
@@ -222,13 +222,35 @@ d'une base de tâches commune, sans rien dupliquer : les fiches restent
   niveaux (page, base). Une base zéro-connaissance ne pourra pas être
   filtrée côté serveur ; à revoir avec `access/enforce-encryption-tiers`
   (le modèle à quatre niveaux).
-- 🔴 L'étape éditeur touche le menu « / », l'affichage des bases dans
-  une page et le menu de bloc, que `platform/unify-item-menus` (un seul
-  menu d'élément partout) est en train de refondre. Elle attend que ce
-  ticket soit fusionné ; les étapes serveur peuvent partir avant.
 
 **Origine** — Revue produit du 10 septembre 2026 · dépend de
 `databases/nest-in-pages` et `databases/manage-named-views` (livrés)
+
+✅ Livré le 27 septembre 2026 : la commande « / Vue liée » et son
+sélecteur de bases (recherche par nom, bases rangées dans des pages
+comprises) ; la vue liée dans la page, avec le titre de la base
+d'origine précédé d'une flèche qui l'ouvre, une seule vue sans onglets,
+démarrant comme une copie de la première vue de la base ; ses réglages
+enregistrés sur elle seule par les éditeurs de la page, les fiches, le
+bouton « Nouveau » et les colonnes réservés aux éditeurs de la base ;
+rien du tout pour qui ne lit pas la base (même réponse qu'une vue qui
+n'existe pas, sur toutes les portes du serveur, temps réel compris) ;
+fiche créée dans la base et pré-remplie par les filtres sans ambiguïté,
+la même règle depuis les vues de la base elle-même ; message « Créée
+dans … masquée par les filtres de cette vue » avec un lien pour
+l'ouvrir ; corbeille, restauration et suppression définitive dans les
+deux sens ; page dupliquée avec ses propres vues liées ; vue collée
+dans une autre page ou dupliquée dans la même page : sa propre copie ;
+export Markdown en lien vers la base quand elle est exportée aussi ;
+historique de page. Une vue liée ne peut être ni partagée ni recevoir
+de droits en propre. Tests serveur et interface verts.
+
+**Reste** — Vérification au navigateur, sur ordinateur et en largeur
+téléphone (non faite). Invité d'un lien de partage : couvert par la
+règle serveur, pas testé de bout en bout. Deux personnes qui collent la
+même vue au même instant dans une page ouverte à deux peuvent laisser
+une copie orpheline (sans effet visible). Retirer le repère d'une vue
+liée de la page laisse la vue en base, comme pour une base imbriquée.
 
 #### Technical appendix (for implementation)
 
@@ -255,7 +277,7 @@ creation.
 
 **Migration.** No CHECK on `blocks.type` (`001_create_blocks.sql`), so
 the new type needs no DDL. Migration `035_linked_views.sql` (034 is taken by household
-invitations; renumber again if another branch takes 035) only adds:
+invitations) only adds:
 
 ```sql
 CREATE INDEX idx_blocks_linked_view_source
@@ -356,7 +378,6 @@ entry against the view it displays.
   parent, call `linked-view-copy` and rewrite the node id.
 - New-entry buttons pass `viewId`.
 - `pageHistory.ts`: `linked_view: '[Vue liée]'`.
-- Do not start this part before `platform/unify-item-menus` merges.
 
 **Tests that earn their place.** Page reader without source read gets
 404 on the linked view through REST, GraphQL (single and batched) and

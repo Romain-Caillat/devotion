@@ -96,7 +96,7 @@ describe('TableView on a phone (platform/adapt-mobile-layout)', () => {
     vi.mocked(createEntry).mockResolvedValue(entry('e-3', '', {}))
     renderTable()
     fireEvent.click(await screen.findByRole('button', { name: 'Create new entry' }))
-    await waitFor(() => expect(createEntry).toHaveBeenCalledWith('col-1'))
+    await waitFor(() => expect(createEntry).toHaveBeenCalledWith('col-1', {}, expect.any(String)))
     expect(await screen.findByText('Entry page')).toBeInTheDocument()
   })
 

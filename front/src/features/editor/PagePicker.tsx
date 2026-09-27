@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FileText } from 'lucide-react'
 import type { Block } from '@/lib/types'
@@ -9,9 +9,26 @@ interface PagePickerProps {
   position: { top: number; left: number }
   onSelect: (page: Block) => void
   onClose: () => void
+  /** Search field placeholder (default: pages). */
+  placeholder?: string
+  /** Shown when nothing matches (default: pages). */
+  emptyLabel?: string
+  /** Icon before each result (default: a page). */
+  icon?: ReactNode
+  /** Title shown for an untitled result. */
+  untitledLabel?: string
 }
 
-export function PagePicker({ pages, position, onSelect, onClose }: PagePickerProps) {
+export function PagePicker({
+  pages,
+  position,
+  onSelect,
+  onClose,
+  placeholder,
+  emptyLabel,
+  icon,
+  untitledLabel,
+}: PagePickerProps) {
   const [query, setQuery] = useState('')
   const { t } = useTranslation('editor')
   const [selectedIndex, setSelectedIndex] = useState(0)
@@ -19,7 +36,7 @@ export function PagePicker({ pages, position, onSelect, onClose }: PagePickerPro
   const containerRef = useRef<HTMLDivElement>(null)
 
   const filtered = pages.filter((p) => {
-    const title = blockTitle(p).toLowerCase()
+    const title = blockTitle(p, untitledLabel).toLowerCase()
     return title.includes(query.toLowerCase())
   })
 
@@ -75,15 +92,17 @@ export function PagePicker({ pages, position, onSelect, onClose }: PagePickerPro
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder={t('pagePicker.searchPlaceholder')}
+        placeholder={placeholder ?? t('pagePicker.searchPlaceholder')}
         className="w-full border-b border-border bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground"
       />
       <div className="max-h-48 overflow-y-auto p-1">
         {filtered.length === 0 ? (
-          <p className="px-2 py-3 text-center text-sm text-muted-foreground">{t('mention.noPages')}</p>
+          <p className="px-2 py-3 text-center text-sm text-muted-foreground">
+            {emptyLabel ?? t('mention.noPages')}
+          </p>
         ) : (
           filtered.map((page, i) => {
-            const title = blockTitle(page)
+            const title = blockTitle(page, untitledLabel)
             return (
               <button
                 key={page.id}
@@ -93,7 +112,7 @@ export function PagePicker({ pages, position, onSelect, onClose }: PagePickerPro
                   i === selectedIndex ? 'bg-accent text-accent-foreground' : 'hover:bg-muted'
                 }`}
               >
-                <FileText size={14} className="shrink-0 text-muted-foreground" />
+                {icon ?? <FileText size={14} className="shrink-0 text-muted-foreground" />}
                 <span className="truncate">{title}</span>
               </button>
             )

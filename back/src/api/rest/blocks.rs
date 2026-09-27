@@ -47,6 +47,7 @@ pub async fn get_block(
     Path(id): Path<Uuid>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, id).await?;
     access.read(id).await?;
     let block = block_service::get_block(&pool, id).await?;
     // Strip hidden links first: formulas read what the reader sees.
@@ -77,6 +78,7 @@ pub async fn update_block(
     access: Access,
     Json(body): Json<UpdateBlockBody>,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     let author = access.caller.subject_id;
     let base = body.base.and_then(|b| b.content);
@@ -99,6 +101,7 @@ pub async fn push_live_state(
     body: axum::body::Bytes,
 ) -> Result<impl IntoResponse, AppError> {
     let author = access.user_id()?;
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     crate::services::live_doc_service::LiveDocs::global()
         .push_update(&pool, id, &body, author)
@@ -111,6 +114,7 @@ pub async fn delete_block(
     Path(id): Path<Uuid>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     block_service::delete_block(&pool, id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -203,6 +207,7 @@ pub async fn restore_page(
     Path(id): Path<Uuid>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     let block = block_service::restore_page(&pool, id, &access.graph).await?;
     Ok(ok(access.hide_one(&pool, block).await?))
@@ -214,6 +219,7 @@ pub async fn permanent_delete_block(
     Path(id): Path<Uuid>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, id).await?;
     access.own(id).await?;
     let deleted = block_service::permanent_delete_block(&pool, id, &access.graph).await?;
     // access/build-audit-log — ids only: the journal must not keep the
@@ -236,6 +242,7 @@ pub async fn duplicate_page(
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
     let created_by = access.user_id()?;
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     let block = block_service::duplicate_page(&pool, id, created_by, &access.graph).await?;
     Ok(created(access.hide_one(&pool, block).await?))
@@ -248,8 +255,10 @@ pub async fn move_page(
     access: Access,
     Json(body): Json<MovePageBody>,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     if let Some(parent) = body.parent_id {
+        access.linked_view_gate(&pool, parent).await?;
         access.write(parent).await?;
     }
     let block =
@@ -304,10 +313,12 @@ pub async fn add_widget(
     access: Access,
     Json(body): Json<AddWidgetBody>,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, dashboard_id).await?;
     access.write(dashboard_id).await?;
     // A widget displays its source: pointing it at a database the
     // caller cannot read would leak that database on the dashboard.
     if let Some(source) = body.data_source_id {
+        access.linked_view_gate(&pool, source).await?;
         access.read(source).await?;
     }
     let block = widget_service::add_widget(
@@ -329,6 +340,7 @@ pub async fn patch_widget(
     access: Access,
     Json(body): Json<PatchWidgetBody>,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, dashboard_id).await?;
     access.write(dashboard_id).await?;
     // Map `serde_json::Value` → `Option<Option<Uuid>>` for dataSourceId.
     let parsed_source: Option<Option<Uuid>> = match body.data_source_id {
@@ -347,6 +359,7 @@ pub async fn patch_widget(
     };
 
     if let Some(Some(source)) = parsed_source {
+        access.linked_view_gate(&pool, source).await?;
         access.read(source).await?;
     }
     let block = widget_service::patch_widget(
@@ -368,6 +381,7 @@ pub async fn remove_widget(
     Path((dashboard_id, widget_id)): Path<(Uuid, Uuid)>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, dashboard_id).await?;
     access.write(dashboard_id).await?;
     widget_service::remove_widget(&pool, dashboard_id, widget_id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -406,6 +420,7 @@ pub async fn patch_layout(
     access: Access,
     Json(body): Json<PatchLayoutBody>,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, dashboard_id).await?;
     access.write(dashboard_id).await?;
     let patches = body
         .widgets

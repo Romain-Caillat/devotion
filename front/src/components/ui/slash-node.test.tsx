@@ -11,7 +11,7 @@ describe('slash menu — Database item', () => {
   it('is listed in the Pages group next to New sub-page and Link to page', () => {
     const pagesGroup = groups.find((g) => g.id === 'pages')
     const labels = pagesGroup?.items.map((i) => i.label)
-    expect(labels).toEqual(['New sub-page', 'Database', 'Link to page'])
+    expect(labels).toEqual(['New sub-page', 'Database', 'Linked view', 'Link to page'])
   })
 
   it('dispatches devotion:create-database with the editor on select', () => {
@@ -60,6 +60,8 @@ describe('slash menu — search', () => {
     ['synchro', 'Synced block'],
     ['modèle', 'Template button'],
     ['template', 'Template button'],
+    ['vue liée', 'Linked view'],
+    ['linked', 'Linked view'],
   ])('"%s" finds %s', (query, label) => {
     expect(search(query)).toContain(label)
   })

@@ -14,10 +14,8 @@ import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
 import { Clock, ChevronLeft, ChevronRight } from 'lucide-react'
 import {
-  createEntry,
   listFilteredCollectionEntries,
   updateEntryValues,
-  updateViewConfig,
 } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
@@ -33,6 +31,7 @@ import { layoutErrorMessage } from './layoutErrors'
 import { Skeleton } from '@/components/ui/skeleton'
 import { parseSchema, rollupSourceIds } from './schema'
 import { DatabaseHeader } from './DatabaseHeader'
+import { useCreateEntryInView, useViewSource } from './viewSource'
 import { ActiveFilterChips } from './ActiveFilterChips'
 import { PropertyEditor } from './PropertyEditor'
 import { DatePropertyPicker } from './DatePropertyPicker'
@@ -125,6 +124,10 @@ export function TimelineView({
     const parsed = parseViewConfig(viewBlock.properties)
     return { ...parsed, viewType: 'timeline' }
   })
+  // databases/embed-linked-views — where settings are saved and whether
+  // they may be; new entries go through the view (prefill, hidden hint).
+  const viewSource = useViewSource()
+  const createEntryInView = useCreateEntryInView(collection, viewBlock, viewConfig)
 
   const [entries, setEntries] = useState<Block[]>([])
   const [loadingEntries, setLoadingEntries] = useState(true)
@@ -239,7 +242,8 @@ export function TimelineView({
   useDebouncedEffect(
     () => {
       if (!localDirty.current) return
-      updateViewConfig(viewBlock.id, viewConfig)
+      if (!viewSource.canEditConfig) return
+      viewSource.saveConfig(viewBlock, viewConfig)
         .then((updated) => {
           onViewBlockChanged?.(updated)
           localDirty.current = false
@@ -250,7 +254,7 @@ export function TimelineView({
           })
         })
     },
-    [viewConfig, viewBlock, onViewBlockChanged],
+    [viewConfig, viewBlock, onViewBlockChanged, viewSource],
     400,
     { flushOnUnmount: true },
   )
@@ -521,7 +525,7 @@ export function TimelineView({
     // network round-trip rather than only after navigation (A6 fix).
     setAnnouncement(t('calendar.createdOn', { date: dateLabel }))
     try {
-      const created = await createEntry(collection.id, {
+      const created = await createEntryInView({
         values: { [dateAxisProperty.name]: snappedIso } satisfies EntryValues,
       })
       if (!mountedRef.current) {

@@ -388,18 +388,30 @@ pub async fn update_view_config(
         return Err(AppError::NotFound(format!("Block {view_id} not found")));
     }
     let schema = collection_service::parse_schema(&parent.properties)?;
+    let partial = config_partial(&schema, &new_config, &hidden_properties)?;
+    blocks::set_view_config(pool, view_id, partial).await
+}
 
-    validate_view_config(&schema, &new_config)?;
+/// Validate a view configuration against `schema` and build the partial
+/// written by `blocks::set_view_config` (strip-then-merge on the config
+/// keys). Shared by native views and linked views
+/// (databases/embed-linked-views), whose settings have the same shape.
+pub(crate) fn config_partial(
+    schema: &[Property],
+    new_config: &ViewConfig,
+    hidden_properties: &[String],
+) -> Result<Value, AppError> {
+    validate_view_config(schema, new_config)?;
     if hidden_properties.len() > MAX_HIDDEN_PROPERTIES {
         return Err(AppError::ValidationError(format!(
             "hiddenProperties exceeds {MAX_HIDDEN_PROPERTIES} entries"
         )));
     }
-    let hidden = canonical_hidden_properties(&schema, &hidden_properties);
+    let hidden = canonical_hidden_properties(schema, hidden_properties);
 
     // Serialize the new config — `skip_serializing_if` on the struct
     // ensures empty Vecs / None group-by are absent from the output.
-    let mut partial = serde_json::to_value(&new_config)
+    let mut partial = serde_json::to_value(new_config)
         .map_err(|e| AppError::internal("Failed to serialize view config", e))?;
 
     // `viewType` is serialized OUT when it's the default (Table) to keep
@@ -409,14 +421,112 @@ pub async fn update_view_config(
     if let Some(obj) = partial.as_object_mut() {
         obj.insert(
             "viewType".to_string(),
-            serde_json::Value::String(view_type_wire_str(new_config.view_type).to_string()),
+            Value::String(view_type_wire_str(new_config.view_type).to_string()),
         );
         if !hidden.is_empty() {
             obj.insert("hiddenProperties".to_string(), serde_json::json!(hidden));
         }
     }
+    Ok(partial)
+}
 
-    blocks::set_view_config(pool, view_id, partial).await
+/// The configuration keys of a stored view (`collection-view` or
+/// `linked-view`): presentation, filters, sorts, group-by and hidden
+/// columns, and nothing else (no `name`, no source id).
+pub(crate) const CONFIG_KEYS: &[&str] =
+    &["viewType", "filters", "sorts", "groupBy", "hiddenProperties"];
+
+/// Copy only the configuration keys of a stored view's properties.
+pub(crate) fn config_keys_of(properties: &Value) -> serde_json::Map<String, Value> {
+    let mut out = serde_json::Map::new();
+    if let Some(obj) = properties.as_object() {
+        for key in CONFIG_KEYS {
+            if let Some(v) = obj.get(*key)
+                && !v.is_null()
+            {
+                out.insert((*key).to_string(), v.clone());
+            }
+        }
+    }
+    out
+}
+
+/// Read the filter / sort / group-by configuration stored on a view.
+/// Lenient: a key that no longer parses reads as absent, so a stale
+/// stored config can never block creating an entry.
+pub(crate) fn stored_view_config(properties: &Value) -> ViewConfig {
+    let get = |key: &str| properties.get(key).cloned().unwrap_or(Value::Null);
+    ViewConfig {
+        view_type: serde_json::from_value(get("viewType")).unwrap_or_default(),
+        filters: serde_json::from_value(get("filters")).unwrap_or_default(),
+        sorts: serde_json::from_value(get("sorts")).unwrap_or_default(),
+        group_by: serde_json::from_value(get("groupBy")).unwrap_or_default(),
+    }
+}
+
+/// What a view's filters impose on a new entry without ambiguity
+/// (databases/embed-linked-views, "Créer une fiche depuis une vue"):
+/// `equals` on a text, number, date, checkbox, select or relation
+/// column; `contains_all` on a multi-select (every value); `contains_any`
+/// on a multi-select with exactly one value. Nothing else is guessed:
+/// other operators, computed columns, and a column targeted by more than
+/// one such filter (two `equals` cannot both hold) prefill nothing.
+///
+/// Returns the title (the first column lives in `properties.title`, not
+/// in `values`) and the values keyed by canonical column name.
+pub(crate) fn prefill_from_filters(
+    schema: &[Property],
+    filters: &[Filter],
+) -> (Option<String>, serde_json::Map<String, Value>) {
+    use devotion_shared::models::view::FilterOperator as Op;
+    let mut found: Vec<(usize, Value)> = Vec::new();
+    let mut count: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    for filter in filters {
+        let lower = filter.property.to_lowercase();
+        let Some(idx) = schema.iter().position(|p| p.name.to_lowercase() == lower) else {
+            continue;
+        };
+        let ty = schema[idx].property_type;
+        if ty.is_computed() {
+            continue;
+        }
+        let Some(value) = filter.value.clone() else { continue };
+        let prefill = match (filter.operator, ty) {
+            (
+                Op::Equals,
+                PropertyType::Text
+                | PropertyType::Number
+                | PropertyType::Date
+                | PropertyType::Boolean
+                | PropertyType::Select
+                | PropertyType::Relation,
+            ) => Some(value),
+            (Op::ContainsAll, PropertyType::MultiSelect) => {
+                value.as_array().filter(|a| !a.is_empty()).map(|_| value.clone())
+            }
+            (Op::ContainsAny, PropertyType::MultiSelect) => {
+                value.as_array().filter(|a| a.len() == 1).map(|_| value.clone())
+            }
+            _ => None,
+        };
+        if let Some(v) = prefill {
+            *count.entry(idx).or_default() += 1;
+            found.push((idx, v));
+        }
+    }
+    let mut title = None;
+    let mut values = serde_json::Map::new();
+    for (idx, value) in found {
+        if count.get(&idx) != Some(&1) {
+            continue;
+        }
+        if idx == 0 {
+            title = value.as_str().map(str::to_string);
+        } else {
+            values.insert(schema[idx].name.clone(), value);
+        }
+    }
+    (title, values)
 }
 
 /// Resolve hidden column names against the schema: canonical casing,

@@ -1,0 +1,26 @@
+{
+  "picker": {
+    "placeholder": "Search databases…",
+    "empty": "No databases found",
+    "untitled": "Untitled database"
+  },
+  "header": {
+    "openSource": "Open the database “{{title}}”",
+    "untitled": "Untitled database"
+  },
+  "view": {
+    "loading": "Loading the linked view",
+    "failed": "This linked view could not be shown",
+    "retry": "Retry"
+  },
+  "toast": {
+    "hiddenByFilters": "Created in “{{database}}”, hidden by this view's filters",
+    "open": "Open",
+    "createFailed": "Could not insert the linked view",
+    "copyFailed": "Could not copy the linked view into this page",
+    "saveFailed": "Could not save the view's settings"
+  },
+  "history": {
+    "placeholder": "[Linked view]"
+  }
+}

@@ -72,7 +72,28 @@ fn permission_graph_from_ctx<'a>(
 async fn read_gate_single(ctx: &Context<'_>, block_id: Uuid) -> async_graphql::Result<()> {
     let caller = require_caller(ctx)?;
     let graph = permission_graph_from_ctx(ctx)?;
+    let pool = ctx.data::<PgPool>()?;
+    // databases/embed-linked-views — a linked view also takes reading
+    // its source; checked first so both denials are the same 404.
+    crate::services::linked_view_service::ensure_readable_id(pool, graph.as_ref(), caller, block_id)
+        .await
+        .map_err(app_error_to_gql)?;
     permission_service::ensure_can_read(graph.as_ref(), caller, block_id)
+        .await
+        .map_err(app_error_to_gql)
+}
+
+/// databases/embed-linked-views — drop the linked views whose source the
+/// caller cannot read (or whose source is in the trash) from a list of
+/// rows, before they are returned.
+async fn retain_readable_linked_views(
+    ctx: &Context<'_>,
+    rows: Vec<blocks::BlockRow>,
+) -> async_graphql::Result<Vec<blocks::BlockRow>> {
+    let pool = ctx.data::<PgPool>()?;
+    let caller = require_caller(ctx)?;
+    let graph = permission_graph_from_ctx(ctx)?;
+    crate::services::linked_view_service::retain_readable(pool, graph.as_ref(), caller, rows)
         .await
         .map_err(app_error_to_gql)
 }
@@ -157,6 +178,14 @@ impl From<blocks::BlockRow> for BlockObject {
             updated_at: row.updated_at.to_rfc3339(),
         }
     }
+}
+
+/// databases/embed-linked-views — `linkedView(id)`.
+#[derive(SimpleObject, Clone)]
+#[graphql(rename_fields = "camelCase")]
+pub struct LinkedViewObject {
+    pub view: BlockObject,
+    pub source: BlockObject,
 }
 
 pub struct QueryRoot;
@@ -372,6 +401,32 @@ impl QueryRoot {
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
+    /// databases/embed-linked-views — a linked view and the database it
+    /// shows. NOT_FOUND unless the caller can read the page AND the
+    /// source (alive), exactly like a block that never existed. Entries
+    /// come from `collectionEntries(source.id, …)` as for any view.
+    async fn linked_view(&self, ctx: &Context<'_>, id: ID) -> async_graphql::Result<LinkedViewObject> {
+        let pool = ctx.data::<PgPool>()?;
+        let uuid = id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid block ID"))?;
+        read_gate_single(ctx, uuid).await?;
+        let caller = require_caller(ctx)?;
+        let graph = permission_graph_from_ctx(ctx)?;
+        let (view, source) = crate::services::linked_view_service::load_readable(
+            pool,
+            graph.as_ref(),
+            caller,
+            uuid,
+        )
+        .await
+        .map_err(app_error_to_gql)?;
+        Ok(LinkedViewObject {
+            view: view.into(),
+            source: source.into(),
+        })
+    }
+
     /// Story 2.10 — batched id-resolver for Relation chip titles.
     ///
     /// One round-trip per visible-relation-set change in TableView.
@@ -405,6 +460,7 @@ impl QueryRoot {
         let rows = crate::db::blocks::list_blocks_by_ids(pool, &uuids)
             .await
             .map_err(app_error_to_gql)?;
+        let rows = retain_readable_linked_views(ctx, rows).await?;
         let rows = hide_unreadable(ctx, rows).await?;
         let blocks: Vec<BlockObject> = rows.into_iter().map(Into::into).collect();
         read_filter_blocks(ctx, blocks).await
@@ -464,6 +520,9 @@ impl QueryRoot {
         let uuid = object_id
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid object ID"))?;
+        crate::services::linked_view_service::refuse_as_share_target(pool, uuid)
+            .await
+            .map_err(app_error_to_gql)?;
         let rows: Vec<PermissionRow> =
             permission_service::list_by_object(pool, graph.as_ref(), caller.subject_id, uuid)
                 .await
@@ -485,6 +544,14 @@ impl QueryRoot {
         let uuid = block_id
             .parse::<Uuid>()
             .map_err(|_| async_graphql::Error::new("Invalid block ID"))?;
+        // databases/embed-linked-views — no role on a linked view the
+        // caller cannot see (its source unreadable or in the trash).
+        let pool = ctx.data::<PgPool>()?;
+        match crate::services::linked_view_service::ensure_readable_id(pool, graph.as_ref(), caller, uuid).await {
+            Ok(()) => {}
+            Err(crate::error::AppError::NotFound(_)) => return Ok("none".to_string()),
+            Err(e) => return Err(app_error_to_gql(e)),
+        }
         let role = graph.effective_relation(caller.subject_id, uuid).await;
         Ok(role
             .map(|r| r.as_wire_str().to_string())
@@ -789,6 +856,15 @@ impl SubscriptionRoot {
                             break;
                         }
                     }
+                }
+                // databases/embed-linked-views — an event on a linked
+                // view reaches only those who can read its source too.
+                if allowed && event.block_type == crate::services::linked_view_service::WIRE {
+                    allowed = crate::services::linked_view_service::ensure_readable_id(
+                        &pool, &graph, &caller, block_id,
+                    )
+                    .await
+                    .is_ok();
                 }
                 if allowed {
                     Step::Deliver(BlockChangeEventObject::from(event))

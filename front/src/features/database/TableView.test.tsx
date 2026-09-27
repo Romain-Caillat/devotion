@@ -350,7 +350,7 @@ describe('TableView', () => {
       expect(createEntry).toHaveBeenCalledWith(collection.id, {
         title: 'Rent',
         values: undefined,
-      }),
+      }, expect.any(String)),
     )
 
     // After a successful create, a fresh inline row is re-offered (AC2).

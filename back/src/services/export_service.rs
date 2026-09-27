@@ -131,6 +131,13 @@ pub async fn export_owned(
 
     let mut tree = Tree::build(owned);
     tree.computed = computed_cells(pool, viewer, &tree).await?;
+    let page_ids: Vec<Uuid> = tree
+        .nodes
+        .iter()
+        .filter(|n| matches!(n.kind, Kind::Page | Kind::Entry))
+        .map(|n| n.row.id)
+        .collect();
+    tree.linked = crate::services::linked_view_service::sources_of_hosted(pool, &page_ids).await?;
 
     // Uploads referenced by exported content.
     let mut file_ids = Vec::new();
@@ -370,6 +377,10 @@ struct Tree {
     files: HashMap<Uuid, Vec<String>>,
     /// Formula and rollup values per entry, keyed by column name.
     computed: HashMap<Uuid, serde_json::Map<String, Value>>,
+    /// databases/embed-linked-views — linked view id → its source, for
+    /// the linked views hosted by exported pages. A linked view renders
+    /// as a link to its source, when the source is exported too.
+    linked: HashMap<Uuid, Uuid>,
 }
 
 /// Formula and rollup values of every exported entry, for `viewer`.
@@ -454,7 +465,13 @@ impl Tree {
             }
         }
 
-        let mut tree = Tree { nodes, index, files: HashMap::new(), computed: HashMap::new() };
+        let mut tree = Tree {
+            nodes,
+            index,
+            files: HashMap::new(),
+            computed: HashMap::new(),
+            linked: HashMap::new(),
+        };
         let mut visited = vec![false; tree.nodes.len()];
         let mut root_names: HashSet<String> =
             [FILES_DIR, "readme", RAW_JSON.trim_end_matches(".json")].iter().map(|s| s.to_string()).collect();
@@ -573,6 +590,7 @@ impl Tree {
     /// Where a link to `id` should point: the node's own file, or for an
     /// entry without one, its database's CSV.
     fn target_path(&self, id: Uuid) -> Option<(String, &Vec<String>)> {
+        let id = self.linked.get(&id).copied().unwrap_or(id);
         let node = &self.nodes[*self.index.get(&id)?];
         if let Some(path) = &node.file {
             return Some((title_of(&node.row, "Untitled"), path));
@@ -819,7 +837,7 @@ mod tests {
 
     #[test]
     fn links_percent_encode_and_climb_out_of_the_folder() {
-        let tree = Tree { nodes: Vec::new(), index: HashMap::new(), files: HashMap::new(), computed: HashMap::new() };
+        let tree = Tree { nodes: Vec::new(), index: HashMap::new(), files: HashMap::new(), computed: HashMap::new(), linked: HashMap::new() };
         let dir = vec!["Home".to_string(), "Sub".to_string()];
         let links = Links { tree: &tree, from_dir: &dir };
         assert_eq!(links.relative(&["files".into(), "my photo (1).png".into()]), "../../files/my%20photo%20%281%29.png");

@@ -51,6 +51,7 @@ pub async fn create_database(
     let created_by = access.user_id()?;
     let parent_id = body.and_then(|Json(b)| b.parent_id);
     if let Some(parent) = parent_id {
+        access.linked_view_gate(&pool, parent).await?;
         access.write(parent).await?;
     }
     let block = collection_service::create_database(&pool, created_by, &access.graph, parent_id).await?;
@@ -267,16 +268,21 @@ pub async fn add_property(
     body: Result<Json<AddPropertyBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     // A relation points at its target database: one the caller cannot
     // read answers exactly like one that does not exist.
     let target_readable = match body.target_collection_id {
-        Some(target) => access.read(target).await.is_ok(),
+        Some(target) => {
+            access.linked_view_gate(&pool, target).await.is_ok()
+                && access.read(target).await.is_ok()
+        }
         None => true,
     };
     // A rollup reads another database: the caller must be able to read
     // it, and an unreadable one is as absent as a missing one (404).
     if let Some(cfg) = &body.rollup {
+        access.linked_view_gate(&pool, cfg.source_collection_id).await?;
         access.read(cfg.source_collection_id).await?;
     }
     let (semantic_tags, decorators, behavioral_tags) =
@@ -320,8 +326,10 @@ pub async fn update_property_calculation(
     body: Result<Json<UpdatePropertyCalculationBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     if let Some(cfg) = &body.rollup {
+        access.linked_view_gate(&pool, cfg.source_collection_id).await?;
         access.read(cfg.source_collection_id).await?;
     }
     let block = collection_service::update_property_calculation(
@@ -349,6 +357,7 @@ pub async fn update_property_tags(
     body: Result<Json<UpdatePropertyTagsBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     let (semantic_tags, decorators, behavioral_tags) =
         parse_all_tags(&body.semantic_tags, &body.decorators, &body.behavioral_tags)?;
@@ -382,6 +391,7 @@ pub async fn update_property_options(
     body: Result<Json<UpdatePropertyOptionsBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     let options: Vec<SelectOption> = body
         .options
@@ -420,6 +430,12 @@ pub struct CreateEntryBody {
     /// absent from the persisted JSONB.
     #[serde(default)]
     pub values: serde_json::Map<String, serde_json::Value>,
+    /// databases/embed-linked-views — the view the entry is created
+    /// from (a view of this database, or a linked view of it): its
+    /// filters prefill what they impose without ambiguity. Anything
+    /// else, or a view the caller cannot read, is 404.
+    #[serde(default)]
+    pub view_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -446,12 +462,27 @@ pub async fn create_entry(
     body: Result<Json<CreateEntryBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.linked_view_gate(&pool, collection_id).await?;
     access.write(collection_id).await?;
-    let block = collection_service::create_entry(
+    let filters = match body.view_id {
+        Some(view_id) => {
+            crate::services::linked_view_service::filters_for_new_entry(
+                &pool,
+                &access.graph,
+                &access.caller,
+                collection_id,
+                view_id,
+            )
+            .await?
+        }
+        None => Vec::new(),
+    };
+    let block = collection_service::create_entry_in_view(
         &pool,
         collection_id,
         body.title,
         body.values,
+        &filters,
         &access.graph,
     )
     .await?;
@@ -475,6 +506,7 @@ pub async fn update_entry_values(
     body: Result<Json<UpdateEntryValuesBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.linked_view_gate(&pool, entry_id).await?;
     access.write(entry_id).await?;
     let author = access.caller.subject_id;
     let block =
@@ -530,6 +562,7 @@ pub async fn update_view_config(
     body: Result<Json<UpdateViewConfigBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.linked_view_gate(&pool, view_id).await?;
     access.write(view_id).await?;
     let config = ViewConfig {
         view_type: body.view_type,
@@ -561,6 +594,7 @@ pub async fn create_view(
     body: Result<Json<CreateViewBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.linked_view_gate(&pool, collection_id).await?;
     access.write(collection_id).await?;
     let block = view_service::create_view(
         &pool,
@@ -587,6 +621,7 @@ pub async fn rename_view(
     body: Result<Json<RenameViewBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.linked_view_gate(&pool, view_id).await?;
     access.write(view_id).await?;
     let block = view_service::rename_view(&pool, view_id, &body.name).await?;
     Ok(ok(block))
@@ -599,6 +634,7 @@ pub async fn duplicate_view(
     Path(view_id): Path<Uuid>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, view_id).await?;
     access.write(view_id).await?;
     let block = view_service::duplicate_view(&pool, &access.graph, view_id).await?;
     Ok(created(block))
@@ -611,6 +647,7 @@ pub async fn delete_view(
     Path(view_id): Path<Uuid>,
     access: Access,
 ) -> Result<impl IntoResponse, AppError> {
+    access.linked_view_gate(&pool, view_id).await?;
     access.write(view_id).await?;
     view_service::delete_view(&pool, view_id).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
@@ -632,6 +669,7 @@ pub async fn reorder_views(
     body: Result<Json<ReorderViewsBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.linked_view_gate(&pool, collection_id).await?;
     access.write(collection_id).await?;
     let views = view_service::reorder_views(&pool, collection_id, &body.view_ids).await?;
     Ok(ok(views))
@@ -657,6 +695,7 @@ pub async fn update_active_view(
     body: Result<Json<UpdateActiveViewBody>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.linked_view_gate(&pool, collection_id).await?;
     access.write(collection_id).await?;
     let block =
         view_service::set_active_view(&pool, collection_id, body.active_view_id).await?;

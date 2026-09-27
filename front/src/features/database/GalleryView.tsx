@@ -4,9 +4,7 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { Plus } from 'lucide-react'
 import {
-  createEntry,
   listFilteredCollectionEntries,
-  updateViewConfig,
 } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
@@ -22,6 +20,7 @@ import { layoutErrorMessage } from './layoutErrors'
 import { Skeleton } from '@/components/ui/skeleton'
 import { parseSchema, rollupSourceIds } from './schema'
 import { DatabaseHeader } from './DatabaseHeader'
+import { useCreateEntryInView, useViewSource } from './viewSource'
 import { ActiveFilterChips } from './ActiveFilterChips'
 import { GalleryCard } from './GalleryCard'
 import { useEntryActions } from './useEntryActions'
@@ -108,6 +107,10 @@ export function GalleryView({
     const parsed = parseViewConfig(viewBlock.properties)
     return { ...parsed, viewType: 'gallery' }
   })
+  // databases/embed-linked-views — where settings are saved and whether
+  // they may be; new entries go through the view (prefill, hidden hint).
+  const viewSource = useViewSource()
+  const createEntryInView = useCreateEntryInView(collection, viewBlock, viewConfig)
 
   const [entries, setEntries] = useState<Block[]>([])
   const [loadingEntries, setLoadingEntries] = useState(true)
@@ -214,7 +217,8 @@ export function GalleryView({
   useDebouncedEffect(
     () => {
       if (!localDirty.current) return
-      updateViewConfig(viewBlock.id, viewConfig)
+      if (!viewSource.canEditConfig) return
+      viewSource.saveConfig(viewBlock, viewConfig)
         .then((updated) => {
           onViewBlockChanged?.(updated)
           localDirty.current = false
@@ -225,7 +229,7 @@ export function GalleryView({
           })
         })
     },
-    [viewConfig, viewBlock, onViewBlockChanged],
+    [viewConfig, viewBlock, onViewBlockChanged, viewSource],
     400,
     { flushOnUnmount: true },
   )
@@ -342,7 +346,7 @@ export function GalleryView({
     if (isCreating) return
     setIsCreating(true)
     try {
-      const created = await createEntry(collection.id)
+      const created = await createEntryInView()
       if (!mountedRef.current) return
       // Announce only AFTER the entry was actually created (Task 9.4 —
       // "RIGHT BEFORE navigate"). A pre-await announcement would

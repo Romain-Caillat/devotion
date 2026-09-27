@@ -540,7 +540,7 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
           open={shareOpen}
           onOpenChange={setShareOpen}
           objectId={id}
-          objectKindLabel={t('shareKind')}
+          objectKindLabel="view"
         />
       )}
     </div>

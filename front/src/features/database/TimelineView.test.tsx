@@ -632,7 +632,7 @@ describe('TimelineView on a phone', () => {
     await waitFor(() =>
       expect(createEntry).toHaveBeenCalledWith('collection-uuid-1', {
         values: { Due: '2026-04-15T00:00:00Z' },
-      }),
+      }, expect.any(String)),
     )
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/page/new-entry-1'))
   })

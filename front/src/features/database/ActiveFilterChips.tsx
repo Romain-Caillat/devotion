@@ -2,6 +2,7 @@ import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { operatorTakesValue, type Filter } from '@/lib/types'
 import { filterOperatorLabel } from './labels'
+import { useViewSource } from './viewSource'
 
 interface ActiveFilterChipsProps {
   filters: Filter[]
@@ -16,6 +17,9 @@ interface ActiveFilterChipsProps {
  */
 export function ActiveFilterChips({ filters, onRemove }: ActiveFilterChipsProps) {
   const { t } = useTranslation('database')
+  // databases/embed-linked-views — a reader who may not change the
+  // view's settings sees its filters, without a way to remove them.
+  const { canEditConfig } = useViewSource()
   if (filters.length === 0) return null
 
   return (
@@ -36,6 +40,16 @@ export function ActiveFilterChips({ filters, onRemove }: ActiveFilterChipsProps)
         const ariaText = valueLabel
           ? t('filter.removeWithValueAriaLabel', vars)
           : t('filter.removeAriaLabel', vars)
+        if (!canEditConfig) {
+          return (
+            <span
+              key={idx}
+              className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs text-foreground"
+            >
+              {displayText}
+            </span>
+          )
+        }
         return (
           <button
             key={idx}

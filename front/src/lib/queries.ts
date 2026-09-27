@@ -54,6 +54,43 @@ export const COLLECTION_ENTRIES_QUERY = gql`
   }
 `
 
+/** databases/embed-linked-views — a linked view and the database it
+ *  shows. NOT_FOUND unless the reader can read the page and the source. */
+export const LINKED_VIEW_QUERY = gql`
+  query LinkedView($id: ID!) {
+    linkedView(id: $id) {
+      view {
+        id
+        type
+        parentId
+        sortOrder
+        version
+        properties
+        encryptionTier
+        alive
+        createdBy
+        updatedBy
+        createdAt
+        updatedAt
+      }
+      source {
+        id
+        type
+        parentId
+        sortOrder
+        version
+        properties
+        encryptionTier
+        alive
+        createdBy
+        updatedBy
+        createdAt
+        updatedAt
+      }
+    }
+  }
+`
+
 /**
  * Every view of a collection, in tab order (lazy default "Table" view
  * when there is none).
