@@ -211,7 +211,10 @@ fn device_cookie(req: &Request) -> Option<String> {
 ///   is how one gets an identity in the first place; so is asking a
 ///   trusted device to let this one in, and collecting the answer with
 ///   the request's secret, and redeeming a recovery link minted on the
-///   server's command line (access/sign-in-without-password);
+///   server's command line (access/sign-in-without-password); and
+///   joining the household with an invitation code the administrator
+///   handed over, then collecting the approval with the request's
+///   secret (access/manage-household);
 /// - health probes;
 /// - first-start setup (`platform/deploy-self-hosted`): no account
 ///   exists yet, so nobody can hold an identity; the one-time setup
@@ -236,7 +239,10 @@ fn is_public(method: &axum::http::Method, path: &str) -> bool {
             | "/api/auth/device-requests"
             | "/api/auth/device-requests/collect"
             | "/api/auth/recover/options"
-            | "/api/auth/recover",
+            | "/api/auth/recover"
+            | "/api/auth/join/options"
+            | "/api/auth/join"
+            | "/api/auth/join/collect",
         ) => true,
         (&Method::POST, "/api/devices/pair" | "/api/devices/unpair") => true,
         (&Method::GET, "/api/health" | "/api/ready") => true,

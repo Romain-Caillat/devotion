@@ -60,10 +60,19 @@ pub enum AuditEvent {
     /// the server's command line, then redeemed.
     RecoveryLinkIssued,
     RecoveryLinkUsed,
+    /// access/manage-household — the administrator adds a person, who
+    /// asks to join from their own device, and is let in or turned
+    /// away; a member is removed.
+    MemberInvited,
+    MemberInvitationRevoked,
+    MemberJoinRequested,
+    MemberApproved,
+    MemberJoinDenied,
+    MemberRemoved,
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 26] = [
+    pub const ALL: [AuditEvent; 32] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -90,6 +99,12 @@ impl AuditEvent {
         Self::DeviceRequestDenied,
         Self::RecoveryLinkIssued,
         Self::RecoveryLinkUsed,
+        Self::MemberInvited,
+        Self::MemberInvitationRevoked,
+        Self::MemberJoinRequested,
+        Self::MemberApproved,
+        Self::MemberJoinDenied,
+        Self::MemberRemoved,
     ];
 
     pub fn as_wire_str(self) -> &'static str {
@@ -120,6 +135,12 @@ impl AuditEvent {
             Self::DeviceRequestDenied => "device_request_denied",
             Self::RecoveryLinkIssued => "recovery_link_issued",
             Self::RecoveryLinkUsed => "recovery_link_used",
+            Self::MemberInvited => "member_invited",
+            Self::MemberInvitationRevoked => "member_invitation_revoked",
+            Self::MemberJoinRequested => "member_join_requested",
+            Self::MemberApproved => "member_approved",
+            Self::MemberJoinDenied => "member_join_denied",
+            Self::MemberRemoved => "member_removed",
         }
     }
 
@@ -140,7 +161,13 @@ impl AuditEvent {
             Self::PermissionGranted
             | Self::PermissionRevoked
             | Self::GroupMemberAdded
-            | Self::GroupMemberRemoved => "permissions",
+            | Self::GroupMemberRemoved
+            | Self::MemberInvited
+            | Self::MemberInvitationRevoked
+            | Self::MemberJoinRequested
+            | Self::MemberApproved
+            | Self::MemberJoinDenied
+            | Self::MemberRemoved => "permissions",
             Self::ShareLinkCreated | Self::ShareLinkRevoked | Self::ShareLinkOpened => "sharing",
             Self::DataExported | Self::PermanentlyDeleted => "data",
             Self::BackupRestored | Self::AuditPurged => "system",

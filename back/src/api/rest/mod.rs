@@ -14,6 +14,7 @@ pub mod global_query;
 pub mod global_views;
 pub mod health;
 pub mod history;
+pub mod household;
 pub mod import;
 pub mod passkeys;
 pub mod permissions;
