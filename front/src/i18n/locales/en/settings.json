@@ -4,7 +4,8 @@
     "account": "Account",
     "data": "Data",
     "calendars": "Calendars",
-    "security": "Security"
+    "security": "Security",
+    "developer": "Developer"
   },
   "sections": {
     "passkeys": "Passkeys",
@@ -16,7 +17,8 @@
     "searchIndex": "Search index",
     "calendarApps": "Calendar apps",
     "auditLog": "Audit log",
-    "theme": "Appearance"
+    "theme": "Appearance",
+    "debugMode": "Debug mode"
   },
   "auditLog": {
     "intro": "Every sign-in, share, permission change and deletion, with who did it and when.",

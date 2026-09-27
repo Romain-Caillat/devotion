@@ -2422,3 +2422,38 @@ export function listExternalEvents(from: string, to: string): Promise<ExternalEv
     `/external-calendars/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
   )
 }
+
+// =====================================================================
+// platform/report-ui-feedback — a report from the debug picker, stored
+// by the server apart from pages (docs/debug-reports.md).
+// =====================================================================
+
+export interface DebugReportPayload {
+  prompt: string
+  elements: {
+    tag: string
+    id?: string
+    classes: string[]
+    text: string
+    path: string
+    components: string[]
+    rect: { x: number; y: number; width: number; height: number }
+    html: string
+  }[]
+  context: {
+    url: string
+    route: string
+    pageId?: string
+    viewport: { width: number; height: number; devicePixelRatio: number }
+    userAgent: string
+    appVersion?: string
+    commit?: string
+    theme?: string
+    language?: string
+    console: { level: string; message: string; at: string }[]
+  }
+}
+
+export function sendDebugReport(report: DebugReportPayload): Promise<{ id: string }> {
+  return request<{ id: string }>('/debug-reports', { method: 'POST', body: { ...report } })
+}

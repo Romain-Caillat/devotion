@@ -1,0 +1,31 @@
+{
+  "button": "Debug",
+  "settings": {
+    "label": "Afficher le bouton Debug dans la barre latérale",
+    "hint": "Retenu sur cet appareil. Le bouton sert à désigner un élément de l'écran et à écrire ce qui doit changer ; le signalement est rangé par le serveur, hors de vos pages."
+  },
+  "picker": {
+    "hint": "Cliquez sur un élément pour le choisir. Échap pour annuler."
+  },
+  "card": {
+    "title": "Signalement",
+    "move": "Déplacer la carte",
+    "remove": "Retirer {{name}}",
+    "text": "« {{text}} »",
+    "addElement": "Ajouter un élément",
+    "picking": "Choisissez un élément…",
+    "promptLabel": "Ce qui ne va pas, ce qu'il faut changer",
+    "promptPlaceholder": "Par exemple : ce bouton est coupé sur téléphone, il devrait passer à la ligne.",
+    "attached_one": "Joints d'office : l'écran, la taille de la fenêtre, l'appareil et {{count}} erreur récente de la console.",
+    "attached_many": "Joints d'office : l'écran, la taille de la fenêtre, l'appareil et {{count}} erreurs récentes de la console.",
+    "attached_other": "Joints d'office : l'écran, la taille de la fenêtre, l'appareil et {{count}} erreurs récentes de la console.",
+    "cancel": "Annuler",
+    "send": "Envoyer",
+    "sending": "Envoi…",
+    "sent": "Signalement envoyé",
+    "failed": "L'envoi du signalement a échoué"
+  },
+  "errors": {
+    "TOO_MANY_ATTEMPTS": "Trop de signalements envoyés d'un coup. Réessayez dans quelques minutes."
+  }
+}

@@ -17,6 +17,7 @@ import { CalendarAppsPanel } from '@/features/calendar-apps/CalendarAppsPanel'
 import { LanguagePicker } from '@/components/LanguagePicker'
 import { ThemePicker } from '@/components/ThemePicker'
 import { HouseholdPanel } from '@/features/household/HouseholdPanel'
+import { DebugModeToggle } from '@/features/debug/DebugModeToggle'
 
 interface Section {
   id: string
@@ -104,6 +105,11 @@ export function SettingsView({ pages }: { pages: Block[] }) {
       ],
     })
   }
+  // platform/report-ui-feedback — the Debug button, per device.
+  groups.push({
+    title: t('groups.developer'),
+    sections: [{ id: 'debug-mode', title: t('sections.debugMode'), render: () => <DebugModeToggle /> }],
+  })
   const sectionIds = groups.flatMap((g) => g.sections.map((s) => s.id)).join(',')
 
   const scrollTo = useCallback((id: string, smooth: boolean) => {

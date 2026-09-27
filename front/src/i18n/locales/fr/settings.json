@@ -4,7 +4,8 @@
     "account": "Compte",
     "data": "Données",
     "calendars": "Agendas",
-    "security": "Sécurité"
+    "security": "Sécurité",
+    "developer": "Développeur"
   },
   "sections": {
     "passkeys": "Clés d'accès",
@@ -16,7 +17,8 @@
     "searchIndex": "Index de recherche",
     "calendarApps": "Applis d'agenda",
     "auditLog": "Journal d'activité",
-    "theme": "Apparence"
+    "theme": "Apparence",
+    "debugMode": "Mode debug"
   },
   "auditLog": {
     "intro": "Chaque connexion, partage, changement de droits et suppression, avec qui l'a fait et quand.",
