@@ -434,7 +434,7 @@ export function DatabaseView({
   }
 
   return (
-    <div role="tabpanel" aria-label="Database view" className="flex flex-1 flex-col">
+    <div role="tabpanel" aria-label="Database view" className="flex min-w-0 flex-1 flex-col">
       {/* `nest-in-pages` — no Share trigger inline; the surface has no page
           chrome at all when embedded. Sharing stays a full-page action. */}
       {!embedded && canShare && id && (
