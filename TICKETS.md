@@ -430,13 +430,33 @@ un appareil de confiance où Devotion est ouvert.
 **Origine** — Décision du propriétaire, 26 sept. 2026, qui remplace la
 limitation des essais de mot de passe comme défense principale.
 
-### `access/manage-household` · en cours (serveur fait, écran restant)
+### `access/manage-household` · en cours (serveur et écran faits, journal restant)
 
 **État** — Serveur livré et testé (27 sept. 2026) : ajout d'une
 personne, entrée depuis son propre appareil avec sa clé d'accès,
 autorisation par l'administrateur (numéro tapé puis Face ID / YubiKey),
-retrait d'un membre qui coupe tout. **Reste l'écran « Foyer »** et les
-libellés des nouvelles lignes du journal côté application.
+retrait d'un membre qui coupe tout.
+
+Écran livré (27 sept. 2026) : dans Réglages, section « Foyer » (sous
+Compte). Tout membre y voit les membres (nom, e-mail, administrateur,
+date d'arrivée). L'administrateur ajoute une personne et reçoit le
+lien à lui envoyer (bouton copier, montré une seule fois), voit les
+invitations en cours et les retire, laisse entrer une personne en
+tapant le numéro affiché sur son appareil puis Face ID / YubiKey (la
+liste se rafraîchit toute seule pendant qu'il attend), et retire un
+membre après une confirmation qui dit ce qui tombe et ce qui lui
+revient. Page publique `/join` : la personne crée sa clé d'accès, voit
+son numéro, attend, puis arrive connectée ; recharger la page pendant
+l'attente retrouve le numéro. Textes en français et en anglais.
+
+**Reste** :
+- les libellés des six lignes `member_*` dans le journal d'audit (le
+  journal affiche encore le nom brut de l'événement ; il est lui-même
+  en anglais codé en dur, donc à faire avec sa traduction) ;
+- pas de QR code pour le lien : aucun composant QR dans le projet,
+  et pas de dépendance ajoutée pour ça ;
+- 🔴 NON MESURÉ de bout en bout dans un vrai navigateur avec deux
+  appareils et de vraies clés d'accès (tests automatiques seulement).
 
 **Pourquoi** — Seul l'administrateur peut ajouter ou retirer un membre
 du foyer, et seulement en appelant le serveur à la main.
