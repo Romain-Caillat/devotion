@@ -241,6 +241,12 @@ bytes. Three rules follow, each silent when broken:
   entries must pass there too. No signed URL for an encrypted file.
 - A path that writes a cell back from a reader that only saw the preview
   (CardDAV) must skip protected cells, or it overwrites the ciphertext.
+  Client side too: views place a protected cell by its hint
+  (`lib/crypto/protect.ts::cellClearValue`), and a drag or reschedule
+  of a protected date is ignored, since it would write the date in clear.
+- A protected attachment's page node keeps the hint as `name` and the
+  public header as `encryption`; the real name lives only inside the
+  ciphertext. The page body is ordinary data.
 - A passkey copy is bound to the passkey that signed the `manage_keys`
   step-up, never to an id in the body. The last copy of a level's newest
   key is never deleted, directly or through its passkey.
@@ -594,9 +600,9 @@ Cross-cutting work consciously postponed, with the reason. These are
   cursor. GraphQL collection entries and household-sized admin lists
   (devices, users, permissions, share tokens, app passwords) are still
   unbounded.
-- **Encryption levels** — key management and the server data model are
-  built (see "Protected values" above); the protection choice, unlock
-  and recovery screens are not. The per-block `encryption_tier` column
+- **Encryption levels** — key management, the server data model and
+  the protection, unlock and copy screens are built (see "Protected
+  values" above); the recovery card screens are not. The per-block `encryption_tier` column
   predates the decision, is read by nothing, and is still to be removed
   (`access/enforce-encryption-tiers`).
 - **Accessibility auditing** — no axe-core in the suite. Adding the

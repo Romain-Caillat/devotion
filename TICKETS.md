@@ -770,9 +770,49 @@ données du serveur).
   corbeille) et interface (vecteurs publiés, formats, session, absence
   de PRF, presse-papiers) verts.
 
-**Reste** — Les écrans : choix de protection par champ et par fichier
-avec l'indice, déverrouillage, copie, carte papier imprimée et vérifiée
-(étapes 2 à 5). La copie de la clé Secret derrière la biométrie propre
+✅ Livré le 27 septembre 2026, sur une seconde branche : les écrans des
+étapes 2 à 4 (choix de protection, déverrouillage, aperçu et copie).
+- **Un champ protégé s'affiche masqué** avec son indice (« 🔒 FR76 ••••
+  0189 ») et trois boutons toujours visibles : Afficher, Copier,
+  Modifier. Afficher et Copier demandent la passkey quand le niveau est
+  verrouillé ; une seule demande suffit pour plusieurs champs. Une
+  valeur affichée se remasque dès que le niveau se referme.
+- **Dans le navigateur**, un champ YubiKey propose « Ouvrir dans
+  l'application » au lieu de s'ouvrir ; dans l'application installée,
+  il s'ouvre avec la YubiKey.
+- **Protéger une valeur seule** : clic droit, appui long ou Maj+F10 sur
+  le nom du champ, en haut de la fiche, puis « Protéger ce champ… » :
+  niveau, valeur, indice. La valeur est chiffrée sur l'appareil avant
+  l'envoi, et la fenêtre prévient que l'ancienne valeur lisible quitte
+  l'historique et la corbeille mais reste dans les sauvegardes déjà
+  faites.
+- **Protéger une colonne entière** depuis l'éditeur de propriété
+  (Texte, Nombre, Date) : une étape à part, confirmée, avec le même
+  avertissement et un compteur ; chaque valeur est chiffrée sur
+  l'appareil, puis la colonne refuse les valeurs lisibles. Une colonne
+  Texte peut garder ses 4 derniers caractères comme indice ; une
+  colonne Nombre ou Date n'en garde aucun, puisque l'indice serait la
+  valeur elle-même.
+- **Premier champ d'un niveau** : la clé naît à ce moment, attachée à
+  la passkey qui répond, et la fenêtre dit que cette passkey sera
+  seule à l'ouvrir tant qu'aucune copie de secours n'existe.
+- **Fichiers joints protégés** : « Protéger un fichier… » dans le bloc
+  fichier d'une page. Le fichier est chiffré avant l'envoi ; la page ne
+  garde que l'indice, jamais le vrai nom. Aperçu (images et PDF) et
+  Télécharger le déchiffrent sur l'appareil.
+- **Pastille de verrouillage** en haut de la fenêtre tant qu'un niveau
+  est ouvert (« Secrets ouverts · 12 min »), avec « Verrouiller
+  maintenant ».
+- Agendas, frises et regroupements placent une valeur protégée d'après
+  son indice ; glisser une fiche dont la date est protégée ne fait
+  rien, pour ne jamais la réécrire en clair.
+
+**Reste** — La carte papier imprimée et vérifiée, et le parcours
+« nouvel appareil » (étape 5). Rendre ordinaire une valeur protégée
+(il faut la déchiffrer puis la réécrire). Protéger un fichier déjà
+joint en clair (il faut le renvoyer chiffré et effacer l'ancien). Le
+lien « Ouvrir dans l'application » n'ouvre rien : l'application n'a pas
+encore d'adresse à elle, il explique seulement. La copie de la clé Secret derrière la biométrie propre
 à chaque appareil (Secure Enclave, Keystore) et sa transmission à un
 nouvel appareil lors de son autorisation, qui demandent du code natif.
 Le journal d'audit des copies ajoutées et retirées. Garder à
@@ -784,7 +824,10 @@ colonne de niveau par bloc, lue par personne. 🔴 NON MESURÉ : le PRF
 dans un vrai navigateur, dans la fenêtre de l'application Mac et avec
 une vraie YubiKey (le faux authentificateur des tests n'a pas de PRF) ;
 le serveur accepte, d'après son code, la réponse d'une passkey qui porte
-le PRF, sans que ce soit exercé.
+le PRF, sans que ce soit exercé ; les écrans n'ont été essayés qu'en
+tests automatiques, jamais avec une vraie passkey ; la copie juste
+après la demande de passkey dans Safari (le navigateur peut la refuser,
+un message invite alors à recliquer).
 
 Écarts assumés par rapport à la tâche : la carte papier n'emballe pas la
 clé YubiKey (décision du 27 septembre), et chaque valeur est chiffrée

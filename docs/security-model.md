@@ -2,7 +2,7 @@
 
 **Version:** 2.0
 **Date:** 2026-09-27
-**Status:** Encryption levels decided; key management and the server data model implemented (see the technical appendix), protection choice and unlock screens not yet
+**Status:** Encryption levels decided; key management, the server data model and the protection, unlock and copy screens implemented (see the technical appendix); recovery card screens not yet
 
 This document defines the security architecture for Devotion. It covers the encryption model, device management, authentication, and permission boundaries.
 
@@ -433,6 +433,26 @@ Stored in the entry's `properties.values.<column>`:
   longer holds the value; cleared anyway when the page may not read it.
 - A passkey that answers without a PRF output raises `PRF_UNAVAILABLE`
   (translated under `errors:crypto.*`), distinct from a wrong key.
+
+### Screens (`front/src/features/protection/`)
+
+- A cell is protected when its column has `protection` or its value is
+  an envelope; `CellRenderer` sends both to `ProtectedValue`: masked
+  hint, Show / Copy / Edit, re-masked on lock. A keyless reader sees the
+  hint only; a YubiKey value in a browser offers the installed app.
+- `lib/crypto/protect.ts`: `ensureUnlocked` (one prompt per level at a
+  time; `create` makes the level's first key, wrapped for the passkey
+  that answers, then opens it), `sealValue` / `openValue`,
+  `sealFile` / `openFile`, and `cellClearValue`, the client mirror of the
+  server's `cleartext`.
+- Raising an existing column (`protectColumn.ts`): open the level, list
+  the entries, write each clear value back sealed, then
+  `PUT property-protection`; one more pass on `CLEAR_VALUES_REMAIN`.
+  Bulk hints: none, or the last 4 characters for text columns (a number
+  or date hint would be the value itself).
+- Protected attachments: the file node holds `url`, `name` = the hint,
+  and `encryption` = the public header; preview only for raster images
+  and PDFs (never a type that could run script in the app's origin).
 
 ### Not measured
 
