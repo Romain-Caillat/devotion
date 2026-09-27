@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ItemMenu, ItemMenuItem, ItemMenuSeparator } from '@/components/ui/item-menu'
 import {
   createExternalCalendar,
   deleteExternalCalendar,
@@ -147,40 +148,69 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
             <p className="text-xs text-muted-foreground">No external calendar yet.</p>
           ) : (
             <ul className="flex flex-col gap-2">
-              {calendars.map((c) => (
-                <li key={c.id} className="flex items-start gap-2 text-xs">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-foreground">{c.name}</p>
-                    <p className="truncate text-muted-foreground">
-                      {c.host} · {status(c)}
-                    </p>
-                    {c.lastError && (
-                      <p role="alert" className="text-destructive">
-                        Last update failed: {c.lastError}
-                      </p>
-                    )}
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Refresh ${c.name}`}
-                    disabled={refreshing === c.id}
-                    onClick={() => void handleRefresh(c.id)}
+              {/* `platform/unify-item-menus` — Refresh and Remove open
+                  from the row (right-click, long press, Shift+F10).
+                  Remove stays a visible button; Refresh shows as one
+                  only when the last update failed, where it is the
+                  useful next step. */}
+              {calendars.map((c) => {
+                const showRefresh = Boolean(c.lastError) || refreshing === c.id
+                return (
+                  <ItemMenu
+                    key={c.id}
+                    render={
+                      <li
+                        tabIndex={0}
+                        className="flex items-start gap-2 rounded-sm text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-medium text-foreground">{c.name}</p>
+                          <p className="truncate text-muted-foreground">
+                            {c.host} · {status(c)}
+                          </p>
+                          {c.lastError && (
+                            <p role="alert" className="text-destructive">
+                              Last update failed: {c.lastError}
+                            </p>
+                          )}
+                        </div>
+                        {showRefresh && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Refresh ${c.name}`}
+                            disabled={refreshing === c.id}
+                            onClick={() => void handleRefresh(c.id)}
+                          >
+                            {refreshing === c.id ? 'Refreshing…' : 'Refresh'}
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Remove ${c.name}`}
+                          onClick={() => void handleRemove(c.id)}
+                        >
+                          Remove
+                        </Button>
+                      </li>
+                    }
                   >
-                    {refreshing === c.id ? 'Refreshing…' : 'Refresh'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Remove ${c.name}`}
-                    onClick={() => void handleRemove(c.id)}
-                  >
-                    Remove
-                  </Button>
-                </li>
-              ))}
+                    <ItemMenuItem
+                      disabled={refreshing === c.id}
+                      onClick={() => void handleRefresh(c.id)}
+                    >
+                      Refresh
+                    </ItemMenuItem>
+                    <ItemMenuSeparator />
+                    <ItemMenuItem variant="destructive" onClick={() => void handleRemove(c.id)}>
+                      Remove
+                    </ItemMenuItem>
+                  </ItemMenu>
+                )
+              })}
             </ul>
           )}
         </div>

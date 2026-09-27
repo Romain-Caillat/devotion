@@ -96,4 +96,26 @@ describe('ExternalCalendarsDialog', () => {
     expect(await screen.findByText('No external calendar yet.')).toBeInTheDocument()
     expect(onChanged).toHaveBeenCalledTimes(2)
   })
+
+  it('a healthy calendar keeps Remove visible and refreshes from its row menu', async () => {
+    vi.mocked(listExternalCalendars).mockResolvedValue([WORK])
+    vi.mocked(refreshExternalCalendar).mockResolvedValue({ ...WORK, eventCount: 5 })
+    vi.mocked(deleteExternalCalendar).mockResolvedValue(undefined)
+    renderDialog()
+
+    const row = (await screen.findByText('Work')).closest('li') as HTMLElement
+    expect(screen.getByRole('button', { name: 'Remove Work' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Refresh Work' })).toBeNull()
+
+    fireEvent.contextMenu(row)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Refresh' }))
+    await waitFor(() => expect(refreshExternalCalendar).toHaveBeenCalledWith('c1'))
+    expect(await screen.findByText(/5 events/)).toBeInTheDocument()
+
+    // Keyboard path: Shift+F10 on the focused row.
+    row.focus()
+    fireEvent.keyDown(row, { key: 'F10', shiftKey: true })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }))
+    await waitFor(() => expect(deleteExternalCalendar).toHaveBeenCalledWith('c1'))
+  })
 })
