@@ -521,3 +521,75 @@ async fn middleware_rejects_expired_access_token_with_401() {
     let res = app.oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 }
+
+// ============================================================
+// polish-errors-lang — the interface language follows the account
+// ============================================================
+
+fn language_router(pool: PgPool) -> Router {
+    use devotion_back::services::permission_service::{PermissionGraph, PermissionGraphExt};
+    let state = make_auth_state(pool.clone());
+    Router::new()
+        .route("/api/auth/refresh", post(devotion_back::api::rest::auth::refresh))
+        .route("/api/me/language", axum::routing::put(devotion_back::api::rest::auth::set_language))
+        .layer(axum::middleware::from_fn(
+            devotion_back::middleware::auth::caller_identity_middleware,
+        ))
+        .layer(axum::middleware::from_fn(
+            |mut req: axum::extract::Request, next: axum::middleware::Next| async move {
+                req.extensions_mut()
+                    .insert::<PermissionGraphExt>(std::sync::Arc::new(PermissionGraph::empty()));
+                next.run(req).await
+            },
+        ))
+        .layer(axum::Extension(state))
+        .with_state(pool)
+}
+
+async fn put_language(app: &Router, access: Option<&str>, language: &str) -> (StatusCode, serde_json::Value) {
+    let mut req = Request::builder()
+        .uri("/api/me/language")
+        .method("PUT")
+        .header("content-type", "application/json");
+    if let Some(token) = access {
+        req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    let body = serde_json::json!({ "language": language }).to_string();
+    let res = app.clone().oneshot(req.body(Body::from(body)).unwrap()).await.unwrap();
+    let status = res.status();
+    (status, read_json(res).await)
+}
+
+#[tokio::test]
+async fn the_chosen_language_comes_back_with_every_session() {
+    let Some(pool) = connect_pool("auth").await else {
+        return;
+    };
+    let (_id, _access, refresh_token) = signed_in_user(&pool).await;
+    let app = language_router(pool.clone());
+
+    // Not chosen yet: the device decides.
+    let (status, json) = refresh_call(&app, &refresh_token).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(json["user"]["language"].is_null(), "{json}");
+    let access_now = json["access_token"].as_str().unwrap().to_string();
+    let refresh_now = json["refresh_token"].as_str().unwrap().to_string();
+
+    let (status, _) = put_language(&app, Some(&access_now), "en").await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, json) = refresh_call(&app, &refresh_now).await;
+    assert_eq!(json["user"]["language"], "en", "a new session carries the choice");
+
+    // An unknown language is refused with a code, and changes nothing.
+    let access_now = json["access_token"].as_str().unwrap().to_string();
+    let refresh_now = json["refresh_token"].as_str().unwrap().to_string();
+    let (status, body) = put_language(&app, Some(&access_now), "de").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"]["code"], "VALIDATION_ERROR_LANGUAGE");
+    let (_, json) = refresh_call(&app, &refresh_now).await;
+    assert_eq!(json["user"]["language"], "en");
+
+    // Nobody signed in: nothing to store it on.
+    let (status, _) = put_language(&app, None, "fr").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
