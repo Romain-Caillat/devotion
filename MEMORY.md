@@ -544,8 +544,13 @@ Cross-cutting work consciously postponed, with the reason. These are
   cursor. GraphQL collection entries and household-sized admin lists
   (devices, users, permissions, share tokens, app passwords) are still
   unbounded.
-- **Encryption tiers** — `encryption_tier` is a hint column, read by
-  nothing. The 4-tier model does not exist yet.
+- **Encryption levels** — decided, not implemented: three protection
+  levels chosen per property value and per file (Ordinary, Secret
+  behind biometrics/passkey, YubiKey), with a clear-preview hint kept
+  as ordinary data; see `docs/security-model.md`. The per-block
+  `encryption_tier` column predates the decision, is read by nothing,
+  and will be replaced by the implementation
+  (`access/enforce-encryption-tiers`).
 - **Accessibility auditing** — no axe-core in the suite. Adding the
   dependency and retrofitting the existing test files is
   cross-cutting work.

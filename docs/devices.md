@@ -58,9 +58,12 @@ No QR image yet: the owner copies the link to the device.
   databases (owner is Editor, device holds a write action). Every read
   path already goes through `ensure_can_read` (`Access::read/visible`,
   hidden relations, computed columns, GraphQL gates, subscriptions).
-- **Encryption tiers**: not enforced yet — tiers are read by nothing
-  until `access/enforce-encryption-tiers`. That ticket adds the third
-  filter in the same `Device` arm.
+- **Protection levels**: decided, not implemented (see
+  `docs/security-model.md`). Restricted devices and guest links never
+  hold `K_secret` or `K_yubikey`, so Secret and YubiKey fields show
+  their clear preview only. `access/enforce-encryption-tiers` adds this
+  as the third filter in the same `Device` arm; the old per-block
+  `encryption_tier` column is read by nothing.
 
 ## Revocation
 
