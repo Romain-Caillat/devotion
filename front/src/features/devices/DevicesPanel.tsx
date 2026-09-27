@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ItemMenuItem } from '@/components/ui/item-menu'
 import {
   listDevices,
   registerDevice,
@@ -24,6 +25,7 @@ import {
 } from '@/lib/api'
 import type { Block } from '@/lib/types'
 import { errorMessage } from '@/lib/utils'
+import { SettingsItemRow } from '@/features/settings/SettingsItemRow'
 import { DeviceScopeFields, EMPTY_SCOPE, scopeInput, scopeIsSet, type DeviceScope } from './DeviceScopeFields'
 
 function formatWhen(iso: string | null): string {
@@ -212,26 +214,16 @@ function DeviceRow({
   onRevoke: () => void
   onNewLink: (p: DevicePairing) => void
 }) {
-  const [editing, setEditing] = useState(false)
-  const [name, setName] = useState(device.name)
   const [busy, setBusy] = useState(false)
 
-  const save = async () => {
-    const trimmed = name.trim()
-    if (!trimmed || trimmed === device.name) {
-      setEditing(false)
-      setName(device.name)
-      return
-    }
-    setBusy(true)
+  const saveName = async (next: string) => {
     try {
-      await renameDevice(device.id, trimmed)
-      setEditing(false)
+      await renameDevice(device.id, next)
       onRenamed()
+      return true
     } catch (e) {
       toast.error(errorMessage(e, 'Could not rename the device'))
-    } finally {
-      setBusy(false)
+      return false
     }
   }
 
@@ -246,48 +238,26 @@ function DeviceRow({
     }
   }
 
+  // Revoke stays visible; Rename and New link are in the row menu.
   return (
-    <li className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2 py-1.5">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        {editing ? (
-          <Input
-            autoFocus
-            value={name}
-            aria-label="Device name"
-            disabled={busy}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void save()
-              if (e.key === 'Escape') {
-                setEditing(false)
-                setName(device.name)
-              }
-            }}
-            onBlur={() => void save()}
-          />
-        ) : (
-          <span className="truncate font-medium">{device.name}</span>
-        )}
-        <span className="text-xs text-muted-foreground">
-          {KIND_LABEL[device.kind]} · {statusLine(device)}
-        </span>
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        {!editing && (
-          <Button variant="ghost" size="sm" onClick={() => setEditing(true)} disabled={busy}>
-            Rename
-          </Button>
-        )}
-        {device.status !== 'paired' && (
-          <Button variant="ghost" size="sm" onClick={() => void newLink()} disabled={busy}>
+    <SettingsItemRow
+      name={device.name}
+      detail={`${KIND_LABEL[device.kind]} · ${statusLine(device)}`}
+      rename={{ label: 'Device name', onSave: saveName }}
+      busy={busy}
+      menuItems={
+        device.status !== 'paired' && (
+          <ItemMenuItem disabled={busy} onClick={() => void newLink()}>
             New link
-          </Button>
-        )}
+          </ItemMenuItem>
+        )
+      }
+      primary={
         <Button variant="ghost" size="sm" onClick={onRevoke} disabled={busy}>
           Revoke
         </Button>
-      </div>
-    </li>
+      }
+    />
   )
 }
 

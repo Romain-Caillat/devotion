@@ -97,4 +97,19 @@ describe('PasskeysPanel (access/sign-in-without-password)', () => {
     fireEvent.click(confirm[confirm.length - 1])
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/only way to sign in/i)))
   })
+
+  it('Remove stays visible; Rename is in the row menu and saves the new name', async () => {
+    listPasskeys.mockResolvedValue([phone])
+    renamePasskey.mockResolvedValue(undefined)
+    render(<PasskeysPanel />)
+    const row = (await screen.findByText('Phone')).closest('li') as HTMLElement
+    expect(screen.getByRole('button', { name: /^remove$/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^rename$/i })).toBeNull()
+    fireEvent.contextMenu(row)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }))
+    const field = await screen.findByRole('textbox', { name: 'Passkey name' })
+    fireEvent.change(field, { target: { value: 'Work phone' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await waitFor(() => expect(renamePasskey).toHaveBeenCalledWith('p1', 'Work phone'))
+  })
 })
