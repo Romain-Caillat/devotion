@@ -1,13 +1,16 @@
 import { Toaster as Sonner, type ToasterProps } from "sonner"
+import { useTranslation } from "react-i18next"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
 const Toaster = ({ ...props }: ToasterProps) => {
+  const { t } = useTranslation("common")
   const isDark = document.documentElement.classList.contains("dark")
 
   return (
     <Sonner
       theme={isDark ? "dark" : "light"}
       className="toaster group"
+      containerAriaLabel={t("toast.region")}
       icons={{
         success: (
           <CircleCheckIcon className="size-4" />
@@ -34,6 +37,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         } as React.CSSProperties
       }
       toastOptions={{
+        closeButtonAriaLabel: t("actions.close"),
         classNames: {
           toast: "cn-toast",
         },

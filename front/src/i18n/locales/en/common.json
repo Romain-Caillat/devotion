@@ -22,5 +22,8 @@
   "language": {
     "label": "Language",
     "hint": "Remembered on this device."
+  },
+  "toast": {
+    "region": "Notifications"
   }
 }
