@@ -3,8 +3,20 @@ import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ItemMenu, ItemMenuItem, ItemMenuSeparator } from '@/components/ui/item-menu'
+import { toast } from 'sonner'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import {
   addProperty,
+  deleteProperty,
   updatePropertyCalculation,
   updatePropertyOptions,
   updatePropertyTags,
@@ -24,7 +36,7 @@ import {
   type SelectOption,
   type SemanticTag,
 } from '@/lib/types'
-import { Plus, Tag } from 'lucide-react'
+import { Plus, Tag, Trash2 } from 'lucide-react'
 import { TagChipField } from './TagChipField'
 import { SelectOptionsEditor } from './SelectOptionsEditor'
 import { RelationTargetPicker } from './RelationTargetPicker'
@@ -53,6 +65,12 @@ interface PropertyEditorProps {
    *  "Edit property" followed by these items. A click still opens the
    *  editor directly. */
   headerMenu?: ReactNode
+  /** polish-columns — edit mode only: offer "Delete property" (in the
+   *  header menu and in the editor), after a confirm saying the values
+   *  are lost. Called with the updated collection once the server
+   *  deleted the column. Absent: no delete (the title column, a reader
+   *  who may not change the columns). */
+  onPropertyDeleted?: (updated: Block, deleted: Property) => void
 }
 
 function hasSemanticTags(property: Property): boolean {
@@ -91,6 +109,7 @@ export function PropertyEditor({
   onPropertyAdded,
   editingProperty,
   headerMenu,
+  onPropertyDeleted,
 }: PropertyEditorProps) {
   const { t } = useTranslation(['database', 'common'])
   const isEditMode = editingProperty != null
@@ -121,6 +140,24 @@ export function PropertyEditor({
   const submittingRef = useRef(false)
   const nameInputRef = useRef<HTMLInputElement>(null)
   const prevOpenRef = useRef(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const canDelete = isEditMode && onPropertyDeleted != null
+
+  const confirmDelete = async () => {
+    if (!editingProperty || !onPropertyDeleted || deleting) return
+    setDeleting(true)
+    try {
+      const updated = await deleteProperty(collectionId, editingProperty.name)
+      setConfirmingDelete(false)
+      setOpen(false)
+      onPropertyDeleted(updated, editingProperty)
+    } catch (e) {
+      toast.error(databaseErrorText(e, t('propertyEditor.errors.deleteFailed')))
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   // Hydrate / reset state whenever the popover opens (or editingProperty
   // changes while the popover is open).
@@ -300,8 +337,9 @@ export function PropertyEditor({
   ) : null
 
   return (
+    <>
     <Popover open={open} onOpenChange={setOpen}>
-      {headerTrigger && headerMenu ? (
+      {headerTrigger && (headerMenu || canDelete) ? (
         <ItemMenu
           render={headerTrigger}
           finalFocus={() => {
@@ -320,8 +358,29 @@ export function PropertyEditor({
           >
             {t('propertyEditor.editTitle')}
           </ItemMenuItem>
-          <ItemMenuSeparator />
-          {headerMenu}
+          {headerMenu && (
+            <>
+              <ItemMenuSeparator />
+              {headerMenu}
+            </>
+          )}
+          {canDelete && (
+            <>
+              <ItemMenuSeparator />
+              <ItemMenuItem
+                variant="destructive"
+                onClick={() => {
+                  // The confirm takes the focus; the closing menu must
+                  // not send it back to the header.
+                  editChosen.current = true
+                  setConfirmingDelete(true)
+                }}
+              >
+                <Trash2 size={14} aria-hidden />
+                {t('propertyEditor.delete')}
+              </ItemMenuItem>
+            </>
+          )}
         </ItemMenu>
       ) : headerTrigger ? (
         headerTrigger
@@ -486,6 +545,16 @@ export function PropertyEditor({
             </p>
           )}
           <div className="flex justify-end gap-2 pt-1">
+            {canDelete && (
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(true)}
+                className="mr-auto inline-flex items-center gap-1 rounded px-2 py-1 text-xs pointer-coarse:min-h-11 text-destructive hover:bg-destructive/10"
+              >
+                <Trash2 size={12} aria-hidden />
+                {t('propertyEditor.delete')}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setOpen(false)}
@@ -504,5 +573,28 @@ export function PropertyEditor({
         </form>
       </PopoverContent>
     </Popover>
+    {canDelete && (
+      <AlertDialog open={confirmingDelete} onOpenChange={setConfirmingDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('propertyEditor.deleteTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('propertyEditor.deleteDescription', { name: editingProperty.name })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common:actions.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deleting}
+              onClick={() => void confirmDelete()}
+            >
+              {t('common:actions.delete')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    )}
+    </>
   )
 }

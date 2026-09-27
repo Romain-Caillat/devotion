@@ -1378,6 +1378,7 @@ export function updateViewConfig(viewId: string, config: ViewConfig): Promise<Bl
       sorts: config.sorts,
       groupBy: config.groupBy,
       hiddenProperties: config.hiddenProperties,
+      hiddenOptions: config.hiddenOptions,
     },
   })
 }
@@ -1401,6 +1402,7 @@ export function updateLinkedViewConfig(viewId: string, config: ViewConfig): Prom
       sorts: config.sorts,
       groupBy: config.groupBy,
       hiddenProperties: config.hiddenProperties,
+      hiddenOptions: config.hiddenOptions,
     },
   })
 }
@@ -1577,6 +1579,16 @@ async function fetchBlocksByIds(ids: string[]): Promise<Block[]> {
  * The rename-cascade (same id, new name) runs inside the backend's
  * locked transaction — stored cells get rewritten atomically.
  */
+/** polish-columns — delete a column: its values are lost in every
+ *  entry, and the database's views forget it. Returns the updated
+ *  collection. */
+export function deleteProperty(collectionId: string, name: string): Promise<Block> {
+  return request<Block>(`/blocks/${collectionId}/properties`, {
+    method: 'DELETE',
+    body: { name },
+  })
+}
+
 export function updatePropertyOptions(
   collectionId: string,
   name: string,

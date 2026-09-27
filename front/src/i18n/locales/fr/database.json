@@ -247,8 +247,12 @@
       "relationTargetRequired": "Choisissez la base à relier.",
       "optionsInvalid": "Corrigez les options avant d'enregistrer",
       "updateFailed": "Impossible de modifier la propriété.",
-      "addFailed": "Impossible d'ajouter la propriété."
-    }
+      "addFailed": "Impossible d'ajouter la propriété.",
+      "deleteFailed": "Impossible de supprimer la propriété."
+    },
+    "delete": "Supprimer la propriété",
+    "deleteTitle": "Supprimer cette propriété ?",
+    "deleteDescription": "« {{name}} » disparaît de la base, avec ses valeurs dans toutes les entrées et dans leur historique. Les vues qui filtrent, trient ou regroupent par elle l'oublient. Cette action est définitive."
   },
   "selectOptions": {
     "groupAriaLabel": "Options de la liste",

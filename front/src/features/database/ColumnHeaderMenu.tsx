@@ -18,8 +18,8 @@ interface ColumnHeaderMenuProps {
  * header, shown after "Edit property" in its item menu: sort the view
  * by this column (replacing the current sorts, as the header is a
  * one-click shortcut; the toolbar keeps multi-column sorting) and hide
- * it from this view. Deleting a property is not offered: the server has
- * no endpoint for it yet.
+ * it from this view. "Delete property" is added by `PropertyEditor`,
+ * which owns its confirm (this content unmounts with the menu).
  */
 export function ColumnHeaderMenu({
   property,

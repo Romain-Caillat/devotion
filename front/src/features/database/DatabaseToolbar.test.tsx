@@ -39,6 +39,7 @@ describe('DatabaseToolbar', () => {
           ],
           groupBy: 'Status',
           hiddenProperties: [],
+          hiddenOptions: [],
         }}
         onConfigChange={vi.fn()}
       />,

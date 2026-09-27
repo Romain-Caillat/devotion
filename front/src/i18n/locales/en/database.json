@@ -245,8 +245,12 @@
       "relationTargetRequired": "Pick a target database for this relation.",
       "optionsInvalid": "Fix the option list errors before saving",
       "updateFailed": "Failed to update property",
-      "addFailed": "Failed to add property"
-    }
+      "addFailed": "Failed to add property",
+      "deleteFailed": "Failed to delete property"
+    },
+    "delete": "Delete property",
+    "deleteTitle": "Delete this property?",
+    "deleteDescription": "“{{name}}” leaves the database, with its values in every entry and in their history. Views that filter, sort or group by it forget it. This cannot be undone."
   },
   "selectOptions": {
     "groupAriaLabel": "Select options",
