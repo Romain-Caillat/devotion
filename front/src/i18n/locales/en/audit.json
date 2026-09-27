@@ -83,6 +83,8 @@
     "shareLinkRevoked": "revoked a share link to {{object}}",
     "shareLinkOpened": "opened {{object}}",
     "dataExported": "downloaded an export of their data",
+    "actionRun": "ran the action button {{label}} in {{object}}",
+    "actionRunFailed": "ran the action button {{label}} in {{object}}, stopped at step {{step}}",
     "permanentlyDeleted_one": "permanently deleted {{count}} item from the trash",
     "permanentlyDeleted_other": "permanently deleted {{count}} items from the trash",
     "backupRestored": "restored a backup",

@@ -43,7 +43,7 @@
       "table": "Table",
       "columns": "Columns",
       "embeddedPage": "Embedded page",
-      "templateButton": "Template button"
+      "actionButton": "Action button"
     }
   },
   "turnInto": {
@@ -316,14 +316,98 @@
     "tooDeep": "Page embedded in an embedded page. Open it to read it.",
     "pickerPlaceholder": "Pick the page to embed…"
   },
-  "templateButton": {
-    "defaultLabel": "Insert template",
-    "labelPrompt": "Template button label:",
-    "nothingBelow": "Add a block below the button first, then click Capture.",
-    "captured": "Template captured from the block below.",
-    "editLabel": "Edit label",
-    "captureHint": "Capture the block below as template",
-    "capture": "Set template"
+  "actionButton": {
+    "defaultLabel": "Action button",
+    "running": "{{label}}…",
+    "menu": {
+      "editSteps": "Edit steps…"
+    },
+    "dialog": {
+      "title": "Action button",
+      "description": "On click, the steps run from top to bottom, with the rights of whoever clicks.",
+      "label": "Label",
+      "steps": "Steps",
+      "empty": "No steps yet.",
+      "newStepType": "Type of the new step",
+      "addStep": "Add step",
+      "variables": "In a text or a value: {today} or {date} for today's date, {now} for now, {me} for you.",
+      "save": "Save",
+      "loadFailed": "Could not load your pages and databases."
+    },
+    "types": {
+      "insertContent": "Insert content",
+      "createEntry": "Create an entry in a database",
+      "duplicatePage": "Create a page from a template",
+      "setProperty": "Set a property",
+      "open": "Open a page or an address"
+    },
+    "step": {
+      "number": "Step {{n}}",
+      "aria": "Step {{n}}: {{type}}",
+      "moveUp": "Move step {{n}} up",
+      "moveDown": "Move step {{n}} down",
+      "remove": "Remove step {{n}}",
+      "unknownTitle": "Unknown step",
+      "unknown": "This step comes from a newer version: it is kept as it is."
+    },
+    "targets": {
+      "here": "Here, below the button",
+      "hereEntry": "This entry",
+      "previous": "The previous step's result",
+      "page": "A page",
+      "url": "A web address"
+    },
+    "fields": {
+      "target": "Where",
+      "page": "Page",
+      "pickPage": "Choose a page",
+      "url": "Address",
+      "contentCount_one": "{{count}} block to insert",
+      "contentCount_other": "{{count}} blocks to insert",
+      "capture": "Use the block below the button",
+      "nothingBelow": "There is no block below the button.",
+      "database": "Database",
+      "pickDatabase": "Choose a database",
+      "template": "Template page",
+      "parent": "Put the copy in",
+      "parentSame": "Next to the template",
+      "title": "Title",
+      "titlePlaceholder": "For example: Meeting on {today}",
+      "values": "Starting values",
+      "addValue": "Add a value",
+      "removeValue": "Remove the value \"{{name}}\"",
+      "property": "Property",
+      "pickProperty": "Choose a property",
+      "value": "Value",
+      "valuePlaceholder": "Text, or {today}, {now}, {me}",
+      "datePlaceholder": "{today}, {now} or 2026-10-01",
+      "tagsPlaceholder": "Tags separated by commas",
+      "missing": "Not found: deleted, or you no longer have access.",
+      "missingOption": "Not found"
+    },
+    "problems": {
+      "missingDatabase": "Choose a database.",
+      "missingTemplate": "Choose the template page.",
+      "missingPage": "Choose a page.",
+      "missingProperty": "Choose the property to set.",
+      "badUrl": "Only addresses starting with http:// or https:// open.",
+      "noPrevious": "The first step has no previous step."
+    },
+    "run": {
+      "failed": "\"{{label}}\" stopped at step {{step}}: {{reason}}. The steps before it stay done.",
+      "requestFailed": "Could not run \"{{label}}\": {{reason}}"
+    },
+    "errors": {
+      "NOT_FOUND": "not found (deleted, or you have no access)",
+      "INSUFFICIENT_ROLE": "you are not allowed to change it",
+      "ACTION_NOT_AN_ENTRY": "the button is not in a database entry",
+      "ACTION_NOT_A_PAGE": "the target is not a page",
+      "ACTION_NO_PREVIOUS_RESULT": "the previous step produced nothing to act on",
+      "ACTION_CANNOT_COPY_PAGE": "this template page holds a database, it cannot be copied yet",
+      "VALIDATION_ERROR": "a value does not fit its property",
+      "unknownStep": "this button holds a step from a newer version",
+      "unexpected": "unexpected error"
+    }
   },
   "embed": {
     "urlPlaceholder": "Paste a YouTube, Vimeo, Tweet, or other embed URL...",

@@ -43,7 +43,7 @@
       "table": "Tableau",
       "columns": "Colonnes",
       "embeddedPage": "Page intégrée",
-      "templateButton": "Bouton de modèle"
+      "actionButton": "Bouton d'action"
     }
   },
   "turnInto": {
@@ -316,14 +316,99 @@
     "tooDeep": "Page intégrée dans une page intégrée. Ouvrez-la pour la lire.",
     "pickerPlaceholder": "Choisir la page à intégrer…"
   },
-  "templateButton": {
-    "defaultLabel": "Insérer le modèle",
-    "labelPrompt": "Libellé du bouton :",
-    "nothingBelow": "Ajoutez d'abord un bloc sous le bouton, puis cliquez sur « Définir le modèle ».",
-    "captured": "Modèle enregistré à partir du bloc du dessous.",
-    "editLabel": "Modifier le libellé",
-    "captureHint": "Utiliser le bloc du dessous comme modèle",
-    "capture": "Définir le modèle"
+  "actionButton": {
+    "defaultLabel": "Bouton d'action",
+    "running": "{{label}}…",
+    "menu": {
+      "editSteps": "Modifier les étapes…"
+    },
+    "dialog": {
+      "title": "Bouton d'action",
+      "description": "Au clic, les étapes s'enchaînent de haut en bas, avec les droits de la personne qui clique.",
+      "label": "Libellé",
+      "steps": "Étapes",
+      "empty": "Aucune étape pour l'instant.",
+      "newStepType": "Type de la nouvelle étape",
+      "addStep": "Ajouter l'étape",
+      "variables": "Dans un texte ou une valeur : {today} ou {date} pour la date du jour, {now} pour maintenant, {me} pour vous.",
+      "save": "Enregistrer",
+      "loadFailed": "Impossible de charger vos pages et vos bases."
+    },
+    "types": {
+      "insertContent": "Insérer un contenu",
+      "createEntry": "Créer une entrée dans une base",
+      "duplicatePage": "Créer une page depuis un modèle",
+      "setProperty": "Modifier une propriété",
+      "open": "Ouvrir une page ou une adresse"
+    },
+    "step": {
+      "number": "Étape {{n}}",
+      "aria": "Étape {{n}} : {{type}}",
+      "moveUp": "Monter l'étape {{n}}",
+      "moveDown": "Descendre l'étape {{n}}",
+      "remove": "Retirer l'étape {{n}}",
+      "unknownTitle": "Étape inconnue",
+      "unknown": "Cette étape vient d'une version plus récente : elle est gardée telle quelle."
+    },
+    "targets": {
+      "here": "Ici, sous le bouton",
+      "hereEntry": "Cette entrée",
+      "previous": "Le résultat de l'étape précédente",
+      "page": "Une page",
+      "url": "Une adresse web"
+    },
+    "fields": {
+      "target": "Où",
+      "page": "Page",
+      "pickPage": "Choisir une page",
+      "url": "Adresse",
+      "contentCount_one": "{{count}} bloc à insérer",
+      "contentCount_many": "{{count}} blocs à insérer",
+      "contentCount_other": "{{count}} blocs à insérer",
+      "capture": "Prendre le bloc sous le bouton",
+      "nothingBelow": "Il n'y a aucun bloc sous le bouton.",
+      "database": "Base",
+      "pickDatabase": "Choisir une base",
+      "template": "Page modèle",
+      "parent": "Ranger la copie dans",
+      "parentSame": "À côté du modèle",
+      "title": "Titre",
+      "titlePlaceholder": "Par exemple : Réunion du {today}",
+      "values": "Valeurs de départ",
+      "addValue": "Ajouter une valeur",
+      "removeValue": "Retirer la valeur « {{name}} »",
+      "property": "Propriété",
+      "pickProperty": "Choisir une propriété",
+      "value": "Valeur",
+      "valuePlaceholder": "Texte, ou {today}, {now}, {me}",
+      "datePlaceholder": "{today}, {now} ou 2026-10-01",
+      "tagsPlaceholder": "Étiquettes séparées par des virgules",
+      "missing": "Introuvable : supprimée, ou vous n'y avez plus accès.",
+      "missingOption": "Introuvable"
+    },
+    "problems": {
+      "missingDatabase": "Choisissez une base.",
+      "missingTemplate": "Choisissez la page modèle.",
+      "missingPage": "Choisissez une page.",
+      "missingProperty": "Choisissez la propriété à modifier.",
+      "badUrl": "Seules les adresses qui commencent par http:// ou https:// s'ouvrent.",
+      "noPrevious": "La première étape n'a pas d'étape précédente."
+    },
+    "run": {
+      "failed": "« {{label}} » s'est arrêté à l'étape {{step}} : {{reason}}. Les étapes d'avant restent faites.",
+      "requestFailed": "Impossible de lancer « {{label}} » : {{reason}}"
+    },
+    "errors": {
+      "NOT_FOUND": "introuvable (supprimé, ou vous n'y avez pas accès)",
+      "INSUFFICIENT_ROLE": "vous n'avez pas le droit de le modifier",
+      "ACTION_NOT_AN_ENTRY": "le bouton n'est pas dans une entrée de base",
+      "ACTION_NOT_A_PAGE": "la cible n'est pas une page",
+      "ACTION_NO_PREVIOUS_RESULT": "l'étape précédente n'a rien produit à viser",
+      "ACTION_CANNOT_COPY_PAGE": "cette page modèle contient une base, elle ne peut pas encore être copiée",
+      "VALIDATION_ERROR": "une valeur ne convient pas à sa propriété",
+      "unknownStep": "ce bouton contient une étape d'une version plus récente",
+      "unexpected": "erreur inattendue"
+    }
   },
   "embed": {
     "urlPlaceholder": "Collez l'adresse d'une vidéo YouTube, Vimeo, d'un tweet ou d'un autre contenu…",

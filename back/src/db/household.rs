@@ -420,3 +420,13 @@ pub(crate) async fn delete_user_in_tx(tx: &mut Tx<'_>, member: Uuid) -> Result<(
         .map(|_| ())
         .map_err(|e| internal("delete member", e))
 }
+
+/// editor/run-action-buttons — how a person is written in text (`{me}`):
+/// their name, or their email when they have none.
+pub(crate) async fn display_name(pool: &PgPool, id: Uuid) -> Result<Option<String>, AppError> {
+    sqlx::query_scalar("SELECT COALESCE(NULLIF(btrim(name), ''), email) FROM users WHERE id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| internal("display name", e))
+}

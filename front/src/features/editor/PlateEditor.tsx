@@ -14,6 +14,7 @@ import { YjsPlugin, createLiveProvider } from './CollabKit';
 import { LiveSession, type LiveMode } from './liveSession';
 import { contentSaveMode } from '@/lib/liveBody';
 import { LinkedViewPlugin } from '@/components/editor/plugins/linked-view-kit';
+import { ActionButtonPlugin } from '@/components/editor/plugins/action-button-kit';
 import { FileScopeProvider } from '@/lib/fileUrls';
 
 const EMPTY_VALUE: Value = [
@@ -101,6 +102,8 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
     // is copied into this page (see `linked-view-copies`).
     useEffect(() => {
       editor.setOption(LinkedViewPlugin, 'hostPageId', pageId)
+      // editor/run-action-buttons — the block an action button runs from.
+      editor.setOption(ActionButtonPlugin, 'hostPageId', pageId)
     }, [editor, pageId])
 
     // The empty-line hint is a plugin option, set once at creation:

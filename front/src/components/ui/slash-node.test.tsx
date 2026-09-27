@@ -59,8 +59,8 @@ describe('slash menu — search', () => {
     ['sous-page', 'New sub-page'],
     ['synchro', 'Embedded page'],
     ['intégrée', 'Embedded page'],
-    ['modèle', 'Template button'],
-    ['template', 'Template button'],
+    ['modèle', 'Action button'],
+    ['template', 'Action button'],
     ['vue liée', 'Linked view'],
     ['linked', 'Linked view'],
   ])('"%s" finds %s', (query, label) => {

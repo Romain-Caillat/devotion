@@ -530,6 +530,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(api::rest::linked_views::copy)
                 .layer(axum::extract::DefaultBodyLimit::max(8 * 1024)),
         )
+        // editor/run-action-buttons — run an action button's steps with
+        // the clicker's rights. Content is capped at 256 KiB by the model.
+        .route(
+            "/api/blocks/{id}/actions/run",
+            post(api::rest::actions::run)
+                .layer(axum::extract::DefaultBodyLimit::max(512 * 1024)),
+        )
         .route(
             // Keep this limit aligned with MAX_SIZE in file_service::store_file
             // (50 MB). The Axum layer has to match or the upload aborts with

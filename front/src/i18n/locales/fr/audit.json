@@ -85,6 +85,8 @@
     "shareLinkRevoked": "a révoqué un lien de partage vers {{object}}",
     "shareLinkOpened": "a ouvert {{object}}",
     "dataExported": "a téléchargé un export de ses données",
+    "actionRun": "a lancé le bouton d'action {{label}} dans {{object}}",
+    "actionRunFailed": "a lancé le bouton d'action {{label}} dans {{object}}, arrêté à l'étape {{step}}",
     "permanentlyDeleted_one": "a supprimé définitivement {{count}} élément de la corbeille",
     "permanentlyDeleted_many": "a supprimé définitivement {{count}} éléments de la corbeille",
     "permanentlyDeleted_other": "a supprimé définitivement {{count}} éléments de la corbeille",
