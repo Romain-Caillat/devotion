@@ -1426,9 +1426,20 @@ demande aussitôt une clé d'accès de l'appareil. Des modifications pas
 encore reçues par le serveur sont annoncées avant de partir ; elles
 restent sur l'appareil pour la prochaine connexion de ce compte.
 Favoris et pages récentes sont désormais propres à chaque compte.
-**Reste** : un essai dans un vrai navigateur, en particulier Safari,
-qui peut refuser la demande de clé lancée sans clic (le bouton reste
-alors là, sans message d'erreur).
+Fusionné dans main le 27 septembre 2026. Vérifié au navigateur, à
+largeur d'ordinateur : le menu du bas montre l'e-mail (le compte de
+test n'a pas de nom), Réglages ouvre les réglages, Se déconnecter
+ramène à l'écran de connexion et une nouvelle connexion repart
+normalement ; Changer de compte arrive sur la connexion et lance tout
+seul la demande de clé d'accès (elle ne peut pas aboutir en
+automatisation), sans casser la page. Dans les réglages, Apparence :
+Sombre, Clair puis Comme le système changent bien le thème, et Comme
+le système suit le réglage de l'ordinateur.
+**Reste** : aller au bout d'un changement de compte avec une vraie clé
+d'accès, en particulier dans Safari, qui peut refuser la demande lancée
+sans clic (le bouton reste alors là, sans message d'erreur) ; vérifier
+à deux comptes que favoris, pages récentes et modifications en attente
+ne passent pas de l'un à l'autre (couvert par les tests seulement).
 
 **Pourquoi** — La déconnexion existe côté serveur mais aucun bouton ne
 la déclenche, et rien ne permet de changer de compte.
@@ -1475,9 +1486,20 @@ table à part (migration 036), secrets masqués, 30 envois par
 10 minutes et par personne ; lecture par les administrateurs, par
 `devotion-server debug-reports --since 24h`, et en développement un
 fichier par signalement dans `debug-reports/` (`docs/debug-reports.md`).
-Reste : l'essai de bout en bout dans un vrai navigateur (envoyer
-depuis l'écran, retrouver le fichier), après avoir ajouté
-`DEVOTION_DEBUG_REPORTS_DIR=./debug-reports` au `.env` local.
+Fusionné dans main le 27 septembre 2026 (migration 036 appliquée ;
+`DEVOTION_DEBUG_REPORTS_DIR=./debug-reports` ajouté au `.env` local,
+`debug-reports/` ignoré par git). Vérifié au navigateur, à largeur
+d'ordinateur : l'option allumée, le bouton Debug apparaît juste
+au-dessus du menu du compte ; le survol encadre l'élément, le clic le
+choisit ; la carte le liste, un second élément s'ajoute, la consigne se
+tape, Envoyer range le signalement et un fichier apparaît aussitôt dans
+`debug-reports/` avec les deux éléments et la consigne. Signalement
+d'essai supprimé ensuite.
+**Reste** : la version de l'application jointe au signalement est celle
+du lancement du serveur d'interface, pas forcément la dernière ;
+l'essai sur téléphone (appui au lieu du survol) n'a pas été refait au
+navigateur ; la lecture par la commande du serveur n'a été vérifiée
+que par les tests.
 
 ---
 
