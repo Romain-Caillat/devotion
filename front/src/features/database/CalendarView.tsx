@@ -443,7 +443,7 @@ export function CalendarView({
         if (snapshot) setEntries(snapshot)
         localDirty.current = false
         setAnnouncement(t('shared.moveCancelled', { title }))
-        toast.error(layoutErrorMessage(err, t('calendar.rescheduleFailed')))
+        toast.error(layoutErrorMessage(err, t('shared.rescheduleFailed')))
       })
   }
 

@@ -599,15 +599,15 @@ describe('TimelineView on a phone', () => {
         />,
       ),
     )
-    const april = await screen.findByRole('region', { name: /avril 2026/i })
+    const april = await screen.findByRole('region', { name: /April 2026/i })
     expect(april).toHaveTextContent(/First in April.*Second in April/)
-    expect(screen.getByRole('region', { name: /mai 2026/i })).toHaveTextContent('In May')
+    expect(screen.getByRole('region', { name: /May 2026/i })).toHaveTextContent('In May')
     expect(screen.queryByText('Far away')).not.toBeInTheDocument()
     // Today's month is flagged for screen readers.
     expect(april).toHaveTextContent('(today)')
 
     fireEvent.click(screen.getByRole('radio', { name: 'Week' }))
-    expect(await screen.findByRole('region', { name: 'Week of 30 mars 2026' })).toHaveTextContent(
+    expect(await screen.findByRole('region', { name: 'Week of 30 March 2026' })).toHaveTextContent(
       'First in April',
     )
 

@@ -9,7 +9,8 @@
     "moveCancelled": "Move cancelled, {{title}} returned",
     "today": "Today",
     "openEntry": "Open {{title}}",
-    "checkedValue": "{{name}}: yes"
+    "checkedValue": "{{name}}: yes",
+    "rescheduleFailed": "Failed to reschedule entry"
   },
   "calendar": {
     "region": "Calendar view",
@@ -18,7 +19,6 @@
     "createdOn": "Created entry on {{date}}",
     "movedToMonth": "Moved to {{month}}",
     "movedEntry": "Moved {{title}} to {{date}}",
-    "rescheduleFailed": "Failed to reschedule entry",
     "newEntryOn": "New entry on {{date}}",
     "emptyMonth": "No entries this month",
     "loading": "Loading calendar entries",
@@ -36,6 +36,66 @@
       "cellLabelEmpty": "{{date}}, no entries",
       "cellLabel_one": "{{date}}, {{count}} entry",
       "cellLabel_other": "{{date}}, {{count}} entries"
+    }
+  },
+  "timeline": {
+    "region_one": "Timeline of {{count}} entry from {{from}} to {{to}}",
+    "region_other": "Timeline of {{count}} entries from {{from}} to {{to}}",
+    "previous": {
+      "day": "Previous day",
+      "week": "Previous week",
+      "month": "Previous month",
+      "quarter": "Previous quarter"
+    },
+    "next": {
+      "day": "Next day",
+      "week": "Next week",
+      "month": "Next month",
+      "quarter": "Next quarter"
+    },
+    "zoomGroup": "Timeline zoom",
+    "zoom": {
+      "day": "Day",
+      "week": "Week",
+      "month": "Month",
+      "quarter": "Quarter"
+    },
+    "zoomName": {
+      "day": "day",
+      "week": "week",
+      "month": "month",
+      "quarter": "quarter"
+    },
+    "zoomAnnouncement": "Zoom: {{zoom}}",
+    "moveCancelled": "Move cancelled, {{title}} returned to its original date",
+    "newEntryToday": "New entry today",
+    "emptyPeriod": "No entries in this period",
+    "firstEntryHint": "Click anywhere on the lane to create your first entry",
+    "weekOf": "Week of {{date}}",
+    "quarterLabel": "Q{{quarter}} {{year}}",
+    "barLabel": "{{title}} on {{date}} — open",
+    "loading": "Loading timeline entries",
+    "empty": {
+      "title": "Timeline needs a Date column — Add one?",
+      "hint": "Timeline plots entries on a horizontal axis based on a Date property."
+    },
+    "grid": {
+      "weekTick": "Wk {{week}}",
+      "laneLabel": "Timeline entries, {{bars}} across {{ticks}}",
+      "barCount_one": "{{count}} bar",
+      "barCount_other": "{{count}} bars",
+      "tickCount": {
+        "day_one": "{{count}} day",
+        "day_other": "{{count}} days",
+        "week_one": "{{count}} week",
+        "week_other": "{{count}} weeks",
+        "month_one": "{{count}} month",
+        "month_other": "{{count}} months",
+        "quarter_one": "{{count}} quarter",
+        "quarter_other": "{{count}} quarters"
+      },
+      "barsLabel_one": "Timeline bars: {{count}} entry",
+      "barsLabel_other": "Timeline bars: {{count}} entries"
     }
   }
 }

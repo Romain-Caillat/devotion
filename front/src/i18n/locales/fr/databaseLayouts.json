@@ -10,7 +10,8 @@
     "moveCancelled": "Déplacement annulé, « {{title}} » reprend sa date d'origine",
     "today": "Aujourd'hui",
     "openEntry": "Ouvrir {{title}}",
-    "checkedValue": "{{name}} : oui"
+    "checkedValue": "{{name}} : oui",
+    "rescheduleFailed": "Impossible de changer la date de l'entrée"
   },
   "calendar": {
     "region": "Vue calendrier",
@@ -19,7 +20,6 @@
     "createdOn": "Entrée créée le {{date}}",
     "movedToMonth": "Affichage de {{month}}",
     "movedEntry": "Entrée « {{title}} » déplacée au {{date}}",
-    "rescheduleFailed": "Impossible de changer la date de l'entrée",
     "newEntryOn": "Nouvelle entrée le {{date}}",
     "emptyMonth": "Aucune entrée ce mois-ci",
     "loading": "Chargement des entrées du calendrier",
@@ -40,6 +40,73 @@
       "cellLabel_one": "{{date}}, {{count}} entrée",
       "cellLabel_many": "{{date}}, {{count}} d'entrées",
       "cellLabel_other": "{{date}}, {{count}} entrées"
+    }
+  },
+  "timeline": {
+    "region_one": "Frise de {{count}} entrée, du {{from}} au {{to}}",
+    "region_many": "Frise de {{count}} d'entrées, du {{from}} au {{to}}",
+    "region_other": "Frise de {{count}} entrées, du {{from}} au {{to}}",
+    "previous": {
+      "day": "Jour précédent",
+      "week": "Semaine précédente",
+      "month": "Mois précédent",
+      "quarter": "Trimestre précédent"
+    },
+    "next": {
+      "day": "Jour suivant",
+      "week": "Semaine suivante",
+      "month": "Mois suivant",
+      "quarter": "Trimestre suivant"
+    },
+    "zoomGroup": "Échelle de la frise",
+    "zoom": {
+      "day": "Jour",
+      "week": "Semaine",
+      "month": "Mois",
+      "quarter": "Trimestre"
+    },
+    "zoomName": {
+      "day": "jour",
+      "week": "semaine",
+      "month": "mois",
+      "quarter": "trimestre"
+    },
+    "zoomAnnouncement": "Échelle : {{zoom}}",
+    "moveCancelled": "Déplacement annulé, « {{title}} » reprend sa date d'origine",
+    "newEntryToday": "Nouvelle entrée aujourd'hui",
+    "emptyPeriod": "Aucune entrée sur cette période",
+    "firstEntryHint": "Cliquez n'importe où sur la frise pour créer votre première entrée",
+    "weekOf": "Semaine du {{date}}",
+    "quarterLabel": "T{{quarter}} {{year}}",
+    "barLabel": "{{title}}, le {{date}} : ouvrir",
+    "loading": "Chargement des entrées de la frise",
+    "empty": {
+      "title": "La frise a besoin d'une colonne Date. En ajouter une ?",
+      "hint": "La frise place les entrées sur un axe horizontal, d'après une propriété Date."
+    },
+    "grid": {
+      "weekTick": "Sem. {{week}}",
+      "laneLabel": "Entrées de la frise, {{bars}} sur {{ticks}}",
+      "barCount_one": "{{count}} barre",
+      "barCount_many": "{{count}} de barres",
+      "barCount_other": "{{count}} barres",
+      "tickCount": {
+        "day_one": "{{count}} jour",
+        "day_many": "{{count}} de jours",
+        "day_other": "{{count}} jours",
+        "week_one": "{{count}} semaine",
+        "week_many": "{{count}} de semaines",
+        "week_other": "{{count}} semaines",
+        "month_one": "{{count}} mois",
+        "month_many": "{{count}} de mois",
+        "month_other": "{{count}} mois",
+        "quarter_one": "{{count}} trimestre",
+        "quarter_many": "{{count}} de trimestres",
+        "quarter_other": "{{count}} trimestres"
+      },
+      "barsLabel_one": "Barres de la frise : {{count}} entrée",
+      "barsLabel_many": "Barres de la frise : {{count}} d'entrées",
+      "barsLabel_other": "Barres de la frise : {{count}} entrées"
     }
   }
 }
