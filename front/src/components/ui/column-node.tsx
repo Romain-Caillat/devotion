@@ -40,6 +40,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { useTranslation } from 'react-i18next';
 
 export const ColumnElement = withHOC(
   ResizableProvider,
@@ -101,6 +102,7 @@ export const ColumnElement = withHOC(
 );
 
 const ColumnDragHandle = React.memo(function ColumnDragHandle() {
+  const { t } = useTranslation('editor');
   return (
     <TooltipProvider>
       <Tooltip>
@@ -112,7 +114,7 @@ const ColumnDragHandle = React.memo(function ColumnDragHandle() {
                             }}
                           /></TooltipTrigger>
 
-        <TooltipContent>Drag to move column</TooltipContent>
+        <TooltipContent>{t('column.dragToMove')}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );

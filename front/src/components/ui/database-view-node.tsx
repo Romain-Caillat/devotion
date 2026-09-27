@@ -8,6 +8,7 @@ import { Database, ExternalLink } from 'lucide-react';
 import { PlateElement } from 'platejs/react';
 
 import { Skeleton } from '@/components/ui/skeleton';
+import { useTranslation } from 'react-i18next';
 
 // Lazy — mirrors the route-level split in App.tsx (DatabaseView pulls in
 // @tanstack/react-virtual + 5 view renderers). Nesting a database inside
@@ -89,6 +90,7 @@ export function DatabaseViewElement(props: PlateElementProps<DatabaseViewElement
  * so it was drawn on top of those buttons and swallowed their clicks.
  */
 function OpenFullPageLink({ collectionId }: { collectionId: string }) {
+  const { t } = useTranslation(['editor', 'common']);
   return (
     <a
       href={`/database/${collectionId}`}
@@ -101,10 +103,10 @@ function OpenFullPageLink({ collectionId }: { collectionId: string }) {
         );
       }}
       className="flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-      title="Open as full page"
+      title={t('databaseView.openFullPage')}
     >
       <ExternalLink size={12} />
-      Open
+      {t('common:actions.open')}
     </a>
   );
 }
@@ -127,10 +129,11 @@ function AbsentDatabase() {
 }
 
 function MissingDatabasePlaceholder() {
+  const { t } = useTranslation('editor');
   return (
     <div className="flex items-center gap-2 rounded-md px-1 py-1.5 text-sm text-muted-foreground">
       <Database size={16} className="text-muted-foreground/60" />
-      Database deleted
+      {t('databaseView.deleted')}
     </div>
   );
 }

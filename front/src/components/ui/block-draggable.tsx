@@ -30,6 +30,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { useTranslation } from 'react-i18next';
 
 const UNDRAGGABLE_KEYS = [KEYS.column, KEYS.tr, KEYS.td];
 
@@ -244,6 +245,7 @@ function Gutter({
 
 function AddBlockButton({ element, top }: { element: TElement; top: number }) {
   const editor = useEditorRef();
+  const { t } = useTranslation('editor');
 
   return (
     <Tooltip>
@@ -253,7 +255,7 @@ function AddBlockButton({ element, top }: { element: TElement; top: number }) {
             variant="ghost"
             className="-left-0 absolute h-6 w-full p-0"
             style={{ top: `${top + 3}px` }}
-            aria-label="Add block below"
+            aria-label={t('blockMenu.addBelowAriaLabel')}
             data-plate-prevent-deselect
             // Keep the editor selection: the click decides where it goes.
             onMouseDown={(e) => e.preventDefault()}
@@ -267,7 +269,7 @@ function AddBlockButton({ element, top }: { element: TElement; top: number }) {
       >
         <PlusIcon className="text-muted-foreground" />
       </TooltipTrigger>
-      <TooltipContent>Add a block below</TooltipContent>
+      <TooltipContent>{t('blockMenu.addBelow')}</TooltipContent>
     </Tooltip>
   );
 }
@@ -285,6 +287,7 @@ const DragHandle = React.memo(function DragHandle({
 }) {
   const editor = useEditorRef();
   const element = useElement();
+  const { t } = useTranslation('editor');
 
   return (
     <Tooltip>
@@ -367,7 +370,7 @@ const DragHandle = React.memo(function DragHandle({
                     }} onMouseUp={() => {
                       resetPreview();
                     }} data-plate-prevent-deselect role="button" />}><GripVertical className="text-muted-foreground" /></TooltipTrigger>
-      <TooltipContent>Drag to move</TooltipContent>
+      <TooltipContent>{t('blockMenu.dragToMove')}</TooltipContent>
     </Tooltip>
   );
 });

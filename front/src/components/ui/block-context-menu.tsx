@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/context-menu';
 import { toast } from 'sonner';
 import { useParams } from 'react-router';
+import { useTranslation } from 'react-i18next';
 
 type Value = 'askAI' | null;
 
@@ -52,6 +53,7 @@ function gripOf(target: EventTarget | null) {
 
 export function BlockContextMenu({ children }: { children: React.ReactNode }) {
   const { api, editor } = useEditorPlugin(BlockMenuPlugin);
+  const { t } = useTranslation(['editor', 'common']);
   const [value, setValue] = React.useState<Value>(null);
   // Local change: on touch the menu opens with a long press on a block
   // grip only; a long press on the text keeps native selection.
@@ -75,9 +77,9 @@ export function BlockContextMenu({ children }: { children: React.ReactNode }) {
     const url = `${window.location.origin}/page/${pageId}#${anchor}`;
     navigator.clipboard
       ?.writeText(url)
-      .then(() => toast.success('Block link copied to clipboard'))
-      .catch(() => toast.error('Failed to copy link', { duration: Infinity }));
-  }, [editor, pageId]);
+      .then(() => toast.success(t('blockMenu.linkCopied')))
+      .catch(() => toast.error(t('blockMenu.copyFailed'), { duration: Infinity }));
+  }, [editor, pageId, t]);
 
   const handleTurnInto = React.useCallback(
     (type: string) => {
@@ -196,7 +198,7 @@ export function BlockContextMenu({ children }: { children: React.ReactNode }) {
                 setValue('askAI');
               }}
             >
-              Ask AI
+              {t('toolbar.askAi')}
             </ContextMenuItem>
             <ContextMenuItem
               onClick={() => {
@@ -206,7 +208,7 @@ export function BlockContextMenu({ children }: { children: React.ReactNode }) {
                 editor.tf.focus();
               }}
             >
-              Delete
+              {t('common:actions.delete')}
             </ContextMenuItem>
             <ContextMenuItem
               onClick={() => {
@@ -215,37 +217,37 @@ export function BlockContextMenu({ children }: { children: React.ReactNode }) {
                   .blockSelection.duplicate();
               }}
             >
-              Duplicate
+              {t('common:actions.duplicate')}
               {/* <ContextMenuShortcut>⌘ + D</ContextMenuShortcut> */}
             </ContextMenuItem>
             <ContextMenuItem onClick={handleCopyBlockLink}>
-              Copy link to block
+              {t('blockMenu.copyLink')}
             </ContextMenuItem>
             <ContextMenuSub>
-              <ContextMenuSubTrigger>Turn into</ContextMenuSubTrigger>
+              <ContextMenuSubTrigger>{t('turnInto.tooltip')}</ContextMenuSubTrigger>
               <ContextMenuSubContent className="w-48">
                 <ContextMenuItem onClick={() => handleTurnInto(KEYS.p)}>
-                  Paragraph
+                  {t('blockMenu.paragraph')}
                 </ContextMenuItem>
 
                 <ContextMenuItem onClick={() => handleTurnInto(KEYS.h1)}>
-                  Heading 1
+                  {t('turnInto.items.heading1')}
                 </ContextMenuItem>
                 <ContextMenuItem onClick={() => handleTurnInto(KEYS.h2)}>
-                  Heading 2
+                  {t('turnInto.items.heading2')}
                 </ContextMenuItem>
                 <ContextMenuItem onClick={() => handleTurnInto(KEYS.h3)}>
-                  Heading 3
+                  {t('turnInto.items.heading3')}
                 </ContextMenuItem>
                 <ContextMenuItem
                   onClick={() => handleTurnInto(KEYS.blockquote)}
                 >
-                  Blockquote
+                  {t('slash.items.blockquote')}
                 </ContextMenuItem>
                 <ContextMenuItem
                   onClick={() => handleTurnInto(KEYS.codeDrawing)}
                 >
-                  Code Drawing
+                  {t('turnInto.items.codeDrawing')}
                 </ContextMenuItem>
               </ContextMenuSubContent>
             </ContextMenuSub>
@@ -259,7 +261,7 @@ export function BlockContextMenu({ children }: { children: React.ReactNode }) {
                   .blockSelection.setIndent(1)
               }
             >
-              Indent
+              {t('blockMenu.indent')}
             </ContextMenuItem>
             <ContextMenuItem
               onClick={() =>
@@ -268,19 +270,19 @@ export function BlockContextMenu({ children }: { children: React.ReactNode }) {
                   .blockSelection.setIndent(-1)
               }
             >
-              Outdent
+              {t('blockMenu.outdent')}
             </ContextMenuItem>
             <ContextMenuSub>
-              <ContextMenuSubTrigger>Align</ContextMenuSubTrigger>
+              <ContextMenuSubTrigger>{t('blockMenu.align')}</ContextMenuSubTrigger>
               <ContextMenuSubContent className="w-48">
                 <ContextMenuItem onClick={() => handleAlign('left')}>
-                  Left
+                  {t('blockMenu.alignLeft')}
                 </ContextMenuItem>
                 <ContextMenuItem onClick={() => handleAlign('center')}>
-                  Center
+                  {t('blockMenu.alignCenter')}
                 </ContextMenuItem>
                 <ContextMenuItem onClick={() => handleAlign('right')}>
-                  Right
+                  {t('blockMenu.alignRight')}
                 </ContextMenuItem>
               </ContextMenuSubContent>
             </ContextMenuSub>

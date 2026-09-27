@@ -7,6 +7,7 @@ import { type SlateEditor, type TElement, NodeApi } from 'platejs';
 import { SlateElement } from 'platejs/static';
 
 import { Button } from '@/components/ui/button';
+import { i18n } from '@/i18n';
 
 const headingItemVariants = cva(
   'block h-auto w-full cursor-pointer truncate rounded-none px-0.5 py-1.5 text-left font-medium text-muted-foreground underline decoration-[0.5px] underline-offset-4 hover:bg-accent hover:text-muted-foreground',
@@ -42,7 +43,7 @@ export function TocElementStatic(props: SlateElementProps) {
           ))
         ) : (
           <div className="text-gray-500 text-sm">
-            Create a heading to display the table of contents.
+            {i18n.t('editor:toc.empty')}
           </div>
         )}
       </div>
@@ -136,7 +137,7 @@ export function TocElementDocx(props: SlateElementProps) {
           ))
         ) : (
           <p style={{ color: '#666', fontSize: '10pt' }}>
-            Create a heading to display the table of contents.
+            {i18n.t('editor:toc.empty')}
           </p>
         )}
       </div>

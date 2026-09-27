@@ -154,5 +154,43 @@
       "purple": "purple",
       "magenta": "magenta"
     }
+  },
+  "blockMenu": {
+    "linkCopied": "Block link copied to clipboard",
+    "copyFailed": "Failed to copy link",
+    "copyLink": "Copy link to block",
+    "paragraph": "Paragraph",
+    "indent": "Indent",
+    "outdent": "Outdent",
+    "align": "Align",
+    "alignLeft": "Left",
+    "alignCenter": "Center",
+    "alignRight": "Right",
+    "addBelowAriaLabel": "Add block below",
+    "addBelow": "Add a block below",
+    "dragToMove": "Drag to move"
+  },
+  "column": {
+    "dragToMove": "Drag to move column"
+  },
+  "toc": {
+    "empty": "Create a heading to display the table of contents."
+  },
+  "equation": {
+    "addBlock": "Add a Tex equation",
+    "newInline": "New equation",
+    "done": "Done",
+    "emptyBlockDocx": "[Empty equation]",
+    "emptyInlineDocx": "[equation]"
+  },
+  "databaseView": {
+    "openFullPage": "Open as full page",
+    "deleted": "Database deleted"
+  },
+  "date": {
+    "pick": "Pick a date",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "tomorrow": "Tomorrow"
   }
 }

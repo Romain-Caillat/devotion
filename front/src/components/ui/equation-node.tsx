@@ -28,10 +28,12 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { useTranslation } from 'react-i18next';
 
 export function EquationElement(props: PlateElementProps<TEquationElement>) {
   const selected = useSelected();
   const [open, setOpen] = React.useState(selected);
+  const { t } = useTranslation('editor');
   const katexRef = React.useRef<HTMLDivElement | null>(null);
 
   useEquationElement({
@@ -63,7 +65,7 @@ export function EquationElement(props: PlateElementProps<TEquationElement>) {
                           ) : (
                             <div className="flex h-7 w-full items-center gap-2 whitespace-nowrap text-muted-foreground text-sm">
                               <RadicalIcon className="size-6 text-muted-foreground/80" />
-                              <div>Add a Tex equation</div>
+                              <div>{t('equation.addBlock')}</div>
                             </div>
                           )}</PopoverTrigger>
 
@@ -86,6 +88,7 @@ export function InlineEquationElement(
   props: PlateElementProps<TEquationElement>
 ) {
   const element = props.element;
+  const { t } = useTranslation('editor');
   const katexRef = React.useRef<HTMLDivElement | null>(null);
   const selected = useSelected();
   const isCollapsed = useEditorSelector(
@@ -140,7 +143,7 @@ export function InlineEquationElement(
                           />{element.texExpression.length === 0 && (
                             <span>
                               <RadicalIcon className="mr-1 inline-block h-[19px] w-4 py-[1.5px] align-text-bottom" />
-                              New equation
+                              {t('equation.newInline')}
                             </span>
                           )}</PopoverTrigger>
 
@@ -176,6 +179,7 @@ const EquationPopoverContent = ({
   const editor = useEditorRef();
   const readOnly = useReadOnly();
   const element = useElement<TEquationElement>();
+  const { t } = useTranslation('editor');
 
   React.useEffect(() => {
     if (isInline && open) {
@@ -213,7 +217,7 @@ const EquationPopoverContent = ({
       />
 
       <Button variant="secondary" className="px-3" onClick={onClose}>
-        Done <CornerDownLeftIcon className="size-3.5" />
+        {t('equation.done')} <CornerDownLeftIcon className="size-3.5" />
       </Button>
     </PopoverContent>
   );
