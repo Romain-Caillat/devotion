@@ -640,6 +640,28 @@ pub async fn create_entry(
     raw_values: serde_json::Map<String, serde_json::Value>,
     permission_graph: &crate::services::permission_service::PermissionGraph,
 ) -> Result<BlockRow, AppError> {
+    create_entry_with(pool, collection_id, title, raw_values, serde_json::Map::new(), permission_graph).await
+}
+
+/// `create_entry` plus service-owned top-level properties written in the
+/// same insert (calendar-server/serve-carddav: the `dav` object holding
+/// the resource name a contacts app chose). Written atomically so a
+/// crash cannot leave an entry the app will never find again. `extra`
+/// may not carry `title` or `values`: those go through the checks above.
+pub async fn create_entry_with(
+    pool: &PgPool,
+    collection_id: Uuid,
+    title: Option<String>,
+    raw_values: serde_json::Map<String, serde_json::Value>,
+    extra: serde_json::Map<String, serde_json::Value>,
+    permission_graph: &crate::services::permission_service::PermissionGraph,
+) -> Result<BlockRow, AppError> {
+    if extra.contains_key("title") || extra.contains_key("values") {
+        return Err(AppError::internal(
+            "create_entry_with: extra properties overlap title/values",
+            "caller bug",
+        ));
+    }
     let collection = blocks::get_block(pool, collection_id).await?;
     if collection.block_type != BlockType::Collection {
         return Err(AppError::NotFound(format!(
@@ -658,7 +680,7 @@ pub async fn create_entry(
 
     let title_canonical = normalize_title(title);
 
-    let mut properties = serde_json::Map::new();
+    let mut properties = extra;
     properties.insert(
         "title".to_string(),
         serde_json::Value::String(title_canonical),

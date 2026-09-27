@@ -1109,6 +1109,10 @@ pub async fn duplicate_page(
     }
     let mut new_props = original.properties.clone();
     if let Some(obj) = new_props.as_object_mut() {
+        // calendar-server/serve-carddav — the contacts app's resource
+        // name belongs to the original: two entries sharing it would
+        // make one of them unreachable over CardDAV.
+        obj.remove("dav");
         let new_title = match obj.get("title").and_then(|t| t.as_str()) {
             Some(title) => format!("{title} (Copy)"),
             None => "Untitled (Copy)".to_string(),

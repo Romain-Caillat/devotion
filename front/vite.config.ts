@@ -26,6 +26,7 @@ export default defineConfig({
       // routes, which live outside /api (RFC 6764 discovery included).
       '/dav': { target: 'http://localhost:3333', changeOrigin: true },
       '/.well-known/caldav': { target: 'http://localhost:3333', changeOrigin: true },
+      '/.well-known/carddav': { target: 'http://localhost:3333', changeOrigin: true },
     },
   },
 })

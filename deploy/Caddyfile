@@ -39,10 +39,11 @@
 		reverse_proxy server:3333
 	}
 
-	# Calendar apps (docs/caldav.md): the CalDAV routes live outside
+	# Calendar and contacts apps (docs/caldav.md, docs/carddav.md): the
+	# CalDAV and CardDAV routes live outside
 	# /api, discovery included (RFC 6764). Without this they would get
 	# the app shell below.
-	@caldav path /dav /dav/* /.well-known/caldav /.well-known/caldav/
+	@caldav path /dav /dav/* /.well-known/caldav /.well-known/caldav/ /.well-known/carddav /.well-known/carddav/
 	handle @caldav {
 		reverse_proxy server:3333
 	}
