@@ -117,7 +117,7 @@ describe('SettingsView', () => {
         li.getBoundingClientRect = () => ({ left: i * 100 - strip.scrollLeft, width: 100 }) as DOMRect
       })
     fireEvent.click(within(toc).getByRole('link', { name: 'Backups' }))
-    // Backups is the third link: slot 200..300.
-    expect(strip.scrollLeft).toBe(200)
+    // Backups is the fourth link (after Language): slot 300..400.
+    expect(strip.scrollLeft).toBe(300)
   })
 })
