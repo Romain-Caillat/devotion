@@ -119,7 +119,8 @@
   },
   "errors": {
     "VALIDATION_ERROR_ORPHAN_PROPERTY": "Cette colonne n'existe plus dans la base.",
-    "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND": "L'entrée liée est introuvable : elle a peut-être été supprimée."
+    "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND": "L'entrée liée est introuvable : elle a peut-être été supprimée.",
+    "NOT_FOUND": "Introuvable : l'élément a peut-être été supprimé."
   },
   "cells": {
     "clearSelection": "Effacer la sélection",
@@ -317,5 +318,60 @@
     "trigger": "Choisir une propriété date",
     "popoverAriaLabel": "Propriétés date disponibles",
     "intro": "Choisissez la colonne Date qui place les entrées sur le calendrier :"
+  },
+  "table": {
+    "ariaLabel": "Vue tableau de la base",
+    "loading": "Chargement des entrées…",
+    "loadFailed": "Impossible de charger les entrées.",
+    "saveViewFailed": "Impossible d'enregistrer les réglages de la vue.",
+    "orphanRemoved": "Filtre, tri ou regroupement retiré : la propriété « {{name}} » n'existe plus.",
+    "orphanRemovedMany_one": "Filtres, tris ou regroupements retirés : {{count}} propriété n'existe plus.",
+    "orphanRemovedMany_many": "Filtres, tris ou regroupements retirés : {{count}} de propriétés n'existent plus.",
+    "orphanRemovedMany_other": "Filtres, tris ou regroupements retirés : {{count}} propriétés n'existent plus.",
+    "undo": "Annuler",
+    "restoreFailed": "Impossible de rétablir : la propriété « {{name}} » manque toujours.",
+    "schemaMalformed": "La structure de cette base est illisible : {{detail}}",
+    "updateCellFailed": "Impossible de modifier la cellule.",
+    "createEntryFailed": "Impossible de créer l'entrée.",
+    "toggleGroupAriaLabel": "Replier ou déplier le groupe {{name}}",
+    "newEntryAriaLabel": "Créer une entrée",
+    "newEntry": "+ Nouvelle entrée",
+    "cellAriaLabel": "{{property}} de l'entrée {{title}}",
+    "newRowTitleAriaLabel": "Titre de la nouvelle entrée",
+    "newRowCellAriaLabel": "{{property}} de la nouvelle entrée",
+    "openEntryAriaLabel": "Ouvrir l'entrée {{title}}"
+  },
+  "footer": {
+    "saveFailed": "Impossible d'enregistrer le total.",
+    "calculate": "Calculer",
+    "totalAriaLabel": "Total de {{name}}",
+    "none": "Aucun"
+  },
+  "view": {
+    "loadFailed": "Impossible de charger la base.",
+    "notDatabase": "Cet élément n'est pas une base.",
+    "rememberViewFailed": "Impossible de mémoriser la vue ouverte.",
+    "addViewFailed": "Impossible d'ajouter la vue.",
+    "renameViewFailed": "Impossible de renommer la vue.",
+    "duplicateViewFailed": "Impossible de dupliquer la vue.",
+    "moveViewFailed": "Impossible de déplacer la vue.",
+    "deleteViewFailed": "Impossible de supprimer la vue.",
+    "loadingAriaLabel": "Chargement de la base",
+    "notFound": "Base introuvable",
+    "backHome": "Retour à l'accueil",
+    "noView": "Cette base n'a aucune vue.",
+    "panelAriaLabel": "Vue de la base",
+    "share": "Partager"
+  },
+  "viewTabs": {
+    "hintKanban": "Ajoutez une colonne Liste de choix pour utiliser le Kanban.",
+    "hintDate": "Ajoutez une colonne Date pour utiliser la vue {{view}}.",
+    "listAriaLabel": "Vues de la base",
+    "moveLeft": "Déplacer à gauche",
+    "moveRight": "Déplacer à droite",
+    "addAriaLabel": "Ajouter une vue",
+    "deleteTitle": "Supprimer cette vue ?",
+    "deleteDescription": "« {{name}} » sera supprimée avec ses filtres, tris et regroupement. Les entrées de la base ne sont pas touchées.",
+    "nameAriaLabel": "Nom de la vue"
   }
 }

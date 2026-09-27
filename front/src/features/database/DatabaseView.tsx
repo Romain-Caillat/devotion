@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
+import { useTranslation } from 'react-i18next'
 import {
   ApiError,
   createView,
@@ -13,7 +14,8 @@ import {
   setActiveView,
 } from '@/lib/api'
 import { parseActiveViewId, parseViewConfig, type Block } from '@/lib/types'
-import { errorMessage } from '@/lib/utils'
+import { databaseErrorText } from './errorText'
+import { viewTypeLabel } from './labels'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TableView } from './TableView'
 import { KanbanView } from './KanbanView'
@@ -30,6 +32,9 @@ import { effectiveAtLeast } from '@/lib/types'
 
 /** The view to open: the remembered one when it still exists, else the
  *  first view of the database. */
+/** The id opened is a block of another kind (a page, not a database). */
+class NotADatabaseError extends Error {}
+
 function pickActiveView(views: Block[], preferred: string | null): string | null {
   if (preferred && views.some((v) => v.id === preferred)) return preferred
   return views[0]?.id ?? null
@@ -105,6 +110,7 @@ export function DatabaseView({
 }: DatabaseViewProps = {}) {
   const { id: routeId } = useParams<{ id: string }>()
   const id = blockId ?? routeId
+  const { t } = useTranslation(['database', 'common'])
   const navigate = useNavigate()
   const [collection, setCollection] = useState<Block | null>(null)
   // `databases/manage-named-views` — every view of the database, in tab
@@ -153,7 +159,7 @@ export function DatabaseView({
     const load = async () => {
       const block = await getBlockGql(id)
       if (block.type !== 'collection') {
-        throw new Error('This block is not a database')
+        throw new NotADatabaseError()
       }
       const list = await getCollectionViews(block.id)
       return { block, list }
@@ -167,7 +173,10 @@ export function DatabaseView({
       })
       .catch((e) => {
         if (cancelled) return
-        const message = errorMessage(e, 'Failed to load database')
+        const message =
+          e instanceof NotADatabaseError
+            ? t('view.notDatabase')
+            : databaseErrorText(e, t('view.loadFailed'))
         setError(message)
         const gone = e instanceof ApiError && e.code === 'NOT_FOUND'
         if (gone) setNotFound(true)
@@ -246,7 +255,7 @@ export function DatabaseView({
       setActiveView(collection.id, activeViewId)
         .then((updated) => setCollection(updated))
         .catch((e) => {
-          toast.error(errorMessage(e, 'Failed to remember the open view'), {
+          toast.error(databaseErrorText(e, t('view.rememberViewFailed')), {
             id: 'active-view-error',
           })
         })
@@ -269,7 +278,7 @@ export function DatabaseView({
     try {
       await op()
     } catch (e) {
-      toast.error(errorMessage(e, failure), { id: 'view-op-error' })
+      toast.error(databaseErrorText(e, failure), { id: 'view-op-error' })
     } finally {
       viewOpsInFlight.current -= 1
     }
@@ -281,23 +290,23 @@ export function DatabaseView({
     return {
       onCreate: (viewType) =>
         void runViewOp(async () => {
-          const created = await createView(collectionId, viewType)
+          const created = await createView(collectionId, viewType, viewTypeLabel(viewType))
           setViews((prev) => [...prev, created])
           activeViewDirty.current = true
           setActiveViewId(created.id)
-        }, 'Failed to add the view'),
+        }, t('view.addViewFailed')),
       onRename: (view, name) =>
         void runViewOp(async () => {
           const renamed = await renameView(view.id, name)
           setViews((prev) => prev.map((v) => (v.id === renamed.id ? renamed : v)))
-        }, 'Failed to rename the view'),
+        }, t('view.renameViewFailed')),
       onDuplicate: (view) =>
         void runViewOp(async () => {
           const copy = await duplicateView(view.id)
           await refetchViews(collectionId)
           activeViewDirty.current = true
           setActiveViewId(copy.id)
-        }, 'Failed to duplicate the view'),
+        }, t('view.duplicateViewFailed')),
       onMove: (view, direction) =>
         void runViewOp(async () => {
           const ids = views.map((v) => v.id)
@@ -314,7 +323,7 @@ export function DatabaseView({
             await refetchViews(collectionId).catch(() => undefined)
             throw e
           }
-        }, 'Failed to move the view'),
+        }, t('view.moveViewFailed')),
       onDelete: (view) =>
         void runViewOp(async () => {
           await deleteView(view.id)
@@ -325,9 +334,9 @@ export function DatabaseView({
             activeViewDirty.current = true
             setActiveViewId(remaining[Math.max(0, index - 1)].id)
           }
-        }, 'Failed to delete the view'),
+        }, t('view.deleteViewFailed')),
     }
-  }, [collection, canEditViews, runViewOp, refetchViews, views, activeViewId])
+  }, [collection, canEditViews, runViewOp, refetchViews, views, activeViewId, t])
 
   const handleRetry = useCallback(() => {
     setRetryCounter((n) => n + 1)
@@ -340,7 +349,7 @@ export function DatabaseView({
       <div
         role="status"
         aria-busy="true"
-        aria-label="Loading database"
+        aria-label={t('view.loadingAriaLabel')}
         className={embedded ? 'my-2' : 'flex-1 px-4 py-8 md:px-12 md:py-12'}
       >
         <div className={embedded ? 'w-full' : 'mx-auto w-full max-w-[960px]'}>
@@ -361,21 +370,21 @@ export function DatabaseView({
         role="alert"
         className="flex flex-1 flex-col items-center justify-center gap-3 text-center text-muted-foreground"
       >
-        <p>{error ?? 'Database not found'}</p>
+        <p>{error ?? t('view.notFound')}</p>
         <div className="flex gap-2">
           <button
             type="button"
             onClick={handleRetry}
             className="rounded-md border border-border bg-background px-3 py-1.5 text-sm text-foreground hover:bg-muted"
           >
-            Retry
+            {t('common:actions.retry')}
           </button>
           <button
             type="button"
             onClick={() => navigate('/')}
             className="rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
           >
-            Back to home
+            {t('view.backHome')}
           </button>
         </div>
       </div>
@@ -387,7 +396,7 @@ export function DatabaseView({
     // at least one view); kept so a malformed response cannot crash.
     return (
       <div role="alert" className="flex flex-1 items-center justify-center text-muted-foreground">
-        <p>This database has no view.</p>
+        <p>{t('view.noView')}</p>
       </div>
     )
   }
@@ -434,7 +443,7 @@ export function DatabaseView({
   }
 
   return (
-    <div role="tabpanel" aria-label="Database view" className="flex min-w-0 flex-1 flex-col">
+    <div role="tabpanel" aria-label={t('view.panelAriaLabel')} className="flex min-w-0 flex-1 flex-col">
       {/* `nest-in-pages` — no Share trigger inline; the surface has no page
           chrome at all when embedded. Sharing stays a full-page action. */}
       {!embedded && canShare && id && (
@@ -445,7 +454,7 @@ export function DatabaseView({
             onClick={() => setShareOpen(true)}
             data-testid="database-share-trigger"
           >
-            Share
+            {t('view.share')}
           </Button>
         </div>
       )}

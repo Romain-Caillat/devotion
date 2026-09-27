@@ -391,7 +391,9 @@ describe('TableView', () => {
       { name: 'Title', type: 'text' },
       { name: 'Amount', type: 'number' },
     ])
-    vi.mocked(createEntry).mockRejectedValue(new Error("Invalid value for 'Amount': not finite"))
+    vi.mocked(createEntry).mockRejectedValue(
+      new ApiError("Invalid value for 'Amount': not finite", 'VALIDATION_ERROR'),
+    )
     render(withRouter(<TableView collection={collection} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />))
 
     await waitFor(() => expect(listFilteredCollectionEntries).toHaveBeenCalled())

@@ -286,7 +286,7 @@ describe('DatabaseView — named views', () => {
     await waitFor(() =>
       expect(screen.getByRole('tab', { name: 'Table' })).toHaveAttribute('aria-selected', 'true'),
     )
-    expect(createView).toHaveBeenCalledWith('collection-uuid-1', 'table')
+    expect(createView).toHaveBeenCalledWith('collection-uuid-1', 'table', 'Table')
     expect(screen.getAllByRole('tab')).toHaveLength(3)
   })
 })

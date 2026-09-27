@@ -119,7 +119,8 @@
   },
   "errors": {
     "VALIDATION_ERROR_ORPHAN_PROPERTY": "This column no longer exists in the database.",
-    "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND": "The linked entry cannot be found; it may have been deleted."
+    "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND": "The linked entry cannot be found; it may have been deleted.",
+    "NOT_FOUND": "Not found; it may have been deleted."
   },
   "cells": {
     "clearSelection": "Clear selection",
@@ -315,5 +316,59 @@
     "trigger": "Choose a date property",
     "popoverAriaLabel": "Date property options",
     "intro": "Pick a Date column to render entries on the calendar:"
+  },
+  "table": {
+    "ariaLabel": "Database table view",
+    "loading": "Loading entries…",
+    "loadFailed": "Failed to load entries",
+    "saveViewFailed": "Failed to save view config",
+    "orphanRemoved": "Removed stale filter/sort/group referring to '{{name}}' (property no longer exists).",
+    "orphanRemovedMany_one": "Removed stale filter/sort/group referring to '{{count}} property' (property no longer exists).",
+    "orphanRemovedMany_other": "Removed stale filter/sort/group referring to '{{count}} properties' (property no longer exists).",
+    "undo": "Undo",
+    "restoreFailed": "Cannot restore: property '{{name}}' is still missing from the schema.",
+    "schemaMalformed": "Database schema is malformed: {{detail}}",
+    "updateCellFailed": "Failed to update cell",
+    "createEntryFailed": "Failed to create entry",
+    "toggleGroupAriaLabel": "Toggle group {{name}}",
+    "newEntryAriaLabel": "Create new entry",
+    "newEntry": "+ New",
+    "cellAriaLabel": "{{property}} for entry {{title}}",
+    "newRowTitleAriaLabel": "Title for new entry",
+    "newRowCellAriaLabel": "{{property}} for new entry",
+    "openEntryAriaLabel": "Open entry {{title}}"
+  },
+  "footer": {
+    "saveFailed": "Failed to save the total",
+    "calculate": "Calculate",
+    "totalAriaLabel": "Total for {{name}}",
+    "none": "None"
+  },
+  "view": {
+    "loadFailed": "Failed to load database",
+    "notDatabase": "This block is not a database",
+    "rememberViewFailed": "Failed to remember the open view",
+    "addViewFailed": "Failed to add the view",
+    "renameViewFailed": "Failed to rename the view",
+    "duplicateViewFailed": "Failed to duplicate the view",
+    "moveViewFailed": "Failed to move the view",
+    "deleteViewFailed": "Failed to delete the view",
+    "loadingAriaLabel": "Loading database",
+    "notFound": "Database not found",
+    "backHome": "Back to home",
+    "noView": "This database has no view.",
+    "panelAriaLabel": "Database view",
+    "share": "Share"
+  },
+  "viewTabs": {
+    "hintKanban": "Add a Select column to enable Kanban.",
+    "hintDate": "Add a Date column to enable {{view}}.",
+    "listAriaLabel": "Database views",
+    "moveLeft": "Move left",
+    "moveRight": "Move right",
+    "addAriaLabel": "Add a view",
+    "deleteTitle": "Delete this view?",
+    "deleteDescription": "\"{{name}}\" and its filters, sorts and grouping will be removed. The entries of the database are not affected.",
+    "nameAriaLabel": "View name"
   }
 }

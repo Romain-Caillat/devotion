@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { Property } from '@/lib/types'
 import { CellRenderer } from './cells'
 import { InlineTitleInput } from './TitleCell'
@@ -34,6 +35,7 @@ export function InlineNewRow({
   onCancel,
   error,
 }: InlineNewRowProps) {
+  const { t } = useTranslation('database')
   const [titleDraft, setTitleDraft] = useState('')
   const [valuesDraft, setValuesDraft] = useState<Record<string, unknown>>({})
 
@@ -118,7 +120,7 @@ export function InlineNewRow({
               onChange={handleTitleChange}
               onEnter={commit}
               onEscape={onCancel}
-              ariaLabel="Title for new entry"
+              ariaLabel={t('table.newRowTitleAriaLabel')}
               autoFocus
             />
           ) : (
@@ -130,7 +132,7 @@ export function InlineNewRow({
               property={property}
               value={valuesDraft[property.name]}
               onCommit={(v) => handleCellCommit(property.name, v)}
-              ariaLabel={`${property.name} for new entry`}
+              ariaLabel={t('table.newRowCellAriaLabel', { property: property.name })}
             />
           )}
         </td>

@@ -3,6 +3,8 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { toast } from 'sonner'
 import { ChevronDown, ChevronRight } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
 import {
   ApiError,
   createEntry,
@@ -20,7 +22,8 @@ import {
   type Property,
   type ViewConfig,
 } from '@/lib/types'
-import { blockTitle, errorMessage } from '@/lib/utils'
+import { blockTitle } from '@/lib/utils'
+import { databaseErrorText } from './errorText'
 import { PropertyEditor } from './PropertyEditor'
 import { ColumnHeaderMenu } from './ColumnHeaderMenu'
 import { CellRenderer } from './cells'
@@ -93,6 +96,7 @@ export function TableView({
   embedded = false,
   titleAction,
 }: TableViewProps) {
+  const { t } = useTranslation(['database', 'common'])
   const schemaResult = useMemo(
     () => parseSchema(collection.properties),
     [collection.properties],
@@ -184,7 +188,7 @@ export function TableView({
         applyOrphanRecovery(orphanNames)
         return
       }
-      setEntriesError(errorMessage(err, 'Failed to load entries'))
+      setEntriesError(databaseErrorText(err, t('table.loadFailed')))
     } finally {
       if (seq === refetchSeq.current) setLoadingEntries(false)
     }
@@ -386,7 +390,7 @@ export function TableView({
           // edits — without it, every keystroke that re-PATCHes an
           // invalid filter stacks a fresh toast and the visible one
           // never auto-dismisses (audit 2026-04-25 HIGH-6).
-          toast.error(errorMessage(err, 'Failed to save view config'), {
+          toast.error(databaseErrorText(err, t('table.saveViewFailed')), {
             id: 'view-config-error',
           })
         })
@@ -422,18 +426,19 @@ export function TableView({
       updateViewConfig(viewBlock.id, cleaned)
         .then((updated) => onViewBlockChanged?.(updated))
         .catch((err) =>
-          toast.error(errorMessage(err, 'Failed to save view config'), {
+          toast.error(databaseErrorText(err, t('table.saveViewFailed')), {
             id: 'view-config-error',
           }),
         )
     }, 5000)
-    const removedLabel = orphanNames.length === 1 ? orphanNames[0] : `${orphanNames.length} properties`
     toast(
-      `Removed stale filter/sort/group referring to '${removedLabel}' (property no longer exists).`,
+      orphanNames.length === 1
+        ? t('table.orphanRemoved', { name: orphanNames[0] })
+        : t('table.orphanRemovedMany', { count: orphanNames.length }),
       {
         duration: 5000,
         action: {
-          label: 'Undo',
+          label: t('table.undo'),
           onClick: () => {
             cancelPendingOrphanPersist()
             const stillOrphan = orphanNames.some(
@@ -441,9 +446,7 @@ export function TableView({
                 !schemaNames.has(name.toLowerCase()),
             )
             if (stillOrphan) {
-              toast.error(
-                `Cannot restore: property '${orphanNames[0]}' is still missing from the schema.`,
-              )
+              toast.error(t('table.restoreFailed', { name: orphanNames[0] }))
               return
             }
             setViewConfig(snapshot)
@@ -527,7 +530,7 @@ export function TableView({
         role="alert"
         className="flex flex-1 items-center justify-center text-sm text-destructive"
       >
-        <p>Database schema is malformed: {schemaResult.message}</p>
+        <p>{t('table.schemaMalformed', { detail: schemaResult.message })}</p>
       </div>
     )
   }
@@ -554,7 +557,7 @@ export function TableView({
       refetchSeq.current++
       setEntries((prev) => prev.map((e) => (e.id === entry.id ? updated : e)))
     } catch (err) {
-      toast.error(errorMessage(err, 'Failed to update cell'))
+      toast.error(databaseErrorText(err, t('table.updateCellFailed')))
     }
   }
 
@@ -571,7 +574,7 @@ export function TableView({
       setInlineRowKey((k) => k + 1)
       onEntryCreated?.(created)
     } catch (err) {
-      setInlineRowError(errorMessage(err, 'Failed to create entry'))
+      setInlineRowError(databaseErrorText(err, t('table.createEntryFailed')))
     }
   }
 
@@ -586,7 +589,7 @@ export function TableView({
       onEntryCreated?.(created)
       navigate(`/page/${created.id}`)
     } catch (err) {
-      toast.error(errorMessage(err, 'Failed to create entry'))
+      toast.error(databaseErrorText(err, t('table.createEntryFailed')))
     }
   }
 
@@ -659,7 +662,7 @@ export function TableView({
           <table
             className="w-full border-collapse text-sm"
             role="table"
-            aria-label="Database table view"
+            aria-label={t('table.ariaLabel')}
             // Code-review fix: count = header (1) + entries + group
             // headers (when groupBy active) + inline-new row (when open).
             // Padding spacers from the virtualizer are aria-hidden so
@@ -717,7 +720,7 @@ export function TableView({
                     colSpan={columns.length}
                     className="px-3 py-2 text-xs text-muted-foreground"
                   >
-                    Loading entries…
+                    {t('table.loading')}
                   </td>
                 </tr>
               )}
@@ -797,7 +800,7 @@ export function TableView({
                               type="button"
                               onClick={() => toggleGroup(group.value)}
                               className="inline-flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
-                              aria-label={`Toggle group ${group.value}`}
+                              aria-label={t('table.toggleGroupAriaLabel', { name: group.value })}
                               aria-expanded={expanded}
                             >
                               {expanded ? (
@@ -852,13 +855,13 @@ export function TableView({
                     <button
                       type="button"
                       className="rounded px-1 py-0.5 hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                      aria-label="Create new entry"
+                      aria-label={t('table.newEntryAriaLabel')}
                       onClick={() => {
                         setInlineRowOpen(true)
                         setInlineRowError(null)
                       }}
                     >
-                      + New
+                      {t('table.newEntry')}
                     </button>
                   </td>
                 </tr>
@@ -919,7 +922,10 @@ function renderRow(
                 property={property}
                 value={readEntryValue(entry, property.name)}
                 onCommit={(v) => void onCellCommit(entry, property.name, v)}
-                ariaLabel={`${property.name} for entry ${blockTitle(entry, 'Untitled')}`}
+                ariaLabel={i18n.t('database:table.cellAriaLabel', {
+                  property: property.name,
+                  title: blockTitle(entry, i18n.t('common:untitled')),
+                })}
                 resolvedRelationTarget={resolvedTarget}
                 sourceEntryId={entry.id}
                 sourceCollectionId={collectionId}
