@@ -364,6 +364,8 @@ async fn an_invited_person_joins_with_their_own_passkey_once_approved() {
     let r = passkey_sign_in(&env, &mut key).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.body["user"]["id"], member.to_string());
+    // The sign-in says who is signed in, by name (the account menu).
+    assert_eq!(r.body["user"]["name"], "Lina");
 
     // The account's email is taken now.
     let r = call(&env, As::User(&admin.token), "POST", "/api/household/invitations", Some(json!({ "name": "Lina", "email": email }))).await;
