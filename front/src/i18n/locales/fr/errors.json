@@ -44,6 +44,9 @@
     "NOT_A_SECURITY_KEY": "La clé des champs YubiKey ne se range que dans une YubiKey.",
     "LOCKED": "Les champs protégés sont verrouillés. Déverrouillez-les pour continuer.",
     "INVALID_RECOVERY_WORDS": "Ces mots ne forment pas une carte de récupération valide. Vérifiez chaque mot et leur ordre.",
-    "UNSUPPORTED_ENVELOPE": "Ce champ a été protégé par une version plus récente de Devotion. Mettez l'application à jour."
+    "UNSUPPORTED_ENVELOPE": "Ce champ a été protégé par une version plus récente de Devotion. Mettez l'application à jour.",
+    "ALREADY_HAS_COPY": "Cette clé d'accès ouvre déjà vos champs protégés. Rien n'a changé.",
+    "WRONG_PASSKEY": "Ce n'est pas la YubiKey que vous venez d'ajouter. Touchez la nouvelle YubiKey.",
+    "ALREADY_SET_UP": "La protection est déjà activée sur ce compte."
   }
 }

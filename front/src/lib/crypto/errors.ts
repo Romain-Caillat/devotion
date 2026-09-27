@@ -22,6 +22,12 @@ export type CryptoErrorCode =
   | 'INVALID_RECOVERY_WORDS'
   /** This envelope's format, level or algorithm is not one we read. */
   | 'UNSUPPORTED_ENVELOPE'
+  /** The passkey touched already opens every level offered to it. */
+  | 'ALREADY_HAS_COPY'
+  /** Another passkey answered than the one just registered. */
+  | 'WRONG_PASSKEY'
+  /** Protection is already set up on this account. */
+  | 'ALREADY_SET_UP'
 
 export class CryptoError extends Error {
   readonly code: CryptoErrorCode
