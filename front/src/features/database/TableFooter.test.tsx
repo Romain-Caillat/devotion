@@ -77,4 +77,13 @@ describe('TableFooter', () => {
     )
     expect(onCollectionUpdated).toHaveBeenCalledWith(updated)
   })
+
+  it('shows "Calculate" on touch, where there is no hover to reveal it', () => {
+    renderFooter([{ name: 'Amount', type: 'number' }])
+    expect(screen.getByText('Calculate')).toHaveClass(
+      'opacity-0',
+      'group-hover/total:opacity-100',
+      'pointer-coarse:opacity-100',
+    )
+  })
 })

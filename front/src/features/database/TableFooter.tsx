@@ -102,8 +102,10 @@ export function TableFooter({
                     </span>
                   </>
                 ) : (
+                  // Revealed on hover/focus on desktop; always shown on
+                  // touch, where the cell would otherwise look empty.
                   !readOnly && (
-                    <span className="opacity-0 transition-opacity group-hover/total:opacity-100 group-focus-within/total:opacity-100">
+                    <span className="opacity-0 transition-opacity group-hover/total:opacity-100 group-focus-within/total:opacity-100 pointer-coarse:opacity-100">
                       Calculate
                     </span>
                   )
