@@ -344,5 +344,95 @@
     "auto": "Automatique",
     "plainText": "Texte brut",
     "notionFormula": "Formule Notion"
+  },
+  "history": {
+    "title": "Historique de la page",
+    "intro": "Les versions précédentes de cette page. Choisissez-en une pour voir ce qui a changé.",
+    "empty": "Pas encore de version précédente. Elles apparaissent dès que la page est modifiée.",
+    "versionsAriaLabel": "Versions",
+    "today": "Aujourd'hui, {{time}}",
+    "yesterday": "Hier, {{time}}",
+    "earlierVersion": "Version précédente",
+    "someone": "Quelqu'un",
+    "current": "Actuelle · {{authors}}",
+    "valueName": "{{name}} :",
+    "emptyPage": "Page vide",
+    "isCurrent": "C'est la version actuelle",
+    "restore": "Restaurer cette version",
+    "loadFailed": "Impossible de charger l'historique",
+    "versionLoadFailed": "Impossible de charger cette version",
+    "pageFallback": "Page",
+    "placeholders": {
+      "image": "[Image]",
+      "video": "[Vidéo]",
+      "audio": "[Audio]",
+      "file": "[Fichier]",
+      "embed": "[Contenu intégré]",
+      "divider": "———",
+      "database": "[Base de données]",
+      "table": "[Tableau]",
+      "equation": "[Équation]",
+      "toc": "[Sommaire]"
+    }
+  },
+  "pageMenu": {
+    "ariaLabel": "Menu de la page",
+    "fullWidth": "Pleine largeur",
+    "export": "Exporter",
+    "pdf": "PDF (impression)",
+    "import": "Importer",
+    "importFile": "Importer un fichier .md ou .html",
+    "exportedMarkdown": "Exporté en Markdown",
+    "exportedHtml": "Exporté en HTML",
+    "exportFailed": "L'export a échoué",
+    "importedMarkdown": "Markdown importé",
+    "importedHtml": "HTML importé",
+    "unsupportedFile": "Type de fichier non pris en charge. Utilisez un fichier .md ou .html",
+    "importFailed": "L'import a échoué"
+  },
+  "pageView": {
+    "loadFailed": "Impossible de charger la page",
+    "createDatabaseFailed": "Impossible de créer la base de données",
+    "versionRestored": "Version restaurée",
+    "restoreFailed": "Impossible de restaurer cette version",
+    "notFound": "Page introuvable",
+    "coverFailed": "Impossible de modifier la couverture",
+    "setIcon": "Choisir l'icône de la page",
+    "iconFailed": "Impossible de modifier l'icône",
+    "share": "Partager",
+    "widthFailed": "Impossible de modifier la largeur de la page",
+    "titleAriaLabel": "Titre de la page",
+    "loading": "Chargement de la page"
+  },
+  "pageIcon": {
+    "ariaLabel": "Icône de la page",
+    "title": "Choisir une icône",
+    "pickEmoji": "Choisir {{emoji}}",
+    "customPlaceholder": "Ou tapez n'importe quel émoji…",
+    "set": "Valider"
+  },
+  "cover": {
+    "notAnImage": "La couverture doit être une image",
+    "uploaded": "Couverture ajoutée",
+    "uploadFailed": "L'envoi a échoué",
+    "uploading": "Envoi…",
+    "add": "Ajouter une couverture",
+    "change": "Changer la couverture"
+  },
+  "saveIndicator": {
+    "saving": "Enregistrement…",
+    "saved": "Enregistré",
+    "offline": "Hors ligne — conservé sur cet appareil",
+    "error": "Non enregistré"
+  },
+  "emptyState": {
+    "title": "Rien ici pour l'instant",
+    "intro": "Créez votre première page, base de données ou tableau de bord pour commencer",
+    "createPage": "Créer votre première page",
+    "createDatabase": "Créer votre première base de données",
+    "createDashboard": "Créer votre premier tableau de bord"
+  },
+  "pagePicker": {
+    "searchPlaceholder": "Rechercher une page…"
   }
 }

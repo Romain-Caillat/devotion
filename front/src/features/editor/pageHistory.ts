@@ -4,6 +4,8 @@
  * by its text.
  */
 
+import type { ParseKeys } from 'i18next'
+import { i18n } from '@/i18n'
 import { isComputedType, type Property } from '@/lib/types'
 
 export type DiffLine = { kind: 'same' | 'added' | 'removed'; text: string }
@@ -11,22 +13,22 @@ export type DiffLine = { kind: 'same' | 'added' | 'removed'; text: string }
 type AnyNode = { type?: string; text?: string; children?: unknown[]; [key: string]: unknown }
 
 /** Blocks without text still deserve a line, or removing one is invisible. */
-const PLACEHOLDERS: Record<string, string> = {
-  img: '[Image]',
-  video: '[Video]',
-  audio: '[Audio]',
-  file: '[File]',
-  media_embed: '[Embed]',
-  hr: '———',
-  database_view: '[Database]',
-  table: '[Table]',
-  equation: '[Equation]',
-  toc: '[Table of contents]',
+const PLACEHOLDERS: Record<string, ParseKeys<'editor'>> = {
+  img: 'history.placeholders.image',
+  video: 'history.placeholders.video',
+  audio: 'history.placeholders.audio',
+  file: 'history.placeholders.file',
+  media_embed: 'history.placeholders.embed',
+  hr: 'history.placeholders.divider',
+  database_view: 'history.placeholders.database',
+  table: 'history.placeholders.table',
+  equation: 'history.placeholders.equation',
+  toc: 'history.placeholders.toc',
 }
 
 function nodeText(node: AnyNode): string {
   if (typeof node.text === 'string') return node.text
-  if (node.type === 'page_link') return `→ ${typeof node.title === 'string' && node.title ? node.title : 'Page'}`
+  if (node.type === 'page_link') return `→ ${typeof node.title === 'string' && node.title ? node.title : i18n.t('editor:history.pageFallback')}`
   if (node.type === 'mention') return `@${typeof node.value === 'string' ? node.value : ''}`
   return (node.children ?? []).map((c) => nodeText(c as AnyNode)).join('')
 }
@@ -39,7 +41,7 @@ export function contentLines(content: unknown): string[] {
     const node = raw as AnyNode
     const text = nodeText(node).trim()
     if (text) lines.push(text)
-    else if (node.type && PLACEHOLDERS[node.type]) lines.push(PLACEHOLDERS[node.type])
+    else if (node.type && PLACEHOLDERS[node.type]) lines.push(i18n.t(PLACEHOLDERS[node.type], { ns: 'editor' }))
   }
   return lines
 }

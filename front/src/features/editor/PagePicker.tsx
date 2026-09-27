@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { FileText } from 'lucide-react'
 import type { Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
@@ -12,6 +13,7 @@ interface PagePickerProps {
 
 export function PagePicker({ pages, position, onSelect, onClose }: PagePickerProps) {
   const [query, setQuery] = useState('')
+  const { t } = useTranslation('editor')
   const [selectedIndex, setSelectedIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -73,12 +75,12 @@ export function PagePicker({ pages, position, onSelect, onClose }: PagePickerPro
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="Search pages..."
+        placeholder={t('pagePicker.searchPlaceholder')}
         className="w-full border-b border-border bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground"
       />
       <div className="max-h-48 overflow-y-auto p-1">
         {filtered.length === 0 ? (
-          <p className="px-2 py-3 text-center text-sm text-muted-foreground">No pages found</p>
+          <p className="px-2 py-3 text-center text-sm text-muted-foreground">{t('mention.noPages')}</p>
         ) : (
           filtered.map((page, i) => {
             const title = blockTitle(page)

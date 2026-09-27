@@ -8,6 +8,8 @@ const mockUpdateBlock = vi.fn()
 const mockCreateDatabase = vi.fn()
 
 vi.mock('@/lib/api', () => ({
+  // apiErrorMessage checks `instanceof ApiError`.
+  ApiError: class ApiError extends Error {},
   getPage: (...args: unknown[]) => mockGetPage(...args),
   updateBlock: (...args: unknown[]) => mockUpdateBlock(...args),
   createDatabase: (...args: unknown[]) => mockCreateDatabase(...args),
@@ -127,9 +129,11 @@ describe('PageView', () => {
   })
 
   it('shows error when page load fails', async () => {
+    // The raw (English, technical) failure is not shown: the reader
+    // gets a translated message instead.
     mockGetPage.mockRejectedValue(new Error('Network error'))
     renderPageView()
-    expect(await screen.findByText('Network error')).toBeInTheDocument()
+    expect(await screen.findByText('Failed to load page')).toBeInTheDocument()
   })
 
   it('mounts Plate editor after page loads', async () => {

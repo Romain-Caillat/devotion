@@ -1,21 +1,23 @@
 import { useSyncExternalStore } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Check, CloudOff, Loader2, TriangleAlert } from 'lucide-react'
 import { getSaveSnapshot, subscribeSaveState } from '@/lib/saveQueue'
 
 /** Tells the user whether they can close the window. */
 export function SaveIndicator() {
   const { state } = useSyncExternalStore(subscribeSaveState, getSaveSnapshot)
+  const { t } = useTranslation('editor')
   if (state === 'idle') return null
   const view = {
-    saving: { Icon: Loader2, label: 'Saving…', className: 'text-muted-foreground', spin: true },
-    saved: { Icon: Check, label: 'Saved', className: 'text-muted-foreground', spin: false },
+    saving: { Icon: Loader2, label: t('saveIndicator.saving'), className: 'text-muted-foreground', spin: true },
+    saved: { Icon: Check, label: t('saveIndicator.saved'), className: 'text-muted-foreground', spin: false },
     retrying: {
       Icon: CloudOff,
-      label: 'Offline — kept on this device',
+      label: t('saveIndicator.offline'),
       className: 'text-amber-600 dark:text-amber-400',
       spin: false,
     },
-    error: { Icon: TriangleAlert, label: 'Not saved', className: 'text-destructive', spin: false },
+    error: { Icon: TriangleAlert, label: t('saveIndicator.error'), className: 'text-destructive', spin: false },
   }[state]
   return (
     <span

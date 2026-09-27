@@ -341,5 +341,95 @@
     "auto": "Auto",
     "plainText": "Plain Text",
     "notionFormula": "Notion Formula"
+  },
+  "history": {
+    "title": "Page history",
+    "intro": "Earlier versions of this page. Pick one to see what changed.",
+    "empty": "No earlier versions yet. They appear as soon as the page is edited.",
+    "versionsAriaLabel": "Versions",
+    "today": "Today, {{time}}",
+    "yesterday": "Yesterday, {{time}}",
+    "earlierVersion": "Earlier version",
+    "someone": "Someone",
+    "current": "Current · {{authors}}",
+    "valueName": "{{name}}:",
+    "emptyPage": "Empty page",
+    "isCurrent": "This is the current version",
+    "restore": "Restore this version",
+    "loadFailed": "Failed to load the history",
+    "versionLoadFailed": "Failed to load this version",
+    "pageFallback": "Page",
+    "placeholders": {
+      "image": "[Image]",
+      "video": "[Video]",
+      "audio": "[Audio]",
+      "file": "[File]",
+      "embed": "[Embed]",
+      "divider": "———",
+      "database": "[Database]",
+      "table": "[Table]",
+      "equation": "[Equation]",
+      "toc": "[Table of contents]"
+    }
+  },
+  "pageMenu": {
+    "ariaLabel": "Page menu",
+    "fullWidth": "Full width",
+    "export": "Export",
+    "pdf": "PDF (print)",
+    "import": "Import",
+    "importFile": "Import .md or .html",
+    "exportedMarkdown": "Exported as Markdown",
+    "exportedHtml": "Exported as HTML",
+    "exportFailed": "Export failed",
+    "importedMarkdown": "Imported Markdown",
+    "importedHtml": "Imported HTML",
+    "unsupportedFile": "Unsupported file type. Use .md or .html",
+    "importFailed": "Import failed"
+  },
+  "pageView": {
+    "loadFailed": "Failed to load page",
+    "createDatabaseFailed": "Failed to create the database",
+    "versionRestored": "Version restored",
+    "restoreFailed": "Failed to restore this version",
+    "notFound": "Page not found",
+    "coverFailed": "Failed to update cover",
+    "setIcon": "Set page icon",
+    "iconFailed": "Failed to update icon",
+    "share": "Share",
+    "widthFailed": "Failed to change page width",
+    "titleAriaLabel": "Page title",
+    "loading": "Loading page"
+  },
+  "pageIcon": {
+    "ariaLabel": "Page icon",
+    "title": "Pick an icon",
+    "pickEmoji": "Pick {{emoji}}",
+    "customPlaceholder": "Or type any emoji…",
+    "set": "Set"
+  },
+  "cover": {
+    "notAnImage": "Cover must be an image",
+    "uploaded": "Cover uploaded",
+    "uploadFailed": "Upload failed",
+    "uploading": "Uploading…",
+    "add": "Add cover",
+    "change": "Change cover"
+  },
+  "saveIndicator": {
+    "saving": "Saving…",
+    "saved": "Saved",
+    "offline": "Offline — kept on this device",
+    "error": "Not saved"
+  },
+  "emptyState": {
+    "title": "Nothing here yet",
+    "intro": "Create your first page, database, or dashboard to get started",
+    "createPage": "Create your first page",
+    "createDatabase": "Create your first database",
+    "createDashboard": "Create your first dashboard"
+  },
+  "pagePicker": {
+    "searchPlaceholder": "Search pages..."
   }
 }
