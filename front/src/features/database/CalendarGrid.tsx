@@ -18,6 +18,8 @@ import {
 import { blockTitle } from '@/lib/utils'
 import type { Block, OptionColor, Property } from '@/lib/types'
 import { OPTION_COLOR_CLASSES, ORPHAN_CHIP_CLASSES } from './optionColors'
+import { EntryMenu } from './EntryMenu'
+import type { EntryActions } from './useEntryActions'
 import {
   formatUtcDate,
   formatUtcDayKey,
@@ -65,6 +67,13 @@ interface CalendarGridProps {
    * via a one-prop knob so we don't fork a parallel grid component.
    */
   density?: 'standard' | 'compact'
+  /**
+   * `platform/unify-item-menus` — the entry menu on each chip
+   * (right-click, Shift+F10). Omitted (e.g. the dashboard widget): no
+   * menu. The rows of the "+ N more" popover carry none: a menu opened
+   * from inside the popover would close it.
+   */
+  entryActions?: EntryActions
 }
 
 /**
@@ -98,6 +107,7 @@ export function CalendarGrid({
   onMonthChange,
   onChipDrop,
   density = 'standard',
+  entryActions,
 }: CalendarGridProps) {
   const todayDate = today ?? new Date()
   const todayKey = formatUtcDayKey(todayDate)
@@ -384,6 +394,7 @@ export function CalendarGrid({
                         secondaryProperties={visibleSecondaryProperties}
                         onClick={onChipClick}
                         onDrop={onChipDrop}
+                        actions={entryActions}
                       />
                     ))}
                     {overflowCount > 0 && (
@@ -414,6 +425,9 @@ interface EntryChipProps {
    *  the title (Notion's "Properties shown"). */
   secondaryProperties?: Property[]
   onClick: (entryId: string) => void
+  /** Entry menu; none when omitted. The drag starts on the primary
+   *  button only, so a right-click never moves the chip. */
+  actions?: EntryActions
   /** Drag-and-drop reschedule handler. Drop target is resolved via
    *  `document.elementFromPoint` against the nearest cell with a
    *  `data-day-key` attribute. */
@@ -428,6 +442,7 @@ function EntryChip({
   secondaryProperties,
   onClick,
   onDrop,
+  actions,
 }: EntryChipProps) {
   const title = blockTitle(entry, 'Untitled')
   const colorClasses = chipColorClasses(entry, colorByProperty)
@@ -566,38 +581,44 @@ function EntryChip({
   }
 
   return (
-    <button
-      type="button"
-      onClick={(e) => {
-        // Suppress click after a drag — pointerdown→drag→pointerup
-        // synthesises a click in some browsers. We use a dedicated
-        // ref (`didDragRef`) rather than the `translate` state because
-        // `resetDrag(...)` clears `translate` BEFORE the synthetic
-        // click bubbles up; the ref survives the reset and is
-        // consumed exactly once here.
-        if (didDragRef.current) {
-          didDragRef.current = false
-          e.stopPropagation()
-          return
-        }
-        // The parent gridcell also handles clicks; stop propagation so
-        // a chip-click never fires the cell's empty-cell-creation path.
-        e.stopPropagation()
-        onClick(entry.id)
-      }}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerCancel}
-      onKeyDown={handleKeyDown}
-      style={
-        translate
-          ? {
-              transform: `translate3d(${translate.x}px, ${translate.y}px, 0)`,
-              zIndex: 20,
-              position: 'relative',
+    <EntryMenu
+      entry={entry}
+      {...actions}
+      // An optimistic placeholder has no block on the server yet.
+      disabled={!actions || entry.id.startsWith('tmp-')}
+      render={
+        <button
+          type="button"
+          onClick={(e) => {
+            // Suppress click after a drag — pointerdown→drag→pointerup
+            // synthesises a click in some browsers. We use a dedicated
+            // ref (`didDragRef`) rather than the `translate` state because
+            // `resetDrag(...)` clears `translate` BEFORE the synthetic
+            // click bubbles up; the ref survives the reset and is
+            // consumed exactly once here.
+            if (didDragRef.current) {
+              didDragRef.current = false
+              e.stopPropagation()
+              return
             }
-          : undefined
+            // The parent gridcell also handles clicks; stop propagation so
+            // a chip-click never fires the cell's empty-cell-creation path.
+            e.stopPropagation()
+            onClick(entry.id)
+          }}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerCancel}
+          onKeyDown={handleKeyDown}
+          style={
+            translate
+              ? {
+                  transform: `translate3d(${translate.x}px, ${translate.y}px, 0)`,
+                  zIndex: 20,
+                  position: 'relative',
+                }
+              : undefined
       }
       className={[
         'flex flex-col gap-0.5 truncate rounded-md px-2 py-1 text-left transition-colors focus:outline-none focus:ring-1 focus:ring-ring',
@@ -616,6 +637,8 @@ function EntryChip({
         />
       )}
     </button>
+      }
+    />
   )
 }
 

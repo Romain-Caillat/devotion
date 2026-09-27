@@ -27,6 +27,7 @@ import { ActiveFilterChips } from './ActiveFilterChips'
 import { PropertyEditor } from './PropertyEditor'
 import { CalendarGrid } from './CalendarGrid'
 import { EntryAgenda } from './EntryAgenda'
+import { useEntryActions } from './useEntryActions'
 import { useIsMobile } from '@/hooks/use-is-mobile'
 import { DatePropertyPicker } from './DatePropertyPicker'
 import {
@@ -167,6 +168,8 @@ export function CalendarView({
       if (mountedRef.current && seq === refetchSeq.current) setLoadingEntries(false)
     }
   }, [collection.id, viewConfig])
+
+  const entryActions = useEntryActions({ readOnly, setEntries, refetchSeq, refetchEntries })
 
   // Story 2.9 — debounce GET fetches at 200ms.
   useDebouncedEffect(
@@ -571,6 +574,7 @@ export function CalendarView({
                 onCellClick={handleCellClick}
                 onChipClick={handleChipClick}
                 onChipDrop={handleChipDrop}
+                entryActions={entryActions}
                 onMonthChange={(direction) =>
                   goToMonth(utcAddMonths(currentMonth, direction))
                 }
