@@ -1,6 +1,6 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
-use crate::services::{history_service, live_doc_service};
+use crate::services::{history_service, linked_view_service, live_doc_service, view_service};
 use crate::services::permission_service::{self, PermissionGraph};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
@@ -212,6 +212,13 @@ fn validate_property_keys(obj: &PropMap) -> Result<(), AppError> {
                     "A view's query cannot be updated through PATCH /api/blocks/{id}; use PUT /api/global-views/{id}/query".into(),
                 ));
             }
+            // databases/embed-linked-views — the database a linked view
+            // shows never changes (remove the view, insert a new one).
+            "sourceCollectionId" => {
+                return Err(AppError::ValidationError(
+                    "A linked view's source database cannot be changed".into(),
+                ));
+            }
             _ => {
                 return Err(AppError::ValidationError(format!("Unknown property: {key}")));
             }
@@ -225,6 +232,15 @@ fn validate_property_keys(obj: &PropMap) -> Result<(), AppError> {
 /// pages). Keeps the per-key logic flat instead of nesting inside the
 /// top-level validator.
 fn validate_type_constraints(obj: &PropMap, block: &BlockRow) -> Result<(), AppError> {
+    // databases/embed-linked-views — a linked view has no title, icon or
+    // body of its own, and its settings have one validated write path
+    // (`linked_view_service::update_config`). Defence in depth with the
+    // dedicated body, which refuses unknown fields.
+    if block.block_type == BlockType::LinkedView && !obj.is_empty() {
+        return Err(AppError::ValidationError(
+            "A linked view cannot be updated through PATCH /api/blocks/{id}; use PATCH /api/blocks/{id}/linked-view-config".into(),
+        ));
+    }
     let check = |key: &str, expected: BlockType| -> Result<(), AppError> {
         if obj.contains_key(key) && block.block_type != expected {
             return Err(AppError::ValidationError(format!(
@@ -1025,7 +1041,14 @@ pub async fn permanent_delete_block(
     id: Uuid,
     graph: &PermissionGraph,
 ) -> Result<Vec<Uuid>, AppError> {
-    let deleted = blocks::permanent_delete_block(pool, id).await?;
+    let mut deleted = blocks::permanent_delete_block(pool, id).await?;
+    // databases/embed-linked-views — a purged database takes its linked
+    // views with it, wherever they are (alive pages included): a linked
+    // view can never come back pointing at nothing.
+    match crate::services::linked_view_service::sweep_for_purged(pool, &deleted).await {
+        Ok(views) => deleted.extend(views),
+        Err(e) => tracing::error!("linked views of purged blocks {deleted:?} were not removed: {e:?}"),
+    }
     for &gone in &deleted {
         if let Err(e) = crate::db::permissions::delete_tuples_by_object(pool, gone).await {
             tracing::error!(
@@ -1119,6 +1142,18 @@ pub async fn duplicate_page(
         };
         obj.insert("title".to_string(), serde_json::Value::String(new_title));
     }
+    // databases/embed-linked-views — the page's linked views are copied
+    // too, each an independent view of the same database, and the copy's
+    // body points at the copies. The ids are minted first so the body is
+    // written once, already rewritten.
+    let hosted = linked_view_service::list_hosted(pool, id).await?;
+    let copies: std::collections::HashMap<Uuid, Uuid> =
+        hosted.iter().map(|v| (v.id, Uuid::new_v4())).collect();
+    if !copies.is_empty()
+        && let Some(content) = new_props.get_mut("content")
+    {
+        linked_view_service::rewrite_marker_ids(content, &copies);
+    }
     let duplicated = blocks::create_block(
         pool,
         "page",
@@ -1131,6 +1166,25 @@ pub async fn duplicate_page(
     // (mirrors macOS Finder "Duplicate" semantics: you own the copy
     // regardless of whether you owned the source).
     set_owner(pool, permission_graph, &duplicated, created_by).await;
+    for view in &hosted {
+        let new_id = copies[&view.id];
+        let mut properties = serde_json::Value::Object(view_service::config_keys_of(&view.properties));
+        if let (Some(obj), Some(source)) =
+            (properties.as_object_mut(), view.properties.get(linked_view_service::SOURCE_KEY))
+        {
+            obj.insert(linked_view_service::SOURCE_KEY.to_string(), source.clone());
+        }
+        blocks::create_block_with_id(
+            pool,
+            new_id,
+            linked_view_service::WIRE,
+            Some(duplicated.id),
+            properties,
+            view.encryption_tier,
+        )
+        .await?;
+        permission_graph.add_block(new_id, Some(duplicated.id)).await;
+    }
     Ok(duplicated)
 }
 

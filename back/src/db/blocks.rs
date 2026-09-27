@@ -52,6 +52,33 @@ pub async fn create_block(
     Ok(row)
 }
 
+/// `create_block` with an id chosen by the caller (page duplication
+/// mints its linked views' ids first, to write the copied body once).
+pub async fn create_block_with_id(
+    pool: &PgPool,
+    id: Uuid,
+    block_type: &str,
+    parent_id: Option<Uuid>,
+    properties: serde_json::Value,
+    encryption_tier: i16,
+) -> Result<BlockRow, AppError> {
+    let row = sqlx::query_as::<_, BlockRow>(
+        r#"
+        INSERT INTO blocks (id, type, parent_id, properties, encryption_tier)
+        VALUES ($1, $2, $3, $4, $5)
+        RETURNING *
+        "#,
+    )
+    .bind(id)
+    .bind(block_type)
+    .bind(parent_id)
+    .bind(properties)
+    .bind(encryption_tier)
+    .fetch_one(pool)
+    .await?;
+    Ok(row)
+}
+
 pub async fn get_block(pool: &PgPool, id: Uuid) -> Result<BlockRow, AppError> {
     let row = sqlx::query_as::<_, BlockRow>("SELECT * FROM blocks WHERE id = $1 AND alive = true")
         .bind(id)
@@ -2049,4 +2076,94 @@ mod tests {
         // Only tie-breakers remain.
         assert_eq!(order, "ORDER BY sort_order ASC, created_at ASC");
     }
+}
+
+// ============================================================
+// databases/embed-linked-views — kind-agnostic lookups by a text
+// property. The caller owns the wire type and the key names.
+// ============================================================
+
+/// The text value of `key` on block `id` when that block is of
+/// `block_type`, alive or not. `None` when the block does not exist,
+/// is of another type, or has no such key. One primary-key lookup: it
+/// lets a gate learn "is this a linked view, and of what" without
+/// loading the row.
+pub async fn text_property_if_type(
+    pool: &PgPool,
+    id: Uuid,
+    block_type: &str,
+    key: &str,
+) -> Result<Option<String>, AppError> {
+    let row: Option<(Option<String>,)> =
+        sqlx::query_as("SELECT properties->>$3 FROM blocks WHERE id = $1 AND type = $2")
+            .bind(id)
+            .bind(block_type)
+            .bind(key)
+            .fetch_optional(pool)
+            .await?;
+    Ok(row.and_then(|(v,)| v))
+}
+
+/// Alive direct children of `parent_id` of the given wire type, in
+/// `sort_order`.
+pub async fn list_alive_children_of_type(
+    pool: &PgPool,
+    parent_id: Uuid,
+    block_type: &str,
+) -> Result<Vec<BlockRow>, AppError> {
+    let rows = sqlx::query_as::<_, BlockRow>(
+        r#"
+        SELECT * FROM blocks
+        WHERE parent_id = $1 AND type = $2 AND alive = true
+        ORDER BY sort_order ASC, created_at ASC, id ASC
+        "#,
+    )
+    .bind(parent_id)
+    .bind(block_type)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Alive blocks of `block_type` whose parent is one of `parent_ids`.
+pub async fn list_alive_of_type_under(
+    pool: &PgPool,
+    parent_ids: &[Uuid],
+    block_type: &str,
+) -> Result<Vec<BlockRow>, AppError> {
+    if parent_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query_as::<_, BlockRow>(
+        "SELECT * FROM blocks WHERE parent_id = ANY($1) AND type = $2 AND alive = true",
+    )
+    .bind(parent_ids)
+    .bind(block_type)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Hard-delete every block of `block_type` (alive or in the trash)
+/// whose text property `key` is one of `values`, returning the deleted
+/// ids so the caller can drop their tuples, share tokens and graph
+/// edges (no FK on `object_id`).
+pub async fn delete_of_type_with_property_in(
+    pool: &PgPool,
+    block_type: &str,
+    key: &str,
+    values: &[String],
+) -> Result<Vec<Uuid>, AppError> {
+    if values.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid,)> = sqlx::query_as(
+        "DELETE FROM blocks WHERE type = $1 AND properties->>$2 = ANY($3) RETURNING id",
+    )
+    .bind(block_type)
+    .bind(key)
+    .bind(values)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|(id,)| id).collect())
 }

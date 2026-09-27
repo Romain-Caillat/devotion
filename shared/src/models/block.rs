@@ -31,6 +31,12 @@ pub enum BlockType {
     /// under a name. It stores the query only; the result is computed
     /// every time the view is opened, for whoever opens it.
     GlobalView,
+    /// databases/embed-linked-views — a database shown inside a page
+    /// that is not its own: one view (presentation, filters, sorts,
+    /// grouping, hidden columns) of a source collection living elsewhere.
+    /// Its parent is the host page; `properties.sourceCollectionId`
+    /// names the source and never changes.
+    LinkedView,
 }
 
 impl std::fmt::Display for BlockType {
@@ -102,6 +108,9 @@ impl BlockType {
                 "title": "Untitled view",
                 "query": { "tags": ["is-deadline", "is-event"], "conditions": [] }
             }),
+            // Never created from defaults: `linked_view_service::create`
+            // copies the source's first view and adds the source id.
+            BlockType::LinkedView => serde_json::json!({ "viewType": "table" }),
         }
     }
 
@@ -114,6 +123,7 @@ impl BlockType {
                 | BlockType::CollectionView
                 | BlockType::Dashboard
                 | BlockType::GlobalView
+                | BlockType::LinkedView
         )
     }
 }

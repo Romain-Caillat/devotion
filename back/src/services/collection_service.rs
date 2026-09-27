@@ -643,6 +643,41 @@ pub async fn create_entry(
     create_entry_with(pool, collection_id, title, raw_values, serde_json::Map::new(), permission_graph).await
 }
 
+/// `create_entry` from a view (databases/embed-linked-views): the new
+/// entry is prefilled with what `filters` impose without ambiguity
+/// (`view_service::prefill_from_filters`). What the caller sends wins,
+/// key by key; a non-blank title wins over a prefilled one. Validation
+/// then runs on the merged values as for any entry.
+pub async fn create_entry_in_view(
+    pool: &PgPool,
+    collection_id: Uuid,
+    title: Option<String>,
+    raw_values: serde_json::Map<String, serde_json::Value>,
+    filters: &[devotion_shared::models::view::Filter],
+    permission_graph: &crate::services::permission_service::PermissionGraph,
+) -> Result<BlockRow, AppError> {
+    let collection = blocks::get_block(pool, collection_id).await?;
+    if collection.block_type != BlockType::Collection {
+        return Err(AppError::NotFound(format!(
+            "Collection {collection_id} not found"
+        )));
+    }
+    let schema = parse_schema(&collection.properties)?;
+    let (prefilled_title, prefilled) =
+        crate::services::view_service::prefill_from_filters(&schema, filters);
+    let title = match title {
+        Some(t) if !t.trim().is_empty() => Some(t),
+        other => prefilled_title.or(other),
+    };
+    let explicit: HashSet<String> = raw_values.keys().map(|k| k.to_lowercase()).collect();
+    let mut merged: serde_json::Map<String, serde_json::Value> = prefilled
+        .into_iter()
+        .filter(|(k, _)| !explicit.contains(&k.to_lowercase()))
+        .collect();
+    merged.extend(raw_values);
+    create_entry(pool, collection_id, title, merged, permission_graph).await
+}
+
 /// `create_entry` plus service-owned top-level properties written in the
 /// same insert (calendar-server/serve-carddav: the `dav` object holding
 /// the resource name a contacts app chose). Written atomically so a
