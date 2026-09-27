@@ -1,6 +1,7 @@
 import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"
 
+import { i18n } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
   Dialog,
@@ -32,8 +33,8 @@ function Command({
 }
 
 function CommandDialog({
-  title = "Command Palette",
-  description = "Search for a command to run...",
+  title = i18n.t("shell:commandDialog.title"),
+  description = i18n.t("shell:commandDialog.description"),
   children,
   className,
   showCloseButton = false,

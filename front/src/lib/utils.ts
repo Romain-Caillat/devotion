@@ -25,6 +25,18 @@ export function blockTitle(block: Block, fallback = "Untitled"): string {
  * `databases/nest-in-pages` lists databases too (a nested database
  * follows its page to the trash, and can also be trashed on its own).
  */
+/** A block's kind as the interface names it; picks whole translated
+ *  sentences (`shell:delete.done.database`), since French agrees the
+ *  words around the noun with its gender. */
+export type BlockKind = "page" | "database" | "dashboard" | "view"
+
+export function blockKind(block: Pick<Block, "type"> | undefined | null): BlockKind {
+  if (block?.type === "collection") return "database"
+  if (block?.type === "dashboard") return "dashboard"
+  if (block?.type === "global-view") return "view"
+  return "page"
+}
+
 export function blockNoun(block: Pick<Block, "type"> | undefined | null): string {
   if (block?.type === "collection") return "Database"
   if (block?.type === "dashboard") return "Dashboard"

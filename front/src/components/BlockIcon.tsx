@@ -1,4 +1,5 @@
 import { Database, FileText, ListFilter } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { blockIcon, type Block } from '@/lib/types'
 
 interface BlockIconProps {
@@ -19,6 +20,7 @@ interface BlockIconProps {
  * a new block kind in the future (e.g. `kanban`) only touches one file.
  */
 export function BlockIcon({ block, size = 14, className = '' }: BlockIconProps) {
+  const { t } = useTranslation('shell')
   const icon = blockIcon(block)
   if (icon) {
     return (
@@ -35,7 +37,7 @@ export function BlockIcon({ block, size = 14, className = '' }: BlockIconProps) 
       <Database
         size={size}
         className={`shrink-0 text-muted-foreground ${className}`}
-        aria-label="Database"
+        aria-label={t('kind.database')}
       />
     )
   }
@@ -44,7 +46,7 @@ export function BlockIcon({ block, size = 14, className = '' }: BlockIconProps) 
       <ListFilter
         size={size}
         className={`shrink-0 text-muted-foreground ${className}`}
-        aria-label="View"
+        aria-label={t('kind.view')}
       />
     )
   }
