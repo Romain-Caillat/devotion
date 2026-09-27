@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 
 import {
   AlertDialog,
@@ -39,51 +41,61 @@ import {
   type HouseholdGroupOutput,
   type UserSummary,
 } from '@/lib/api'
+import { apiErrorMessage } from '@/lib/errorMessages'
+import { formatRelativeTime } from '@/lib/format'
 import type { PermissionTuple, Relation, ShareLink } from '@/lib/types'
 
-import { RoleBadge } from './RoleBadge'
+import { RoleBadge, roleName, roleWithAbility } from './RoleBadge'
 import { useShareDialogPermissions } from './useShareDialogPermissions'
 
 const HOUSEHOLD_NAME = 'foyer'
 
-const GRANT_ROLES: { value: Relation; label: string }[] = [
-  { value: 'editor', label: 'Editor — can edit' },
-  { value: 'commenter', label: 'Commenter — can comment' },
-  { value: 'viewer', label: 'Viewer — can view' },
-]
+const GRANT_ROLES: Relation[] = ['editor', 'commenter', 'viewer']
 
 // Story 4.4 — guest-link expiry presets (seconds). 48h is the default
 // (matches PRD Journey 3). A custom date-time picker is deferred.
-const EXPIRY_PRESETS: { value: string; label: string }[] = [
-  { value: '3600', label: '1 hour' },
-  { value: '86400', label: '24 hours' },
-  { value: '172800', label: '48 hours' },
-  { value: '604800', label: '7 days' },
-  { value: '2592000', label: '30 days' },
+const EXPIRY_PRESETS: { value: string; hours?: number; days?: number }[] = [
+  { value: '3600', hours: 1 },
+  { value: '86400', hours: 24 },
+  { value: '172800', hours: 48 },
+  { value: '604800', days: 7 },
+  { value: '2592000', days: 30 },
 ]
 const DEFAULT_EXPIRY = '172800'
 
-function formatRelative(iso: string): string {
-  const ts = new Date(iso).getTime()
-  if (Number.isNaN(ts)) return iso
-  const diffMs = ts - Date.now()
-  const future = diffMs >= 0
-  const mins = Math.round(Math.abs(diffMs) / 60000)
-  const rel =
-    mins < 60
-      ? `${mins} min`
-      : mins < 1440
-        ? `${Math.round(mins / 60)} h`
-        : `${Math.round(mins / 1440)} d`
-  return future ? `in ${rel}` : `${rel} ago`
+function expiryLabel(preset: (typeof EXPIRY_PRESETS)[number], t: TFunction<'permissions'>): string {
+  return preset.days
+    ? t('link.days', { count: preset.days })
+    : t('link.hours', { count: preset.hours ?? 0 })
+}
+
+/** "in 2 days" / "5 minutes ago", or the raw text when unreadable. */
+function relative(iso: string): string {
+  return Number.isNaN(new Date(iso).getTime()) ? iso : formatRelativeTime(iso)
+}
+
+/** What the dialog is about, as the words that follow "this". */
+type ObjectKind = 'page' | 'database' | 'dashboard' | 'view'
+
+function thisObject(kind: ObjectKind, t: TFunction<'permissions'>): string {
+  switch (kind) {
+    case 'page':
+      return t('objects.page')
+    case 'database':
+      return t('objects.database')
+    case 'dashboard':
+      return t('objects.dashboard')
+    case 'view':
+      return t('objects.view')
+  }
 }
 
 interface ShareDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   objectId: string
-  /** Page / database / dashboard label used in the revoke-confirm copy. */
-  objectKindLabel?: string
+  /** What is shared, named in the dialog's sentences. */
+  objectKindLabel?: ObjectKind
 }
 
 /**
@@ -97,7 +109,9 @@ export function ShareDialog({
   objectId,
   objectKindLabel = 'page',
 }: ShareDialogProps) {
+  const { t } = useTranslation(['permissions', 'common'])
   const { data, loading, error, refetch } = useShareDialogPermissions(objectId, open)
+  const object = thisObject(objectKindLabel, t)
 
   const [householdLoading, setHouseholdLoading] = useState(false)
   const [grantUserId, setGrantUserId] = useState<string>('')
@@ -157,39 +171,35 @@ export function ShareDialog({
         expiresInSeconds: Number(expiry),
       })
       setGeneratedUrl(out.url)
-      toast.success(`Sharing link created — expires ${formatRelative(out.expiresAt)}`)
+      toast.success(t('link.created', { when: relative(out.expiresAt) }))
       refetchShareLinks()
     } catch (err) {
-      toast.error(
-        err instanceof Error ? `Failed to create link: ${err.message}` : 'Failed to create link',
-      )
+      toast.error(apiErrorMessage(err, 'permissions') ?? t('link.createFailed'))
     } finally {
       setLinkLoading(false)
     }
-  }, [expiry, objectId, refetchShareLinks])
+  }, [expiry, objectId, refetchShareLinks, t])
 
   const onCopyUrl = useCallback(() => {
     if (!generatedUrl) return
     void navigator.clipboard?.writeText(generatedUrl)
-    toast.success('Link copied')
-  }, [generatedUrl])
+    toast.success(t('link.copied'))
+  }, [generatedUrl, t])
 
   const onConfirmRevokeLink = useCallback(async () => {
     if (!pendingLinkRevoke) return
     setLinkRevokeLoading(true)
     try {
       await revokeShareLink(pendingLinkRevoke.id)
-      toast.success('Sharing link revoked')
+      toast.success(t('link.revoked'))
       setPendingLinkRevoke(null)
       refetchShareLinks()
     } catch (err) {
-      toast.error(
-        err instanceof Error ? `Failed to revoke link: ${err.message}` : 'Failed to revoke link',
-      )
+      toast.error(apiErrorMessage(err, 'permissions') ?? t('link.revokeFailed'))
     } finally {
       setLinkRevokeLoading(false)
     }
-  }, [pendingLinkRevoke, refetchShareLinks])
+  }, [pendingLinkRevoke, refetchShareLinks, t])
 
   const onShareWithHousehold = useCallback(async () => {
     setHouseholdLoading(true)
@@ -201,20 +211,18 @@ export function ShareDialog({
         subjectType: 'group',
         subjectId: group.id,
       })
-      toast.success(`Shared with ${HOUSEHOLD_NAME} (Editor)`)
+      toast.success(t('household.shared', { name: HOUSEHOLD_NAME, role: roleName('editor', t) }))
       void refetch()
     } catch (err) {
-      toast.error(
-        err instanceof Error ? `Failed to share with household: ${err.message}` : 'Failed to share',
-      )
+      toast.error(apiErrorMessage(err, 'permissions') ?? t('household.failed'))
     } finally {
       setHouseholdLoading(false)
     }
-  }, [objectId, refetch])
+  }, [objectId, refetch, t])
 
   const onGrantSpecificUser = useCallback(async () => {
     if (!grantUserId) {
-      toast.error('Pick a user first')
+      toast.error(t('people.pickFirst'))
       return
     }
     setGrantLoading(true)
@@ -226,30 +234,30 @@ export function ShareDialog({
         subjectId: grantUserId,
       })
       const userLabel = users.find((u) => u.id === grantUserId)?.email ?? grantUserId
-      toast.success(`Shared with ${userLabel} (${labelForRelation(grantRelation)})`)
+      toast.success(t('people.shared', { name: userLabel, role: roleName(grantRelation, t) }))
       setGrantUserId('')
       void refetch()
     } catch (err) {
-      toast.error(err instanceof Error ? `Failed to share: ${err.message}` : 'Failed to share')
+      toast.error(apiErrorMessage(err, 'permissions') ?? t('people.failed'))
     } finally {
       setGrantLoading(false)
     }
-  }, [grantRelation, grantUserId, objectId, refetch, users])
+  }, [grantRelation, grantUserId, objectId, refetch, users, t])
 
   const onConfirmRevoke = useCallback(async () => {
     if (!pendingRevoke) return
     setRevokeLoading(true)
     try {
       await revokePermission(pendingRevoke.id)
-      toast.success(`Removed ${pendingRevoke.subjectLabel} from this ${objectKindLabel}`)
+      toast.success(t('access.removed', { name: pendingRevoke.subjectLabel, object }))
       setPendingRevoke(null)
       void refetch()
     } catch (err) {
-      toast.error(err instanceof Error ? `Failed to revoke: ${err.message}` : 'Failed to revoke')
+      toast.error(apiErrorMessage(err, 'permissions') ?? t('access.removeFailed'))
     } finally {
       setRevokeLoading(false)
     }
-  }, [pendingRevoke, objectKindLabel, refetch])
+  }, [pendingRevoke, object, refetch, t])
 
   return (
     <>
@@ -259,15 +267,13 @@ export function ShareDialog({
           data-testid="share-dialog"
         >
           <DialogHeader>
-            <DialogTitle>Share access</DialogTitle>
-            <DialogDescription>
-              Choose how others can see or edit this {objectKindLabel}.
-            </DialogDescription>
+            <DialogTitle>{t('dialog.title')}</DialogTitle>
+            <DialogDescription>{t('dialog.intro', { object })}</DialogDescription>
           </DialogHeader>
 
           {/* Section 1 — Household preset */}
           <section className="border-t border-border pt-3">
-            <h3 className="mb-2 text-sm font-semibold">Share with household</h3>
+            <h3 className="mb-2 text-sm font-semibold">{t('household.title')}</h3>
             <Button
               variant="default"
               size="sm"
@@ -275,19 +281,19 @@ export function ShareDialog({
               onClick={() => void onShareWithHousehold()}
               data-testid="share-household-button"
             >
-              Add to {HOUSEHOLD_NAME}
+              {t('household.add', { name: HOUSEHOLD_NAME })}
             </Button>
           </section>
 
           {/* Section 2 — Specific user */}
           <section className="border-t border-border pt-3">
-            <h3 className="mb-2 text-sm font-semibold">Add people</h3>
+            <h3 className="mb-2 text-sm font-semibold">{t('people.title')}</h3>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <label
                 htmlFor="share-user-select"
                 className="sr-only"
               >
-                User
+                {t('people.userLabel')}
               </label>
               <Select value={grantUserId} onValueChange={(v) => setGrantUserId(v ?? '')}>
                 <SelectTrigger
@@ -295,7 +301,7 @@ export function ShareDialog({
                   className="flex-1"
                   data-testid="share-user-select"
                 >
-                  <SelectValue placeholder="Choose a person" />
+                  <SelectValue placeholder={t('people.userPlaceholder')} />
                 </SelectTrigger>
                 <SelectContent>
                   {users.map((u) => (
@@ -309,7 +315,7 @@ export function ShareDialog({
                 htmlFor="share-role-select"
                 className="sr-only"
               >
-                Role
+                {t('people.roleLabel')}
               </label>
               <Select
                 value={grantRelation}
@@ -324,8 +330,8 @@ export function ShareDialog({
                 </SelectTrigger>
                 <SelectContent>
                   {GRANT_ROLES.map((r) => (
-                    <SelectItem key={r.value} value={r.value}>
-                      {r.label}
+                    <SelectItem key={r} value={r}>
+                      {roleWithAbility(r, t)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -337,21 +343,18 @@ export function ShareDialog({
                 onClick={() => void onGrantSpecificUser()}
                 data-testid="share-grant-button"
               >
-                Share
+                {t('people.share')}
               </Button>
             </div>
           </section>
 
           {/* Section 3 — Guest sharing link (Story 4.4) */}
           <section className="border-t border-border pt-3" data-testid="share-link-section">
-            <h3 className="mb-2 text-sm font-semibold">Share via link</h3>
-            <p className="mb-2 text-xs text-muted-foreground">
-              Shares this {objectKindLabel} and everything inside it, read-only. No account
-              needed.
-            </p>
+            <h3 className="mb-2 text-sm font-semibold">{t('link.title')}</h3>
+            <p className="mb-2 text-xs text-muted-foreground">{t('link.intro', { object })}</p>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <label htmlFor="share-expiry-select" className="sr-only">
-                Link expiry
+                {t('link.expiryLabel')}
               </label>
               <Select value={expiry} onValueChange={(v) => setExpiry(v ?? DEFAULT_EXPIRY)}>
                 <SelectTrigger
@@ -364,7 +367,7 @@ export function ShareDialog({
                 <SelectContent>
                   {EXPIRY_PRESETS.map((p) => (
                     <SelectItem key={p.value} value={p.value}>
-                      {p.label}
+                      {expiryLabel(p, t)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -376,7 +379,7 @@ export function ShareDialog({
                 onClick={() => void onGenerateLink()}
                 data-testid="share-generate-link-button"
               >
-                Generate link
+                {t('link.generate')}
               </Button>
             </div>
             {generatedUrl && (
@@ -384,14 +387,14 @@ export function ShareDialog({
                 className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center"
                 data-testid="share-generated-link"
               >
-                <Input readOnly value={generatedUrl} className="flex-1" aria-label="Sharing link" />
+                <Input readOnly value={generatedUrl} className="flex-1" aria-label={t('link.urlLabel')} />
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={onCopyUrl}
                   data-testid="share-copy-link-button"
                 >
-                  Copy
+                  {t('link.copy')}
                 </Button>
               </div>
             )}
@@ -403,8 +406,12 @@ export function ShareDialog({
                     className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2 py-1 text-xs"
                   >
                     <span className="text-muted-foreground">
-                      Expires {formatRelative(link.expiresAt)} · last used{' '}
-                      {link.lastUsedAt ? formatRelative(link.lastUsedAt) : 'never'}
+                      {link.lastUsedAt
+                        ? t('link.row', {
+                            expires: relative(link.expiresAt),
+                            used: relative(link.lastUsedAt),
+                          })
+                        : t('link.rowNeverUsed', { expires: relative(link.expiresAt) })}
                     </span>
                     <Button
                       variant="ghost"
@@ -412,7 +419,7 @@ export function ShareDialog({
                       onClick={() => setPendingLinkRevoke(link)}
                       data-testid={`share-link-revoke-${link.id}`}
                     >
-                      Revoke
+                      {t('link.revoke')}
                     </Button>
                   </li>
                 ))}
@@ -422,7 +429,7 @@ export function ShareDialog({
 
           {/* Access list */}
           <section className="border-t border-border pt-3">
-            <h3 className="mb-2 text-sm font-semibold">Current access</h3>
+            <h3 className="mb-2 text-sm font-semibold">{t('access.title')}</h3>
             {loading && (
               <div className="space-y-2" data-testid="share-access-loading">
                 <Skeleton className="h-8 w-full" />
@@ -435,14 +442,14 @@ export function ShareDialog({
                 className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive"
                 data-testid="share-access-error"
               >
-                <p>Could not load access list.</p>
+                <p>{t('access.loadFailed')}</p>
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => void refetch()}
                   className="mt-1"
                 >
-                  Retry
+                  {t('common:actions.retry')}
                 </Button>
               </div>
             )}
@@ -451,7 +458,7 @@ export function ShareDialog({
                 className="text-sm text-muted-foreground"
                 data-testid="share-access-empty"
               >
-                Only you can see this. Add household or someone specific to share.
+                {t('access.empty')}
               </p>
             )}
             {data && data.length > 0 && (
@@ -471,7 +478,7 @@ export function ShareDialog({
                       onClick={() => setPendingRevoke(row)}
                       data-testid={`share-revoke-${row.id}`}
                     >
-                      Revoke
+                      {t('access.revoke')}
                     </Button>
                   </li>
                 ))}
@@ -489,15 +496,19 @@ export function ShareDialog({
       >
         <AlertDialogContent data-testid="share-revoke-confirm">
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove access?</AlertDialogTitle>
+            <AlertDialogTitle>{t('access.confirmTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
               {pendingRevoke
-                ? `${pendingRevoke.subjectLabel} will lose ${labelForRelation(pendingRevoke.relation)} access to this ${objectKindLabel}. Cascade: any access ${pendingRevoke.subjectLabel} granted to others on this ${objectKindLabel} will also be removed.`
+                ? t('access.confirmBody', {
+                    name: pendingRevoke.subjectLabel,
+                    role: roleName(pendingRevoke.relation, t),
+                    object,
+                  })
                 : ''}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={revokeLoading}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={revokeLoading}>{t('common:actions.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               disabled={revokeLoading}
               onClick={(e) => {
@@ -506,7 +517,7 @@ export function ShareDialog({
               }}
               data-testid="share-revoke-confirm-action"
             >
-              Remove
+              {t('common:actions.remove')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -521,13 +532,11 @@ export function ShareDialog({
       >
         <AlertDialogContent data-testid="share-link-revoke-confirm">
           <AlertDialogHeader>
-            <AlertDialogTitle>Revoke this link?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Anyone holding it will immediately lose access.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t('link.confirmTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('link.confirmBody')}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={linkRevokeLoading}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={linkRevokeLoading}>{t('common:actions.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               disabled={linkRevokeLoading}
               onClick={(e) => {
@@ -536,28 +545,13 @@ export function ShareDialog({
               }}
               data-testid="share-link-revoke-confirm-action"
             >
-              Revoke
+              {t('link.revoke')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </>
   )
-}
-
-function labelForRelation(r: Relation): string {
-  switch (r) {
-    case 'viewer':
-      return 'Viewer'
-    case 'commenter':
-      return 'Commenter'
-    case 'editor':
-      return 'Editor'
-    case 'admin':
-      return 'Admin'
-    case 'owner':
-      return 'Owner'
-  }
 }
 
 /** Idempotent household helper — exposed to non-dialog callers that need
