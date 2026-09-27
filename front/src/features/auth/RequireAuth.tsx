@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/lib/auth'
 
 interface RequireAuthProps {
@@ -14,6 +15,7 @@ interface RequireAuthProps {
  * cold load).
  */
 export function RequireAuth({ children }: RequireAuthProps) {
+  const { t } = useTranslation('common')
   const { user, isAuthenticating } = useAuth()
   const location = useLocation()
 
@@ -25,7 +27,7 @@ export function RequireAuth({ children }: RequireAuthProps) {
         aria-busy="true"
         aria-live="polite"
       >
-        Loading…
+        {t('status.loading')}
       </div>
     )
   }

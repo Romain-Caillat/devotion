@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { passkeySignInOptions, passkeySignInRequest, tooManyAttemptsMessage } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { getPasskey, isPasskeyCancel, passkeysSupported } from '@/lib/webauthn'
@@ -25,6 +26,7 @@ const secondaryClass =
  * Focus moves to the error region after a failed attempt (a11y).
  */
 export function LoginForm({ onSuccess, passkeysAvailable = true }: LoginFormProps = {}) {
+  const { t } = useTranslation('auth')
   const { adoptSession } = useAuth()
   const [error, setError] = useState<string | null>(null)
   const [usingPasskey, setUsingPasskey] = useState(false)
@@ -50,9 +52,7 @@ export function LoginForm({ onSuccess, passkeysAvailable = true }: LoginFormProp
     } catch (err) {
       setError(
         tooManyAttemptsMessage(err) ??
-          (isPasskeyCancel(err)
-            ? 'No passkey was used. Try again, or ask a trusted device.'
-            : 'This passkey was not accepted. Use another one, or ask a trusted device.'),
+          (isPasskeyCancel(err) ? t('login.passkeyCancelled') : t('login.passkeyRejected')),
       )
     } finally {
       setUsingPasskey(false)
@@ -68,7 +68,7 @@ export function LoginForm({ onSuccess, passkeysAvailable = true }: LoginFormProp
       className="flex w-full max-w-[400px] flex-col gap-4 rounded-md border border-border bg-card p-6 shadow-sm"
       aria-busy={usingPasskey}
     >
-      <h1 className="text-2xl font-bold">Log in to Devotion</h1>
+      <h1 className="text-2xl font-bold">{t('login.title')}</h1>
 
       {canUsePasskey ? (
         <button
@@ -78,13 +78,13 @@ export function LoginForm({ onSuccess, passkeysAvailable = true }: LoginFormProp
           aria-busy={usingPasskey}
           className={primaryClass}
         >
-          {usingPasskey ? 'Waiting for your passkey…' : 'Use a passkey'}
+          {usingPasskey ? t('login.waitingForPasskey') : t('login.usePasskey')}
         </button>
       ) : (
         <p className="text-sm text-muted-foreground">
           {passkeysAvailable
-            ? 'This browser cannot use passkeys here. Ask a trusted device to let it in.'
-            : 'This server cannot use passkeys yet. Ask a trusted device to let this one in.'}
+            ? t('login.browserCannotUsePasskeys')
+            : t('login.serverCannotUsePasskeys')}
         </p>
       )}
 
@@ -94,13 +94,10 @@ export function LoginForm({ onSuccess, passkeysAvailable = true }: LoginFormProp
         disabled={usingPasskey}
         className={canUsePasskey ? secondaryClass : primaryClass}
       >
-        Ask a trusted device
+        {t('login.askTrustedDevice')}
       </button>
 
-      <p className="text-xs text-muted-foreground">
-        Lost every passkey and device? Whoever runs the server can create a one-time recovery
-        link for you.
-      </p>
+      <p className="text-xs text-muted-foreground">{t('login.lostEverything')}</p>
 
       <div
         ref={errorRef}

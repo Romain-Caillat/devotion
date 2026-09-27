@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, type Location } from 'react-router'
 import { getSetupStatus } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
+import { LanguagePicker } from '@/components/LanguagePicker'
 import { LoginForm } from './LoginForm'
 
 interface LoginLocationState {
@@ -52,11 +53,12 @@ export function LoginRoute() {
   }, [isAuthenticating, isAuthenticated, navigate])
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background p-4">
+    <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background p-4">
       <LoginForm
         passkeysAvailable={serverPasskeys}
         onSuccess={() => navigate(from, { replace: true })}
       />
+      <LanguagePicker />
     </main>
   )
 }

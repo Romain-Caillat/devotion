@@ -12,6 +12,7 @@ import { ImportDataPanel } from '@/features/import/ImportDataPanel'
 import { ExportDataPanel } from '@/features/export/ExportDataPanel'
 import { RebuildIndexPanel } from '@/features/semantic-index/RebuildIndexPanel'
 import { CalendarAppsPanel } from '@/features/calendar-apps/CalendarAppsPanel'
+import { LanguagePicker } from '@/components/LanguagePicker'
 
 interface Section {
   id: string
@@ -57,6 +58,7 @@ export function SettingsView({ pages }: { pages: Block[] }) {
       sections: [
         { id: 'passkeys', title: 'Passkeys', render: () => <PasskeysPanel /> },
         { id: 'devices', title: 'Devices', render: () => <DevicesPanel pages={pages} /> },
+        { id: 'language', title: 'Language', render: () => <LanguagePicker showHint /> },
       ],
     },
     {

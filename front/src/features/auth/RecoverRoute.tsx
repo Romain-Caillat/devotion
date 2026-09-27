@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
+import { LanguagePicker } from '@/components/LanguagePicker'
 import {
   ApiError,
   beginRecoveryRequest,
@@ -9,24 +12,21 @@ import {
 import { useAuth } from '@/lib/auth'
 import { createPasskey, isPasskeyCancel, passkeysSupported } from '@/lib/webauthn'
 
-const SPENT =
-  'This recovery link was already used, has expired or was replaced by a newer one. Ask whoever runs the server for a new one.'
-
 function recoveryErrorMessage(err: unknown): string {
   const throttled = tooManyAttemptsMessage(err)
   if (throttled) return throttled
   if (isPasskeyCancel(err)) {
-    return 'No passkey was created. Try again, and confirm with Face ID, Touch ID or your security key.'
+    return i18n.t('auth:passkeyNotCreated')
   }
   if (err instanceof ApiError) {
-    if (err.code === 'INVALID_RECOVERY_LINK') return SPENT
+    if (err.code === 'INVALID_RECOVERY_LINK') return i18n.t('auth:errors.INVALID_RECOVERY_LINK')
     if (err.code === 'PASSKEYS_UNAVAILABLE' || err.message === 'PASSKEYS_UNAVAILABLE') {
-      return 'This server cannot use passkeys yet. Open the link at the server’s https:// address.'
+      return i18n.t('auth:recover.unavailable')
     }
-    if (err.status === 401) return 'The passkey was not accepted. Try again.'
+    if (err.status === 401) return i18n.t('auth:recover.passkeyRejected')
     if (err.status === 400) return err.message
   }
-  return 'Recovery failed. Check that the server is running and try again.'
+  return i18n.t('auth:recover.failed')
 }
 
 /**
@@ -37,6 +37,7 @@ function recoveryErrorMessage(err: unknown): string {
  * signs it in as a trusted device. The link works once, for 15 minutes.
  */
 export function RecoverRoute() {
+  const { t } = useTranslation('auth')
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const { adoptSession } = useAuth()
@@ -50,9 +51,9 @@ export function RecoverRoute() {
   }, [error])
 
   const blocked = !token
-    ? 'This link is incomplete. Copy the whole recovery link again.'
+    ? t('recover.incomplete')
     : !passkeysSupported()
-      ? 'This browser cannot create a passkey here. Open the link at the server’s https:// address in an up-to-date browser.'
+      ? t('recover.browserCannotCreate')
       : null
 
   const recover = async () => {
@@ -72,17 +73,13 @@ export function RecoverRoute() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background p-4">
+    <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background p-4">
       <div
         className="flex w-full max-w-[420px] flex-col gap-4 rounded-md border border-border bg-card p-6 shadow-sm"
         aria-busy={submitting}
       >
-        <h1 className="text-2xl font-bold">Recover your account</h1>
-        <p className="text-sm text-muted-foreground">
-          Create a new passkey on this device (Face ID, Touch ID, Windows Hello or a security key
-          such as a YubiKey). You are then signed in, and this device becomes a trusted one. Your
-          other passkeys and devices stay: remove the lost ones afterwards.
-        </p>
+        <h1 className="text-2xl font-bold">{t('recover.title')}</h1>
+        <p className="text-sm text-muted-foreground">{t('recover.intro')}</p>
 
         <button
           type="button"
@@ -91,7 +88,7 @@ export function RecoverRoute() {
           aria-busy={submitting}
           className="rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60 focus:outline-none focus:ring-1 focus:ring-ring"
         >
-          {submitting ? 'Waiting for your passkey…' : 'Create a new passkey'}
+          {submitting ? t('recover.submitting') : t('recover.submit')}
         </button>
 
         <div
@@ -104,6 +101,7 @@ export function RecoverRoute() {
           {error ?? blocked}
         </div>
       </div>
+      <LanguagePicker />
     </main>
   )
 }
