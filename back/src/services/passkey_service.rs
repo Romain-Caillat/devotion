@@ -45,7 +45,10 @@ use crate::db;
 use crate::error::AppError;
 use crate::services::auth::{self, LoginOutput, UserPublic};
 
-const CEREMONY_TTL: Duration = Duration::from_secs(5 * 60);
+// Longer than the browser's own 5-minute prompt (webauthn-rs default),
+// so an answer given at the last second of the prompt is not refused
+// as expired; setting a security key's PIN inside the prompt takes time.
+const CEREMONY_TTL: Duration = Duration::from_secs(10 * 60);
 const MAX_CEREMONIES: usize = 10_000;
 const MAX_NAME_CHARS: usize = 80;
 const RP_NAME: &str = "Devotion";
@@ -224,8 +227,17 @@ impl PasskeyState {
     /// Single use: the ceremony leaves the table whatever happens next.
     fn take(&self, id: &str) -> Option<CeremonyKind> {
         let mut map = self.inner.ceremonies.lock().expect("ceremony lock");
-        let c = map.remove(id)?;
-        (c.expires > Instant::now()).then_some(c.kind)
+        // Logged because the client only sees INVALID_PASSKEY: without
+        // this line a refused ceremony leaves no trace in the server log.
+        let Some(c) = map.remove(id) else {
+            tracing::info!("passkey ceremony refused: unknown or already used");
+            return None;
+        };
+        if c.expires <= Instant::now() {
+            tracing::info!("passkey ceremony refused: expired");
+            return None;
+        }
+        Some(c.kind)
     }
 }
 
