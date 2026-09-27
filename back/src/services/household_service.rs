@@ -324,7 +324,7 @@ async fn lock_requested(
 ) -> Result<InvitationRow, AppError> {
     let not_found = || AppError::NotFound("Join request not found".into());
     let row = db::household::lock_in_tx(tx, id).await?.ok_or_else(not_found)?;
-    if row.status != STATUS_REQUESTED || !row.request_expires_at.is_some_and(|t| t > Utc::now()) {
+    if row.status != STATUS_REQUESTED || row.request_expires_at.is_none_or(|t| t <= Utc::now()) {
         return Err(not_found());
     }
     Ok(row)

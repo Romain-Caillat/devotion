@@ -324,6 +324,23 @@ cannot send headers. The frontend renews the 15-minute token every
 
 **Group membership:** only `users.is_admin` adds/removes members (`ensure_group_access`, before body validation: non-member 404, member 403 `INSUFFICIENT_ROLE_TO_MANAGE_GROUP`); `/api/permissions*`, `/api/groups*`, `/api/users` are user-only (guests/devices 401); revoke is capped at the caller's own role like grant.
 
+### Household members (access/manage-household)
+
+A member is a `users` row: one instance is one household. Joining is
+invitation code → passkey registered on the person's own device
+(the code is spent then) → admin types the number and steps up → the
+account is created **with the id chosen at invitation time**, because
+it is the passkey's user handle and discoverable sign-in resolves the
+account by it. Never create the member under a fresh id.
+
+Removing a member **deletes the account row** (credentials cascade:
+nothing left to authenticate against, no `removed_at` for every auth
+path to remember). Rule for what has no FK, in the same transaction:
+pages the member owned directly go to the **removing administrator**;
+grants the member made stay, `granted_by` re-pointed to that admin;
+share links they created are revoked. Nobody removes themselves, so an
+administrator always remains. See `services/household_service.rs`.
+
 ### Ordering constraint at boot
 
 `PermissionGraph::build_from_db` must run **before** the orphan-owner
@@ -482,7 +499,8 @@ Cross-cutting work consciously postponed, with the reason. These are
 *not* tickets; they are the answer to "why isn't this done".
 
 - **Rate limiting** — setup code, pairing, passkey sign-in, recovery
-  links, new-device requests and CalDAV app passwords are throttled
+  links, household invitation codes, new-device requests and CalDAV app
+  passwords are throttled
   in-process (20 per address; 5 per account where one is typed; lock
   doubling from 30 s to 15 min, one audit line per lock). Grant and
   share-token mint are not. Known trade-off: anyone knowing the owner's
