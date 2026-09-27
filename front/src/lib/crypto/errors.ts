@@ -1,0 +1,43 @@
+/**
+ * access/enforce-encryption-tiers — what can go wrong on the client, by
+ * code. The interface shows `errors:crypto.<code>` (French and English
+ * in `i18n/locales/{fr,en}/errors.json`); the English message is for logs.
+ */
+import { i18n } from '@/i18n'
+
+export type CryptoErrorCode =
+  /** The passkey answered without a PRF output: it cannot open secrets. */
+  | 'PRF_UNAVAILABLE'
+  /** No wrapped copy of this key opens with what was offered. */
+  | 'NO_KEY_COPY'
+  /** Decryption failed: wrong key, or the data was altered. */
+  | 'WRONG_KEY'
+  /** YubiKey fields open only in the installed app, never the browser. */
+  | 'YUBIKEY_NEEDS_APP'
+  /** The YubiKey key is wrapped for a security key only. */
+  | 'NOT_A_SECURITY_KEY'
+  /** The level is locked: unlock it first. */
+  | 'LOCKED'
+  /** The recovery words are not a valid card (typo, missing word). */
+  | 'INVALID_RECOVERY_WORDS'
+  /** This envelope's format, level or algorithm is not one we read. */
+  | 'UNSUPPORTED_ENVELOPE'
+
+export class CryptoError extends Error {
+  readonly code: CryptoErrorCode
+  constructor(code: CryptoErrorCode, message?: string) {
+    super(message ?? code)
+    this.name = 'CryptoError'
+    this.code = code
+  }
+}
+
+export function isCryptoError(err: unknown, code?: CryptoErrorCode): err is CryptoError {
+  return err instanceof CryptoError && (code === undefined || err.code === code)
+}
+
+/** The text to show for a client-side crypto failure, or `null`. */
+export function cryptoErrorMessage(err: unknown): string | null {
+  if (!isCryptoError(err)) return null
+  return i18n.t(`errors:crypto.${err.code}`)
+}

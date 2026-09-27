@@ -7,6 +7,12 @@
  * is `{ id, rawId, type, response: {...} }` with every binary field
  * base64url-encoded. Client extension results and transports are left
  * out: the server does not need them and rejects values it does not know.
+ *
+ * access/enforce-encryption-tiers — every registration asks for the PRF
+ * extension (CTAP2 `hmac-secret` on a security key must be switched on
+ * when the credential is created), and the `*Detailed` variants hand
+ * back what the server never sees: whether PRF is on, and a PRF output.
+ * A PRF output is key material: it never goes into the JSON sent back.
  */
 
 /** Whether this browser can use passkeys here (secure context + API). */
@@ -51,31 +57,85 @@ function descriptors(list: unknown): PublicKeyCredentialDescriptor[] | undefined
   }))
 }
 
-/** Create a passkey from a server registration challenge. */
-export async function createPasskey(options: Json): Promise<Json> {
+/** PRF extension results, as the browser reports them. */
+interface PrfOutputs {
+  enabled?: boolean
+  results?: { first?: BufferSource }
+}
+
+function prfOutputs(cred: PublicKeyCredential): PrfOutputs | undefined {
+  if (typeof cred.getClientExtensionResults !== 'function') return undefined
+  return (cred.getClientExtensionResults() as { prf?: PrfOutputs }).prf
+}
+
+function toBytes(source: BufferSource): Uint8Array<ArrayBuffer> {
+  return source instanceof ArrayBuffer
+    ? new Uint8Array(source.slice(0))
+    : new Uint8Array(source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength) as ArrayBuffer)
+}
+
+export interface CreatedPasskey {
+  /** The JSON the server verifies. */
+  credential: Json
+  /** `true` / `false` when the browser says whether PRF is on; `null`
+   *  when it does not say. Only a first assertion proves it works. */
+  prfEnabled: boolean | null
+  /** How the authenticator is reached (`internal`, `usb`, `nfc`, `hybrid`…). */
+  transports: string[]
+}
+
+/** Create a passkey from a server registration challenge, PRF asked. */
+export async function createPasskeyDetailed(options: Json): Promise<CreatedPasskey> {
   const pk = options.publicKey as Json
   const publicKey: PublicKeyCredentialCreationOptions = {
     ...(pk as PublicKeyCredentialCreationOptions),
     challenge: base64urlToBuffer(pk.challenge),
     user: { ...pk.user, id: base64urlToBuffer(pk.user.id) },
     excludeCredentials: descriptors(pk.excludeCredentials),
+    extensions: { ...(pk.extensions ?? {}), prf: {} } as AuthenticationExtensionsClientInputs,
   }
   const cred = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null
   if (!cred) throw new PasskeyCancelled()
   const response = cred.response as AuthenticatorAttestationResponse
+  const prf = prfOutputs(cred)
   return {
-    id: cred.id,
-    rawId: bufferToBase64url(cred.rawId),
-    type: cred.type,
-    response: {
-      attestationObject: bufferToBase64url(response.attestationObject),
-      clientDataJSON: bufferToBase64url(response.clientDataJSON),
+    credential: {
+      id: cred.id,
+      rawId: bufferToBase64url(cred.rawId),
+      type: cred.type,
+      response: {
+        attestationObject: bufferToBase64url(response.attestationObject),
+        clientDataJSON: bufferToBase64url(response.clientDataJSON),
+      },
     },
+    prfEnabled: typeof prf?.enabled === 'boolean' ? prf.enabled : null,
+    transports: typeof response.getTransports === 'function' ? response.getTransports() : [],
   }
 }
 
-/** Answer a server sign-in or step-up challenge with a passkey. */
-export async function getPasskey(options: Json): Promise<Json> {
+/** Create a passkey from a server registration challenge. */
+export async function createPasskey(options: Json): Promise<Json> {
+  return (await createPasskeyDetailed(options)).credential
+}
+
+export interface Assertion {
+  /** The JSON the server verifies: no extension results in it. */
+  credential: Json
+  /** base64url credential id of the passkey that answered. */
+  credentialId: string
+  /** The PRF output for the salt asked, or `null` (no PRF on it). */
+  prf: Uint8Array<ArrayBuffer> | null
+}
+
+/**
+ * Answer a challenge with a passkey, with extra extension inputs (a PRF
+ * evaluation). The challenge may come from the server (a step-up) or be
+ * local (an unlock, which the server does not verify).
+ */
+export async function getPasskeyDetailed(
+  options: Json,
+  extensions?: AuthenticationExtensionsClientInputs,
+): Promise<Assertion> {
   const pk = options.publicKey as Json
   const allow = descriptors(pk.allowCredentials)
   const publicKey: PublicKeyCredentialRequestOptions = {
@@ -83,21 +143,32 @@ export async function getPasskey(options: Json): Promise<Json> {
     challenge: base64urlToBuffer(pk.challenge),
     // An empty list means "any passkey of this site" (discoverable).
     allowCredentials: allow && allow.length > 0 ? allow : undefined,
+    ...(extensions ? { extensions: { ...(pk.extensions ?? {}), ...extensions } } : {}),
   }
   const cred = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null
   if (!cred) throw new PasskeyCancelled()
   const response = cred.response as AuthenticatorAssertionResponse
+  const first = prfOutputs(cred)?.results?.first
   return {
-    id: cred.id,
-    rawId: bufferToBase64url(cred.rawId),
-    type: cred.type,
-    response: {
-      authenticatorData: bufferToBase64url(response.authenticatorData),
-      clientDataJSON: bufferToBase64url(response.clientDataJSON),
-      signature: bufferToBase64url(response.signature),
-      userHandle: response.userHandle ? bufferToBase64url(response.userHandle) : null,
+    credential: {
+      id: cred.id,
+      rawId: bufferToBase64url(cred.rawId),
+      type: cred.type,
+      response: {
+        authenticatorData: bufferToBase64url(response.authenticatorData),
+        clientDataJSON: bufferToBase64url(response.clientDataJSON),
+        signature: bufferToBase64url(response.signature),
+        userHandle: response.userHandle ? bufferToBase64url(response.userHandle) : null,
+      },
     },
+    credentialId: bufferToBase64url(cred.rawId),
+    prf: first ? toBytes(first) : null,
   }
+}
+
+/** Answer a server sign-in or step-up challenge with a passkey. */
+export async function getPasskey(options: Json): Promise<Json> {
+  return (await getPasskeyDetailed(options)).credential
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 

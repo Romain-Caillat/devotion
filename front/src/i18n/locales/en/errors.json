@@ -19,7 +19,12 @@
     "STEP_UP_REQUIRED": "The passkey check did not pass. Nothing changed; try again.",
     "SESSION_UNAVAILABLE": "The server is not answering. Retrying.",
     "NOT_FOUND": "This item no longer exists, or you do not have access to it.",
-    "READONLY_DEVICE": "This device is read-only: changes cannot be made from here."
+    "READONLY_DEVICE": "This device is read-only: changes cannot be made from here.",
+    "LAST_KEY_COPY": "This is the last way to open your protected fields. Add another passkey or the recovery card before removing this one.",
+    "KEY_ID_MISMATCH": "This copy does not match your current key. Nothing changed; unlock your protected fields and try again.",
+    "KEY_COPY_EXISTS": "This passkey already opens your protected fields.",
+    "KEY_COPIES_LIMIT": "Too many copies of your keys. Remove the ones for devices you no longer use.",
+    "CLEAR_VALUES_REMAIN": "Some entries still hold a readable value in this column. Encrypt them first, then try again."
   },
   "save": {
     "failed": "Failed to save",
@@ -28,5 +33,15 @@
   },
   "upload": {
     "failed": "Upload failed"
+  },
+  "crypto": {
+    "PRF_UNAVAILABLE": "This passkey cannot open protected fields. Use Face ID, Touch ID or a recent YubiKey.",
+    "NO_KEY_COPY": "None of your passkeys on this device opens these fields. Use another one, or the recovery card.",
+    "WRONG_KEY": "This field could not be opened: the key does not match, or the value was altered.",
+    "YUBIKEY_NEEDS_APP": "YubiKey fields open only in the installed app, not in the browser.",
+    "NOT_A_SECURITY_KEY": "The key of YubiKey fields can only be stored in a YubiKey.",
+    "LOCKED": "Protected fields are locked. Unlock them to continue.",
+    "INVALID_RECOVERY_WORDS": "These words are not a valid recovery card. Check each word and their order.",
+    "UNSUPPORTED_ENVELOPE": "This field was protected by a newer version of Devotion. Update the app."
   }
 }

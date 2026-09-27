@@ -1,3 +1,4 @@
+import { unlockSession } from './crypto/session'
 import {
   createContext,
   useCallback,
@@ -109,6 +110,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // scope) is left to the reload on purpose: an open live page stores
   // its last edits for this account as the page goes away.
   const leaveAccount = useCallback((to: string) => {
+    // access/enforce-encryption-tiers — no key outlives the account.
+    unlockSession.lockAll()
     setSaveQueueUser(null)
     accessTokenRef.current = null
     reloadTo(to)
@@ -205,6 +208,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [signedIn])
 
   const onUnauthenticated = useCallback(() => {
+    unlockSession.lockAll()
     accessTokenRef.current = null
     setState({ user: null, isAuthenticating: false, error: null })
     if (typeof window !== 'undefined') {
