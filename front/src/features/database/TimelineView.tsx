@@ -749,6 +749,7 @@ export function TimelineView({
                         ? undefined
                         : (entryId, newIso) => void handleAgendaReschedule(entryId, newIso)
                     }
+                    actions={entryActions}
                   />
                 ) : (
                 <>
