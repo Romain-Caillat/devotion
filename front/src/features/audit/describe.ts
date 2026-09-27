@@ -1,39 +1,104 @@
+import { i18n } from '@/i18n'
 import type { AuditCategory, AuditEntry } from '@/lib/api'
+import { formatDateTime } from '@/lib/format'
 
-export const CATEGORY_LABELS: Record<AuditCategory, string> = {
-  sign_in: 'Sign-ins',
-  permissions: 'Permissions',
-  sharing: 'Share links',
-  data: 'Exports & deletions',
-  system: 'System',
-  devices: 'Devices & calendar apps',
+/**
+ * access/build-audit-log — the journal in words, in the language on
+ * screen. Plain functions: they read the language at call time, so
+ * call them while rendering. Names, titles and addresses come from the
+ * server as they are; everything around them is translated.
+ */
+
+function tr() {
+  return i18n.getFixedT(null, 'audit')
 }
 
-const ROLE_LABELS: Record<string, string> = {
-  owner: 'owner',
-  admin: 'admin',
-  editor: 'editor',
-  commenter: 'commenter',
-  viewer: 'viewer',
+/** The kinds of events, in filter order. */
+export const CATEGORIES: AuditCategory[] = ['sign_in', 'permissions', 'sharing', 'data', 'system', 'devices']
+
+export function categoryLabel(category: AuditCategory): string {
+  const t = tr()
+  switch (category) {
+    case 'sign_in':
+      return t('categories.signIn')
+    case 'permissions':
+      return t('categories.permissions')
+    case 'sharing':
+      return t('categories.sharing')
+    case 'data':
+      return t('categories.data')
+    case 'system':
+      return t('categories.system')
+    case 'devices':
+      return t('categories.devices')
+  }
+}
+
+function roleLabel(relation: string | null): string {
+  const t = tr()
+  switch (relation) {
+    case 'owner':
+      return t('roles.owner')
+    case 'admin':
+      return t('roles.admin')
+    case 'editor':
+      return t('roles.editor')
+    case 'commenter':
+      return t('roles.commenter')
+    case 'viewer':
+      return t('roles.viewer')
+    case null:
+      return t('roles.access')
+    default:
+      return relation
+  }
+}
+
+function lockedDoor(surface: string | null): string {
+  const t = tr()
+  switch (surface) {
+    case 'setup':
+      return t('doors.setup')
+    case 'pairing':
+      return t('doors.pairing')
+    case 'app_password':
+      return t('doors.appPassword')
+    case 'passkey':
+      return t('doors.passkey')
+    case 'device_request':
+      return t('doors.deviceRequest')
+    case 'recovery':
+      return t('doors.recovery')
+    // Older rows: the password sign-in form, removed since.
+    default:
+      return t('doors.signIn')
+  }
 }
 
 function str(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null
 }
 
+/** A name in quotes, or nothing. */
+function quoted(value: unknown): string {
+  const name = str(value)
+  return name ? tr()('quoted', { name }) : ''
+}
+
 /** Who did it, in words. */
 export function describeActor(entry: AuditEntry): string {
+  const t = tr()
   switch (entry.actorType) {
     case 'user':
-      return entry.actorLabel ?? 'A removed user'
+      return entry.actorLabel ?? t('actors.removedUser')
     case 'guest':
-      return 'A guest (share link)'
+      return t('actors.guest')
     case 'device':
-      return entry.actorLabel ?? 'A device'
+      return entry.actorLabel ?? t('actors.device')
     case 'system':
       return 'Devotion'
     case 'anonymous':
-      return entry.actorLabel ? `Someone as ${entry.actorLabel}` : 'Someone'
+      return entry.actorLabel ? t('actors.someoneAs', { label: entry.actorLabel }) : t('actors.someone')
     default:
       return entry.actorLabel ?? entry.actorType
   }
@@ -44,126 +109,152 @@ export function describeActor(entry: AuditEntry): string {
  * reader may open; anything else is named by its kind, never guessed.
  */
 function objectName(entry: AuditEntry): string {
-  return entry.objectTitle ? `“${entry.objectTitle}”` : 'an item you cannot open'
-}
-
-const LOCKED_DOORS: Record<string, string> = {
-  // Older rows: the password sign-in form, removed since.
-  sign_in: 'signing in',
-  setup: 'the setup screen',
-  pairing: 'pairing a device',
-  app_password: 'calendar apps',
-  passkey: 'signing in with a passkey',
-  device_request: 'asking a device to sign in',
-  recovery: 'opening a recovery link',
+  return entry.objectTitle ? quoted(entry.objectTitle) : tr()('object.hidden')
 }
 
 /** What happened, as one sentence without the actor. */
 export function describeEvent(entry: AuditEntry): string {
+  const t = tr()
   const d = entry.details
   switch (entry.event) {
     case 'sign_in':
-      if (d.setup === true) return 'created the owner account and signed in with a passkey'
-      if (d.method === 'recovery') return 'signed in with a recovery link'
-      return d.method === 'passkey'
-        ? `signed in with the passkey ${str(d.passkey) ? `“${str(d.passkey)}”` : ''}`.trimEnd()
-        : 'signed in'
+      if (d.setup === true) return t('events.signInSetup')
+      if (d.method === 'recovery') return t('events.signInRecovery')
+      if (d.method !== 'passkey') return t('events.signIn')
+      return str(d.passkey)
+        ? t('events.signInPasskeyNamed', { name: quoted(d.passkey) })
+        : t('events.signInPasskey')
     case 'sign_in_failed':
-      return d.method === 'passkey' ? 'failed to sign in with a passkey' : 'failed to sign in'
+      return d.method === 'passkey' ? t('events.signInFailedPasskey') : t('events.signInFailed')
     case 'sign_in_locked': {
       // access/rate-limit-sign-in — one line per lockout, not per try.
-      const door = LOCKED_DOORS[str(d.surface) ?? ''] ?? 'signing in'
       const failures = typeof d.failures === 'number' ? d.failures : null
       const secs = typeof d.lockedSeconds === 'number' ? d.lockedSeconds : null
-      const from = str(d.address) ? ` from ${str(d.address)}` : ''
-      const tries = failures ? ` after ${failures} failed attempts` : ''
-      const wait = secs ? `, for ${secs < 60 ? `${secs} s` : `${Math.round(secs / 60)} min`}` : ''
-      return `was blocked from ${door}${tries}${from}${wait}`
+      const address = str(d.address)
+      const duration = secs
+        ? secs < 60
+          ? t('lock.seconds', { n: secs })
+          : t('lock.minutes', { n: Math.round(secs / 60) })
+        : null
+      return t('events.signInLocked', {
+        door: lockedDoor(str(d.surface)),
+        tries: failures ? t('lock.tries', { count: failures }) : '',
+        from: address ? t('lock.from', { address }) : '',
+        wait: duration ? t('lock.wait', { duration }) : '',
+      })
     }
-    case 'permission_granted': {
-      const role = ROLE_LABELS[str(d.relation) ?? ''] ?? str(d.relation) ?? 'access'
-      const who = str(d.subjectLabel) ?? 'someone'
-      return `made ${who} ${role} of ${objectName(entry)}`
-    }
+    case 'permission_granted':
+      return t('events.permissionGranted', {
+        who: str(d.subjectLabel) ?? t('someone'),
+        role: roleLabel(str(d.relation)),
+        object: objectName(entry),
+      })
     case 'permission_revoked': {
-      const role = ROLE_LABELS[str(d.relation) ?? ''] ?? str(d.relation) ?? 'access'
-      const who = str(d.subjectLabel) ?? 'someone'
       const cascaded = Array.isArray(d.cascadedIds) ? d.cascadedIds.length : 0
-      const extra =
-        cascaded > 0
-          ? ` (and ${cascaded} access${cascaded === 1 ? '' : 'es'} they had given)`
-          : ''
-      return `removed ${who} as ${role} of ${objectName(entry)}${extra}`
+      return t('events.permissionRevoked', {
+        who: str(d.subjectLabel) ?? t('someone'),
+        role: roleLabel(str(d.relation)),
+        object: objectName(entry),
+        extra: cascaded > 0 ? t('events.cascaded', { count: cascaded }) : '',
+      })
     }
     case 'group_member_added':
-      return `added ${str(d.userLabel) ?? 'someone'} to the ${str(d.groupName) ?? 'group'} group`
+      return t('events.groupMemberAdded', {
+        who: str(d.userLabel) ?? t('someone'),
+        group: str(d.groupName) ?? t('group'),
+      })
     case 'group_member_removed':
-      return `removed ${str(d.userLabel) ?? 'someone'} from the ${str(d.groupName) ?? 'group'} group`
+      return t('events.groupMemberRemoved', {
+        who: str(d.userLabel) ?? t('someone'),
+        group: str(d.groupName) ?? t('group'),
+      })
     case 'share_link_created':
-      return `created a share link to ${objectName(entry)}`
+      return t('events.shareLinkCreated', { object: objectName(entry) })
     case 'share_link_revoked':
-      return `revoked a share link to ${objectName(entry)}`
+      return t('events.shareLinkRevoked', { object: objectName(entry) })
     case 'share_link_opened':
-      return `opened ${objectName(entry)}`
+      return t('events.shareLinkOpened', { object: objectName(entry) })
     case 'data_exported':
-      return 'downloaded an export of their data'
+      return t('events.dataExported')
     case 'permanently_deleted': {
       const n = Array.isArray(d.deletedIds) ? d.deletedIds.length : 1
-      return `permanently deleted ${n} item${n === 1 ? '' : 's'} from the trash`
+      return t('events.permanentlyDeleted', { count: n })
     }
-    case 'backup_restored':
-      return str(d.backupCreatedAt)
-        ? `restored the backup of ${new Date(String(d.backupCreatedAt)).toLocaleString()}`
-        : 'restored a backup'
+    case 'backup_restored': {
+      const at = str(d.backupCreatedAt) ? new Date(String(d.backupCreatedAt)) : null
+      return at && !Number.isNaN(at.getTime())
+        ? t('events.backupRestoredAt', { date: formatDateTime(at) })
+        : t('events.backupRestored')
+    }
     case 'audit_purged': {
       const n = typeof d.deleted === 'number' ? d.deleted : 0
-      return `removed ${n} event${n === 1 ? '' : 's'} older than ${String(d.retentionDays ?? '?')} days from this log`
+      return t('events.auditPurged', { count: n, days: String(d.retentionDays ?? '?') })
     }
     case 'device_registered':
-      return `registered the device ${str(d.name) ? `“${str(d.name)}”` : ''}`.trimEnd()
+      return str(d.name)
+        ? t('events.deviceRegisteredNamed', { name: quoted(d.name) })
+        : t('events.deviceRegistered')
     case 'device_paired': {
       const approved = d.via === 'approval'
       if (d.kind === 'trusted') {
-        return approved
-          ? 'signed in on a new trusted device, approved from another one'
-          : 'signed in by pairing a trusted device'
+        return approved ? t('events.devicePairedTrustedApproved') : t('events.devicePairedTrusted')
       }
-      const name = str(d.name) ? ` “${str(d.name)}”` : ''
-      return approved ? `joined as the approved device${name}` : `paired as the device${name}`
+      if (str(d.name)) {
+        return approved
+          ? t('events.devicePairedApprovedNamed', { name: quoted(d.name) })
+          : t('events.devicePairedNamed', { name: quoted(d.name) })
+      }
+      return approved ? t('events.devicePairedApproved') : t('events.devicePaired')
     }
     // access/sign-in-without-password
     case 'passkey_added': {
-      const added = `added the passkey ${str(d.name) ? `“${str(d.name)}”` : ''}`.trimEnd()
-      return d.recovery === true ? `${added} through a recovery link` : added
+      const recovery = d.recovery === true
+      if (str(d.name)) {
+        return recovery
+          ? t('events.passkeyAddedNamedRecovery', { name: quoted(d.name) })
+          : t('events.passkeyAddedNamed', { name: quoted(d.name) })
+      }
+      return recovery ? t('events.passkeyAddedRecovery') : t('events.passkeyAdded')
     }
-    case 'recovery_link_issued': {
-      const account = str(d.account) ? ` for ${str(d.account)}` : ''
-      return `created a one-time recovery link${account} from the server's command line`
-    }
+    case 'recovery_link_issued':
+      return str(d.account)
+        ? t('events.recoveryLinkIssuedFor', { account: str(d.account) })
+        : t('events.recoveryLinkIssued')
     case 'recovery_link_used':
-      return 'opened a recovery link and registered a new passkey'
+      return t('events.recoveryLinkUsed')
     case 'passkey_removed':
-      return `removed the passkey ${str(d.name) ? `“${str(d.name)}”` : ''}`.trimEnd()
-    case 'device_requested': {
-      const what = str(d.description) ?? 'a new device'
-      return `asked to sign in from ${what}`
-    }
+      return str(d.name)
+        ? t('events.passkeyRemovedNamed', { name: quoted(d.name) })
+        : t('events.passkeyRemoved')
+    case 'device_requested':
+      return str(d.description)
+        ? t('events.deviceRequested', { what: str(d.description) })
+        : t('events.deviceRequestedUnknown')
     case 'device_request_approved': {
-      const as = d.kind === 'restricted' ? 'a restricted device' : 'a trusted device'
-      const name = str(d.name) ? ` “${str(d.name)}”` : ''
-      return `approved a sign-in request, as ${as}${name}`
+      const restricted = d.kind === 'restricted'
+      if (str(d.name)) {
+        return restricted
+          ? t('events.deviceRequestApprovedRestrictedNamed', { name: quoted(d.name) })
+          : t('events.deviceRequestApprovedTrustedNamed', { name: quoted(d.name) })
+      }
+      return restricted
+        ? t('events.deviceRequestApprovedRestricted')
+        : t('events.deviceRequestApprovedTrusted')
     }
     case 'device_request_denied':
       return d.reason === 'wrong_number'
-        ? 'closed a sign-in request from a new device after three wrong numbers'
-        : 'declined a sign-in request from a new device'
+        ? t('events.deviceRequestClosed')
+        : t('events.deviceRequestDenied')
     case 'device_revoked':
-      return 'revoked a device'
+      return t('events.deviceRevoked')
     case 'app_password_created':
-      return `created the calendar app password ${str(d.name) ? `“${str(d.name)}”` : ''}`.trimEnd()
+      return str(d.name)
+        ? t('events.appPasswordCreatedNamed', { name: quoted(d.name) })
+        : t('events.appPasswordCreated')
     case 'app_password_revoked':
-      return 'revoked a calendar app password'
+      return t('events.appPasswordRevoked')
     default:
+      // An event this version does not know yet: its raw name.
       return entry.event.replace(/_/g, ' ')
   }
 }
