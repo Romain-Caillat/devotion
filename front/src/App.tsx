@@ -12,6 +12,7 @@ import { MobileNav, MOBILE_NAV_INSET, Sidebar, SidebarToggle } from '@/features/
 import { useIsMobile } from '@/hooks/use-is-mobile'
 import { EmptyState } from '@/features/editor/EmptyState'
 import { LoginRoute, RecoverRoute, RequireAuth, SetupRoute } from '@/features/auth'
+import { JoinRoute } from '@/features/household/JoinRoute'
 import { AUTH_REDIRECT_EVENT, useAuth } from '@/lib/auth'
 import {
   ApiError,
@@ -801,6 +802,9 @@ function App() {
         {/* access/sign-in-without-password — a recovery link from the
          *  server's command line, chromeless like /login. */}
         <Route path="/recover" element={<RecoverRoute />} />
+        {/* access/manage-household — an invitation link, opened on the
+         *  invited person's own device; chromeless like /login. */}
+        <Route path="/join" element={<JoinRoute />} />
         {/* Story 3.6 — sibling route bypasses <Layout> entirely so
          *  <Sidebar> / <SearchPalette> / Cmd+/+K key handlers never
          *  mount on the wall surface. Route specificity wins; the

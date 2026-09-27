@@ -15,6 +15,7 @@ import { ExportDataPanel } from '@/features/export/ExportDataPanel'
 import { RebuildIndexPanel } from '@/features/semantic-index/RebuildIndexPanel'
 import { CalendarAppsPanel } from '@/features/calendar-apps/CalendarAppsPanel'
 import { LanguagePicker } from '@/components/LanguagePicker'
+import { HouseholdPanel } from '@/features/household/HouseholdPanel'
 
 interface Section {
   id: string
@@ -34,7 +35,7 @@ interface Group {
  * table of contents (replaced, not pushed, so Back leaves the page).
  */
 export function SettingsView({ pages }: { pages: Block[] }) {
-  const { t } = useTranslation('settings')
+  const { t } = useTranslation(['settings', 'household'])
   const navigate = useNavigate()
   const { hash } = useLocation()
   const isMobile = useIsMobile()
@@ -61,6 +62,7 @@ export function SettingsView({ pages }: { pages: Block[] }) {
       sections: [
         { id: 'passkeys', title: t('sections.passkeys'), render: () => <PasskeysPanel /> },
         { id: 'devices', title: t('sections.devices'), render: () => <DevicesPanel pages={pages} /> },
+        { id: 'household', title: t('household:section.title'), render: () => <HouseholdPanel /> },
         { id: 'language', title: t('sections.language'), render: () => <LanguagePicker showHint /> },
       ],
     },
