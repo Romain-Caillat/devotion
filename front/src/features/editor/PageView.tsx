@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { apiErrorMessage } from '@/lib/errorMessages'
+import { i18n } from '@/i18n'
 import {
   createDatabase,
   createPage,
@@ -206,7 +207,7 @@ export function PageView({
             })
         }
       })
-      .catch((e) => setError(apiErrorMessage(e, 'editor') ?? t('pageView.loadFailed')))
+      .catch((e) => setError(apiErrorMessage(e, 'editor') ?? i18n.t('editor:pageView.loadFailed')))
       .finally(() => setLoading(false))
   }, [id])
 
@@ -338,7 +339,7 @@ export function PageView({
         // A silent failure here is indistinguishable from "the slash
         // menu item does nothing": no database, no marker, no feedback.
         // Surface it stickily — the user's intent was dropped.
-        toastError(apiErrorMessage(err, 'editor') ?? t('pageView.createDatabaseFailed'))
+        toastError(apiErrorMessage(err, 'editor') ?? i18n.t('editor:pageView.createDatabaseFailed'))
       }
     }
     window.addEventListener('devotion:create-database', handler)
