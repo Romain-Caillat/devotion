@@ -12,12 +12,7 @@ import { useNavigate } from 'react-router'
 import { blockRoutePath, type Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { BlockIcon } from '@/components/BlockIcon'
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuTrigger,
-} from '@/components/ui/context-menu'
+import { ItemMenu, ItemMenuItem } from '@/components/ui/item-menu'
 
 interface SidebarSectionProps {
   title: string
@@ -33,7 +28,7 @@ interface SidebarSectionProps {
    * this to expose a section-level "New dashboard" affordance even when
    * the section is empty (so users can discover the feature without
    * drilling into the global `+` dropdown). Favorites / Recent omit
-   * `onCreate` and stay strictly read-only.
+   * `onCreate`.
    */
   onCreate?: () => void
   /** Story 3.5 — per-row context menu callback. Mirror of PageTree. */
@@ -57,8 +52,9 @@ interface SidebarSectionProps {
  *     section header stays visible even when `pageIds` is empty (so the
  *     create affordance is reachable on a zero-item section).
  *   - When `onRenamePage` / `onToggleFavorite` / `onDeletePage` are
- *     provided, each row is wrapped in a right-click context menu
- *     mirroring `PageTree`'s per-row pattern.
+ *     provided, each row gets the item menu (right-click, long press,
+ *     Shift+F10), the same on every section, Favorites and Recent
+ *     included (`platform/unify-item-menus`).
  */
 export function SidebarSection({
   title,
@@ -157,69 +153,57 @@ export function SidebarSection({
             }
             return (
               <li key={page.id}>
-                <ContextMenu>
-                  <ContextMenuTrigger
-                    render={
-                      <button
-                        type="button"
-                        onClick={() => onSelectPage(page)}
-                        className={rowClass}
-                      />
-                    }
-                  >
-                    <BlockIcon block={page} />
-                    <span className="min-w-0 flex-1 truncate text-left">
-                      {blockTitle(page)}
-                    </span>
-                  </ContextMenuTrigger>
-                  <ContextMenuContent>
-                    {onRenamePage && (
-                      <ContextMenuItem onClick={() => onRenamePage(page.id)}>
-                        Rename
-                      </ContextMenuItem>
-                    )}
-                    {onToggleFavorite && (
-                      <ContextMenuItem onClick={() => onToggleFavorite(page.id)}>
-                        {isFavorite?.(page.id)
-                          ? 'Remove from favorites'
-                          : 'Add to favorites'}
-                      </ContextMenuItem>
-                    )}
-                    <ContextMenuItem
-                      onClick={() => {
-                        const url = `${window.location.origin}${blockRoutePath(page)}`
-                        navigator.clipboard?.writeText(url)
-                      }}
+                <ItemMenu
+                  render={
+                    <button
+                      type="button"
+                      onClick={() => onSelectPage(page)}
+                      className={rowClass}
                     >
-                      Copy link
-                    </ContextMenuItem>
-                    {/* Story 3.6 — wall-mode entry from the sidebar.
-                     *  Only meaningful for dashboards; pages and
-                     *  collections are not wall-suitable. The
-                     *  Dashboards `<SidebarSection>` is the only
-                     *  caller today (PageTree filters dashboards out
-                     *  via Sidebar.tsx); the gate is defensive.
-                     *  **Review patch P4** — `title=` tooltip per
-                     *  AC12 spec so the action's intent is hover-
-                     *  discoverable on desktop. */}
-                    {page.type === 'dashboard' && (
-                      <ContextMenuItem
-                        onClick={() => navigate(`/wall/${page.id}`)}
-                        title="Open this dashboard chromeless for kiosk display"
-                      >
-                        Open in wall mode
-                      </ContextMenuItem>
-                    )}
-                    {onDeletePage && (
-                      <ContextMenuItem
-                        variant="destructive"
-                        onClick={() => onDeletePage(page.id)}
-                      >
-                        Delete
-                      </ContextMenuItem>
-                    )}
-                  </ContextMenuContent>
-                </ContextMenu>
+                      <BlockIcon block={page} />
+                      <span className="min-w-0 flex-1 truncate text-left">
+                        {blockTitle(page)}
+                      </span>
+                    </button>
+                  }
+                >
+                  {onRenamePage && (
+                    <ItemMenuItem onClick={() => onRenamePage(page.id)}>Rename</ItemMenuItem>
+                  )}
+                  {onToggleFavorite && (
+                    <ItemMenuItem onClick={() => onToggleFavorite(page.id)}>
+                      {isFavorite?.(page.id) ? 'Remove from favorites' : 'Add to favorites'}
+                    </ItemMenuItem>
+                  )}
+                  <ItemMenuItem
+                    onClick={() => {
+                      const url = `${window.location.origin}${blockRoutePath(page)}`
+                      navigator.clipboard?.writeText(url)
+                    }}
+                  >
+                    Copy link
+                  </ItemMenuItem>
+                  {/* Story 3.6 — wall-mode entry from the sidebar.
+                   *  Only meaningful for dashboards; pages and
+                   *  collections are not wall-suitable. A dashboard
+                   *  can also sit in Favorites or Recent.
+                   *  **Review patch P4** — `title=` tooltip per AC12
+                   *  spec so the action's intent is hover-discoverable
+                   *  on desktop. */}
+                  {page.type === 'dashboard' && (
+                    <ItemMenuItem
+                      onClick={() => navigate(`/wall/${page.id}`)}
+                      title="Open this dashboard chromeless for kiosk display"
+                    >
+                      Open in wall mode
+                    </ItemMenuItem>
+                  )}
+                  {onDeletePage && (
+                    <ItemMenuItem variant="destructive" onClick={() => onDeletePage(page.id)}>
+                      Delete
+                    </ItemMenuItem>
+                  )}
+                </ItemMenu>
               </li>
             )
           })}
