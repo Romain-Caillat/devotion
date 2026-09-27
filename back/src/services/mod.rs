@@ -8,6 +8,7 @@ pub mod caldav_service;
 pub mod carddav_service;
 pub mod collection_service;
 pub mod compute_service;
+pub mod debug_report_service;
 pub mod device_request_service;
 pub mod device_service;
 pub mod export_markdown;

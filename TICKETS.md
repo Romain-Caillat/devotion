@@ -1466,6 +1466,19 @@ par une commande du serveur.
 **Fini quand** — Un signalement envoyé depuis l'écran se retrouve dans
 le fichier du projet avec l'élément exact et le texte saisi.
 
+**Où on en est** — Construit et testé : Réglages → Développeur → « Mode
+debug » (retenu sur l'appareil) ; bouton Debug en bas de la barre
+latérale ; sélection sans déclencher l'application, Échap pour
+annuler ; carte déplaçable, placée pour ne pas cacher les éléments
+choisis, jusqu'à dix éléments ; envoi rangé par le serveur dans une
+table à part (migration 036), secrets masqués, 30 envois par
+10 minutes et par personne ; lecture par les administrateurs, par
+`devotion-server debug-reports --since 24h`, et en développement un
+fichier par signalement dans `debug-reports/` (`docs/debug-reports.md`).
+Reste : l'essai de bout en bout dans un vrai navigateur (envoyer
+depuis l'écran, retrouver le fichier), après avoir ajouté
+`DEVOTION_DEBUG_REPORTS_DIR=./debug-reports` au `.env` local.
+
 ---
 
 ### `platform/unify-item-menus` · doing

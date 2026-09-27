@@ -9,8 +9,13 @@ import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { AuthProvider } from '@/lib/auth'
 import { initI18n } from '@/i18n'
 import { initTheme } from '@/lib/theme'
+import { getDebugMode } from '@/lib/debugMode'
+import { installConsoleBuffer } from '@/lib/consoleBuffer'
 
 initTheme()
+// platform/report-ui-feedback — keep recent console errors for debug
+// reports, only when debug mode is on.
+if (getDebugMode()) installConsoleBuffer()
 
 // Global handlers for uncaught synchronous errors and unhandled promise
 // rejections — anything that bypasses React's boundary still lands in

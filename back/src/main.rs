@@ -32,9 +32,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("restore") => return cli_restore(&backup_config, &args[1..]).await,
         Some("reindex") => return cli_reindex(&config.database_url).await,
         Some("recover") => return cli_recover(&config, &args[1..]).await,
+        Some("debug-reports") => return cli_debug_reports(&config.database_url, &args[1..]).await,
         Some(other) => {
             return Err(format!(
-                "unknown command '{other}' — expected `backup`, `restore <archive> [--force]`, `reindex` or `recover <email>`"
+                "unknown command '{other}' — expected `backup`, `restore <archive> [--force]`, `reindex`, `recover <email>` or `debug-reports [--since <when>] [--limit <n>]`"
             )
             .into());
         }
@@ -322,6 +323,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/global-views/{id}/query",
             axum::routing::put(api::rest::global_views::set_query),
+        )
+        // platform/report-ui-feedback — reports from the debug picker:
+        // any signed-in member sends, administrators list (private;
+        // hidden from restricted devices by `device_route`).
+        .route(
+            "/api/debug-reports",
+            post(api::rest::debug_reports::create)
+                .get(api::rest::debug_reports::list)
+                .layer(axum::extract::DefaultBodyLimit::max(api::rest::debug_reports::BODY_LIMIT)),
         )
         // platform/export-data — zip of everything the caller owns.
         .route("/api/export", get(api::rest::export::export_all))
@@ -666,6 +676,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::Extension(passkey_state))
         .layer(axum::Extension(backup_config))
         .layer(axum::Extension(external_calendar_config))
+        .layer(axum::Extension(services::debug_report_service::DebugReportsConfig::from_env()))
         .layer(axum::Extension(services::semantic_index_service::RebuildTracker::new()))
         // Story 4.2 — `Arc<PermissionGraph>` extension. Handlers read it
         // through the `Access` extractor (a missing graph is a wiring
@@ -729,6 +740,40 @@ async fn cli_reindex(database_url: &str) -> Result<(), Box<dyn std::error::Error
         "Semantic index rebuilt: {} entries, {} stale rows removed.",
         report.entries, report.removed
     );
+    Ok(())
+}
+
+/// `devotion-server debug-reports [--since <when>] [--limit <n>]` —
+/// platform/report-ui-feedback. Prints the reports sent from the debug
+/// picker as a JSON array, newest first, for an agent to read
+/// (`docs/debug-reports.md`). `<when>`: RFC 3339, a date, or `12h` / `7d`.
+async fn cli_debug_reports(database_url: &str, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    const USAGE: &str = "usage: devotion-server debug-reports [--since <rfc3339|YYYY-MM-DD|30m|12h|7d>] [--limit <n>]";
+    let mut since = None;
+    let mut limit = None;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--since" => {
+                let v = it.next().ok_or(USAGE)?;
+                since = Some(
+                    services::debug_report_service::parse_since(v, chrono::Utc::now())
+                        .ok_or_else(|| format!("cannot read --since '{v}'. {USAGE}"))?,
+                );
+            }
+            "--limit" => {
+                let v = it.next().ok_or(USAGE)?;
+                limit = Some(v.parse::<i64>().map_err(|_| format!("cannot read --limit '{v}'. {USAGE}"))?);
+            }
+            _ => return Err(USAGE.into()),
+        }
+    }
+    let pool = PgPoolOptions::new().max_connections(1).connect(database_url).await?;
+    sqlx::migrate!("./migrations").run(&pool).await?;
+    let reports = services::debug_report_service::list(&pool, since, limit)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    println!("{}", serde_json::to_string_pretty(&services::debug_report_service::to_json(&reports))?);
     Ok(())
 }
 

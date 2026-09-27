@@ -1,0 +1,31 @@
+{
+  "button": "Debug",
+  "settings": {
+    "label": "Show the Debug button in the sidebar",
+    "hint": "Remembered on this device. The button lets you point at something on the screen and write what should change; the server keeps the report, apart from your pages."
+  },
+  "picker": {
+    "hint": "Click an element to choose it. Esc to cancel."
+  },
+  "card": {
+    "title": "Report",
+    "move": "Move the card",
+    "remove": "Remove {{name}}",
+    "text": "“{{text}}”",
+    "addElement": "Add element",
+    "picking": "Choose an element…",
+    "promptLabel": "What is wrong, what should change",
+    "promptPlaceholder": "For example: this button is cut off on a phone, it should wrap.",
+    "attached_one": "Attached automatically: the screen, the window size, the device and {{count}} recent console error.",
+    "attached_many": "Attached automatically: the screen, the window size, the device and {{count}} recent console errors.",
+    "attached_other": "Attached automatically: the screen, the window size, the device and {{count}} recent console errors.",
+    "cancel": "Cancel",
+    "send": "Send",
+    "sending": "Sending…",
+    "sent": "Report sent",
+    "failed": "The report could not be sent"
+  },
+  "errors": {
+    "TOO_MANY_ATTEMPTS": "Too many reports at once. Try again in a few minutes."
+  }
+}

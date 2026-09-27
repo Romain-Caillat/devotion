@@ -42,6 +42,8 @@ import { setMentionablePages } from '@/lib/mentionablePages'
 import { rememberReadableBlocks } from '@/lib/readableBlocks'
 import { RouteFallback } from '@/components/RouteFallback'
 import { BackupStatusIndicator } from '@/features/backups/BackupStatusIndicator'
+import { DebugButton } from '@/features/debug/DebugButton'
+import { DebugReporter } from '@/features/debug/DebugReporter'
 import { DeviceHome, DeviceRequestPrompt, DeviceWall, PairDeviceRoute } from '@/features/devices'
 import { getPairedDevice } from '@/lib/pairedDevice'
 
@@ -561,6 +563,7 @@ function Layout() {
             {/* platform/gather-settings — the sidebar keeps pages; the
                 backup state only shows up here when something is wrong. */}
             <BackupStatusIndicator onlyProblems />
+            <DebugButton onStart={closeDrawer} />
           </>
         }
         account={
@@ -602,6 +605,9 @@ function Layout() {
           onCreateDashboard={handleCreateDashboard}
         />
       )}
+      {/* platform/report-ui-feedback — picker and report card, here so
+          they outlive the phone drawer the Debug button sits in. */}
+      <DebugReporter />
       {/* Every route renders inside this column. It is a row flex, like the
           shell was before it, so each view still stretches to the full
           height and keeps its own scroll area. On a phone it stops above

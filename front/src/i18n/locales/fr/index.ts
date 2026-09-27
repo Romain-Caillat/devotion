@@ -28,6 +28,7 @@ import permissions from './permissions.json'
 import calendarApps from './calendarApps.json'
 import household from './household.json'
 import linkedViews from './linkedViews.json'
+import debug from './debug.json'
 
 export default {
   common,
@@ -55,4 +56,5 @@ export default {
   calendarApps,
   household,
   linkedViews,
+  debug,
 }

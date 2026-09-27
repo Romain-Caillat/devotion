@@ -42,3 +42,6 @@ _bmad/
 # Local backups
 /backups/
 /uploads.pre-restore-*/
+
+# Debug reports from the in-app picker (docs/debug-reports.md)
+/debug-reports/
