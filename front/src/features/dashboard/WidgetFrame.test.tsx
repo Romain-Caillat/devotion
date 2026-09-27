@@ -157,6 +157,19 @@ describe('WidgetFrame (Story 3.2)', () => {
     ).toBeInTheDocument()
   })
 
+  it('"Configure" from the header menu opens the config dialog and keeps focus in it', async () => {
+    render(
+      withRouter(
+        <WidgetFrame entry={textEntry()} dataSource={null} dashboardId="dash-1" />,
+      ),
+    )
+    fireEvent.contextMenu(widgetHeader('Text'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /configure widget/i }))
+    const dialog = await screen.findByRole('dialog')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
+  })
+
   it('"Remove" calls removeWidget and shows the Undo toast', async () => {
     vi.mocked(removeWidget).mockResolvedValue(undefined)
     const onRemoved = vi.fn()
