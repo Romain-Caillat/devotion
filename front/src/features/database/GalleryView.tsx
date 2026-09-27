@@ -23,6 +23,7 @@ import { DatabaseToolbar } from './DatabaseToolbar'
 import { ActiveFilterChips } from './ActiveFilterChips'
 import { PropertyEditor } from './PropertyEditor'
 import { GalleryCard } from './GalleryCard'
+import { useEntryActions } from './useEntryActions'
 
 interface GalleryViewProps {
   collection: Block
@@ -163,6 +164,8 @@ export function GalleryView({
       if (mountedRef.current && seq === refetchSeq.current) setLoadingEntries(false)
     }
   }, [collection.id, viewConfig])
+
+  const entryActions = useEntryActions({ readOnly, setEntries, refetchSeq, refetchEntries })
 
   // Dismiss the persistent error toast on unmount so it does not
   // outlive the Gallery view (e.g. when the user navigates away).
@@ -418,7 +421,7 @@ export function GalleryView({
                   className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]"
                 >
                   {bucket.entries.map((entry) => (
-                    <GalleryCard key={entry.id} entry={entry} schema={schema} />
+                    <GalleryCard key={entry.id} entry={entry} schema={schema} actions={entryActions} />
                   ))}
                 </ul>
               </section>
@@ -442,7 +445,7 @@ export function GalleryView({
               className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]"
             >
               {entries.map((entry) => (
-                <GalleryCard key={entry.id} entry={entry} schema={schema} />
+                <GalleryCard key={entry.id} entry={entry} schema={schema} actions={entryActions} />
               ))}
               <NewEntryCard isCreating={isCreating} onCreate={handleCreate} />
             </ul>
