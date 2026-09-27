@@ -121,9 +121,9 @@ function Layout() {
   // START of the string (anchored regex) so a stray segment mid-path
   // can never accidentally be removed.
   const activePageId = params['*']?.replace(/^(page|database|dashboard|view)\//, '')
-  const { favorites, toggleFavorite, isFavorite, removeFavorite } = useFavorites()
-  const { recent, track: trackRecent } = useRecentPages()
   const { user } = useAuth()
+  const { favorites, toggleFavorite, isFavorite, removeFavorite } = useFavorites(user?.id ?? null)
+  const { recent, track: trackRecent } = useRecentPages(user?.id ?? null)
   const homeDashboard = findHomeDashboard(pages, user?.id)
 
   // Track recent on active page change
