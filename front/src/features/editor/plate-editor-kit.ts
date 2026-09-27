@@ -32,7 +32,7 @@ import { MediaKit } from '@/components/editor/plugins/media-kit';
 import { MentionKit } from '@/components/editor/plugins/mention-kit';
 import { SlashKit } from '@/components/editor/plugins/slash-kit';
 import { SuggestionKit } from '@/components/editor/plugins/suggestion-kit';
-import { SyncedBlockKit } from '@/components/editor/plugins/synced-block-kit';
+import { EmbeddedPageKit } from '@/components/editor/plugins/embedded-page-kit';
 import { TableKit } from '@/components/editor/plugins/table-kit';
 import { TemplateButtonKit } from '@/components/editor/plugins/template-button-kit';
 import { TocKit } from '@/components/editor/plugins/toc-kit';
@@ -56,7 +56,7 @@ export const DevotionEditorKit = [
   ...MediaKit,
   ...TableKit,
   ...ColumnKit,
-  ...SyncedBlockKit,
+  ...EmbeddedPageKit,
   ...TemplateButtonKit,
   ...BookmarkKit,
   ...PageLinkKit,
@@ -102,6 +102,17 @@ export const DevotionEditorKit = [
   // Real-time collaboration (must be last — wraps editor operations)
   ...CollabKit,
 ];
+
+/**
+ * `editor/embed-editable-pages` — the kit of an embedded page's editor:
+ * the same, without block drag and drop. A second HTML5 drag backend
+ * inside the page's own is refused by react-dnd, and a block dragged
+ * from one page's document into another's would be moved between two
+ * live documents with no single write.
+ */
+export const EmbeddedEditorKit = DevotionEditorKit.filter(
+  (plugin) => !(DndKit as readonly unknown[]).includes(plugin),
+);
 
 export type DevotionEditor = TPlateEditor<Value, (typeof DevotionEditorKit)[number]>;
 

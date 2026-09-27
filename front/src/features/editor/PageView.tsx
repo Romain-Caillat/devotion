@@ -37,6 +37,21 @@ import { toast } from 'sonner'
 import { flush, queueSave, serializeField } from '@/lib/saveQueue'
 import { SaveIndicator } from './SaveIndicator'
 import type { Value } from 'platejs'
+import { LinkedViewPlugin } from '@/components/editor/plugins/linked-view-kit'
+import { flushEditor } from './editorFlush'
+
+/**
+ * editor/embed-editable-pages — the page a slash command was typed in:
+ * the event's editor may be an embedded page's, whose body belongs to
+ * another page than the one open.
+ */
+function hostPageOf(editor: DevotionEditor | undefined, fallback: string): string {
+  try {
+    return editor?.getOption(LinkedViewPlugin, 'hostPageId') ?? fallback
+  } catch {
+    return fallback
+  }
+}
 
 const AUTOSAVE_DELAY = 500
 
@@ -298,7 +313,7 @@ export function PageView({
       const detail = (e as CustomEvent).detail
       try {
         const subPage = await createPage()
-        const moved = await movePage(subPage.id, id, Date.now())
+        const moved = await movePage(subPage.id, hostPageOf(detail?.editor, id), Date.now())
         onPageCreated?.(moved)
         if (detail?.editor) {
           detail.editor.tf.insertNodes(
@@ -322,7 +337,7 @@ export function PageView({
     const handler = async (e: Event) => {
       const detail = (e as CustomEvent).detail
       try {
-        const collection = await createDatabase(id)
+        const collection = await createDatabase(hostPageOf(detail?.editor, id))
         onPageCreated?.(collection)
         if (detail?.editor) {
           detail.editor.tf.insertNodes(
@@ -336,7 +351,7 @@ export function PageView({
         // unsaved while the collection itself already exists — an
         // orphaned database with nothing in the page pointing at it.
         // Force the save now, synchronously with the insert.
-        await editorRef.current?.flushSave()
+        await flushEditor(detail?.editor)
       } catch (err) {
         // A silent failure here is indistinguishable from "the slash
         // menu item does nothing": no database, no marker, no feedback.
@@ -349,11 +364,13 @@ export function PageView({
   }, [id, onPageCreated])
 
   // Listen for "Link to page" from slash menu
-  // (also "Synced block": same picker, different block inserted).
+  // (also "Embedded page": same picker, different block inserted; and
+  // an embedded page's "Change page", which passes `onPick`).
   const [pagePicker, setPagePicker] = useState<{
     editor: DevotionEditor
     position: { top: number; left: number }
     kind: PagePickerKind
+    onPick?: (page: Block) => void
   } | null>(null)
 
   useEffect(() => {
@@ -362,11 +379,13 @@ export function PageView({
         editor: DevotionEditor
         position: { top: number; left: number }
         kind?: PagePickerKind
+        onPick?: (page: Block) => void
       }>).detail
       setPagePicker({
         editor: detail.editor,
         position: detail.position,
         kind: detail.kind ?? 'page_link',
+        onPick: detail.onPick,
       })
     }
     window.addEventListener('devotion:link-to-page', handler)
@@ -377,24 +396,31 @@ export function PageView({
     // databases/embed-linked-views — the picked database is shown here
     // through a new linked view, created before its marker is inserted
     // and saved at once (same orphan trap as a nested database).
+    if (pagePicker?.onPick) {
+      pagePicker.onPick(pickedPage)
+      setPagePicker(null)
+      return
+    }
     if (pagePicker?.kind === 'linked_view') {
       const editor = pagePicker.editor
       setPagePicker(null)
       if (!id) return
-      void createLinkedView(id, pickedPage.id)
+      void createLinkedView(hostPageOf(editor, id), pickedPage.id)
         .then(async (view) => {
           editor.tf.insertNodes(
             { type: 'linked_view', linkedViewId: view.id, children: [{ text: '' }] },
             { select: true },
           )
-          await editorRef.current?.flushSave()
+          await flushEditor(editor)
         })
         .catch((err) => toastError(apiErrorText(err, t('linkedViews:toast.createFailed'))))
       return
     }
     if (pagePicker?.editor) {
       pagePicker.editor.tf.insertNodes(
-        pagePicker.kind === 'synced_block'
+        // editor/embed-editable-pages — an embedded page is stored as
+        // `synced_block` (see `TEmbeddedPageElement`).
+        pagePicker.kind === 'embedded_page'
           ? { type: 'synced_block', sourcePageId: pickedPage.id, children: [{ text: '' }] }
           : { type: 'page_link', pageId: pickedPage.id, title: blockTitle(pickedPage), children: [{ text: '' }] },
         { select: true },
@@ -486,6 +512,17 @@ export function PageView({
             emptyLabel={t('linkedViews:picker.empty')}
             untitledLabel={t('linkedViews:picker.untitled')}
             icon={<Table2 size={14} className="shrink-0 text-muted-foreground" />}
+          />
+        ) : pagePicker.kind === 'embedded_page' ? (
+          <PagePicker
+            // Pages with a body, other than the one it is put into.
+            pages={pages.filter(
+              (p) => p.type === 'page' && p.id !== hostPageOf(pagePicker.editor, id ?? ''),
+            )}
+            position={pagePicker.position}
+            onSelect={handlePagePicked}
+            onClose={() => setPagePicker(null)}
+            placeholder={t('embeddedPage.pickerPlaceholder')}
           />
         ) : (
           <PagePicker

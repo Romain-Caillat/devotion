@@ -11,6 +11,10 @@ vi.mock('@/lib/api', () => ({
   getPage: () => new Promise(() => {}),
 }))
 
+vi.mock('@/lib/useBlockChangeSubscription', () => ({
+  useBlockChangeSubscription: vi.fn(),
+}))
+
 describe('PlateEditor', () => {
   it('mounts and renders a Slate editor element', () => {
     const { container } = render(
@@ -94,7 +98,7 @@ describe('PlateEditor', () => {
     expect(getAllByRole('button', { name: 'Add block below' })).toHaveLength(2)
   })
 
-  it('exports synced blocks and template buttons to Markdown without throwing', () => {
+  it('exports embedded pages and template buttons to Markdown without throwing', () => {
     const ref = createRef<PlateEditorHandle>()
     const content = [
       { type: 'p', children: [{ text: 'Before' }] },
