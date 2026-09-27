@@ -173,9 +173,24 @@ describe('AuthProvider (Story 4.1)', () => {
     expect(reloadToMock).toHaveBeenCalledWith('/login')
   })
 
-  it('still leaves when the server cannot be reached', async () => {
+  it('stays signed in, and says so, when the server cannot end the session', async () => {
+    // Only the server clears the sign-in cookie: reloading anyway would
+    // sign the same account back in on the next page.
     refreshRequestMock.mockResolvedValueOnce(session('u-3'))
-    logoutRequestMock.mockRejectedValueOnce(new Error('offline'))
+    logoutRequestMock.mockRejectedValueOnce(Object.assign(new Error('Bad Gateway'), { status: 502 }))
+    renderProvider()
+    await waitFor(() => expect(lastState?.isAuthenticated).toBe(true))
+    await act(async () => {
+      await expect(lastState!.logout()).rejects.toThrow()
+    })
+    expect(reloadToMock).not.toHaveBeenCalled()
+    expect(lastState?.isAuthenticated).toBe(true)
+    expect(bridge!.getAccessToken()).toBe('access-u-3')
+  })
+
+  it('a session the server already ended counts as signed out', async () => {
+    refreshRequestMock.mockResolvedValueOnce(session('u-3'))
+    logoutRequestMock.mockRejectedValueOnce(Object.assign(new Error('Unauthorized'), { status: 401 }))
     renderProvider()
     await waitFor(() => expect(lastState?.isAuthenticated).toBe(true))
     await act(async () => {
@@ -217,7 +232,7 @@ describe('AuthProvider (Story 4.1)', () => {
       await bridge!.refresh()
     })
     expect(lastState?.user?.id).not.toBe('u-b')
-    expect(bridge!.getAccessToken()).not.toBe('access-u-b')
+    expect(bridge!.getAccessToken()).toBeNull()
     expect(reloadToMock).toHaveBeenCalledWith('/')
   })
 

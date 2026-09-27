@@ -63,6 +63,7 @@
     "settings": "Réglages",
     "switch": "Changer de compte",
     "signOut": "Se déconnecter",
+    "signOutFailed": "Le serveur ne répond pas : la session reste ouverte. Réessayez dans un instant.",
     "unsent": {
       "title": "Des modifications ne sont pas encore envoyées",
       "description": "Le serveur n'a pas encore reçu certaines de vos modifications. Elles restent sur cet appareil et seront envoyées à votre prochaine connexion ici.",

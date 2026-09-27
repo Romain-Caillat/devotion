@@ -63,6 +63,7 @@
     "settings": "Settings",
     "switch": "Switch account",
     "signOut": "Sign out",
+    "signOutFailed": "The server is not answering: you are still signed in. Try again in a moment.",
     "unsent": {
       "title": "Some changes have not been sent yet",
       "description": "The server has not received some of your changes yet. They stay on this device and will be sent the next time you sign in here.",

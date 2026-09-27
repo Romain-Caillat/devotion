@@ -41,7 +41,8 @@ interface AuthContextValue extends AuthState {
   /** access/account-menu — end this device's session and land on the
    *  sign-in screen with a fresh page (nothing of this account stays in
    *  memory). `switchAccount`: the sign-in screen then asks for a
-   *  passkey of this device right away. */
+   *  passkey of this device right away. Rejects, still signed in, when
+   *  the server could not end the session. */
   logout: (opts?: { switchAccount?: boolean }) => Promise<void>
 }
 
@@ -101,18 +102,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   // access/account-menu — leave the account with a full page load (see
-  // `reloadTo`). The save queue is emptied first: its copy is already
-  // stored under the account's id, and a queue left in memory would
-  // make the browser ask "leave the page?" on top of our own warning.
-  const leaveAccount = useCallback(
-    (to: string) => {
-      setSaveQueueUser(null)
-      setLiveBodyUser(null)
-      setSession(null, null)
-      reloadTo(to)
-    },
-    [setSession],
-  )
+  // `reloadTo`), which resets everything else. The save queue is
+  // emptied first: its copy is already stored under the account's id,
+  // and a queue left in memory would make the browser ask "leave the
+  // page?" on top of our own warning. The rest (session, live-body
+  // scope) is left to the reload on purpose: an open live page stores
+  // its last edits for this account as the page goes away.
+  const leaveAccount = useCallback((to: string) => {
+    setSaveQueueUser(null)
+    accessTokenRef.current = null
+    reloadTo(to)
+  }, [])
 
   const channelRef = useRef<BroadcastChannel | null>(null)
 
@@ -120,9 +120,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (opts: { switchAccount?: boolean } = {}) => {
       try {
         await logoutRequest()
-      } catch {
-        // Even if the network logout fails, drop local state — the user
-        // intent is "I want out".
+      } catch (err) {
+        // Only the server can clear the refresh cookie (HttpOnly). Left
+        // in place, the next page load would sign this account back in:
+        // stay, and let the caller say it failed. A 401 means the
+        // session is over already.
+        if ((err as { status?: number } | null)?.status !== 401) throw err
       }
       // The other tabs share the cookie that was just cleared.
       channelRef.current?.postMessage({ type: 'signed-out' })

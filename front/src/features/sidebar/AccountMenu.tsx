@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { LogOut, Settings, UserRoundCog } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { hasUnsentChanges, trySendingUnsentChanges } from '@/lib/unsentChanges'
@@ -49,6 +50,18 @@ export function AccountMenu({ onOpenSettings, settingsActive = false }: AccountM
   const shown = user.name?.trim() || user.email
   const initial = shown.charAt(0).toUpperCase()
 
+  // The server must end the session (it alone clears the sign-in
+  // cookie): if it cannot be reached, stay signed in and say so.
+  const signOut = async (how: Leaving) => {
+    setBusy(true)
+    try {
+      await logout(how)
+    } catch {
+      setBusy(false)
+      toast.error(t('account.signOutFailed'))
+    }
+  }
+
   const leave = async (how: Leaving) => {
     setBusy(true)
     await trySendingUnsentChanges()
@@ -57,7 +70,7 @@ export function AccountMenu({ onOpenSettings, settingsActive = false }: AccountM
       setConfirm(how)
       return
     }
-    await logout(how)
+    await signOut(how)
   }
 
   return (
@@ -117,7 +130,7 @@ export function AccountMenu({ onOpenSettings, settingsActive = false }: AccountM
               onClick={() => {
                 const how = confirm
                 setConfirm(null)
-                if (how) void logout(how)
+                if (how) void signOut(how)
               }}
             >
               {confirm?.switchAccount ? t('account.unsent.switch') : t('account.unsent.signOut')}

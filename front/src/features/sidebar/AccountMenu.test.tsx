@@ -14,6 +14,9 @@ vi.mock('@/lib/unsentChanges', () => ({
   trySendingUnsentChanges: () => trySendingUnsentChanges(),
 }))
 
+const toastError = vi.fn()
+vi.mock('sonner', () => ({ toast: { error: (...a: unknown[]) => toastError(...a) } }))
+
 import { AccountMenu } from './AccountMenu'
 
 function renderMenu(onOpenSettings = vi.fn()) {
@@ -27,6 +30,7 @@ function openMenu(name: RegExp) {
 
 beforeEach(() => {
   logout.mockReset().mockResolvedValue(undefined)
+  toastError.mockReset()
   hasUnsentChanges.mockReset().mockReturnValue(false)
   trySendingUnsentChanges.mockReset().mockResolvedValue(undefined)
   user = { id: 'u1', email: 'lina@example.com', name: 'Lina' }
@@ -73,6 +77,15 @@ describe('AccountMenu (access/account-menu)', () => {
     fireEvent.click(screen.getByRole('button', { name: /cancel/i }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(logout).not.toHaveBeenCalled()
+  })
+
+  it('says so, and lets you try again, when the server cannot sign you out', async () => {
+    logout.mockRejectedValueOnce(new Error('offline'))
+    renderMenu()
+    openMenu(/lina's account/i)
+    fireEvent.click(screen.getByRole('menuitem', { name: /sign out/i }))
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/still signed in/i)))
+    expect(screen.getByRole('button', { name: /lina's account/i })).not.toBeDisabled()
   })
 
   it('signs out anyway once confirmed', async () => {
