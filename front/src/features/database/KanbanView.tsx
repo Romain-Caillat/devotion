@@ -15,6 +15,7 @@ import {
   createEntry,
   listFilteredCollectionEntries,
   updateEntryValues,
+  updatePropertyOptions,
   updateViewConfig,
 } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
@@ -28,6 +29,7 @@ import {
   type ViewConfig,
 } from '@/lib/types'
 import { blockTitle, errorMessage } from '@/lib/utils'
+import { editedOptions } from './kanbanOptions'
 import { parseSchema, rollupSourceIds } from './schema'
 import { DatabaseToolbar } from './DatabaseToolbar'
 import { ActiveFilterChips } from './ActiveFilterChips'
@@ -621,6 +623,22 @@ export function KanbanView({
                       ) : null
                     }
                     mobile={isMobile}
+                    onEditOption={
+                      readOnly || !column.option
+                        ? undefined
+                        : (next) => {
+                            const target = column.option!
+                            updatePropertyOptions(
+                              collection.id,
+                              groupProperty.name,
+                              editedOptions(groupProperty.options ?? [], target.id, next),
+                            )
+                              .then(onCollectionUpdated)
+                              .catch((err) =>
+                                toast.error(errorMessage(err, 'Could not update the column')),
+                              )
+                          }
+                    }
                   />
                 ))}
               </div>
