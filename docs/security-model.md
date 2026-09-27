@@ -301,8 +301,8 @@ the effective access is the intersection of three independent layers.
 
 Implemented by `access/enforce-encryption-tiers`, steps "key management
 and wrapping" and the server data model (migration `037_wrapped_keys.sql`).
-The protection choice in the interface, the unlock screens and the recovery
-card screens are later steps; this appendix is what they build on.
+The set-up and recovery screens (Settings, "Data protection") are built on
+it; the protection choice per field and the unlock screens are later steps.
 
 ### Invariants
 
@@ -357,6 +357,13 @@ copy.ct = AES-256-GCM(KEK, iv = copy.iv, aad = "devotion/wrap/v1|<level>|<keyVer
   assertion (`extensions.prf.eval`), so one gesture proves the step-up and
   yields the wrapping secret; the PRF output never enters the JSON sent to
   the server.
+- `POST /api/keys` takes `{copies: [...], stepUp}`: one or two copies, at
+  most one per level, **each with its own salt**, stored all or none. One
+  touch of a YubiKey gives both levels (PRF `first` and `second`), and one
+  PRF output still never derives both KEKs.
+- **One card at a time**: a new card copy deletes the previous card's in the
+  same transaction, so regenerating the card makes the old words open
+  nothing.
 - The last copy of a level's newest key cannot be removed
   (`LAST_KEY_COPY`), neither directly nor by deleting the passkey that holds
   it (its copies go by FK cascade; the delete is refused instead).
@@ -364,6 +371,22 @@ copy.ct = AES-256-GCM(KEK, iv = copy.iv, aad = "devotion/wrap/v1|<level>|<keyVer
   `navigator.credentials.get` with a local challenge, `allowCredentials` =
   the copies' credential ids and `prf.evalByCredential` = their salts, then
   unwraps the answering one.
+
+### Enrolment flows (`front/src/lib/crypto/enrol.ts`)
+
+Re-wrapping needs the raw key, which the unlock session never gives back
+(non-extractable `CryptoKey`). Each flow opens the copies it needs, wraps,
+and wipes the raw bytes before returning.
+
+| Flow | Gestures |
+|------|----------|
+| First set-up | 1: the passkey touched receives `K_secret` (and `K_yubikey`, made then, when it is a YubiKey in the installed app) |
+| Recovery card | 1 after Argon2id: the step-up assertion carries `prf.evalByCredential`, so it both proves the step-up and opens `K_secret` |
+| Backup YubiKey | 3: an existing passkey (proof to add a passkey + opens its copies), the new YubiKey to register, the new YubiKey to receive both keys (prompt narrowed to it). Plus the main YubiKey when the first gesture did not open `K_yubikey` |
+| New device's passkey | 2: another passkey, or the card's words (checked before any gesture), then the passkey to give access |
+
+In a browser, `K_yubikey` is never minted or opened: set-up and a backup
+YubiKey there cover the Secret level only.
 
 ### Protected value envelope
 
