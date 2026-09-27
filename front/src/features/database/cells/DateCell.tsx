@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { format, isValid, parseISO } from 'date-fns'
-import { fr } from 'date-fns/locale'
 import { Calendar as CalendarIcon } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Calendar } from '@/components/ui/calendar'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { dateFnsLocale } from '@/lib/format'
 
 interface DateCellProps {
   value: unknown
@@ -19,10 +20,11 @@ interface DateCellProps {
  * canonical shape keeps the wire payload minimal and the round-trip
  * obvious.
  *
- * Uses date-fns with the `fr` locale for the display format (matches
- * the existing date-block commit 0730d58).
+ * Displays the date with date-fns in the language on screen
+ * (`dateFnsLocale`), compact form: "1 mai 2026" / "1 May 2026".
  */
 export function DateCell({ value, onCommit, ariaLabel, alwaysEditing }: DateCellProps) {
+  useTranslation() // re-render on a language switch (month names)
   const currentDate = parseStoredDate(value)
   const [open, setOpen] = useState(alwaysEditing ?? false)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -58,7 +60,7 @@ export function DateCell({ value, onCommit, ariaLabel, alwaysEditing }: DateCell
   }
 
   const displayLabel = currentDate
-    ? format(currentDate, 'd MMM yyyy', { locale: fr })
+    ? format(currentDate, 'd MMM yyyy', { locale: dateFnsLocale() })
     : null
 
   return (

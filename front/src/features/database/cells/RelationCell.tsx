@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import { Link2 } from 'lucide-react'
 import { blockRoutePath, type Block, type Property } from '@/lib/types'
 import {
@@ -8,7 +9,8 @@ import {
   searchCollectionEntries,
 } from '@/lib/api'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
-import { blockTitle, errorMessage } from '@/lib/utils'
+import { blockTitle } from '@/lib/utils'
+import { databaseErrorText } from '../errorText'
 
 interface RelationCellProps {
   /** Schema entry — MUST have type === 'relation' and a `targetCollectionId`. */
@@ -56,6 +58,7 @@ export function RelationCell({
   ariaLabel,
   alwaysEditing,
 }: RelationCellProps) {
+  const { t } = useTranslation(['database', 'common'])
   const navigate = useNavigate()
   const targetCollectionId = property.targetCollectionId
   const stored = typeof value === 'string' && value ? value : null
@@ -118,7 +121,7 @@ export function RelationCell({
         })
         .catch((err) => {
           if (seq !== searchSeq.current) return
-          setSearchError(errorMessage(err, 'Failed to search entries'))
+          setSearchError(databaseErrorText(err, t('cells.relation.searchFailed')))
           setResults([])
           setLoading(false)
         })
@@ -182,7 +185,7 @@ export function RelationCell({
       const created = await createEntry(targetCollectionId, { title })
       commit(created)
     } catch (err) {
-      setSearchError(errorMessage(err, 'Failed to create entry'))
+      setSearchError(databaseErrorText(err, t('cells.relation.createFailed')))
     }
   }
 
@@ -205,14 +208,14 @@ export function RelationCell({
     // Two chip states: resolved (clickable navigates) and unresolved
     // (muted, no navigation, click opens picker for re-pick).
     if (resolvedTarget) {
-      const title = blockTitle(resolvedTarget, 'Untitled')
+      const title = blockTitle(resolvedTarget, t('common:untitled'))
       return (
         <div className="flex items-center gap-1 px-2 py-1">
           <button
             ref={triggerRef}
             type="button"
             className="inline-flex items-center gap-1 rounded bg-muted/60 px-1.5 py-0.5 text-xs text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
-            aria-label={`Relation: ${title}, opens entry`}
+            aria-label={t('cells.relation.openAriaLabel', { title })}
             onClick={() => navigate(blockRoutePath(resolvedTarget))}
             onKeyDown={(e) => {
               // Enter navigates (default <button> behaviour), Space opens
@@ -238,11 +241,11 @@ export function RelationCell({
           ref={triggerRef}
           type="button"
           className="inline-flex items-center gap-1 px-2 py-1 text-left text-xs text-muted-foreground line-through hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
-          aria-label="Unresolved relation"
+          aria-label={t('cells.relation.unresolvedAriaLabel')}
           onClick={() => setEditing(true)}
         >
           <Link2 size={11} aria-hidden="true" />
-          Unresolved
+          {t('cells.relation.unresolved')}
         </button>
       )
     }
@@ -295,7 +298,7 @@ export function RelationCell({
         }
         className="w-full rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
         value={search}
-        placeholder="Search entries…"
+        placeholder={t('cells.relation.searchPlaceholder')}
         onFocus={() => setDismissed(false)}
         onChange={(e) => {
           if (dismissed) setDismissed(false)
@@ -338,7 +341,7 @@ export function RelationCell({
             ref={listboxRef}
             id={listboxId}
             role="listbox"
-            aria-label={`${property.name} entries`}
+            aria-label={t('cells.relation.listAriaLabel', { name: property.name })}
             aria-busy={loading}
             className="fixed z-50 max-h-72 overflow-y-auto rounded border border-border bg-popover p-1 shadow-md"
             style={{
@@ -349,7 +352,7 @@ export function RelationCell({
           >
             {loading && results.length === 0 && (
               <li className="px-2 py-1 text-xs text-muted-foreground">
-                Loading…
+                {t('common:status.loading')}
               </li>
             )}
             {searchError && (
@@ -365,7 +368,7 @@ export function RelationCell({
               results.length === 0 &&
               search.trim() === '' && (
                 <li className="px-2 py-1 text-xs text-muted-foreground">
-                  No entries yet
+                  {t('cells.relation.empty')}
                 </li>
               )}
             {!loading &&
@@ -373,11 +376,11 @@ export function RelationCell({
               results.length === 0 &&
               search.trim() !== '' && (
                 <li className="px-2 py-1 text-xs text-muted-foreground">
-                  No entries match `{search.trim()}`
+                  {t('cells.relation.noMatch', { query: search.trim() })}
                 </li>
               )}
             {results.map((block, idx) => {
-              const title = blockTitle(block, 'Untitled')
+              const title = blockTitle(block, t('common:untitled'))
               return (
                 <li
                   key={block.id}
@@ -409,9 +412,9 @@ export function RelationCell({
                     e.preventDefault()
                     void handleCreate()
                   }}
-                  aria-label={`Create new entry: ${search.trim()}`}
+                  aria-label={t('cells.relation.createAriaLabel', { query: search.trim() })}
                 >
-                  + Create &quot;{search.trim()}&quot;
+                  {t('cells.relation.create', { query: search.trim() })}
                 </button>
               </li>
             )}
@@ -425,7 +428,7 @@ export function RelationCell({
                     commit(null)
                   }}
                 >
-                  Clear selection
+                  {t('cells.clearSelection')}
                 </button>
               </li>
             )}

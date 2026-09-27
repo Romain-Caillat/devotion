@@ -1,1 +1,163 @@
-{}
+{
+  "untitledDatabase": "Untitled database",
+  "propertyType": {
+    "text": "Text",
+    "number": "Number",
+    "date": "Date",
+    "boolean": "Boolean",
+    "select": "Select",
+    "multiSelect": "Multi-select",
+    "relation": "Relation",
+    "file": "File",
+    "formula": "Formula",
+    "rollup": "Rollup",
+    "apiEmbed": "API / Embed"
+  },
+  "semanticTag": {
+    "deadline": {
+      "label": "Deadline",
+      "description": "Date properties that appear in the global calendar"
+    },
+    "event": {
+      "label": "Event",
+      "description": "Calendar events aggregated in transversal views"
+    },
+    "location": {
+      "label": "Location",
+      "description": "Addresses and places for geospatial queries"
+    },
+    "amount": {
+      "label": "Amount",
+      "description": "Monetary values — aggregated across databases"
+    },
+    "person": {
+      "label": "Person",
+      "description": "People / relation targets for CRM-style queries"
+    },
+    "status": {
+      "label": "Status",
+      "description": "Workflow status values (paid, overdue, pending...)"
+    }
+  },
+  "decorator": {
+    "zeroKnowledge": {
+      "label": "Zero-knowledge",
+      "description": "Client-side encrypted — the server cannot read this column"
+    },
+    "encryptedServer": {
+      "label": "Server-encrypted",
+      "description": "Encrypted on the server with an audit log on every access"
+    },
+    "encryptedRest": {
+      "label": "Encrypted at rest",
+      "description": "Encrypted by the database storage layer"
+    },
+    "workflow": {
+      "label": "Workflow",
+      "description": "Changes trigger automation workflows"
+    },
+    "autoCaptured": {
+      "label": "Auto-captured",
+      "description": "Filled automatically by the capture pipeline"
+    }
+  },
+  "behavioralTag": {
+    "required": {
+      "label": "Required",
+      "description": "Cannot be empty on an entry"
+    },
+    "indexed": {
+      "label": "Indexed",
+      "description": "Fast to search and filter"
+    },
+    "shared": {
+      "label": "Shared",
+      "description": "Visible to the household group by default"
+    },
+    "deprecated": {
+      "label": "Deprecated",
+      "description": "Legacy — hidden from new entries"
+    }
+  },
+  "aggregate": {
+    "count": "Count all",
+    "countValues": "Count values",
+    "countEmpty": "Count empty",
+    "countChecked": "Count checked",
+    "countUnchecked": "Count unchecked",
+    "sum": "Sum",
+    "average": "Average",
+    "min": "Min",
+    "max": "Max"
+  },
+  "filterOperator": {
+    "equals": "Equals",
+    "notEquals": "Does not equal",
+    "contains": "Contains",
+    "notContains": "Does not contain",
+    "startsWith": "Starts with",
+    "endsWith": "Ends with",
+    "gt": "Greater than",
+    "gte": "≥",
+    "lt": "Less than",
+    "lte": "≤",
+    "before": "Before",
+    "after": "After",
+    "onOrBefore": "On or before",
+    "onOrAfter": "On or after",
+    "isEmpty": "Is empty",
+    "isNotEmpty": "Is not empty",
+    "containsAny": "Contains any of",
+    "containsAll": "Contains all of"
+  },
+  "viewType": {
+    "table": "Table",
+    "kanban": "Kanban",
+    "calendar": "Calendar",
+    "gallery": "Gallery",
+    "timeline": "Timeline"
+  },
+  "errors": {
+    "VALIDATION_ERROR_ORPHAN_PROPERTY": "This column no longer exists in the database.",
+    "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND": "The linked entry cannot be found; it may have been deleted."
+  },
+  "cells": {
+    "clearSelection": "Clear selection",
+    "boolean": {
+      "checkedAriaLabel": "{{label}}: true",
+      "uncheckedAriaLabel": "{{label}}: false"
+    },
+    "computed": {
+      "error": "Error",
+      "errorAriaLabel": "{{label}}: error, {{error}}",
+      "calculated": "Calculated",
+      "yes": "Yes",
+      "no": "No"
+    },
+    "placeholder": {
+      "notEditable": "The {{type}} editor is not available yet."
+    },
+    "select": {
+      "searchPlaceholder": "Search options…",
+      "listAriaLabel": "{{name}} options",
+      "noMatch": "No match",
+      "noOptions": "No options defined — open the property editor to add some.",
+      "orphanTitle": "Value '{{label}}' is no longer a declared option."
+    },
+    "relation": {
+      "cardAriaLabel_one": "{{label}}: {{count}} link",
+      "cardAriaLabel_other": "{{label}}: {{count}} links",
+      "searchFailed": "Failed to search entries",
+      "createFailed": "Failed to create entry",
+      "openAriaLabel": "Relation: {{title}}, opens entry",
+      "unresolvedAriaLabel": "Unresolved relation",
+      "unresolved": "Unresolved",
+      "searchPlaceholder": "Search entries…",
+      "listAriaLabel": "{{name}} entries",
+      "empty": "No entries yet",
+      "noMatch": "No entries match `{{query}}`",
+      "createAriaLabel": "Create new entry: {{query}}",
+      "create": "+ Create \"{{query}}\""
+    }
+  }
+}

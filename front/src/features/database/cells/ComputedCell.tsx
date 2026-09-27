@@ -1,4 +1,7 @@
 import { Check } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
+import { formatDate, formatDateTime, formatNumber } from '@/lib/format'
 import { computedError } from '@/lib/types'
 
 interface ComputedCellProps {
@@ -17,15 +20,16 @@ const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/
  * the reason on hover and in the accessible name.
  */
 export function ComputedCell({ value, ariaLabel }: ComputedCellProps) {
+  const { t } = useTranslation('database')
   const error = computedError(value)
   if (error) {
     return (
       <div
         className="w-full truncate px-3 py-1.5 text-sm text-destructive"
-        aria-label={`${ariaLabel}: error, ${error}`}
+        aria-label={t('cells.computed.errorAriaLabel', { label: ariaLabel, error })}
         title={error}
       >
-        Error
+        {t('cells.computed.error')}
       </div>
     )
   }
@@ -38,24 +42,25 @@ export function ComputedCell({ value, ariaLabel }: ComputedCellProps) {
           : 'w-full truncate px-3 py-1.5 text-sm'
       }
       aria-label={ariaLabel}
-      title="Calculated"
+      title={t('cells.computed.calculated')}
     >
       {formatComputed(value)}
     </div>
   )
 }
 
-/** Human rendering of a computed value (also used by footer totals). */
+/** Human rendering of a computed value (also used by footer totals), in
+ *  the language on screen: callers re-render through `useTranslation`. */
 export function formatComputed(value: unknown): React.ReactNode {
   if (value == null || value === '') return <span className="text-muted-foreground">—</span>
   if (typeof value === 'number') {
-    return value.toLocaleString(undefined, { maximumFractionDigits: 10 })
+    return formatNumber(value, { maximumFractionDigits: 10 })
   }
   if (typeof value === 'boolean') {
     return value ? (
-      <Check size={14} aria-label="Yes" className="inline" />
+      <Check size={14} aria-label={i18n.t('database:cells.computed.yes')} className="inline" />
     ) : (
-      <span className="text-muted-foreground">No</span>
+      <span className="text-muted-foreground">{i18n.t('database:cells.computed.no')}</span>
     )
   }
   if (typeof value === 'string') {
@@ -65,8 +70,8 @@ export function formatComputed(value: unknown): React.ReactNode {
         const midnight =
           d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0
         return midnight
-          ? d.toLocaleDateString(undefined, { timeZone: 'UTC' })
-          : d.toLocaleString()
+          ? formatDate(d, { dateStyle: 'medium', timeZone: 'UTC' })
+          : formatDateTime(d)
       }
     }
     return value

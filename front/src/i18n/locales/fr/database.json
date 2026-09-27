@@ -1,1 +1,164 @@
-{}
+{
+  "untitledDatabase": "Base sans titre",
+  "propertyType": {
+    "text": "Texte",
+    "number": "Nombre",
+    "date": "Date",
+    "boolean": "Case à cocher",
+    "select": "Liste de choix",
+    "multiSelect": "Choix multiples",
+    "relation": "Relation",
+    "file": "Fichier",
+    "formula": "Formule",
+    "rollup": "Agrégation",
+    "apiEmbed": "API / Intégration"
+  },
+  "semanticTag": {
+    "deadline": {
+      "label": "Échéance",
+      "description": "Dates affichées dans le calendrier général"
+    },
+    "event": {
+      "label": "Événement",
+      "description": "Événements regroupés dans les vues transversales"
+    },
+    "location": {
+      "label": "Lieu",
+      "description": "Adresses et lieux, pour chercher par endroit"
+    },
+    "amount": {
+      "label": "Montant",
+      "description": "Sommes d'argent, additionnées d'une base à l'autre"
+    },
+    "person": {
+      "label": "Personne",
+      "description": "Personnes ou contacts liés, pour suivre qui fait quoi"
+    },
+    "status": {
+      "label": "Statut",
+      "description": "Avancement (payé, en retard, en attente…)"
+    }
+  },
+  "decorator": {
+    "zeroKnowledge": {
+      "label": "Chiffré sur l'appareil",
+      "description": "Chiffré avant l'envoi : le serveur ne peut pas lire cette colonne"
+    },
+    "encryptedServer": {
+      "label": "Chiffré sur le serveur",
+      "description": "Chiffré sur le serveur, chaque lecture est journalisée"
+    },
+    "encryptedRest": {
+      "label": "Chiffré sur disque",
+      "description": "Chiffré par le stockage de la base de données"
+    },
+    "workflow": {
+      "label": "Automatisation",
+      "description": "Un changement déclenche des automatisations"
+    },
+    "autoCaptured": {
+      "label": "Rempli automatiquement",
+      "description": "Rempli par la capture automatique"
+    }
+  },
+  "behavioralTag": {
+    "required": {
+      "label": "Obligatoire",
+      "description": "Ne peut pas rester vide sur une entrée"
+    },
+    "indexed": {
+      "label": "Indexé",
+      "description": "Rapide à chercher et à filtrer"
+    },
+    "shared": {
+      "label": "Partagé",
+      "description": "Visible par le foyer par défaut"
+    },
+    "deprecated": {
+      "label": "Obsolète",
+      "description": "Ancienne colonne, masquée sur les nouvelles entrées"
+    }
+  },
+  "aggregate": {
+    "count": "Nombre d'entrées",
+    "countValues": "Valeurs remplies",
+    "countEmpty": "Valeurs vides",
+    "countChecked": "Cases cochées",
+    "countUnchecked": "Cases non cochées",
+    "sum": "Somme",
+    "average": "Moyenne",
+    "min": "Minimum",
+    "max": "Maximum"
+  },
+  "filterOperator": {
+    "equals": "Est",
+    "notEquals": "N'est pas",
+    "contains": "Contient",
+    "notContains": "Ne contient pas",
+    "startsWith": "Commence par",
+    "endsWith": "Se termine par",
+    "gt": "Supérieur à",
+    "gte": "≥",
+    "lt": "Inférieur à",
+    "lte": "≤",
+    "before": "Avant le",
+    "after": "Après le",
+    "onOrBefore": "Le ou avant le",
+    "onOrAfter": "Le ou après le",
+    "isEmpty": "Est vide",
+    "isNotEmpty": "N'est pas vide",
+    "containsAny": "Contient l'un de",
+    "containsAll": "Contient tous"
+  },
+  "viewType": {
+    "table": "Tableau",
+    "kanban": "Kanban",
+    "calendar": "Calendrier",
+    "gallery": "Galerie",
+    "timeline": "Chronologie"
+  },
+  "errors": {
+    "VALIDATION_ERROR_ORPHAN_PROPERTY": "Cette colonne n'existe plus dans la base.",
+    "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND": "L'entrée liée est introuvable : elle a peut-être été supprimée."
+  },
+  "cells": {
+    "clearSelection": "Effacer la sélection",
+    "boolean": {
+      "checkedAriaLabel": "{{label}} : coché",
+      "uncheckedAriaLabel": "{{label}} : non coché"
+    },
+    "computed": {
+      "error": "Erreur",
+      "errorAriaLabel": "{{label}} : erreur, {{error}}",
+      "calculated": "Calculé",
+      "yes": "Oui",
+      "no": "Non"
+    },
+    "placeholder": {
+      "notEditable": "Ce type de propriété ({{type}}) ne se modifie pas encore ici."
+    },
+    "select": {
+      "searchPlaceholder": "Rechercher une option…",
+      "listAriaLabel": "Options de {{name}}",
+      "noMatch": "Aucun résultat",
+      "noOptions": "Aucune option pour l'instant : ouvrez l'éditeur de la propriété pour en ajouter.",
+      "orphanTitle": "La valeur « {{label}} » ne fait plus partie des options."
+    },
+    "relation": {
+      "cardAriaLabel_one": "{{label}} : {{count}} lien",
+      "cardAriaLabel_many": "{{label}} : {{count}} de liens",
+      "cardAriaLabel_other": "{{label}} : {{count}} liens",
+      "searchFailed": "La recherche a échoué.",
+      "createFailed": "Impossible de créer l'entrée.",
+      "openAriaLabel": "Relation : {{title}}, ouvre l'entrée",
+      "unresolvedAriaLabel": "Relation introuvable",
+      "unresolved": "Introuvable",
+      "searchPlaceholder": "Rechercher une entrée…",
+      "listAriaLabel": "Entrées de {{name}}",
+      "empty": "Aucune entrée pour l'instant",
+      "noMatch": "Aucune entrée ne correspond à « {{query}} »",
+      "createAriaLabel": "Créer une entrée : {{query}}",
+      "create": "+ Créer « {{query}} »"
+    }
+  }
+}

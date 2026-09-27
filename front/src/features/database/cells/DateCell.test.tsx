@@ -1,5 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
+import { i18n } from '@/i18n'
 import { DateCell } from './DateCell'
 
 describe('DateCell', () => {
@@ -8,17 +9,16 @@ describe('DateCell', () => {
     expect(screen.getByRole('button', { name: 'Due Date' })).toHaveTextContent('—')
   })
 
-  it('renders a formatted date when a value is set', () => {
-    render(
-      <DateCell
-        value="2026-05-01T00:00:00Z"
-        onCommit={vi.fn()}
-        ariaLabel="Due Date"
-      />,
+  it('renders a formatted date in the language on screen', async () => {
+    const { unmount } = render(
+      <DateCell value="2026-05-01T00:00:00Z" onCommit={vi.fn()} ariaLabel="Due Date" />,
     )
-    // date-fns French locale: "1 mai 2026" (compact form)
-    const button = screen.getByRole('button', { name: 'Due Date' })
-    expect(button.textContent).toMatch(/mai 2026/)
+    expect(screen.getByRole('button', { name: 'Due Date' }).textContent).toMatch(/1 May 2026/)
+    unmount()
+    // French (reset to English after each test by test-setup).
+    await i18n.changeLanguage('fr')
+    render(<DateCell value="2026-05-01T00:00:00Z" onCommit={vi.fn()} ariaLabel="Due Date" />)
+    expect(screen.getByRole('button', { name: 'Due Date' }).textContent).toMatch(/1 mai 2026/)
   })
 
   it('opens the calendar popover on click', () => {
