@@ -16,6 +16,7 @@ import type {
   ViewType,
   WidgetType,
 } from './types'
+import { i18n } from '@/i18n'
 import { graphqlClient, setDeviceMode as setGraphqlDeviceMode, setGuestToken } from './graphql'
 import {
   BLOCK_QUERY,
@@ -547,17 +548,17 @@ export function tooManyAttemptsMessage(err: unknown): string | null {
   if (!(err instanceof ApiError) || (err.status !== 429 && err.code !== 'TOO_MANY_ATTEMPTS')) {
     return null
   }
+  // platform/translate-the-interface — the reference plural example:
+  // `seconds` / `minutes` carry `_one` / `_other` (and `_many` in French).
   const secs = err.retryAfterSeconds
-  let wait = 'a few minutes'
+  let wait = i18n.t('errors:throttle.fewMinutes')
   if (secs !== undefined && secs > 0) {
-    if (secs < 60) {
-      wait = secs === 1 ? '1 second' : `${secs} seconds`
-    } else {
-      const mins = Math.ceil(secs / 60)
-      wait = mins === 1 ? '1 minute' : `${mins} minutes`
-    }
+    wait =
+      secs < 60
+        ? i18n.t('errors:throttle.seconds', { count: secs })
+        : i18n.t('errors:throttle.minutes', { count: Math.ceil(secs / 60) })
   }
-  return `Too many failed attempts. For your security, try again in ${wait}.`
+  return i18n.t('errors:throttle.message', { wait })
 }
 
 /** Seconds from the body (`details.retryAfterSeconds`), else the header. */
