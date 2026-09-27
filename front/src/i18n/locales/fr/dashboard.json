@@ -1,1 +1,166 @@
-{}
+{
+  "untitledDatabase": "Base sans titre",
+  "widgetType": {
+    "list": { "label": "Liste", "description": "Les dernières entrées d'une base, à faire défiler" },
+    "metrics": { "label": "Indicateur", "description": "Un nombre ou une somme calculés sur une base" },
+    "calendar": { "label": "Calendrier", "description": "Le mois en cours, avec les entrées datées" },
+    "text": { "label": "Texte", "description": "Une note libre, en Markdown" }
+  },
+  "aggregate": {
+    "count": "Nombre",
+    "sum": "Somme",
+    "avg": "Moyenne",
+    "min": "Minimum",
+    "max": "Maximum"
+  },
+  "source": {
+    "gone": "La base choisie est introuvable. Elle a peut-être été supprimée.",
+    "notDatabase": "Ce n'est pas une base : choisissez une base, pas une page."
+  },
+  "view": {
+    "loading": "Chargement du tableau de bord…",
+    "loadFailed": "Impossible de charger le tableau de bord.",
+    "notFound": "Tableau de bord introuvable.",
+    "notDashboard": "Cette page n'est pas un tableau de bord.",
+    "backHome": "Retour à l'accueil",
+    "untitled": "Tableau de bord sans titre",
+    "titleAriaLabel": "Titre du tableau de bord",
+    "share": "Partager",
+    "addWidget": "Widget",
+    "addWidgetAriaLabel": "Ajouter un widget",
+    "editLayout": "Modifier la disposition",
+    "renameFailed": "Impossible de renommer le tableau de bord.",
+    "refreshFailed": "Impossible d'actualiser le tableau de bord.",
+    "layoutSaved": "Disposition enregistrée",
+    "widgetGone": "Un widget a été retiré depuis un autre onglet. Le tableau de bord se recharge.",
+    "outOfBounds": "Certains widgets dépassent de la grille. Ajustez-les, puis réessayez.",
+    "duplicateId": "Un widget apparaît deux fois dans la disposition. Rechargez la page.",
+    "invalidConfig": "Un widget est mal configuré. Ouvrez son menu et choisissez Configurer pour le corriger.",
+    "saveLayoutFailed": "Impossible d'enregistrer la disposition."
+  },
+  "emptyState": {
+    "ariaLabel": "Tableau de bord vide",
+    "title": "Ce tableau de bord est vide",
+    "intro": "Les widgets montrent d'un coup d'œil les données de vos bases.",
+    "wallIntro": "Aucun widget pour l'instant. Ajoutez-en depuis le tableau de bord, en mode édition.",
+    "addFirst": "Ajouter un premier widget",
+    "hint": "Choisissez un type de widget, puis la base à afficher."
+  },
+  "editToolbar": {
+    "ariaLabel": "Commandes de disposition",
+    "hint": "Tab : choisir un widget · Flèches : déplacer · Maj+Flèches : redimensionner",
+    "done": "Terminé"
+  },
+  "frame": {
+    "unknownSource": "Source inconnue",
+    "ariaLabel": "{{kind}} : {{source}}",
+    "ariaLabelNoSource": "Widget {{kind}}",
+    "position_one": "{{label}}, colonne {{column}}, ligne {{row}}, {{width}} colonnes de large, {{count}} ligne de haut",
+    "position_many": "{{label}}, colonne {{column}}, ligne {{row}}, {{width}} colonnes de large, {{count}} lignes de haut",
+    "position_other": "{{label}}, colonne {{column}}, ligne {{row}}, {{width}} colonnes de large, {{count}} lignes de haut",
+    "moveAriaLabel": "Déplacer le widget",
+    "resizeAriaLabel": "Redimensionner le widget",
+    "configure": "Configurer",
+    "configureAriaLabel": "Configurer le widget",
+    "remove": "Retirer",
+    "removeAriaLabel": "Retirer le widget",
+    "removed": "Widget retiré",
+    "undo": "Annuler",
+    "undoFailed": "Impossible de remettre le widget.",
+    "alreadyRemoved": "Ce widget a déjà été retiré. Le tableau de bord s'actualise.",
+    "dashboardGone": "Tableau de bord introuvable : il a peut-être été supprimé.",
+    "removeFailed": "Impossible de retirer le widget."
+  },
+  "picker": {
+    "ariaLabel": "Choix du widget",
+    "title": "Ajouter un widget",
+    "typesAriaLabel": "Types de widget",
+    "backAriaLabel": "Revenir au choix du type",
+    "pickDatabase": "Choisir une base",
+    "pickDatabaseFor": {
+      "list": "Choisir la base de la liste",
+      "metrics": "Choisir la base de l'indicateur",
+      "calendar": "Choisir la base du calendrier",
+      "text": "Choisir une base"
+    },
+    "textNoSource": "Un widget Texte n'a pas de source de données.",
+    "addFailed": "Impossible d'ajouter le widget."
+  },
+  "collections": {
+    "loadFailed": "Impossible de charger les bases.",
+    "loading": "Chargement des bases…",
+    "empty": "<link>Créez d'abord une base</link>, puis revenez ici.",
+    "filterLabel": "Filtrer les bases",
+    "searchPlaceholder": "Rechercher une base…",
+    "listAriaLabel": "Bases",
+    "noMatch": "Aucun résultat."
+  },
+  "config": {
+    "title": {
+      "text": "Modifier le widget Texte",
+      "list": "Configurer le widget Liste",
+      "metrics": "Configurer le widget Indicateur",
+      "calendar": "Configurer le widget Calendrier"
+    },
+    "updated": "Widget mis à jour",
+    "updateFailed": "Impossible de mettre à jour le widget.",
+    "pickNumberColumn": "Choisissez une colonne de nombres pour ce calcul.",
+    "pickDateColumn": "Choisissez une colonne de dates pour le calendrier.",
+    "textTooLong": "Le texte est trop long.",
+    "numberColumnMissing": "La colonne de nombres choisie n'existe pas dans cette base.",
+    "dateColumnMissing": "La colonne de dates choisie n'existe pas dans cette base.",
+    "schemaFailed": "Impossible de lire les colonnes de la base.",
+    "markdownLabel": "Texte",
+    "markdownHint": "Markdown accepté (titres, gras, liens, listes).",
+    "textOverLimit": "Le texte dépasse la limite de {{max}} caractères.",
+    "aggregateLabel": "Calcul",
+    "propertyLabel": "Colonne",
+    "pickNumberOption": "— choisir une colonne de nombres —",
+    "noNumberColumn": "Cette base n'a pas de colonne de nombres. Choisissez une autre source, ou passez le calcul sur Nombre.",
+    "dateColumnLabel": "Colonne de dates",
+    "autoPickOption": "— choix automatique —",
+    "noDateColumn": "Cette base n'a pas de colonne de dates. Choisissez une autre source, ou ajoutez-en une."
+  },
+  "widget": {
+    "databaseNotFound": "Base introuvable.",
+    "loadEntriesFailed": "Impossible de charger les entrées."
+  },
+  "list": {
+    "pickOtherSource": "Modifiez le widget pour choisir une autre source.",
+    "empty": "Aucune entrée pour l'instant.",
+    "addAriaLabel": "Ajouter une entrée à {{database}}"
+  },
+  "quickAdd": {
+    "placeholder": "Ajouter une entrée…",
+    "failed": "Impossible d'ajouter l'entrée."
+  },
+  "calendar": {
+    "noDateColumn": "Cette base n'a pas de colonne de dates.",
+    "noDateColumnHint": "Ajoutez-en une, ou choisissez une autre source, pour voir un calendrier.",
+    "staleColumn": "La colonne de dates « {{name}} » n'existe plus. Choisissez-en une autre.",
+    "pickColumn": "Choisissez la colonne de dates à afficher.",
+    "setColumnFailed": "Impossible d'enregistrer la colonne de dates.",
+    "previousMonth": "Mois précédent",
+    "nextMonth": "Mois suivant"
+  },
+  "metrics": {
+    "caption": {
+      "count": "Nombre d'entrées",
+      "sum": "Somme : {{property}}",
+      "avg": "Moyenne : {{property}}",
+      "min": "Minimum : {{property}}",
+      "max": "Maximum : {{property}}"
+    },
+    "captionEntries": {
+      "sum": "Somme des entrées",
+      "avg": "Moyenne des entrées",
+      "min": "Minimum des entrées",
+      "max": "Maximum des entrées"
+    },
+    "tooMany": "Trop d'entrées : le calcul complet n'est pas encore possible.",
+    "firstN": "~ sur les {{limit}} premières"
+  },
+  "text": {
+    "empty": "Clic droit ou appui long sur le titre, puis <strong>Configurer</strong> pour écrire une note."
+  }
+}

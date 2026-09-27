@@ -1,7 +1,9 @@
 import { useEffect, useId, useMemo, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import { listPageTree } from '@/lib/api'
+import { apiErrorMessage } from '@/lib/errorMessages'
 import { type Block } from '@/lib/types'
-import { blockTitle, errorMessage } from '@/lib/utils'
+import { blockTitle } from '@/lib/utils'
 
 interface CollectionListPickerProps {
   /** Currently selected collection id (controlled) — `undefined` when
@@ -43,7 +45,10 @@ export function CollectionListPicker({
   emptyState,
   autoFocus = true,
 }: CollectionListPickerProps) {
+  const { t } = useTranslation('dashboard')
   const [collections, setCollections] = useState<Block[] | null>(null)
+  // The server's translated wording for the failure, '' when none is
+  // known (the generic text is picked at render, in the current language).
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const inputId = useId()
@@ -58,7 +63,7 @@ export function CollectionListPicker({
       })
       .catch((err) => {
         if (cancelled) return
-        setError(errorMessage(err, 'Failed to load databases'))
+        setError(apiErrorMessage(err, 'dashboard') ?? '')
       })
     return () => {
       cancelled = true
@@ -70,17 +75,17 @@ export function CollectionListPicker({
     const q = search.trim().toLowerCase()
     if (!q) return collections
     return collections.filter((c) =>
-      blockTitle(c, 'Untitled database').toLowerCase().includes(q),
+      blockTitle(c, t('untitledDatabase')).toLowerCase().includes(q),
     )
-  }, [collections, search])
+  }, [collections, search, t])
 
-  if (error) {
+  if (error !== null) {
     return (
       <p
         role="alert"
         className="px-2 py-3 text-center text-sm text-destructive"
       >
-        {error}
+        {error || t('collections.loadFailed')}
       </p>
     )
   }
@@ -88,7 +93,7 @@ export function CollectionListPicker({
   if (collections === null) {
     return (
       <p className="px-2 py-3 text-center text-sm text-muted-foreground">
-        Loading databases…
+        {t('collections.loading')}
       </p>
     )
   }
@@ -108,13 +113,15 @@ export function CollectionListPicker({
              *  a dialog, both of which can be tested without a Router
              *  wrapper). The full page reload on click is acceptable
              *  for an empty-state escape hatch. */}
-            <a
-              href="/"
-              className="text-primary underline-offset-4 hover:underline"
-            >
-              Create a database first
-            </a>
-            , then come back here.
+            <Trans
+              t={t}
+              i18nKey="collections.empty"
+              components={{
+                link: (
+                  <a href="/" className="text-primary underline-offset-4 hover:underline" />
+                ),
+              }}
+            />
           </p>
         )}
       </>
@@ -124,7 +131,7 @@ export function CollectionListPicker({
   return (
     <div className="flex flex-col gap-2">
       <label htmlFor={inputId} className="sr-only">
-        Filter databases
+        {t('collections.filterLabel')}
       </label>
       <input
         id={inputId}
@@ -132,17 +139,17 @@ export function CollectionListPicker({
         autoFocus={autoFocus}
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        placeholder="Search databases…"
+        placeholder={t('collections.searchPlaceholder')}
         className="rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
       />
       <ul
         role="listbox"
-        aria-label="Databases"
+        aria-label={t('collections.listAriaLabel')}
         className="max-h-64 overflow-y-auto"
       >
         {filtered.length === 0 ? (
           <li className="px-2 py-3 text-center text-sm text-muted-foreground">
-            No matches.
+            {t('collections.noMatch')}
           </li>
         ) : (
           filtered.map((c) => {
@@ -158,7 +165,7 @@ export function CollectionListPicker({
                     selected ? 'bg-muted font-medium' : ''
                   }`}
                 >
-                  {blockTitle(c, 'Untitled database')}
+                  {blockTitle(c, t('untitledDatabase'))}
                 </button>
               </li>
             )

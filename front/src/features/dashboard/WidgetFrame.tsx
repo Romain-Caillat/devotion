@@ -2,15 +2,13 @@ import { useCallback, useRef, useState, type CSSProperties, type KeyboardEvent }
 import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ItemMenu, ItemMenuItem } from '@/components/ui/item-menu'
 import { addWidget, ApiError, removeWidget } from '@/lib/api'
-import {
-  WIDGET_TYPE_LABELS,
-  type Block,
-  type WidgetLayoutEntry,
-} from '@/lib/types'
-import { blockTitle, errorMessage } from '@/lib/utils'
+import { type Block, type WidgetLayoutEntry } from '@/lib/types'
+import { blockTitle } from '@/lib/utils'
+import { apiErrorMessage } from '@/lib/errorMessages'
 import { CalendarWidgetBody } from './CalendarWidgetBody'
 import { ListWidgetBody } from './ListWidgetBody'
 import { MetricsWidgetBody } from './MetricsWidgetBody'
@@ -100,6 +98,7 @@ export function WidgetFrame({
   wallMode = false,
   readOnly = false,
 }: WidgetFrameProps) {
+  const { t } = useTranslation('dashboard')
   const [configOpen, setConfigOpen] = useState(false)
   const [removing, setRemoving] = useState(false)
   // Configure opens a dialog: the closing menu must not pull focus
@@ -123,21 +122,21 @@ export function WidgetFrame({
   })
 
   const isTextKind = entry.type === 'text'
-  const kindLabel = WIDGET_TYPE_LABELS[entry.type]
+  const kindLabel = t(`widgetType.${entry.type}.label`)
   const sourceLabel = isTextKind
     ? null
     : dataSource
-      ? blockTitle(dataSource, 'Untitled database')
-      : 'Unknown source'
+      ? blockTitle(dataSource, t('untitledDatabase'))
+      : t('frame.unknownSource')
 
   const handleRemove = useCallback(async () => {
     if (removing) return
     setRemoving(true)
     try {
       await removeWidget(dashboardId, entry.id)
-      toast.success('Widget removed', {
+      toast.success(t('frame.removed'), {
         action: {
-          label: 'Undo',
+          label: t('frame.undo'),
           onClick: () => {
             void addWidget(dashboardId, {
               type: entry.type,
@@ -151,7 +150,7 @@ export function WidgetFrame({
             })
               .then((updated) => onPatched?.(updated))
               .catch((err) => {
-                toast.error(errorMessage(err, 'Failed to undo widget removal'), {
+                toast.error(apiErrorMessage(err, 'dashboard') ?? t('frame.undoFailed'), {
                   duration: Infinity,
                 })
               })
@@ -161,13 +160,13 @@ export function WidgetFrame({
       onRemoved?.()
     } catch (err) {
       if (err instanceof ApiError && err.code === 'VALIDATION_ERROR_WIDGET_NOT_FOUND') {
-        toast.error('Widget already removed. Refreshing dashboard.')
+        toast.error(t('frame.alreadyRemoved'))
         onRemoved?.()
       } else if (err instanceof ApiError && err.code === 'NOT_FOUND') {
-        toast.error('Dashboard not found — it may have been deleted.')
+        toast.error(t('frame.dashboardGone'))
         onRemoved?.()
       } else {
-        toast.error(errorMessage(err, 'Failed to remove widget'), {
+        toast.error(apiErrorMessage(err, 'dashboard') ?? t('frame.removeFailed'), {
           duration: Infinity,
         })
       }
@@ -182,6 +181,7 @@ export function WidgetFrame({
     onPatched,
     onRemoved,
     removing,
+    t,
   ])
 
   // Story 3.4 AC9 — keyboard alternatives. ArrowKeys move 1 cell;
@@ -234,10 +234,16 @@ export function WidgetFrame({
   // narration of column / row / size after each move). Outside of
   // edit-mode the existing concise label survives unchanged.
   const baseAria = sourceLabel
-    ? `${kindLabel} of ${sourceLabel}`
-    : `${kindLabel} widget`
+    ? t('frame.ariaLabel', { kind: kindLabel, source: sourceLabel })
+    : t('frame.ariaLabelNoSource', { kind: kindLabel })
   const ariaLabel = editMode
-    ? `${baseAria}, column ${entry.x + 1} row ${entry.y + 1}, ${entry.w * 3} columns wide ${entry.h} rows tall`
+    ? t('frame.position', {
+        label: baseAria,
+        column: entry.x + 1,
+        row: entry.y + 1,
+        width: entry.w * 3,
+        count: entry.h,
+      })
     : baseAria
 
   // Story 3.3 AC10 — explicit positioning. Defensive clamp on `colSpan`
@@ -300,7 +306,7 @@ export function WidgetFrame({
                     {...dragHandle.listeners}
                     {...dragHandle.attributes}
                     type="button"
-                    aria-label="Move widget"
+                    aria-label={t('frame.moveAriaLabel')}
                     className="-ml-1 cursor-grab rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring active:cursor-grabbing"
                   >
                     <GripVertical size={16} aria-hidden />
@@ -323,17 +329,17 @@ export function WidgetFrame({
               configureChosen.current = true
               setConfigOpen(true)
             }}
-            aria-label="Configure widget"
+            aria-label={t('frame.configureAriaLabel')}
           >
-            Configure
+            {t('frame.configure')}
           </ItemMenuItem>
           <ItemMenuItem
             variant="destructive"
             onClick={() => void handleRemove()}
-            aria-label="Remove widget"
+            aria-label={t('frame.removeAriaLabel')}
             disabled={removing}
           >
-            Remove
+            {t('frame.remove')}
           </ItemMenuItem>
         </ItemMenu>
         {/* Story 3.3 AC4 — body slot dispatches on `entry.type`. Story
@@ -371,7 +377,7 @@ export function WidgetFrame({
             {...resizeHandle.listeners}
             {...resizeHandle.attributes}
             type="button"
-            aria-label="Resize widget"
+            aria-label={t('frame.resizeAriaLabel')}
             className="absolute bottom-1 right-1 h-3 w-3 cursor-se-resize rounded-sm border-b-2 border-r-2 border-muted-foreground/40 bg-transparent hover:border-foreground focus:outline-none focus:ring-1 focus:ring-ring"
           />
         )}

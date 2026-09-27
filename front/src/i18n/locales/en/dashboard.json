@@ -1,1 +1,165 @@
-{}
+{
+  "untitledDatabase": "Untitled database",
+  "widgetType": {
+    "list": { "label": "List", "description": "Scrollable list of database entries" },
+    "metrics": { "label": "Metrics", "description": "Aggregate count or sum from a database" },
+    "calendar": { "label": "Calendar", "description": "Compact month view of date-tagged entries" },
+    "text": { "label": "Text", "description": "Free-form markdown note" }
+  },
+  "aggregate": {
+    "count": "Count",
+    "sum": "Sum",
+    "avg": "Average",
+    "min": "Min",
+    "max": "Max"
+  },
+  "source": {
+    "gone": "Selected database not found. It may have been deleted.",
+    "notDatabase": "That isn't a database — pick a database, not a page."
+  },
+  "view": {
+    "loading": "Loading dashboard…",
+    "loadFailed": "Failed to load dashboard",
+    "notFound": "Dashboard not found.",
+    "notDashboard": "This is not a dashboard.",
+    "backHome": "Back to home",
+    "untitled": "Untitled dashboard",
+    "titleAriaLabel": "Dashboard title",
+    "share": "Share",
+    "addWidget": "Widget",
+    "addWidgetAriaLabel": "Add widget",
+    "editLayout": "Edit layout",
+    "renameFailed": "Failed to rename dashboard",
+    "refreshFailed": "Failed to refresh dashboard",
+    "layoutSaved": "Layout saved",
+    "widgetGone": "A widget was removed by another tab — reloading dashboard.",
+    "outOfBounds": "Some widgets are out of bounds — adjust and try again.",
+    "duplicateId": "Duplicate widget id in the layout — please refresh the page.",
+    "invalidConfig": "A widget configuration is invalid — open the widget and use Configure to fix it.",
+    "saveLayoutFailed": "Failed to save layout"
+  },
+  "emptyState": {
+    "ariaLabel": "Empty dashboard",
+    "title": "This dashboard is empty",
+    "intro": "Widgets show data from your databases at a glance.",
+    "wallIntro": "No widgets yet. Add some from the editing dashboard.",
+    "addFirst": "Add your first widget",
+    "hint": "Pick a widget type, then a database to display."
+  },
+  "editToolbar": {
+    "ariaLabel": "Edit layout controls",
+    "hint": "Tab a widget · Arrows move · Shift+Arrows resize",
+    "done": "Done"
+  },
+  "frame": {
+    "unknownSource": "Unknown source",
+    "ariaLabel": "{{kind}} of {{source}}",
+    "ariaLabelNoSource": "{{kind}} widget",
+    "position_one": "{{label}}, column {{column}} row {{row}}, {{width}} columns wide {{count}} row tall",
+    "position_other": "{{label}}, column {{column}} row {{row}}, {{width}} columns wide {{count}} rows tall",
+    "moveAriaLabel": "Move widget",
+    "resizeAriaLabel": "Resize widget",
+    "configure": "Configure",
+    "configureAriaLabel": "Configure widget",
+    "remove": "Remove",
+    "removeAriaLabel": "Remove widget",
+    "removed": "Widget removed",
+    "undo": "Undo",
+    "undoFailed": "Failed to undo widget removal",
+    "alreadyRemoved": "Widget already removed. Refreshing dashboard.",
+    "dashboardGone": "Dashboard not found — it may have been deleted.",
+    "removeFailed": "Failed to remove widget"
+  },
+  "picker": {
+    "ariaLabel": "Widget picker",
+    "title": "Add a widget",
+    "typesAriaLabel": "Widget types",
+    "backAriaLabel": "Back to widget type",
+    "pickDatabase": "Pick a database",
+    "pickDatabaseFor": {
+      "list": "Pick a database for List",
+      "metrics": "Pick a database for Metrics",
+      "calendar": "Pick a database for Calendar",
+      "text": "Pick a database"
+    },
+    "textNoSource": "Text widgets don't have a data source.",
+    "addFailed": "Failed to add widget"
+  },
+  "collections": {
+    "loadFailed": "Failed to load databases",
+    "loading": "Loading databases…",
+    "empty": "<link>Create a database first</link>, then come back here.",
+    "filterLabel": "Filter databases",
+    "searchPlaceholder": "Search databases…",
+    "listAriaLabel": "Databases",
+    "noMatch": "No matches."
+  },
+  "config": {
+    "title": {
+      "text": "Edit text widget",
+      "list": "Configure list widget",
+      "metrics": "Configure metrics widget",
+      "calendar": "Configure calendar widget"
+    },
+    "updated": "Widget updated",
+    "updateFailed": "Failed to update widget",
+    "pickNumberColumn": "Pick a number column for this aggregate.",
+    "pickDateColumn": "Pick a date column for the calendar.",
+    "textTooLong": "Text content is too long.",
+    "numberColumnMissing": "Selected number column isn't on this database.",
+    "dateColumnMissing": "Selected date column isn't on this database.",
+    "schemaFailed": "Failed to load schema.",
+    "markdownLabel": "Markdown",
+    "markdownHint": "Markdown supported (headings, bold, links, lists).",
+    "textOverLimit": "Text exceeds the {{max}}-char limit.",
+    "aggregateLabel": "Aggregate",
+    "propertyLabel": "Property",
+    "pickNumberOption": "— pick a number column —",
+    "noNumberColumn": "This database has no number column. Pick a different source or change the aggregate to Count.",
+    "dateColumnLabel": "Date column",
+    "autoPickOption": "— auto-pick —",
+    "noDateColumn": "This database has no date column. Pick a different source or add one."
+  },
+  "widget": {
+    "databaseNotFound": "Database not found.",
+    "loadEntriesFailed": "Failed to load entries"
+  },
+  "list": {
+    "pickOtherSource": "Edit the widget to pick a different source.",
+    "empty": "No entries yet.",
+    "addAriaLabel": "Add an entry to {{database}}"
+  },
+  "quickAdd": {
+    "placeholder": "Add an entry…",
+    "failed": "Failed to add entry"
+  },
+  "calendar": {
+    "noDateColumn": "This database has no Date column.",
+    "noDateColumnHint": "Add one or pick a different source to see a calendar.",
+    "staleColumn": "Date column “{{name}}” no longer exists. Pick another.",
+    "pickColumn": "Pick the date column to display.",
+    "setColumnFailed": "Failed to set date column",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month"
+  },
+  "metrics": {
+    "caption": {
+      "count": "Count of entries",
+      "sum": "Sum of {{property}}",
+      "avg": "Average of {{property}}",
+      "min": "Min of {{property}}",
+      "max": "Max of {{property}}"
+    },
+    "captionEntries": {
+      "sum": "Sum of entries",
+      "avg": "Average of entries",
+      "min": "Min of entries",
+      "max": "Max of entries"
+    },
+    "tooMany": "Too many entries — full aggregate awaits server-side pushdown",
+    "firstN": "~ first {{limit}}"
+  },
+  "text": {
+    "empty": "Right-click or long-press the title, then choose <strong>Configure</strong> to add a note."
+  }
+}
