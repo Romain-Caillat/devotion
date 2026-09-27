@@ -64,14 +64,14 @@ export function DatabaseToolbar({
     // Filter / Sort / Group remain inert spans — they don't have a
     // first-class disabled affordance.
     return (
-      <div className="flex items-center gap-1">
+      <div className="flex min-w-0 items-center gap-1">
         {viewTabs}
         <div
           role="toolbar"
           aria-label="Database view controls (disabled)"
           aria-disabled="true"
           title={disabledReason}
-          className="flex items-center gap-1 opacity-50 pointer-events-none"
+          className="flex shrink-0 items-center gap-1 opacity-50 pointer-events-none"
         >
           <span className="mx-1 h-4 w-px bg-border" aria-hidden />
           <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">Filter</span>
@@ -82,10 +82,16 @@ export function DatabaseToolbar({
     )
   }
 
+  // Only the view tabs shrink (and scroll sideways); Filter / Sort /
+  // Group / Columns stay on screen. `min-w-0` lets the row shrink.
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex min-w-0 items-center gap-1">
       {viewTabs}
-      <div role="toolbar" aria-label="Database view controls" className="flex items-center gap-1">
+      <div
+        role="toolbar"
+        aria-label="Database view controls"
+        className="flex shrink-0 items-center gap-1"
+      >
         {viewTabs && <span className="mx-1 h-4 w-px bg-border" aria-hidden />}
         <FilterPopover
           schema={schema}

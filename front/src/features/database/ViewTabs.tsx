@@ -183,7 +183,7 @@ export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: Vie
           <DropdownMenuTrigger
             type="button"
             aria-label="Add a view"
-            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+            className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
           >
             <Plus size={14} aria-hidden />
           </DropdownMenuTrigger>
@@ -276,7 +276,7 @@ function RenameInput({
           finish(null)
         }
       }}
-      className="h-7 w-36 rounded border border-border bg-background px-2 text-xs"
+      className="h-7 w-36 shrink-0 rounded border border-border bg-background px-2 text-xs"
     />
   )
 }
