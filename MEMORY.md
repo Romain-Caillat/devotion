@@ -334,6 +334,16 @@ cannot send headers. The frontend renews the 15-minute token every
 
 **Group membership:** only `users.is_admin` adds/removes members (`ensure_group_access`, before body validation: non-member 404, member 403 `INSUFFICIENT_ROLE_TO_MANAGE_GROUP`); `/api/permissions*`, `/api/groups*`, `/api/users` are user-only (guests/devices 401); revoke is capped at the caller's own role like grant.
 
+### Linked views: reading takes the page AND the source
+
+A `linked-view` block (databases/embed-linked-views) is a child of its
+host page, so the graph lets any page reader through. Every handler
+taking an arbitrary block id calls `Access::linked_view_gate` **before**
+its role check (404, never a 403 that confirms it exists); GraphQL uses
+`read_gate_single` / `retain_readable_linked_views`, the subscription
+re-checks `linked-view` events. A new route taking a block id must do
+the same. A linked view is never a grant or share-link target.
+
 ### Household members (access/manage-household)
 
 A member is a `users` row: one instance is one household. Joining is
