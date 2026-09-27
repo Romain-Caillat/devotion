@@ -473,6 +473,13 @@ Client-side aggregation reduces over JS doubles. Sums approaching
   implementation gets deleted, not re-pinned.
 - **Clean cutover.** Migrate every caller; no shims, aliases, or
   deprecated paths left behind.
+- **Item menus.** An item's actions (tab, row, card, event, list
+  entry) open by right-click, long press and Shift+F10 / Menu key,
+  through `components/ui/item-menu.tsx` (database entries:
+  `features/database/EntryMenu.tsx`). Never a "..." button on the
+  item, never a hover-only control. Exception: the page header menu,
+  because the title is editable text and must keep the native menu.
+  A long press on a drag grip means drag, not menu.
 
 ---
 
