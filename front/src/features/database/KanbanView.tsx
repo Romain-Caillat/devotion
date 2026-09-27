@@ -33,6 +33,7 @@ import { DatabaseToolbar } from './DatabaseToolbar'
 import { ActiveFilterChips } from './ActiveFilterChips'
 import { KanbanColumn } from './KanbanColumn'
 import { KanbanCard } from './KanbanCard'
+import { useEntryActions } from './useEntryActions'
 import { KanbanColumnPicker } from './KanbanColumnPicker'
 import { KanbanColumnTabs } from './KanbanColumnTabs'
 import { InlineNewCard } from './InlineNewCard'
@@ -182,6 +183,13 @@ export function KanbanView({
       if (mountedRef.current && seq === refetchSeq.current) setLoadingEntries(false)
     }
   }, [collection.id, viewConfig])
+
+  const entryActions = useEntryActions({
+    readOnly,
+    setEntries,
+    refetchSeqRef: refetchSeq,
+    refetchEntries,
+  })
 
   // Story 2.9 — debounce GET fetches at 200ms (collapse keystrokes
   // into one round-trip). Replaces the previous synchronous useEffect.
@@ -621,6 +629,7 @@ export function KanbanView({
                       ) : null
                     }
                     mobile={isMobile}
+                    entryActions={entryActions}
                   />
                 ))}
               </div>
