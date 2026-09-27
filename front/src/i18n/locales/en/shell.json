@@ -1,1 +1,75 @@
-{}
+{
+  "nav": {
+    "settings": "Settings"
+  },
+  "load": {
+    "failed": "Failed to load pages"
+  },
+  "home": {
+    "pickMobile": "Tap Pages below to open a page, database, or dashboard.",
+    "pickDesktop": "Select a page, database, or dashboard from the sidebar.",
+    "createDashboard": "Create your home dashboard"
+  },
+  "kind": {
+    "page": "Page",
+    "database": "Database",
+    "dashboard": "Dashboard",
+    "view": "View"
+  },
+  "create": {
+    "done": {
+      "page": "Page created",
+      "database": "Database created",
+      "dashboard": "Dashboard created",
+      "view": "View created"
+    },
+    "failed": {
+      "page": "Failed to create page",
+      "database": "Failed to create database",
+      "dashboard": "Failed to create dashboard",
+      "view": "Failed to create view"
+    }
+  },
+  "move": {
+    "databaseNotYet": "Databases cannot be moved yet",
+    "dashboardNotYet": "Dashboards cannot be moved yet",
+    "viewNever": "Views cannot be moved",
+    "failed": "Failed to move page"
+  },
+  "delete": {
+    "done": {
+      "page": "Page moved to trash",
+      "database": "Database moved to trash",
+      "dashboard": "Dashboard moved to trash",
+      "view": "View moved to trash"
+    },
+    "failed": {
+      "page": "Failed to delete page",
+      "database": "Failed to delete database",
+      "dashboard": "Failed to delete dashboard",
+      "view": "Failed to delete view"
+    }
+  },
+  "duplicate": {
+    "dashboardNotYet": "Dashboards cannot be duplicated yet",
+    "viewNever": "Views cannot be duplicated",
+    "done": "Page duplicated",
+    "failed": "Failed to duplicate page",
+    "containsDatabase": "Cannot duplicate a page that contains a database yet: the copy would share the original's database instead of getting its own"
+  },
+  "errorBoundary": {
+    "title": "Something went wrong",
+    "fallback": "An unexpected error occurred.",
+    "retry": "Try again"
+  },
+  "commandDialog": {
+    "title": "Command Palette",
+    "description": "Search for a command to run..."
+  },
+  "dateChip": {
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "tomorrow": "Tomorrow",
+    "empty": "Pick a date"
+  }
+}

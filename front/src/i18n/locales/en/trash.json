@@ -1,1 +1,44 @@
-{}
+{
+  "view": {
+    "title": "Trash",
+    "intro": "Deleted pages and databases. Restoring one brings back everything that went to the trash with it.",
+    "empty": "Trash is empty.",
+    "loadFailed": "Failed to load trash"
+  },
+  "row": {
+    "restore": "Restore",
+    "restoreAriaLabel": "Restore {{title}}",
+    "deleteAriaLabel": "Delete {{title}} permanently",
+    "deletePermanently": "Delete permanently",
+    "deletedAt": {
+      "page": "Deleted {{when}}",
+      "database": "Deleted {{when}}",
+      "dashboard": "Deleted {{when}}",
+      "view": "Deleted {{when}}"
+    }
+  },
+  "restored": {
+    "page": "Page restored",
+    "database": "Database restored",
+    "dashboard": "Dashboard restored",
+    "view": "View restored"
+  },
+  "restoreFailed": "Restore failed",
+  "deleted": {
+    "page": "Page permanently deleted",
+    "database": "Database permanently deleted",
+    "dashboard": "Dashboard permanently deleted",
+    "view": "View permanently deleted"
+  },
+  "deleteFailed": "Delete failed",
+  "confirm": {
+    "title": {
+      "page": "Permanently delete page?",
+      "database": "Permanently delete database?",
+      "dashboard": "Permanently delete dashboard?",
+      "view": "Permanently delete view?"
+    },
+    "titleFallback": "Permanently delete?",
+    "description": "\"{{title}}\" and everything inside it will be permanently deleted. This cannot be undone."
+  }
+}

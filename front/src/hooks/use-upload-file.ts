@@ -1,7 +1,8 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import { uploadFile as apiUploadFile, fileUrl, type FileMetadata } from '@/lib/api'
-import { errorMessage } from '@/lib/utils'
+import { i18n } from '@/i18n'
+import { apiErrorText } from '@/lib/errorMessages'
 import { rememberUploadedFile } from '@/lib/fileUrls'
 
 export interface UploadedFile {
@@ -48,7 +49,7 @@ export function useUploadFile({ onUploadComplete, onUploadError }: UseUploadFile
       onUploadComplete?.(result)
       return result
     } catch (error) {
-      const message = errorMessage(error, 'Upload failed')
+      const message = apiErrorText(error, i18n.t('errors:upload.failed'))
       toast.error(message, { duration: Infinity })
       onUploadError?.(error)
       return undefined

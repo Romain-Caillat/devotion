@@ -14,6 +14,7 @@ import { EmptyState } from '@/features/editor/EmptyState'
 import { LoginRoute, RecoverRoute, RequireAuth, SetupRoute } from '@/features/auth'
 import { AUTH_REDIRECT_EVENT, useAuth } from '@/lib/auth'
 import {
+  ApiError,
   createDashboard,
   createDatabase,
   createGlobalView,
@@ -24,8 +25,11 @@ import {
   movePage,
 } from '@/lib/api'
 import { blockRoutePath, findHomeDashboard, type Block } from '@/lib/types'
-import { blockNoun, errorMessage } from '@/lib/utils'
+import { blockKind } from '@/lib/utils'
+import { apiErrorText } from '@/lib/errorMessages'
 import { toast } from 'sonner'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useBatchedCallback } from '@/lib/useBatchedCallback'
 import { useSingleFlight } from '@/lib/useSingleFlight'
@@ -88,6 +92,7 @@ const GuestView = lazy(() =>
 )
 
 function Layout() {
+  const { t } = useTranslation('shell')
   const [pages, setPages] = useState<Block[]>([])
   const [pagesLoading, setPagesLoading] = useState(true)
   const [creating, setCreating] = useState(false)
@@ -155,7 +160,9 @@ function Layout() {
         setLoadError(null)
         hasLoadedOnceRef.current = true
       })
-      .catch((e) => setLoadError(e.message ?? 'Failed to load pages'))
+      // `i18n.t`, not the hook's `t`: a language change must not rebuild
+      // this callback (and reload the tree).
+      .catch((e) => setLoadError(apiErrorText(e, i18n.t('shell:load.failed'))))
       .finally(() => setPagesLoading(false))
   }, [])
   const refreshPages = useSingleFlight(loadTree)
@@ -212,13 +219,13 @@ function Layout() {
       const page = await createPage()
       setPages((prev) => [page, ...prev])
       navigate(`/page/${page.id}`)
-      toast.success('Page created')
+      toast.success(t('create.done.page'))
     } catch {
-      toast.error('Failed to create page', { duration: Infinity })
+      toast.error(t('create.failed.page'), { duration: Infinity })
     } finally {
       setCreating(false)
     }
-  }, [creating, navigate])
+  }, [creating, navigate, t])
 
   const handleCreateDatabase = useCallback(async () => {
     if (creating) return
@@ -227,13 +234,13 @@ function Layout() {
       const collection = await createDatabase()
       setPages((prev) => [collection, ...prev])
       navigate(`/database/${collection.id}`)
-      toast.success('Database created')
+      toast.success(t('create.done.database'))
     } catch {
-      toast.error('Failed to create database', { duration: Infinity })
+      toast.error(t('create.failed.database'), { duration: Infinity })
     } finally {
       setCreating(false)
     }
-  }, [creating, navigate])
+  }, [creating, navigate, t])
 
   // Story 3.1: mirrors handleCreateDatabase. The new dashboard ships
   // with an empty `layout: []` seed; widgets land in Story 3.2.
@@ -244,13 +251,13 @@ function Layout() {
       const dashboard = await createDashboard()
       setPages((prev) => [dashboard, ...prev])
       navigate(`/dashboard/${dashboard.id}`)
-      toast.success('Dashboard created')
+      toast.success(t('create.done.dashboard'))
     } catch {
-      toast.error('Failed to create dashboard', { duration: Infinity })
+      toast.error(t('create.failed.dashboard'), { duration: Infinity })
     } finally {
       setCreating(false)
     }
-  }, [creating, navigate])
+  }, [creating, navigate, t])
 
   // global-query/save-global-views — a new view starts with the
   // calendar's question (deadlines and events), refined on its page.
@@ -261,13 +268,13 @@ function Layout() {
       const view = await createGlobalView()
       setPages((prev) => [view, ...prev])
       navigate(blockRoutePath(view), { state: { focusTitle: true } })
-      toast.success('View created')
+      toast.success(t('create.done.view'))
     } catch {
-      toast.error('Failed to create view', { duration: Infinity })
+      toast.error(t('create.failed.view'), { duration: Infinity })
     } finally {
       setCreating(false)
     }
-  }, [creating, navigate])
+  }, [creating, navigate, t])
 
   // Branch on block type so collections route to /database/:id and pages
   // route to /page/:id. The sidebar / search palette pass the full block
@@ -319,7 +326,7 @@ function Layout() {
       // pointless round-trip.
       const block = pages.find((p) => p.id === id)
       if (block?.type === 'collection') {
-        toast.error('Databases cannot be moved yet', { duration: 4000 })
+        toast.error(t('move.databaseNotYet'), { duration: 4000 })
         refreshPages()
         return
       }
@@ -327,12 +334,12 @@ function Layout() {
       // UX yet (Story 3.5 owns multi-dashboard navigation). Same
       // typed-noun bail as collections.
       if (block?.type === 'dashboard') {
-        toast.error('Dashboards cannot be moved yet', { duration: 4000 })
+        toast.error(t('move.dashboardNotYet'), { duration: 4000 })
         refreshPages()
         return
       }
       if (block?.type === 'global-view') {
-        toast.error('Views cannot be moved', { duration: 4000 })
+        toast.error(t('move.viewNever'), { duration: 4000 })
         refreshPages()
         return
       }
@@ -342,11 +349,11 @@ function Layout() {
           prev.map((p) => (p.id === updated.id ? updated : p)),
         )
       } catch {
-        toast.error('Failed to move page', { duration: Infinity })
+        toast.error(t('move.failed'), { duration: Infinity })
         refreshPages()
       }
     },
-    [pages, refreshPages],
+    [pages, refreshPages, t],
   )
 
   const handleDeletePage = useCallback(
@@ -355,7 +362,7 @@ function Layout() {
       // Story 3.1: typed noun — the backend soft-delete path handles every
       // kind uniformly, so the only difference is the toast copy. Shared
       // with the trash surface, which lists databases too.
-      const noun = blockNoun(block)
+      const kind = blockKind(block)
       try {
         await deleteBlock(id)
         // `databases/nest-in-pages` — the backend trash cascades to every
@@ -382,12 +389,12 @@ function Layout() {
         if (activePageId === id) {
           navigate('/')
         }
-        toast.success(`${noun} moved to trash`)
+        toast.success(t(`delete.done.${kind}`))
       } catch {
-        toast.error(`Failed to delete ${noun.toLowerCase()}`, { duration: Infinity })
+        toast.error(t(`delete.failed.${kind}`), { duration: Infinity })
       }
     },
-    [activePageId, navigate, pages, removeFavorite],
+    [activePageId, navigate, pages, removeFavorite, t],
   )
 
   const handleDuplicatePage = useCallback(
@@ -398,26 +405,35 @@ function Layout() {
       // dashboards, but a stray invocation must not 500.
       const block = pages.find((p) => p.id === id)
       if (block?.type === 'dashboard') {
-        toast.error('Dashboards cannot be duplicated yet', { duration: 4000 })
+        toast.error(t('duplicate.dashboardNotYet'), { duration: 4000 })
         return
       }
       if (block?.type === 'global-view') {
-        toast.error('Views cannot be duplicated', { duration: 4000 })
+        toast.error(t('duplicate.viewNever'), { duration: 4000 })
         return
       }
       try {
         const copy = await duplicatePage(id)
         setPages((prev) => [...prev, copy])
-        toast.success('Page duplicated')
+        toast.success(t('duplicate.done'))
       } catch (e) {
         // Surface the server's reason instead of a flat "Failed": the
         // backend refuses a page that owns a nested database (a shallow
         // copy would make both pages share one database), and that
         // explanation is the whole value of the refusal.
-        toast.error(errorMessage(e, 'Failed to duplicate page'), { duration: Infinity })
+        // The server has no dedicated code for it yet: from here (pages
+        // only, dashboards and views bail above) a validation refusal
+        // is that one.
+        const refusedForDatabase = e instanceof ApiError && e.code === 'VALIDATION_ERROR'
+        toast.error(
+          refusedForDatabase
+            ? t('duplicate.containsDatabase')
+            : apiErrorText(e, t('duplicate.failed'), 'shell'),
+          { duration: Infinity },
+        )
       }
     },
-    [pages],
+    [pages, t],
   )
 
   const handleRenamePage = useCallback(
@@ -555,7 +571,7 @@ function Layout() {
               className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:min-h-11"
             >
               <Settings size={14} aria-hidden />
-              <span className="truncate">Settings</span>
+              <span className="truncate">{t('nav.settings')}</span>
             </button>
           </>
         }
@@ -642,15 +658,15 @@ function Layout() {
                     <div className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
                       <p>
                         {isMobile
-                          ? 'Tap Pages below to open a page, database, or dashboard.'
-                          : 'Select a page, database, or dashboard from the sidebar.'}
+                          ? t('home.pickMobile')
+                          : t('home.pickDesktop')}
                       </p>
                       <button
                         type="button"
                         onClick={handleCreateDashboard}
                         className="rounded-md border border-border px-3 py-1.5 text-foreground hover:bg-muted pointer-coarse:min-h-11"
                       >
-                        Create your home dashboard
+                        {t('home.createDashboard')}
                       </button>
                     </div>
                   )}

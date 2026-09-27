@@ -2,6 +2,7 @@ import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
 import { toast } from "sonner"
 import type { Block } from "./types"
+import { i18n } from "@/i18n"
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -13,23 +14,26 @@ export function cn(...inputs: ClassValue[]) {
  * was previously inlined ~11 times across the frontend and guards
  * against a malformed JSONB payload silently rendering `undefined`.
  */
-export function blockTitle(block: Block, fallback = "Untitled"): string {
+export function blockTitle(block: Block, fallback = i18n.t("common:untitled")): string {
   const raw = block.properties.title
   return typeof raw === "string" && raw.length > 0 ? raw : fallback
 }
 
 /**
- * The user-facing noun for a navigable block kind, so copy can say
- * "Database moved to trash" instead of calling everything a page. Shared
- * between the sidebar delete toast and the trash surface, which since
- * `databases/nest-in-pages` lists databases too (a nested database
- * follows its page to the trash, and can also be trashed on its own).
+ * A navigable block's kind as the interface names it, so copy can say
+ * "Database moved to trash" instead of calling everything a page. It
+ * picks a whole translated sentence (`shell:delete.done.database`),
+ * never a noun glued into one: French agrees the words around the noun
+ * with its gender. Shared by the sidebar toasts and the trash, which
+ * since `databases/nest-in-pages` lists databases too.
  */
-export function blockNoun(block: Pick<Block, "type"> | undefined | null): string {
-  if (block?.type === "collection") return "Database"
-  if (block?.type === "dashboard") return "Dashboard"
-  if (block?.type === "global-view") return "View"
-  return "Page"
+export type NavigableKind = "page" | "database" | "dashboard" | "view"
+
+export function blockKind(block: Pick<Block, "type"> | undefined | null): NavigableKind {
+  if (block?.type === "collection") return "database"
+  if (block?.type === "dashboard") return "dashboard"
+  if (block?.type === "global-view") return "view"
+  return "page"
 }
 
 /**

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router'
 import { useEffect, useMemo, useRef, type ReactNode, type TouchEvent } from 'react'
 import { LONG_PRESS_MS } from '@/hooks/use-drag-sensors'
@@ -99,6 +100,7 @@ export function Sidebar({
   footer,
   mobile = false,
 }: SidebarProps) {
+  const { t } = useTranslation('sidebar')
   const location = useLocation()
   const drawerOpen = mobile && !collapsed
   useEffect(() => {
@@ -205,35 +207,35 @@ export function Sidebar({
       }
     >
       <div className="flex items-center justify-between p-3">
-        <span className="text-sm font-semibold">Pages</span>
+        <span className="text-sm font-semibold">{t('header.title')}</span>
         <div className="flex items-center gap-0.5">
           <DropdownMenu>
             <DropdownMenuTrigger
               className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring pointer-coarse:p-3"
-              aria-label="Create new"
+              aria-label={t('create.menuLabel')}
             >
               <Plus size={16} />
             </DropdownMenuTrigger>
             <DropdownMenuContent sheet align="end" className="min-w-[160px]">
               <DropdownMenuItem onClick={onCreatePage}>
                 <FileText size={14} className="mr-2" />
-                New page
+                {t('create.page')}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={onCreateDatabase}>
                 <Database size={14} className="mr-2" />
-                New database
+                {t('create.database')}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={onCreateDashboard}
-                aria-label="Create new dashboard"
+                aria-label={t('create.dashboardAriaLabel')}
               >
                 <LayoutDashboard size={14} className="mr-2" />
-                New dashboard
+                {t('create.dashboard')}
               </DropdownMenuItem>
               {onCreateView && (
-                <DropdownMenuItem onClick={onCreateView} aria-label="Create new view">
+                <DropdownMenuItem onClick={onCreateView} aria-label={t('create.viewAriaLabel')}>
                   <ListFilter size={14} className="mr-2" />
-                  New view
+                  {t('create.view')}
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>
@@ -241,13 +243,13 @@ export function Sidebar({
           <button
             onClick={onToggleCollapse}
             className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:p-3"
-            aria-label={mobile ? 'Close sidebar' : 'Toggle sidebar'}
+            aria-label={mobile ? t('toggle.close') : t('toggle.collapse')}
           >
             <PanelLeftClose size={16} />
           </button>
         </div>
       </div>
-      <nav className="flex flex-1 flex-col overflow-y-auto px-2 pb-2" aria-label="Page navigation">
+      <nav className="flex flex-1 flex-col overflow-y-auto px-2 pb-2" aria-label={t('nav.ariaLabel')}>
         {/* `dashboards/set-home-screen` — rendered outside the loading
          *  branch so home is one click away even while the tree loads. */}
         {onGoHome && (
@@ -262,7 +264,7 @@ export function Sidebar({
             }`}
           >
             <Home size={14} />
-            Home
+            {t('nav.home')}
           </button>
         )}
         {onOpenCalendar && (
@@ -277,7 +279,7 @@ export function Sidebar({
             }`}
           >
             <CalendarDays size={14} />
-            Calendar
+            {t('nav.calendar')}
           </button>
         )}
         {loading ? (
@@ -286,7 +288,7 @@ export function Sidebar({
           <>
             {favorites.length > 0 && (
               <SidebarSection
-                title="Favorites"
+                title={t('section.favorites')}
                 icon="star"
                 pages={pages}
                 pageIds={favorites}
@@ -300,7 +302,7 @@ export function Sidebar({
             )}
             {recent.length > 0 && (
               <SidebarSection
-                title="Recent"
+                title={t('section.recent')}
                 icon="clock"
                 pages={pages}
                 pageIds={recent}
@@ -318,7 +320,8 @@ export function Sidebar({
              *  empty-body case internally. The Favorites / Recent
              *  sections still hide when empty (no `onCreate`). */}
             <SidebarSection
-              title="Dashboards"
+              title={t('section.dashboards')}
+              createLabel={t('section.newDashboard')}
               icon="layout-dashboard"
               pages={pages}
               pageIds={dashboardIds}
@@ -332,7 +335,8 @@ export function Sidebar({
             />
             {onCreateView && (
               <SidebarSection
-                title="Views"
+                title={t('section.views')}
+                createLabel={t('section.newView')}
                 icon="list-filter"
                 pages={pages}
                 pageIds={viewIds}
@@ -354,7 +358,7 @@ export function Sidebar({
             <div className="flex flex-1 flex-col">
               <div className="flex items-center gap-1 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <FileText size={12} />
-                <span>Pages</span>
+                <span>{t('section.pages')}</span>
               </div>
               <PageTree
                 pages={treePages}
@@ -380,7 +384,7 @@ export function Sidebar({
                 }`}
               >
                 <Trash2 size={14} />
-                Trash
+                {t('nav.trash')}
               </button>
             )}
             {footer}
@@ -403,6 +407,7 @@ export function SidebarToggle({
    */
   onGoHome?: () => void
 }) {
+  const { t } = useTranslation('sidebar')
   return (
     // Desktop only: `<Layout>` does not mount it on a phone, where the
     // bottom bar carries both entries (Home, Pages).
@@ -410,7 +415,7 @@ export function SidebarToggle({
       <button
         onClick={onClick}
         className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-        aria-label="Open sidebar"
+        aria-label={t('toggle.open')}
       >
         <PanelLeft size={18} />
       </button>
@@ -419,7 +424,7 @@ export function SidebarToggle({
           type="button"
           onClick={onGoHome}
           className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-          aria-label="Home"
+          aria-label={t('nav.home')}
         >
           <Home size={18} />
         </button>

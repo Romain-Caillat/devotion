@@ -14,6 +14,7 @@
  *   user is offered to restore their version instead.
  */
 import { toast } from 'sonner'
+import { i18n } from '@/i18n'
 import { getPage, updateBlock, type ApiError } from './api'
 import type { Block } from './types'
 
@@ -222,7 +223,7 @@ async function send(key: Key, edit: PendingEdit, keepalive: boolean): Promise<vo
       persist()
       const onRejected = callbacks.get(key)?.onRejected
       if (onRejected) onRejected(err)
-      else toast.error('Failed to save', { duration: Infinity })
+      else toast.error(i18n.t('errors:save.failed'), { duration: Infinity })
     } else {
       // Offline or server down: keep it (locally too) and try again.
       const newer = pending.get(key)
@@ -277,11 +278,11 @@ export async function replayStored(): Promise<void> {
         persist()
         const name = typeof block.properties.title === 'string' && block.properties.title
         toast.warning(
-          `Changes to “${name || 'Untitled'}” made on this device were not saved, and the page has changed since.`,
+          i18n.t('errors:save.conflict', { name: name || i18n.t('common:untitled') }),
           {
             duration: Infinity,
             action: {
-              label: 'Restore mine',
+              label: i18n.t('errors:save.restoreMine'),
               onClick: () => queueSave({ ...edit, base: current }, { delay: 0 }),
             },
           },

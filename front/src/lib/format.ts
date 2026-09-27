@@ -1,5 +1,7 @@
 import type { Locale } from 'date-fns'
 import { enGB, fr } from 'date-fns/locale'
+import type { Locale as DayPickerLocale } from 'react-day-picker'
+import { enGB as dayPickerEnGB, fr as dayPickerFr } from 'react-day-picker/locale'
 import { currentLanguage } from '@/i18n'
 import { INTL_LOCALES, type Language } from '@/i18n/config'
 
@@ -30,6 +32,17 @@ const DATE_FNS_LOCALES: Record<Language, Locale> = { fr, en: enGB }
 /** The date-fns locale of the language on screen (month names, week start). */
 export function dateFnsLocale(language: Language = currentLanguage()): Locale {
   return DATE_FNS_LOCALES[language]
+}
+
+const DAY_PICKER_LOCALES: Record<Language, DayPickerLocale> = { fr: dayPickerFr, en: dayPickerEnGB }
+
+/**
+ * The react-day-picker locale of the language on screen: date-fns's
+ * month names and week start, plus the picker's own accessibility
+ * labels ("Mois suivant"…).
+ */
+export function dayPickerLocale(language: Language = currentLanguage()): DayPickerLocale {
+  return DAY_PICKER_LOCALES[language]
 }
 
 /** "27 sept. 2026" / "27 Sept 2026" by default. */

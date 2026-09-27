@@ -1,10 +1,14 @@
 import { Command } from 'cmdk'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Database, FileText, LayoutDashboard, Plus, Search } from 'lucide-react'
 import { searchPages } from '@/lib/api'
 import type { Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { BlockIcon } from '@/components/BlockIcon'
+
+/** Typing one of these shows the Create group, whatever the language. */
+const ENGLISH_CREATE_WORDS = ['new', 'create']
 
 interface SearchPaletteProps {
   open: boolean
@@ -34,6 +38,7 @@ export function SearchPalette({
   onCreateDashboard,
   recentPages = [],
 }: SearchPaletteProps) {
+  const { t } = useTranslation('search')
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Block[]>([])
   const [loading, setLoading] = useState(false)
@@ -102,10 +107,17 @@ export function SearchPalette({
 
   // Show creation actions when:
   // - the palette is open with no query (alongside Recent), OR
-  // - the user typed "new" / "create" (intent-based filter)
+  // - the user typed a create word (intent-based filter): the displayed
+  //   language's ("nouv", "créer") plus the English ones, always.
+  const typed = query.trim().toLocaleLowerCase()
+  const createWords = new Set(
+    [...t('palette.createKeywords').split(','), ...ENGLISH_CREATE_WORDS].map((w) =>
+      w.trim().toLocaleLowerCase(),
+    ),
+  )
   const showCreateActions =
     (onCreatePage != null || onCreateDatabase != null || onCreateDashboard != null) &&
-    (query.trim() === '' || /^(new|create)/i.test(query.trim()))
+    (typed === '' || [...createWords].some((w) => w && typed.startsWith(w)))
 
   return (
     <div
@@ -113,7 +125,7 @@ export function SearchPalette({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Search pages"
+      aria-label={t('palette.ariaLabel')}
     >
       <div
         className="w-full max-w-[640px] rounded-lg border border-border bg-popover text-popover-foreground shadow-2xl mx-4"
@@ -126,7 +138,7 @@ export function SearchPalette({
               autoFocus
               value={query}
               onValueChange={setQuery}
-              placeholder="Search pages..."
+              placeholder={t('palette.placeholder')}
               className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
             <kbd className="hidden rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground sm:inline-block">
@@ -135,20 +147,20 @@ export function SearchPalette({
           </div>
           <Command.List className="max-h-[50vh] overflow-y-auto p-1">
             {loading && (
-              <div className="px-3 py-6 text-center text-sm text-muted-foreground">Searching…</div>
+              <div className="px-3 py-6 text-center text-sm text-muted-foreground">{t('palette.searching')}</div>
             )}
             {showEmpty && (
               <div className="px-3 py-6 text-center text-sm text-muted-foreground">
-                No pages match "{query}"
+                {t('palette.noMatch', { query })}
               </div>
             )}
             {!loading && query.trim() === '' && recentPages.length === 0 && !showCreateActions && (
               <div className="px-3 py-6 text-center text-sm text-muted-foreground">
-                Start typing to search pages…
+                {t('palette.startTyping')}
               </div>
             )}
             {showCreateActions && (
-              <Command.Group heading="Create">
+              <Command.Group heading={t('palette.createHeading')}>
                 {onCreatePage && (
                   <Command.Item
                     value="new-page"
@@ -157,7 +169,7 @@ export function SearchPalette({
                   >
                     <Plus size={14} className="shrink-0 text-muted-foreground" />
                     <FileText size={14} className="shrink-0 text-muted-foreground" />
-                    <span>New page</span>
+                    <span>{t('palette.newPage')}</span>
                   </Command.Item>
                 )}
                 {onCreateDatabase && (
@@ -168,7 +180,7 @@ export function SearchPalette({
                   >
                     <Plus size={14} className="shrink-0 text-muted-foreground" />
                     <Database size={14} className="shrink-0 text-muted-foreground" />
-                    <span>New database</span>
+                    <span>{t('palette.newDatabase')}</span>
                   </Command.Item>
                 )}
                 {onCreateDashboard && (
@@ -179,20 +191,20 @@ export function SearchPalette({
                   >
                     <Plus size={14} className="shrink-0 text-muted-foreground" />
                     <LayoutDashboard size={14} className="shrink-0 text-muted-foreground" />
-                    <span>New dashboard</span>
+                    <span>{t('palette.newDashboard')}</span>
                   </Command.Item>
                 )}
               </Command.Group>
             )}
             {showRecent && (
-              <Command.Group heading="Recent">
+              <Command.Group heading={t('palette.recentHeading')}>
                 {recentPages.slice(0, 5).map((page) => (
                   <ResultItem key={page.id} page={page} onSelect={handleSelect} />
                 ))}
               </Command.Group>
             )}
             {showResults && (
-              <Command.Group heading={`${results.length} result${results.length === 1 ? '' : 's'}`}>
+              <Command.Group heading={t('palette.results', { count: results.length })}>
                 {results.map((page) => (
                   <ResultItem key={page.id} page={page} onSelect={handleSelect} />
                 ))}

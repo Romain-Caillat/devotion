@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { i18n } from '@/i18n'
 
 import type { Block } from '@/lib/types'
 import { listTrashedPages, permanentDeleteBlock, restorePage } from '@/lib/api'
@@ -70,5 +71,27 @@ describe('TrashView row menu', () => {
     row.focus()
     fireEvent.keyDown(row, { key: 'F10', shiftKey: true })
     expect(await screen.findByRole('menuitem', { name: 'Restore' })).toBeInTheDocument()
+  })
+})
+
+// platform/translate-the-interface — French agrees the words around the
+// block's noun with its gender, so each kind has its own sentence.
+describe('TrashView in French', () => {
+  it('agrees the deletion date and the confirmation with the kind of block', async () => {
+    const dashboard = {
+      ...page,
+      id: 'd1',
+      type: 'dashboard',
+      properties: { title: 'Maison' },
+      updatedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+    } as Block
+    vi.mocked(listTrashedPages).mockResolvedValue([dashboard])
+    await act(() => i18n.changeLanguage('fr'))
+    render(<TrashView />)
+    expect(await screen.findByText('Supprimé il y a 3 jours')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer définitivement Maison' }))
+    expect(
+      await screen.findByText('Supprimer définitivement le tableau de bord ?'),
+    ).toBeInTheDocument()
   })
 })

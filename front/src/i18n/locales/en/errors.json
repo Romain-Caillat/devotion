@@ -16,6 +16,17 @@
     "PASSKEY_REQUIRED": "Add a passkey to your account first (Settings, then Passkeys).",
     "PASSKEYS_UNAVAILABLE": "This server cannot use passkeys yet (see docs/passkeys.md).",
     "STEP_UP_FAILED": "The passkey check did not pass. Nothing changed; try again.",
-    "STEP_UP_REQUIRED": "The passkey check did not pass. Nothing changed; try again."
+    "STEP_UP_REQUIRED": "The passkey check did not pass. Nothing changed; try again.",
+    "SESSION_UNAVAILABLE": "The server is not answering. Retrying.",
+    "NOT_FOUND": "This item no longer exists, or you do not have access to it.",
+    "READONLY_DEVICE": "This device is read-only: changes cannot be made from here."
+  },
+  "save": {
+    "failed": "Failed to save",
+    "conflict": "Changes to “{{name}}” made on this device were not saved, and the page has changed since.",
+    "restoreMine": "Restore mine"
+  },
+  "upload": {
+    "failed": "Upload failed"
   }
 }

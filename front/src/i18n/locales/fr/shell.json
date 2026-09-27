@@ -1,1 +1,75 @@
-{}
+{
+  "nav": {
+    "settings": "Réglages"
+  },
+  "load": {
+    "failed": "Impossible de charger les pages."
+  },
+  "home": {
+    "pickMobile": "Touchez Pages, en bas de l'écran, pour ouvrir une page, une base de données ou un tableau de bord.",
+    "pickDesktop": "Choisissez une page, une base de données ou un tableau de bord dans la barre latérale.",
+    "createDashboard": "Créer votre tableau de bord d'accueil"
+  },
+  "kind": {
+    "page": "Page",
+    "database": "Base de données",
+    "dashboard": "Tableau de bord",
+    "view": "Vue"
+  },
+  "create": {
+    "done": {
+      "page": "Page créée",
+      "database": "Base de données créée",
+      "dashboard": "Tableau de bord créé",
+      "view": "Vue créée"
+    },
+    "failed": {
+      "page": "Impossible de créer la page",
+      "database": "Impossible de créer la base de données",
+      "dashboard": "Impossible de créer le tableau de bord",
+      "view": "Impossible de créer la vue"
+    }
+  },
+  "move": {
+    "databaseNotYet": "Les bases de données ne se déplacent pas encore",
+    "dashboardNotYet": "Les tableaux de bord ne se déplacent pas encore",
+    "viewNever": "Les vues ne se déplacent pas",
+    "failed": "Impossible de déplacer la page"
+  },
+  "delete": {
+    "done": {
+      "page": "Page mise à la corbeille",
+      "database": "Base de données mise à la corbeille",
+      "dashboard": "Tableau de bord mis à la corbeille",
+      "view": "Vue mise à la corbeille"
+    },
+    "failed": {
+      "page": "Impossible de supprimer la page",
+      "database": "Impossible de supprimer la base de données",
+      "dashboard": "Impossible de supprimer le tableau de bord",
+      "view": "Impossible de supprimer la vue"
+    }
+  },
+  "duplicate": {
+    "dashboardNotYet": "Les tableaux de bord ne se dupliquent pas encore",
+    "viewNever": "Les vues ne se dupliquent pas",
+    "done": "Page dupliquée",
+    "failed": "Impossible de dupliquer la page",
+    "containsDatabase": "Une page qui contient une base de données ne se duplique pas encore : la copie partagerait la base de la page d'origine au lieu d'avoir la sienne."
+  },
+  "errorBoundary": {
+    "title": "Un problème est survenu",
+    "fallback": "Une erreur inattendue est survenue.",
+    "retry": "Réessayer"
+  },
+  "commandDialog": {
+    "title": "Palette de commandes",
+    "description": "Cherchez une commande à lancer…"
+  },
+  "dateChip": {
+    "today": "Aujourd'hui",
+    "yesterday": "Hier",
+    "tomorrow": "Demain",
+    "empty": "Choisir une date"
+  }
+}

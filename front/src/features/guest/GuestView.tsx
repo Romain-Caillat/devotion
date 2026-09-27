@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
 import { ApiError, getBlockGql, getShareTokenContext, registerGuestToken } from '@/lib/api'
 import type { BlockKind, ShareTokenContext } from '@/lib/types'
@@ -27,6 +28,7 @@ type GuestStatus = 'loading' | 'ready' | 'expired' | 'notfound'
 export function GuestView() {
   const { token, blockId } = useParams<{ token: string; blockId?: string }>()
   const navigate = useNavigate()
+  const { t } = useTranslation(['guest', 'common'])
   const [status, setStatus] = useState<GuestStatus>('loading')
   const [context, setContext] = useState<ShareTokenContext | null>(null)
   const [target, setTarget] = useState<{ id: string; type: BlockKind } | null>(null)
@@ -105,11 +107,11 @@ export function GuestView() {
       <div
         role="status"
         aria-busy="true"
-        aria-label="Loading shared content"
+        aria-label={t('view.loadingAriaLabel')}
         className="flex min-h-screen items-center justify-center text-sm text-muted-foreground"
         data-testid="guest-loading"
       >
-        Loading…
+        {t('common:status.loading')}
       </div>
     )
   }
@@ -124,7 +126,7 @@ export function GuestView() {
         data-testid="guest-banner"
       >
         <span className="text-sm font-semibold text-foreground">Devotion</span>
-        <span className="text-xs text-muted-foreground">Shared with you — read only</span>
+        <span className="text-xs text-muted-foreground">{t('view.banner')}</span>
       </header>
       <main className="flex flex-1 flex-col">
         {target.type === 'dashboard' ? (

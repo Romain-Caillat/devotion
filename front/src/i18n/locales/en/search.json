@@ -1,1 +1,17 @@
-{}
+{
+  "palette": {
+    "ariaLabel": "Search pages",
+    "placeholder": "Search pages...",
+    "searching": "Searching…",
+    "noMatch": "No pages match \"{{query}}\"",
+    "startTyping": "Start typing to search pages…",
+    "createHeading": "Create",
+    "createKeywords": "new,create",
+    "newPage": "New page",
+    "newDatabase": "New database",
+    "newDashboard": "New dashboard",
+    "recentHeading": "Recent",
+    "results_one": "{{count}} result",
+    "results_other": "{{count}} results"
+  }
+}

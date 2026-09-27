@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface Props {
   children: ReactNode
@@ -28,24 +29,30 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render(): ReactNode {
     if (this.state.error) {
-      return (
-        <div className="flex min-h-screen items-center justify-center bg-background p-8">
-          <div className="max-w-md space-y-4 text-center">
-            <h1 className="text-2xl font-bold text-foreground">Something went wrong</h1>
-            <p className="text-sm text-muted-foreground">
-              {this.state.error.message || 'An unexpected error occurred.'}
-            </p>
-            <button
-              type="button"
-              onClick={this.handleReload}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-            >
-              Try again
-            </button>
-          </div>
-        </div>
-      )
+      return <CrashScreen error={this.state.error} onRetry={this.handleReload} />
     }
     return this.props.children
   }
+}
+
+/** The fallback, a function component so it can use `useTranslation`. */
+function CrashScreen({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  const { t } = useTranslation('shell')
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background p-8">
+      <div className="max-w-md space-y-4 text-center">
+        <h1 className="text-2xl font-bold text-foreground">{t('errorBoundary.title')}</h1>
+        <p className="text-sm text-muted-foreground">
+          {error.message || t('errorBoundary.fallback')}
+        </p>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+        >
+          {t('errorBoundary.retry')}
+        </button>
+      </div>
+    </div>
+  )
 }

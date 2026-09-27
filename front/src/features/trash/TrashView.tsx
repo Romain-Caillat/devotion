@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { RotateCcw, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { useTranslation } from 'react-i18next'
 import { listTrashedPages, permanentDeleteBlock, restorePage } from '@/lib/api'
 import type { Block } from '@/lib/types'
-import { blockNoun, blockTitle, errorMessage } from '@/lib/utils'
+import { blockKind, blockTitle } from '@/lib/utils'
+import { apiErrorText } from '@/lib/errorMessages'
+import { formatRelativeTime } from '@/lib/format'
+import { i18n } from '@/i18n'
 import { BlockIcon } from '@/components/BlockIcon'
 import { ItemMenu, ItemMenuItem, ItemMenuSeparator } from '@/components/ui/item-menu'
 import {
@@ -22,6 +26,7 @@ interface TrashViewProps {
 }
 
 export function TrashView({ onRestored }: TrashViewProps) {
+  const { t } = useTranslation(['trash', 'common'])
   const [items, setItems] = useState<Block[]>([])
   const [loading, setLoading] = useState(true)
   const [pendingDelete, setPendingDelete] = useState<Block | null>(null)
@@ -30,7 +35,7 @@ export function TrashView({ onRestored }: TrashViewProps) {
     setLoading(true)
     listTrashedPages()
       .then(setItems)
-      .catch((e) => toast.error(e.message ?? 'Failed to load trash', { duration: Infinity }))
+      .catch((e) => toast.error(apiErrorText(e, t('view.loadFailed'), 'trash'), { duration: Infinity }))
       .finally(() => setLoading(false))
   }, [])
 
@@ -44,9 +49,9 @@ export function TrashView({ onRestored }: TrashViewProps) {
         const restored = await restorePage(page.id)
         setItems((prev) => prev.filter((p) => p.id !== page.id))
         onRestored?.(restored)
-        toast.success(`${blockNoun(page)} restored`)
+        toast.success(t(`restored.${blockKind(page)}`))
       } catch (e) {
-        toast.error(errorMessage(e, 'Restore failed'), { duration: Infinity })
+        toast.error(apiErrorText(e, t('restoreFailed'), 'trash'), { duration: Infinity })
       }
     },
     [onRestored],
@@ -59,25 +64,24 @@ export function TrashView({ onRestored }: TrashViewProps) {
     try {
       await permanentDeleteBlock(page.id)
       setItems((prev) => prev.filter((p) => p.id !== page.id))
-      toast.success(`${blockNoun(page)} permanently deleted`)
+      toast.success(t(`deleted.${blockKind(page)}`))
     } catch (e) {
-      toast.error(errorMessage(e, 'Delete failed'), { duration: Infinity })
+      toast.error(apiErrorText(e, t('deleteFailed'), 'trash'), { duration: Infinity })
     }
   }, [pendingDelete])
 
   return (
     <div className="flex-1 overflow-y-auto px-4 py-8 max-md:pb-24 md:px-24 md:py-12">
       <div className="w-full">
-        <h1 className="text-3xl font-bold tracking-tight text-foreground">Trash</h1>
+        <h1 className="text-3xl font-bold tracking-tight text-foreground">{t('view.title')}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Deleted pages and databases. Restoring one brings back everything
-          that went to the trash with it.
+          {t('view.intro')}
         </p>
 
         <div className="mt-8">
-          {loading && <p className="text-sm text-muted-foreground">Loading…</p>}
+          {loading && <p className="text-sm text-muted-foreground">{t('common:status.loading')}</p>}
           {!loading && items.length === 0 && (
-            <p className="text-sm text-muted-foreground">Trash is empty.</p>
+            <p className="text-sm text-muted-foreground">{t('view.empty')}</p>
           )}
           {!loading && items.length > 0 && (
             <ul className="divide-y divide-border rounded-md border border-border">
@@ -99,7 +103,7 @@ export function TrashView({ onRestored }: TrashViewProps) {
                           <div className="flex min-w-0 flex-col">
                             <span className="truncate text-sm">{title}</span>
                             <span className="truncate text-xs text-muted-foreground">
-                              {formatDeletedAt(page.updatedAt)}
+                              {deletedAtLabel(page)}
                             </span>
                           </div>
                         </div>
@@ -108,19 +112,19 @@ export function TrashView({ onRestored }: TrashViewProps) {
                             type="button"
                             onClick={() => handleRestore(page)}
                             className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-                            aria-label={`Restore ${title}`}
+                            aria-label={t('row.restoreAriaLabel', { title })}
                           >
                             <RotateCcw size={12} />
-                            Restore
+                            {t('row.restore')}
                           </button>
                           <button
                             type="button"
                             onClick={() => setPendingDelete(page)}
                             className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
-                            aria-label={`Delete ${title} permanently`}
+                            aria-label={t('row.deleteAriaLabel', { title })}
                           >
                             <Trash2 size={12} />
-                            Delete
+                            {t('common:actions.delete')}
                           </button>
                         </div>
                       </li>
@@ -128,12 +132,12 @@ export function TrashView({ onRestored }: TrashViewProps) {
                   >
                     <ItemMenuItem onClick={() => handleRestore(page)}>
                       <RotateCcw size={14} aria-hidden />
-                      Restore
+                      {t('row.restore')}
                     </ItemMenuItem>
                     <ItemMenuSeparator />
                     <ItemMenuItem variant="destructive" onClick={() => setPendingDelete(page)}>
                       <Trash2 size={14} aria-hidden />
-                      Delete permanently
+                      {t('row.deletePermanently')}
                     </ItemMenuItem>
                   </ItemMenu>
                 )
@@ -151,21 +155,21 @@ export function TrashView({ onRestored }: TrashViewProps) {
           <AlertDialogHeader>
             <AlertDialogTitle>
               {pendingDelete
-                ? `Permanently delete ${blockNoun(pendingDelete).toLowerCase()}?`
-                : 'Permanently delete?'}
+                ? t(`confirm.title.${blockKind(pendingDelete)}`)
+                : t('confirm.titleFallback')}
             </AlertDialogTitle>
             {/* The hard delete takes the trashed subtree with it — a page's
                 nested databases and their entries — so the dialog has to say
                 so instead of naming only the row that was clicked. */}
             <AlertDialogDescription>
               {pendingDelete
-                ? `"${blockTitle(pendingDelete)}" and everything inside it will be permanently deleted. This cannot be undone.`
+                ? t('confirm.description', { title: blockTitle(pendingDelete) })
                 : ''}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmDelete}>Delete</AlertDialogAction>
+            <AlertDialogCancel>{t('common:actions.cancel')}</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDelete}>{t('common:actions.delete')}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -173,40 +177,16 @@ export function TrashView({ onRestored }: TrashViewProps) {
   )
 }
 
-const RELATIVE_FORMAT = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
-
 /**
  * Render a "deleted X ago" hint based on the block's `updatedAt`. We
  * don't have a dedicated `deletedAt` column — the soft-delete flips
  * `alive=false` and bumps `updatedAt` in the same write, so the
  * timestamp is accurate enough to disambiguate two homonym entries
- * (audit 2026-04-25 MEDIUM-2).
+ * (audit 2026-04-25 MEDIUM-2). One sentence per kind: French agrees
+ * "Supprimée" / "Supprimé" with the noun.
  */
-function formatDeletedAt(iso: string): string {
-  const ts = Date.parse(iso)
+function deletedAtLabel(page: Block): string {
+  const ts = Date.parse(page.updatedAt)
   if (Number.isNaN(ts)) return ''
-  const diffMs = ts - Date.now()
-  const absSec = Math.abs(diffMs / 1000)
-  let value: number
-  let unit: Intl.RelativeTimeFormatUnit
-  if (absSec < 60) {
-    value = Math.round(diffMs / 1000)
-    unit = 'second'
-  } else if (absSec < 3600) {
-    value = Math.round(diffMs / 60000)
-    unit = 'minute'
-  } else if (absSec < 86400) {
-    value = Math.round(diffMs / 3600000)
-    unit = 'hour'
-  } else if (absSec < 86400 * 30) {
-    value = Math.round(diffMs / 86400000)
-    unit = 'day'
-  } else if (absSec < 86400 * 365) {
-    value = Math.round(diffMs / (86400000 * 30))
-    unit = 'month'
-  } else {
-    value = Math.round(diffMs / (86400000 * 365))
-    unit = 'year'
-  }
-  return `Deleted ${RELATIVE_FORMAT.format(value, unit)}`
+  return i18n.t(`trash:row.deletedAt.${blockKind(page)}`, { when: formatRelativeTime(ts) })
 }
