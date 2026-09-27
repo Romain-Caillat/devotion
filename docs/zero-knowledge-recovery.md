@@ -69,6 +69,8 @@ retrouver sa clé sont deux choses séparées.
   chaque membre a sa propre copie de la clé de cette base. Si vous perdez
   tout, votre conjoint relit déjà ces champs. C'est une récupération gratuite
   pour les données partagées, pas pour vos données personnelles.
+  À l'arrivée d'un membre, sa clé se vérifie une fois en face à face, sinon un
+  serveur piraté pourrait se faire passer pour lui et recevoir la clé de la base.
 
 Tant qu'il vous reste **un seul** appareil de confiance ou votre YubiKey, il
 n'y a pas de récupération à faire : vous autorisez un nouvel appareil et c'est
@@ -80,14 +82,14 @@ fini. La suite ne concerne que la perte totale.
 |---|---|---|
 | Apple, contact de récupération | Votre clé est enfermée dans un paquet gardé par le proche, et Apple garde la clé du paquet. Le proche vous donne un code à six chiffres après vous avoir parlé. Apple ne sait pas qui sont vos contacts. | Deux moitiés inutiles seules : l'une chez un proche, l'autre chez l'opérateur. C'est exactement notre variante « serveur plus un proche ». |
 | Apple, clé de récupération et Protection avancée | Un code de 28 caractères à imprimer. Pour activer la Protection avancée, Apple **impose** un contact ou une clé de récupération. | Obliger à mettre en place au moins une voie de secours avant d'activer les champs secrets. |
-| Trousseau iCloud | Séquestre protégé par le code de l'appareil, dans des boîtiers matériels qui s'autodétruisent après quelques essais ratés. | Pas reproductible chez soi : on n'a pas ces boîtiers. |
+| Trousseau iCloud | Séquestre protégé par le code de l'appareil, dans des boîtiers matériels qui s'autodétruisent après quelques essais ratés (🔴 NON MESURÉ, de mémoire). | Pas reproductible chez soi : on n'a pas ces boîtiers. |
 | WhatsApp, sauvegarde chiffrée | Clé de 64 chiffres, ou mot de passe vérifié par un boîtier matériel qui limite les essais. Passkey possible depuis peu. | Sans boîtier, un code court protégé par le serveur ne tient pas face à un serveur volé. |
 | Signal, code PIN | Le PIN est vérifié dans des enclaves sécurisées chez trois clouds différents, avec un nombre d'essais limité. | Même leçon : c'est du matériel spécialisé qu'un serveur domestique n'a pas. |
 | 1Password, kit d'urgence et organisateur de famille | Une feuille avec la clé secrète ; en famille, un organisateur peut remettre un membre en selle. | Le kit, c'est la clé papier. L'organisateur, c'est un proche qui répare *sans lire* les données. |
-| Bitwarden et Proton, accès d'urgence | Un proche demande l'accès, vous avez de 1 à 30 jours pour refuser, sinon il **lit votre coffre**. | C'est de l'**héritage**, pas de la récupération. À garder séparé : un contact de récupération ne doit jamais lire vos données. |
+| Bitwarden et Proton, accès d'urgence | Un proche demande l'accès, vous avez jusqu'à 30 jours pour refuser (Proton permet aussi zéro attente), sinon il **lit votre coffre**. | C'est de l'**héritage**, pas de la récupération. À garder séparé : un contact de récupération ne doit jamais lire vos données. |
 | Proton, phrase et fichier de récupération | Douze mots, ou un fichier gardé sur vos appareils de confiance. | Variante « papier » ; le fichier sur appareil ne sert à rien en cas de perte totale. |
-| Argent (portefeuille), gardiens | La majorité de vos gardiens approuve, puis un délai de sécurité de 36 h pendant lequel vous pouvez annuler. | Le délai avec annulation possible est la bonne protection contre des gardiens abusés. |
-| Keybase, clé papier | La clé papier est traitée comme un appareil de plus. | Idée simple et robuste. |
+| Argent (portefeuille), gardiens | La majorité de vos gardiens approuve, puis un délai de sécurité de 36 h pendant lequel vous pouvez annuler (🔴 NON MESURÉ, de mémoire). | Le délai avec annulation possible est la bonne protection contre des gardiens abusés. |
+| Keybase, clé papier | La clé papier est traitée comme un appareil de plus (🔴 NON MESURÉ, de mémoire). | Idée simple et robuste. |
 | Passkeys synchronisées (extension PRF) | La passkey sait produire un secret qui déchiffre votre clé ; elle se resynchronise si vous récupérez votre compte Apple ou Google. | Voie de secours gratuite, mais qui délègue la sécurité à Apple ou Google. |
 
 ## Les candidats
@@ -361,8 +363,17 @@ Offered only if the owner values availability over the delay.
 The owner's device must obtain the contact's identity public key **without
 trusting the server**: device-to-device QR scan, or a 4-word fingerprint of
 `contact_pub` read aloud and compared. The sealed R is then uploaded. Each
-contact row keeps `contact_pub_fingerprint`, verified at enrolment, and the
-owner's devices refuse to seal R to a key that does not match.
+contact row keeps `contact_pub_fingerprint`, verified at enrolment.
+
+The verified list itself must not be trusted from the server: a freshly
+recovered device has nothing local and would seal the new R' (step 5) to
+whatever keys the server hands it, while the server already holds S'.
+So the list of verified contact and co-member public keys is stored
+**authenticated under the UMK** (MAC or AEAD with a UMK-derived key). Any
+device holding the UMK checks it before sealing R or wrapping a DEK_db.
+Same rule for shared databases: adding a household member requires a
+fingerprint check before their key enters that list; skipping it is a
+residual risk (a compromised server could receive the DEK_db).
 
 ### Threat-model notes
 
