@@ -338,263 +338,263 @@ export function PropertyEditor({
 
   return (
     <>
-    <Popover open={open} onOpenChange={setOpen}>
-      {headerTrigger && (headerMenu || canDelete) ? (
-        <ItemMenu
-          render={headerTrigger}
-          finalFocus={() => {
-            const back = !editChosen.current
-            editChosen.current = false
-            return back
-          }}
-        >
-          <ItemMenuItem
-            onClick={() => {
-              editChosen.current = true
-              // Open once the menu is gone: an open menu takes back the
-              // focus the editor's name field asks for.
-              setTimeout(() => setOpen(true))
+      <Popover open={open} onOpenChange={setOpen}>
+        {headerTrigger && (headerMenu || canDelete) ? (
+          <ItemMenu
+            render={headerTrigger}
+            finalFocus={() => {
+              const back = !editChosen.current
+              editChosen.current = false
+              return back
             }}
           >
-            {t('propertyEditor.editTitle')}
-          </ItemMenuItem>
-          {headerMenu && (
-            <>
-              <ItemMenuSeparator />
-              {headerMenu}
-            </>
-          )}
-          {canDelete && (
-            <>
-              <ItemMenuSeparator />
-              <ItemMenuItem
-                variant="destructive"
-                onClick={() => {
-                  // The confirm takes the focus; the closing menu must
-                  // not send it back to the header.
-                  editChosen.current = true
-                  setConfirmingDelete(true)
-                }}
-              >
-                <Trash2 size={14} aria-hidden />
-                {t('propertyEditor.delete')}
-              </ItemMenuItem>
-            </>
-          )}
-        </ItemMenu>
-      ) : headerTrigger ? (
-        headerTrigger
-      ) : (
-        <PopoverTrigger
-          type="button"
-          className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium pointer-coarse:min-h-11 text-muted-foreground hover:bg-muted hover:text-foreground"
-          aria-label={t('propertyEditor.addTitle')}
-        >
-          <Plus size={12} aria-hidden="true" />
-          {t('propertyEditor.addTitle')}
-        </PopoverTrigger>
-      )}
-      <PopoverContent sheet className="w-80" align="start" aria-label={triggerLabel}>
-        <form onSubmit={handleSubmit} className="flex flex-col gap-2.5">
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-foreground">{t('propertyEditor.name')}</span>
-            <input
-              ref={nameInputRef}
-              type="text"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value)
-                if (error) setError(null)
+            <ItemMenuItem
+              onClick={() => {
+                editChosen.current = true
+                // Open once the menu is gone: an open menu takes back the
+                // focus the editor's name field asks for.
+                setTimeout(() => setOpen(true))
               }}
-              placeholder={t('propertyEditor.namePlaceholder')}
-              maxLength={128}
-              readOnly={isEditMode}
-              className="rounded border border-input bg-background px-2 py-1 text-sm pointer-coarse:min-h-11 read-only:bg-muted/40 read-only:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-              aria-invalid={error != null}
-              aria-describedby={error ? 'property-editor-error' : undefined}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-foreground">{t('propertyEditor.type')}</span>
-            <select
-              value={type}
-              onChange={(e) => {
-                const next = e.target.value as PropertyType
-                setType(next)
-                // Story 2.10: switching away from `relation` MUST reset
-                // the staged target so a hidden id doesn't quietly ride
-                // along to the backend (which would reject it).
-                if (next !== 'relation') setTargetCollectionId(undefined)
-              }}
-              disabled={isEditMode}
-              className="rounded border border-input bg-background px-2 py-1 text-sm pointer-coarse:min-h-11 disabled:bg-muted/40 disabled:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-              aria-label={t('propertyEditor.typeAriaLabel')}
             >
-              {ALL_PROPERTY_TYPES.map((pt) => {
-                const disabled = DISABLED_PROPERTY_TYPES.has(pt)
-                return (
-                  // `title` on <option> is honored in the accessibility
-                  // tree (screen readers read it) but is NOT rendered as
-                  // a tooltip by Chrome/Safari — so we append the notice
-                  // inline to the label and surface a persistent note
-                  // below the picker. Do not remove the title attribute
-                  // (assistive tech depends on it).
-                  <option
-                    key={pt}
-                    value={pt}
-                    disabled={disabled}
-                    title={disabled ? t('propertyEditor.comingSoon') : undefined}
-                  >
-                    {disabled
-                      ? t('propertyEditor.typeComingSoon', { label: propertyTypeLabel(pt) })
-                      : propertyTypeLabel(pt)}
-                  </option>
-                )
-              })}
-            </select>
-          </label>
-          {/*
-            Persistent note — tells sighted users that certain types are
-            disabled and why, since browsers do not render <option title>
-            tooltips. Visible at all times in create mode; hidden in edit
-            mode because the type picker is disabled there anyway.
-          */}
-          {!isEditMode && (
-            <p className="text-[11px] text-muted-foreground">
-              {t('propertyEditor.apiEmbedNote')}
-            </p>
-          )}
-          {type === 'select' && (
-            <SelectOptionsEditor
-              value={options}
-              onChange={setOptions}
-              onValidityChange={setOptionsHasErrors}
-              propertyName={name}
-            />
-          )}
-          {type === 'formula' && (
-            <FormulaField
-              value={formula}
-              onChange={(v) => {
-                setFormula(v)
-                if (error) setError(null)
-              }}
-            />
-          )}
-          {type === 'rollup' && (
-            <RollupField
-              collectionId={collectionId}
-              value={rollup}
-              onChange={(v) => {
-                setRollup(v)
-                if (error) setError(null)
-              }}
-            />
-          )}
-          {type === 'relation' && (
-            <RelationTargetPicker
-              value={targetCollectionId}
-              onChange={(id) => {
-                setTargetCollectionId(id)
-                if (error) setError(null)
-              }}
-            />
-          )}
-          <details
-            open={advancedOpen}
-            onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}
-            className="border-t border-border pt-2"
-          >
-            <summary className="cursor-pointer list-none text-xs font-medium text-muted-foreground marker:hidden [&::-webkit-details-marker]:hidden">
-              {`${advancedOpen ? '▼' : '▶'} ${t('propertyEditor.advanced')}`}
-            </summary>
-            <div className="mt-2 flex flex-col gap-3">
-              <TagChipField
-                legend={t('propertyEditor.semanticTags')}
-                options={ALL_SEMANTIC_TAGS}
-                labels={semantic.labels}
-                descriptions={semantic.descriptions}
-                selected={semanticTags}
-                onChange={setSemanticTags}
-              />
-              <TagChipField
-                legend={t('propertyEditor.decorators')}
-                options={ALL_DECORATORS}
-                labels={decorator.labels}
-                descriptions={decorator.descriptions}
-                selected={decorators}
-                onChange={setDecorators}
-              />
-              <TagChipField
-                legend={t('propertyEditor.behavioralTags')}
-                options={ALL_BEHAVIORAL_TAGS}
-                labels={behavioral.labels}
-                descriptions={behavioral.descriptions}
-                selected={behavioralTags}
-                onChange={setBehavioralTags}
-              />
-            </div>
-          </details>
-          {error && (
-            <p
-              id="property-editor-error"
-              role="alert"
-              className="text-[11px] text-destructive"
-            >
-              {error}
-            </p>
-          )}
-          <div className="flex justify-end gap-2 pt-1">
+              {t('propertyEditor.editTitle')}
+            </ItemMenuItem>
+            {headerMenu && (
+              <>
+                <ItemMenuSeparator />
+                {headerMenu}
+              </>
+            )}
             {canDelete && (
+              <>
+                <ItemMenuSeparator />
+                <ItemMenuItem
+                  variant="destructive"
+                  onClick={() => {
+                    // The confirm takes the focus; the closing menu must
+                    // not send it back to the header.
+                    editChosen.current = true
+                    setConfirmingDelete(true)
+                  }}
+                >
+                  <Trash2 size={14} aria-hidden />
+                  {t('propertyEditor.delete')}
+                </ItemMenuItem>
+              </>
+            )}
+          </ItemMenu>
+        ) : headerTrigger ? (
+          headerTrigger
+        ) : (
+          <PopoverTrigger
+            type="button"
+            className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium pointer-coarse:min-h-11 text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label={t('propertyEditor.addTitle')}
+          >
+            <Plus size={12} aria-hidden="true" />
+            {t('propertyEditor.addTitle')}
+          </PopoverTrigger>
+        )}
+        <PopoverContent sheet className="w-80" align="start" aria-label={triggerLabel}>
+          <form onSubmit={handleSubmit} className="flex flex-col gap-2.5">
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="font-medium text-foreground">{t('propertyEditor.name')}</span>
+              <input
+                ref={nameInputRef}
+                type="text"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value)
+                  if (error) setError(null)
+                }}
+                placeholder={t('propertyEditor.namePlaceholder')}
+                maxLength={128}
+                readOnly={isEditMode}
+                className="rounded border border-input bg-background px-2 py-1 text-sm pointer-coarse:min-h-11 read-only:bg-muted/40 read-only:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                aria-invalid={error != null}
+                aria-describedby={error ? 'property-editor-error' : undefined}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="font-medium text-foreground">{t('propertyEditor.type')}</span>
+              <select
+                value={type}
+                onChange={(e) => {
+                  const next = e.target.value as PropertyType
+                  setType(next)
+                  // Story 2.10: switching away from `relation` MUST reset
+                  // the staged target so a hidden id doesn't quietly ride
+                  // along to the backend (which would reject it).
+                  if (next !== 'relation') setTargetCollectionId(undefined)
+                }}
+                disabled={isEditMode}
+                className="rounded border border-input bg-background px-2 py-1 text-sm pointer-coarse:min-h-11 disabled:bg-muted/40 disabled:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                aria-label={t('propertyEditor.typeAriaLabel')}
+              >
+                {ALL_PROPERTY_TYPES.map((pt) => {
+                  const disabled = DISABLED_PROPERTY_TYPES.has(pt)
+                  return (
+                    // `title` on <option> is honored in the accessibility
+                    // tree (screen readers read it) but is NOT rendered as
+                    // a tooltip by Chrome/Safari — so we append the notice
+                    // inline to the label and surface a persistent note
+                    // below the picker. Do not remove the title attribute
+                    // (assistive tech depends on it).
+                    <option
+                      key={pt}
+                      value={pt}
+                      disabled={disabled}
+                      title={disabled ? t('propertyEditor.comingSoon') : undefined}
+                    >
+                      {disabled
+                        ? t('propertyEditor.typeComingSoon', { label: propertyTypeLabel(pt) })
+                        : propertyTypeLabel(pt)}
+                    </option>
+                  )
+                })}
+              </select>
+            </label>
+            {/*
+              Persistent note — tells sighted users that certain types are
+              disabled and why, since browsers do not render <option title>
+              tooltips. Visible at all times in create mode; hidden in edit
+              mode because the type picker is disabled there anyway.
+            */}
+            {!isEditMode && (
+              <p className="text-[11px] text-muted-foreground">
+                {t('propertyEditor.apiEmbedNote')}
+              </p>
+            )}
+            {type === 'select' && (
+              <SelectOptionsEditor
+                value={options}
+                onChange={setOptions}
+                onValidityChange={setOptionsHasErrors}
+                propertyName={name}
+              />
+            )}
+            {type === 'formula' && (
+              <FormulaField
+                value={formula}
+                onChange={(v) => {
+                  setFormula(v)
+                  if (error) setError(null)
+                }}
+              />
+            )}
+            {type === 'rollup' && (
+              <RollupField
+                collectionId={collectionId}
+                value={rollup}
+                onChange={(v) => {
+                  setRollup(v)
+                  if (error) setError(null)
+                }}
+              />
+            )}
+            {type === 'relation' && (
+              <RelationTargetPicker
+                value={targetCollectionId}
+                onChange={(id) => {
+                  setTargetCollectionId(id)
+                  if (error) setError(null)
+                }}
+              />
+            )}
+            <details
+              open={advancedOpen}
+              onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}
+              className="border-t border-border pt-2"
+            >
+              <summary className="cursor-pointer list-none text-xs font-medium text-muted-foreground marker:hidden [&::-webkit-details-marker]:hidden">
+                {`${advancedOpen ? '▼' : '▶'} ${t('propertyEditor.advanced')}`}
+              </summary>
+              <div className="mt-2 flex flex-col gap-3">
+                <TagChipField
+                  legend={t('propertyEditor.semanticTags')}
+                  options={ALL_SEMANTIC_TAGS}
+                  labels={semantic.labels}
+                  descriptions={semantic.descriptions}
+                  selected={semanticTags}
+                  onChange={setSemanticTags}
+                />
+                <TagChipField
+                  legend={t('propertyEditor.decorators')}
+                  options={ALL_DECORATORS}
+                  labels={decorator.labels}
+                  descriptions={decorator.descriptions}
+                  selected={decorators}
+                  onChange={setDecorators}
+                />
+                <TagChipField
+                  legend={t('propertyEditor.behavioralTags')}
+                  options={ALL_BEHAVIORAL_TAGS}
+                  labels={behavioral.labels}
+                  descriptions={behavioral.descriptions}
+                  selected={behavioralTags}
+                  onChange={setBehavioralTags}
+                />
+              </div>
+            </details>
+            {error && (
+              <p
+                id="property-editor-error"
+                role="alert"
+                className="text-[11px] text-destructive"
+              >
+                {error}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmingDelete(true)}
+                  className="mr-auto inline-flex items-center gap-1 rounded px-2 py-1 text-xs pointer-coarse:min-h-11 text-destructive hover:bg-destructive/10"
+                >
+                  <Trash2 size={12} aria-hidden />
+                  {t('propertyEditor.delete')}
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setConfirmingDelete(true)}
-                className="mr-auto inline-flex items-center gap-1 rounded px-2 py-1 text-xs pointer-coarse:min-h-11 text-destructive hover:bg-destructive/10"
+                onClick={() => setOpen(false)}
+                className="rounded px-2 py-1 text-xs pointer-coarse:min-h-11 text-muted-foreground hover:bg-muted hover:text-foreground"
               >
-                <Trash2 size={12} aria-hidden />
-                {t('propertyEditor.delete')}
+                {t('common:actions.cancel')}
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="rounded px-2 py-1 text-xs pointer-coarse:min-h-11 text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              {t('common:actions.cancel')}
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded bg-primary px-2 py-1 text-xs font-medium pointer-coarse:min-h-11 text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-            >
-              {submitting ? submittingLabel : submitLabel}
-            </button>
-          </div>
-        </form>
-      </PopoverContent>
-    </Popover>
-    {canDelete && (
-      <AlertDialog open={confirmingDelete} onOpenChange={setConfirmingDelete}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('propertyEditor.deleteTitle')}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t('propertyEditor.deleteDescription', { name: editingProperty.name })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common:actions.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={deleting}
-              onClick={() => void confirmDelete()}
-            >
-              {t('common:actions.delete')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    )}
+              <button
+                type="submit"
+                disabled={submitting}
+                className="rounded bg-primary px-2 py-1 text-xs font-medium pointer-coarse:min-h-11 text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              >
+                {submitting ? submittingLabel : submitLabel}
+              </button>
+            </div>
+          </form>
+        </PopoverContent>
+      </Popover>
+      {canDelete && (
+        <AlertDialog open={confirmingDelete} onOpenChange={setConfirmingDelete}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t('propertyEditor.deleteTitle')}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {t('propertyEditor.deleteDescription', { name: editingProperty.name })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{t('common:actions.cancel')}</AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                disabled={deleting}
+                onClick={() => void confirmDelete()}
+              >
+                {t('common:actions.delete')}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </>
   )
 }

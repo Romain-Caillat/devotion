@@ -148,7 +148,8 @@
       "deleteDescription_one": "« {{name}} » disparaît des choix. Les entrées qui l'utilisent gardent leur valeur et passent dans une colonne à part, « (hors liste) », jusqu'à ce que vous leur choisissiez une autre option.",
       "deleteDescription_many": "« {{name}} » disparaît des choix. Les entrées qui l'utilisent gardent leur valeur et passent dans une colonne à part, « (hors liste) », jusqu'à ce que vous leur choisissiez une autre option.",
       "deleteDescription_other": "« {{name}} » disparaît des choix. Les entrées qui l'utilisent gardent leur valeur et passent dans une colonne à part, « (hors liste) », jusqu'à ce que vous leur choisissiez une autre option.",
-      "optionName": "Nom de l'option"
+      "optionName": "Nom de l'option",
+      "hide": "Masquer la colonne"
     },
     "tabs": {
       "label": "Colonnes du Kanban",
@@ -160,6 +161,14 @@
       "label": "Choisir la propriété des colonnes",
       "trigger": "Choisir une colonne",
       "intro": "Choisissez la colonne Sélection qui organise le Kanban :"
+    },
+    "hidden": {
+      "trigger_one": "{{count}} colonne masquée",
+      "trigger_many": "{{count}} de colonnes masquées",
+      "trigger_other": "{{count}} colonnes masquées",
+      "label": "Colonnes masquées",
+      "show": "Afficher {{column}}",
+      "showAll": "Tout afficher"
     }
   },
   "gallery": {

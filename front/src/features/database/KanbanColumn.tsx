@@ -26,6 +26,8 @@ interface KanbanColumnProps {
   /** `platform/unify-item-menus` — saves the column's edited option, or
    *  deletes it on `null`; turns on the header menu. */
   onEditOption?: (next: SelectOption | null) => void
+  /** polish-columns — hide the column from the view. */
+  onHide?: () => void
 }
 
 /** Drop-target id of a column; the phone column tabs reuse it as their list key. */
@@ -50,6 +52,7 @@ export function KanbanColumn({
   mobile = false,
   entryActions,
   onEditOption,
+  onHide,
 }: KanbanColumnProps) {
   // Story 2.5 — orphan columns are visual-only; they MUST NOT register
   // a drop target. Dropping a card on an orphan would either no-op
@@ -91,6 +94,7 @@ export function KanbanColumn({
         orphan={orphan}
         onAddEntry={onAddEntry}
         onEditOption={orphan ? undefined : onEditOption}
+        onHide={orphan ? undefined : onHide}
       />
       <ol
         ref={setNodeRef}

@@ -173,6 +173,52 @@ describe('KanbanView', () => {
     expect(screen.getByText('Orphan entry')).toBeInTheDocument()
   })
 
+  it('hides a column from its header menu and shows it again from the toolbar (polish-columns)', async () => {
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeEntry('e1', 'Buy milk', { Status: 'To do' }),
+      makeEntry('e2', 'Ship feature', { Status: 'Done' }),
+    ])
+    vi.mocked(updateViewConfig).mockClear()
+    render(
+      withRouter(
+        <KanbanView collection={makeCollection()} viewBlock={makeView()} onCollectionUpdated={vi.fn()} />,
+      ),
+    )
+    await screen.findByText('Ship feature')
+    fireEvent.contextMenu(screen.getByText('Done'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Hide column' }))
+
+    await waitFor(() => expect(screen.queryByText('Ship feature')).toBeNull())
+    expect(screen.getByText('Buy milk')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(vi.mocked(updateViewConfig).mock.lastCall?.[1].hiddenOptions).toEqual([OPT_DONE.id]),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '1 hidden column' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Show Done' }))
+    expect(await screen.findByText('Ship feature')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '1 hidden column' })).toBeNull()
+    await waitFor(() =>
+      expect(vi.mocked(updateViewConfig).mock.lastCall?.[1].hiddenOptions).toEqual([]),
+    )
+  })
+
+  it('a view that hides every column still offers to show them', async () => {
+    render(
+      withRouter(
+        <KanbanView
+          collection={makeCollection()}
+          viewBlock={makeView({ groupBy: 'Status', hiddenOptions: [OPT_TODO.id, OPT_DONE.id] })}
+          onCollectionUpdated={vi.fn()}
+        />,
+      ),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '2 hidden columns' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all' }))
+    expect(await screen.findByText('To do')).toBeInTheDocument()
+    expect(screen.getByText('Done')).toBeInTheDocument()
+  })
+
   it('renders orphan bucket for a value that no longer matches any option', async () => {
     vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
       makeEntry('e1', 'Legacy', { Status: 'Old' }),
