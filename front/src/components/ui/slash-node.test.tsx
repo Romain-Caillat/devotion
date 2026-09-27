@@ -5,8 +5,8 @@ import { defaultFilter } from './inline-combobox'
 describe('slash menu — Database item', () => {
   it('is listed in the Pages group next to New sub-page and Link to page', () => {
     const pagesGroup = groups.find((g) => g.group === 'Pages')
-    const labels = pagesGroup?.items.map((i) => i.label)
-    expect(labels).toEqual(['New sub-page', 'Database', 'Link to page'])
+    const labels = pagesGroup?.items.map((i) => (typeof i.label === 'function' ? i.label() : i.label))
+    expect(labels).toEqual(['New sub-page', 'Database', 'Linked view', 'Link to page'])
   })
 
   it('dispatches devotion:create-database with the editor on select', () => {
@@ -28,7 +28,11 @@ describe('slash menu — Database item', () => {
 
 describe('slash menu — search', () => {
   const allItems = groups.flatMap(({ group, items }) =>
-    items.map((item) => ({ ...item, group })),
+    items.map((item) => ({
+      ...item,
+      group,
+      label: typeof item.label === 'function' ? item.label() : item.label,
+    })),
   )
   const search = (query: string) =>
     allItems
@@ -55,6 +59,8 @@ describe('slash menu — search', () => {
     ['synchro', 'Synced block'],
     ['modèle', 'Template button'],
     ['template', 'Template button'],
+    ['vue liée', 'Linked view'],
+    ['linked', 'Linked view'],
   ])('"%s" finds %s', (query, label) => {
     expect(search(query)).toContain(label)
   })

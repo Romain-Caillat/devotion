@@ -4,6 +4,7 @@
  * by its text.
  */
 
+import { i18n } from '@/i18n'
 import { isComputedType, type Property } from '@/lib/types'
 
 export type DiffLine = { kind: 'same' | 'added' | 'removed'; text: string }
@@ -39,6 +40,7 @@ export function contentLines(content: unknown): string[] {
     const node = raw as AnyNode
     const text = nodeText(node).trim()
     if (text) lines.push(text)
+    else if (node.type === 'linked_view') lines.push(i18n.t('linkedViews:history.placeholder'))
     else if (node.type && PLACEHOLDERS[node.type]) lines.push(PLACEHOLDERS[node.type])
   }
   return lines

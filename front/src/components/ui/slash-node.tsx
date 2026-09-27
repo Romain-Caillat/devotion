@@ -13,6 +13,7 @@ import {
   Copy as CopyIcon,
   ColumnsIcon,
   Table2 as DatabaseIcon,
+  SquareArrowOutUpRight as LinkedViewIcon,
   FileIcon,
   FileTextIcon,
   Globe as GlobeIcon,
@@ -36,6 +37,8 @@ import {
 } from 'lucide-react';
 import { type TComboboxInputElement, KEYS } from 'platejs';
 import { PlateElement } from 'platejs/react';
+
+import { i18n } from '@/i18n';
 
 import { insertDate } from '@platejs/date';
 import {
@@ -67,7 +70,9 @@ type Group = {
     onSelect: (editor: PlateEditor, value: string) => void;
     focusEditor?: boolean;
     keywords?: string[];
-    label?: string;
+    /** A function when the label is translated: read at render time,
+     *  so it follows the interface language. */
+    label?: string | (() => string);
   }[];
 };
 
@@ -91,7 +96,7 @@ function withDefaultInsert(
  * The block the page picker inserts once a page is chosen: a plain link
  * (`page_link`) or a synced block mirroring the source (`synced_block`).
  */
-export type PagePickerKind = 'page_link' | 'synced_block';
+export type PagePickerKind = 'page_link' | 'synced_block' | 'linked_view';
 
 function openPagePicker(editor: PlateEditor, kind: PagePickerKind) {
   // Delay to let the slash menu close first
@@ -136,6 +141,17 @@ export const groups: Group[] = [
             detail: { editor },
           }))
         },
+      },
+      {
+        // databases/embed-linked-views — show a database living elsewhere.
+        icon: <LinkedViewIcon />,
+        keywords: [
+          'linked view', 'linked', 'view', 'database', 'embed',
+          'vue liée', 'vue', 'liée', 'base liée', 'base', 'afficher une base',
+        ],
+        label: () => i18n.t('linkedViews:slash.label'),
+        value: 'linked_view',
+        onSelect: (editor: PlateEditor) => openPagePicker(editor, 'linked_view'),
       },
       {
         icon: <Link2Icon />,
@@ -348,22 +364,23 @@ export function SlashInputElement(
             <InlineComboboxGroup key={group}>
               <InlineComboboxGroupLabel>{group}</InlineComboboxGroupLabel>
 
-              {items.map(
-                ({ focusEditor, icon, keywords, label, value, onSelect }) => (
+              {items.map(({ focusEditor, icon, keywords, label, value, onSelect }) => {
+                const text = typeof label === 'function' ? label() : label;
+                return (
                   <InlineComboboxItem
                     key={value}
                     value={value}
                     onClick={() => onSelect(editor, value)}
-                    label={label}
+                    label={text}
                     focusEditor={focusEditor}
                     group={group}
                     keywords={keywords}
                   >
                     <div className="mr-2 text-muted-foreground">{icon}</div>
-                    {label ?? value}
+                    {text ?? value}
                   </InlineComboboxItem>
-                )
-              )}
+                );
+              })}
             </InlineComboboxGroup>
           ))}
         </InlineComboboxContent>

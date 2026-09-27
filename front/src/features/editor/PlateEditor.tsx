@@ -9,6 +9,7 @@ import { DevotionEditorKit } from './plate-editor-kit';
 import { YjsPlugin, createLiveProvider } from './CollabKit';
 import { LiveSession, type LiveMode } from './liveSession';
 import { contentSaveMode } from '@/lib/liveBody';
+import { LinkedViewPlugin } from '@/components/editor/plugins/linked-view-kit';
 import { FileScopeProvider } from '@/lib/fileUrls';
 
 /** Hint on a blank page: the slash menu is the way to every block type. */
@@ -85,6 +86,11 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
       plugins: DevotionEditorKit,
       value: initialContent && initialContent.length > 0 ? initialContent : EMPTY_VALUE,
     });
+    // databases/embed-linked-views — a pasted or duplicated linked view
+    // is copied into this page (see `linked-view-copies`).
+    useEffect(() => {
+      editor.setOption(LinkedViewPlugin, 'hostPageId', pageId)
+    }, [editor, pageId])
 
     // Set initial saved state
     useEffect(() => {

@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router'
+import { useTranslation } from 'react-i18next'
+import { Table2 } from 'lucide-react'
+import { i18n } from '@/i18n'
 import {
   createDatabase,
+  createLinkedView,
   createPage,
   getBlockGql,
   getPage,
@@ -147,6 +151,7 @@ export function PageView({
   readOnly = false,
   blockId,
 }: PageViewProps) {
+  const { t } = useTranslation('linkedViews')
   const { id: routeId } = useParams<{ id: string }>()
   const id = blockId ?? routeId
   // `location.state.focusTitle` is set by `App.handleRenamePage` so we
@@ -368,6 +373,24 @@ export function PageView({
   }, [])
 
   const handlePagePicked = useCallback((pickedPage: Block) => {
+    // databases/embed-linked-views — the picked database is shown here
+    // through a new linked view, created before its marker is inserted
+    // and saved at once (same orphan trap as a nested database).
+    if (pagePicker?.kind === 'linked_view') {
+      const editor = pagePicker.editor
+      setPagePicker(null)
+      if (!id) return
+      void createLinkedView(id, pickedPage.id)
+        .then(async (view) => {
+          editor.tf.insertNodes(
+            { type: 'linked_view', linkedViewId: view.id, children: [{ text: '' }] },
+            { select: true },
+          )
+          await editorRef.current?.flushSave()
+        })
+        .catch((err) => toastError(errorMessage(err, i18n.t('linkedViews:toast.createFailed'))))
+      return
+    }
     if (pagePicker?.editor) {
       pagePicker.editor.tf.insertNodes(
         pagePicker.kind === 'synced_block'
@@ -377,7 +400,7 @@ export function PageView({
       )
     }
     setPagePicker(null)
-  }, [pagePicker])
+  }, [pagePicker, id])
 
   // Listen for page navigation from page_link blocks
   useEffect(() => {
@@ -451,12 +474,26 @@ export function PageView({
   return (
     <div className="flex-1 overflow-y-auto px-4 py-8 max-md:pb-24 md:px-24 md:py-12">
       {pagePicker && (
-        <PagePicker
-          pages={pages}
-          position={pagePicker.position}
-          onSelect={handlePagePicked}
-          onClose={() => setPagePicker(null)}
-        />
+        pagePicker.kind === 'linked_view' ? (
+          <PagePicker
+            // Readable databases only: the tree lists nested ones too.
+            pages={pages.filter((p) => p.type === 'collection')}
+            position={pagePicker.position}
+            onSelect={handlePagePicked}
+            onClose={() => setPagePicker(null)}
+            placeholder={t('picker.placeholder')}
+            emptyLabel={t('picker.empty')}
+            untitledLabel={t('picker.untitled')}
+            icon={<Table2 size={14} className="shrink-0 text-muted-foreground" />}
+          />
+        ) : (
+          <PagePicker
+            pages={pages}
+            position={pagePicker.position}
+            onSelect={handlePagePicked}
+            onClose={() => setPagePicker(null)}
+          />
+        )
       )}
       <div className={pageWidth === 'normal' ? 'mx-auto max-w-[720px]' : 'w-full'}>
         {id && onSelectPage && (

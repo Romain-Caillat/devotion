@@ -39,6 +39,7 @@ import { TocKit } from '@/components/editor/plugins/toc-kit';
 import { ToggleKit } from '@/components/editor/plugins/toggle-kit';
 import { PageLinkKit } from '@/components/editor/plugins/page-link-kit';
 import { DatabaseViewKit } from '@/components/editor/plugins/database-view-kit';
+import { LinkedViewKit } from '@/components/editor/plugins/linked-view-kit';
 import { CollabKit } from '@/features/editor/CollabKit';
 
 export const DevotionEditorKit = [
@@ -60,6 +61,7 @@ export const DevotionEditorKit = [
   ...BookmarkKit,
   ...PageLinkKit,
   ...DatabaseViewKit,
+  ...LinkedViewKit,
   ...LinkKit,
 
   // Inline elements
