@@ -576,6 +576,40 @@ profond ouvre la bonne page.
 
 **Origine** — `epics.md` Story 10.4
 
+### `platform/unify-item-menus` · doing
+
+**Pourquoi** — Les actions d'un élément s'ouvrent de cinq façons
+différentes selon l'écran : bouton « … », clic droit, survol seul,
+appui long maison, ou rien du tout. Sur téléphone, beaucoup sont
+inaccessibles. Plusieurs bandeaux débordent (barre de défilement
+visible, onglets coupés).
+
+**Périmètre** — Une seule règle : clic droit sur ordinateur, appui long
+sur téléphone, Maj+F10 ou touche Menu au clavier. Un menu d'entrée
+partagé (Ouvrir, Dupliquer, Supprimer) sur les lignes, cartes,
+événements, barres de frise, agenda. Menus sur les en-têtes de
+colonne, favoris et récents, corbeille, widgets, commentaires, blocs
+de l'éditeur, listes des réglages. Actions de survol visibles sur
+écran tactile. Débordements : trait d'onglet dans le modèle commun,
+barre d'outils de base mise en commun, bandeaux mobiles, fil d'Ariane,
+en-têtes. Le « … » du haut de page reste (le titre est du texte
+modifiable).
+
+**Étapes** — Brique commune du menu et correction des onglets · quatre
+familles en parallèle (menu d'entrée ; en-têtes, listes et widgets ;
+éditeur ; débordements et survol) · intégration, tests, vérification
+navigateur ordinateur et téléphone.
+
+**Fini quand** — Aucun menu d'élément ne dépend d'un « … » ni du
+survol, chaque menu s'ouvre au clic droit, à l'appui long et au
+clavier, et aucun bandeau n'affiche de barre de défilement parasite.
+
+**Risques** — Conflit entre appui long et glisser (Kanban,
+arborescence, blocs) ; cellules modifiables ; menu natif du texte
+perdu ; bulle iOS de sélection.
+
+---
+
 ### `platform/gather-settings` · doing
 
 ✅ Livré le 27 septembre 2026 : un seul écran « Settings » qui défile,
