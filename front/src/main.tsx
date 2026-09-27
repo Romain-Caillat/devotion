@@ -7,6 +7,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { graphqlClient } from '@/lib/graphql'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { AuthProvider } from '@/lib/auth'
+import { initI18n } from '@/i18n'
 
 // Apply dark mode based on OS preference
 function applyTheme() {
@@ -32,6 +33,11 @@ window.addEventListener('unhandledrejection', (event) => {
 
 const rootEl = document.getElementById('root')
 if (!rootEl) throw new Error('Root element #root not found in DOM')
+
+// platform/translate-the-interface — render once the detected language's
+// texts are loaded: no Suspense boundary, no flash of the wrong language.
+// If they fail to load, render anyway (keys beat a blank screen).
+await initI18n().catch((err: unknown) => console.error('i18n init failed', err))
 
 createRoot(rootEl).render(
   <StrictMode>

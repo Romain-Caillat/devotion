@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import {
   collectDeviceSignInRequest,
   createDeviceSignInRequest,
@@ -39,6 +40,7 @@ export function AskDeviceSignIn({
   onBack: () => void
   onSignedIn?: () => void
 }) {
+  const { t } = useTranslation('auth')
   const navigate = useNavigate()
   const { adoptSession } = useAuth()
   const [email, setEmail] = useState('')
@@ -104,14 +106,14 @@ export function AskDeviceSignIn({
     e.preventDefault()
     setError(null)
     if (!email.trim()) {
-      setError('Enter the email of your account.')
+      setError(t('askDevice.emailRequired'))
       return
     }
     setBusy(true)
     try {
       setStep({ kind: 'waiting', request: await createDeviceSignInRequest(email.trim()) })
     } catch (err) {
-      setError(tooManyAttemptsMessage(err) ?? 'Could not send the request. Check the connection and try again.')
+      setError(tooManyAttemptsMessage(err) ?? t('askDevice.sendFailed'))
     } finally {
       setBusy(false)
     }
@@ -124,16 +126,13 @@ export function AskDeviceSignIn({
       aria-busy={busy}
       noValidate
     >
-      <h1 className="text-2xl font-bold">Ask a trusted device</h1>
+      <h1 className="text-2xl font-bold">{t('askDevice.title')}</h1>
 
       {step.kind === 'email' && (
         <>
-          <p className="text-sm text-muted-foreground">
-            A phone or computer where you are already signed in to Devotion can let this device
-            in. Keep Devotion open on it.
-          </p>
+          <p className="text-sm text-muted-foreground">{t('askDevice.intro')}</p>
           <label className="flex flex-col gap-1 text-sm">
-            <span>Email of your account</span>
+            <span>{t('askDevice.emailLabel')}</span>
             <input
               type="email"
               name="email"
@@ -145,43 +144,40 @@ export function AskDeviceSignIn({
             />
           </label>
           <button type="submit" disabled={busy} className={primaryClass}>
-            {busy ? 'Sending…' : 'Send the request'}
+            {busy ? t('askDevice.sending') : t('askDevice.send')}
           </button>
         </>
       )}
 
       {step.kind === 'waiting' && (
         <div className="flex flex-col items-center gap-3 text-center" data-testid="device-request-waiting">
-          <p className="text-sm text-muted-foreground">
-            On your other device, type this number to let this one in:
-          </p>
+          <p className="text-sm text-muted-foreground">{t('askDevice.typeThisNumber')}</p>
           <p
             className="font-mono text-6xl font-bold tracking-widest"
-            aria-label={`Number ${step.request.matchNumber}`}
+            aria-label={t('askDevice.numberLabel', { number: step.request.matchNumber })}
           >
             {step.request.matchNumber}
           </p>
           <p className="text-sm text-muted-foreground" role="status">
-            Waiting for approval…
+            {t('askDevice.waiting')}
           </p>
         </div>
       )}
 
       {step.kind === 'closed' && (
         <p className="text-sm" role="status">
-          This request is over: it was declined, it expired, or no device could answer it. You
-          can send a new one.
+          {t('askDevice.closed')}
         </p>
       )}
 
       {step.kind === 'closed' && (
         <button type="button" className={primaryClass} onClick={() => setStep({ kind: 'email' })}>
-          Send a new request
+          {t('askDevice.sendNew')}
         </button>
       )}
 
       <button type="button" onClick={onBack} className={linkClass}>
-        Back to sign in
+        {t('askDevice.backToSignIn')}
       </button>
 
       <div

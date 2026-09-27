@@ -1,0 +1,26 @@
+{
+  "actions": {
+    "add": "Ajouter",
+    "back": "Retour",
+    "cancel": "Annuler",
+    "close": "Fermer",
+    "confirm": "Confirmer",
+    "delete": "Supprimer",
+    "duplicate": "Dupliquer",
+    "edit": "Modifier",
+    "open": "Ouvrir",
+    "remove": "Retirer",
+    "rename": "Renommer",
+    "retry": "Réessayer",
+    "save": "Enregistrer"
+  },
+  "status": {
+    "loading": "Chargement…",
+    "saving": "Enregistrement…"
+  },
+  "untitled": "Sans titre",
+  "language": {
+    "label": "Langue",
+    "hint": "Mémorisée sur cet appareil."
+  }
+}

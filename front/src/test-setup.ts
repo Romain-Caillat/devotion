@@ -1,5 +1,11 @@
 import { afterEach } from 'vitest'
 import '@testing-library/jest-dom/vitest'
+import { i18n, initI18n } from './i18n'
+
+// platform/translate-the-interface — tests run in English (the text
+// existing tests query by); a test that checks French switches to it
+// and is put back afterwards.
+await initI18n('en')
 
 // Polyfill ResizeObserver for jsdom (required by cmdk)
 if (typeof globalThis.ResizeObserver === 'undefined') {
@@ -39,6 +45,7 @@ if (typeof globalThis.localStorage?.getItem !== 'function') {
 afterEach(async () => {
   const { resetSaveQueueForTests } = await import('./lib/saveQueue')
   resetSaveQueueForTests()
+  if (i18n.language !== 'en') await i18n.changeLanguage('en')
   try {
     localStorage.clear()
   } catch {

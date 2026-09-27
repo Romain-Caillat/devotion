@@ -510,6 +510,19 @@ Client-side aggregation reduces over JS doubles. Sums approaching
   editor's block grip and table row grip open their menu on long
   press, because the editor's drag-and-drop is mouse-only; moving the
   finger cancels the hold.
+- **No UI text in code.** Every word a person reads (labels, aria
+  labels, placeholders, toasts, errors) comes from `t()` with a key in
+  both `front/src/i18n/locales/fr/<ns>.json` and `en/<ns>.json`; French
+  is the typed reference, a parity test guards English. Keys are
+  `ns:componentOrScreen.element`; one namespace per zone; `common` for
+  shared verbs. Plurals use `_one`/`_other`, plus `_many` in French
+  (without it i18next prints the raw key for large counts). Whole
+  sentences with `{{vars}}`, never concatenation. Dates, numbers and
+  money only through `lib/format.ts` (no `Intl`/`toLocale*`/`'fr-FR'`/
+  `date-fns/locale` in features). Server errors are shown by code via
+  `apiErrorMessage(err, ns)`; the server's English message is logs-only.
+  Tests run in English. The language choice is per device
+  (localStorage), not per account.
 
 ---
 
@@ -533,8 +546,6 @@ Cross-cutting work consciously postponed, with the reason. These are
   unbounded.
 - **Encryption tiers** — `encryption_tier` is a hint column, read by
   nothing. The 4-tier model does not exist yet.
-- **i18n** — French is hardcoded in places (`'fr-FR'` number
-  formatting, some copy). Aligns when an i18n provider lands.
 - **Accessibility auditing** — no axe-core in the suite. Adding the
   dependency and retrofitting the existing test files is
   cross-cutting work.
