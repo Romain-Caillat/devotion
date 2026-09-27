@@ -1,1 +1,18 @@
-{}
+{
+  "palette": {
+    "ariaLabel": "Rechercher des pages",
+    "placeholder": "Rechercher des pages…",
+    "searching": "Recherche…",
+    "noMatch": "Aucune page ne correspond à « {{query}} »",
+    "startTyping": "Tapez pour rechercher des pages…",
+    "createHeading": "Créer",
+    "createKeywords": "nouv,créer,creer",
+    "newPage": "Nouvelle page",
+    "newDatabase": "Nouvelle base de données",
+    "newDashboard": "Nouveau tableau de bord",
+    "recentHeading": "Récents",
+    "results_one": "{{count}} résultat",
+    "results_many": "{{count}} résultats",
+    "results_other": "{{count}} résultats"
+  }
+}
