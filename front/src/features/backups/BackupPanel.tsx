@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, CloudCheck, CloudOff } from 'lucide-react'
 import { getBackupStatus, type BackupStatus } from '@/lib/api'
-import { errorMessage } from '@/lib/utils'
+import { useTranslation } from 'react-i18next'
+import { apiErrorMessage } from '@/lib/errorMessages'
 import { describeBackup, TONE_CLASS } from './BackupStatusIndicator'
 
 const REFRESH_MS = 60 * 1000
 
 /** Settings section with the full backup state reported by the server. */
 export function BackupPanel() {
+  const { t } = useTranslation('backups')
   const [status, setStatus] = useState<BackupStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -20,14 +22,14 @@ export function BackupPanel() {
           setStatus(s)
           setError(null)
         })
-        .catch((e) => !cancelled && setError(errorMessage(e, 'Could not read the backup status')))
+        .catch((e) => !cancelled && setError(apiErrorMessage(e, 'backups') ?? t('panel.loadFailed')))
     load()
     const timer = setInterval(load, REFRESH_MS)
     return () => {
       cancelled = true
       clearInterval(timer)
     }
-  }, [])
+  }, [t])
 
   const described = status ? describeBackup(status) : null
   const Icon = described?.tone === 'ok' ? CloudCheck : described?.tone === 'error' ? AlertTriangle : CloudOff
@@ -35,8 +37,7 @@ export function BackupPanel() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        The server makes an encrypted backup of all your data on a schedule. Archives are written to
-        the folder set by DEVOTION_BACKUP_HOST_DIR on the server.
+        {t('panel.intro')}
       </p>
       {status && described && (
         <div role="status" data-testid="backup-panel" data-tone={described.tone} className="space-y-1">
@@ -47,9 +48,11 @@ export function BackupPanel() {
           <p className="text-sm text-muted-foreground">{described.detail}</p>
           {status.configured && (
             <p className="text-xs text-muted-foreground">
-              {status.archiveCount} backup{status.archiveCount === 1 ? '' : 's'} on disk, the latest{' '}
-              {status.keep} kept, one every {status.intervalHours} hour
-              {status.intervalHours === 1 ? '' : 's'}.
+              {t('panel.schedule', {
+                archives: t('panel.archives', { count: status.archiveCount }),
+                kept: status.keep,
+                every: t('panel.every', { count: status.intervalHours }),
+              })}
             </p>
           )}
         </div>

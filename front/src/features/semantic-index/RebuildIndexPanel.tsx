@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
   getSemanticIndexStatus,
   rebuildSemanticIndex,
   type SemanticIndexStatus,
 } from '@/lib/api'
-import { errorMessage } from '@/lib/utils'
+import { apiErrorMessage } from '@/lib/errorMessages'
+import { formatDateTime } from '@/lib/format'
 
 const POLL_MS = 1000
 
@@ -16,6 +18,7 @@ const POLL_MS = 1000
  * app stays usable while it runs.
  */
 export function RebuildIndexPanel() {
+  const { t } = useTranslation('semanticIndex')
   const [status, setStatus] = useState<SemanticIndexStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -25,11 +28,11 @@ export function RebuildIndexPanel() {
     let cancelled = false
     getSemanticIndexStatus()
       .then((s) => !cancelled && setStatus(s))
-      .catch((e) => !cancelled && setError(errorMessage(e, 'Could not read the index status')))
+      .catch((e) => !cancelled && setError(apiErrorMessage(e, 'semanticIndex') ?? t('panel.statusFailed')))
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [t])
 
   // Follow a running rebuild while mounted: one read per tick, the
   // next tick scheduled by the status it returns.
@@ -39,20 +42,20 @@ export function RebuildIndexPanel() {
     const timer = setTimeout(() => {
       getSemanticIndexStatus()
         .then((s) => !cancelled && setStatus(s))
-        .catch((e) => !cancelled && setError(errorMessage(e, 'Could not read the progress')))
+        .catch((e) => !cancelled && setError(apiErrorMessage(e, 'semanticIndex') ?? t('panel.progressFailed')))
     }, POLL_MS)
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [running, status])
+  }, [running, status, t])
 
   async function start() {
     setError(null)
     try {
       setStatus(await rebuildSemanticIndex())
     } catch (e) {
-      setError(errorMessage(e, 'Could not start the rebuild'))
+      setError(apiErrorMessage(e, 'semanticIndex') ?? t('panel.startFailed'))
     }
   }
 
@@ -62,8 +65,7 @@ export function RebuildIndexPanel() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        The index that finds dates, amounts and statuses across all your databases is recomputed
-        from your data. Nothing is lost, and you can keep working while it runs.
+        {t('panel.intro')}
       </p>
       {running && (
         <div className="space-y-1" role="status" aria-live="polite">
@@ -73,18 +75,18 @@ export function RebuildIndexPanel() {
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent}
-            aria-label="Rebuild progress"
+            aria-label={t('panel.progressLabel')}
           >
             <div className="h-full bg-primary transition-all" style={{ width: `${percent}%` }} />
           </div>
-          <p className="text-xs text-muted-foreground">Rebuilding… {percent}%</p>
+          <p className="text-xs text-muted-foreground">{t('panel.progress', { percent })}</p>
         </div>
       )}
       {!running && finished && (
         <p role="status" className={`text-sm ${status.failed ? 'text-destructive' : 'text-muted-foreground'}`}>
           {status.failed
-            ? 'The last rebuild failed. Check the server logs, then try again.'
-            : `Last rebuilt ${new Date(status.finishedAt as string).toLocaleString('en')}.`}
+            ? t('panel.failed')
+            : t('panel.lastRebuilt', { when: formatDateTime(status.finishedAt as string) })}
         </p>
       )}
       {error && (
@@ -93,7 +95,7 @@ export function RebuildIndexPanel() {
         </p>
       )}
       <Button size="sm" onClick={() => void start()} disabled={running}>
-        {running ? 'Rebuilding…' : 'Rebuild'}
+        {running ? t('panel.rebuilding') : t('panel.rebuild')}
       </Button>
     </div>
   )

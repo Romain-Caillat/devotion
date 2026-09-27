@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAppPassword, listAppPasswords, revokeAppPassword } from '@/lib/api'
 import { CalendarAppsPanel } from './CalendarAppsPanel'
 
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ApiError: (await importOriginal<typeof import('@/lib/api')>()).ApiError,
   listAppPasswords: vi.fn(),
   createAppPassword: vi.fn(),
   revokeAppPassword: vi.fn(),

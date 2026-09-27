@@ -1,1 +1,14 @@
-{}
+{
+  "panel": {
+    "intro": "The index that finds dates, amounts and statuses across all your databases is recomputed from your data. Nothing is lost, and you can keep working while it runs.",
+    "statusFailed": "Could not read the index status",
+    "progressFailed": "Could not read the progress",
+    "startFailed": "Could not start the rebuild",
+    "progressLabel": "Rebuild progress",
+    "progress": "Rebuilding… {{percent}}%",
+    "failed": "The last rebuild failed. Check the server logs, then try again.",
+    "lastRebuilt": "Last rebuilt {{when}}.",
+    "rebuild": "Rebuild",
+    "rebuilding": "Rebuilding…"
+  }
+}

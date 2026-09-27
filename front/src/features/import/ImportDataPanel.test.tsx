@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { previewImport, runImport, type ImportPreview } from '@/lib/api'
 import { ImportDataPanel } from './ImportDataPanel'
 
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ApiError: (await importOriginal<typeof import('@/lib/api')>()).ApiError,
   previewImport: vi.fn(),
   runImport: vi.fn(),
 }))

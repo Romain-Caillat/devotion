@@ -4,7 +4,10 @@ import { getBackupStatus, type BackupStatus } from '@/lib/api'
 import { BackupPanel } from './BackupPanel'
 import { BackupStatusIndicator } from './BackupStatusIndicator'
 
-vi.mock('@/lib/api', () => ({ getBackupStatus: vi.fn() }))
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ApiError: (await importOriginal<typeof import('@/lib/api')>()).ApiError,
+  getBackupStatus: vi.fn(),
+}))
 
 const off: BackupStatus = {
   configured: false,
@@ -46,7 +49,7 @@ describe('BackupPanel', () => {
   it('says when the status cannot be read', async () => {
     vi.mocked(getBackupStatus).mockRejectedValue(new Error('offline'))
     render(<BackupPanel />)
-    expect(await screen.findByRole('alert')).toHaveTextContent('offline')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not read the backup status')
   })
 })
 

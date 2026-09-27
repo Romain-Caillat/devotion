@@ -1,1 +1,27 @@
-{}
+{
+  "panel": {
+    "intro": "Le serveur fait régulièrement une sauvegarde chiffrée de toutes vos données. Les archives sont écrites dans le dossier indiqué par DEVOTION_BACKUP_HOST_DIR sur le serveur.",
+    "loadFailed": "Impossible de lire l'état des sauvegardes.",
+    "schedule": "{{archives}} sur le disque, les {{kept}} plus récentes conservées, {{every}}.",
+    "archives_one": "{{count}} sauvegarde",
+    "archives_many": "{{count}} sauvegardes",
+    "archives_other": "{{count}} sauvegardes",
+    "every_one": "une toutes les heures",
+    "every_many": "une toutes les {{count}} heures",
+    "every_other": "une toutes les {{count}} heures"
+  },
+  "status": {
+    "off": "Sauvegardes désactivées",
+    "offDetail": "Rien n'est sauvegardé. Réglez DEVOTION_BACKUP_PASSPHRASE sur le serveur.",
+    "failed": "Échec de la sauvegarde",
+    "failedDetail": "{{error}} — dernière sauvegarde réussie {{when}}.",
+    "none": "Pas encore de sauvegarde",
+    "noneDetail": "La première sauvegarde a lieu peu après le démarrage du serveur.",
+    "stale": "Dernière sauvegarde {{when}}",
+    "staleDetail": "Les sauvegardes ne tournent plus. Consultez les journaux du serveur.",
+    "ok": "Sauvegardé {{when}}",
+    "okDetail_one": "{{count}} sauvegarde conservée.",
+    "okDetail_many": "{{count}} sauvegardes conservées.",
+    "okDetail_other": "{{count}} sauvegardes conservées."
+  }
+}

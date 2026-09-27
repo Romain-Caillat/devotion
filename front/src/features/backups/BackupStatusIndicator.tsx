@@ -1,59 +1,54 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, CloudCheck, CloudOff } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
 import { getBackupStatus, type BackupStatus } from '@/lib/api'
+import { formatRelativeTime } from '@/lib/format'
 
 const REFRESH_MS = 5 * 60 * 1000
-// English like the rest of the UI until platform/translate-the-interface lands.
-const RELATIVE_FORMAT = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
-
-function ago(iso: string, now: number): string {
-  const diffMs = Date.parse(iso) - now
-  const hours = diffMs / 3_600_000
-  if (Math.abs(hours) < 1) return RELATIVE_FORMAT.format(Math.round(diffMs / 60_000), 'minute')
-  if (Math.abs(hours) < 48) return RELATIVE_FORMAT.format(Math.round(hours), 'hour')
-  return RELATIVE_FORMAT.format(Math.round(hours / 24), 'day')
-}
 
 type Tone = 'ok' | 'warn' | 'error'
 
-/** What the sidebar says about backups, from the server's last runs. */
+/**
+ * What the sidebar says about backups, from the server's last runs, in
+ * the language on screen (read at call time: call it while rendering).
+ * `lastError` is the server's own report and is shown as it comes.
+ */
 export function describeBackup(
   status: BackupStatus,
   now = Date.now(),
 ): { tone: Tone; label: string; detail: string } {
+  const t = i18n.getFixedT(null, 'backups')
+  const ago = (iso: string) => formatRelativeTime(iso, now)
   if (!status.configured) {
-    return {
-      tone: 'warn',
-      label: 'Backups off',
-      detail: 'Nothing is being backed up. Set DEVOTION_BACKUP_PASSPHRASE on the server.',
-    }
+    return { tone: 'warn', label: t('status.off'), detail: t('status.offDetail') }
   }
   const success = status.lastSuccessAt ? Date.parse(status.lastSuccessAt) : null
   const attempt = status.lastAttemptAt ? Date.parse(status.lastAttemptAt) : null
   if (status.lastError && attempt !== null && (success === null || attempt > success)) {
     return {
       tone: 'error',
-      label: 'Backup failed',
+      label: t('status.failed'),
       detail: status.lastSuccessAt
-        ? `${status.lastError} — last good backup ${ago(status.lastSuccessAt, now)}.`
+        ? t('status.failedDetail', { error: status.lastError, when: ago(status.lastSuccessAt) })
         : status.lastError,
     }
   }
   if (success === null || !status.lastSuccessAt) {
-    return { tone: 'warn', label: 'No backup yet', detail: 'The first backup runs shortly after the server starts.' }
+    return { tone: 'warn', label: t('status.none'), detail: t('status.noneDetail') }
   }
   const staleAfterMs = status.intervalHours * 2 * 3_600_000
   if (now - success > staleAfterMs) {
     return {
       tone: 'warn',
-      label: `Last backup ${ago(status.lastSuccessAt, now)}`,
-      detail: 'Backups have stopped running. Check the server logs.',
+      label: t('status.stale', { when: ago(status.lastSuccessAt) }),
+      detail: t('status.staleDetail'),
     }
   }
   return {
     tone: 'ok',
-    label: `Backed up ${ago(status.lastSuccessAt, now)}`,
-    detail: `${status.archiveCount} backup${status.archiveCount === 1 ? '' : 's'} kept.`,
+    label: t('status.ok', { when: ago(status.lastSuccessAt) }),
+    detail: t('status.okDetail', { count: status.archiveCount }),
   }
 }
 
@@ -69,6 +64,8 @@ export const TONE_CLASS: Record<Tone, string> = {
  * needs attention (the full state lives in Settings).
  */
 export function BackupStatusIndicator({ onlyProblems = false }: { onlyProblems?: boolean }) {
+  // Re-render on a language change: describeBackup reads it.
+  useTranslation('backups')
   const [status, setStatus] = useState<BackupStatus | null>(null)
 
   useEffect(() => {
