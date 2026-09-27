@@ -168,7 +168,10 @@ async fn a_notion_export_arrives_navigable_owned_and_with_usable_databases() {
     assert_eq!(report.created.entries, 4);
     assert_eq!(report.created.files, 1);
     assert!(
-        report.problems.iter().any(|p| p.message.contains("Estimate") && p.message.contains("soon")),
+        // Reported by code, with what the screen needs to say it.
+        report.problems.iter().any(|p| p.code == "IMPORT_CELL_NOT_A_NUMBER"
+            && p.params["column"] == "Estimate"
+            && p.params["value"] == "soon"),
         "the bad cell is reported: {:?}",
         report.problems
     );
@@ -273,7 +276,7 @@ async fn a_trashed_import_is_left_in_the_trash_and_a_deleted_one_comes_back() {
     sqlx::query("UPDATE blocks SET alive = false WHERE id = $1").bind(journal).execute(&pool).await.unwrap();
     let again = import(&pool, &graph, me, "journal.zip", &export, ImportOptions::default()).await;
     assert_eq!(again.created.pages, 0, "no duplicate of a trashed page");
-    assert!(again.problems.iter().any(|p| p.message.contains("trash")), "{:?}", again.problems);
+    assert!(again.problems.iter().any(|p| p.code == "IMPORT_IN_TRASH"), "{:?}", again.problems);
 
     sqlx::query("DELETE FROM blocks WHERE id = $1").bind(journal).execute(&pool).await.unwrap();
     let back = import(&pool, &graph, me, "journal.zip", &export, ImportOptions::default()).await;

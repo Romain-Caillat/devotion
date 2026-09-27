@@ -1124,10 +1124,10 @@ pub async fn duplicate_page(
     // single source of truth for nesting — not the Plate body — so
     // `services/` needs no knowledge of the editor's node types.
     if blocks::has_alive_child_of_type(pool, id, "collection").await? {
-        return Err(AppError::ValidationError(
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_DUPLICATE_HAS_DATABASE",
             "Cannot duplicate a page that contains a database yet: the copy would share \
-             the original's database instead of getting its own"
-                .into(),
+             the original's database instead of getting its own",
         ));
     }
     let mut new_props = original.properties.clone();

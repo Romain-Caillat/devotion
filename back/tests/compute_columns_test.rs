@@ -361,7 +361,7 @@ async fn circular_formulas_are_refused_when_edited() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
-    assert_eq!(body["error"]["code"], "VALIDATION_ERROR");
+    assert_eq!(body["error"]["code"], "VALIDATION_ERROR_FORMULA_CYCLE");
 }
 
 #[tokio::test]

@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+use crate::error::Refusal;
+
 /// Rows read from one file. Beyond this the file is cut and the import
 /// says so: a database that large is not a table someone keeps by hand.
 pub const MAX_ROWS: usize = 20_000;
@@ -71,7 +73,7 @@ pub struct Table {
 
 /// Read a CSV file. Tolerates a byte-order mark, ragged rows and a
 /// semicolon separator (what spreadsheets write in French locales).
-pub fn parse_csv(bytes: &[u8]) -> Result<Table, String> {
+pub fn parse_csv(bytes: &[u8]) -> Result<Table, Refusal> {
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     let text = String::from_utf8_lossy(bytes);
     let first_line = text.lines().next().unwrap_or("");
@@ -87,15 +89,15 @@ pub fn parse_csv(bytes: &[u8]) -> Result<Table, String> {
         .from_reader(text.as_bytes());
     let mut records = reader.records();
     let headers: Vec<String> = match records.next() {
-        Some(r) => r.map_err(|e| format!("unreadable CSV: {e}"))?.iter().map(|h| h.trim().to_string()).collect(),
-        None => return Err("the file is empty".into()),
+        Some(r) => r.map_err(unreadable_csv)?.iter().map(|h| h.trim().to_string()).collect(),
+        None => return Err(Refusal::new("IMPORT_CSV_EMPTY", "the file is empty")),
     };
     if headers.iter().all(String::is_empty) {
-        return Err("the first line holds no column names".into());
+        return Err(Refusal::new("IMPORT_CSV_NO_HEADERS", "the first line holds no column names"));
     }
     let mut table = Table { headers, ..Table::default() };
     for record in records {
-        let record = record.map_err(|e| format!("unreadable CSV: {e}"))?;
+        let record = record.map_err(unreadable_csv)?;
         if record.iter().all(|c| c.trim().is_empty()) {
             continue;
         }
@@ -151,21 +153,31 @@ pub fn infer<'a>(values: impl IntoIterator<Item = &'a str>, is_file: impl Fn(&st
 /// Convert one cell to the stored value for `ty`. `Ok(None)` is an
 /// empty cell; `Err` says why the cell cannot become that type.
 /// `File` cells are resolved by the service (they need an upload).
-pub fn convert(ty: ColumnType, raw: &str) -> Result<Option<Value>, String> {
+fn unreadable_csv(e: csv::Error) -> Refusal {
+    Refusal::new("IMPORT_CSV_UNREADABLE", format!("unreadable CSV: {e}"))
+}
+
+pub fn convert(ty: ColumnType, raw: &str) -> Result<Option<Value>, Refusal> {
     let raw = raw.trim();
     if raw.is_empty() {
         return Ok(None);
     }
     match ty {
         ColumnType::Text | ColumnType::Select => Ok(Some(json!(raw))),
-        ColumnType::Number => parse_number(raw).map(Some).ok_or_else(|| format!("'{raw}' is not a number")),
-        ColumnType::Date => parse_date(raw).map(|d| Some(json!(d))).ok_or_else(|| format!("'{raw}' is not a date")),
-        ColumnType::Boolean => parse_bool(raw).map(|b| Some(json!(b))).ok_or_else(|| format!("'{raw}' is not yes or no")),
+        ColumnType::Number => parse_number(raw).map(Some).ok_or_else(|| {
+            Refusal::new("IMPORT_CELL_NOT_A_NUMBER", format!("'{raw}' is not a number")).with("value", raw)
+        }),
+        ColumnType::Date => parse_date(raw).map(|d| Some(json!(d))).ok_or_else(|| {
+            Refusal::new("IMPORT_CELL_NOT_A_DATE", format!("'{raw}' is not a date")).with("value", raw)
+        }),
+        ColumnType::Boolean => parse_bool(raw).map(|b| Some(json!(b))).ok_or_else(|| {
+            Refusal::new("IMPORT_CELL_NOT_A_BOOLEAN", format!("'{raw}' is not yes or no")).with("value", raw)
+        }),
         ColumnType::MultiSelect => {
             let items = split_multi(raw);
             Ok((!items.is_empty()).then(|| json!(items)))
         }
-        ColumnType::File => Err("file cells are resolved by the import".into()),
+        ColumnType::File => Err(Refusal::new("IMPORT_CELL_INVALID", "file cells are resolved by the import")),
     }
 }
 
@@ -351,7 +363,8 @@ mod tests {
 
     #[test]
     fn a_cell_that_does_not_fit_its_column_says_why() {
-        assert!(convert(ColumnType::Number, "twelve").unwrap_err().contains("twelve"));
+        let err = convert(ColumnType::Number, "twelve").unwrap_err();
+        assert_eq!((err.code, err.params["value"].as_str()), ("IMPORT_CELL_NOT_A_NUMBER", Some("twelve")));
         assert_eq!(convert(ColumnType::Number, "  ").unwrap(), None);
     }
 

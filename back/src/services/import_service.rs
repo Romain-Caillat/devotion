@@ -38,13 +38,13 @@ use std::sync::{Arc, Mutex};
 
 use devotion_shared::models::property::{Property, PropertyType, SelectOption};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, json};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::db::{blocks, files, imports};
-use crate::error::AppError;
+use crate::error::{AppError, Refusal};
 use crate::services::import_markdown::{self, Links, Target};
 use crate::services::import_source::{self, Format, Source, TempFile};
 use crate::services::import_table::{self, ColumnType, Table};
@@ -101,7 +101,25 @@ pub struct ColumnOption {
 pub struct Problem {
     /// Where in the source (a file path, or `path › row`).
     pub path: String,
+    /// polish-errors-lang — what happened, as a stable code the screen
+    /// translates (`IMPORT_*`), with the values its text needs. A
+    /// problem caused by a refusal from elsewhere (a column the database
+    /// refused) carries that refusal's code as `reasonCode`.
+    pub code: &'static str,
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub params: Map<String, Value>,
+    /// The same in English, for logs and support.
     pub message: String,
+}
+
+/// A problem caused by a refusal: `code`, with the refusal's own code
+/// and values as the reason.
+fn because(code: &'static str, what: &str, err: &Refusal) -> Refusal {
+    let mut r = Refusal::new(code, format!("{what}: {}", err.message)).with("reasonCode", err.code);
+    for (k, v) in &err.params {
+        r.params.entry(k.clone()).or_insert_with(|| v.clone());
+    }
+    r
 }
 
 #[derive(Debug, Serialize)]
@@ -344,8 +362,8 @@ fn classify_href(base: &str, href: &str) -> Href {
 }
 
 impl Plan {
-    fn problem(&mut self, path: impl Into<String>, message: impl Into<String>) {
-        self.problems.push(Problem { path: path.into(), message: message.into() });
+    fn problem(&mut self, path: impl Into<String>, r: Refusal) {
+        self.problems.push(Problem { path: path.into(), code: r.code, params: r.params, message: r.message });
     }
 
     fn push_doc(&mut self, doc: Doc) -> usize {
@@ -415,20 +433,29 @@ pub fn build_plan(src: &mut Source, options: &ImportOptions) -> Result<Plan, App
         let read = src.read(i, import_source::MAX_TEXT_BYTES)?;
         text_total += read.as_ref().map_or(0, Vec::len);
         if text_total > MAX_TEXT_TOTAL {
-            return Err(AppError::ValidationError(
-                "The import is too large: its pages and tables exceed 256 MB of text; import it in parts".into(),
+            return Err(AppError::refused(
+                "IMPORT_TOO_LARGE_TEXT",
+                "The import is too large: its pages and tables exceed 256 MB of text; import it in parts",
             ));
         }
         match read {
-            None => plan.problem(&path, "Larger than 10 MB: not imported"),
+            None => plan.problem(&path, Refusal::new("IMPORT_FILE_TOO_LARGE", "Larger than 10 MB: not imported").with("maxMb", 10)),
             Some(bytes) if e == "csv" => match import_table::parse_csv(&bytes) {
                 Ok(t) => {
                     if t.truncated > 0 {
-                        plan.problem(&path, format!("Only the first {} rows were read; {} more were left out", import_table::MAX_ROWS, t.truncated));
+                        plan.problem(
+                            &path,
+                            Refusal::new(
+                                "IMPORT_ROWS_TRUNCATED",
+                                format!("Only the first {} rows were read; {} more were left out", import_table::MAX_ROWS, t.truncated),
+                            )
+                            .with("max", import_table::MAX_ROWS)
+                            .with("count", t.truncated),
+                        );
                     }
                     csvs.insert(i, t);
                 }
-                Err(e) => plan.problem(&path, format!("Not imported: {e}")),
+                Err(e) => plan.problem(&path, because("IMPORT_NOT_IMPORTED", "Not imported", &e)),
             },
             Some(bytes) => {
                 let text = String::from_utf8_lossy(&bytes);
@@ -500,7 +527,13 @@ pub fn build_plan(src: &mut Source, options: &ImportOptions) -> Result<Plan, App
     }
     for i in clashes {
         let path = plan.docs[i].path.clone();
-        plan.problem(path, "Shares its identifier with another item of the export: imported separately");
+        plan.problem(
+            path,
+            Refusal::new(
+                "IMPORT_SHARED_IDENTIFIER",
+                "Shares its identifier with another item of the export: imported separately",
+            ),
+        );
     }
     Ok(plan)
 }
@@ -669,7 +702,10 @@ fn walk(plan: &mut Plan, ctx: &mut Walk, mut dir: Dir, parent: Option<usize>) {
             None => {
                 let path = plan.file_paths[f].clone();
                 // Linked from a page elsewhere, it is still imported there.
-                plan.problem(path, "Not inside any page: imported only where a page links to it");
+                plan.problem(
+                    path,
+                    Refusal::new("IMPORT_NOT_IN_A_PAGE", "Not inside any page: imported only where a page links to it"),
+                );
             }
         }
     }
@@ -1070,9 +1106,9 @@ fn column_type_of(p: &Property) -> Option<ColumnType> {
 }
 
 impl Runner<'_> {
-    fn problem(&mut self, path: impl Into<String>, message: impl Into<String>) {
+    fn problem(&mut self, path: impl Into<String>, r: Refusal) {
         if self.problems.len() < MAX_PROBLEMS {
-            self.problems.push(Problem { path: path.into(), message: message.into() });
+            self.problems.push(Problem { path: path.into(), code: r.code, params: r.params, message: r.message });
         } else {
             self.more_problems += 1;
         }
@@ -1100,15 +1136,15 @@ impl Runner<'_> {
 
     async fn upload_uncached(&mut self, file: usize, path: &str) -> Result<Option<Uploaded>, AppError> {
         if self.uploads_stopped {
-            self.problem(path, "Not imported: the server ran out of disk space");
+            self.problem(path, Refusal::new("IMPORT_DISK_FULL", "Not imported: the server ran out of disk space"));
             return Ok(None);
         }
         let Some(bytes) = self.read(file, import_source::MAX_ATTACHMENT_BYTES).await? else {
-            self.problem(path, "Larger than 50 MB: not imported");
+            self.problem(path, Refusal::new("IMPORT_FILE_TOO_LARGE", "Larger than 50 MB: not imported").with("maxMb", 50));
             return Ok(None);
         };
         if bytes.is_empty() {
-            self.problem(path, "Empty file: not imported");
+            self.problem(path, Refusal::new("IMPORT_FILE_EMPTY", "Empty file: not imported"));
             return Ok(None);
         }
         let key = format!("sha256:{}", hex(&Sha256::digest(&bytes)));
@@ -1125,14 +1161,14 @@ impl Runner<'_> {
                 self.counts.files += 1;
                 Ok(Some(Uploaded { id: row.id, name: row.filename, image: row.mime_type.starts_with("image/") }))
             }
-            Err(AppError::ValidationError(msg)) => {
-                if msg.contains("disk space") {
+            Err(e) => {
+                let Some(r) = e.as_refusal() else { return Err(e) };
+                if r.message.contains("disk space") {
                     self.uploads_stopped = true;
                 }
-                self.problem(path, format!("Not imported: {msg}"));
+                self.problem(path, because("IMPORT_NOT_IMPORTED", "Not imported", &r));
                 Ok(None)
             }
-            Err(e) => Err(e),
         }
     }
 
@@ -1171,7 +1207,13 @@ impl Runner<'_> {
             }
             if known.trashed.contains(&doc.key) {
                 let path = doc.path.clone();
-                self.problem(path, "Imported before and now in the trash: left there (restore it, or empty the trash to import it again)");
+                self.problem(
+                    path,
+                    Refusal::new(
+                        "IMPORT_IN_TRASH",
+                        "Imported before and now in the trash: left there (restore it, or empty the trash to import it again)",
+                    ),
+                );
                 continue;
             }
             let created = match doc.kind {
@@ -1189,11 +1231,14 @@ impl Runner<'_> {
                         blocks::move_block(self.pool, id, Some(pid), sort).await?;
                     }
                 }
-                Err(AppError::ValidationError(msg) | AppError::NotFound(msg)) => {
+                Err(e) => {
+                    let r = match e {
+                        AppError::NotFound(msg) => Refusal::new("NOT_FOUND", msg),
+                        e => e.as_refusal().ok_or(e)?,
+                    };
                     let path = self.plan.docs[i].path.clone();
-                    self.problem(path, format!("Not imported: {msg}"));
+                    self.problem(path, because("IMPORT_NOT_IMPORTED", "Not imported", &r));
                 }
-                Err(e) => return Err(e),
             }
         }
         // Bodies, once every page has its id (links between pages).
@@ -1233,7 +1278,15 @@ impl Runner<'_> {
         let path = doc.path.clone();
         for (n, (col, name, renamed)) in named.into_iter().enumerate() {
             if n + 1 >= MAX_COLUMNS {
-                self.problem(&path, format!("Column '{}' not imported: a database holds at most {MAX_COLUMNS} columns", t.table.headers[col]));
+                self.problem(
+                    &path,
+                    Refusal::new(
+                        "IMPORT_COLUMN_LIMIT",
+                        format!("Column '{}' not imported: a database holds at most {MAX_COLUMNS} columns", t.table.headers[col]),
+                    )
+                    .with("column", t.table.headers[col].trim())
+                    .with("max", MAX_COLUMNS),
+                );
                 continue;
             }
             let ty = t.chosen[col].expect("included");
@@ -1253,13 +1306,23 @@ impl Runner<'_> {
             match added {
                 Ok(_) => {
                     if let Some(new_name) = renamed {
-                        self.problem(&path, format!("Column '{}' renamed '{new_name}'", t.table.headers[col].trim()));
+                        self.problem(
+                            &path,
+                            Refusal::new(
+                                "IMPORT_COLUMN_RENAMED",
+                                format!("Column '{}' renamed '{new_name}'", t.table.headers[col].trim()),
+                            )
+                            .with("column", t.table.headers[col].trim())
+                            .with("name", new_name),
+                        );
                     }
                 }
-                Err(AppError::ValidationError(msg)) => {
-                    self.problem(&path, format!("Column '{}' not imported: {msg}", t.table.headers[col]));
+                Err(e) => {
+                    let r = e.as_refusal().ok_or(e)?;
+                    let column = t.table.headers[col].trim().to_string();
+                    let what = format!("Column '{column}' not imported");
+                    self.problem(&path, because("IMPORT_COLUMN_NOT_IMPORTED", &what, &r).with("column", column));
                 }
-                Err(e) => return Err(e),
             }
         }
         Ok(block.id)
@@ -1291,7 +1354,14 @@ impl Runner<'_> {
                     // where it failed.)
                     if !self.created[db_doc] && self.left_out.insert((db_id, name.clone())) {
                         let db_path = self.plan.docs[db_doc].path.clone();
-                        self.problem(db_path, format!("Column '{name}' is not in the database imported before: left out"));
+                        self.problem(
+                            db_path,
+                            Refusal::new(
+                                "IMPORT_COLUMN_LEFT_OUT",
+                                format!("Column '{name}' is not in the database imported before: left out"),
+                            )
+                            .with("column", name.as_str()),
+                        );
                     }
                     continue;
                 };
@@ -1304,12 +1374,28 @@ impl Runner<'_> {
                         let found = self.plan.file_cell(&dir, &raw);
                         match found.as_slice() {
                             [] => {
-                                self.problem(&path, format!("Column '{name}': file '{}' not found in the archive", raw.trim()));
+                                self.problem(
+                                    &path,
+                                    Refusal::new(
+                                        "IMPORT_CELL_FILE_NOT_FOUND",
+                                        format!("Column '{name}': file '{}' not found in the archive", raw.trim()),
+                                    )
+                                    .with("column", name.as_str())
+                                    .with("file", raw.trim()),
+                                );
                                 None
                             }
                             [first, rest @ ..] => {
                                 if !rest.is_empty() {
-                                    self.problem(&path, format!("Column '{name}': only the first of {} files was kept", rest.len() + 1));
+                                    self.problem(
+                                        &path,
+                                        Refusal::new(
+                                            "IMPORT_CELL_FILES_EXTRA",
+                                            format!("Column '{name}': only the first of {} files was kept", rest.len() + 1),
+                                        )
+                                        .with("column", name.as_str())
+                                        .with("count", rest.len() + 1),
+                                    );
                                 }
                                 self.upload(*first).await?.map(|(id, _, _)| json!(id.to_string()))
                             }
@@ -1318,8 +1404,9 @@ impl Runner<'_> {
                 } else {
                     match import_table::convert(ty, &raw) {
                         Ok(v) => v,
-                        Err(msg) => {
-                            self.problem(&path, format!("Column '{name}': {msg}; cell left empty"));
+                        Err(r) => {
+                            let message = format!("Column '{name}': {}; cell left empty", r.message);
+                            self.problem(&path, Refusal { message, ..r }.with("column", name.as_str()));
                             None
                         }
                     }
@@ -1332,12 +1419,24 @@ impl Runner<'_> {
                         && !prop.options.is_empty()
                         && !prop.options.iter().any(|o| value.as_str().is_some_and(|s| o.canonical_name_equals(s))) =>
                     {
-                        self.problem(&path, format!("Column '{name}': '{}' is not one of its options; cell left empty", raw.trim()));
+                        self.problem(
+                            &path,
+                            Refusal::new(
+                                "IMPORT_CELL_NOT_AN_OPTION",
+                                format!("Column '{name}': '{}' is not one of its options; cell left empty", raw.trim()),
+                            )
+                            .with("column", name.as_str())
+                            .with("value", raw.trim()),
+                        );
                     }
                     Ok(v) => {
                         values.insert(prop.name.clone(), v);
                     }
-                    Err(msg) => self.problem(&path, format!("Column '{name}': {msg}; cell left empty")),
+                    Err(msg) => self.problem(
+                        &path,
+                        Refusal::new("IMPORT_CELL_INVALID", format!("Column '{name}': {msg}; cell left empty"))
+                            .with("column", name.as_str()),
+                    ),
                 }
             }
         }
@@ -1400,7 +1499,14 @@ impl Runner<'_> {
             }
             if unresolved > 0 {
                 let path = doc.path.clone();
-                self.problem(path, format!("{unresolved} link(s) point outside the archive: kept as text"));
+                self.problem(
+                    path,
+                    Refusal::new(
+                        "IMPORT_LINKS_OUTSIDE",
+                        format!("{unresolved} link(s) point outside the archive: kept as text"),
+                    )
+                    .with("count", unresolved),
+                );
             }
             struct Resolver(HashMap<String, Target>);
             impl Links for Resolver {
@@ -1425,12 +1531,12 @@ impl Runner<'_> {
         }
         match block_service::update_block_properties(self.pool, id, json!({ "content": nodes }), self.user_id).await {
             Ok(_) => Ok(()),
-            Err(AppError::ValidationError(msg)) => {
+            Err(e) => {
+                let r = e.as_refusal().ok_or(e)?;
                 let path = doc.path.clone();
-                self.problem(path, format!("Page body not imported: {msg}"));
+                self.problem(path, because("IMPORT_BODY_NOT_IMPORTED", "Page body not imported", &r));
                 Ok(())
             }
-            Err(e) => Err(e),
         }
     }
 }
@@ -1581,7 +1687,7 @@ mod tests {
         let plan = plan_of(&[(&a, b"# A\n"), (&b, b"# B\n")]);
         let keys: HashSet<&str> = plan.docs.iter().map(|d| d.key.as_str()).collect();
         assert_eq!(keys.len(), 2);
-        assert!(plan.problems.iter().any(|p| p.message.contains("identifier")));
+        assert!(plan.problems.iter().any(|p| p.code == "IMPORT_SHARED_IDENTIFIER"));
     }
 
     #[test]

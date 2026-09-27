@@ -1954,8 +1954,8 @@ async fn duplicating_a_page_that_owns_a_nested_database_is_refused() {
         .await
         .expect_err("a page owning a nested database must not duplicate shallowly");
     assert!(
-        matches!(err, devotion_back::error::AppError::ValidationError(ref m) if m.contains("database")),
-        "expected a validation error naming the database, got {err:?}"
+        matches!(err, devotion_back::error::AppError::Refused(ref r) if r.code == "VALIDATION_ERROR_DUPLICATE_HAS_DATABASE"),
+        "expected the coded refusal the screen translates, got {err:?}"
     );
 }
 

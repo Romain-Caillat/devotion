@@ -55,8 +55,9 @@ pub fn ensure_room(dir: &Path, size: u64) -> Result<(), AppError> {
         .map_err(|e| AppError::internal("import: reading free disk space", e))?;
     if !file_service::leaves_enough_room(available, size) {
         tracing::error!(available, size, "import refused: disk almost full");
-        return Err(AppError::ValidationError(
-            "The server is running out of disk space; the import was not started".into(),
+        return Err(AppError::refused(
+            "IMPORT_DISK_FULL",
+            "The server is running out of disk space; the import was not started",
         ));
     }
     Ok(())
@@ -92,12 +93,14 @@ pub struct Source {
     inflated: u64,
 }
 
-fn too_big(what: &str) -> AppError {
-    AppError::ValidationError(format!("The import is too large: {what}"))
+/// polish-errors-lang — `code` names the limit that was hit; the
+/// screen says it in the person's language.
+fn too_big(code: &'static str, what: &str) -> AppError {
+    AppError::refused(code, format!("The import is too large: {what}"))
 }
 
 fn unreadable(e: impl std::fmt::Display) -> AppError {
-    AppError::ValidationError(format!("The file could not be read as an archive: {e}"))
+    AppError::refused("IMPORT_ARCHIVE_UNREADABLE", format!("The file could not be read as an archive: {e}"))
 }
 
 pub fn format_of(file_name: &str, head: &[u8]) -> Option<Format> {
@@ -146,8 +149,9 @@ impl Source {
             .and_then(|mut f| f.read(&mut head))
             .map_err(|e| AppError::internal("import: reading the upload", e))?;
         let format = format_of(file_name, &head[..n]).ok_or_else(|| {
-            AppError::ValidationError(
-                "Unsupported file: import a .zip export (Notion, folders of notes), a .md or a .csv file".into(),
+            AppError::refused(
+                "IMPORT_UNSUPPORTED_FILE",
+                "Unsupported file: import a .zip export (Notion, folders of notes), a .md or a .csv file",
             )
         })?;
         match format {
@@ -155,7 +159,7 @@ impl Source {
             Format::Markdown | Format::Csv => {
                 let size = std::fs::metadata(staged).map(|m| m.len()).unwrap_or(0);
                 if size > MAX_TEXT_BYTES {
-                    return Err(too_big("a single page or table is limited to 10 MB"));
+                    return Err(too_big("IMPORT_TOO_LARGE_PAGE", "a single page or table is limited to 10 MB"));
                 }
                 let bytes = std::fs::read(staged).map_err(|e| AppError::internal("import: reading the upload", e))?;
                 let name = file_name.rsplit(['/', '\\']).next().unwrap_or(file_name);
@@ -198,7 +202,7 @@ impl Source {
                 let mut entry = archive.by_index(index).map_err(unreadable)?;
                 let size = entry.size();
                 if size > MAX_IMPORT_BYTES {
-                    return Err(too_big("a part inside the archive exceeds 512 MB"));
+                    return Err(too_big("IMPORT_TOO_LARGE_PART", "a part inside the archive exceeds 512 MB"));
                 }
                 ensure_room(tmp_dir, size)?;
                 let mut out = File::create(&temp.path).map_err(|e| AppError::internal("import: staging a part", e))?;
@@ -209,7 +213,7 @@ impl Source {
             };
             source.count_inflated(copied)?;
             if copied > MAX_IMPORT_BYTES {
-                return Err(too_big("a part inside the archive exceeds 512 MB"));
+                return Err(too_big("IMPORT_TOO_LARGE_PART", "a part inside the archive exceeds 512 MB"));
             }
             let file = File::open(&temp.path).map_err(|e| AppError::internal("import: staging a part", e))?;
             let archive = zip::ZipArchive::new(file).map_err(unreadable)?;
@@ -249,10 +253,10 @@ impl Source {
             }
             *declared = declared.saturating_add(size);
             if *declared > MAX_UNCOMPRESSED {
-                return Err(too_big("its content exceeds 2 GB once unpacked"));
+                return Err(too_big("IMPORT_TOO_LARGE_UNPACKED", "its content exceeds 2 GB once unpacked"));
             }
             if self.files.len() >= MAX_ENTRIES {
-                return Err(too_big("it holds more than 20,000 files"));
+                return Err(too_big("IMPORT_TOO_MANY_FILES", "it holds more than 20,000 files"));
             }
             self.files.push(SourceFile { path, loc: Loc::Zip { archive: at, index } });
         }
@@ -262,7 +266,7 @@ impl Source {
     fn count_inflated(&mut self, n: u64) -> Result<(), AppError> {
         self.inflated = self.inflated.saturating_add(n);
         if self.inflated > MAX_UNCOMPRESSED {
-            return Err(too_big("its content exceeds 2 GB once unpacked"));
+            return Err(too_big("IMPORT_TOO_LARGE_UNPACKED", "its content exceeds 2 GB once unpacked"));
         }
         Ok(())
     }
@@ -280,7 +284,9 @@ impl Source {
                 entry
                     .take(limit + 1)
                     .read_to_end(&mut buf)
-                    .map_err(|e| AppError::ValidationError(format!("A file in the archive is damaged: {e}")))?;
+                    .map_err(|e| {
+                        AppError::refused("IMPORT_ARCHIVE_DAMAGED", format!("A file in the archive is damaged: {e}"))
+                    })?;
                 buf
             }
         };
@@ -348,6 +354,9 @@ mod tests {
         let dir = std::env::temp_dir();
         let staged = TempFile::new(&dir, ".exe");
         std::fs::write(&staged.path, b"MZ").unwrap();
-        assert!(matches!(Source::open(&staged.path, "tool.exe", &dir), Err(AppError::ValidationError(_))));
+        assert!(matches!(
+            Source::open(&staged.path, "tool.exe", &dir),
+            Err(AppError::Refused(r)) if r.code == "IMPORT_UNSUPPORTED_FILE"
+        ));
     }
 }

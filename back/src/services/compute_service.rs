@@ -507,26 +507,35 @@ fn find<'a>(schema: &'a [Property], name: &str) -> Option<&'a Property> {
 pub fn validate_formula(schema: &[Property], own_name: &str, src: &str) -> Result<String, AppError> {
     let src = src.trim();
     if src.is_empty() {
-        return Err(AppError::ValidationError("Formula cannot be empty".into()));
+        return Err(AppError::refused("VALIDATION_ERROR_FORMULA_EMPTY", "Formula cannot be empty"));
     }
     if src.chars().count() > MAX_FORMULA_LEN {
-        return Err(AppError::ValidationError(format!(
-            "Formula exceeds {MAX_FORMULA_LEN} characters"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_FORMULA_TOO_LONG",
+            format!("Formula exceeds {MAX_FORMULA_LEN} characters"),
+        )
+        .with("max", MAX_FORMULA_LEN));
     }
-    compile(src).map_err(|e| AppError::ValidationError(format!("Formula is invalid: {e}")))?;
+    // Rhai's own wording of the syntax error cannot be translated: the
+    // code alone reaches the screen, the detail goes to the logs.
+    compile(src).map_err(|e| {
+        AppError::refused("VALIDATION_ERROR_FORMULA_SYNTAX", format!("Formula is invalid: {e}"))
+    })?;
 
     let own_lower = own_name.to_lowercase();
     for name in formula_references(src) {
         if name.to_lowercase() == own_lower {
-            return Err(AppError::ValidationError(
-                "Formula cannot use its own column".into(),
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_FORMULA_SELF",
+                "Formula cannot use its own column",
             ));
         }
         if find(schema, &name).is_none() {
-            return Err(AppError::ValidationError(format!(
-                "Formula refers to a column that does not exist: \"{name}\""
-            )));
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_FORMULA_UNKNOWN_COLUMN",
+                format!("Formula refers to a column that does not exist: \"{name}\""),
+            )
+            .with("column", name));
         }
     }
 
@@ -550,9 +559,11 @@ pub fn validate_formula(schema: &[Property], own_name: &str, src: &str) -> Resul
     let mut visited = HashSet::new();
     while let Some((lower, via)) = stack.pop() {
         if lower == own_lower {
-            return Err(AppError::ValidationError(format!(
-                "Formula would depend on itself through \"{via}\""
-            )));
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_FORMULA_CYCLE",
+                format!("Formula would depend on itself through \"{via}\""),
+            )
+            .with("column", via));
         }
         if !visited.insert(lower.clone()) || visited.len() > 256 {
             continue;
@@ -601,10 +612,10 @@ pub async fn validate_rollup(
     cfg: RollupConfig,
 ) -> Result<RollupConfig, AppError> {
     let not_found = || {
-        AppError::ValidationError(format!(
-            "Rollup source database {} not found",
-            cfg.source_collection_id
-        ))
+        AppError::refused(
+            "VALIDATION_ERROR_ROLLUP_SOURCE",
+            format!("Rollup source database {} not found", cfg.source_collection_id),
+        )
     };
     let source = match blocks::get_block(pool, cfg.source_collection_id).await {
         Ok(b) if b.block_type == BlockType::Collection => b,
@@ -618,22 +629,29 @@ pub async fn validate_rollup(
                 && p.target_collection_id == Some(collection_id)
         })
         .ok_or_else(|| {
-            AppError::ValidationError(
-                "Rollup relation must be a relation column of the source database that links to this database".into(),
+            AppError::refused(
+                "VALIDATION_ERROR_ROLLUP_RELATION",
+                "Rollup relation must be a relation column of the source database that links to this database",
             )
         })?;
     let target_property = if cfg.function.needs_property() {
         let name = cfg.target_property.as_deref().ok_or_else(|| {
-            AppError::ValidationError("This rollup function needs a column to read".into())
+            AppError::refused(
+                "VALIDATION_ERROR_ROLLUP_COLUMN_REQUIRED",
+                "This rollup function needs a column to read",
+            )
         })?;
         let target = find(&schema, name).ok_or_else(|| {
-            AppError::ValidationError(format!(
-                "Rollup reads a column that does not exist: \"{name}\""
-            ))
+            AppError::refused(
+                "VALIDATION_ERROR_ROLLUP_UNKNOWN_COLUMN",
+                format!("Rollup reads a column that does not exist: \"{name}\""),
+            )
+            .with("column", name)
         })?;
         if !is_local(&schema, &target.name) {
-            return Err(AppError::ValidationError(
-                "A rollup cannot read another rollup (directly or through a formula)".into(),
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_ROLLUP_OF_ROLLUP",
+                "A rollup cannot read another rollup (directly or through a formula)",
             ));
         }
         Some(target.name.clone())
@@ -1373,22 +1391,21 @@ mod tests {
         assert!(validate_formula(&schema, "C", r#"prop("C")"#).is_err());
         // Turning B into a formula over A closes the loop A → B → A.
         let err = validate_formula(&schema, "B", r#"prop("a") * 2"#).unwrap_err();
-        assert!(matches!(err, AppError::ValidationError(m) if m.contains("itself")));
+        assert!(matches!(err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_FORMULA_CYCLE"));
         assert!(validate_formula(&schema, "C", r#"prop("A") * 2"#).is_ok());
     }
 
     #[test]
     fn missing_reference_message_does_not_look_like_a_stale_filter() {
         let schema = vec![prop("Title", PropertyType::Text, None)];
-        let AppError::ValidationError(msg) =
-            validate_formula(&schema, "F", r#"prop("Ghost")"#).unwrap_err()
+        let AppError::Refused(r) = validate_formula(&schema, "F", r#"prop("Ghost")"#).unwrap_err()
         else {
             panic!()
         };
-        assert_eq!(
-            crate::error::classify_validation(&msg).code,
-            "VALIDATION_ERROR"
-        );
+        // Its own code, naming the column for the text on screen: never
+        // the stale-filter code, which would offer to remove a filter.
+        assert_eq!(r.code, "VALIDATION_ERROR_FORMULA_UNKNOWN_COLUMN");
+        assert_eq!(r.params["column"], "Ghost");
     }
 
     #[test]

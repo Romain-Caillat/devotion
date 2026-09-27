@@ -221,6 +221,7 @@ impl From<AppError> for StepError {
         Self(match err {
             AppError::NotFound(_) => "NOT_FOUND".into(),
             AppError::ValidationError(msg) => classify_validation(&msg).code.to_string(),
+            AppError::Refused(r) => r.code.to_string(),
             AppError::Forbidden(code) | AppError::Unauthorized(code) => code,
             AppError::TooManyRequests { .. } => "TOO_MANY_ATTEMPTS".into(),
             AppError::InternalError(msg) => {
@@ -524,7 +525,7 @@ async fn run_step(
             let copy = block_service::duplicate_page(pool, *template_id, author, scope.graph)
                 .await
                 .map_err(|e| match e {
-                    AppError::ValidationError(_) => step_error("ACTION_CANNOT_COPY_PAGE"),
+                    AppError::ValidationError(_) | AppError::Refused(_) => step_error("ACTION_CANNOT_COPY_PAGE"),
                     other => other.into(),
                 })?;
             if let Some(title) = title_of(vars, title) {
