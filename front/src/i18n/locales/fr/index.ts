@@ -29,6 +29,7 @@ import calendarApps from './calendarApps.json'
 import household from './household.json'
 import linkedViews from './linkedViews.json'
 import debug from './debug.json'
+import protection from './protection.json'
 
 export default {
   common,
@@ -57,4 +58,5 @@ export default {
   household,
   linkedViews,
   debug,
+  protection,
 }

@@ -12,6 +12,9 @@ import { Link2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatDate, formatNumber, formatRelativeTime } from '@/lib/format'
 import { OPTION_COLOR_CLASSES } from '../optionColors'
+import { isProtected } from '@/lib/crypto/values'
+import { ProtectedValue } from '@/features/protection/ProtectedValue'
+import { isProtectableType } from '@/features/protection/protectionText'
 
 interface CellRendererProps {
   property: Property
@@ -65,6 +68,21 @@ export function CellRenderer({
   sourceCollectionId,
 }: CellRendererProps) {
   const t: PropertyType = property.type
+
+  // access/enforce-encryption-tiers — a protected column, or a single
+  // protected value in an ordinary one: masked, opened on demand.
+  if (isProtectableType(t) && (property.protection || isProtected(value))) {
+    return (
+      <ProtectedValue
+        type={t}
+        columnLevel={property.protection}
+        value={value}
+        onCommit={onCommit}
+        ariaLabel={ariaLabel}
+        compact={variant === 'card'}
+      />
+    )
+  }
 
   // Story 2.5 — card variant renders compact, read-only previews used
   // by KanbanCard. Per-type formatting differs (relative dates,
