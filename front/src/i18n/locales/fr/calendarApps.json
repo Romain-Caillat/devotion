@@ -1,5 +1,46 @@
 {
   "panel": {
-    "contactsHint": "Vos contacts se synchronisent aussi : ajoutez un compte CardDAV dans l'app Contacts avec la même adresse, le même nom d'utilisateur et le même mot de passe d'application. Chaque base de personnes y apparaît comme un carnet d'adresses."
+    "contactsHint": "Vos contacts se synchronisent aussi : ajoutez un compte CardDAV dans l'app Contacts avec la même adresse, le même nom d'utilisateur et le même mot de passe d'application. Chaque base de personnes y apparaît comme un carnet d'adresses.",
+    "intro": "Chaque base qui a une colonne de date apparaît comme un agenda en lecture seule dans l'app Calendrier de votre téléphone ou de votre ordinateur. Ajoutez-y un compte CalDAV avec ces informations.",
+    "passwordHint": "Mot de passe : créez-en un ci-dessous pour chaque app. Il sert aux agendas et aux contacts, jamais à se connecter à Devotion.",
+    "loadFailed": "Impossible de charger les mots de passe d'application.",
+    "createFailed": "Impossible de créer le mot de passe d'application.",
+    "revokeFailed": "Impossible de révoquer le mot de passe d'application."
+  },
+  "fields": {
+    "server": {
+      "label": "Serveur",
+      "copy": "Copier l'adresse du serveur",
+      "copied": "Adresse du serveur copiée.",
+      "copyFailed": "Impossible de copier l'adresse du serveur."
+    },
+    "username": {
+      "label": "Nom d'utilisateur",
+      "copy": "Copier le nom d'utilisateur",
+      "copied": "Nom d'utilisateur copié.",
+      "copyFailed": "Impossible de copier le nom d'utilisateur."
+    },
+    "password": {
+      "label": "Mot de passe",
+      "copy": "Copier le mot de passe",
+      "copied": "Mot de passe copié.",
+      "copyFailed": "Impossible de copier le mot de passe."
+    }
+  },
+  "created": {
+    "intro": "Mot de passe pour <strong>{{name}}</strong>. Copiez-le maintenant : il ne sera plus affiché."
+  },
+  "form": {
+    "namePlaceholder": "Nom de l'app, par ex. iPhone",
+    "nameLabel": "Nom de l'app",
+    "create": "Créer un mot de passe",
+    "creating": "Création…"
+  },
+  "list": {
+    "empty": "Aucune app connectée pour l'instant.",
+    "used": "utilisé le {{date}}",
+    "created": "créé le {{date}}",
+    "revoke": "Révoquer",
+    "revokeLabel": "Révoquer {{name}}"
   }
 }

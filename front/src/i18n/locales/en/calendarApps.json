@@ -1,5 +1,46 @@
 {
   "panel": {
-    "contactsHint": "Your contacts sync too: add a CardDAV account in your Contacts app with the same server, username and app password. Each people database appears there as an address book."
+    "contactsHint": "Your contacts sync too: add a CardDAV account in your Contacts app with the same server, username and app password. Each people database appears there as an address book.",
+    "intro": "Every database with a date column appears as a read-only calendar in your phone or computer's calendar app. Add a CalDAV account there with these details.",
+    "passwordHint": "Password: create one below for each app. It works for calendars and contacts, never to sign in to Devotion.",
+    "loadFailed": "Could not load app passwords",
+    "createFailed": "Could not create the app password",
+    "revokeFailed": "Could not revoke the app password"
+  },
+  "fields": {
+    "server": {
+      "label": "Server",
+      "copy": "Copy server",
+      "copied": "Server copied.",
+      "copyFailed": "Could not copy the server."
+    },
+    "username": {
+      "label": "Username",
+      "copy": "Copy username",
+      "copied": "Username copied.",
+      "copyFailed": "Could not copy the username."
+    },
+    "password": {
+      "label": "Password",
+      "copy": "Copy password",
+      "copied": "Password copied.",
+      "copyFailed": "Could not copy the password."
+    }
+  },
+  "created": {
+    "intro": "Password for <strong>{{name}}</strong>. Copy it now: it will not be shown again."
+  },
+  "form": {
+    "namePlaceholder": "App name, e.g. iPhone",
+    "nameLabel": "App name",
+    "create": "Create password",
+    "creating": "Creating…"
+  },
+  "list": {
+    "empty": "No app connected yet.",
+    "used": "used {{date}}",
+    "created": "created {{date}}",
+    "revoke": "Revoke",
+    "revokeLabel": "Revoke {{name}}"
   }
 }
