@@ -258,6 +258,11 @@ docker compose up -d --build --wait
 
 Then check that `https://<address>/api/ready` shows the new version.
 
+`deploy/update.sh <git-source> <commit>` does these four steps in one go
+and rolls back on its own if the new version does not come up healthy;
+[continuous-deployment.md](continuous-deployment.md) runs it on every
+green commit.
+
 Coming from a version whose server ran as root (before the server got
 its own user)? Run the command of "Folders the server writes to" once,
 after step 4.
