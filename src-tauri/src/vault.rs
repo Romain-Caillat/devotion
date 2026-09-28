@@ -71,6 +71,10 @@ pub struct VaultStore {
     dir: PathBuf,
     secrets: Box<dyn SecretStore>,
     conns: Mutex<HashMap<String, Connection>>,
+    /// Held across a cache key's get-or-create: two openings racing on
+    /// a first start must end with the same key (the second would
+    /// otherwise replace it, and what the first sealed would be lost).
+    key_lock: Mutex<()>,
 }
 
 impl VaultStore {
@@ -79,6 +83,7 @@ impl VaultStore {
             dir,
             secrets,
             conns: Mutex::new(HashMap::new()),
+            key_lock: Mutex::new(()),
         }
     }
 
@@ -86,13 +91,20 @@ impl VaultStore {
         self.dir.join(format!("{name}.sqlite"))
     }
 
+    /// Only `open` creates a vault file (`create`). Any other command on
+    /// a vault that is not there fails: a write still queued when the
+    /// vault was forgotten must not bring the file back.
     fn with_conn<R>(
         &self,
         name: &str,
+        create: bool,
         f: impl FnOnce(&Connection) -> rusqlite::Result<R>,
     ) -> Result<R, String> {
         let mut conns = self.conns.lock().map_err(|_| "vault lock poisoned")?;
         if !conns.contains_key(name) {
+            if !create && !self.path(name).exists() {
+                return Err("vault not open".into());
+            }
             std::fs::create_dir_all(&self.dir).map_err(|e| format!("vault directory: {e}"))?;
             let conn = Connection::open(self.path(name)).map_err(db_err)?;
             conn.execute_batch(
@@ -114,12 +126,12 @@ impl VaultStore {
     /// Open (or create) the vault's file.
     pub fn open(&self, name: &str) -> Result<(), String> {
         check(name, None)?;
-        self.with_conn(name, |_| Ok(()))
+        self.with_conn(name, true, |_| Ok(()))
     }
 
     pub fn get(&self, name: &str, store: &str, id: &str) -> Result<Option<Vec<u8>>, String> {
         check(name, Some(store))?;
-        self.with_conn(name, |c| {
+        self.with_conn(name, false, |c| {
             c.query_row(
                 "SELECT value FROM records WHERE store = ?1 AND id = ?2",
                 params![store, id],
@@ -131,7 +143,7 @@ impl VaultStore {
 
     pub fn put(&self, name: &str, store: &str, id: &str, value: &[u8]) -> Result<(), String> {
         check(name, Some(store))?;
-        self.with_conn(name, |c| {
+        self.with_conn(name, false, |c| {
             c.execute(
                 "INSERT INTO records (store, id, value) VALUES (?1, ?2, ?3)
                  ON CONFLICT (store, id) DO UPDATE SET value = excluded.value",
@@ -143,7 +155,7 @@ impl VaultStore {
 
     pub fn delete(&self, name: &str, store: &str, id: &str) -> Result<(), String> {
         check(name, Some(store))?;
-        self.with_conn(name, |c| {
+        self.with_conn(name, false, |c| {
             c.execute(
                 "DELETE FROM records WHERE store = ?1 AND id = ?2",
                 params![store, id],
@@ -154,7 +166,7 @@ impl VaultStore {
 
     pub fn list(&self, name: &str, store: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
         check(name, Some(store))?;
-        self.with_conn(name, |c| {
+        self.with_conn(name, false, |c| {
             let mut stmt = c.prepare("SELECT id, value FROM records WHERE store = ?1 ORDER BY id")?;
             let rows = stmt.query_map(params![store], |row| Ok((row.get(0)?, row.get(1)?)))?;
             rows.collect()
@@ -167,7 +179,7 @@ impl VaultStore {
         for s in stores {
             check(name, Some(s))?;
         }
-        self.with_conn(name, |c| {
+        self.with_conn(name, false, |c| {
             let tx = c.unchecked_transaction()?;
             for s in stores {
                 tx.execute("DELETE FROM records WHERE store = ?1", params![s])?;
@@ -183,6 +195,7 @@ impl VaultStore {
         check(name, None)?;
         let b64 = base64::engine::general_purpose::STANDARD;
         let secret = cache_key_secret(name);
+        let _guard = self.key_lock.lock().map_err(|_| "vault lock poisoned")?;
         if let Some(stored) = self.secrets.get(&secret)? {
             if let Ok(bytes) = b64.decode(stored.as_bytes()) {
                 if bytes.len() == CACHE_KEY_LEN {
@@ -201,9 +214,10 @@ impl VaultStore {
     /// Drop the vault for good: its file and its cache key.
     pub fn forget(&self, name: &str) -> Result<(), String> {
         check(name, None)?;
-        if let Ok(mut conns) = self.conns.lock() {
-            conns.remove(name);
-        }
+        let _guard = self.key_lock.lock().map_err(|_| "vault lock poisoned")?;
+        // Held while the file goes, so no command reopens it meanwhile.
+        let mut conns = self.conns.lock().map_err(|_| "vault lock poisoned")?;
+        conns.remove(name);
         let path = self.path(name);
         for suffix in ["", "-wal", "-shm"] {
             let p = PathBuf::from(format!("{}{suffix}", path.display()));
@@ -342,6 +356,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let secrets = std::sync::Arc::new(MemorySecrets::default());
         let vault = VaultStore::new(dir.path().join("vaults"), Box::new(secrets.clone()));
+        vault.open(USER).unwrap();
         (dir, vault, secrets)
     }
 
@@ -386,6 +401,7 @@ mod tests {
         let path = dir.path().join("vaults");
         let key = {
             let v = VaultStore::new(path.clone(), Box::new(secrets.clone()));
+            v.open(USER).unwrap();
             v.put(USER, "outbox", "1", b"op").unwrap();
             v.cache_key(USER).unwrap()
         };
@@ -399,6 +415,7 @@ mod tests {
         let (_d, v, _) = store();
         let other = "3f2b8c1e-0000-4000-8000-000000000002";
         v.put(USER, "blocks", "b", b"mine").unwrap();
+        v.open(other).unwrap();
         assert_eq!(v.get(other, "blocks", "b").unwrap(), None);
         assert_ne!(v.cache_key(USER).unwrap(), v.cache_key(other).unwrap());
     }
@@ -431,10 +448,40 @@ mod tests {
         v.forget(USER).unwrap();
         assert!(!dir.path().join("vaults").join(format!("{USER}.sqlite")).exists());
         assert!(secrets.0.lock().unwrap().is_empty());
+        // A write still queued when it was forgotten does not bring it back.
+        assert!(v.put(USER, "outbox", "2", b"late").is_err());
+        assert!(v.get(USER, "outbox", "1").is_err());
+        assert!(!dir.path().join("vaults").join(format!("{USER}.sqlite")).exists());
+        // Opened again, it starts empty under a new key.
+        v.open(USER).unwrap();
         assert_eq!(v.get(USER, "outbox", "1").unwrap(), None);
         assert_ne!(v.cache_key(USER).unwrap(), key);
         // Forgetting what is not there is fine.
         v.forget("device-x").unwrap();
+    }
+
+    #[test]
+    fn only_open_creates_a_vault() {
+        let (dir, v, _) = store();
+        assert!(v.put("device-new", "blocks", "a", b"x").is_err());
+        assert!(!dir.path().join("vaults").join("device-new.sqlite").exists());
+    }
+
+    #[test]
+    fn racing_first_openings_end_with_one_key() {
+        let (_d, v, _) = store();
+        let v = std::sync::Arc::new(v);
+        let keys: Vec<Vec<u8>> = (0..8)
+            .map(|_| {
+                let v = v.clone();
+                std::thread::spawn(move || v.cache_key("3f2b8c1e-race").unwrap())
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .collect();
+        assert!(keys.windows(2).all(|w| w[0] == w[1]));
+        assert_eq!(v.cache_key("3f2b8c1e-race").unwrap(), keys[0]);
     }
 
     #[test]
@@ -462,8 +509,8 @@ mod tests {
     #[test]
     fn usage_counts_the_vault_files() {
         let (_d, v, _) = store();
-        assert_eq!(v.usage(), 0);
+        let empty = v.usage();
         v.put(USER, "blocks", "b", &[7u8; 4096]).unwrap();
-        assert!(v.usage() > 4096);
+        assert!(v.usage() >= empty + 4096);
     }
 }

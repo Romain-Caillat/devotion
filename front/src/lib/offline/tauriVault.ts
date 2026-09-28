@@ -86,6 +86,8 @@ export function tauriLastAccountStore(invoke: Invoke): LastAccountStore {
       return raw ? (JSON.parse(decoder.decode(fromBase64(raw))) as unknown) : null
     },
     async write(value) {
+      // Only an opening creates a vault file on the Rust side.
+      await invoke('vault_open', { name: META_VAULT })
       if (!value) {
         await invoke('vault_delete', { name: META_VAULT, store: 'accounts', id: LAST_ID })
         return

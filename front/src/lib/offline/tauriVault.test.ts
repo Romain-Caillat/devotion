@@ -14,10 +14,16 @@ function fakeRust() {
     if (!rows.has(k)) rows.set(k, new Map())
     return rows.get(k)!
   }
+  const opened = new Set<string>()
   const invoke = vi.fn(async (cmd: string, a: Record<string, unknown> = {}): Promise<unknown> => {
     const name = a.name as string
+    // Like vault.rs: only an opening creates a vault.
+    if (['vault_get', 'vault_put', 'vault_delete', 'vault_list', 'vault_clear'].includes(cmd) && !opened.has(name)) {
+      throw new Error('vault not open')
+    }
     switch (cmd) {
       case 'vault_open':
+        opened.add(name)
         return null
       case 'vault_key': {
         if (!keys.has(name)) {
@@ -40,6 +46,7 @@ function fakeRust() {
         for (const s of a.stores as string[]) table(name, s).clear()
         return null
       case 'vault_forget':
+        opened.delete(name)
         for (const k of [...rows.keys()]) if (k.startsWith(`${name}|`)) rows.delete(k)
         keys.delete(name)
         return null
@@ -136,6 +143,9 @@ describe('storage chosen at boot', () => {
     expect(rust.invoke).toHaveBeenCalledWith('vault_forget', { name: USER })
     expect(rust.keys.has(USER)).toBe(false)
     expect(rust.rows.get(`${USER}|outbox`)).toBeUndefined()
+    // A write still held by the old vault object leaves no trace.
+    await expect(vault.put('blocks', 'late', { v: 1 })).rejects.toThrow()
+    expect(rust.rows.get(`${USER}|blocks`)?.size ?? 0).toBe(0)
   })
 
   it('keeps the last account in the app meta vault', async () => {
