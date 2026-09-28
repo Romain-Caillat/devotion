@@ -18,7 +18,7 @@
  *  config that imports this file has no DOM library). */
 interface ShellCache {
   addAll(requests: Request[]): Promise<void>
-  match(request: Request | string): Promise<Response | undefined>
+  match(request: Request | string, options?: { ignoreVary?: boolean }): Promise<Response | undefined>
 }
 interface ShellCacheStorage {
   open(name: string): Promise<ShellCache>
