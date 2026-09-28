@@ -17,7 +17,7 @@ env:
 
 # Two gating jobs (does it build, do the tests pass) and one that moves
 # the `prod` branch when both are green. Production follows `prod`
-# (deploy/prod-watch.sh on the Proxmox host polls it), so a red main
+# (deploy/prod-deploy.sh on the Proxmox host polls it), so a red main
 # never reaches production. The `quality` job (style, lint, dead code,
 # secrets) still runs and shows up red, but does not hold a deploy back:
 # add it to `promote.needs` once its baseline is clean.

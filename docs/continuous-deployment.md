@@ -1,57 +1,34 @@
 # Continuous deployment
 
 Every commit on `main` that passes CI reaches production on its own,
-after a backup, with an automatic rollback if it does not come up.
+after a backup. Same shape as party-games: a cron script on the
+Proxmox host.
 
 ```
-push main ─► CI (backend tests, frontend build + tests)
+push main ─► CI: backend tests + frontend build/tests
                │ green
                ▼
-           promote job: fast-forwards branch `prod` to that commit
+           `promote` job fast-forwards branch `prod`
                │
-Proxmox host, every 5 min: devotion-prod-watch (systemd timer)
+Proxmox host, cron */5: /usr/local/sbin/devotion-deploy (deploy/prod-deploy.sh)
                │ prod ≠ what PCT 104 runs
                ▼
-   git bundle ─pct push─► PCT 104: /usr/local/sbin/devotion-update
-                           1. devotion-server backup    (fails → stop)
-                           2. checkout + docker build   (fails → stop)
-                           3. up --wait (healthcheck)   (fails → rollback)
+   git bundle ─pct push─► PCT 104 /opt/devotion:
+                           devotion-server backup   (fails → nothing deployed)
+                           checkout + docker compose up -d --build --wait
 ```
 
-## Pieces
-
-| Piece | Where | Role |
-| --- | --- | --- |
-| `.github/workflows/ci.yml` | GitHub | `backend` + `frontend` gate; `promote` moves `prod`. `quality` (fmt, clippy, lint, knip, gitleaks) runs but does not block. |
-| `deploy/prod-watch.sh` | Proxmox host, `/usr/local/sbin/devotion-prod-watch` | Polls `prod`, ships the commit to PCT 104. The host holds the GitHub key; PCT 104 has none. |
-| `deploy/update.sh` | PCT 104, `/usr/local/sbin/devotion-update` | Backup, build, start, rollback. Taken from the commit being deployed. |
-| `deploy/install-prod-watch.sh` | run once on the host | Installs the script and the timer. |
-
-## Behaviour worth knowing
-
-- **Red main never deploys.** `prod` only moves when both gating jobs
-  pass, and only fast-forward: a late CI run cannot move production back.
-- **Images are tagged `git-<sha>`** (`DEVOTION_VERSION` in `.env`). The
-  running version and the one before it are kept; older ones are removed.
-- **Rollback restores the pre-update backup**, because the new version
-  may already have migrated the database. Writes made during the few
-  minutes of a failed update are lost. The restore moves the uploads
-  aside to `uploads.pre-restore-<date>`; clean those up now and then.
-- **A failed commit is not retried** (each try costs a backup and a
-  restore). The next green commit is. To retry the same commit:
-  `rm /var/lib/devotion-prod-watch/failed` on the host.
-- **Local edits to tracked files in `/opt/devotion` block the update**
-  (they would be lost). `.env` and `docker-compose.override.yml` are
-  untracked and survive.
-
-## Everyday commands (on the Proxmox host)
+- **Red main never deploys.** The `quality` job (fmt, clippy, lint,
+  gitleaks) runs but does not gate; add it to `promote.needs` once green.
+- **The host fetches, not PCT 104**: only the host has the GitHub key.
+- **No automatic rollback.** A failed deploy is logged and retried every
+  5 minutes; the backup taken just before is in `DEVOTION_BACKUP_HOST_DIR`.
+  Rolling back by hand: [install.md](install.md), "Roll back".
+- Updating the script: `install -m 0755 deploy/prod-deploy.sh /usr/local/sbin/devotion-deploy`
+  on the host.
 
 ```bash
-journalctl -u devotion-prod-watch -f              # follow deployments
-systemctl start devotion-prod-watch               # check right now
-systemctl disable --now devotion-prod-watch.timer # pause deployments
-systemctl enable --now devotion-prod-watch.timer  # resume
+tail -f /var/log/devotion-deploy.log   # on the host
 ```
 
-Deploying a specific commit by hand is the same thing the timer does:
-`pct exec 104 -- devotion-update <git-source> <commit>`.
+Pause: comment the `devotion-deploy` line out of the host's `crontab -e`.
