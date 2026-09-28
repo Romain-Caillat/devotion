@@ -124,6 +124,8 @@ export interface EditOutboxRecord {
 
 const EDIT_KINDS = { title: 'setTitle', content: 'setBody' } as const
 
+const OWN_ID = /^(setTitle|setBody):/
+
 export const outboxIdOf = (blockId: string, field: SaveField): string =>
   `${EDIT_KINDS[field]}:${blockId}`
 
@@ -169,7 +171,9 @@ function readStored(): Record<Key, PendingEdit> {
 export async function hydrateSaveQueue(user: string, vault: Vault): Promise<void> {
   const records = await vault.list<EditOutboxRecord>('outbox')
   const map = new Map<Key, PendingEdit>()
-  for (const { value } of records) {
+  for (const { id, value } of records) {
+    // The outbox engine's own ops share the store under numeric ids.
+    if (!OWN_ID.test(id)) continue
     const edit = recordToEdit(value)
     if (edit) map.set(keyOf(edit.blockId, edit.field), edit)
   }

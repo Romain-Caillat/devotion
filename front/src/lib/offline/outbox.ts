@@ -160,6 +160,9 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 const keyOf = (seq: number) => String(seq)
+/** The outbox store is shared with the save queue (`setTitle:<id>` /
+ *  `setBody:<id>` records): only numeric ids are ops of this log. */
+const isOwnId = (id: string) => /^\d+$/.test(id)
 const isCreate = (op: OutboxOp) => op.kind === 'createEntry' || op.kind === 'createPage'
 
 function emit() {
@@ -582,7 +585,10 @@ export async function startOutbox(v: Vault): Promise<void> {
   vault = v
   const stored = await v.list<OutboxOp>('outbox')
   if (gen !== generation) return
-  const loaded = stored.map((s) => s.value).sort((a, b) => a.seq - b.seq)
+  const loaded = stored
+    .filter((s) => isOwnId(s.id))
+    .map((s) => s.value)
+    .sort((a, b) => a.seq - b.seq)
   for (const op of loaded) {
     const current = op.state === 'inflight' ? { ...op, state: 'pending' as const } : op
     if (current !== op) await serial(() => save(v, current))
