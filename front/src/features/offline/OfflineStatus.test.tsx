@@ -5,10 +5,13 @@ import { MemoryRouter } from 'react-router'
 const mockUpdateBlock = vi.fn()
 const mockGetPage = vi.fn()
 const mockCreatePage = vi.fn()
+const mockCreateEntry = vi.fn()
 vi.mock('@/lib/api', () => ({
   updateBlock: (...a: unknown[]) => mockUpdateBlock(...a),
+  replayTitle: async (id: string, title: string) => ({ data: await mockUpdateBlock(id, { title }), superseded: [] }),
   getPage: (...a: unknown[]) => mockGetPage(...a),
   createPage: (...a: unknown[]) => mockCreatePage(...a),
+  createEntry: (...a: unknown[]) => mockCreateEntry(...a),
   pushLiveState: vi.fn(),
   ApiError: class extends Error {},
 }))
@@ -65,5 +68,20 @@ describe('OfflineStatus (platform/work-offline)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Abandon' }))
     expect(listKept()).toEqual([])
     expect(screen.queryByText('1 to recover')).toBeNull()
+  })
+
+  it('an entry created offline and refused comes back whole, in its database', async () => {
+    const common = { target: 'e9', title: '', code: 'NOT_FOUND', origin: 'createEntry' as const, parent: 'c1' }
+    addKept({ ...common, kind: 'title', value: 'Facture EDF' })
+    addKept({ ...common, kind: 'cell', cell: 'Montant', value: 42 })
+    mockCreateEntry.mockResolvedValue({ id: 'e10', type: 'page', parentId: 'c1', properties: { title: 'Facture EDF' } })
+    renderStatus()
+    fireEvent.click(screen.getByText('2 to recover'))
+    expect(screen.getAllByRole('listitem')).toHaveLength(1)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Re-create the entry' }))
+    })
+    expect(mockCreateEntry).toHaveBeenCalledWith('c1', { title: 'Facture EDF', values: { Montant: 42 } })
+    expect(listKept()).toEqual([])
   })
 })

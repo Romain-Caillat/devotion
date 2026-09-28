@@ -2,9 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const mockUpdateBlock = vi.fn()
 const mockGetPage = vi.fn()
+const mockReplayTitle = vi.fn()
 vi.mock('./api', () => ({
   updateBlock: (...args: unknown[]) => mockUpdateBlock(...args),
   fetchPage: (...args: unknown[]) => mockGetPage(...args),
+  replayTitle: (...args: unknown[]) => mockReplayTitle(...args),
 }))
 const mockToastWarning = vi.fn()
 vi.mock('sonner', () => ({
@@ -43,6 +45,12 @@ describe('saveQueue', () => {
     mockGetPage.mockReset()
     mockToastWarning.mockReset()
     mockGetPage.mockResolvedValue(block({ title: 'Old' }))
+    // A title goes out with its base; by default the server holds it.
+    mockReplayTitle.mockReset()
+    mockReplayTitle.mockImplementation(async (id: string, title: string) => ({
+      data: await mockUpdateBlock(id, { title }),
+      superseded: [],
+    }))
     resetKeptForTests()
     setSaveQueueUser('user-1')
     setKeptUser('user-1')
@@ -169,16 +177,32 @@ describe('saveQueue', () => {
     expect(mockUpdateBlock).toHaveBeenCalledWith('p1', { title: 'New' })
   })
 
-  it('never overwrites newer server content on replay; offers to restore instead', async () => {
+  it('a replayed title wins over one changed elsewhere, which is kept (last writer wins)', async () => {
     seedStoredEditsForTests('user-1', { 'p1:title': { blockId: 'p1', field: 'title', value: 'Mine', base: '"Old"', at: 1 } })
     mockGetPage.mockResolvedValue(block({ title: 'Changed elsewhere' }))
+    mockReplayTitle.mockResolvedValue({
+      data: block({ title: 'Mine' }),
+      superseded: [{ cell: 'title', serverValue: 'Changed elsewhere' }],
+    })
+    await replayStored()
+    await vi.runAllTimersAsync()
+    // Sent on the title it was made on, not the serialized form.
+    expect(mockReplayTitle).toHaveBeenCalledWith('p1', 'Mine', 'Old', {})
+    expect(storedEditsForTests('user-1')).toBeNull()
+    expect(listKept()).toMatchObject([{ kind: 'title', value: 'Changed elsewhere', code: 'SUPERSEDED' }])
+  })
+
+  it('never overwrites newer server body on replay; offers to restore instead', async () => {
+    seedStoredEditsForTests('user-1', {
+      'p1:content': { blockId: 'p1', field: 'content', value: [{ text: 'mine' }], base: '[]', at: 1 },
+    })
+    mockGetPage.mockResolvedValue(block({ content: [{ text: 'elsewhere' }] }))
     await replayStored()
     await vi.runAllTimersAsync()
     expect(mockUpdateBlock).not.toHaveBeenCalled()
     expect(mockToastWarning).toHaveBeenCalled()
     expect(storedEditsForTests('user-1')).toBeNull()
-    // Closing the notice does not lose it.
-    expect(listKept()).toMatchObject([{ value: 'Mine', code: 'CONFLICT' }])
+    expect(listKept()).toMatchObject([{ kind: 'body', code: 'CONFLICT' }])
   })
 
   it('keeps one user’s unsaved edits away from another user', () => {

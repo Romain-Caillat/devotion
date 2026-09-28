@@ -8,6 +8,7 @@ import { CellRenderer } from './cells'
 import { pickPreviews } from './cardPreviews'
 import { EntryMenu } from './EntryMenu'
 import type { EntryActions } from './useEntryActions'
+import { PendingMark } from '@/features/offline/PendingMark'
 
 interface KanbanCardProps {
   entry: Block
@@ -82,7 +83,10 @@ export function KanbanCard({ entry, schema, groupProperty, actions }: KanbanCard
               navigate(`/page/${entry.id}`)
             }}
           >
-            <span className="font-medium text-foreground">{title}</span>
+            <span className="font-medium text-foreground">
+              {title}
+              <PendingMark id={entry.id} />
+            </span>
             {previews.length > 0 && (
               <dl className="grid grid-cols-[auto_1fr] gap-x-2 text-xs text-muted-foreground">
                 {previews.map(({ property, value }) => (

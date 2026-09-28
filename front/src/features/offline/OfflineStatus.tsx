@@ -11,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { createPage, getPage, updateBlock } from '@/lib/api'
+import { createEntry, createPage, getPage, updateBlock } from '@/lib/api'
 import { codeText } from '@/lib/errorMessages'
 import { formatRelativeTime } from '@/lib/format'
 import {
@@ -22,7 +22,9 @@ import {
   removeKept,
   type KeptVersion,
 } from '@/lib/offline/kept'
-import { blockRoutePath } from '@/lib/types'
+import { acknowledgeRejected } from '@/lib/saveQueue'
+import { blockRoutePath, type Block } from '@/lib/types'
+import { announcePageCreated } from './events'
 import { useKeptVersions, useUnsentChanges } from './useOffline'
 
 const ROW =
@@ -102,11 +104,11 @@ export function OfflineStatus({ onNavigate }: { onNavigate?: () => void }) {
             <DialogDescription>{t('offline.kept.description')}</DialogDescription>
           </DialogHeader>
           <ul className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
-            {kept.map((v) => (
+            {groupKept(kept).map((versions) => (
               <KeptItem
-                key={v.id}
-                version={v}
-                name={name(v.target, v.title)}
+                key={versions[0].id}
+                versions={versions}
+                name={name(versions[0].target, groupName(versions))}
                 onOpen={(path) => {
                   setKeptOpen(false)
                   go(path)
@@ -120,20 +122,81 @@ export function OfflineStatus({ onNavigate }: { onNavigate?: () => void }) {
   )
 }
 
+const isCreated = (versions: KeptVersion[]) => versions.some((v) => v.origin === 'createEntry')
+
+/**
+ * One line per kept version, except an entry created on this device
+ * and refused (its database gone, or out of reach): its title and
+ * cells come back together, as one entry to re-create.
+ */
+export function groupKept(kept: KeptVersion[]): KeptVersion[][] {
+  const created = new Set(kept.filter((v) => v.origin === 'createEntry').map((v) => v.target))
+  const groups = new Map<string, KeptVersion[]>()
+  const out: KeptVersion[][] = []
+  for (const v of kept) {
+    if (!created.has(v.target)) {
+      out.push([v])
+      continue
+    }
+    let group = groups.get(v.target)
+    if (!group) {
+      group = []
+      groups.set(v.target, group)
+      out.push(group)
+    }
+    group.push(v)
+  }
+  // The title first.
+  for (const group of groups.values()) {
+    group.sort((a, b) => (a.kind === 'title' ? -1 : b.kind === 'title' ? 1 : 0))
+  }
+  return out
+}
+
+function groupName(versions: KeptVersion[]): string {
+  if (isCreated(versions)) {
+    const title = versions.find((v) => v.kind === 'title')?.value
+    if (typeof title === 'string' && title) return title
+  }
+  return versions[0].title
+}
+
 function KeptItem({
-  version,
+  versions,
   name,
   onOpen,
 }: {
-  version: KeptVersion
+  versions: KeptVersion[]
   name: string
   onOpen: (path: string) => void
 }) {
   const { t } = useTranslation(['sidebar', 'common'])
   const [busy, setBusy] = useState(false)
-  const text = keptText(version)
-  const what =
-    version.kind === 'cell'
+  const version = versions[0]
+  const entry = isCreated(versions)
+  const database = versions.find((v) => v.parent)?.parent
+
+  const lineOf = (v: KeptVersion): string => {
+    const text = keptText(v)
+    const value = text === null ? t('offline.kept.protected') : text || t('offline.kept.emptyValue')
+    if (v.kind === 'title') return text || t('common:untitled')
+    return `${v.cell ?? ''} : ${value}`
+  }
+  // What Copy puts on the clipboard: null when a protected value is in
+  // it (its clear text is never kept here).
+  const text = entry
+    ? versions.some((v) => keptText(v) === null)
+      ? null
+      : versions.map(lineOf).join('\n')
+    : keptText(version)
+  const shown = entry
+    ? versions.map(lineOf).join('\n')
+    : text === null
+      ? t('offline.kept.protected')
+      : text || t('offline.kept.emptyValue')
+  const what = entry
+    ? t('offline.kind.createEntry')
+    : version.kind === 'cell'
       ? t('offline.kind.cell', { column: version.cell ?? '' })
       : version.kind === 'title'
         ? t('offline.kind.title')
@@ -141,9 +204,17 @@ function KeptItem({
   const reason =
     version.code === 'NOT_FOUND'
       ? t('offline.kept.reason.notFound')
-      : version.code === 'CONFLICT' || version.code === 'SUPERSEDED'
-        ? t('offline.kept.reason.conflict')
-        : (codeText(version.code, version.params) ?? t('offline.kept.reason.other'))
+      : version.code === 'SUPERSEDED'
+        ? t('offline.kept.reason.superseded')
+        : version.code === 'CONFLICT'
+          ? t('offline.kept.reason.conflict')
+          : (codeText(version.code, version.params) ?? t('offline.kept.reason.other'))
+
+  // Dealt with: it leaves the list, and the page stops saying "not saved".
+  const done = () => {
+    for (const v of versions) removeKept(v.id)
+    acknowledgeRejected()
+  }
 
   const copy = async () => {
     try {
@@ -154,15 +225,41 @@ function KeptItem({
     }
   }
 
-  // A cell belongs to its entry: open it if it is still there. A title
-  // or a body comes back as a new page holding what was typed.
+  // An entry created here comes back in its database, if that is still
+  // there (else: copy it). A cell belongs to its entry: open it if it is
+  // still there. A title or a body comes back as a new page.
   const recover = async () => {
     setBusy(true)
     try {
+      if (entry) {
+        if (!database) {
+          toast.error(t('offline.kept.databaseGone'))
+          return
+        }
+        const title = versions.find((v) => v.kind === 'title')
+        const values: Record<string, unknown> = {}
+        for (const v of versions) if (v.kind === 'cell' && v.cell) values[v.cell] = v.value
+        let created: Block
+        try {
+          created = await createEntry(database, {
+            ...(title ? { title: String(title.value ?? '') } : {}),
+            ...(Object.keys(values).length > 0 ? { values } : {}),
+          })
+        } catch (err) {
+          const status = (err as { status?: number } | null)?.status
+          toast.error(status === 404 ? t('offline.kept.databaseGone') : t('offline.kept.recreateFailed'))
+          return
+        }
+        done()
+        announcePageCreated(created)
+        toast.success(t('offline.kept.entryRecreated'))
+        onOpen(blockRoutePath(created))
+        return
+      }
       if (version.kind === 'cell') {
         try {
-          const entry = await getPage(version.target)
-          onOpen(blockRoutePath(entry))
+          const found = await getPage(version.target)
+          onOpen(blockRoutePath(found))
         } catch {
           toast.error(t('offline.kept.entryGone'))
         }
@@ -173,8 +270,10 @@ function KeptItem({
         version.kind === 'title' ? String(version.value ?? '') : t('offline.kept.recoveredTitle', { name })
       const properties: Record<string, unknown> = { title }
       if (version.kind === 'body') properties.content = version.value
-      await updateBlock(page.id, properties)
-      removeKept(version.id)
+      const saved = await updateBlock(page.id, properties)
+      done()
+      // The sidebar lists it at once, under the name it now has.
+      announcePageCreated({ ...page, ...(saved ?? {}), properties: { ...page.properties, ...(saved?.properties ?? {}), title } })
       toast.success(t('offline.kept.recreated'))
       onOpen(blockRoutePath(page))
     } catch {
@@ -192,7 +291,7 @@ function KeptItem({
       </p>
       <p className="text-xs text-muted-foreground">{reason}</p>
       <p className="mt-1 line-clamp-3 rounded bg-muted px-2 py-1 text-xs whitespace-pre-wrap break-words">
-        {text === null ? t('offline.kept.protected') : text || t('offline.kept.emptyValue')}
+        {shown}
       </p>
       <div className="mt-2 flex flex-wrap gap-1">
         {text !== null && (
@@ -201,13 +300,13 @@ function KeptItem({
           </button>
         )}
         <button type="button" disabled={busy} onClick={() => void recover()} className={ACTION}>
-          {version.kind === 'cell' ? t('offline.kept.openEntry') : t('offline.kept.recreate')}
+          {entry
+            ? t('offline.kept.recreateEntry')
+            : version.kind === 'cell'
+              ? t('offline.kept.openEntry')
+              : t('offline.kept.recreate')}
         </button>
-        <button
-          type="button"
-          onClick={() => removeKept(version.id)}
-          className={`${ACTION} text-destructive`}
-        >
+        <button type="button" onClick={done} className={`${ACTION} text-destructive`}>
           {t('offline.kept.abandon')}
         </button>
       </div>

@@ -15,7 +15,6 @@ import { i18n } from '@/i18n'
 import { Clock, ChevronLeft, ChevronRight } from 'lucide-react'
 import {
   listFilteredCollectionEntries,
-  updateEntryValues,
 } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
@@ -28,6 +27,7 @@ import {
 } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { keepRefusedCell } from '@/lib/offline/kept'
+import { saveEntryValues } from '@/features/offline/writes'
 import { layoutErrorMessage } from './layoutErrors'
 import { Skeleton } from '@/components/ui/skeleton'
 import { parseSchema, rollupSourceIds } from './schema'
@@ -462,9 +462,11 @@ export function TimelineView({
     )
     markOptimistic(entryId, true)
     try {
-      const updated = await updateEntryValues(entryId, {
-        [dateAxisProperty.name]: newIso,
-      } satisfies EntryValues)
+      const updated = await saveEntryValues(
+        entry,
+        { [dateAxisProperty.name]: newIso } satisfies EntryValues,
+        { collection },
+      )
       if (!mountedRef.current) {
         localDirty.current = false
         markOptimistic(entryId, false)

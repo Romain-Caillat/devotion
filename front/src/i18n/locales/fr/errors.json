@@ -112,7 +112,9 @@
     "VALIDATION_ERROR_URL_TOO_LONG": "Cette adresse est trop longue.",
     "VALIDATION_ERROR_URL_INVALID": "Saisissez une adresse web qui commence par http:// ou https://.",
     "VALIDATION_ERROR_ACTIONS_NEED_DATABASE": "Les actions d'écriture portent sur des bases : autorisez au moins une base.",
-    "PAYLOAD_TOO_LARGE": "Trop volumineux pour être enregistré en une fois : raccourcissez le contenu ou répartissez-le sur plusieurs pages."
+    "PAYLOAD_TOO_LARGE": "Trop volumineux pour être enregistré en une fois : raccourcissez le contenu ou répartissez-le sur plusieurs pages.",
+    "OFFLINE_PROTECTED_UNSEALED": "Sans réseau, le champ protégé « {{column}} » ne s’enregistre que scellé : déverrouillez-le avec votre clé d’accès, ou attendez le réseau.",
+    "OFFLINE_NOT_READY": "Le stockage de cet appareil n’est pas encore prêt : réessayez dans un instant."
   },
   "save": {
     "failed": "L'enregistrement a échoué",

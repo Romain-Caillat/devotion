@@ -9,9 +9,14 @@
  *   household shares a browser) until the server confirms it. Closing
  *   the tab fires a best-effort `keepalive` request; whatever did not
  *   make it is replayed at the next sign-in or when the network returns.
- * - Replay is guarded by the value the edit started from (`base`): if
- *   the server moved on in the meantime, nothing is overwritten and the
+ * - Every edit carries the value it started from (`base`). A title
+ *   follows the cell rule (owner decision "cellule ou titre"): the last
+ *   one sent wins, and a server title it overwrote although it was not
+ *   made on it comes back as `superseded` and becomes a kept version.
+ *   A body replayed on a page the server moved on is not sent: the
  *   user is offered to restore their version instead.
+ * - A page created on this device and still waiting for the server
+ *   (outbox create) gets nothing until its create went through.
  * - platform/work-offline — nothing is dropped: an edit the server
  *   refuses for good (page gone or no longer accessible, invalid,
  *   read-only device) becomes a kept version (`offline/kept.ts`);
@@ -19,12 +24,14 @@
  */
 import { toast } from 'sonner'
 import { i18n } from '@/i18n'
-import { fetchPage, updateBlock } from './api'
+import { fetchPage, replayTitle, updateBlock } from './api'
 import type { Block } from './types'
 import { addKept, keepVersion, nameOf, removeKept, type KeptKind } from './offline/kept'
 import { classifyRefusal, refusalCode, refusalParams } from './offline/refusal'
 import { emitPendingChanged } from './offline/signal'
 import type { Vault } from './offline/store'
+import { awaitsCreate, onCreateSent } from './offline/outbox'
+import { setPendingTitleSource } from './offline/overlay'
 
 export type SaveField = 'title' | 'content'
 export type SaveState = 'idle' | 'saving' | 'saved' | 'retrying' | 'error'
@@ -71,6 +78,17 @@ function stableStringify(value: unknown): string {
 /** Canonical form used to compare values across devices and reloads. */
 export function serializeField(field: SaveField, value: unknown): string {
   return stableStringify(value ?? (field === 'content' ? [] : ''))
+}
+
+/** The title an edit was made on, as the server compares it (the
+ *  stored base is its serialized form). */
+function baseTitle(base: string): string | undefined {
+  try {
+    const v = JSON.parse(base) as unknown
+    return typeof v === 'string' ? v : undefined
+  } catch {
+    return undefined
+  }
 }
 
 let userId: string | null = null
@@ -124,6 +142,8 @@ export interface EditOutboxRecord {
 
 const EDIT_KINDS = { title: 'setTitle', content: 'setBody' } as const
 
+const OWN_ID = /^(setTitle|setBody):/
+
 export const outboxIdOf = (blockId: string, field: SaveField): string =>
   `${EDIT_KINDS[field]}:${blockId}`
 
@@ -169,7 +189,9 @@ function readStored(): Record<Key, PendingEdit> {
 export async function hydrateSaveQueue(user: string, vault: Vault): Promise<void> {
   const records = await vault.list<EditOutboxRecord>('outbox')
   const map = new Map<Key, PendingEdit>()
-  for (const { value } of records) {
+  for (const { id, value } of records) {
+    // The outbox engine's own ops share the store under numeric ids.
+    if (!OWN_ID.test(id)) continue
     const edit = recordToEdit(value)
     if (edit) map.set(keyOf(edit.blockId, edit.field), edit)
   }
@@ -283,6 +305,8 @@ export async function flush(
   }
   const edit = pending.get(key)
   if (!edit) return
+  // Its page does not exist on the server yet: sent once it does.
+  if (awaitsCreate(blockId)) return
   pending.delete(key)
   const done = send(key, edit, opts.keepalive ?? false)
   inflight.set(key, { edit, done })
@@ -293,18 +317,40 @@ export async function flush(
 async function send(key: Key, edit: PendingEdit, keepalive: boolean): Promise<void> {
   const startedFor = generation
   try {
-    const patch = { [edit.field]: edit.value }
-    // A body carries the one it was edited from: on a page others edit
-    // live, the server merges in only this edit's changes instead of
-    // putting back what it never saw them type.
-    const opts = {
-      ...(keepalive ? { keepalive: true } : {}),
-      ...(edit.field === 'content' ? { base: { content: JSON.parse(edit.base) as unknown } } : {}),
+    let block: Block
+    let overwritten: unknown[] = []
+    if (edit.field === 'title') {
+      const answer = await replayTitle(
+        edit.blockId,
+        typeof edit.value === 'string' ? edit.value : String(edit.value ?? ''),
+        baseTitle(edit.base),
+        keepalive ? { keepalive: true } : {},
+      )
+      block = answer.data
+      overwritten = answer.superseded
+        .filter((s) => s.cell === 'title' && serializeField('title', s.serverValue) !== serializeField('title', edit.value))
+        .map((s) => s.serverValue)
+    } else {
+      // A body carries the one it was edited from: on a page others edit
+      // live, the server merges in only this edit's changes instead of
+      // putting back what it never saw them type.
+      block = await updateBlock(
+        edit.blockId,
+        { content: edit.value },
+        { ...(keepalive ? { keepalive: true } : {}), base: { content: JSON.parse(edit.base) as unknown } },
+      )
     }
-    const block = await (Object.keys(opts).length > 0
-      ? updateBlock(edit.blockId, patch, opts)
-      : updateBlock(edit.blockId, patch))
     if (startedFor !== generation) return
+    // Last writer wins: the server title this edit replaced is kept.
+    for (const serverValue of overwritten) {
+      keepVersion({
+        kind: 'title',
+        target: edit.blockId,
+        title: typeof edit.value === 'string' ? edit.value : nameOf(edit.blockId),
+        value: serverValue,
+        code: 'SUPERSEDED',
+      })
+    }
     inflight.delete(key)
     failing = [...pending.values()].length > 0 && failing
     rejected = false
@@ -372,15 +418,21 @@ export function hasUnsentEdits(): boolean {
 }
 
 /**
- * Re-send edits a previous session could not deliver. Each one is
- * applied only if the server still holds the value it was made on;
- * otherwise the user decides.
+ * Re-send edits a previous session could not deliver. A title always
+ * goes (last writer wins, the overwritten one is kept); a body only if
+ * the server still holds the value it was made on, otherwise the user
+ * decides.
  */
 export async function replayStored(): Promise<void> {
   const stored = readStored()
   await Promise.all(
     Object.entries(stored).map(async ([key, edit]) => {
       if (pending.has(key) || inflight.has(key) || awaitingReplay.has(key)) return
+      // The page is still to be created from this device's outbox.
+      if (awaitsCreate(edit.blockId)) {
+        heldForReplay.add(key)
+        return
+      }
       awaitingReplay.add(key)
       heldForReplay.delete(key)
       try {
@@ -393,7 +445,9 @@ export async function replayStored(): Promise<void> {
           persist()
           return
         }
-        if (current === edit.base) {
+        // A title goes out on its own base: the server applies it and
+        // hands back the one it overwrote (last writer wins).
+        if (current === edit.base || edit.field === 'title') {
           queueSave(edit, { delay: 0 })
           return
         }
@@ -475,6 +529,14 @@ function forgetInMemory() {
   emitPendingChanged()
 }
 
+/** The person dealt with the refused edit (re-created or abandoned
+ *  it): the page no longer says "not saved". */
+export function acknowledgeRejected(): void {
+  if (!rejected) return
+  rejected = false
+  notify()
+}
+
 export function subscribeSaveState(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
@@ -503,6 +565,19 @@ export function resetSaveQueueForTests(): void {
   vaults.clear()
   snapshot = { state: 'idle', lastSavedAt: null }
 }
+
+// Reads answered from the vault show the titles still waiting here.
+setPendingTitleSource((id) => {
+  const key = keyOf(id, 'title')
+  const edit = pending.get(key) ?? inflight.get(key)?.edit ?? (userId ? storedByUser.get(userId)?.get(key) : undefined)
+  return edit && typeof edit.value === 'string' ? edit.value : undefined
+})
+
+// A page created on this device reached the server: what waited for it goes now.
+onCreateSent((id) => {
+  if ([...pending.values()].some((e) => e.blockId === id)) void flushAll()
+  if (Object.values(readStored()).some((e) => e.blockId === id)) void replayStored()
+})
 
 if (typeof window !== 'undefined') {
   // Last chance while the tab closes: the local copy is already written,

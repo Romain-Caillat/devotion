@@ -21,6 +21,7 @@ import {
   type OperationResult,
 } from '@urql/core'
 import { filter, fromPromise, fromValue, merge, mergeMap, pipe, share } from 'wonka'
+import { overlayPending, pendingBlock, queuedOps } from './overlay'
 import {
   isOfflineSession,
   keepAnswer,
@@ -68,9 +69,21 @@ function unavailable(op: Operation): OperationResult {
   })
 }
 
+/** A kept answer, with this device's queued writes laid over it: an
+ *  entry created offline is in its list, a changed cell shows its new
+ *  value, a page created offline opens. */
 async function fromVault(op: Operation, otherwise?: OperationResult): Promise<OperationResult> {
   const hit = await keptAnswer(await keyOf(op)).catch(() => undefined)
-  if (hit) return makeResult(op, { data: hit.data as Record<string, unknown> })
+  const variables = (op.variables ?? {}) as Record<string, unknown>
+  const collectionId = typeof variables.collectionId === 'string' ? variables.collectionId : undefined
+  if (hit) {
+    const data = overlayPending(hit.data as Record<string, unknown>, queuedOps(), { collectionId })
+    return makeResult(op, { data })
+  }
+  if (operationName(op) === 'Block' && typeof variables.id === 'string') {
+    const block = pendingBlock(variables.id, queuedOps())
+    if (block) return makeResult(op, { data: { block } })
+  }
   return otherwise ?? unavailable(op)
 }
 

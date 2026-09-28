@@ -34,6 +34,7 @@ import { isEnvelope } from '../crypto/values'
 import { onServerBack } from './connectivity'
 import { addKept, keepVersion, nameOf, type NewKeptVersion } from './kept'
 import { classifyRefusal, refusalCode, refusalParams } from './refusal'
+import { setQueuedOpsSource } from './overlay'
 import { emitPendingChanged } from './signal'
 import type { Vault } from './store'
 
@@ -149,6 +150,10 @@ let offServerBack: (() => void) | null = null
 let idleWaiters: Array<() => void> = []
 const listeners = new Set<() => void>()
 let snapshot: OutboxOp[] | null = null
+const createSentListeners = new Set<(id: string) => void>()
+const sentListeners = new Set<(ops: OutboxOp[]) => void>()
+/** Ops the server accepted since the log last went idle. */
+let sentBatch: OutboxOp[] = []
 
 /** Vault writes go one after the other: a send finishing and an
  *  enqueue coalescing never interleave their put and delete. */
@@ -160,6 +165,9 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 const keyOf = (seq: number) => String(seq)
+/** The outbox store is shared with the save queue (`setTitle:<id>` /
+ *  `setBody:<id>` records): only numeric ids are ops of this log. */
+const isOwnId = (id: string) => /^\d+$/.test(id)
 const isCreate = (op: OutboxOp) => op.kind === 'createEntry' || op.kind === 'createPage'
 
 function emit() {
@@ -350,6 +358,11 @@ function settleIdle() {
   if (running.size > 0) return
   const now = Date.now()
   if (vault && [...ops.values()].some((op) => ready(op, now))) return
+  if (sentBatch.length > 0) {
+    const batch = sentBatch
+    sentBatch = []
+    sentListeners.forEach((l) => l(batch))
+  }
   const waiters = idleWaiters
   idleWaiters = []
   waiters.forEach((w) => w())
@@ -415,6 +428,9 @@ async function send(op: OutboxOp): Promise<void> {
       attempts.delete(op.seq)
       const keep = superseded.map((s) => supersededRecord(inflight, s))
       await serial(() => (keep.length > 0 ? keepOps([{ ...inflight, state: 'kept', keep }]) : forget(v, inflight)))
+      if (gen !== generation) return
+      sentBatch.push(inflight)
+      if (isCreate(inflight)) createSentListeners.forEach((l) => l(inflight.target))
       return
     }
     // A trash the server no longer finds is done: the block is gone
@@ -494,8 +510,14 @@ function records(op: OutboxOp, code: string, params?: Record<string, unknown>): 
       return cells
     case 'setTitle':
       return [{ ...common, kind: 'title', value: op.payload.title ?? '' }]
-    case 'createEntry':
-      return [{ ...common, kind: 'title', value: op.payload.title ?? '' }, ...cells]
+    case 'createEntry': {
+      // One entry to re-create: its versions say where, and share the opId.
+      const from = { origin: 'createEntry' as const, ...(op.parent ? { parent: op.parent } : {}) }
+      return [
+        { ...common, ...from, kind: 'title', value: op.payload.title ?? '' },
+        ...cells.map((c) => ({ ...c, ...from })),
+      ]
+    }
     case 'createPage':
     case 'trash':
       return [{ ...common, kind: 'title', value: labelOf(op) }]
@@ -566,6 +588,39 @@ export function pendingOps(): OutboxOp[] {
   return snapshot
 }
 
+/** True while this device's log still holds the create of `id`: the
+ *  server does not know that block yet. */
+export function awaitsCreate(id: string): boolean {
+  for (const op of ops.values()) {
+    if (op.state !== 'kept' && isCreate(op) && op.target === id) return true
+  }
+  return false
+}
+
+/** True when a write on `id` must go through the log: something on it
+ *  (or its create) still waits there, so a direct call would overtake it. */
+export function hasPendingOn(id: string): boolean {
+  for (const op of ops.values()) {
+    if (op.state !== 'kept' && op.target === id) return true
+  }
+  return false
+}
+
+/** Called with the id of each block this log created on the server. */
+export function onCreateSent(listener: (id: string) => void): () => void {
+  createSentListeners.add(listener)
+  return () => createSentListeners.delete(listener)
+}
+
+/** Called once the log goes idle, with every op the server accepted
+ *  meanwhile (screens refetch what the server computed from them). */
+export function onOpsSent(listener: (ops: OutboxOp[]) => void): () => void {
+  sentListeners.add(listener)
+  return () => sentListeners.delete(listener)
+}
+
+setQueuedOpsSource(pendingOps)
+
 export function subscribeOutbox(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
@@ -582,7 +637,10 @@ export async function startOutbox(v: Vault): Promise<void> {
   vault = v
   const stored = await v.list<OutboxOp>('outbox')
   if (gen !== generation) return
-  const loaded = stored.map((s) => s.value).sort((a, b) => a.seq - b.seq)
+  const loaded = stored
+    .filter((s) => isOwnId(s.id))
+    .map((s) => s.value)
+    .sort((a, b) => a.seq - b.seq)
   for (const op of loaded) {
     const current = op.state === 'inflight' ? { ...op, state: 'pending' as const } : op
     if (current !== op) await serial(() => save(v, current))
@@ -619,6 +677,7 @@ export function stopOutbox(): void {
   running.clear()
   retryAt.clear()
   attempts.clear()
+  sentBatch = []
   nextSeq = 1
   const waiters = idleWaiters
   idleWaiters = []

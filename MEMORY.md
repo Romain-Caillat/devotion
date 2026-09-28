@@ -304,6 +304,19 @@ bytes. Three rules follow, each silent when broken:
   pending ones.
 - **Replays ask the server, not the vault** (`fetchPage`, not `getPage`):
   deciding a conflict on a cached block keeps a version for nothing.
+- **Two writers share the `outbox` store.** The engine (`outbox.ts`)
+  owns numeric ids, the save queue owns `setTitle:<id>` / `setBody:<id>`.
+  Each lists the store and must skip the other's ids: both use the kind
+  `setTitle` with different payloads, and a crossed read sends an
+  empty title.
+- **One write chokepoint for screens** (`features/offline/writes.ts`):
+  a write goes to the outbox offline *and* whenever the outbox still
+  holds an op on that block; a direct call would overtake it (older
+  value wins) or 404 on a block whose create is still queued. Saves
+  and body pushes of a page created offline wait for `onCreateSent`.
+- **Title bases are sent parsed.** The save queue stores `base` in its
+  `serializeField` form (a quoted JSON string); `replayTitle` needs the
+  raw title, or every save comes back `superseded`.
 
 ### Semantic index lock order
 

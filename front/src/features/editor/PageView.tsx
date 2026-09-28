@@ -15,6 +15,7 @@ import {
   updateEntryValues,
   type PageRevision,
 } from '@/lib/api'
+import { createPageIn, writesQueued } from '@/features/offline/writes'
 import { parseSchema } from '@/features/database/schema'
 import { PageHistoryDialog } from './PageHistoryDialog'
 import { restorableColumnNames, valuesRestorePatch } from './pageHistory'
@@ -313,8 +314,12 @@ export function PageView({
     const handler = async (e: Event) => {
       const detail = (e as CustomEvent).detail
       try {
-        const subPage = await createPage()
-        const moved = await movePage(subPage.id, hostPageOf(detail?.editor, id), Date.now())
+        const host = hostPageOf(detail?.editor, id)
+        // platform/work-offline — offline, the sub-page is queued with
+        // its parent (one create, no move) and opens from the outbox.
+        const moved = writesQueued([host])
+          ? await createPageIn(host)
+          : await movePage((await createPage()).id, host, Date.now())
         onPageCreated?.(moved)
         if (detail?.editor) {
           detail.editor.tf.insertNodes(

@@ -10,9 +10,15 @@ import type { Block, WidgetLayoutEntry } from '@/lib/types'
 // data-source title resolution) and the WidgetPicker / WidgetFrame
 // children pull addWidget / patchWidget / removeWidget / listPageTree.
 // All mocked here.
+const hoistedUpdateBlock = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/api', () => ({
   getPage: vi.fn(),
-  updateBlock: vi.fn(),
+  updateBlock: hoistedUpdateBlock,
+  // platform/work-offline — titles go out with their base.
+  replayTitle: async (id: string, title: string) => ({
+    data: await hoistedUpdateBlock(id, { title }),
+    superseded: [],
+  }),
   getBlocksByIds: vi.fn().mockResolvedValue([]),
   addWidget: vi.fn(),
   patchWidget: vi.fn(),

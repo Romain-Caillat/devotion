@@ -6,6 +6,7 @@ import type { Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { EntryMenu } from './EntryMenu'
 import type { EntryActions } from './useEntryActions'
+import { PendingMark } from '@/features/offline/PendingMark'
 
 interface TitleCellProps {
   entry: Block
@@ -45,6 +46,7 @@ export function TitleCell({ entry, actions }: TitleCellProps) {
           aria-label={t('table.openEntryAriaLabel', { title })}
         >
           {title}
+          <PendingMark id={entry.id} />
         </Link>
       }
     />

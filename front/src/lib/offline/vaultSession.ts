@@ -10,8 +10,11 @@
  */
 import { hydrateKept, setKeptUser } from './kept'
 import { hydrateSaveQueue, setSaveQueueUser } from '../saveQueue'
-import { hydrateLiveBody, setLiveBodyUser } from '../liveBody'
+import { dropHeldCopies, hydrateLiveBody, setLiveBodyUser } from '../liveBody'
 import { migrateLocalStorage } from './migrate'
+import { startOutbox, stopOutbox } from './outbox'
+import { knownPolicy, onPolicyChanged, registerPurgeHandler } from './policy'
+import { purgeNeverStored, setExplicitPolicyLookup } from './readCache'
 import {
   currentVault,
   memoryVault,
@@ -26,6 +29,22 @@ import {
 
 let activeUser: string | null = null
 let generation = 0
+
+// One policy for the whole tab: the vault's chokepoint (through
+// `readCache.storagePolicyOf`) sees a policy saved from the database
+// menu at once, before any fresh copy of the database is read.
+setExplicitPolicyLookup(knownPolicy)
+onPolicyChanged((_id, next) => {
+  if (next === 'never') void purgeNeverStored().catch(() => undefined)
+})
+
+// "Clear data kept on this device" (Settings): everything read for
+// offline use goes, never what waits for the server.
+registerPurgeHandler(async () => {
+  const vault = currentVault()
+  if (vault) await wipeReadCache(vault)
+  dropHeldCopies()
+})
 
 type Opener = (userId: string) => Promise<Vault>
 
@@ -45,6 +64,7 @@ export function activateAccount(userId: string | null, open: Opener = openVault)
   if (userId === activeUser) return whenVaultReady()
   activeUser = userId
   const mine = ++generation
+  stopOutbox()
   setKeptUser(null)
   setSaveQueueUser(null)
   setLiveBodyUser(null)
@@ -70,6 +90,17 @@ export function activateAccount(userId: string | null, open: Opener = openVault)
     setCurrentVault(vault)
     // Kept versions first: a replay refused for good lands there.
     setKeptUser(userId)
+    // The outbox loads before the two queues replay: a title or body of
+    // a page created offline must see that page's create still queued
+    // (else its replay meets a 404 and is kept for nothing). And before
+    // the vault is announced ready: a read answered from it right after
+    // a reload already shows what still waits.
+    try {
+      await startOutbox(vault)
+    } catch (err) {
+      console.error('[offline] outbox not started', err)
+    }
+    if (mine !== generation) return null
     setSaveQueueUser(userId)
     setLiveBodyUser(userId)
     return vault
@@ -103,6 +134,7 @@ export async function wipeAfterRefusedSession(userId: string, open: Opener = ope
 
 /** Test-only. */
 export function resetVaultSessionForTests(): void {
+  stopOutbox()
   activeUser = null
   generation++
   setVaultReady(Promise.resolve(null))

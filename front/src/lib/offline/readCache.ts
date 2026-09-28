@@ -114,12 +114,30 @@ const purgedNever = new Set<string>()
 
 const POLICIES: readonly StoragePolicy[] = ['always', 'visited', 'never']
 
+/** A policy this device holds for a database regardless of the copy
+ *  read here (one just saved from the database menu): it wins. */
+let explicitPolicy: (collectionId: string) => StoragePolicy | undefined = () => undefined
+
+export function setExplicitPolicyLookup(fn: (collectionId: string) => StoragePolicy | undefined): void {
+  explicitPolicy = fn
+}
+
+function explicitOf(id: string): StoragePolicy | undefined {
+  try {
+    return explicitPolicy(id)
+  } catch {
+    return undefined
+  }
+}
+
 /** The policy of `blockId`: its own when it is a database, else its
  *  nearest database's; a standalone page is "visited". */
 export function storagePolicyOf(blockId: string): StoragePolicy {
   let id: string | null = blockId
   for (let depth = 0; id && depth < 64; depth++) {
     const b = known.get(id)
+    const explicit = explicitOf(id)
+    if (explicit && (!b || b.type === 'collection')) return explicit
     if (!b) return 'visited'
     if (b.type === 'collection') return b.offline ?? 'visited'
     id = b.parentId
@@ -146,6 +164,12 @@ export function noteBlocks(blocks: Iterable<Block>): void {
   }
   const vault = currentVault()
   if (vault && newlyNever.length > 0) void purgeNever(vault).catch(() => undefined)
+}
+
+/** Drop at once what the vault keeps of databases now "never stored". */
+export async function purgeNeverStored(): Promise<void> {
+  const vault = currentVault()
+  if (vault) await purgeNever(vault)
 }
 
 /** Drop every read-cache record whose block is "never stored". */
@@ -266,5 +290,6 @@ export function resetReadCacheForTests(): void {
   purgedNever.clear()
   sessionListeners.clear()
   servedListeners.clear()
+  explicitPolicy = () => undefined
   setStoragePolicyResolver(storagePolicyOf)
 }

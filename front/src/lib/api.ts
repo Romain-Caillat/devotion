@@ -18,12 +18,14 @@ import type {
 } from './types'
 import { i18n } from '@/i18n'
 import { reportServerAnswer, reportServerUnreachable } from './offline/connectivity'
+import { overlayPending, pendingBlock, queuedOps } from './offline/overlay'
 import {
   isNetworkFailure,
   isOfflineSession,
   keepAnswer,
   keptAnswer,
   keptBlock,
+  markServedFromVault,
   noteBlocks,
   servingFromVault,
   storagePolicyOf,
@@ -549,8 +551,34 @@ export interface NewKeyCopy {
   ct: string
 }
 
-export function listKeyCopies(): Promise<KeyCopy[]> {
-  return request<KeyCopy[]>('/keys')
+const KEY_COPIES_KEY = 'rest:keyCopies'
+
+/**
+ * platform/work-offline — the passkey copies are kept (ciphertext
+ * sealed again under the vault's key) so a protected field can be
+ * unlocked offline with a passkey or a YubiKey (owner decision "champ
+ * Secret hors-ligne"). The paper card's copy never is: a copy of it on
+ * a stolen device could be attacked at leisure.
+ */
+export async function listKeyCopies(): Promise<KeyCopy[]> {
+  if (guestToken || deviceMode) return request<KeyCopy[]>('/keys')
+  const fromVault = async () =>
+    (await keptAnswer(KEY_COPIES_KEY, { mark: false }))?.data as KeyCopy[] | undefined
+  if (servingFromVault()) {
+    const hit = await fromVault()
+    if (hit) return hit
+    if (isOfflineSession()) throw offlineUnavailable()
+  }
+  try {
+    const copies = await request<KeyCopy[]>('/keys')
+    keepAnswer(KEY_COPIES_KEY, copies.filter((c) => c.wrapper === 'passkey'))
+    return copies
+  } catch (err) {
+    if (!isNetworkFailure(err)) throw err
+    const hit = await fromVault()
+    if (hit) return hit
+    throw err
+  }
 }
 
 /**
@@ -1341,9 +1369,18 @@ export function offlineUnavailable(): ApiError {
  */
 export async function getPage(id: string): Promise<Block> {
   if (guestToken || deviceMode) return fetchPage(id)
-  if (servingFromVault()) {
+  // platform/work-offline — from the vault, with this device's queued
+  // writes on top; a page created offline exists only in the outbox.
+  const fromVault = async () => {
     const hit = await keptBlock(id)
-    if (hit) return hit.block
+    if (hit) return overlayPending(hit.block, queuedOps())
+    const created = pendingBlock(id, queuedOps())
+    if (created) markServedFromVault([id], Date.now())
+    return created
+  }
+  if (servingFromVault()) {
+    const hit = await fromVault()
+    if (hit) return hit
     if (isOfflineSession()) throw offlineUnavailable()
   }
   try {
@@ -1352,8 +1389,8 @@ export async function getPage(id: string): Promise<Block> {
     return block
   } catch (err) {
     if (!isNetworkFailure(err)) throw err
-    const hit = await keptBlock(id)
-    if (hit) return hit.block
+    const hit = await fromVault()
+    if (hit) return hit
     throw err
   }
 }
@@ -1413,7 +1450,10 @@ const PAGE_TREE_KEY = 'rest:pageTree'
  *  hold). */
 export async function listPageTree(onProgress?: (soFar: Block[]) => void): Promise<Block[]> {
   if (guestToken || deviceMode) return requestAllPages<Block>('/blocks/pages/tree', onProgress)
-  const fromVault = async () => (await keptAnswer(PAGE_TREE_KEY, { mark: false }))?.data as Block[] | undefined
+  const fromVault = async () => {
+    const tree = (await keptAnswer(PAGE_TREE_KEY, { mark: false }))?.data as Block[] | undefined
+    return tree && overlayPending(tree, queuedOps(), { tree: true })
+  }
   if (servingFromVault()) {
     const hit = await fromVault()
     if (hit) return hit
@@ -1557,10 +1597,12 @@ export async function replayTitle(
   id: string,
   title: string,
   baseTitle?: string,
+  opts: { keepalive?: boolean } = {},
 ): Promise<WriteAnswer> {
   const json = await requestJson(`/blocks/${id}`, {
     method: 'PATCH',
     body: { properties: { title }, ...(baseTitle !== undefined ? { base: { title: baseTitle } } : {}) },
+    ...(opts.keepalive ? { keepalive: true } : {}),
   })
   return writeAnswer(json)
 }

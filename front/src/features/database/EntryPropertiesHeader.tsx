@@ -3,7 +3,7 @@ import { Tag } from 'lucide-react'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
-import { getBlocksByIds, getPage, updateEntryValues } from '@/lib/api'
+import { getBlocksByIds, getPage } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import {
   isComputedType,
@@ -13,6 +13,7 @@ import {
 } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { keepRefusedCell } from '@/lib/offline/kept'
+import { saveEntryValues } from '@/features/offline/writes'
 import { databaseErrorText } from './errorText'
 import { semanticTagLabel } from './labels'
 import { CellRenderer } from './cells'
@@ -89,9 +90,7 @@ export function EntryPropertiesHeader({
 
   const handleCellCommit = async (propertyName: string, value: unknown) => {
     try {
-      const updated = await updateEntryValues(entry.id, {
-        [propertyName]: value,
-      })
+      const updated = await saveEntryValues(entry, { [propertyName]: value }, { collection: parent })
       onEntryUpdated(updated)
     } catch (err) {
       // platform/work-offline — refused for good: the value is kept.

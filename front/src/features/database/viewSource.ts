@@ -3,13 +3,13 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { i18n } from '@/i18n'
 import {
-  createEntry as apiCreateEntry,
   listFilteredCollectionEntries,
   updateViewConfig,
   type EntryValues,
 } from '@/lib/api'
 import type { Block, ViewConfig } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
+import { createEntryIn, writesQueued } from '@/features/offline/writes'
 
 /**
  * databases/embed-linked-views — where the open view's settings go and
@@ -64,8 +64,11 @@ export function useCreateEntryInView(collection: Block, viewBlock: Block, config
   const navigate = useNavigate()
   return useCallback(
     async (body?: { title?: string; values?: EntryValues }): Promise<Block> => {
-      const created = await apiCreateEntry(collection.id, body ?? {}, viewBlock.id)
-      if (config.filters.length > 0) {
+      // platform/work-offline — offline, queued (without the view's
+      // prefill, which the server computes) and shown at once.
+      const queued = writesQueued([collection.id])
+      const created = await createEntryIn(collection, body ?? {}, viewBlock.id)
+      if (config.filters.length > 0 && !queued) {
         void listFilteredCollectionEntries(collection.id, config)
           .then((shown) => {
             if (shown.some((e) => e.id === created.id)) return

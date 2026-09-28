@@ -13,7 +13,6 @@ import { useIsMobile } from '@/hooks/use-is-mobile'
 import { LayoutPanelTop } from 'lucide-react'
 import {
   listFilteredCollectionEntries,
-  updateEntryValues,
   updatePropertyOptions,
 } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
@@ -28,6 +27,7 @@ import {
 } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { keepRefusedCell } from '@/lib/offline/kept'
+import { saveEntryValues } from '@/features/offline/writes'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
 import { layoutErrorMessage } from './layoutErrors'
@@ -406,9 +406,7 @@ export function KanbanView({
       t('kanban.moved', { title: blockTitle(entry, t('common:untitled')), column: targetLabel }),
     )
 
-    updateEntryValues(entryId, {
-      [groupProperty.name]: targetValue,
-    } satisfies EntryValues)
+    saveEntryValues(entry, { [groupProperty.name]: targetValue } satisfies EntryValues, { collection })
       .then((updated) => {
         if (!mountedRef.current) return
         refetchSeq.current++

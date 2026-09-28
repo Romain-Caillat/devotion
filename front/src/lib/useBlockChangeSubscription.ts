@@ -1,6 +1,32 @@
 import { useEffect, useRef } from 'react'
 import { useSubscription } from 'urql'
 import { BLOCK_CHANGED_SUBSCRIPTION } from './queries'
+import { onOpsSent, type OutboxOp } from './offline/outbox'
+
+/**
+ * platform/work-offline — once the outbox delivered what was written
+ * offline, open views refetch as if the server had told them: the
+ * values it computes (formulas, rollups, totals) catch up. Parent
+ * unknown for cell changes: every open view takes the event.
+ */
+export function eventsOfSentOps(ops: readonly OutboxOp[]): BlockChangeEvent[] {
+  const seen = new Set<string>()
+  const out: BlockChangeEvent[] = []
+  for (const op of ops) {
+    const created = op.kind === 'createEntry' || op.kind === 'createPage'
+    const key = `${op.target}:${created || op.kind === 'trash'}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({
+      id: op.target,
+      eventType: created ? 'INSERT' : op.kind === 'trash' ? 'DELETE' : 'UPDATE',
+      blockType: 'page',
+      parentId: op.parent ?? null,
+      collectionId: op.kind === 'createEntry' ? (op.parent ?? null) : null,
+    })
+  }
+  return out
+}
 
 export interface BlockChangeEvent {
   id: string
@@ -40,4 +66,12 @@ export function useBlockChangeSubscription(onChange: (event: BlockChangeEvent) =
       onChangeRef.current(result.data.blockChanged)
     }
   }, [result.data])
+
+  useEffect(
+    () =>
+      onOpsSent((ops) => {
+        for (const event of eventsOfSentOps(ops)) onChangeRef.current(event)
+      }),
+    [],
+  )
 }
