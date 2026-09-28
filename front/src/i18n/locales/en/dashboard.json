@@ -138,7 +138,8 @@
   },
   "quickAdd": {
     "placeholder": "Add an entry…",
-    "failed": "Failed to add entry"
+    "failed": "Failed to add entry",
+    "queued": "Entry added on this screen: it will be sent once the network is back."
   },
   "calendar": {
     "noDateColumn": "This database has no Date column.",

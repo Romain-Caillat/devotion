@@ -13,6 +13,7 @@ import { blockTitle, errorMessage } from '@/lib/utils'
 import { apiErrorMessage } from '@/lib/errorMessages'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { flush, queueSave, serializeField } from '@/lib/saveQueue'
+import { VaultVersionMarker } from '@/features/offline/VaultVersionMarker'
 import { DashboardGrid } from './DashboardGrid'
 import { EditLayoutToolbar } from './EditLayoutToolbar'
 import { WidgetPicker } from './WidgetPicker'
@@ -494,6 +495,8 @@ export function DashboardView({
             <h1 className="text-3xl font-bold">
               {title || t('view.untitled')}
             </h1>
+            {/* platform/work-offline — a wall shown from its own copy. */}
+            <VaultVersionMarker blockId={id} />
           </header>
         ) : (
           <header role="banner" className="flex flex-col gap-2">

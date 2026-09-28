@@ -1004,6 +1004,35 @@ export async function fetchWithRefreshOn401(
   })
 }
 
+/**
+ * platform/work-offline — `fetch` for the GraphQL HTTP client on a
+ * paired wall: reports whether the server answers (the wall then reads
+ * its vault), and a refused device token goes blank at once instead of
+ * waiting for the next heartbeat.
+ */
+export async function deviceGraphqlFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  let response: Response
+  try {
+    response = await fetch(input, init)
+  } catch (err) {
+    if (!(err instanceof DOMException && err.name === 'AbortError')) reportServerUnreachable()
+    throw err
+  }
+  reportServerAnswer(response.status)
+  if (response.status === 401 && deviceMode) {
+    const code = await response
+      .clone()
+      .json()
+      .then((j: { error?: { code?: unknown } } | null) => j?.error?.code)
+      .catch(() => undefined)
+    if (code === 'INVALID_DEVICE_TOKEN') onDeviceTokenInvalid?.()
+  }
+  return response
+}
+
 /** `rawFetch` plus the one-shot refresh-and-retry on 401 (see below). */
 /** platform/work-offline — every answer (or its absence) tells the
  *  offline banner whether the server can be reached. */
@@ -1368,7 +1397,9 @@ export function offlineUnavailable(): ApiError {
  * be reached (the screen then marks it "version du …").
  */
 export async function getPage(id: string): Promise<Block> {
-  if (guestToken || deviceMode) return fetchPage(id)
+  // A guest keeps nothing on the device. A paired wall does, in its own
+  // vault (lib/offline/deviceVault.ts).
+  if (guestToken) return fetchPage(id)
   // platform/work-offline — from the vault, with this device's queued
   // writes on top; a page created offline exists only in the outbox.
   const fromVault = async () => {
@@ -2538,6 +2569,9 @@ export interface DeviceSelf {
   name: string
   allowedActions: DeviceAction[]
   dashboards: { id: string; title: string }[]
+  /** Its allowed databases it can still read: with its dashboards, all
+   *  a wall may keep a copy of. Absent from an older server. */
+  databases?: string[]
 }
 
 /** The paired device's own view of itself (device mode only). */

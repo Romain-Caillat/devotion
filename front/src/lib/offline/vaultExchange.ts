@@ -91,6 +91,14 @@ async function fromVault(op: Operation, otherwise?: OperationResult): Promise<Op
   return otherwise ?? unavailable(op)
 }
 
+/** The server gave no answer (no response, or a gateway saying it is
+ *  down). A refusal (401 of a revoked wall…) is an answer: never
+ *  covered by the vault. */
+function noAnswer(result: OperationResult): boolean {
+  const status = (result.error?.response as { status?: unknown } | undefined)?.status
+  return typeof status !== 'number' || status === 502 || status === 503 || status === 504
+}
+
 async function keep(op: Operation, data: unknown): Promise<void> {
   const request = { name: operationName(op) ?? '', query: stringifyDocument(op.query), variables: op.variables ?? null }
   keepAnswer(await keyOf(op), data, idsOfVariables(op.variables), { request })
@@ -98,7 +106,7 @@ async function keep(op: Operation, data: unknown): Promise<void> {
 
 /**
  * `skip`: true when nothing may be kept nor answered from the vault
- * (a guest link, a paired wall: later lot).
+ * (a guest link).
  */
 export function vaultExchange(opts: { skip: () => boolean }): Exchange {
   return ({ forward }) =>
@@ -139,7 +147,7 @@ export function vaultExchange(opts: { skip: () => boolean }): Exchange {
             void keep(op, result.data).catch(() => undefined)
             return fromValue(result)
           }
-          if (result.error?.networkError) return fromPromise(fromVault(op, result))
+          if (result.error?.networkError && noAnswer(result)) return fromPromise(fromVault(op, result))
           return fromValue(result)
         }),
       )
