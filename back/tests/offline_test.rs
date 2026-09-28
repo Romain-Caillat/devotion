@@ -362,7 +362,7 @@ async fn changed_since_pages_through_alive_and_trashed_entries() {
     // One entry per page, following the cursor to the end.
     let mut after = Value::Null;
     let mut seen: Vec<(String, bool)> = Vec::new();
-    let mut resume = Value::Null;
+    let mut resume: Value;
     loop {
         let v = gql(&env, me, CHANGED, json!({ "c": db, "after": after, "limit": 1 })).await;
         let page = &v["data"]["changedSince"];

@@ -87,27 +87,18 @@ pub async fn changed_since(
     let last = rows.last().map(key_of);
     let next = if more { last } else { None };
 
-    let rows =
+    let mut rows =
         visibility_service::hide_unreadable_relations(pool, &viewer.graph, &viewer.caller, rows)
             .await?;
-    // Computed columns on the entries only, in place (views carry no
-    // values and must not receive any).
-    let (mut entries, mut others): (Vec<(usize, BlockRow)>, Vec<(usize, BlockRow)>) = rows
-        .into_iter()
-        .enumerate()
-        .partition(|(_, r)| r.block_type == BlockType::Page);
-    let mut entry_rows: Vec<BlockRow> = entries.iter().map(|(_, r)| r.clone()).collect();
-    compute_service::compute_entries(pool, viewer, &schema, &mut entry_rows).await?;
-    for ((_, slot), computed) in entries.iter_mut().zip(entry_rows) {
-        *slot = computed;
-    }
-    entries.append(&mut others);
-    entries.sort_by_key(|(i, _)| *i);
-    Ok(Changes {
-        blocks: entries.into_iter().map(|(_, r)| r).collect(),
-        next,
-        resume_from: resume_point(after, last, now),
-    })
+    // Computed columns on the entries only (views carry no values and
+    // must not receive any), then back in change order.
+    let (mut entries, views): (Vec<BlockRow>, Vec<BlockRow>) =
+        rows.drain(..).partition(|r| r.block_type == BlockType::Page);
+    compute_service::compute_entries(pool, viewer, &schema, &mut entries).await?;
+    let mut blocks = entries;
+    blocks.extend(views);
+    blocks.sort_by_key(key_of);
+    Ok(Changes { blocks, next, resume_from: resume_point(after, last, now) })
 }
 
 /// Ids of the database's alive entries (the reconcile pass drops every
