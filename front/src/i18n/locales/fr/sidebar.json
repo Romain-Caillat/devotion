@@ -77,7 +77,13 @@
     "kind": {
       "title": "Titre",
       "body": "Texte de la page",
-      "cell": "Colonne « {{column}} »"
+      "cell": "Colonne « {{column}} »",
+      "createEntry": "Fiche créée",
+      "setCells_one": "Cellule « {{columns}} »",
+      "setCells_many": "Cellules « {{columns}} »",
+      "setCells_other": "Cellules « {{columns}} »",
+      "trash": "Mise à la corbeille",
+      "createPage": "Page créée"
     },
     "pending": {
       "button_one": "{{count}} modification en attente",

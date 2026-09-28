@@ -1122,8 +1122,17 @@ async function requestJson(url: string, options: RequestOptions = {}): Promise<a
   return json
 }
 
-export function createPage(): Promise<Block> {
-  return request<Block>('/blocks/pages', { method: 'POST' })
+export function createPage(opts: { id?: string; parentId?: string } = {}): Promise<Block> {
+  // platform/work-offline — `id` (client-chosen, idempotent replay) and
+  // `parentId` go in a body only when given: a plain create stays a
+  // bare POST.
+  const body: Record<string, string> = {}
+  if (opts.id) body.id = opts.id
+  if (opts.parentId) body.parentId = opts.parentId
+  return request<Block>('/blocks/pages', {
+    method: 'POST',
+    ...(Object.keys(body).length > 0 ? { body } : {}),
+  })
 }
 
 /**
@@ -1462,12 +1471,15 @@ export type EntryValues = Record<string, unknown>
  */
 export function createEntry(
   collectionId: string,
-  body: { title?: string; values?: EntryValues } = {},
+  body: { id?: string; title?: string; values?: EntryValues } = {},
   /** databases/embed-linked-views — the view the entry is created from:
    *  the server prefills what its filters impose without ambiguity. */
   viewId?: string,
 ): Promise<Block> {
   const payload: Record<string, unknown> = {}
+  // platform/work-offline — a client-chosen id makes a resend answer
+  // the entry it already created instead of a duplicate.
+  if (body.id) payload.id = body.id
   if (body.title !== undefined) payload.title = body.title
   if (body.values && Object.keys(body.values).length > 0) {
     payload.values = body.values
@@ -1492,6 +1504,56 @@ export function updateEntryValues(
     method: 'PATCH',
     body: { values },
   })
+}
+
+/**
+ * platform/work-offline — a value the server held and a write overwrote
+ * although it was not the one the edit was made on (last writer wins).
+ * `cell` is the column name, or `title` for a page title.
+ */
+export interface SupersededValue {
+  cell: string
+  serverValue: unknown
+}
+
+export interface WriteAnswer {
+  data: Block
+  superseded: SupersededValue[]
+}
+
+function writeAnswer(json: { data?: unknown; superseded?: unknown } | undefined): WriteAnswer {
+  return {
+    data: json?.data as Block,
+    superseded: Array.isArray(json?.superseded) ? (json.superseded as SupersededValue[]) : [],
+  }
+}
+
+/** platform/work-offline — `PATCH …/values` with the value each cell
+ *  was edited on; the answer lists the server values overwritten. */
+export async function replayEntryValues(
+  entryId: string,
+  values: EntryValues,
+  base?: Record<string, unknown>,
+): Promise<WriteAnswer> {
+  const json = await requestJson(`/blocks/${entryId}/values`, {
+    method: 'PATCH',
+    body: { values, ...(base && Object.keys(base).length > 0 ? { base } : {}) },
+  })
+  return writeAnswer(json)
+}
+
+/** platform/work-offline — a title set on top of `baseTitle`; the
+ *  answer lists the server title overwritten, if it had moved. */
+export async function replayTitle(
+  id: string,
+  title: string,
+  baseTitle?: string,
+): Promise<WriteAnswer> {
+  const json = await requestJson(`/blocks/${id}`, {
+    method: 'PATCH',
+    body: { properties: { title }, ...(baseTitle !== undefined ? { base: { title: baseTitle } } : {}) },
+  })
+  return writeAnswer(json)
 }
 
 /**

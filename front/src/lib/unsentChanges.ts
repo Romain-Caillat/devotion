@@ -9,15 +9,29 @@ import { flushAll, hasUnsentEdits, listUnsentEdits, retryNow } from './saveQueue
 import { hasOfflineStates, listOfflineStates, replayNow, replayOfflineStates } from './liveBody'
 import { isOffline, onServerBack, subscribeConnectivity } from './offline/connectivity'
 import { subscribePendingChanged } from './offline/signal'
+import { flush as flushOutbox, pendingOps, type OutboxOp } from './offline/outbox'
 
 /**
  * platform/work-offline — one line of the pending-changes list: what
- * waits (a page title, a page body), where (the page), since when.
+ * waits (a page title, a page body, an entry or page created, cells,
+ * a trash), where (the page or entry), since when.
  */
+export type UnsentKind = 'title' | 'body' | 'createEntry' | 'setCells' | 'trash' | 'createPage'
+
 export interface UnsentChange {
-  kind: 'title' | 'body'
+  kind: UnsentKind
   target: string
   at: number
+  /** Columns, for queued cell changes. */
+  cells?: string[]
+}
+
+function outboxLine(op: OutboxOp): UnsentChange {
+  const at = Date.parse(op.at)
+  const base = { target: op.target, at: Number.isNaN(at) ? 0 : at }
+  if (op.kind === 'setTitle') return { ...base, kind: 'title' }
+  if (op.kind === 'setCells') return { ...base, kind: 'setCells', cells: Object.keys(op.payload.values ?? {}) }
+  return { ...base, kind: op.kind }
 }
 
 /** Everything of the signed-in account that waits for the server, the
@@ -33,6 +47,7 @@ export function listUnsentChanges(): UnsentChange[] {
   for (const { pageId, at } of listOfflineStates({ includeOpen: isOffline() })) {
     if (!bodies.has(pageId)) out.push({ kind: 'body', target: pageId, at })
   }
+  out.push(...pendingOps().map(outboxLine))
   return out.sort((a, b) => a.at - b.at)
 }
 
@@ -55,7 +70,7 @@ onServerBack(() => {
 })
 
 export function hasUnsentChanges(): boolean {
-  return hasUnsentEdits() || hasOfflineStates()
+  return hasUnsentEdits() || hasOfflineStates() || pendingOps().length > 0
 }
 
 /** Give waiting edits one chance to reach the server, for at most
@@ -68,7 +83,7 @@ export async function trySendingUnsentChanges(timeoutMs = 3_000): Promise<void> 
   })
   try {
     await Promise.race([
-      Promise.allSettled([flushAll(), replayOfflineStates()]).then(() => undefined),
+      Promise.allSettled([flushAll(), replayOfflineStates(), flushOutbox()]).then(() => undefined),
       deadline,
     ])
   } finally {

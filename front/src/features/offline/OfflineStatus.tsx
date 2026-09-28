@@ -63,7 +63,7 @@ export function OfflineStatus({ onNavigate }: { onNavigate?: () => void }) {
             <p className="mt-1 text-xs text-muted-foreground">{t('offline.pending.hint')}</p>
             <ul className="mt-2 flex max-h-64 flex-col gap-1 overflow-y-auto">
               {unsent.map((c) => (
-                <li key={`${c.kind}:${c.target}`}>
+                <li key={`${c.kind}:${c.target}:${c.cells?.join(',') ?? ''}:${c.at}`}>
                   <button
                     type="button"
                     onClick={() => go(pathOf(c.target))}
@@ -72,7 +72,13 @@ export function OfflineStatus({ onNavigate }: { onNavigate?: () => void }) {
                     <span className="truncate font-medium">{name(c.target)}</span>
                     <span className="text-muted-foreground">
                       {t('offline.pending.line', {
-                        what: c.kind === 'title' ? t('offline.kind.title') : t('offline.kind.body'),
+                        what:
+                          c.kind === 'setCells'
+                            ? t('offline.kind.setCells', {
+                                count: c.cells?.length ?? 0,
+                                columns: c.cells?.join(', ') ?? '',
+                              })
+                            : t(`offline.kind.${c.kind}`),
                         when: formatRelativeTime(c.at),
                       })}
                     </span>
@@ -135,7 +141,7 @@ function KeptItem({
   const reason =
     version.code === 'NOT_FOUND'
       ? t('offline.kept.reason.notFound')
-      : version.code === 'CONFLICT'
+      : version.code === 'CONFLICT' || version.code === 'SUPERSEDED'
         ? t('offline.kept.reason.conflict')
         : (codeText(version.code, version.params) ?? t('offline.kept.reason.other'))
 
