@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Client, fetchExchange } from '@urql/core'
+import { Client, cacheExchange, fetchExchange } from '@urql/core'
 import { ApiError, filteredEntriesVariables } from '../api'
 import { FILTERED_COLLECTION_ENTRIES_QUERY } from '../queries'
 import { parseViewConfig, type Block } from '../types'
@@ -162,7 +162,7 @@ class FakeServer {
       url: 'http://test/api/graphql',
       preferGetMethod: false,
       fetch: fetchImpl as unknown as typeof fetch,
-      exchanges: [vaultExchange({ skip: () => false }), fetchExchange],
+      exchanges: [cacheExchange, vaultExchange({ skip: () => false }), fetchExchange],
     })
   }
 }

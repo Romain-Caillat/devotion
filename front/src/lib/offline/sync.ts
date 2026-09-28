@@ -35,7 +35,7 @@
  * every 15 minutes while online, and shortly after a realtime change
  * of a database it follows.
  */
-import { createRequest, stringifyDocument } from '@urql/core'
+import { createRequest, formatDocument, stringifyDocument } from '@urql/core'
 import type { DocumentNode } from 'graphql'
 import { pipe, subscribe } from 'wonka'
 import {
@@ -124,10 +124,11 @@ export const serverTransport: SyncTransport = {
   async changedSince(collectionId, after) {
     const data = (await runGql(requestOf('ChangedSince', CHANGED_SINCE_QUERY, {
       collectionId,
-      after,
+      after: cursorOf(after),
       limit: PAGE_LIMIT,
     }))) as { changedSince: ChangedPage }
-    return data.changedSince
+    const page = data.changedSince
+    return { blocks: page.blocks, nextCursor: cursorOf(page.nextCursor), resumeFrom: cursorOf(page.resumeFrom) }
   },
   async entryIds(collectionId) {
     const data = (await runGql(requestOf('EntryIds', ENTRY_IDS_QUERY, { collectionId }))) as {
@@ -148,10 +149,16 @@ export const serverTransport: SyncTransport = {
   },
 }
 
-/** A read as the screens send it (same text, so the same vault key). */
+/** A read as the screens send it (same text, so the same vault key):
+ *  the client's `cacheExchange` adds `__typename` before the vault
+ *  exchange sees the document, so the key is taken on that form. */
 export function requestOf(name: string, doc: DocumentNode, variables: Record<string, unknown>): KeptRequest {
-  return { name, query: stringifyDocument(createRequest(doc, variables).query), variables }
+  return { name, query: stringifyDocument(formatDocument(createRequest(doc, variables).query)), variables }
 }
+
+/** A cursor as the server takes it back (`__typename` and the like dropped). */
+const cursorOf = (c: ChangeCursor | null | undefined): ChangeCursor | null =>
+  c ? { updatedAt: c.updatedAt, id: c.id } : null
 
 // ----- per-database record -----
 
@@ -178,6 +185,8 @@ export interface SyncContext {
   vault: Vault
   transport: SyncTransport
   now?: () => number
+  /** False once the pass must stop writing (set by `syncCollection`). */
+  alive?: () => boolean
 }
 
 const isGone = (err: unknown) => (err as ApiError | null)?.code === 'NOT_FOUND'
@@ -245,6 +254,7 @@ async function keepRead(
   data: unknown,
   skipBlocks: Set<string>,
 ): Promise<void> {
+  if (ctx.alive && !ctx.alive()) return
   const blocks = blocksIn(data)
   noteBlocks(blocks)
   const cachedAt = (ctx.now ?? Date.now)()
@@ -252,6 +262,23 @@ async function keepRead(
   await ctx.vault.put<CachedQuery>('queries', key, { data, cachedAt, blockIds, request })
   for (const b of blocks) {
     if (!skipBlocks.has(b.id)) await ctx.vault.put<CachedBlock>('blocks', b.id, { block: b, cachedAt })
+  }
+}
+
+function fenced(vault: Vault, alive: () => boolean): Vault {
+  return {
+    ...vault,
+    get: (st, id) => vault.get(st, id),
+    list: (st) => vault.list(st),
+    put: async (st, id, value) => {
+      if (alive()) await vault.put(st, id, value)
+    },
+    delete: async (st, id) => {
+      if (alive()) await vault.delete(st, id)
+    },
+    clear: async (list) => {
+      if (alive()) await vault.clear(list)
+    },
   }
 }
 
@@ -383,10 +410,14 @@ export async function syncCollection(
 ): Promise<PassResult | null> {
   const policy = storagePolicyOf(collectionId)
   if (policy === 'never') return null
-  const { vault, transport } = ctx
   const now = (ctx.now ?? Date.now)()
   const epoch = epochOf(collectionId)
   const alive = () => epochOf(collectionId) === epoch
+  // Once the database turns "never", this pass writes nothing more (a
+  // stale copy it holds would even tell the chokepoint otherwise).
+  const vault = fenced(ctx.vault, alive)
+  ctx = { ...ctx, vault, alive }
+  const { transport } = ctx
   const record: SyncRecord = (await vault.get<SyncRecord>('meta', syncMetaKey(collectionId))) ?? {
     cursor: null,
     syncedAt: 0,
@@ -418,9 +449,9 @@ export async function syncCollection(
           fresh.set(b.id, b)
         }
       }
-      if (page.resumeFrom) resume = page.resumeFrom
+      if (page.resumeFrom) resume = cursorOf(page.resumeFrom)
       if (!page.nextCursor) break
-      after = page.nextCursor
+      after = cursorOf(page.nextCursor)
     }
     if (now - record.reconciledAt >= RECONCILE_EVERY_MS) {
       const ids = new Set(await transport.entryIds(collectionId))
@@ -497,12 +528,25 @@ export async function followedCollections(vault: Vault): Promise<string[]> {
   return [...ids].filter((id) => storagePolicyOf(id) !== 'never')
 }
 
+/** Passes in flight per database: a second one waits for the first
+ *  (two passes at once could write an older copy over a newer one). */
+const inFlight = new Map<string, Promise<unknown>>()
+
+function locked<T>(collectionId: string, fn: () => Promise<T>): Promise<T> {
+  const run = (inFlight.get(collectionId) ?? Promise.resolve()).catch(() => undefined).then(fn)
+  const settled = run.finally(() => {
+    if (inFlight.get(collectionId) === settled) inFlight.delete(collectionId)
+  })
+  inFlight.set(collectionId, settled.catch(() => undefined))
+  return run
+}
+
 /** One pass over every followed database. Stops at the first network
  *  failure (the next trigger resumes). */
 export async function syncAll(ctx: SyncContext): Promise<void> {
   for (const id of await followedCollections(ctx.vault)) {
     try {
-      await syncCollection(ctx, id)
+      await locked(id, () => syncCollection(ctx, id))
     } catch (err) {
       if (isNetworkFailure(err)) return
       console.warn('[offline] catch-up failed for a database', err)
@@ -526,12 +570,11 @@ function runAll(): void {
     again = true
     return
   }
-  const ctx = engine.ctx
-  running = syncAll(ctx)
+  running = syncAll(engine.ctx)
     .catch((err: unknown) => console.warn('[offline] catch-up failed', err))
     .finally(() => {
       running = null
-      if (again && engine?.ctx === ctx) {
+      if (again && engine) {
         again = false
         runAll()
       }
@@ -540,9 +583,12 @@ function runAll(): void {
 
 function runOne(collectionId: string, opts: { forcePrefetch?: boolean } = {}): void {
   if (!engine || servingFromVault()) return
-  void syncCollection(engine.ctx, collectionId, opts).catch((err: unknown) => {
-    if (!isNetworkFailure(err)) console.warn('[offline] catch-up failed for a database', err)
-  })
+  const ctx = engine.ctx
+  void locked(collectionId, async () => (engine?.ctx === ctx ? syncCollection(ctx, collectionId, opts) : null)).catch(
+    (err: unknown) => {
+      if (!isNetworkFailure(err)) console.warn('[offline] catch-up failed for a database', err)
+    },
+  )
 }
 
 async function onPolicy(vault: Vault, collectionId: string, next: string): Promise<void> {
@@ -649,4 +695,5 @@ export function resetSyncForTests(): void {
   stopSync()
   running = null
   epochs.clear()
+  inFlight.clear()
 }
