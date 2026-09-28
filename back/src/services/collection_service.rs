@@ -947,12 +947,12 @@ pub(crate) fn parse_schema(properties: &serde_json::Value) -> Result<Vec<Propert
 }
 
 /// Normalize an entry title. `None` / empty / whitespace-only collapses
-/// to `"Untitled"` so an entry always has a readable title in the
-/// sidebar / Table view, matching `BlockType::Page::default_properties()`.
+/// to `""`, matching `BlockType::Page::default_properties()`: each
+/// reader's interface shows its own "Untitled".
 fn normalize_title(title: Option<String>) -> String {
     match title {
         Some(s) if !s.trim().is_empty() => s.trim().to_string(),
-        _ => "Untitled".to_string(),
+        _ => String::new(),
     }
 }
 
@@ -2221,9 +2221,9 @@ mod tests {
     /// → "Untitled", matches BlockType::Page::default_properties().
     #[test]
     fn normalize_title_falls_back_to_untitled() {
-        assert_eq!(normalize_title(None), "Untitled");
-        assert_eq!(normalize_title(Some(String::new())), "Untitled");
-        assert_eq!(normalize_title(Some("   ".to_string())), "Untitled");
+        assert_eq!(normalize_title(None), "");
+        assert_eq!(normalize_title(Some(String::new())), "");
+        assert_eq!(normalize_title(Some("   ".to_string())), "");
         assert_eq!(normalize_title(Some("Rent".to_string())), "Rent");
         assert_eq!(normalize_title(Some("  Rent  ".to_string())), "Rent");
     }

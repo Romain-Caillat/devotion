@@ -68,12 +68,9 @@ pub async fn list(
             .await?
             .into_iter()
             .map(|(id, _, props)| {
-                let title = props
-                    .get("title")
-                    .and_then(|t| t.as_str())
-                    .filter(|t| !t.trim().is_empty())
-                    .unwrap_or("Untitled")
-                    .to_string();
+                // Empty for an untitled page: the interface says "Untitled"
+                // in the reader's language.
+                let title = props.get("title").and_then(|t| t.as_str()).unwrap_or("").trim().to_string();
                 (id, title)
             })
             .collect();

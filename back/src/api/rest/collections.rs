@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::access::Access;
 use super::response::{created, ok};
 use crate::error::AppError;
-use crate::services::{collection_service, compute_service, view_service};
+use crate::services::{collection_service, compute_service, view_service, wording};
 
 const MAX_TAG_ARRAY_LEN: usize = 32;
 
@@ -695,7 +695,11 @@ pub async fn duplicate_view(
 ) -> Result<impl IntoResponse, AppError> {
     access.linked_view_gate(&pool, view_id).await?;
     access.write(view_id).await?;
-    let block = view_service::duplicate_view(&pool, &access.graph, view_id).await?;
+    let language = match access.user_id() {
+        Ok(user) => wording::account_language(&pool, user).await,
+        Err(_) => wording::Language::Fr,
+    };
+    let block = view_service::duplicate_view(&pool, &access.graph, view_id, language).await?;
     Ok(created(block))
 }
 

@@ -302,4 +302,10 @@ export function useAuth(): AuthContextValue {
   return ctx
 }
 
+/** The signed-in account, or null (signed out, or outside the provider:
+ *  an editor mounted on its own in a test). */
+export function useCurrentUser(): AuthUser | null {
+  return useContext(AuthContext)?.user ?? null
+}
+
 export const AUTH_REDIRECT_EVENT = REDIRECT_EVENT

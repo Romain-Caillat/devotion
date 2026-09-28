@@ -294,7 +294,7 @@ fn title_of(name: &str) -> String {
 
 fn normalize_title(t: &str) -> String {
     let t: String = t.trim().chars().filter(|c| !c.is_control()).take(MAX_TITLE_CHARS).collect();
-    if t.trim().is_empty() { "Untitled".to_string() } else { t.trim().to_string() }
+    t.trim().to_string()
 }
 
 fn key_for(path: &str, name: &str) -> String {

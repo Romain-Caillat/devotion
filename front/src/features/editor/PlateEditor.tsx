@@ -16,6 +16,7 @@ import { contentSaveMode } from '@/lib/liveBody';
 import { LinkedViewPlugin } from '@/components/editor/plugins/linked-view-kit';
 import { ActionButtonPlugin } from '@/components/editor/plugins/action-button-kit';
 import { FileScopeProvider } from '@/lib/fileUrls';
+import { useCurrentUser } from '@/lib/auth';
 
 const EMPTY_VALUE: Value = [
   { type: 'p', children: [{ text: '' }] },
@@ -119,6 +120,15 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
     useEffect(() => {
       lastSavedRef.current = JSON.stringify(initialContent ?? []);
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Others see this caret under the account's name, never a word in
+    // one language. No name (the original owner): no label at all, and
+    // never the email, which a share-link reader must not learn.
+    const me = useCurrentUser();
+    useEffect(() => {
+      const { awareness } = editor.getOptions(YjsPlugin)
+      awareness?.setLocalStateField('data', me?.name ? { name: me.name } : {})
+    }, [editor, me?.name])
 
     // The live session is created and torn down in strict order, even
     // under StrictMode's double effects: `destroy` detaches the editor

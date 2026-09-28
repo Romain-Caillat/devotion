@@ -31,6 +31,7 @@ use crate::services::collection_service;
 use crate::services::compute_service::{self, Viewer};
 use crate::services::permission_service::PermissionGraph;
 use crate::services::visibility_service;
+use crate::services::wording;
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
 use devotion_shared::models::property::{Property, PropertyType};
@@ -101,11 +102,10 @@ fn normalize_view_name(raw: &str) -> Result<String, AppError> {
 }
 
 /// Name given to a duplicate: "<name> (copy)", clipped so it still fits.
-fn copy_name(original: &str) -> String {
-    const SUFFIX: &str = " (copy)";
-    let keep = MAX_VIEW_NAME_CHARS - SUFFIX.chars().count();
+fn copy_name(original: &str, suffix: &str) -> String {
+    let keep = MAX_VIEW_NAME_CHARS - suffix.chars().count();
     let base: String = original.chars().take(keep).collect();
-    format!("{}{SUFFIX}", base.trim_end())
+    format!("{}{suffix}", base.trim_end())
 }
 
 /// A view block inherits its collection's tier so a view on a high-tier
@@ -251,6 +251,7 @@ pub async fn duplicate_view(
     pool: &PgPool,
     graph: &PermissionGraph,
     view_id: Uuid,
+    language: wording::Language,
 ) -> Result<BlockRow, AppError> {
     let (_, collection_id) = load_view(pool, view_id).await?;
 
@@ -266,14 +267,20 @@ pub async fn duplicate_view(
 
     let source = &views[source_pos];
     let mut properties = source.properties.clone();
-    let source_name = source
-        .properties
-        .get("name")
-        .and_then(|n| n.as_str())
-        .unwrap_or("Untitled view")
-        .to_string();
+    // A source still under its default name (stored in English, shown
+    // in each reader's language) is copied under the copier's words.
+    let view_type = stored_view_config(&source.properties).view_type;
+    let source_name = match source.properties.get("name").and_then(|n| n.as_str()) {
+        Some(name) if !name.trim().is_empty() && name != view_type_label(view_type) => {
+            name.to_string()
+        }
+        _ => wording::view_type_label(language, view_type).to_string(),
+    };
     if let Some(obj) = properties.as_object_mut() {
-        obj.insert("name".into(), serde_json::Value::String(copy_name(&source_name)));
+        obj.insert(
+            "name".into(),
+            serde_json::Value::String(copy_name(&source_name, wording::view_copy_suffix(language))),
+        );
     }
     let created = blocks::create_block_in_tx(
         &mut tx,

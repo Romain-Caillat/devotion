@@ -1,6 +1,6 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
-use crate::services::{history_service, linked_view_service, live_doc_service, view_service};
+use crate::services::{history_service, linked_view_service, live_doc_service, view_service, wording};
 use crate::services::permission_service::{self, PermissionGraph};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
@@ -1099,6 +1099,7 @@ pub async fn duplicate_page(
     // The copy takes the body as stored: store what is still being typed.
     live_doc_service::LiveDocs::global().save_if_open(id).await?;
     let original = blocks::get_block(pool, id).await?;
+    let language = wording::account_language(pool, created_by).await;
     if original.block_type != BlockType::Page {
         return Err(AppError::ValidationError(
             "Can only duplicate page blocks".into(),
@@ -1140,9 +1141,13 @@ pub async fn duplicate_page(
         // name belongs to the original: two entries sharing it would
         // make one of them unreachable over CardDAV.
         obj.remove("dav");
+        // An untitled page's copy stays untitled; a titled one says it
+        // is a copy, in the language of the person copying it.
         let new_title = match obj.get("title").and_then(|t| t.as_str()) {
-            Some(title) => format!("{title} (Copy)"),
-            None => "Untitled (Copy)".to_string(),
+            Some(title) if !title.trim().is_empty() => {
+                format!("{title}{}", wording::page_copy_suffix(language))
+            }
+            _ => String::new(),
         };
         obj.insert("title".to_string(), serde_json::Value::String(new_title));
     }
