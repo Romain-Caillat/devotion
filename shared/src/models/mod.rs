@@ -1,5 +1,6 @@
 pub mod action;
 pub mod block;
+pub mod offline;
 pub mod property;
 pub mod view;
 pub mod widget;

@@ -459,6 +459,28 @@ pub async fn set_property_protection(
     Ok(ok(access.hide_one(&pool, block).await?))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OfflinePolicyBody {
+    /// `"always"` | `"visited"` | `"never"`.
+    pub offline: serde_json::Value,
+}
+
+/// `PUT /api/blocks/{id}/offline` — platform/work-offline. Set what the
+/// database `{id}` lets each device keep. 200 with the collection.
+pub async fn set_offline_policy(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    access: Access,
+    body: Result<Json<OfflinePolicyBody>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.linked_view_gate(&pool, id).await?;
+    access.write(id).await?;
+    let block = collection_service::set_offline_policy(&pool, id, &body.offline).await?;
+    Ok(ok(access.hide_one(&pool, block).await?))
+}
+
 // ============================================================
 // Story 2.3: Database entries (create + update-values).
 //
@@ -488,6 +510,11 @@ pub struct CreateEntryBody {
     /// else, or a view the caller cannot read, is 404.
     #[serde(default)]
     pub view_id: Option<Uuid>,
+    /// platform/work-offline — a client-chosen id. Sending the same
+    /// create again (a lost response) returns the entry it made, 200,
+    /// never a duplicate; an id taken otherwise is 404.
+    #[serde(default)]
+    pub id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -498,6 +525,12 @@ pub struct UpdateEntryValuesBody {
     /// deleted from the stored map. Keys absent from this map are
     /// preserved. Unknown property names are rejected.
     pub values: serde_json::Map<String, serde_json::Value>,
+    /// platform/work-offline — per cell, the value the edit was made on
+    /// (`null`: the cell was empty). Every key must also be in `values`.
+    /// A cell whose server value moved since is still written (last
+    /// writer wins) and reported in `superseded`.
+    #[serde(default)]
+    pub base: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 /// `POST /api/blocks/{id}/entries`
@@ -529,18 +562,23 @@ pub async fn create_entry(
         }
         None => Vec::new(),
     };
-    let block = collection_service::create_entry_in_view(
+    let ident = crate::db::blocks::NewBlockIdentity {
+        id: body.id,
+        created_by: Some(access.caller.subject_id),
+    };
+    let (block, fresh) = collection_service::create_entry_in_view(
         &pool,
         collection_id,
         body.title,
         body.values,
         &filters,
+        ident,
         &access.graph,
     )
     .await?;
     let block = access.hide_one(&pool, block).await?;
     let block = compute_service::with_computed_values(&pool, &access.viewer(), block).await?;
-    Ok(created(block))
+    Ok(if fresh { created(block).into_response() } else { ok(block).into_response() })
 }
 
 /// `PATCH /api/blocks/{id}/values`
@@ -561,11 +599,53 @@ pub async fn update_entry_values(
     access.linked_view_gate(&pool, entry_id).await?;
     access.write(entry_id).await?;
     let author = access.caller.subject_id;
-    let block =
-        collection_service::update_entry_values(&pool, entry_id, body.values, author).await?;
+    let (block, superseded) = collection_service::update_entry_values_from(
+        &pool,
+        entry_id,
+        body.values,
+        body.base,
+        author,
+    )
+    .await?;
+    let superseded = visible_superseded(&pool, &access, &block, superseded).await?;
     let block = access.hide_one(&pool, block).await?;
     let block = compute_service::with_computed_values(&pool, &access.viewer(), block).await?;
-    Ok(ok(block))
+    Ok(axum::Json(serde_json::json!({ "data": block, "superseded": superseded })))
+}
+
+/// platform/work-offline — the overwritten server values as this caller
+/// may see them. They leave outside the entry, so they take the same
+/// filter as the entry (`hide_one`): a keyless caller gets an envelope's
+/// redacted form, and an old link to an entry the caller cannot read is
+/// dropped. An emptied cell (`null`) reveals nothing and stays.
+async fn visible_superseded(
+    pool: &PgPool,
+    access: &Access,
+    entry: &crate::db::blocks::BlockRow,
+    superseded: Vec<collection_service::Superseded>,
+) -> Result<Vec<collection_service::Superseded>, AppError> {
+    if superseded.is_empty() {
+        return Ok(superseded);
+    }
+    let mut probe = entry.clone();
+    let cells: serde_json::Map<String, serde_json::Value> = superseded
+        .iter()
+        .filter(|s| !s.server_value.is_null())
+        .map(|s| (s.cell.clone(), s.server_value.clone()))
+        .collect();
+    probe.properties = serde_json::json!({ "values": cells });
+    let probe = access.hide_one(pool, probe).await?;
+    let seen = probe.properties.get("values").and_then(|v| v.as_object());
+    Ok(superseded
+        .into_iter()
+        .filter_map(|s| {
+            if s.server_value.is_null() {
+                return Some(s);
+            }
+            let v = seen.and_then(|m| m.get(&s.cell))?.clone();
+            Some(collection_service::Superseded { cell: s.cell, server_value: v })
+        })
+        .collect())
 }
 
 // ============================================================

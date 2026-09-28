@@ -98,6 +98,34 @@ pub async fn record_in_tx(
     }
 }
 
+/// platform/work-offline — `record_in_tx` for a write that overwrote a
+/// value it was not made on (last writer wins, `superseded`). The
+/// overwritten state must stay recoverable, so the editing window is
+/// never extended here: extending it would rewrite, in place, the very
+/// version that holds the loser. The prior state is kept as its own
+/// version when the history does not already end on it, then the new
+/// state opens a version of its own.
+pub async fn record_superseding_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    before: &BlockRow,
+    after: &serde_json::Value,
+    author: Uuid,
+) -> Result<(), AppError> {
+    let prior = restorable(&before.properties);
+    let after = restorable(after);
+    let latest = revisions::latest_in_tx(tx, before.id).await?;
+    if latest.as_ref().is_none_or(|l| l.properties != prior) {
+        revisions::insert_in_tx(tx, before.id, None, &prior, Some(before.updated_at)).await?;
+    }
+    if prior != after {
+        // Strictly after the kept prior state, whatever the clocks say:
+        // the newest version is the one later saves compare with.
+        let at = Utc::now().max(before.updated_at + chrono::Duration::milliseconds(1));
+        revisions::insert_in_tx(tx, before.id, Some(author), &after, Some(at)).await?;
+    }
+    Ok(())
+}
+
 /// `record_in_tx` for a write several people contributed to (a live
 /// editing save window): the revision is credited to each of them.
 /// A second `record_in_tx` would not do it — it sees the state already

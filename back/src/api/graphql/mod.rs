@@ -180,6 +180,49 @@ impl From<blocks::BlockRow> for BlockObject {
     }
 }
 
+/// platform/work-offline — a position in a database's change order.
+#[derive(InputObject)]
+#[graphql(rename_fields = "camelCase")]
+pub struct ChangeCursorInput {
+    /// RFC 3339, as returned in `ChangeCursor.updatedAt`.
+    pub updated_at: String,
+    pub id: ID,
+}
+
+impl ChangeCursorInput {
+    fn key(self) -> async_graphql::Result<crate::services::offline_service::ChangeKey> {
+        let at = chrono::DateTime::parse_from_rfc3339(&self.updated_at)
+            .map_err(|_| async_graphql::Error::new("Invalid cursor"))?
+            .with_timezone(&chrono::Utc);
+        let id = self.id.parse::<Uuid>().map_err(|_| async_graphql::Error::new("Invalid cursor"))?;
+        Ok((at, id))
+    }
+}
+
+#[derive(SimpleObject, Clone)]
+#[graphql(rename_fields = "camelCase")]
+pub struct ChangeCursor {
+    pub updated_at: String,
+    pub id: ID,
+}
+
+impl From<crate::services::offline_service::ChangeKey> for ChangeCursor {
+    fn from((at, id): crate::services::offline_service::ChangeKey) -> Self {
+        Self { updated_at: at.to_rfc3339(), id: ID(id.to_string()) }
+    }
+}
+
+/// platform/work-offline — one page of `changedSince`.
+#[derive(SimpleObject)]
+#[graphql(rename_fields = "camelCase")]
+pub struct ChangedBlocks {
+    pub blocks: Vec<BlockObject>,
+    /// Pass as `after` for the next page; null on the last page.
+    pub next_cursor: Option<ChangeCursor>,
+    /// Store as the next pass's `after` once the last page is read.
+    pub resume_from: Option<ChangeCursor>,
+}
+
 /// databases/embed-linked-views — `linkedView(id)`.
 #[derive(SimpleObject, Clone)]
 #[graphql(rename_fields = "camelCase")]
@@ -261,6 +304,55 @@ impl QueryRoot {
                 .await
                 .map_err(app_error_to_gql)?;
         Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// platform/work-offline — the entries and views of a database changed
+    /// after `after` (exclusive), oldest change first, trashed ones with
+    /// `alive = false`. Same read gate and redaction as
+    /// `collectionEntries` (404 on deny). Follow `nextCursor` until it is
+    /// null, then keep the last page's `resumeFrom` as the next pass's
+    /// `after` (it stays a minute behind now, so a write that committed
+    /// late is read again rather than missed).
+    async fn changed_since(
+        &self,
+        ctx: &Context<'_>,
+        collection_id: ID,
+        after: Option<ChangeCursorInput>,
+        limit: Option<i32>,
+    ) -> async_graphql::Result<ChangedBlocks> {
+        let pool = ctx.data::<PgPool>()?;
+        let uuid = collection_id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        read_gate_single(ctx, uuid).await?;
+        let page = crate::services::pagination::Pagination::<()>::parse(None, limit.map(i64::from))
+            .map_err(app_error_to_gql)?;
+        let after = after.map(ChangeCursorInput::key).transpose()?;
+        let viewer = viewer_from_ctx(ctx)?;
+        let changes =
+            crate::services::offline_service::changed_since(pool, &viewer, uuid, after, page.limit)
+                .await
+                .map_err(app_error_to_gql)?;
+        Ok(ChangedBlocks {
+            blocks: changes.blocks.into_iter().map(Into::into).collect(),
+            next_cursor: changes.next.map(ChangeCursor::from),
+            resume_from: changes.resume_from.map(ChangeCursor::from),
+        })
+    }
+
+    /// platform/work-offline — the ids of a database's alive entries, for
+    /// the reconcile pass (a local entry not listed was deleted or is no
+    /// longer readable). Same read gate as `collectionEntries`.
+    async fn entry_ids(&self, ctx: &Context<'_>, collection_id: ID) -> async_graphql::Result<Vec<ID>> {
+        let pool = ctx.data::<PgPool>()?;
+        let uuid = collection_id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid collection ID"))?;
+        read_gate_single(ctx, uuid).await?;
+        let ids = crate::services::offline_service::entry_ids(pool, uuid)
+            .await
+            .map_err(app_error_to_gql)?;
+        Ok(ids.into_iter().map(|id| ID(id.to_string())).collect())
     }
 
     /// compute-columns — footer totals of a collection's Table view:

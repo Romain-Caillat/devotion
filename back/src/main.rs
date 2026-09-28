@@ -467,6 +467,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::routing::put(api::rest::collections::set_property_protection),
         )
         .route(
+            // platform/work-offline — what a database lets devices keep.
+            "/api/blocks/{id}/offline",
+            axum::routing::put(api::rest::collections::set_offline_policy),
+        )
+        .route(
             // Story 2.3: create a database entry under this collection.
             // Body cap at 256 KiB so a runaway client cannot TOAST the
             // `properties` JSONB row with an oversized values payload
