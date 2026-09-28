@@ -47,7 +47,7 @@ interface MessageEventLike {
   data: unknown
 }
 
-export function appShellWorker(sw: ShellWorkerScope, version: string, precache: string[]): void {
+function appShellWorker(sw: ShellWorkerScope, version: string, precache: string[]): void {
   const prefix = 'devotion-shell-'
   const cacheName = prefix + version
   const shellPage = '/index.html'
