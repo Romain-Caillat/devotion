@@ -25,7 +25,9 @@ export const DEFAULT_OFFLINE_POLICY: OfflinePolicy = 'visited'
 
 export type PolicyChangeListener = (blockId: string, next: OfflinePolicy, previous: OfflinePolicy) => void
 
-const known = new Map<string, OfflinePolicy>()
+// With the block version it was read at: a stale copy of a database
+// (an old page tree) never undoes a policy saved since.
+const known = new Map<string, { policy: OfflinePolicy; version: number }>()
 const subscribers = new Set<() => void>()
 const changeListeners = new Set<PolicyChangeListener>()
 let purgeHandler: (() => Promise<void> | void) | null = null
@@ -38,17 +40,19 @@ export function policyOf(block: Pick<Block, 'properties'>): OfflinePolicy {
 
 /** The policy of `blockId` as last seen on this device. */
 export function getPolicy(blockId: string): OfflinePolicy {
-  return known.get(blockId) ?? DEFAULT_OFFLINE_POLICY
+  return known.get(blockId)?.policy ?? DEFAULT_OFFLINE_POLICY
 }
 
-function record(blockId: string, next: OfflinePolicy): boolean {
-  const had = known.has(blockId)
+/** `sighting`: learnt from a read, not set here. A database sighted
+ *  for the first time is not a change: its data was stored (or not)
+ *  under the policy it already had. Returns whether anything moved. */
+function record(blockId: string, next: OfflinePolicy, version: number, sighting: boolean): boolean {
+  const had = known.get(blockId)
+  if (had && version < had.version) return false
   const previous = getPolicy(blockId)
-  known.set(blockId, next)
+  known.set(blockId, { policy: next, version: Math.max(version, had?.version ?? 0) })
   if (previous === next) return !had
-  // A database seen for the first time is not a change: its data was
-  // stored (or not) under the policy it already had.
-  if (had) changeListeners.forEach((l) => l(blockId, next, previous))
+  if (had || !sighting) changeListeners.forEach((l) => l(blockId, next, previous))
   return true
 }
 
@@ -58,25 +62,27 @@ function notify(): void {
 
 /** Learn the policies of the collections among `blocks` (page tree,
  *  an opened database). Other kinds are ignored. */
-export function rememberCollections(blocks: Array<Pick<Block, 'id' | 'type' | 'properties'>>): void {
+export function rememberCollections(
+  blocks: Array<Pick<Block, 'id' | 'type' | 'properties'> & { version?: number }>,
+): void {
   let changed = false
   for (const b of blocks) {
     if (b.type !== 'collection') continue
-    if (record(b.id, policyOf(b))) changed = true
+    if (record(b.id, policyOf(b), b.version ?? 0, true)) changed = true
   }
   if (changed) notify()
 }
 
-/** Record a policy this device just set (or heard of). */
-export function setPolicy(blockId: string, next: OfflinePolicy): void {
-  if (record(blockId, next)) notify()
+/** Record a policy this device just set, as of block `version`. */
+export function setPolicy(blockId: string, next: OfflinePolicy, version = 0): void {
+  if (record(blockId, next, version, false)) notify()
 }
 
 /** Save a policy on the server, then apply it here. Returns the
  *  updated collection. */
 export async function saveOfflinePolicy(blockId: string, next: OfflinePolicy): Promise<Block> {
   const updated = await setOfflinePolicy(blockId, next)
-  setPolicy(blockId, policyOf(updated))
+  setPolicy(blockId, policyOf(updated), updated.version)
   return updated
 }
 

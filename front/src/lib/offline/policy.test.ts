@@ -36,6 +36,25 @@ describe('offline policy (platform/work-offline)', () => {
     expect(changed).toHaveBeenCalledExactlyOnceWith('a', 'never', 'always')
   })
 
+  it('never lets a stale copy of the database undo a saved policy', async () => {
+    const { setOfflinePolicy } = await import('@/lib/api')
+    const { saveOfflinePolicy } = await import('./policy')
+    vi.mocked(setOfflinePolicy).mockResolvedValue({
+      id: 'a',
+      type: 'collection',
+      version: 2,
+      properties: { offline: 'never' },
+    } as unknown as Block)
+    rememberCollections([{ ...db('a'), version: 1 }])
+    const changed = vi.fn()
+    onPolicyChanged(changed)
+    await saveOfflinePolicy('a', 'never')
+    expect(changed).toHaveBeenCalledExactlyOnceWith('a', 'never', 'visited')
+    rememberCollections([{ ...db('a'), version: 1 }])
+    expect(getPolicy('a')).toBe('never')
+    expect(changed).toHaveBeenCalledTimes(1)
+  })
+
   it('clears through the registered handler, and does nothing without one', async () => {
     await expect(purgeLocalReadCache()).resolves.toBeUndefined()
     const purge = vi.fn()
