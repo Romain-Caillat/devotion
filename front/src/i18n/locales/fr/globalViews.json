@@ -3,7 +3,7 @@
   "titleLabel": "Titre de la vue",
   "share": "Partager",
   "question": "Question",
-  "showTagged": "Afficher les valeurs marquées",
+  "showTagged": "Chercher dans les colonnes marquées",
   "save": "Enregistrer la vue",
   "saved": "Vue enregistrée",
   "incomplete": "Choisissez au moins une étiquette et complétez chaque condition pour enregistrer.",
@@ -39,7 +39,8 @@
     "label": "Résultats",
     "loading": "Chargement des résultats…",
     "none": "Rien ne correspond à cette vue dans les bases que vous pouvez consulter.",
-    "truncated": "D'autres valeurs correspondent au-delà de ce que la vue affiche. Précisez la question pour toutes les voir."
+    "truncated": "D'autres valeurs correspondent au-delà de ce que la vue affiche. Précisez la question pour toutes les voir.",
+    "noneHint": "Seules les colonnes marquées d'une signification apparaissent ici. Pour en marquer une : dans une base, modifiez la colonne, puis Avancé › Signification."
   },
   "errors": {
     "notFound": "Vue introuvable",
@@ -47,5 +48,7 @@
     "loadResults": "Impossible de charger les résultats",
     "rename": "Impossible de renommer la vue",
     "save": "Impossible d'enregistrer la vue"
-  }
+  },
+  "intro": "Rassemble en une seule liste les dates, montants ou lieux de toutes vos bases. Par exemple : toutes vos échéances d'octobre, qu'elles viennent des factures, des papiers ou des projets.",
+  "defaultTitle": "Échéances et événements"
 }

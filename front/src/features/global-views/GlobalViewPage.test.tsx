@@ -93,6 +93,17 @@ describe('GlobalViewPage', () => {
     expect(screen.getByText('Electricity')).toBeInTheDocument()
   })
 
+  it('says what a view is, with translated tags, and how to feed an empty one', async () => {
+    vi.mocked(getGlobalViewResults).mockResolvedValue(answer([]))
+    renderPage()
+    await screen.findByText(/nothing matches/i)
+    expect(screen.getByText(/from all your databases into one list/i)).toBeInTheDocument()
+    expect(screen.getByText(/Advanced › Semantic Tags/)).toBeInTheDocument()
+    const deadline = screen.getByRole('button', { name: 'Deadline' })
+    expect(deadline).toHaveAttribute('aria-pressed', 'true')
+    expect(deadline).toHaveAttribute('title', 'Date properties that appear in the global calendar')
+  })
+
   it('ignores changes that cannot alter the answer', async () => {
     vi.mocked(getGlobalViewResults).mockResolvedValue(answer([]))
     renderPage()
