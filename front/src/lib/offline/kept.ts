@@ -144,8 +144,12 @@ export function setKeptUser(id: string | null): void {
 
 /** Keep a refused change and tell the person. True once kept. */
 export function keepVersion(input: NewKeptVersion): boolean {
+  // One notice per spot: typing on a page trashed elsewhere refuses
+  // every debounced save, and each only refreshes the kept version.
+  const known = read().some((v) => sameSpot(v, input))
   const record = addKept(input)
   if (!record) return false
+  if (known) return true
   const name = record.title || i18n.t('common:untitled')
   toast.warning(i18n.t('sidebar:offline.kept.toast', { name }), {
     description: i18n.t('sidebar:offline.kept.toastHint'),

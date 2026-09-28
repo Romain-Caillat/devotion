@@ -67,6 +67,10 @@ describe('kept versions', () => {
     expect(keepRefusedCell(err, cell)).toBe(true)
     expect(listKept()).toMatchObject([{ kind: 'cell', target: 'e1', cell: 'Montant', value: 820, code: 'NOT_FOUND' }])
     expect(mockWarning).toHaveBeenCalledTimes(1)
+    // A second refusal on the same cell updates it without a new notice.
+    expect(keepRefusedCell(err, { ...cell, value: 830 })).toBe(true)
+    expect(listKept()).toMatchObject([{ value: 830 }])
+    expect(mockWarning).toHaveBeenCalledTimes(1)
   })
 
   it('a cell that failed on the network or a server error is not kept', () => {
