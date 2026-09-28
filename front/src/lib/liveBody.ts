@@ -159,6 +159,17 @@ export function clearOfflineState(pageId: string): void {
   emitPendingChanged()
 }
 
+/** platform/work-offline — drop the held (never the pending) copies of
+ *  the pages `which` names: gone from the server, or their database now
+ *  says "never stored". An editor open on one keeps its document. */
+export function dropHeldCopies(which: (pageId: string) => boolean): void {
+  const map = docs()
+  if (!map) return
+  for (const [pageId, record] of [...map]) {
+    if (!record.pending && which(pageId)) writeDoc(pageId, null)
+  }
+}
+
 /** 413 (too large) is not the page being gone: keep the copy, retry. */
 const refusal = (err: unknown) => classifyRefusal(err, { alsoRetry: [413] })
 

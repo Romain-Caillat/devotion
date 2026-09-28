@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Block } from '@/lib/types'
 import { registerPurgeHandler, resetPoliciesForTests } from '@/lib/offline/policy'
+import { resetSyncStatusForTests, setLastSynced } from '@/lib/offline/syncStatus'
 import { OfflinePanel } from './OfflinePanel'
 
 vi.mock('@/lib/api', () => ({ setOfflinePolicy: vi.fn() }))
@@ -90,5 +91,22 @@ describe('OfflinePanel (platform/work-offline)', () => {
     render(<OfflinePanel pages={pages} />)
     fireEvent.click(screen.getByRole('button', { name: 'Clear data kept on this device' }))
     await waitFor(() => expect(purge).toHaveBeenCalledTimes(1))
+  })
+
+  it('says when each kept database last caught up here', () => {
+    resetSyncStatusForTests()
+    setLastSynced('db-1', Date.now() - 5 * 60_000)
+    render(<OfflinePanel pages={pages} />)
+    const rows = screen.getAllByRole('listitem')
+    expect(within(rows[0]).getByText('Synced 5 minutes ago')).toBeInTheDocument()
+    // "Never stored": nothing to catch up with.
+    expect(within(rows[1]).queryByTestId('offline-synced')).toBeNull()
+    resetSyncStatusForTests()
+  })
+
+  it('says a database was not synced here yet', () => {
+    resetSyncStatusForTests()
+    render(<OfflinePanel pages={pages} />)
+    expect(screen.getByText('Not synced on this device yet')).toBeInTheDocument()
   })
 })

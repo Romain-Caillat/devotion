@@ -14,6 +14,7 @@ import { installConsoleBuffer } from '@/lib/consoleBuffer'
 import { installAutoLock } from '@/lib/crypto/session'
 import { registerAppShell } from '@/lib/appShell'
 import { loadLastAccount } from '@/lib/lastAccount'
+import { installSync } from '@/lib/offline/sync'
 
 initTheme()
 // platform/report-ui-feedback — keep recent console errors for debug
@@ -22,6 +23,9 @@ if (getDebugMode()) installConsoleBuffer()
 // access/enforce-encryption-tiers — unlocked keys go when the page is
 // hidden (screen sleep, app switched away) or their time is up.
 installAutoLock()
+// platform/work-offline — the account's vault follows what other devices
+// change (through the server) once it is open.
+installSync()
 
 // Global handlers for uncaught synchronous errors and unhandled promise
 // rejections — anything that bypasses React's boundary still lands in

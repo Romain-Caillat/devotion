@@ -816,7 +816,7 @@ function graphqlErrorDetails(err: {
 }
 
 /** The `ApiError` for a failed GraphQL call. */
-function graphqlApiError(err: Parameters<typeof graphqlErrorDetails>[0]): ApiError {
+export function graphqlApiError(err: Parameters<typeof graphqlErrorDetails>[0]): ApiError {
   const d = graphqlErrorDetails(err)
   return new ApiError(d.message, d.code, d.orphanProperty, undefined, undefined, d.params)
 }
@@ -1593,14 +1593,14 @@ export async function listCollectionEntries(collectionId: string): Promise<Block
  * branches on `filters.is_empty() && sorts.is_empty() && group_by.is_none()`
  * so empty arrays still trigger the Story 2.3 codepath.
  */
-export async function listFilteredCollectionEntries(
+export function filteredEntriesVariables(
   collectionId: string,
-  config: ViewConfig,
-): Promise<Block[]> {
+  config: Pick<ViewConfig, 'filters' | 'sorts' | 'groupBy'>,
+) {
   // GraphQL enum wire format is SHOUTY_SNAKE_CASE (async-graphql
   // default). Our canonical frontend representation is snake_case to
   // match the REST PATCH serde shape; uppercase only on the wire.
-  const variables = {
+  return {
     collectionId,
     filters: config.filters.map((f) => ({
       property: f.property,
@@ -1613,6 +1613,15 @@ export async function listFilteredCollectionEntries(
     })),
     groupBy: config.groupBy,
   }
+}
+
+/** Entries as one view shows them (the offline catch-up asks the very
+ *  same read, see `filteredEntriesVariables`). */
+export async function listFilteredCollectionEntries(
+  collectionId: string,
+  config: ViewConfig,
+): Promise<Block[]> {
+  const variables = filteredEntriesVariables(collectionId, config)
 
   const result = await graphqlClient
     .query(FILTERED_COLLECTION_ENTRIES_QUERY, variables, {

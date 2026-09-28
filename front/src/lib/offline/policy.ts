@@ -86,6 +86,11 @@ export async function saveOfflinePolicy(blockId: string, next: OfflinePolicy): P
   return updated
 }
 
+/** Every database seen on this device, with its policy. */
+export function knownPolicies(): Array<{ id: string; policy: OfflinePolicy }> {
+  return [...known].map(([id, { policy }]) => ({ id, policy }))
+}
+
 /** For `useSyncExternalStore`: any policy learnt or changed. */
 export function subscribePolicies(listener: () => void): () => void {
   subscribers.add(listener)

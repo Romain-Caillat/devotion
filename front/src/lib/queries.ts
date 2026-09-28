@@ -296,3 +296,42 @@ export const SHARE_TOKEN_CONTEXT_QUERY = gql`
     }
   }
 `
+
+/** platform/work-offline — one page of a database's changes (entries
+ *  and views, trashed ones with `alive: false`), for the catch-up. */
+export const CHANGED_SINCE_QUERY = gql`
+  query ChangedSince($collectionId: ID!, $after: ChangeCursorInput, $limit: Int) {
+    changedSince(collectionId: $collectionId, after: $after, limit: $limit) {
+      blocks {
+        id
+        type
+        parentId
+        sortOrder
+        version
+        properties
+        encryptionTier
+        alive
+        createdBy
+        updatedBy
+        createdAt
+        updatedAt
+      }
+      nextCursor {
+        updatedAt
+        id
+      }
+      resumeFrom {
+        updatedAt
+        id
+      }
+    }
+  }
+`
+
+/** platform/work-offline — ids of a database's alive entries, for the
+ *  reconcile pass. */
+export const ENTRY_IDS_QUERY = gql`
+  query EntryIds($collectionId: ID!) {
+    entryIds(collectionId: $collectionId)
+  }
+`

@@ -305,6 +305,25 @@ bytes. Three rules follow, each silent when broken:
 - **Replays ask the server, not the vault** (`fetchPage`, not `getPage`):
   deciding a conflict on a cached block keeps a version for nothing.
 
+### Offline catch-up: answers, not just blocks
+
+(platform/work-offline, `front/src/lib/offline/sync.ts`.)
+- **Offline database reads come from `queries`, not `blocks`.** A view's
+  entries are one kept answer keyed by hash(name, text, variables);
+  updating `blocks` alone leaves the table stale offline. Every kept
+  GraphQL answer carries its `request` (sealed), so the catch-up asks it
+  again and filters/sort stay the server's; in-place patching (replace
+  by id, drop gone ids) is only the stopgap.
+- **Same text, same key.** The catch-up builds its reads with
+  `requestOf` (the `queries.ts` document through `createRequest`) and
+  `filteredEntriesVariables`, exactly what the screens send; any other
+  spelling writes an answer no screen will ever find.
+- **A stale copy of a database resets its policy.** `noteBlocks` trusts
+  whatever copy it is fed; on a switch to "never", the database's own
+  records go first (`forgetCollection`), then `purgeNever`.
+- **Reconcile and trash never remove pending work** (queued op, pending
+  title, pending page body).
+
 ### Semantic index lock order
 
 Collection row → entry rows (id order) → collection advisory lock →
