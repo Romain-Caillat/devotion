@@ -1,6 +1,7 @@
 import { i18n } from '@/i18n'
 import type { Namespace } from '@/i18n/config'
 import { ApiError } from './api'
+import { computedError } from './types'
 
 const CODE_LIKE = /^[A-Z][A-Z0-9_]+$/
 
@@ -52,6 +53,25 @@ export function codeText(
     if (i18n.exists(key, values)) return t(key, values)
   }
   return null
+}
+
+/**
+ * The reason a formula or rollup cell failed, in the language on screen,
+ * or null when the cell did not fail. The server sends `{ error, code,
+ * params }`; `error` is English, for logs. An unknown code reads as the
+ * generic "could not be computed".
+ */
+export function computedErrorText(value: unknown): string | null {
+  if (computedError(value) === null) return null
+  const { code, params } = value as { code?: unknown; params?: unknown }
+  const values =
+    typeof params === 'object' && params !== null && !Array.isArray(params)
+      ? (params as Record<string, unknown>)
+      : null
+  return (
+    codeText(typeof code === 'string' ? code : null, values, 'database') ??
+    i18n.t('database:errors.COMPUTE_EVAL_FAILED')
+  )
 }
 
 /**

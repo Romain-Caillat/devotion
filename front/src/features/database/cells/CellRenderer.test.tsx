@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { CellRenderer } from './CellRenderer'
+import { i18n } from '@/i18n'
 import type { Property } from '@/lib/types'
 
 // Story 2.10 — RelationCell mounts via the dispatch and pulls API.
@@ -114,13 +115,38 @@ describe('CellRenderer computed columns', () => {
     render(
       <CellRenderer
         property={property}
-        value={{ error: 'the linked database has no column "Done"' }}
+        value={{
+          error: 'the linked database has no column "Done"',
+          code: 'COMPUTE_ROLLUP_MISSING_COLUMN',
+          params: { column: 'Done' },
+        }}
         onCommit={vi.fn()}
         ariaLabel="Left"
       />,
     )
     const cell = screen.getByLabelText(/Left: error/)
     expect(cell).toHaveTextContent('Error')
-    expect(cell).toHaveAttribute('title', 'the linked database has no column "Done"')
+    expect(cell).toHaveAttribute('title', 'The linked database has no column “Done”.')
+  })
+
+  it('reads a French reason in French, and an unknown failure as a generic one', async () => {
+    await i18n.changeLanguage('fr')
+    const property: Property = { name: 'Total', type: 'formula' }
+    const { rerender } = render(
+      <CellRenderer
+        property={property}
+        value={{ error: "'abc' is not a number", code: 'COMPUTE_NOT_A_NUMBER', params: { value: 'abc' } }}
+        onCommit={vi.fn()}
+        ariaLabel="Total"
+      />,
+    )
+    expect(screen.getByLabelText(/Total : erreur/)).toHaveAttribute('title', "« abc » n'est pas un nombre.")
+    rerender(
+      <CellRenderer property={property} value={{ error: 'boom' }} onCommit={vi.fn()} ariaLabel="Total" />,
+    )
+    expect(screen.getByLabelText(/Total : erreur/)).toHaveAttribute(
+      'title',
+      "La formule n'a pas pu être calculée pour cette entrée.",
+    )
   })
 })

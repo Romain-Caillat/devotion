@@ -4,12 +4,12 @@ import { useTranslation } from 'react-i18next'
 import { getCollectionTotals, updatePropertyCalculation } from '@/lib/api'
 import {
   ALL_AGGREGATES,
-  computedError,
   type Aggregate,
   type Block,
   type Filter,
   type Property,
 } from '@/lib/types'
+import { computedErrorText } from '@/lib/errorMessages'
 import { databaseErrorText } from './errorText'
 import { aggregateLabel } from './labels'
 import { formatComputed } from './cells/ComputedCell'
@@ -85,7 +85,7 @@ export function TableFooter({
       <tr className="border-t border-border">
         {schema.map((property) => {
           const value = totals[property.name]
-          const error = computedError(value)
+          const error = computedErrorText(value)
           return (
             <td key={property.name} className="p-0 align-middle">
               <label className="group/total relative flex w-full items-center justify-end gap-1 px-3 py-1.5 text-xs text-muted-foreground">
