@@ -72,6 +72,7 @@ export function EquationElement(props: PlateElementProps<TEquationElement>) {
         <EquationPopoverContent
           open={open}
           placeholder={
+            // eslint-disable-next-line devotion/no-ui-literal -- a LaTeX sample, not words
             'f(x) = \\begin{cases}\n  x^2, &\\quad x > 0 \\\\\n  0, &\\quad x = 0 \\\\\n  -x^2, &\\quad x < 0\n\\end{cases}'
           }
           isInline={false}
@@ -150,6 +151,7 @@ export function InlineEquationElement(
         <EquationPopoverContent
           className="my-auto"
           open={open}
+          // eslint-disable-next-line devotion/no-ui-literal -- a LaTeX sample, not words
           placeholder="E = mc^2"
           setOpen={setOpen}
           isInline

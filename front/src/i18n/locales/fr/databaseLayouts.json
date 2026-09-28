@@ -182,7 +182,8 @@
       "description": "Choisissez le jour où placer cette entrée.",
       "newDay": "Nouveau jour",
       "confirm": "Déplacer"
-    }
+    },
+    "todaySuffix": " (aujourd'hui)"
   },
   "cardList": {
     "toggleGroup": "Replier ou déplier le groupe {{group}}",

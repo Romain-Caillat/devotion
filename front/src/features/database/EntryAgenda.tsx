@@ -164,7 +164,7 @@ export function EntryAgenda({
                 }`}
               >
                 {b.label}
-                {isToday && <span className="sr-only"> (today)</span>}
+                {isToday && <span className="sr-only">{t('agenda.todaySuffix')}</span>}
               </h3>
               <ul role="list" className="flex flex-col gap-1.5">
                 {items.map((item) => (

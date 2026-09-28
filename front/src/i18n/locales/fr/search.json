@@ -10,6 +10,7 @@
     "recentHeading": "Récents",
     "results_one": "{{count}} résultat",
     "results_many": "{{count}} résultats",
-    "results_other": "{{count}} résultats"
+    "results_other": "{{count}} résultats",
+    "escapeKey": "Échap"
   }
 }

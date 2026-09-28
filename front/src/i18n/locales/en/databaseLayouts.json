@@ -165,7 +165,8 @@
       "description": "Pick the day this entry moves to.",
       "newDay": "New day",
       "confirm": "Move"
-    }
+    },
+    "todaySuffix": " (today)"
   },
   "cardList": {
     "toggleGroup": "Toggle group {{group}}",

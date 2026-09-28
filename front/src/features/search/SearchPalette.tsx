@@ -142,7 +142,7 @@ export function SearchPalette({
               className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
             <kbd className="hidden rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground sm:inline-block">
-              esc
+              {t('palette.escapeKey')}
             </kbd>
           </div>
           <Command.List className="max-h-[50vh] overflow-y-auto p-1">
