@@ -29,9 +29,14 @@ impl Config {
         let port: u16 = port_str
             .parse()
             .map_err(|_| format!("Invalid PORT value: '{port_str}' — must be a valid u16"))?;
+        // The installed app's pages: `tauri://localhost` (macOS, iOS,
+        // Linux) and `http://tauri.localhost` (Windows, Android). CORS
+        // never allows credentials: the app sends its bearer token and
+        // its refresh token in the body, no cookie.
         let allowed_origins = env::var("ALLOWED_ORIGINS")
             .unwrap_or_else(|_| {
-                "http://localhost:3334,http://127.0.0.1:3334,tauri://localhost".to_string()
+                "http://localhost:3334,http://127.0.0.1:3334,tauri://localhost,http://tauri.localhost"
+                    .to_string()
             })
             .split(',')
             .map(|s| s.trim().to_string())
