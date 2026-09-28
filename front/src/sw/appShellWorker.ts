@@ -70,8 +70,13 @@ function appShellWorker(sw: ShellWorkerScope, version: string, precache: string[
     const cache = await sw.caches.open(cacheName)
     // Every app route (/page/…, /share/…) is the same single page: the
     // copy kept with this version, so a reload never mixes versions.
+    // `ignoreVary`: a server answering `Vary: Origin` would otherwise
+    // never match the module scripts (sent with an Origin header) to the
+    // copies precached without one, and the app would start blank.
     const hit =
-      request.mode === 'navigate' ? await cache.match(shellPage) : await cache.match(request)
+      request.mode === 'navigate'
+        ? await cache.match(shellPage)
+        : await cache.match(request, { ignoreVary: true })
     return hit ?? sw.fetch(request)
   }
 

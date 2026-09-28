@@ -16,7 +16,12 @@ function bootWorker(precache = ['/', '/index.html', '/assets/index-abc123.js']) 
       addAll: async (reqs: Request[]) => {
         for (const r of reqs) store.set(keyOf(r), new Response(`cached ${keyOf(r)}`))
       },
-      match: async (r: Request | string) => store.get(keyOf(r))?.clone(),
+      // Like a real cache behind `Vary: Origin`: a request carrying an
+      // Origin header only matches with `ignoreVary`.
+      match: async (r: Request | string, opts?: { ignoreVary?: boolean }) =>
+        typeof r !== 'string' && r.headers.has('origin') && !opts?.ignoreVary
+          ? undefined
+          : store.get(keyOf(r))?.clone(),
       put,
     }
   }
@@ -59,6 +64,15 @@ function bootWorker(precache = ['/', '/index.html', '/assets/index-abc123.js']) 
 }
 
 describe('app shell service worker (platform/work-offline)', () => {
+  it('serves a module script sent with an Origin header from the precache', async () => {
+    const w = bootWorker()
+    await w.lifecycle('install')
+    expect(await w.request('/assets/index-abc123.js', { headers: { origin: ORIGIN } })).toBe(
+      'cached /assets/index-abc123.js',
+    )
+    expect(w.network).not.toHaveBeenCalled()
+  })
+
   it('precaches the build under a cache named after its version', async () => {
     const w = bootWorker()
     await w.lifecycle('install')
