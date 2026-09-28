@@ -549,6 +549,16 @@ pub async fn create_entry(
     let Json(body) = body.map_err(rejection_to_app_error)?;
     access.linked_view_gate(&pool, collection_id).await?;
     access.write(collection_id).await?;
+    let ident = crate::db::blocks::NewBlockIdentity {
+        id: body.id,
+        created_by: Some(access.caller.subject_id),
+    };
+    // A replay answers before the view is resolved: it may be gone since.
+    if let Some(existing) = collection_service::find_replayed_entry(&pool, collection_id, ident).await? {
+        let block = access.hide_one(&pool, existing).await?;
+        let block = compute_service::with_computed_values(&pool, &access.viewer(), block).await?;
+        return Ok(ok(block).into_response());
+    }
     let filters = match body.view_id {
         Some(view_id) => {
             crate::services::linked_view_service::filters_for_new_entry(
@@ -561,10 +571,6 @@ pub async fn create_entry(
             .await?
         }
         None => Vec::new(),
-    };
-    let ident = crate::db::blocks::NewBlockIdentity {
-        id: body.id,
-        created_by: Some(access.caller.subject_id),
     };
     let (block, fresh) = collection_service::create_entry_in_view(
         &pool,

@@ -754,6 +754,25 @@ pub async fn create_entry_with(
         .map(|(row, _)| row)
 }
 
+/// platform/work-offline — when `ident.id` is already taken: the entry
+/// of that replayed create, or the 404 of `resolve_replayed_create`.
+/// `None` when the id is free (or none was given). Callers run it before
+/// anything a replay no longer needs (the view it was created from may
+/// be gone since).
+pub async fn find_replayed_entry(
+    pool: &PgPool,
+    collection_id: Uuid,
+    ident: blocks::NewBlockIdentity,
+) -> Result<Option<BlockRow>, AppError> {
+    let Some(id) = ident.id else { return Ok(None) };
+    match blocks::block_by_id_any_state(pool, id).await? {
+        Some(existing) => {
+            block_service::resolve_replayed_create(existing, Some(collection_id), ident).map(Some)
+        }
+        None => Ok(None),
+    }
+}
+
 /// `create_entry_with` under a given identity (platform/work-offline):
 /// `ident.created_by` is recorded as the entry's author, and a
 /// client-chosen `ident.id` makes the create idempotent. Returns the
@@ -772,11 +791,8 @@ pub async fn create_entry_as(
 ) -> Result<(BlockRow, bool), AppError> {
     // A replay answers before validation: the values it carried may no
     // longer validate (a column deleted since), the entry exists anyway.
-    if let Some(id) = ident.id
-        && let Some(existing) = blocks::block_by_id_any_state(pool, id).await?
-    {
-        return block_service::resolve_replayed_create(existing, Some(collection_id), ident)
-            .map(|row| (row, false));
+    if let Some(existing) = find_replayed_entry(pool, collection_id, ident).await? {
+        return Ok((existing, false));
     }
     if extra.contains_key("title") || extra.contains_key("values") {
         return Err(AppError::internal(

@@ -63,6 +63,8 @@ async fn setup() -> Option<Env> {
             put(rest::collections::set_property_protection),
         )
         .route("/api/blocks/{id}/offline", put(rest::collections::set_offline_policy))
+        .route("/api/blocks/{id}/views", post(rest::collections::create_view))
+        .route("/api/blocks/{id}/view", axum::routing::delete(rest::collections::delete_view))
         .route("/api/blocks/{id}/entries", post(rest::collections::create_entry))
         .route(
             "/api/blocks/{id}/values",
@@ -196,6 +198,29 @@ async fn the_same_create_sent_three_times_yields_one_entry() {
         statuses.push(s);
     }
     assert_eq!(statuses, vec![StatusCode::CREATED, StatusCode::OK, StatusCode::OK]);
+    assert_eq!(children_count(&env.pool, db).await, 1);
+}
+
+#[tokio::test]
+async fn a_replay_still_answers_once_its_view_is_gone() {
+    let Some(env) = setup().await else { return };
+    let token = sign_in(&env.pool).await;
+    let me = As::User(&token);
+    let db = database(&env, &token, &[]).await;
+    for _ in 0..2 {
+        let (s, v) = call(&env, me, "POST", &format!("/api/blocks/{db}/views"), Some(json!({ "viewType": "table" }))).await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+    }
+    let (_, v) = call(&env, me, "POST", &format!("/api/blocks/{db}/views"), Some(json!({ "viewType": "kanban" }))).await;
+    let view = id_of(&v);
+    let id = Uuid::new_v4();
+    let body = json!({ "id": id, "viewId": view });
+    let (s, _) = call(&env, me, "POST", &format!("/api/blocks/{db}/entries"), Some(body.clone())).await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (s, _) = call(&env, me, "DELETE", &format!("/api/blocks/{view}/view"), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, v) = call(&env, me, "POST", &format!("/api/blocks/{db}/entries"), Some(body)).await;
+    assert_eq!((s, id_of(&v)), (StatusCode::OK, id), "{v}");
     assert_eq!(children_count(&env.pool, db).await, 1);
 }
 
