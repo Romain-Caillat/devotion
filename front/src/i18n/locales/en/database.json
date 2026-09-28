@@ -413,6 +413,7 @@
       "hint": "Nothing is kept, even after a visit: readable online only."
     },
     "webNote": "In the browser, the local copy has no device protection.",
+    "appNote": "Recommended in the app: the local copy is protected by the device's keychain.",
     "needsNetwork": "Changing this setting needs the network.",
     "saveFailed": "The offline setting could not be saved.",
     "structureNeedsNetwork": "Changing a database's structure needs the network"

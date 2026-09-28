@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from 'react'
 import { blockFileUrls } from './api'
+import { publicOrigin, resolveServerUrl } from './serverOrigin'
 
 /**
  * access/sign-file-urls — uploads are served only at short-lived signed
@@ -31,8 +32,9 @@ const MAX_RETRIES = 3
 /** The upload id of a `/api/files/{id}` address, or null. */
 export function fileIdFromUrl(url: string | null | undefined): string | null {
   if (!url) return null
-  // Only this server's uploads: relative, or absolute on this origin.
-  if (!url.startsWith('/api/files/') && !url.startsWith(`${window.location.origin}/api/files/`)) {
+  // Only this server's uploads: relative, or absolute on this origin
+  // (the configured server's, in the installed app).
+  if (!url.startsWith('/api/files/') && !url.startsWith(`${publicOrigin()}/api/files/`)) {
     return null
   }
   const m = FILE_PATH.exec(url)
@@ -55,7 +57,7 @@ function fresh(expiresAt: number): boolean {
 
 /** Remember the address the upload response carried. */
 export function rememberUploadedFile(id: string, url: string, expiresAt: string): void {
-  uploaded.set(id.toLowerCase(), { url, expiresAt: Date.parse(expiresAt) })
+  uploaded.set(id.toLowerCase(), { url: resolveServerUrl(url), expiresAt: Date.parse(expiresAt) })
 }
 
 function fetchBlock(blockId: string): Promise<void> {
@@ -64,7 +66,7 @@ function fetchBlock(blockId: string): Promise<void> {
     p = blockFileUrls(blockId)
       .then((res) => {
         const urls: Record<string, string> = {}
-        for (const [id, url] of Object.entries(res.urls)) urls[id.toLowerCase()] = url
+        for (const [id, url] of Object.entries(res.urls)) urls[id.toLowerCase()] = resolveServerUrl(url)
         byBlock.set(blockId, { urls, expiresAt: Date.parse(res.expiresAt) })
       })
       .finally(() => inflight.delete(blockId))

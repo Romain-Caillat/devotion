@@ -5,8 +5,8 @@
   "build": {
     "frontendDist": "../front/dist",
     "devUrl": "http://localhost:3334",
-    "beforeDevCommand": "cd ../front && bun run dev",
-    "beforeBuildCommand": "cd ../front && bun run build"
+    "beforeDevCommand": "bun run dev:front",
+    "beforeBuildCommand": "bun run build:front"
   },
   "app": {
     "windows": [

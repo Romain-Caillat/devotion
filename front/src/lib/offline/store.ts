@@ -4,8 +4,8 @@
  * One durable store per account on this device: what was read (for
  * offline reading) and what waits for the server (outbox, page bodies,
  * kept versions). On the web it is one IndexedDB database per account
- * (`devotion-<userId>`); the backend sits behind `openVault` so the
- * installed app can plug its own (SQLite + OS keychain) later.
+ * (`devotion-<userId>`); the installed app plugs its own backend
+ * (SQLite + OS keychain, `tauriVault.ts`) behind `openVault`.
  *
  * Encryption: every record value is sealed with AES-256-GCM under a
  * per-account, per-device random key (`K_cache`), additional data
@@ -104,7 +104,7 @@ function guarded(inner: VaultWithInternals): VaultWithInternals {
 
 // ----- value encoding (JSON, with byte arrays) -----
 
-function toBase64(bytes: Uint8Array): string {
+export function toBase64(bytes: Uint8Array): string {
   let s = ''
   for (let i = 0; i < bytes.length; i += 0x8000) {
     s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
@@ -112,7 +112,7 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(s)
 }
 
-function fromBase64(text: string): Uint8Array {
+export function fromBase64(text: string): Uint8Array {
   const s = atob(text)
   const out = new Uint8Array(s.length)
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i)
@@ -158,7 +158,7 @@ export function memoryVault(): Vault {
   return guarded(inner)
 }
 
-// ----- IndexedDB vault -----
+// ----- sealing and write order, shared by every durable backend -----
 
 export const VAULT_DB_PREFIX = 'devotion-'
 const DB_VERSION = 1
@@ -166,11 +166,115 @@ const DB_VERSION = 1
 const CACHE_KEY_ID = '__k_cache'
 const AAD_PREFIX = 'devotion/cache/v1'
 
-interface Sealed {
+/** A record value as stored: AES-256-GCM under `K_cache`. */
+export interface Sealed {
   v: 1
   iv: Uint8Array
-  ct: ArrayBuffer
+  ct: ArrayBuffer | Uint8Array
 }
+
+/**
+ * What a durable backend stores: sealed records, by store and id, and
+ * nothing else. It never sees a clear value nor the cache key; sealing,
+ * the reserved id and the write order are `sealedVault`'s.
+ */
+export interface SealedStore {
+  get(store: StoreName, id: string): Promise<unknown>
+  put(store: StoreName, id: string, sealed: Sealed): Promise<void>
+  delete(store: StoreName, id: string): Promise<void>
+  list(store: StoreName): Promise<Array<{ id: string; raw: unknown }>>
+  /** Empty these stores (the cache key, where kept inside, stays). */
+  clear(stores: StoreName[]): Promise<void>
+}
+
+const encoder = new TextEncoder()
+const decoder = new TextDecoder()
+const aad = (store: StoreName, id: string) => encoder.encode(`${AAD_PREFIX}|${store}|${id}`)
+
+/** The account's vault over `raw`, every value sealed under `key`
+ *  (additional data `devotion/cache/v1|<store>|<id>`). */
+export function sealedVault(
+  userId: string,
+  key: CryptoKey,
+  raw: SealedStore,
+  close?: () => void,
+): Vault & VaultInternals {
+  const seal = async (store: StoreName, id: string, value: unknown): Promise<Sealed> => {
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const ct = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData: aad(store, id) },
+      key,
+      encoder.encode(encodeValue(value)),
+    )
+    return { v: 1, iv, ct }
+  }
+  const open = async <T>(store: StoreName, id: string, sealed: unknown): Promise<T | undefined> => {
+    const s = sealed as Partial<Sealed> | undefined
+    if (!s || !s.iv || !ArrayBuffer.isView(s.iv) || !s.ct) return undefined
+    try {
+      const clear = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: s.iv as Uint8Array<ArrayBuffer>, additionalData: aad(store, id) },
+        key,
+        s.ct as ArrayBuffer,
+      )
+      return decodeValue<T>(decoder.decode(clear))
+    } catch {
+      // Sealed under another key, or tampered with: as if absent.
+      return undefined
+    }
+  }
+
+  // One ordered chain for every write (see the header).
+  let chain: Promise<void> = Promise.resolve()
+  let writeFailed = false
+  const enqueue = (op: () => Promise<void>, isDelete = false): Promise<void> => {
+    const run = chain.then(async () => {
+      if (isDelete && writeFailed) return
+      try {
+        await op()
+      } catch (err) {
+        writeFailed = true
+        throw err
+      }
+    })
+    chain = run.catch(() => undefined)
+    return run
+  }
+  const reserved = (store: StoreName, id: string) => store === 'meta' && id === CACHE_KEY_ID
+
+  return {
+    userId,
+    close,
+    async get<T>(store: StoreName, id: string) {
+      if (reserved(store, id)) return undefined
+      await chain
+      return open<T>(store, id, await raw.get(store, id))
+    },
+    put(store, id, value) {
+      if (reserved(store, id)) return Promise.reject(new Error('reserved id'))
+      return enqueue(async () => raw.put(store, id, await seal(store, id, value)))
+    },
+    delete(store, id) {
+      if (reserved(store, id)) return Promise.resolve()
+      return enqueue(() => raw.delete(store, id), true)
+    },
+    async list<T>(store: StoreName) {
+      await chain
+      const out: Array<{ id: string; value: T }> = []
+      for (const row of await raw.list(store)) {
+        if (reserved(store, row.id)) continue
+        const value = await open<T>(store, row.id, row.raw)
+        if (value !== undefined) out.push({ id: row.id, value })
+      }
+      return out
+    },
+    clear(list) {
+      return enqueue(() => raw.clear(list))
+    },
+  }
+}
+
+// ----- IndexedDB vault -----
 
 function req<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -225,10 +329,6 @@ async function cacheKey(db: IDBDatabase): Promise<CryptoKey> {
   return chosen
 }
 
-const encoder = new TextEncoder()
-const decoder = new TextDecoder()
-const aad = (store: StoreName, id: string) => encoder.encode(`${AAD_PREFIX}|${store}|${id}`)
-
 let persistAsked = false
 function askPersistentStorage() {
   if (persistAsked) return
@@ -246,119 +346,63 @@ async function openIndexedDbVault(userId: string): Promise<VaultWithInternals> {
   const key = await cacheKey(db)
   askPersistentStorage()
 
-  const seal = async (store: StoreName, id: string, value: unknown): Promise<Sealed> => {
-    const iv = crypto.getRandomValues(new Uint8Array(12))
-    const ct = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv, additionalData: aad(store, id) },
-      key,
-      encoder.encode(encodeValue(value)),
-    )
-    return { v: 1, iv, ct }
-  }
-  const open = async <T>(store: StoreName, id: string, sealed: unknown): Promise<T | undefined> => {
-    const s = sealed as Partial<Sealed> | undefined
-    if (!s || !s.iv || !ArrayBuffer.isView(s.iv) || !s.ct) return undefined
-    try {
-      const clear = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: s.iv as Uint8Array<ArrayBuffer>, additionalData: aad(store, id) },
-        key,
-        s.ct,
-      )
-      return decodeValue<T>(decoder.decode(clear))
-    } catch {
-      // Sealed under another key, or tampered with: as if absent.
-      return undefined
-    }
-  }
-
-  // One ordered chain for every write (see the header).
-  let chain: Promise<void> = Promise.resolve()
-  let writeFailed = false
-  const enqueue = (op: () => Promise<void>, isDelete = false): Promise<void> => {
-    const run = chain.then(async () => {
-      if (isDelete && writeFailed) return
-      try {
-        await op()
-      } catch (err) {
-        writeFailed = true
-        throw err
-      }
-    })
-    chain = run.catch(() => undefined)
-    return run
-  }
-
-  return {
-    userId,
-    close: () => db.close(),
-    async get<T>(store: StoreName, id: string) {
-      if (store === 'meta' && id === CACHE_KEY_ID) return undefined
-      await chain
-      const raw = await req(db.transaction(store).objectStore(store).get(id))
-      return open<T>(store, id, raw)
+  const raw: SealedStore = {
+    get: (store, id) => req(db.transaction(store).objectStore(store).get(id)),
+    async put(store, id, sealed) {
+      const tx = db.transaction(store, 'readwrite')
+      tx.objectStore(store).put(sealed, id)
+      await txDone(tx)
     },
-    put(store, id, value) {
-      if (store === 'meta' && id === CACHE_KEY_ID) return Promise.reject(new Error('reserved id'))
-      return enqueue(async () => {
-        const sealed = await seal(store, id, value)
-        const tx = db.transaction(store, 'readwrite')
-        tx.objectStore(store).put(sealed, id)
-        await txDone(tx)
-      })
+    async delete(store, id) {
+      const tx = db.transaction(store, 'readwrite')
+      tx.objectStore(store).delete(id)
+      await txDone(tx)
     },
-    delete(store, id) {
-      if (store === 'meta' && id === CACHE_KEY_ID) return Promise.resolve()
-      return enqueue(async () => {
-        const tx = db.transaction(store, 'readwrite')
-        tx.objectStore(store).delete(id)
-        await txDone(tx)
-      }, true)
-    },
-    async list<T>(store: StoreName) {
-      await chain
-      const tx = db.transaction(store)
-      const os = tx.objectStore(store)
+    async list(store) {
+      const os = db.transaction(store).objectStore(store)
       const [keys, values] = await Promise.all([req(os.getAllKeys()), req(os.getAll())])
-      const out: Array<{ id: string; value: T }> = []
-      for (let i = 0; i < keys.length; i++) {
-        const id = String(keys[i])
-        if (store === 'meta' && id === CACHE_KEY_ID) continue
-        const value = await open<T>(store, id, values[i])
-        if (value !== undefined) out.push({ id, value })
-      }
-      return out
+      return keys.map((k, i) => ({ id: String(k), raw: values[i] }))
     },
-    clear(list) {
-      return enqueue(async () => {
-        const tx = db.transaction([...list], 'readwrite')
-        for (const s of list) {
-          const os = tx.objectStore(s)
-          if (s !== 'meta') {
-            os.clear()
-            continue
-          }
-          // The cache key stays: what waits to be sent is sealed under it.
-          const keys = os.getAllKeys()
-          keys.onsuccess = () => {
-            for (const k of keys.result) if (k !== CACHE_KEY_ID) os.delete(k)
-          }
+    async clear(list) {
+      const tx = db.transaction([...list], 'readwrite')
+      for (const s of list) {
+        const os = tx.objectStore(s)
+        if (s !== 'meta') {
+          os.clear()
+          continue
         }
-        await txDone(tx)
-      })
+        // The cache key stays: what waits to be sent is sealed under it.
+        const keys = os.getAllKeys()
+        keys.onsuccess = () => {
+          for (const k of keys.result) if (k !== CACHE_KEY_ID) os.delete(k)
+        }
+      }
+      await txDone(tx)
     },
   }
+  return sealedVault(userId, key, raw, () => db.close())
+}
+
+async function forgetIndexedDbVault(userId: string): Promise<void> {
+  if (typeof indexedDB === 'undefined') return
+  await req(indexedDB.deleteDatabase(`${VAULT_DB_PREFIX}${userId}`))
 }
 
 // ----- backend seam and the current account's vault -----
 
-/** How a vault is opened on this platform. The web uses IndexedDB; the
- *  installed app will register its own (SQLite + OS keychain). */
-export type VaultBackend = (userId: string) => Promise<Vault & VaultInternals>
+/** How a vault is opened on this platform, and how it is dropped for
+ *  good (`forget`: records and cache key). The web uses IndexedDB; the
+ *  installed app registers SQLite + the OS keychain (`tauriVault.ts`). */
+export type VaultBackend = ((userId: string) => Promise<Vault & VaultInternals>) & {
+  forget?: (userId: string) => Promise<void>
+}
 
-let backend: VaultBackend = openIndexedDbVault
+const indexedDbBackend: VaultBackend = Object.assign(openIndexedDbVault, { forget: forgetIndexedDbVault })
+
+let backend: VaultBackend = indexedDbBackend
 
 export function setVaultBackend(next: VaultBackend | null): void {
-  backend = next ?? openIndexedDbVault
+  backend = next ?? indexedDbBackend
 }
 
 /** Open (or create) the vault of `userId` on this device. */
@@ -473,8 +517,7 @@ export async function forgetAccountOnDevice(userId: string): Promise<void> {
     device.close?.()
     deviceSlot = null
   }
-  if (typeof indexedDB === 'undefined') return
-  await req(indexedDB.deleteDatabase(`${VAULT_DB_PREFIX}${userId}`))
+  await backend.forget?.(userId)
 }
 
 /** Test-only. */
@@ -482,6 +525,6 @@ export function resetStoreForTests(): void {
   current = null
   deviceSlot = null
   ready = Promise.resolve(null)
-  backend = openIndexedDbVault
+  backend = indexedDbBackend
   policyResolver = () => 'visited'
 }

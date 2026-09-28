@@ -25,6 +25,7 @@ import { activateAccount, wipeAfterRefusedSession, wipeAfterSignOut } from './of
 import { setOfflineSession } from './offline/readCache'
 import { reloadTo } from './pageReload'
 import { forgetLastAccount, readLastAccount, rememberLastAccount } from './lastAccount'
+import { storeInstalledRefreshToken } from './tauri'
 import { currentLanguage, setLanguage } from '@/i18n'
 import { LANGUAGES, type Language } from '@/i18n/config'
 
@@ -158,7 +159,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [userId])
 
   const adoptSession = useCallback(
-    (res: LoginResponse) => setSession(res.user, res.access_token),
+    (res: LoginResponse) => {
+      // platform/work-offline — the installed app keeps the refresh
+      // token in the OS keychain (no-op in a browser: the cookie).
+      void storeInstalledRefreshToken(res.refresh_token)
+      setSession(res.user, res.access_token)
+    },
     [setSession],
   )
 
@@ -190,6 +196,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // session is over already.
         if ((err as { status?: number } | null)?.status !== 401) throw err
       }
+      await storeInstalledRefreshToken(null)
       // platform/work-offline — an explicit sign-out leaves no account
       // for an offline start to reopen, and nothing that was read
       // (owner decision "déconnexion"): only what waits to be sent

@@ -15,8 +15,15 @@ import { installAutoLock } from '@/lib/crypto/session'
 import { registerAppShell } from '@/lib/appShell'
 import { loadLastAccount } from '@/lib/lastAccount'
 import { installSync } from '@/lib/offline/sync'
+import { selectPlatformStorage } from '@/lib/offline/tauriVault'
+import { needsServerOrigin } from '@/lib/serverOrigin'
+import { ServerSetupScreen } from '@/features/auth/ServerSetupScreen'
 
 initTheme()
+// platform/work-offline — the installed app keeps its vaults in SQLite
+// and their keys in the OS keychain, not in the webview's IndexedDB.
+// Chosen before anything opens a vault or reads the last account.
+selectPlatformStorage()
 // platform/report-ui-feedback — keep recent console errors for debug
 // reports, only when debug mode is on.
 if (getDebugMode()) installConsoleBuffer()
@@ -45,31 +52,42 @@ if (!rootEl) throw new Error('Root element #root not found in DOM')
 // If they fail to load, render anyway (keys beat a blank screen).
 // platform/work-offline — the last account known here is read before the
 // first render: an offline start opens its shell (and its vault) at once.
+// The installed app without a server address yet shows only the
+// first-run screen: nothing may call the server before it is known.
+const setupFirst = needsServerOrigin()
 await Promise.all([
   initI18n().catch((err: unknown) => console.error('i18n init failed', err)),
-  loadLastAccount().catch((err: unknown) => console.error('last account not read', err)),
+  setupFirst ? null : loadLastAccount().catch((err: unknown) => console.error('last account not read', err)),
 ])
 
-createRoot(rootEl).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <UrqlProvider value={graphqlClient}>
-        <AuthProvider>
-          <App />
-          <Toaster
-            position="bottom-right"
-            richColors
-            closeButton
-            // Phones: stack toasts above the bottom navigation bar and
-            // the floating create button instead of over them.
-            mobileOffset={{ bottom: 'calc(9rem + env(safe-area-inset-bottom))' }}
-            toastOptions={{ duration: 3000 }}
-          />
-        </AuthProvider>
-      </UrqlProvider>
-    </ErrorBoundary>
-  </StrictMode>,
-)
+if (setupFirst) {
+  createRoot(rootEl).render(
+    <StrictMode>
+      <ServerSetupScreen />
+    </StrictMode>,
+  )
+} else {
+  createRoot(rootEl).render(
+    <StrictMode>
+      <ErrorBoundary>
+        <UrqlProvider value={graphqlClient}>
+          <AuthProvider>
+            <App />
+            <Toaster
+              position="bottom-right"
+              richColors
+              closeButton
+              // Phones: stack toasts above the bottom navigation bar and
+              // the floating create button instead of over them.
+              mobileOffset={{ bottom: 'calc(9rem + env(safe-area-inset-bottom))' }}
+              toastOptions={{ duration: 3000 }}
+            />
+          </AuthProvider>
+        </UrqlProvider>
+      </ErrorBoundary>
+    </StrictMode>,
+  )
+}
 
 // platform/work-offline — keep the built app on this browser so it
 // starts without network (web build only).

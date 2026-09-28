@@ -2,6 +2,7 @@ import { Client, cacheExchange, fetchExchange, subscriptionExchange } from 'urql
 import { createClient as createWSClient } from 'graphql-ws'
 import { currentAccessToken, deviceGraphqlFetch, fetchWithRefreshOn401, waitForSession } from './api'
 import { vaultExchange } from './offline/vaultExchange'
+import { apiUrl, requestCredentials, wsOrigin } from './serverOrigin'
 
 // Story 4.4 — guest share-token registry. `<GuestView>` calls
 // `setGuestToken(raw)` on mount so every GraphQL request (HTTP + WS)
@@ -22,12 +23,11 @@ export function setDeviceMode(on: boolean): void {
   deviceMode = on
 }
 
-// Build WebSocket URL from current location (works in dev with Vite proxy and prod)
+// Build the WebSocket URL: the page's own host (Vite proxy in dev, the
+// server in prod), or the configured server in the installed app.
 function buildWsUrl(): string {
   const base =
-    typeof window === 'undefined'
-      ? 'ws://localhost:3333/api/graphql/ws'
-      : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/api/graphql/ws`
+    typeof window === 'undefined' ? 'ws://localhost:3333/api/graphql/ws' : `${wsOrigin()}/api/graphql/ws`
   // Guest subscriptions ride the token in the WS upgrade query string
   // (graphql-ws has no header channel; the upgrade is a GET the axum
   // middleware inspects).
@@ -51,7 +51,7 @@ const wsClient = createWSClient({
 })
 
 export const graphqlClient = new Client({
-  url: '/api/graphql',
+  url: apiUrl('/graphql'),
   // Every HTTP GraphQL request carries the caller's identity: the
   // server refuses anonymous requests. Evaluated per-request (function
   // form) so it picks up the current access token and `setGuestToken`
@@ -60,7 +60,7 @@ export const graphqlClient = new Client({
   // Bearer path (their own tuples) would not grant.
   fetchOptions: (): RequestInit => {
     if (guestToken) return { headers: { 'X-Share-Token': guestToken } }
-    if (deviceMode) return { credentials: 'include', headers: { 'X-Device': '1' } }
+    if (deviceMode) return { credentials: requestCredentials(), headers: { 'X-Device': '1' } }
     const token = currentAccessToken()
     return token ? { headers: { Authorization: `Bearer ${token}` } } : {}
   },

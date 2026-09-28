@@ -27,6 +27,7 @@ import {
   type TreeNode,
 } from './pageTreeUtils'
 import { PendingMark } from '@/features/offline/PendingMark'
+import { publicOrigin } from '@/lib/serverOrigin'
 
 /**
  * Pick the row styling class based on drop/active state. Hoisted out of
@@ -347,7 +348,7 @@ function DraggableTreeItem({
           )}
           <ContextMenuItem
             onClick={() => {
-              const url = `${window.location.origin}${blockRoutePath(page)}`
+              const url = `${publicOrigin()}${blockRoutePath(page)}`
               navigator.clipboard?.writeText(url)
             }}
           >

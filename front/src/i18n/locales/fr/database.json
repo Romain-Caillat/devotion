@@ -416,6 +416,7 @@
       "hint": "Rien n'est gardé, même après une visite : lisible en ligne seulement."
     },
     "webNote": "Dans le navigateur, la copie locale n'est pas protégée par l'appareil.",
+    "appNote": "Recommandé dans l'application : la copie locale est protégée par le trousseau de l'appareil.",
     "needsNetwork": "Changer ce réglage demande le réseau.",
     "saveFailed": "Le réglage hors ligne n'a pas pu être enregistré.",
     "structureNeedsNetwork": "Modifier la structure d'une base demande le réseau"

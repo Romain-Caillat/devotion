@@ -14,6 +14,7 @@ import { blockRoutePath, type Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { BlockIcon } from '@/components/BlockIcon'
 import { ItemMenu, ItemMenuItem } from '@/components/ui/item-menu'
+import { publicOrigin } from '@/lib/serverOrigin'
 
 interface SidebarSectionProps {
   title: string
@@ -179,7 +180,7 @@ export function SidebarSection({
                   )}
                   <ItemMenuItem
                     onClick={() => {
-                      const url = `${window.location.origin}${blockRoutePath(page)}`
+                      const url = `${publicOrigin()}${blockRoutePath(page)}`
                       navigator.clipboard?.writeText(url)
                     }}
                   >
