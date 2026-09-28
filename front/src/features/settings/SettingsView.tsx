@@ -15,6 +15,7 @@ import { ImportDataPanel } from '@/features/import/ImportDataPanel'
 import { ExportDataPanel } from '@/features/export/ExportDataPanel'
 import { RebuildIndexPanel } from '@/features/semantic-index/RebuildIndexPanel'
 import { CalendarAppsPanel } from '@/features/calendar-apps/CalendarAppsPanel'
+import { OfflinePanel } from '@/features/offline/OfflinePanel'
 import { LanguagePicker } from '@/components/LanguagePicker'
 import { ThemePicker } from '@/components/ThemePicker'
 import { HouseholdPanel } from '@/features/household/HouseholdPanel'
@@ -78,6 +79,7 @@ export function SettingsView({ pages }: { pages: Block[] }) {
         { id: 'import', title: t('sections.import'), render: () => <ImportDataPanel /> },
         { id: 'export', title: t('sections.export'), render: () => <ExportDataPanel /> },
         { id: 'search-index', title: t('sections.searchIndex'), render: () => <RebuildIndexPanel /> },
+        { id: 'offline', title: t('sections.offline'), render: () => <OfflinePanel pages={pages} /> },
       ],
     },
     {

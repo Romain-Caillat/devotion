@@ -26,6 +26,7 @@ import {
 } from '@/lib/api'
 import { blockRoutePath, findHomeDashboard, type Block } from '@/lib/types'
 import { blockKind, blockTitle } from '@/lib/utils'
+import { rememberCollections } from '@/lib/offline/policy'
 import { setBlockResolver } from '@/lib/offline/kept'
 import { emitPendingChanged } from '@/lib/offline/signal'
 import { OfflineBanner } from '@/features/offline/OfflineBanner'
@@ -101,6 +102,8 @@ function Layout() {
   const { t } = useTranslation('shell')
   const [pages, setPages] = useState<Block[]>([])
   const [pagesLoading, setPagesLoading] = useState(true)
+  // platform/work-offline — every database's device policy, as the tree says.
+  useEffect(() => rememberCollections(pages), [pages])
   const [creating, setCreating] = useState(false)
   // Desktop collapse state only. On a phone the sidebar is a drawer,
   // closed by default (see `drawerOpenedAt` below), so the home

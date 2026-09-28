@@ -43,6 +43,8 @@ import { SelectOptionsEditor } from './SelectOptionsEditor'
 import { RelationTargetPicker } from './RelationTargetPicker'
 import { FormulaField, RollupField, isRollupComplete } from './ComputedPropertyFields'
 import { databaseErrorText } from './errorText'
+import { useViewSource } from './viewSource'
+import { LockedControl } from './LockedControl'
 import { ColumnProtectionField } from '@/features/protection/ColumnProtectionField'
 import { isProtectableType } from '@/features/protection/protectionText'
 import {
@@ -116,6 +118,7 @@ export function PropertyEditor({
 }: PropertyEditorProps) {
   const { t } = useTranslation(['database', 'common'])
   const isEditMode = editingProperty != null
+  const { structureLocked } = useViewSource()
 
   const [open, setOpen] = useState(false)
   // "Edit property" from the header menu: the editor takes focus, so
@@ -346,6 +349,38 @@ export function PropertyEditor({
       )}
     </PopoverTrigger>
   ) : null
+
+  // platform/work-offline — offline, the header keeps its name but opens
+  // nothing, and "Add property" stays visible, disabled, with the reason.
+  if (structureLocked) {
+    return isEditMode ? (
+      <LockedControl reason={structureLocked.reason} className="w-full">
+        <button
+          type="button"
+          disabled
+          aria-label={buildHeaderAccessibleName(editingProperty)}
+          className="inline-flex w-full items-center gap-1 px-3 py-1.5 text-left text-xs pointer-coarse:min-h-11 font-medium text-muted-foreground"
+        >
+          <span>{editingProperty.name}</span>
+          {hasSemanticTags(editingProperty) && (
+            <Tag size={11} aria-hidden="true" className="text-muted-foreground" />
+          )}
+        </button>
+      </LockedControl>
+    ) : (
+      <LockedControl reason={structureLocked.reason}>
+        <button
+          type="button"
+          disabled
+          aria-label={t('propertyEditor.addTitle')}
+          className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium pointer-coarse:min-h-11 text-muted-foreground opacity-50"
+        >
+          <Plus size={12} aria-hidden="true" />
+          {t('propertyEditor.addTitle')}
+        </button>
+      </LockedControl>
+    )
+  }
 
   return (
     <>

@@ -78,17 +78,21 @@ export function DatabaseToolbar({
     return (
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
         {viewTabs && <div className="flex min-w-24 max-w-full">{viewTabs}</div>}
-        <div
-          role="toolbar"
-          aria-label={t('toolbar.disabledAriaLabel')}
-          aria-disabled="true"
-          title={disabledReason}
-          className="flex max-w-full flex-wrap items-center gap-1 opacity-50 pointer-events-none"
-        >
-          <span className="mx-1 h-4 w-px bg-border" aria-hidden />
-          <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">{t('filter.trigger')}</span>
-          <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">{t('sort.trigger')}</span>
-          <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">{t('group.ariaLabel')}</span>
+        {/* The reason sits on a wrapper that still takes hover, so its
+            tooltip shows over the inert controls. */}
+        <div title={disabledReason} className="flex max-w-full">
+          <div
+            role="toolbar"
+            aria-label={t('toolbar.disabledAriaLabel')}
+            aria-disabled="true"
+            title={disabledReason}
+            className="flex max-w-full flex-wrap items-center gap-1 opacity-50 pointer-events-none"
+          >
+            <span className="mx-1 h-4 w-px bg-border" aria-hidden />
+            <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">{t('filter.trigger')}</span>
+            <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">{t('sort.trigger')}</span>
+            <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">{t('group.ariaLabel')}</span>
+          </div>
         </div>
       </div>
     )

@@ -74,6 +74,24 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions):
   return new Intl.NumberFormat(intlLocale(), options).format(value)
 }
 
+/** "12,3 Mo" / "12.3 MB": a storage size in the largest unit that
+ *  keeps the number at or above 1 (decimal units, like the browser). */
+export function formatBytes(bytes: number): string {
+  const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const
+  let value = Math.max(0, bytes)
+  let unit = 0
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000
+    unit += 1
+  }
+  return formatNumber(value, {
+    style: 'unit',
+    unit: units[unit],
+    unitDisplay: 'short',
+    maximumFractionDigits: unit === 0 ? 0 : 1,
+  })
+}
+
 /** "1 234,50 €" / "€1,234.50". Euros unless told otherwise. */
 export function formatCurrency(
   value: number,
