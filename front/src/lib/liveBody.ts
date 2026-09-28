@@ -248,7 +248,7 @@ export function markPageLive(pageId: string): () => void {
 export async function replayOfflineStates(): Promise<void> {
   if (!liveUser) return
   const prefix = `${PREFIX}${liveUser}:`
-  let keys: string[] = []
+  const keys: string[] = []
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i)

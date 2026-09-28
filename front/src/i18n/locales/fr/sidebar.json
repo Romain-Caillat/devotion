@@ -70,5 +70,52 @@
       "signOut": "Se déconnecter quand même",
       "switch": "Changer de compte quand même"
     }
+  },
+  "offline": {
+    "banner": {
+      "offline": "Hors ligne : vos modifications restent sur cet appareil et partiront au retour du réseau.",
+      "unreachable": "Serveur injoignable : vos modifications restent sur cet appareil et partiront dès qu'il répondra."
+    },
+    "kind": {
+      "title": "Titre",
+      "body": "Texte de la page",
+      "cell": "Colonne « {{column}} »"
+    },
+    "pending": {
+      "button_one": "{{count}} modification en attente",
+      "button_many": "{{count}} modifications en attente",
+      "button_other": "{{count}} modifications en attente",
+      "title": "En attente d'envoi",
+      "hint": "Ces modifications sont sur cet appareil et partiront dès que le serveur répondra.",
+      "line": "{{what}}, modifié {{when}}"
+    },
+    "kept": {
+      "button_one": "{{count}} à récupérer",
+      "button_many": "{{count}} à récupérer",
+      "button_other": "{{count}} à récupérer",
+      "title": "À récupérer",
+      "description": "Des modifications que le serveur n'a pas acceptées. Rien n'est perdu : copiez-les, recréez-les ou abandonnez-les. Elles restent ici 30 jours.",
+      "toast": "Modification de « {{name}} » conservée",
+      "toastHint": "Le serveur l'a refusée : retrouvez-la dans « À récupérer ».",
+      "show": "Voir",
+      "line": "{{what}}, conservée {{when}}",
+      "reason": {
+        "notFound": "Introuvable ou plus accessible",
+        "conflict": "La page a changé ailleurs entre-temps",
+        "other": "Refusée par le serveur"
+      },
+      "protected": "Valeur protégée : elle ne peut pas être copiée d'ici.",
+      "emptyValue": "(vide)",
+      "copy": "Copier",
+      "copied": "Copié dans le presse-papiers",
+      "copyFailed": "Impossible de copier",
+      "recreate": "Recréer dans une nouvelle page",
+      "recoveredTitle": "{{name}} (récupéré)",
+      "recreated": "Nouvelle page créée avec votre version",
+      "recreateFailed": "La page n'a pas pu être créée. Réessayez quand le serveur répondra.",
+      "openEntry": "Ouvrir la fiche",
+      "entryGone": "Cette fiche est introuvable ou plus accessible.",
+      "abandon": "Abandonner"
+    }
   }
 }

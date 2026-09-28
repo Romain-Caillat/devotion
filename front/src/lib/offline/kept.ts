@@ -19,6 +19,7 @@
 import { toast } from 'sonner'
 import { i18n } from '@/i18n'
 import { isProtected } from '../crypto/values'
+import { classifyRefusal, refusalCode, refusalParams } from './refusal'
 
 export type KeptKind = 'title' | 'body' | 'cell'
 
@@ -154,18 +155,48 @@ export function keepVersion(input: NewKeptVersion): boolean {
   return true
 }
 
+/**
+ * A cell edit failed: when the server refused it for good (entry gone
+ * or no longer accessible, column removed, read-only device), keep the
+ * value and tell the person. True when kept (the caller then shows no
+ * error of its own); false for a failure worth retrying, or when it
+ * could not be kept, and the caller reports it as before.
+ */
+export function keepRefusedCell(
+  err: unknown,
+  cell: { entryId: string; entryTitle: string; column: string; value: unknown },
+): boolean {
+  if (classifyRefusal(err) !== 'keep') return false
+  return keepVersion({
+    kind: 'cell',
+    target: cell.entryId,
+    title: cell.entryTitle,
+    cell: cell.column,
+    value: cell.value,
+    code: refusalCode(err),
+    params: refusalParams(err),
+  })
+}
+
 // ----- names of the pages changes were made on -----
 
-let nameResolver: ((id: string) => string | undefined) | null = null
+export type BlockResolver = (id: string) => { name: string; path: string } | undefined
 
-/** The shell registers how to name a page from what it already holds
- *  (the page tree): a refused page is usually gone from the server. */
-export function setNameResolver(resolver: ((id: string) => string | undefined) | null): void {
-  nameResolver = resolver
+let blockResolver: BlockResolver | null = null
+
+/** The shell registers how to name a page, and where it opens, from
+ *  what it already holds (the page tree): a refused page is usually
+ *  gone from the server. */
+export function setBlockResolver(resolver: BlockResolver | null): void {
+  blockResolver = resolver
 }
 
 export function nameOf(id: string): string {
-  return nameResolver?.(id) ?? ''
+  return blockResolver?.(id)?.name ?? ''
+}
+
+export function pathOf(id: string): string {
+  return blockResolver?.(id)?.path ?? `/page/${id}`
 }
 
 // ----- "show me" from the toast -----
@@ -208,7 +239,7 @@ export function keptText(version: Pick<KeptVersion, 'kind' | 'value'>): string |
 export function resetKeptForTests(): void {
   keptUser = null
   cache = null
-  nameResolver = null
+  blockResolver = null
   listeners.clear()
   openListeners.clear()
 }

@@ -21,6 +21,7 @@ import {
   type ViewConfig,
 } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
+import { keepRefusedCell } from '@/lib/offline/kept'
 import { databaseErrorText } from './errorText'
 import { PropertyEditor } from './PropertyEditor'
 import { ColumnHeaderMenu } from './ColumnHeaderMenu'
@@ -566,7 +567,14 @@ export function TableView({
       refetchSeq.current++
       setEntries((prev) => prev.map((e) => (e.id === entry.id ? updated : e)))
     } catch (err) {
-      toast.error(databaseErrorText(err, t('table.updateCellFailed')))
+      // platform/work-offline — refused for good: the value is kept.
+      const kept = keepRefusedCell(err, {
+        entryId: entry.id,
+        entryTitle: blockTitle(entry, ''),
+        column: propertyName,
+        value,
+      })
+      if (!kept) toast.error(databaseErrorText(err, t('table.updateCellFailed')))
     }
   }
 
