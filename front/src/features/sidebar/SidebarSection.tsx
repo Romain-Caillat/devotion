@@ -14,6 +14,7 @@ import { blockRoutePath, type Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { BlockIcon } from '@/components/BlockIcon'
 import { ItemMenu, ItemMenuItem } from '@/components/ui/item-menu'
+import { SECTION_BODY_CLASS, SECTION_HEADER_CLASS } from './sidebarIndent'
 
 interface SidebarSectionProps {
   title: string
@@ -107,7 +108,7 @@ export function SidebarSection({
         <button
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
-          className="flex flex-1 items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground hover:bg-sidebar-accent/50 pointer-coarse:min-h-11"
+          className={`${SECTION_HEADER_CLASS} flex-1 hover:bg-sidebar-accent/50 pointer-coarse:min-h-11`}
           aria-expanded={expanded}
         >
           {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
@@ -129,7 +130,7 @@ export function SidebarSection({
         )}
       </div>
       {expanded && items.length > 0 && (
-        <ul className="mt-0.5 space-y-0.5">
+        <ul className={`${SECTION_BODY_CLASS} space-y-0.5`}>
           {items.map((page) => {
             const isActive = page.id === activePage
             const rowClass = `flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm pointer-coarse:min-h-11 ${

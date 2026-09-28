@@ -26,6 +26,7 @@ import {
   type DropIntent,
   type TreeNode,
 } from './pageTreeUtils'
+import { TREE_ROOT_CLASS, treeIndent } from './sidebarIndent'
 
 /**
  * Pick the row styling class based on drop/active state. Hoisted out of
@@ -171,7 +172,7 @@ export function PageTree({
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
     >
-      <ul className="space-y-0.5">
+      <ul className={`space-y-0.5 ${TREE_ROOT_CLASS}`}>
         {tree.map((node) => (
           <DraggableTreeItem
             key={node.page.id}
@@ -261,7 +262,7 @@ function DraggableTreeItem({
       className={isDragging ? 'opacity-30' : ''}
     >
       {isDropTarget && dropIntent === 'before' && (
-        <div className="mx-2 h-0.5 rounded-full bg-primary" style={{ marginLeft: `${depth * 16 + 4}px` }} />
+        <div className="mx-2 h-0.5 rounded-full bg-primary" style={{ marginLeft: treeIndent(depth) }} />
       )}
       <ContextMenu>
         <ContextMenuTrigger
@@ -272,7 +273,7 @@ function DraggableTreeItem({
                 isDropTarget && dropIntent === 'inside',
                 isActive,
               )}`}
-              style={{ paddingLeft: `${depth * 16 + 4}px` }}
+              style={{ paddingLeft: treeIndent(depth) }}
             />
           }
         >
@@ -303,7 +304,7 @@ function DraggableTreeItem({
           </span>
           <button
             type="button"
-            className={`mr-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground pointer-coarse:h-10 pointer-coarse:w-8 ${
+            className={`mr-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground pointer-coarse:h-10 pointer-coarse:w-8 ${
               hasChildren ? 'hover:bg-muted cursor-pointer' : 'invisible'
             }`}
             onClick={(e) => {
@@ -362,29 +363,39 @@ function DraggableTreeItem({
         </ContextMenuContent>
       </ContextMenu>
       {isDropTarget && dropIntent === 'after' && (
-        <div className="mx-2 h-0.5 rounded-full bg-primary" style={{ marginLeft: `${depth * 16 + 4}px` }} />
+        <div className="mx-2 h-0.5 rounded-full bg-primary" style={{ marginLeft: treeIndent(depth) }} />
       )}
       {hasChildren && isExpanded && (
-        <ul className="space-y-0.5">
-          {children.map((child) => (
-            <DraggableTreeItem
-              key={child.page.id}
-              node={child}
-              depth={depth + 1}
-              activePage={activePage}
-              activeId={activeId}
-              dropTarget={dropTarget}
-              expanded={expanded}
-              onSelectPage={onSelectPage}
-              onToggleExpanded={onToggleExpanded}
-              onDeletePage={onDeletePage}
-              onDuplicatePage={onDuplicatePage}
-              onToggleFavorite={onToggleFavorite}
-              isFavorite={isFavorite}
-              onRenamePage={onRenamePage}
-            />
-          ))}
-        </ul>
+        // VS Code-style indent guide: one thin line per nesting level,
+        // under this row's chevron, spanning all of its children.
+        <div className="relative">
+          <span
+            aria-hidden="true"
+            data-testid="tree-indent-guide"
+            className="pointer-events-none absolute inset-y-0 w-px bg-sidebar-border"
+            style={{ left: treeIndent(depth, 'var(--tree-guide)') }}
+          />
+          <ul className="space-y-0.5">
+            {children.map((child) => (
+              <DraggableTreeItem
+                key={child.page.id}
+                node={child}
+                depth={depth + 1}
+                activePage={activePage}
+                activeId={activeId}
+                dropTarget={dropTarget}
+                expanded={expanded}
+                onSelectPage={onSelectPage}
+                onToggleExpanded={onToggleExpanded}
+                onDeletePage={onDeletePage}
+                onDuplicatePage={onDuplicatePage}
+                onToggleFavorite={onToggleFavorite}
+                isFavorite={isFavorite}
+                onRenamePage={onRenamePage}
+              />
+            ))}
+          </ul>
+        </div>
       )}
     </li>
   )

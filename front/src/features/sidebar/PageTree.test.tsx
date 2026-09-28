@@ -80,6 +80,23 @@ describe('PageTree', () => {
     expect(container.querySelector('[aria-expanded]')).toBeTruthy()
   })
 
+  it('draws one indent guide per expanded nesting level', () => {
+    const pages = [
+      makePage('root', 'Root'),
+      makePage('mid', 'Mid', 'root'),
+      makePage('leaf', 'Leaf', 'mid'),
+    ]
+    const { container, queryAllByTestId } = render(
+      <PageTree pages={pages} activePage={undefined} onSelectPage={vi.fn()} />,
+    )
+    // Collapsed: no children shown, so no guide.
+    expect(queryAllByTestId('tree-indent-guide')).toHaveLength(0)
+    fireEvent.click(container.querySelector('[aria-label="Expand"]')!)
+    expect(queryAllByTestId('tree-indent-guide')).toHaveLength(1)
+    fireEvent.click(container.querySelector('[aria-label="Expand"]')!)
+    expect(queryAllByTestId('tree-indent-guide')).toHaveLength(2)
+  })
+
   it('shows empty state when no pages', () => {
     const { container } = render(
       <PageTree pages={[]} activePage={undefined} onSelectPage={vi.fn()} />,
