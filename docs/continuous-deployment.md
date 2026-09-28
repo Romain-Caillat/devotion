@@ -11,7 +11,7 @@ Proxmox host, cron */5: /usr/local/sbin/devotion-deploy (deploy/prod-deploy.sh)
                ▼
    git bundle ─pct push─► PCT 104 /opt/devotion:
                            devotion-server backup   (fails → nothing deployed)
-                           checkout + docker compose up -d --build --wait
+                           checkout + DEVOTION_COMMIT=<sha> docker compose up -d --build --wait
 ```
 
 - **No automatic rollback.** A failed deploy is logged and **not retried**
@@ -23,6 +23,8 @@ Proxmox host, cron */5: /usr/local/sbin/devotion-deploy (deploy/prod-deploy.sh)
   replaces containers once the images are built).
 - Updating the script on the host:
   `install -m 0755 deploy/prod-deploy.sh /usr/local/sbin/devotion-deploy`.
+  The cron runs that copy, not the repository's: a change to the script
+  only takes effect once it is installed again.
 
 ```bash
 tail -f /var/log/devotion-deploy.log   # on the host

@@ -81,6 +81,11 @@ services:
     build:
       context: .
       target: web
+      args:
+        # Named in debug reports. Not in .env: set it for the build, as
+        # deploy/prod-deploy.sh does:
+        #   DEVOTION_COMMIT=$(git rev-parse HEAD) docker compose up -d --build
+        DEVOTION_COMMIT: ${DEVOTION_COMMIT:-}
     image: devotion-web:${DEVOTION_VERSION:-local}
     restart: unless-stopped
     ports:

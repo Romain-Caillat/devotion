@@ -2,26 +2,13 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
-import { execSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-
-// platform/report-ui-feedback — debug reports name the build they came
-// from. Vite exposes VITE_* variables of the environment it starts in.
-try {
-  process.env.VITE_APP_COMMIT ??= execSync('git rev-parse --short HEAD', {
-    stdio: ['ignore', 'pipe', 'ignore'],
-  })
-    .toString()
-    .trim()
-} catch {
-  // Not a git checkout (e.g. a source tarball): no commit in reports.
-}
-process.env.VITE_APP_VERSION ??= JSON.parse(
-  readFileSync(path.resolve(__dirname, 'package.json'), 'utf8'),
-).version
+import { buildInfo } from './build-plugins/buildInfo'
+import { componentNames } from './build-plugins/componentNames'
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  // platform/report-ui-feedback — debug reports name the build they come
+  // from and the components under the pointer (build-plugins/).
+  plugins: [react(), tailwindcss(), buildInfo(__dirname), componentNames()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

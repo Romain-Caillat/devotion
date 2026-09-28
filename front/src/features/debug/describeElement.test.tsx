@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { MAX_HTML, cssPath, describeElement } from './describeElement'
+import { MAX_HTML, cssPath, describeElement, reactComponents } from './describeElement'
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -38,6 +38,22 @@ describe('describeElement', () => {
     render(<Toolbar />)
     const info = describeElement(screen.getByRole('button'))
     expect(info.components.slice(0, 2)).toEqual(['SaveButton', 'Toolbar'])
+  })
+
+  it('in a production build, trusts displayName only, not minified names', () => {
+    // What a build leaves: `Jr` is a minified name, `Toolbar` was named
+    // by build-plugins/componentNames.ts.
+    const Jr = () => <button>Save</button>
+    function Qx() {
+      return (
+        <div>
+          <Jr />
+        </div>
+      )
+    }
+    Qx.displayName = 'Toolbar'
+    render(<Qx />)
+    expect(reactComponents(screen.getByRole('button'), false)).toEqual(['Toolbar'])
   })
 
   it('keeps the markup and text short', () => {
