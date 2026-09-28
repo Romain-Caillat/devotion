@@ -34,6 +34,7 @@ import { keepVersion, nameOf } from './offline/kept'
 import { classifyRefusal, refusalCode, refusalParams } from './offline/refusal'
 import { emitPendingChanged } from './offline/signal'
 import type { Vault } from './offline/store'
+import { awaitsCreate, onCreateSent } from './offline/outbox'
 
 export type ContentSaveMode = 'none' | 'queue' | 'live'
 
@@ -247,6 +248,12 @@ export async function pushState(
   opts: { keepalive?: boolean } = {},
 ): Promise<boolean> {
   const update = Y.encodeStateAsUpdate(doc)
+  // A page created on this device that the server does not have yet:
+  // its body waits here until the outbox created it.
+  if (awaitsCreate(pageId)) {
+    storeOfflineState(pageId, doc)
+    return false
+  }
   if (opts.keepalive && update.byteLength > KEEPALIVE_LIMIT) {
     storeOfflineState(pageId, doc)
     return false
@@ -292,7 +299,7 @@ export async function replayOfflineStates(): Promise<void> {
   const waiting = [...map].filter(([, r]) => r.pending).map(([pageId]) => pageId)
   await Promise.all(
     waiting.map(async (pageId) => {
-      if (livePages.has(pageId)) return
+      if (livePages.has(pageId) || awaitsCreate(pageId)) return
       const update = readOfflineState(pageId)
       if (!update) return
       try {
@@ -351,6 +358,11 @@ export function resetLiveBodyForTests(): void {
   replayTimer = null
   replayDelay = 2_000
 }
+
+// A page created on this device reached the server: its body follows.
+onCreateSent((id) => {
+  if (readOfflineState(id)) replayNow()
+})
 
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => void replayOfflineStates())

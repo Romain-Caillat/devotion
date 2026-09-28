@@ -12,6 +12,8 @@ vi.mock('@/lib/api', () => ({
   ApiError: class ApiError extends Error {},
   getPage: (...args: unknown[]) => mockGetPage(...args),
   updateBlock: (...args: unknown[]) => mockUpdateBlock(...args),
+  // platform/work-offline — titles go out with their base.
+  replayTitle: async (id: string, title: string) => ({ data: await mockUpdateBlock(id, { title }), superseded: [] }),
   createDatabase: (...args: unknown[]) => mockCreateDatabase(...args),
   // Story 4.3 — `<PageView>` now mounts `<ShareDialog>` and calls
   // `useEffectiveRole`. Default to 'none' so the Share button stays
