@@ -7,8 +7,8 @@ import type { AuthUser } from './api'
  * show whose it is: never a token, never a secret, not even the email.
  *
  * It lives in a tiny, unencrypted IndexedDB database of its own
- * (`devotion-meta`): an account's vault cannot be chosen before knowing
- * the account. `loadLastAccount` runs once at boot, before the first
+ * (`devotion-meta`; the app's SQLite meta vault in the installed app):
+ * an account's vault cannot be chosen before knowing the account. `loadLastAccount` runs once at boot, before the first
  * render; reads are then synchronous from memory and writes go through.
  * The localStorage copy of step 1 (`devotion:last-account`) is moved in
  * on the first load.
@@ -53,7 +53,7 @@ function db(): Promise<IDBDatabase> {
   return dbPromise
 }
 
-async function write(value: LastAccount | null): Promise<void> {
+async function idbWrite(value: LastAccount | null): Promise<void> {
   const d = await db()
   await new Promise<void>((resolve, reject) => {
     const tx = d.transaction(STORE, 'readwrite')
@@ -63,6 +63,32 @@ async function write(value: LastAccount | null): Promise<void> {
     tx.onerror = () => reject(tx.error)
   })
 }
+
+async function idbRead(): Promise<unknown> {
+  const d = await db()
+  return new Promise<unknown>((resolve, reject) => {
+    const r = d.transaction(STORE).objectStore(STORE).get(ID)
+    r.onsuccess = () => resolve(r.result)
+    r.onerror = () => reject(r.error)
+  })
+}
+
+/** Where the record is kept: IndexedDB on the web, the app's SQLite
+ *  meta vault in the installed app (`offline/tauriVault.ts`). */
+export interface LastAccountStore {
+  read(): Promise<unknown>
+  write(value: LastAccount | null): Promise<void>
+}
+
+const indexedDbStore: LastAccountStore = { read: idbRead, write: idbWrite }
+let backing: LastAccountStore = indexedDbStore
+
+/** Chosen at boot, before `loadLastAccount`. null: back to IndexedDB. */
+export function setLastAccountStore(next: LastAccountStore | null): void {
+  backing = next ?? indexedDbStore
+}
+
+const write = (value: LastAccount | null) => backing.write(value)
 
 /** Read the last account into memory (once at boot). */
 export async function loadLastAccount(): Promise<LastAccount | null> {
@@ -74,13 +100,7 @@ export async function loadLastAccount(): Promise<LastAccount | null> {
     legacy = null
   }
   try {
-    const d = await db()
-    const stored = await new Promise<unknown>((resolve, reject) => {
-      const r = d.transaction(STORE).objectStore(STORE).get(ID)
-      r.onsuccess = () => resolve(r.result)
-      r.onerror = () => reject(r.error)
-    })
-    mirror = parse(stored)
+    mirror = parse(await backing.read())
     if (legacy && !mirror) {
       await write(legacy)
       mirror = legacy

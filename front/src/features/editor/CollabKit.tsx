@@ -6,6 +6,7 @@ import type { Awareness } from 'y-protocols/awareness'
 import { YjsPlugin } from '@platejs/yjs/react'
 import { registerProviderType } from '@platejs/yjs'
 import { currentAccessToken } from '@/lib/api'
+import { wsOrigin } from '@/lib/serverOrigin'
 
 /**
  * Plate YjsPlugin wiring for Devotion.
@@ -112,12 +113,11 @@ function ensureRegistered(): void {
   registered = true
 }
 
-/** Build the ws:// URL for our backend based on the current browser origin. */
+/** Build the ws:// URL for our backend: the page's own host (the Vite dev
+ *  server proxies /api/* to Axum on :3333), or the configured server in
+ *  the installed app. */
 export function buildCollabUrl(): string {
-  if (typeof window === 'undefined') return 'ws://localhost:3334'
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  // Vite dev server proxies /api/* to the Axum backend on :3333.
-  return `${protocol}//${window.location.host}`
+  return wsOrigin()
 }
 
 ensureRegistered()

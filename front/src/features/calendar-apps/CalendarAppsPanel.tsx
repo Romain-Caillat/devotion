@@ -14,10 +14,11 @@ import {
 import { useAuth } from '@/lib/auth'
 import { errorText } from '@/features/settings/errorText'
 import { formatDate } from '@/lib/format'
+import { publicOrigin } from '@/lib/serverOrigin'
 
 /** The CalDAV address calendar apps connect to (same origin as the app). */
 export function calendarServerUrl(): string {
-  return `${window.location.origin}/dav/`
+  return `${publicOrigin()}/dav/`
 }
 
 /** The texts of one copyable field, each a whole sentence. */

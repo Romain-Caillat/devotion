@@ -8,7 +8,9 @@
  * and listeners (the queues) resend what waits.
  */
 
-const PROBE_URL = '/api/health'
+import { apiUrl } from '../serverOrigin'
+
+const probeUrl = () => apiUrl('/health')
 const PROBE_MIN_MS = 5_000
 const PROBE_MAX_MS = 60_000
 
@@ -44,7 +46,7 @@ function scheduleProbe() {
       scheduleProbe()
       return
     }
-    fetch(PROBE_URL, { credentials: 'omit', cache: 'no-store' }).then(
+    fetch(probeUrl(), { credentials: 'omit', cache: 'no-store' }).then(
       (r) => reportServerAnswer(r.status),
       () => {
         probeDelay = Math.min(probeDelay * 2, PROBE_MAX_MS)

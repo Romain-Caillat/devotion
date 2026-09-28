@@ -12,6 +12,7 @@ import type { ClearFile, FileEncryption } from '@/lib/crypto/files'
 import type { Level } from '@/lib/crypto/keys'
 import { openFile, sealFile } from '@/lib/crypto/protect'
 import { rememberUploadedFile } from '@/lib/fileUrls'
+import { resolveServerUrl } from '@/lib/serverOrigin'
 
 export interface ProtectedFileNode {
   [key: string]: unknown
@@ -53,7 +54,7 @@ export async function uploadProtectedFile(
 
 /** Fetch the ciphertext at its signed address and open it. */
 export async function fetchProtectedFile(signedUrl: string, encryption: FileEncryption): Promise<ClearFile> {
-  const res = await fetch(signedUrl, { credentials: 'same-origin' })
+  const res = await fetch(resolveServerUrl(signedUrl), { credentials: 'same-origin' })
   if (!res.ok) throw new Error(`protected file: HTTP ${res.status}`)
   return openFile(encryption, new Uint8Array(await res.arrayBuffer()))
 }

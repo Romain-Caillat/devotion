@@ -29,6 +29,7 @@ import { toast } from 'sonner';
 import { useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { LinkedViewPlugin } from '@/components/editor/plugins/linked-view-kit';
+import { publicOrigin } from '@/lib/serverOrigin';
 
 type Value = 'askAI' | null;
 
@@ -77,7 +78,7 @@ export function BlockContextMenu({ children }: { children: React.ReactNode }) {
     // Format: /page/:pageId#block-{path-as-hyphens}
     const [, path] = nodes[0];
     const anchor = `block-${path.join('-')}`;
-    const url = `${window.location.origin}/page/${pageId}#${anchor}`;
+    const url = `${publicOrigin()}/page/${pageId}#${anchor}`;
     navigator.clipboard
       ?.writeText(url)
       .then(() => toast.success(t('blockMenu.linkCopied')))

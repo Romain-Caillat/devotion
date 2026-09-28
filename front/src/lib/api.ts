@@ -32,6 +32,9 @@ import {
   storagePolicyOf,
   whenServingFromVault,
 } from './offline/readCache'
+import { apiUrl, requestCredentials } from './serverOrigin'
+import { isInstalledApp } from './crypto/session'
+import { readInstalledRefreshToken, storeInstalledRefreshToken } from './tauri'
 import { graphqlClient, setDeviceMode as setGraphqlDeviceMode, setGuestToken } from './graphql'
 import {
   BLOCK_QUERY,
@@ -49,7 +52,6 @@ import {
 } from './queries'
 import type { ShareLink, ShareTokenContext } from './types'
 
-const API_BASE = '/api'
 
 /**
  * Story 4.1 — auth bridge between `<AuthProvider>` and api.ts. The
@@ -343,11 +345,26 @@ export async function refreshRequest(
     typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
       ? AbortSignal.timeout(15_000)
       : undefined
-  return request<LoginResponse>('/auth/refresh', {
-    method: 'POST',
-    body: refreshTokenFallback ? { refresh_token: refreshTokenFallback } : undefined,
-    signal,
-  })
+  // platform/work-offline — the installed app keeps its token in the OS
+  // keychain (its cookie never reaches the server) and must keep the
+  // rotated one before anything else: the old one is spent.
+  const installed = isInstalledApp()
+  const token = refreshTokenFallback ?? (installed ? await readInstalledRefreshToken() : null)
+  let res: LoginResponse
+  try {
+    res = await request<LoginResponse>('/auth/refresh', {
+      method: 'POST',
+      body: token ? { refresh_token: token } : undefined,
+      signal,
+    })
+  } catch (err) {
+    if (installed && (err as { status?: number } | null)?.status === 401) {
+      await storeInstalledRefreshToken(null)
+    }
+    throw err
+  }
+  if (installed) await storeInstalledRefreshToken(res.refresh_token)
+  return res
 }
 
 export async function logoutRequest(): Promise<void> {
@@ -923,12 +940,12 @@ async function rawFetch(
     }
   }
   if (anonymous) {
-    return fetch(`${API_BASE}${url}`, { credentials: 'include', ...rest, headers, body })
+    return fetch(apiUrl(url), { credentials: requestCredentials(), ...rest, headers, body })
   }
   if (deviceMode) {
     headers.set('X-Device', '1')
-    return fetch(`${API_BASE}${url}`, {
-      credentials: 'include',
+    return fetch(apiUrl(url), {
+      credentials: requestCredentials(),
       ...rest,
       headers,
       body,
@@ -950,8 +967,8 @@ async function rawFetch(
 
   // `credentials: 'include'` lets the HttpOnly refresh cookie ride
   // along on /api/auth/refresh; safe on same-origin REST otherwise.
-  return fetch(`${API_BASE}${url}`, {
-    credentials: 'include',
+  return fetch(apiUrl(url), {
+    credentials: requestCredentials(),
     ...rest,
     headers,
     body,
@@ -2146,7 +2163,7 @@ export function uploadFile(file: File): Promise<FileMetadata> {
 /** The canonical address stored in content. Never served as is: render
  *  through `useSignedFileUrl` (lib/fileUrls.ts). */
 export function fileUrl(id: string): string {
-  return `${API_BASE}/files/${id}`
+  return `/api/files/${id}`
 }
 
 export interface BlockFileUrls {
