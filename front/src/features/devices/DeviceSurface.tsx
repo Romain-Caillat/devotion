@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { RouteFallback } from '@/components/RouteFallback'
@@ -12,6 +12,7 @@ import {
   type DeviceSelf,
 } from '@/lib/api'
 import { forgetPairedDevice, getPairedDevice, rememberPairedDevice } from '@/lib/pairedDevice'
+import { onServerBack } from '@/lib/offline/connectivity'
 import {
   activateDevice,
   deactivateDevice,
@@ -132,9 +133,14 @@ function DeviceSession({
     }
   }, [revoked, deviceId])
 
+  // An unattended wall shown from its own copy reads again, fresh, once
+  // the server answers again: its screens mount anew.
+  const [epoch, setEpoch] = useState(0)
+  useEffect(() => onServerBack(() => setEpoch((e) => e + 1)), [])
+
   if (revoked) return <DeviceDisconnected />
   if (!settled) return <RouteFallback />
-  return <>{children(self)}</>
+  return <Fragment key={epoch}>{children(self)}</Fragment>
 }
 
 /**

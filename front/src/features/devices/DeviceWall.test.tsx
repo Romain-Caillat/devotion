@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -10,7 +11,7 @@ import { getPairedDevice, rememberPairedDevice } from '@/lib/pairedDevice'
 import { resetStoreForTests } from '@/lib/offline/store'
 import { resetVaultSessionForTests } from '@/lib/offline/vaultSession'
 import { resetDeviceVaultForTests } from '@/lib/offline/deviceVault'
-import { resetConnectivityForTests } from '@/lib/offline/connectivity'
+import { reportServerAnswer, reportServerUnreachable, resetConnectivityForTests } from '@/lib/offline/connectivity'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -47,6 +48,33 @@ describe('DeviceWall', () => {
     )
     expect(await screen.findByText('wall can add')).toBeInTheDocument()
     expect(await names()).toContain('devotion-device-wall-ok')
+  })
+
+  it('reads its screens again once the server answers again', async () => {
+    rememberPairedDevice({ id: 'wall-back', name: 'Kitchen wall' })
+    fetchMock.mockImplementation(async () =>
+      json({ data: { id: 'wall-back', name: 'Kitchen wall', allowedActions: [], dashboards: [] } }),
+    )
+    let mounts = 0
+    function Wall() {
+      useState(() => {
+        mounts++
+        return null
+      })
+      return <p>wall</p>
+    }
+    render(
+      <MemoryRouter>
+        <DeviceWall wall={() => <Wall />} />
+      </MemoryRouter>,
+    )
+    await screen.findByText('wall')
+    const before = mounts
+    act(() => {
+      reportServerUnreachable()
+      reportServerAnswer(200)
+    })
+    await waitFor(() => expect(mounts).toBe(before + 1))
   })
 
   it('revoked: wipes its vault, forgets the pairing, goes blank', async () => {
