@@ -543,8 +543,8 @@ describe('App', () => {
         await screen.findByRole('heading', { name: /no longer connected/i }),
       ).toBeInTheDocument()
       expect(screen.queryByRole('heading', { name: /kitchen/i })).not.toBeInTheDocument()
-      // This browser forgets it was a device.
-      expect(localStorage.getItem('devotion.pairedDevice')).toBeNull()
+      // This browser forgets it was a device, once the wall's vault is gone.
+      await waitFor(() => expect(localStorage.getItem('devotion.pairedDevice')).toBeNull())
     }, 15000)
   })
 
