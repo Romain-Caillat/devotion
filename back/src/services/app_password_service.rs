@@ -57,7 +57,7 @@ pub async fn create(
 ) -> Result<CreatedAppPassword, AppError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(AppError::ValidationError("App password name cannot be empty".into()));
+        return Err(AppError::refused("VALIDATION_ERROR_NAME_EMPTY", "App password name cannot be empty"));
     }
     if name.chars().count() > MAX_NAME_CHARS {
         return Err(AppError::refused(

@@ -238,8 +238,9 @@ pub async fn validate_new_device(
                 .with("max", MAX_ALLOWLIST));
             }
             if !actions.is_empty() && databases.is_empty() {
-                return Err(AppError::ValidationError(
-                    "Write actions apply to databases: allow at least one database".into(),
+                return Err(AppError::refused(
+                    "VALIDATION_ERROR_ACTIONS_NEED_DATABASE",
+                    "Write actions apply to databases: allow at least one database",
                 ));
             }
             check_allowlist(pool, graph, owner, &databases, BlockType::Collection, "database").await?;
@@ -334,7 +335,7 @@ pub async fn renew_pairing(
         .await?
         .ok_or_else(|| AppError::NotFound("Device not found".into()))?;
     if row.paired_at.is_some() {
-        return Err(AppError::ValidationError("This device is already paired".into()));
+        return Err(AppError::refused("VALIDATION_ERROR_DEVICE_ALREADY_PAIRED", "This device is already paired"));
     }
     let raw_code = random_token();
     let expires_at = Utc::now() + Duration::minutes(PAIRING_TTL_MINUTES);

@@ -988,9 +988,11 @@ pub(crate) fn validate_and_canonicalize_values(
     raw: serde_json::Map<String, serde_json::Value>,
 ) -> Result<serde_json::Map<String, serde_json::Value>, AppError> {
     if raw.len() > MAX_VALUES_KEYS {
-        return Err(AppError::ValidationError(format!(
-            "Values payload exceeds maximum of {MAX_VALUES_KEYS} keys"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TOO_MANY_VALUES",
+            format!("Values payload exceeds maximum of {MAX_VALUES_KEYS} keys"),
+        )
+        .with("max", MAX_VALUES_KEYS));
     }
 
     // Build a case-insensitive lookup once per call.
@@ -1210,8 +1212,9 @@ fn validate_new_property(
     // boundary (see `UpdatePropertyTagsBody` deny_unknown_fields).
     match (parsed, target_collection_id) {
         (PropertyType::Relation, None) => {
-            return Err(AppError::ValidationError(
-                "Relation properties require a targetCollectionId".to_string(),
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_RELATION_TARGET_REQUIRED",
+                "Relation properties require a targetCollectionId",
             ));
         }
         (t, Some(_)) if t != PropertyType::Relation => {
@@ -1227,8 +1230,9 @@ fn validate_new_property(
     // checked later, against the locked schema (`add_property`).
     match (parsed, &formula) {
         (PropertyType::Formula, None) => {
-            return Err(AppError::ValidationError(
-                "Formula properties require a formula".to_string(),
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_FORMULA_EMPTY",
+                "Formula properties require a formula",
             ));
         }
         (t, Some(_)) if t != PropertyType::Formula => {
@@ -1240,8 +1244,9 @@ fn validate_new_property(
     }
     match (parsed, &rollup) {
         (PropertyType::Rollup, None) => {
-            return Err(AppError::ValidationError(
-                "Rollup properties require a rollup definition".to_string(),
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_ROLLUP_REQUIRED",
+                "Rollup properties require a rollup definition",
             ));
         }
         (t, Some(_)) if t != PropertyType::Rollup => {

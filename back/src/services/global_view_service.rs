@@ -73,7 +73,7 @@ pub fn parse_tags<'a>(tags: impl Iterator<Item = &'a str>) -> Result<Vec<Semanti
         .map(|t| t.parse::<SemanticTag>().map_err(AppError::ValidationError))
         .collect::<Result<Vec<_>, _>>()?;
     if tags.is_empty() {
-        return Err(AppError::ValidationError("At least one semantic tag is required".into()));
+        return Err(AppError::refused("VALIDATION_ERROR_TAG_REQUIRED", "At least one semantic tag is required"));
     }
     Ok(tags)
 }

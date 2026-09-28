@@ -217,8 +217,9 @@ pub async fn export_owned(
         .map_err(|e| AppError::internal("export: reading free disk space", e))?;
     if !file_service::leaves_enough_room(available, estimate) {
         tracing::error!(available, estimate, "export refused: disk almost full");
-        return Err(AppError::ValidationError(
-            "The server is running out of disk space; the export was not created".into(),
+        return Err(AppError::refused(
+            file_service::DISK_FULL,
+            "The server is running out of disk space; the export was not created",
         ));
     }
 

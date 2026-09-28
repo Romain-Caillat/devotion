@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/i18n'
-import { ApiError, tooManyAttemptsMessage } from './api'
+import { ApiError, tooManyAttemptsMessage, updateBlock } from './api'
 import { apiErrorMessage, codeText } from './errorMessages'
 import { passkeyErrorMessage } from './passkeyErrors'
 
@@ -82,5 +82,21 @@ describe('code texts with a cause', () => {
   it('picks the plural form from the count', () => {
     expect(codeText('IMPORT_LINKS_OUTSIDE', { count: 1 }, 'import')).toBe('1 link points outside the archive: kept as text.')
     expect(codeText('IMPORT_LINKS_OUTSIDE', { count: 3 }, 'import')).toBe('3 links point outside the archive: kept as text.')
+  })
+})
+
+describe('a body over the size limit', () => {
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await i18n.changeLanguage('en')
+  })
+
+  it('says it is too large in the reader language, not the server plain text', async () => {
+    await i18n.changeLanguage('fr')
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('length limit exceeded', { status: 413, headers: { 'content-type': 'text/plain' } }),
+    )
+    const err = await updateBlock('b1', { title: 'x' }).catch((e: unknown) => e)
+    expect(apiErrorMessage(err)).toContain('Trop volumineux pour être enregistré')
   })
 })

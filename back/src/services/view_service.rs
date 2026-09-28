@@ -83,7 +83,7 @@ pub(crate) fn view_type_label(t: ViewType) -> &'static str {
 fn normalize_view_name(raw: &str) -> Result<String, AppError> {
     let name = raw.trim();
     if name.is_empty() {
-        return Err(AppError::ValidationError("View name cannot be empty".into()));
+        return Err(AppError::refused("VALIDATION_ERROR_NAME_EMPTY", "View name cannot be empty"));
     }
     if name.chars().any(char::is_control) {
         return Err(AppError::refused(
@@ -432,14 +432,18 @@ pub(crate) fn config_partial(
 ) -> Result<Value, AppError> {
     validate_view_config(schema, new_config)?;
     if hidden.properties.len() > MAX_HIDDEN_PROPERTIES {
-        return Err(AppError::ValidationError(format!(
-            "hiddenProperties exceeds {MAX_HIDDEN_PROPERTIES} entries"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TOO_MANY_HIDDEN_COLUMNS",
+            format!("hiddenProperties exceeds {MAX_HIDDEN_PROPERTIES} entries"),
+        )
+        .with("max", MAX_HIDDEN_PROPERTIES));
     }
     if hidden.options.len() > MAX_HIDDEN_OPTIONS {
-        return Err(AppError::ValidationError(format!(
-            "hiddenOptions exceeds {MAX_HIDDEN_OPTIONS} entries"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TOO_MANY_HIDDEN_OPTIONS",
+            format!("hiddenOptions exceeds {MAX_HIDDEN_OPTIONS} entries"),
+        )
+        .with("max", MAX_HIDDEN_OPTIONS));
     }
     let hidden_options = canonical_hidden_options(schema, &hidden.options);
     let hidden = canonical_hidden_properties(schema, &hidden.properties);
@@ -1011,6 +1015,18 @@ mod tests {
             group_by: Some("status".to_string()),
         };
         validate_view_config(&schema, &config).unwrap();
+    }
+
+    #[test]
+    fn hiding_too_many_columns_is_refused_with_its_limit() {
+        let hidden = Hidden {
+            properties: (0..=MAX_HIDDEN_PROPERTIES).map(|i| format!("c{i}")).collect(),
+            options: vec![],
+        };
+        let err = config_partial(&schema_fixture(), &ViewConfig::default(), &hidden).unwrap_err();
+        let refusal = err.as_refusal().expect("a refusal");
+        assert_eq!(refusal.code, "VALIDATION_ERROR_TOO_MANY_HIDDEN_COLUMNS");
+        assert_eq!(refusal.params["max"], MAX_HIDDEN_PROPERTIES);
     }
 
     #[test]

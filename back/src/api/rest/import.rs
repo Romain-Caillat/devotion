@@ -84,7 +84,7 @@ async fn receive(mut multipart: Multipart) -> Result<Upload, AppError> {
                     .await
                     .map_err(|e| AppError::bad_request_hidden("Failed to read upload body", e))?;
                 if bytes.len() > MAX_OPTIONS_BYTES {
-                    return Err(AppError::ValidationError("Import options are too large".into()));
+                    return Err(AppError::refused("VALIDATION_ERROR_IMPORT_OPTIONS_TOO_LARGE", "Import options are too large"));
                 }
                 options = serde_json::from_slice(&bytes)
                     .map_err(|e| AppError::ValidationError(format!("Invalid import options: {e}")))?;

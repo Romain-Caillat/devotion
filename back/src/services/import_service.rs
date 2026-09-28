@@ -1164,7 +1164,7 @@ impl Runner<'_> {
             }
             Err(e) => {
                 let Some(r) = e.as_refusal() else { return Err(e) };
-                if r.message.contains("disk space") {
+                if r.code == file_service::DISK_FULL {
                     self.uploads_stopped = true;
                 }
                 self.problem(path, because("IMPORT_NOT_IMPORTED", "Not imported", &r));

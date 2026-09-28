@@ -1051,7 +1051,9 @@ async function requestJson(url: string, options: RequestOptions = {}): Promise<a
     if (!response.ok) {
       throw new ApiError(
         `Request failed (${response.status})${text ? `: ${text.slice(0, 200)}` : ''}`,
-        'HTTP_ERROR',
+        // A body over the route's size limit is refused before any
+        // handler runs, in plain text: name it so the screen can say so.
+        response.status === 413 ? 'PAYLOAD_TOO_LARGE' : 'HTTP_ERROR',
         undefined,
         response.status,
         retryAfterOf(response, null),

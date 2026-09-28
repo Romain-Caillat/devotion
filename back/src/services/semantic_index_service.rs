@@ -87,7 +87,7 @@ async fn readable_collections(pool: &PgPool, viewer: &Viewer) -> Result<Vec<Uuid
 
 pub fn validate(q: &SemanticQuery) -> Result<(), AppError> {
     if q.tags.is_empty() {
-        return Err(AppError::ValidationError("At least one semantic tag is required".into()));
+        return Err(AppError::refused("VALIDATION_ERROR_TAG_REQUIRED", "At least one semantic tag is required"));
     }
     if q.conditions.len() > MAX_CONDITIONS {
         return Err(AppError::refused(
@@ -288,7 +288,7 @@ pub async fn list_sources(
     tags: &[SemanticTag],
 ) -> Result<Vec<QuerySource>, AppError> {
     if tags.is_empty() {
-        return Err(AppError::ValidationError("At least one semantic tag is required".into()));
+        return Err(AppError::refused("VALIDATION_ERROR_TAG_REQUIRED", "At least one semantic tag is required"));
     }
     let readable = readable_collections(pool, viewer).await?;
     let mut out = Vec::new();

@@ -1104,8 +1104,9 @@ pub async fn duplicate_page(
     let original = blocks::get_block(pool, id).await?;
     let language = wording::account_language(pool, created_by).await;
     if original.block_type != BlockType::Page {
-        return Err(AppError::ValidationError(
-            "Can only duplicate page blocks".into(),
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_DUPLICATE_NOT_A_PAGE",
+            "Can only duplicate page blocks",
         ));
     }
     // `databases/nest-in-pages` — refuse, loudly, to duplicate a page
@@ -1225,8 +1226,9 @@ pub async fn move_page(
         }
         let parent = blocks::get_block(pool, parent_id).await?;
         if parent.block_type != BlockType::Page {
-            return Err(AppError::ValidationError(
-                "Target parent must be a page".into(),
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_MOVE_TARGET",
+                "Target parent must be a page",
             ));
         }
         // Detect circular reference in a single recursive CTE query instead
