@@ -283,6 +283,28 @@ bytes. Three rules follow, each silent when broken:
   therefore stays `offline_service::RESUME_OVERLAP` behind now. Never hand
   out a sync point closer to now.
 
+### Local vault: key, order, held copies
+
+(platform/work-offline, client half, `front/src/lib/offline/store.ts`.)
+- **The cache key survives every wipe but revocation.** It sits in `meta`
+  under a reserved id that `get`/`list`/`clear` skip: clearing `meta`
+  with it would leave the outbox, kept versions and pending bodies
+  sealed under a key that no longer exists, with no error.
+- **One write chain per vault; after a failed write, deletes are
+  withheld.** A kept version always lands before the queue deletes its
+  own copy (the kept.ts invariant, now async). A copy may be left twice,
+  never lost.
+- **Queues hydrate before their user is set** (`vaultSession.activateAccount`).
+  A replay against an empty mirror writes an empty copy back.
+- **Held vs pending page bodies.** A confirmed body stays in `live_docs`
+  as a held copy (`pending: false`): it opens the page offline, and is
+  never merged into the server's document on reconnect (only pending
+  copies are; merging a held copy into a regenerated server doc would
+  double the text). The `'never'` chokepoint refuses held copies, never
+  pending ones.
+- **Replays ask the server, not the vault** (`fetchPage`, not `getPage`):
+  deciding a conflict on a cached block keeps a version for nothing.
+
 ### Semantic index lock order
 
 Collection row → entry rows (id order) → collection advisory lock →

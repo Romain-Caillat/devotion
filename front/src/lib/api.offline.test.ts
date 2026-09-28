@@ -22,3 +22,36 @@ describe('refresh errors seen by the offline start', () => {
     expect((err as { status?: number }).status).toBe(502)
   })
 })
+
+describe('pages read without the server (platform/work-offline)', () => {
+  afterEach(async () => {
+    vi.unstubAllGlobals()
+    const { resetStoreForTests } = await import('./offline/store')
+    const { resetReadCacheForTests, setOfflineSession } = await import('./offline/readCache')
+    setOfflineSession(false)
+    resetReadCacheForTests()
+    resetStoreForTests()
+  })
+
+  it('a page read online opens offline from the vault; one never read says so', async () => {
+    const { getPage } = await import('./api')
+    const store = await import('./offline/store')
+    const { setOfflineSession, servedFromVaultAt } = await import('./offline/readCache')
+    const vault = store.memoryVault()
+    store.setCurrentVault(vault)
+    store.setVaultReady(Promise.resolve(vault))
+    const page = { id: 'p1', type: 'page', parentId: null, properties: { title: 'Courses' } }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: page }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    expect((await getPage('p1')).properties.title).toBe('Courses')
+    await vi.waitFor(async () => expect(await vault.get('blocks', 'p1')).toBeDefined())
+
+    setOfflineSession(true)
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    expect((await getPage('p1')).properties.title).toBe('Courses')
+    expect(servedFromVaultAt('p1')).toEqual(expect.any(Number))
+    const err = await getPage('p2').catch((e: unknown) => e)
+    expect((err as { code?: string }).code).toBe('OFFLINE_UNAVAILABLE')
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+})

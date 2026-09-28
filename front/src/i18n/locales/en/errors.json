@@ -11,6 +11,7 @@
     "cancelled": "The passkey check was cancelled. Nothing changed."
   },
   "codes": {
+    "OFFLINE_UNAVAILABLE": "Not available offline yet: open it once on this device while online.",
     "INVALID_PASSKEY": "The new passkey was not accepted. Try again.",
     "LAST_PASSKEY": "This is your only way to sign in. Add another passkey before removing this one.",
     "PASSKEY_REQUIRED": "Add a passkey to your account first (Settings, then Passkeys).",

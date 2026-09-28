@@ -68,6 +68,8 @@
     }
   },
   "offline": {
+    "version": "Version du {{date}}",
+    "versionHint": "Lue sur cet appareil, le serveur ne répond pas. Formules et totaux montrent leur dernière valeur connue.",
     "banner": {
       "offline": "Hors ligne : vos modifications restent sur cet appareil et partiront au retour du réseau.",
       "unreachable": "Serveur injoignable : vos modifications restent sur cet appareil et partiront dès qu'il répondra."

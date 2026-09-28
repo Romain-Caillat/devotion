@@ -9,9 +9,11 @@ vi.mock('./api', () => ({
 vi.mock('sonner', () => ({ toast: { warning: vi.fn(), error: vi.fn() } }))
 
 import { listKept, resetKeptForTests, setKeptUser } from './offline/kept'
+import { memoryVault } from './offline/store'
 import {
   contentSaveMode,
   hasOfflineStates,
+  hydrateLiveBody,
   markPageLive,
   pushState,
   readOfflineState,
@@ -143,8 +145,16 @@ describe('offline copies of live documents', () => {
   })
 
   it('left by a previous session are sent at sign-in', async () => {
-    storeOfflineState('p1', docWith('from yesterday'))
+    const vault = memoryVault()
     resetLiveBodyForTests()
+    await hydrateLiveBody('user-1', vault)
+    setLiveBodyUser('user-1')
+    storeOfflineState('p1', docWith('from yesterday'))
+    await vi.waitFor(async () => expect(await vault.list('live_docs')).toHaveLength(1))
+    mockPush.mockClear()
+    // The next session reads it back from the vault.
+    resetLiveBodyForTests()
+    await hydrateLiveBody('user-1', vault)
     setLiveBodyUser('user-1')
     await vi.waitFor(() => expect(mockPush).toHaveBeenCalled())
     expect(mockPush.mock.calls[0][0]).toBe('p1')

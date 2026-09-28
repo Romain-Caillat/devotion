@@ -14,19 +14,26 @@
  * Edits made while disconnected live in the editor's document and are
  * sent when the socket comes back. So that they also survive a tab
  * closed offline, or a socket that died without noticing, the document
- * is mirrored in localStorage (per user, per page) until a REST push is
- * answered (`liveSession.ts` tracks which edits are confirmed).
+ * is kept in the account's vault (store `live_docs`, per page) as a
+ * *pending* copy until a REST push is answered (`liveSession.ts` tracks
+ * which edits are confirmed).
  *
- * platform/work-offline — a copy the server refuses for good (page gone
- * or no longer accessible, read-only device) is not dropped: its text
- * becomes a kept version (`offline/kept.ts`). Anything else is kept
- * locally and retried with backoff.
+ * platform/work-offline — once confirmed, the copy stays as a *held*
+ * copy (not pending): a page already opened on this device can then be
+ * opened and edited offline (owner decision "corps d'une page"). Only
+ * pending copies count as waiting, are replayed, and are merged into
+ * the server's document on reconnect; a held copy is used only when
+ * the server cannot be reached. A copy the server refuses for good
+ * (page gone or no longer accessible, read-only device) is not dropped:
+ * its text becomes a kept version (`offline/kept.ts`). Anything else is
+ * kept locally and retried with backoff.
  */
 import * as Y from 'yjs'
 import { pushLiveState } from './api'
 import { keepVersion, nameOf } from './offline/kept'
 import { classifyRefusal, refusalCode, refusalParams } from './offline/refusal'
 import { emitPendingChanged } from './offline/signal'
+import type { Vault } from './offline/store'
 
 export type ContentSaveMode = 'none' | 'queue' | 'live'
 
@@ -39,92 +46,116 @@ export function contentSaveMode(opts: { collab: boolean; readOnly: boolean }): C
   return opts.collab ? 'live' : 'queue'
 }
 
-const PREFIX = 'devotion:live-doc:'
-/** When each stored copy was first written: `{pageId: ms}` per user. */
-const SINCE_PREFIX = 'devotion:live-doc-since:'
+/** One page's copy in the vault (`live_docs`, keyed by page id). */
+export interface LiveDocRecord {
+  /** The whole Yjs state (`Y.encodeStateAsUpdate`). */
+  state: Uint8Array
+  /** True while the server has not confirmed it: it waits to be sent. */
+  pending: boolean
+  /** When the pending copy was first written (ms), null once held. */
+  since: number | null
+  /** When this copy was last written (ms). */
+  savedAt: number
+}
+
 let liveUser: string | null = null
+/** Copies per account, in memory; the account's vault holds the durable
+ *  copy (written through, in order). */
+const docsByUser = new Map<string, Map<string, LiveDocRecord>>()
+const vaults = new Map<string, Vault>()
 
-function keyOf(pageId: string): string | null {
-  return liveUser ? `${PREFIX}${liveUser}:${pageId}` : null
+function docs(): Map<string, LiveDocRecord> | null {
+  if (!liveUser) return null
+  let map = docsByUser.get(liveUser)
+  if (!map) {
+    map = new Map()
+    docsByUser.set(liveUser, map)
+  }
+  return map
 }
 
-function readSince(): Record<string, number> {
-  if (!liveUser) return {}
-  try {
-    return JSON.parse(localStorage.getItem(`${SINCE_PREFIX}${liveUser}`) ?? '{}') as Record<string, number>
-  } catch {
-    return {}
-  }
+function logWriteError(err: unknown) {
+  console.error('[offline] page body not stored', err)
 }
 
-function writeSince(pageId: string, at: number | null) {
-  if (!liveUser) return
-  const since = readSince()
-  if (at === null) {
-    if (!(pageId in since)) return
-    delete since[pageId]
-  } else {
-    if (pageId in since) return
-    since[pageId] = at
-  }
-  try {
-    const k = `${SINCE_PREFIX}${liveUser}`
-    if (Object.keys(since).length === 0) localStorage.removeItem(k)
-    else localStorage.setItem(k, JSON.stringify(since))
-  } catch {
-    // Only the "since when" of the pending list is lost.
-  }
+function writeDoc(pageId: string, record: LiveDocRecord | null) {
+  const map = docs()
+  if (!map || !liveUser) return
+  if (record) map.set(pageId, record)
+  else map.delete(pageId)
+  const vault = vaults.get(liveUser)
+  if (!vault) return
+  if (record) void vault.put('live_docs', pageId, record).catch(logWriteError)
+  else void vault.delete('live_docs', pageId).catch(logWriteError)
 }
 
-function toBase64(bytes: Uint8Array): string {
-  let s = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  }
-  return btoa(s)
-}
-
-function fromBase64(text: string): Uint8Array {
-  const s = atob(text)
-  const out = new Uint8Array(s.length)
-  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i)
-  return out
+/** Load an account's page copies from its vault (once per sign-in,
+ *  before `setLiveBodyUser`). */
+export async function hydrateLiveBody(userId: string, vault: Vault): Promise<void> {
+  const records = await vault.list<LiveDocRecord>('live_docs')
+  docsByUser.set(userId, new Map(records.map((r) => [r.id, r.value])))
+  vaults.set(userId, vault)
 }
 
 /** Keep a copy of the document until the server has it. */
 export function storeOfflineState(pageId: string, doc: Y.Doc): void {
-  const k = keyOf(pageId)
-  if (!k) return
-  try {
-    localStorage.setItem(k, toBase64(Y.encodeStateAsUpdate(doc)))
-    writeSince(pageId, Date.now())
-  } catch {
-    // Quota or blocked storage: the socket still resends on reconnect;
-    // only the survive-a-closed-tab guarantee is lost.
-  }
+  const map = docs()
+  if (!map) return
+  const now = Date.now()
+  const previous = map.get(pageId)
+  writeDoc(pageId, {
+    state: Y.encodeStateAsUpdate(doc),
+    pending: true,
+    since: previous?.pending && previous.since !== null ? previous.since : now,
+    savedAt: now,
+  })
   emitPendingChanged()
 }
 
-export function readOfflineState(pageId: string): Uint8Array | null {
-  const k = keyOf(pageId)
-  if (!k) return null
-  try {
-    const stored = localStorage.getItem(k)
-    return stored ? fromBase64(stored) : null
-  } catch {
-    return null
-  }
+/**
+ * Keep what the editor holds as this page's held copy: the server has
+ * it all, and the copy lets the page open (and be edited) offline.
+ * A pending copy is never downgraded here.
+ */
+export function storeHeldState(pageId: string, doc: Y.Doc | Uint8Array): void {
+  const map = docs()
+  if (!map || map.get(pageId)?.pending) return
+  writeDoc(pageId, {
+    state: doc instanceof Uint8Array ? doc : Y.encodeStateAsUpdate(doc),
+    pending: false,
+    since: null,
+    savedAt: Date.now(),
+  })
 }
 
+/**
+ * The copy of `pageId`'s document kept here: by default only a pending
+ * one (edits the server may not have). `includeHeld` also returns the
+ * held copy, for opening the page without the server.
+ */
+export function readOfflineState(
+  pageId: string,
+  opts: { includeHeld?: boolean } = {},
+): Uint8Array | null {
+  const record = docs()?.get(pageId)
+  if (!record) return null
+  if (!record.pending && !opts.includeHeld) return null
+  return record.state
+}
+
+/** The server confirmed everything `update` holds: what was pending
+ *  becomes the held copy (an editor that took edits during the push
+ *  stores them again as pending, see `LiveSession.confirm`). */
+function confirmOfflineState(pageId: string, update: Uint8Array): void {
+  if (!docs()) return
+  writeDoc(pageId, { state: update, pending: false, since: null, savedAt: Date.now() })
+  emitPendingChanged()
+}
+
+/** Drop this page's copy entirely (the page is gone, its text kept). */
 export function clearOfflineState(pageId: string): void {
-  const k = keyOf(pageId)
-  if (!k) return
-  try {
-    localStorage.removeItem(k)
-  } catch {
-    // ignore
-  }
-  writeSince(pageId, null)
+  if (!docs()?.has(pageId)) return
+  writeDoc(pageId, null)
   emitPendingChanged()
 }
 
@@ -212,7 +243,7 @@ export async function pushState(
   }
   try {
     await pushLiveState(pageId, update, opts)
-    clearOfflineState(pageId)
+    confirmOfflineState(pageId, update)
     return true
   } catch (err) {
     if (refusal(err) === 'keep' && keepRefused(pageId, update, err)) {
@@ -246,26 +277,17 @@ export function markPageLive(pageId: string): () => void {
  *  open in an editor are left to it: clearing their copy here could
  *  drop edits typed while the push was in flight. */
 export async function replayOfflineStates(): Promise<void> {
-  if (!liveUser) return
-  const prefix = `${PREFIX}${liveUser}:`
-  const keys: string[] = []
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i)
-      if (k?.startsWith(prefix)) keys.push(k)
-    }
-  } catch {
-    return
-  }
+  const map = docs()
+  if (!map) return
+  const waiting = [...map].filter(([, r]) => r.pending).map(([pageId]) => pageId)
   await Promise.all(
-    keys.map(async (k) => {
-      const pageId = k.slice(prefix.length)
+    waiting.map(async (pageId) => {
       if (livePages.has(pageId)) return
       const update = readOfflineState(pageId)
       if (!update) return
       try {
         await pushLiveState(pageId, update)
-        clearOfflineState(pageId)
+        confirmOfflineState(pageId, update)
         replayDelay = 2_000
       } catch (err) {
         if (refusal(err) === 'keep' && keepRefused(pageId, update, err)) clearOfflineState(pageId)
@@ -278,22 +300,13 @@ export async function replayOfflineStates(): Promise<void> {
 /** Page bodies waiting for the server, with when they were first kept
  *  here. Pages open in an editor are left out unless `includeOpen`:
  *  while online, their copy lasts until the editor confirms it even
- *  though the socket delivers every edit. */
+ *  though the socket delivers every edit. Held copies never count. */
 export function listOfflineStates(opts: { includeOpen?: boolean } = {}): { pageId: string; at: number }[] {
-  if (!liveUser) return []
-  const prefix = `${PREFIX}${liveUser}:`
-  const since = readSince()
   const out: { pageId: string; at: number }[] = []
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i)
-      if (!k?.startsWith(prefix)) continue
-      const pageId = k.slice(prefix.length)
-      if (!opts.includeOpen && livePages.has(pageId)) continue
-      out.push({ pageId, at: since[pageId] ?? Date.now() })
-    }
-  } catch {
-    // Storage blocked: nothing kept here.
+  for (const [pageId, r] of docs() ?? []) {
+    if (!r.pending) continue
+    if (!opts.includeOpen && livePages.has(pageId)) continue
+    out.push({ pageId, at: r.since ?? r.savedAt })
   }
   return out
 }
@@ -321,6 +334,8 @@ export function setLiveBodyUser(id: string | null): void {
 /** Test-only. */
 export function resetLiveBodyForTests(): void {
   liveUser = null
+  docsByUser.clear()
+  vaults.clear()
   livePages.clear()
   if (replayTimer) clearTimeout(replayTimer)
   replayTimer = null

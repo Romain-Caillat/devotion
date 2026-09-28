@@ -26,8 +26,10 @@ import {
   markPageLive,
   pushState,
   readOfflineState,
+  storeHeldState,
   storeOfflineState,
 } from '@/lib/liveBody'
+import { servingFromVault } from '@/lib/offline/readCache'
 
 export type LiveMode = 'connecting' | 'live' | 'fallback'
 
@@ -186,6 +188,9 @@ export class LiveSession {
       const copy = readOfflineState(this.opts.pageId)
       if (copy) Y.applyUpdate(this.opts.doc, copy, OFFLINE_COPY)
       await this.attach()
+      // platform/work-offline — keep what the server holds on this
+      // device: the page opens (and edits) offline from it next time.
+      if (!this.destroyed) storeHeldState(this.opts.pageId, this.opts.doc)
     }
     // Offline edits went over the socket as it reconnected; storing
     // them over REST confirms it and drops the local copy.
@@ -195,7 +200,11 @@ export class LiveSession {
   private async onTimeout() {
     this.timer = null
     if (this.attached || this.destroyed) return
-    const copy = readOfflineState(this.opts.pageId)
+    // No server at all: a copy held from an earlier visit (or one
+    // waiting to be sent) opens the page for editing offline. Online
+    // with a slow or blocked socket, a held copy may be days old: the
+    // fresh body over REST is the better read (fallback).
+    const copy = readOfflineState(this.opts.pageId, { includeHeld: servingFromVault() })
     if (copy) {
       Y.applyUpdate(this.opts.doc, copy, OFFLINE_COPY)
       await this.attach()
@@ -243,8 +252,9 @@ export class LiveSession {
     if (this.attached && this.unconfirmed) {
       this.storeCopy()
       void pushState(this.opts.pageId, this.opts.doc)
-    } else if (this.storeTimer) {
-      clearTimeout(this.storeTimer)
+    } else {
+      if (this.storeTimer) clearTimeout(this.storeTimer)
+      if (this.attached && this.online()) storeHeldState(this.opts.pageId, this.opts.doc)
     }
     this.storeTimer = null
     this.provider?.destroy()

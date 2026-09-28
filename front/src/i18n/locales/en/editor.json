@@ -5,6 +5,7 @@
   },
   "plateEditor": {
     "connecting": "Connecting…",
+    "offlineReadOnly": "Offline, read-only: this page was never opened on this device.",
     "ariaLabel": "Page content editor"
   },
   "slash": {
