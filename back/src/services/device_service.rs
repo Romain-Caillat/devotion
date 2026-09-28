@@ -508,6 +508,10 @@ pub struct DeviceSelf {
     pub name: String,
     pub allowed_actions: Vec<String>,
     pub dashboards: Vec<DashboardRef>,
+    /// Its allowed databases it can still read. A wall keeps only these
+    /// and its dashboards on the device (platform/work-offline): when one
+    /// leaves the list, the wall drops its copy.
+    pub databases: Vec<Uuid>,
 }
 
 pub async fn describe_self(
@@ -541,5 +545,17 @@ pub async fn describe_self(
                 .to_string(),
         })
         .collect();
-    Ok(DeviceSelf { id: row.id, name: row.name, allowed_actions: row.allowed_actions, dashboards })
+    let mut databases = Vec::new();
+    for d in &row.allowed_databases {
+        if permission_service::ensure_can_read(graph, caller, *d).await.is_ok() {
+            databases.push(*d);
+        }
+    }
+    Ok(DeviceSelf {
+        id: row.id,
+        name: row.name,
+        allowed_actions: row.allowed_actions,
+        dashboards,
+        databases,
+    })
 }

@@ -55,6 +55,7 @@ const self = (extra: Partial<DeviceSelf> = {}): DeviceSelf => ({
   name: 'Kitchen wall',
   allowedActions: [],
   dashboards: [{ id: DASH, title: 'Kitchen' }],
+  databases: [DB],
   ...extra,
 })
 
@@ -151,14 +152,29 @@ describe('wall screen vault', () => {
     expect(await vault.list('queries')).toEqual([])
   })
 
-  it('drops what fell out of its scope when the scope shrinks', async () => {
-    await activateDevice(freshDevice())
+  it('drops a database taken from the device, and its entries, from the raw database', async () => {
+    const id = freshDevice()
+    await activateDevice(id)
     await rememberDeviceSelf(self())
     keepAnswer(null, dashboard([DB]))
     keepAnswer(null, block('e1', { parentId: DB }))
     await settle()
-    await rememberDeviceSelf(self({ dashboards: [] }))
-    expect(await currentVault()!.list('blocks')).toEqual([])
+    expect((await rawKeys(`devotion-device-${id}`, 'blocks')).sort()).toEqual([DASH, 'e1'])
+    // Still on the dashboard's layout, but no longer allowed.
+    await rememberDeviceSelf(self({ databases: [] }))
+    expect(await rawKeys(`devotion-device-${id}`, 'blocks')).toEqual([DASH])
+    await rememberDeviceSelf(self({ dashboards: [], databases: [] }))
+    expect(await rawKeys(`devotion-device-${id}`, 'blocks')).toEqual([])
+  })
+
+  it('an older server listing no databases: the widgets\' databases stand in', async () => {
+    await activateDevice(freshDevice())
+    await rememberDeviceSelf(self({ databases: undefined }))
+    keepAnswer(null, dashboard([DB]))
+    keepAnswer(null, block('e1', { parentId: DB }))
+    keepAnswer(null, block('e2', { parentId: OTHER }))
+    await settle()
+    expect((await currentVault()!.list('blocks')).map((b) => b.id).sort()).toEqual([DASH, 'e1'])
   })
 
   it('shows its dashboard from its own copy during a network cut, and knows itself after a restart', async () => {

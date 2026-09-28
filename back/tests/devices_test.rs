@@ -324,6 +324,8 @@ async fn restricted_device_sees_its_allowlist_only_and_loses_everything_on_revok
     assert_eq!(me["data"]["name"], "Kitchen wall");
     assert_eq!(me["data"]["dashboards"][0]["id"], c.kitchen.to_string());
     assert_eq!(me["data"]["dashboards"].as_array().unwrap().len(), 1);
+    // And which databases it may keep a copy of.
+    assert_eq!(me["data"]["databases"], json!([c.groceries.to_string()]));
 
     // The owner sees it in the list, with its last activity.
     let (_, list, _) = call(&env, As::User(&token), "GET", "/api/devices", None).await;

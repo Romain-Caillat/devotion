@@ -9,10 +9,11 @@
  *
  * Rules, all enforced at this vault's door:
  * - It keeps only what belongs to the device's scope: its allowed
- *   dashboards, the databases their widgets show, and what sits under
- *   them. A read about anything else is not kept. The scope comes from
- *   the device's own description (`/devices/me`), kept here too for an
- *   offline start; when it shrinks, what fell out is dropped at once.
+ *   dashboards and databases (as `/devices/me` lists them, already
+ *   limited to what the owner can still read), and what sits under
+ *   them. A read about anything else is not kept. That description is
+ *   kept here too for an offline start; when the scope shrinks (checked
+ *   at every heartbeat), what fell out is dropped at once.
  * - Never a ciphertext: the server already sends a wall the redacted
  *   shape of protected cells; a record holding an envelope is refused.
  * - No page bodies (a wall edits none). Policy "never stored" still
@@ -85,7 +86,10 @@ let sources = new Set<string>()
 
 function roots(): Set<string> | null {
   if (!self) return null
-  return new Set([...self.dashboards.map((d) => d.id), ...sources])
+  // The server's list of databases wins; an older server gives none,
+  // and the databases the dashboards' widgets show stand in.
+  const databases = Array.isArray(self.databases) ? self.databases : [...sources]
+  return new Set([...self.dashboards.map((d) => d.id), ...databases])
 }
 
 function inScope(id: string, allowed: Set<string> | null = roots()): boolean {

@@ -2518,6 +2518,9 @@ export interface DeviceSelf {
   name: string
   allowedActions: DeviceAction[]
   dashboards: { id: string; title: string }[]
+  /** Its allowed databases it can still read: with its dashboards, all
+   *  a wall may keep a copy of. Absent from an older server. */
+  databases?: string[]
 }
 
 /** The paired device's own view of itself (device mode only). */
