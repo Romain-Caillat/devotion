@@ -259,7 +259,7 @@ docker compose up -d --build --wait
 Then check that `https://<address>/api/ready` shows the new version.
 
 [continuous-deployment.md](continuous-deployment.md) does this on its own
-for every green commit on main.
+for every commit on main.
 
 Coming from a version whose server ran as root (before the server got
 its own user)? Run the command of "Folders the server writes to" once,

@@ -15,12 +15,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
-# Two gating jobs (does it build, do the tests pass) and one that moves
-# the `prod` branch when both are green. Production follows `prod`
-# (deploy/prod-deploy.sh on the Proxmox host polls it), so a red main
-# never reaches production. The `quality` job (style, lint, dead code,
-# secrets) still runs and shows up red, but does not hold a deploy back:
-# add it to `promote.needs` once its baseline is clean.
+# Production deploys every commit on main without waiting for this
+# workflow (docs/continuous-deployment.md). The `quality` job is
+# informative (continue-on-error) until its baseline is clean.
 jobs:
   quality:
     name: Quality (non-blocking)
@@ -141,20 +138,3 @@ jobs:
       - name: Unit tests
         working-directory: front
         run: bun run test
-
-  promote:
-    name: Promote to prod
-    needs: [backend, frontend]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      # Fast-forward only, never forced: `prod` can only move forward
-      # along main, so a late run can never roll production back.
-      - name: Move prod to this commit
-        run: git push origin "${GITHUB_SHA}:refs/heads/prod"
