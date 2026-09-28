@@ -1338,7 +1338,7 @@ accessible en HTTPS avec un compte protégé.
 
 **Origine** — Bilan du 10 septembre 2026
 
-### `platform/translate-the-interface` · doing
+### `platform/translate-the-interface` · done (hors deux tests instables)
 
 🟡 Fondations posées le 27 septembre 2026 : les écrans de connexion,
 d'installation et de récupération s'affichent en français (anglais au
@@ -1390,29 +1390,24 @@ en anglais après rechargement même quand l'appareil disait français, et
 le compte la garde. 🔴 NON MESURÉ : l'import et l'échec de sauvegarde
 au navigateur ; deux appareils réels l'un après l'autre.
 
+✅ Fin de vague livrée le 28 septembre 2026, fusionnée dans main :
+mots communs regroupés ; règle de lint qui interdit tout texte d'écran
+écrit dans le code, y compris dans les composants de l'éditeur ; noms
+de la bibliothèque de types traduits ; six barres d'outils inutilisées
+supprimées ; nombres des phrases au format de la langue ; raison d'une
+formule qui échoue traduite ; seize refus du serveur de plus avec code
+et limite ; plus aucun « Untitled » écrit dans les données (les anciens
+sont vidés à la mise à jour, ⚠️ y compris une page qu'une personne
+aurait nommée exprès « Untitled »), chaque lecteur voit « Sans titre »
+dans sa langue, agenda, contacts et export compris ; le curseur partagé
+porte le nom de la personne. Vérifié : tests serveur 1228/0, interface
+1120/0 après fusion ; « Sans titre » vu au navigateur. 🔴 NON MESURÉ :
+curseur nommé chez un autre lecteur, « Sans titre » dans une vraie appli
+d'agenda.
+
 **Reste** :
-- mots communs dupliqués dans les espaces des zones, à regrouper dans
-  `common` : Aujourd'hui / Hier / Demain, Copier, Terminé, Annuler (une
-  suppression), Révoquer, Restaurer, Aucun, « Rechercher… », Aucun
-  résultat, Nouvelle page / base / tableau de bord, noms des couleurs ;
-- règle ESLint contre les chaînes en dur (⚠️ ESLint ignore aujourd'hui
-  `components/ui`, où vit l'essentiel de l'éditeur : décision à prendre) ;
-- libellés de la bibliothèque de types encore en anglais, lus par le
-  tableau de bord et les vues globales (à faire passer par les libellés
-  traduits des bases) ; six barres d'outils de l'éditeur jamais
-  utilisées, à supprimer ;
-- phrases du serveur encore en anglais : la raison d'une formule qui
-  échoue dans une cellule (au survol), les autres refus sans code
-  (tailles de page, propriétés, partage…) qui s'affichent encore
-  dans les mots du serveur ; nombres des messages non formatés
-  (« 2000 caractères ») ;
-- titres par défaut encore écrits en anglais dans les données
-  (« Untitled » d'une sous-page créée par « / ») ; le curseur partagé
-  s'appelle « You » chez les autres ;
-- nombres non formatés dans quelques phrases (« 1000000 d'entrées ») ;
 - test instable « un appui court ouvre la fiche » du calendrier global
-  sur téléphone (échecs intermittents vus par plusieurs zones, vert sur
-  les deux passages complets après fusion).
+  sur téléphone, et un test intermittent de la barre latérale.
 
 **Pourquoi** — Toute l'interface est en anglais, alors que l'outil est
 fait pour un usage personnel et familial francophone. Menus, corbeille,
