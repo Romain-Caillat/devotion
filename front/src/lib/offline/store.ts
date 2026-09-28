@@ -414,9 +414,30 @@ export function whenVaultReady(): Promise<Vault | null> {
   return deviceSlot ? deviceSlot.ready : ready
 }
 
+const readyListeners = new Set<() => void>()
+
 /** Set by the account activation (`vaultSession.ts`). */
 export function setVaultReady(next: Promise<Vault | null>): void {
   ready = next
+  ;[...readyListeners].forEach((l) => l())
+}
+
+/** The vault the next account activation opens, or null after
+ *  `timeoutMs`. For a read issued at start, before the offline session
+ *  has opened the last account's vault. */
+export function nextVaultReady(timeoutMs: number): Promise<Vault | null> {
+  return new Promise((resolve) => {
+    const onReady = () => {
+      readyListeners.delete(onReady)
+      clearTimeout(timer)
+      whenVaultReady().then(resolve, () => resolve(null))
+    }
+    const timer = setTimeout(() => {
+      readyListeners.delete(onReady)
+      resolve(null)
+    }, timeoutMs)
+    readyListeners.add(onReady)
+  })
 }
 
 // ----- wipes (owner decision "déconnexion", appendix "Encryption") -----

@@ -73,4 +73,21 @@ describe('pages read without the server (platform/work-offline)', () => {
     setOfflineSession(true)
     expect((await pending).properties.title).toBe('Courses')
   })
+
+  it('a read issued at start, before the last account vault opens, answers from it once open', async () => {
+    const { getPage } = await import('./api')
+    const store = await import('./offline/store')
+    const { setOfflineSession } = await import('./offline/readCache')
+    const vault = store.memoryVault()
+    await vault.put('blocks', 'p1', { block: { id: 'p1', type: 'page', parentId: null, properties: { title: 'Courses' } }, cachedAt: 1 })
+    store.setCurrentVault(null)
+    store.setVaultReady(Promise.resolve(null))
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => undefined)))
+    const pending = getPage('p1')
+    setOfflineSession(true)
+    // The offline session then opens the account's vault.
+    store.setCurrentVault(vault)
+    store.setVaultReady(Promise.resolve(vault))
+    expect((await pending).properties.title).toBe('Courses')
+  })
 })

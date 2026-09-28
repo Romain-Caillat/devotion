@@ -19,6 +19,7 @@ import type {
 import { i18n } from '@/i18n'
 import { reportServerAnswer, reportServerUnreachable } from './offline/connectivity'
 import { overlayPending, pendingBlock, queuedOps } from './offline/overlay'
+import { currentVault, nextVaultReady } from './offline/store'
 import {
   isNetworkFailure,
   isOfflineSession,
@@ -1424,8 +1425,13 @@ export async function getPage(id: string): Promise<Block> {
     ]).finally(offline.cancel)
     if (won === null) {
       // Went offline while the request waited behind the session gate.
+      // At start the last account's vault may not be open yet.
       request.catch(() => undefined)
-      const hit = await fromVault()
+      let hit = await fromVault()
+      if (!hit && !currentVault()) {
+        await nextVaultReady(10_000)
+        hit = await fromVault()
+      }
       if (hit) return hit
     }
     const block = won?.b ?? (await request)
@@ -1512,8 +1518,13 @@ export async function listPageTree(onProgress?: (soFar: Block[]) => void): Promi
     ]).finally(offline.cancel)
     if (won === null) {
       // Went offline while the request waited: the kept tree answers.
+      // At start the last account's vault may not be open yet.
       request.catch(() => undefined)
-      const hit = await fromVault()
+      let hit = await fromVault()
+      if (!hit && !currentVault()) {
+        await nextVaultReady(10_000)
+        hit = await fromVault()
+      }
       if (hit) return hit
     }
     const tree = won?.t ?? (await request)
