@@ -19,7 +19,8 @@
     "calendarApps": "Calendar apps",
     "auditLog": "Audit log",
     "theme": "Appearance",
-    "debugMode": "Debug mode"
+    "debugMode": "Debug mode",
+    "offline": "Offline"
   },
   "auditLog": {
     "intro": "Every sign-in, share, permission change and deletion, with who did it and when.",
@@ -34,5 +35,17 @@
     "light": "Light",
     "dark": "Dark",
     "hint": "Remembered on this device."
+  },
+  "offline": {
+    "intro": "What each database leaves on this device so it stays readable without the network.",
+    "empty": "No database yet.",
+    "listAriaLabel": "Databases and what they keep on this device",
+    "selectAriaLabel": "Offline: {{name}}",
+    "usage": "Space used on this device: {{used}}",
+    "usageUnknown": "Space used on this device: unknown",
+    "purge": "Clear data kept on this device",
+    "purgeHint": "Changes waiting for the network are not touched.",
+    "purged": "Data kept on this device was cleared.",
+    "purgeFailed": "Kept data could not be cleared."
   }
 }

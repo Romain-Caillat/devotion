@@ -570,6 +570,15 @@ export function setPropertyProtection(
   })
 }
 
+/** platform/work-offline — what the database `collectionId` lets each
+ *  device keep. Returns the updated collection. */
+export function setOfflinePolicy(
+  collectionId: string,
+  offline: 'always' | 'visited' | 'never',
+): Promise<Block> {
+  return request<Block>(`/blocks/${collectionId}/offline`, { method: 'PUT', body: { offline } })
+}
+
 /** Upload a file encrypted on this device (`lib/crypto/files.ts`). */
 export function uploadEncryptedFile(ciphertext: Uint8Array, encryption: object): Promise<FileMetadata> {
   const formData = new FormData()

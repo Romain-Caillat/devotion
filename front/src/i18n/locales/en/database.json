@@ -396,5 +396,25 @@
     "sortAscending": "Sort ascending",
     "sortDescending": "Sort descending",
     "hide": "Hide in this view"
+  },
+  "offlinePolicy": {
+    "menuAriaLabel": "Database options",
+    "title": "On this device",
+    "always": {
+      "label": "Always available offline",
+      "hint": "Downloaded to the device and kept up to date, even if never opened."
+    },
+    "visited": {
+      "label": "Kept when visited",
+      "hint": "What you open stays readable offline. The default."
+    },
+    "never": {
+      "label": "Never stored on the device",
+      "hint": "Nothing is kept, even after a visit: readable online only."
+    },
+    "webNote": "In the browser, the local copy has no device protection.",
+    "needsNetwork": "Changing this setting needs the network.",
+    "saveFailed": "The offline setting could not be saved.",
+    "structureNeedsNetwork": "Changing a database's structure needs the network"
   }
 }

@@ -19,7 +19,8 @@
     "calendarApps": "Applis d'agenda",
     "auditLog": "Journal d'activité",
     "theme": "Apparence",
-    "debugMode": "Mode debug"
+    "debugMode": "Mode debug",
+    "offline": "Hors ligne"
   },
   "auditLog": {
     "intro": "Chaque connexion, partage, changement de droits et suppression, avec qui l'a fait et quand.",
@@ -34,5 +35,17 @@
     "light": "Clair",
     "dark": "Sombre",
     "hint": "Retenu sur cet appareil."
+  },
+  "offline": {
+    "intro": "Ce que chaque base laisse sur cet appareil pour rester lisible sans réseau.",
+    "empty": "Aucune base pour l'instant.",
+    "listAriaLabel": "Bases et ce qu'elles gardent sur cet appareil",
+    "selectAriaLabel": "Hors ligne : {{name}}",
+    "usage": "Espace occupé sur cet appareil : {{used}}",
+    "usageUnknown": "Espace occupé sur cet appareil : inconnu",
+    "purge": "Vider les données gardées sur cet appareil",
+    "purgeHint": "Les modifications qui attendent le réseau ne sont pas touchées.",
+    "purged": "Les données gardées sur cet appareil ont été vidées.",
+    "purgeFailed": "Les données gardées n'ont pas pu être vidées."
   }
 }

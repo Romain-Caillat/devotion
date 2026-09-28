@@ -399,5 +399,25 @@
     "sortAscending": "Trier par ordre croissant",
     "sortDescending": "Trier par ordre décroissant",
     "hide": "Masquer dans cette vue"
+  },
+  "offlinePolicy": {
+    "menuAriaLabel": "Options de la base",
+    "title": "Sur cet appareil",
+    "always": {
+      "label": "Toujours disponible hors ligne",
+      "hint": "Téléchargée sur l'appareil et tenue à jour, même sans l'ouvrir."
+    },
+    "visited": {
+      "label": "Gardée à la visite",
+      "hint": "Ce que vous ouvrez reste lisible hors ligne. Réglage par défaut."
+    },
+    "never": {
+      "label": "Jamais stockée sur l'appareil",
+      "hint": "Rien n'est gardé, même après une visite : lisible en ligne seulement."
+    },
+    "webNote": "Dans le navigateur, la copie locale n'est pas protégée par l'appareil.",
+    "needsNetwork": "Changer ce réglage demande le réseau.",
+    "saveFailed": "Le réglage hors ligne n'a pas pu être enregistré.",
+    "structureNeedsNetwork": "Modifier la structure d'une base demande le réseau"
   }
 }
