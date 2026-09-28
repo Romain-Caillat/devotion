@@ -26,6 +26,7 @@ import {
   type DropIntent,
   type TreeNode,
 } from './pageTreeUtils'
+import { PendingMark } from '@/features/offline/PendingMark'
 
 /**
  * Pick the row styling class based on drop/active state. Hoisted out of
@@ -325,6 +326,7 @@ function DraggableTreeItem({
             onClick={() => onSelectPage(page)}
           >
             {title}
+            <PendingMark id={page.id} />
           </button>
         </ContextMenuTrigger>
         <ContextMenuContent>

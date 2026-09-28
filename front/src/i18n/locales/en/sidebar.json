@@ -89,7 +89,8 @@
       "button_other": "{{count}} changes waiting",
       "title": "Waiting to be sent",
       "hint": "These changes are on this device and will be sent as soon as the server answers.",
-      "line": "{{what}}, changed {{when}}"
+      "line": "{{what}}, changed {{when}}",
+      "mark": "Waiting to be sent"
     },
     "kept": {
       "button_one": "{{count}} to recover",

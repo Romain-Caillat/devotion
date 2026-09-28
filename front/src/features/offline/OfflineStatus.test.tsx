@@ -7,6 +7,7 @@ const mockGetPage = vi.fn()
 const mockCreatePage = vi.fn()
 vi.mock('@/lib/api', () => ({
   updateBlock: (...a: unknown[]) => mockUpdateBlock(...a),
+  replayTitle: async (id: string, title: string) => ({ data: await mockUpdateBlock(id, { title }), superseded: [] }),
   getPage: (...a: unknown[]) => mockGetPage(...a),
   createPage: (...a: unknown[]) => mockCreatePage(...a),
   pushLiveState: vi.fn(),

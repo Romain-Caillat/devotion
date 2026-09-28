@@ -91,7 +91,8 @@
       "button_other": "{{count}} modifications en attente",
       "title": "En attente d'envoi",
       "hint": "Ces modifications sont sur cet appareil et partiront dès que le serveur répondra.",
-      "line": "{{what}}, modifié {{when}}"
+      "line": "{{what}}, modifié {{when}}",
+      "mark": "En attente d’envoi"
     },
     "kept": {
       "button_one": "{{count}} à récupérer",
