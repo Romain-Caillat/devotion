@@ -1595,10 +1595,28 @@ coffres couvre le rattrapage et les conflits) ; iPhone ; coupure réelle
 du réseau (le passage a coupé le serveur, pas le Wi-Fi) ; écran mural
 réel.
 
+✅ Application installée (même jour) : au premier lancement, elle
+demande l'adresse du serveur et la vérifie ; elle garde son jeton et la
+clé de son coffre dans le trousseau du système, son coffre dans une
+base locale chiffrée ; « Toujours disponible » y est recommandé.
+Vérifié : tests Rust, serveur (1239/0 après fusion) et interface ;
+l'application se construit et démarre sur macOS. Également vérifié au
+navigateur, sur un deuxième appareil local : serveur de l'application
+coupé, elle démarre depuis sa copie gardée (défaut corrigé : elle
+démarrait sur une page blanche derrière un serveur qui répond
+« Vary: Origin »).
+🔴 NON MESURÉ : l'application utilisée pour de vrai (connexion, cas
+d'origine) ; le vrai trousseau ; iOS, Windows, Linux.
+
 **Reste** :
-- application installée : stockage propre (base locale et trousseau du
-  système), et la faire joindre le serveur en production ; seul le
-  point de branchement existe ;
+- application installée : les clés d'accès n'y marchent pas (son
+  adresse n'est pas celle du serveur), donc ni connexion par clé
+  d'accès, ni champs Secret et YubiKey, ni écran mural ; seule entrée :
+  « Demander à un appareil de confiance » — **décision à prendre** sur
+  la façon de s'y connecter ; Android sans coffre durable ; pas d'écran
+  « changer de serveur » ;
+- vrai test à deux appareils : il faut le geste de clé d'accès du
+  propriétaire pour laisser entrer le deuxième appareil ;
 - oubli explicite de l'appareil : sait tout effacer, mais aucun écran
   ne le déclenche ;
 - hors ligne, les lectures non gardées (partages, recherche, widgets
