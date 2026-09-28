@@ -35,6 +35,8 @@ const READ_PROPS = new Set([
   'createLabel',
   'confirmLabel',
   'cancelLabel',
+  'ariaLabel',
+  'untitledLabel',
 ])
 
 const TOAST_METHODS = new Set(['success', 'error', 'message', 'info', 'warning', 'loading'])

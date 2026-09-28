@@ -56,5 +56,6 @@
       "remove": "Impossible de retirer ce calendrier"
     },
     "lastErrorUnknown": "raison inconnue"
-  }
+  },
+  "sourceColumn": "Base"
 }

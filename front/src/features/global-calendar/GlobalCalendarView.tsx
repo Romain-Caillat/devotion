@@ -55,7 +55,8 @@ export const CALENDAR_TAGS: SemanticTag[] = ['is-deadline', 'is-event']
 
 /** Synthetic properties of the rows handed to the shared grid/agenda. */
 const DATE_KEY = 'Date'
-const SOURCE_KEY = 'Database'
+/** Named in the language on screen: the agenda reads it out with each row. */
+const sourceKey = () => i18n.t('globalCalendar:sourceColumn')
 const DATE_PROPERTY: Property = { name: DATE_KEY, type: 'date' }
 /** Chip colours cycle through these, one per source database. */
 const SOURCE_COLORS = OPTION_COLORS.filter((c) => c !== 'gray')
@@ -588,7 +589,7 @@ function buildRows(
   const options = ids.map((id) => optionOf.get(id)!)
   return {
     rows,
-    schema: [DATE_PROPERTY, { name: SOURCE_KEY, type: 'select', options }],
+    schema: [DATE_PROPERTY, { name: sourceKey(), type: 'select', options }],
     legend: options,
     entryOf,
     externalOf,
@@ -609,7 +610,7 @@ function syntheticRow(
     parentId,
     sortOrder,
     version: 0,
-    properties: { title, values: { [DATE_KEY]: date, [SOURCE_KEY]: source } },
+    properties: { title, values: { [DATE_KEY]: date, [sourceKey()]: source } },
     encryptionTier: 4,
     alive: true,
     createdBy: null,

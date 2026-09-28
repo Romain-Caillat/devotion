@@ -53,8 +53,8 @@ export default defineConfig([
     // platform/translate-the-interface — every word a person reads
     // comes from t(). Tests run in English and assert on text, so they
     // are out of scope.
-    files: ['src/**/*.tsx'],
-    ignores: ['src/**/*.test.tsx', 'src/test/**'],
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/test-setup.ts'],
     languageOptions: {
       parser: tseslint.parser,
     },
