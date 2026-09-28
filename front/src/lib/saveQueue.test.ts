@@ -11,10 +11,13 @@ vi.mock('sonner', () => ({
   toast: { error: vi.fn(), warning: (...a: unknown[]) => mockToastWarning(...a) },
 }))
 
+import { listKept, resetKeptForTests, setKeptUser } from './offline/kept'
+
 import {
   flush,
   getSaveSnapshot,
   queueSave,
+  listUnsentEdits,
   replayStored,
   serializeField,
   setSaveQueueUser,
@@ -39,7 +42,9 @@ describe('saveQueue', () => {
     mockGetPage.mockReset()
     mockToastWarning.mockReset()
     mockGetPage.mockResolvedValue(block({ title: 'Old' }))
+    resetKeptForTests()
     setSaveQueueUser('user-1')
+    setKeptUser('user-1')
   })
   afterEach(() => vi.useRealTimers())
 
@@ -87,14 +92,81 @@ describe('saveQueue', () => {
     await vi.waitFor(() => expect(localStorage.getItem(STORE)).toBeNull())
   })
 
-  it('a refusal is dropped, not retried forever', async () => {
+  it('a refusal for good becomes a kept version, not retried forever', async () => {
     const onRejected = vi.fn()
-    mockUpdateBlock.mockRejectedValue(Object.assign(new Error('bad'), { status: 400 }))
-    queueSave({ blockId: 'p1', field: 'title', value: 'x', base: '"Old"' }, { onRejected })
-    await flush('p1', 'title')
+    mockUpdateBlock.mockRejectedValue(
+      Object.assign(new Error('gone'), { status: 404, code: 'NOT_FOUND' }),
+    )
+    queueSave({ blockId: 'p1', field: 'content', value: [{ text: 'mine' }], base: '[]' }, { onRejected })
+    await flush('p1', 'content')
     expect(onRejected).toHaveBeenCalled()
     expect(getSaveSnapshot().state).toBe('error')
     expect(localStorage.getItem(STORE)).toBeNull()
+    expect(listKept()).toMatchObject([
+      { kind: 'body', target: 'p1', value: [{ text: 'mine' }], code: 'NOT_FOUND' },
+    ])
+    await vi.runAllTimersAsync()
+    expect(mockUpdateBlock).toHaveBeenCalledTimes(1)
+  })
+
+  it('a refusal that cannot be kept (no room) stays in the queue instead', async () => {
+    setKeptUser(null)
+    mockUpdateBlock.mockRejectedValueOnce(Object.assign(new Error('bad'), { status: 400 }))
+    queueSave({ blockId: 'p1', field: 'title', value: 'x', base: '"Old"' })
+    await flush('p1', 'title')
+    expect(stored()['p1:title'].value).toBe('x')
+  })
+
+  it('a server error is retried with backoff, then saved', async () => {
+    mockUpdateBlock
+      .mockRejectedValueOnce(Object.assign(new Error('down'), { status: 503 }))
+      .mockResolvedValue(block({ title: 'x' }))
+    queueSave({ blockId: 'p1', field: 'title', value: 'x', base: '"Old"' })
+    await flush('p1', 'title')
+    expect(getSaveSnapshot().state).toBe('retrying')
+    await vi.runAllTimersAsync()
+    expect(mockUpdateBlock).toHaveBeenCalledTimes(2)
+    expect(localStorage.getItem(STORE)).toBeNull()
+    expect(listKept()).toEqual([])
+  })
+
+  it('lists what waits, including edits left by an earlier session', () => {
+    setSaveQueueUser(null)
+    mockGetPage.mockReturnValue(new Promise(() => {}))
+    localStorage.setItem(
+      STORE,
+      JSON.stringify({ 'p2:title': { blockId: 'p2', field: 'title', value: 'B', base: '""', at: 5 } }),
+    )
+    setSaveQueueUser('user-1')
+    queueSave({ blockId: 'p1', field: 'content', value: [], base: '[]' })
+    expect(listUnsentEdits().map((e) => `${e.blockId}:${e.field}`).sort()).toEqual([
+      'p1:content',
+      'p2:title',
+    ])
+  })
+
+  it('a stored edit whose page is gone is kept at replay', async () => {
+    localStorage.setItem(
+      STORE,
+      JSON.stringify({ 'p1:title': { blockId: 'p1', field: 'title', value: 'Mine', base: '"Old"', at: 1 } }),
+    )
+    mockGetPage.mockRejectedValue(Object.assign(new Error('gone'), { status: 404, code: 'NOT_FOUND' }))
+    await replayStored()
+    expect(localStorage.getItem(STORE)).toBeNull()
+    expect(listKept()).toMatchObject([{ kind: 'title', value: 'Mine', code: 'NOT_FOUND' }])
+  })
+
+  it('a stored edit whose replay fails for now survives other saves', async () => {
+    localStorage.setItem(
+      STORE,
+      JSON.stringify({ 'p2:title': { blockId: 'p2', field: 'title', value: 'B', base: '""', at: 5 } }),
+    )
+    mockGetPage.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await replayStored()
+    mockUpdateBlock.mockResolvedValue(block({ title: 'A' }))
+    queueSave({ blockId: 'p1', field: 'title', value: 'A', base: '"Old"' })
+    await flush('p1', 'title')
+    expect(stored()['p2:title'].value).toBe('B')
   })
 
   it('replays a stored edit when the server still holds its base', async () => {
@@ -119,6 +191,8 @@ describe('saveQueue', () => {
     expect(mockUpdateBlock).not.toHaveBeenCalled()
     expect(mockToastWarning).toHaveBeenCalled()
     expect(localStorage.getItem(STORE)).toBeNull()
+    // Closing the notice does not lose it.
+    expect(listKept()).toMatchObject([{ value: 'Mine', code: 'CONFLICT' }])
   })
 
   it('keeps one user’s unsaved edits away from another user', () => {

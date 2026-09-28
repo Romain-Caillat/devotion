@@ -17,6 +17,7 @@ import type {
   WidgetType,
 } from './types'
 import { i18n } from '@/i18n'
+import { reportServerAnswer, reportServerUnreachable } from './offline/connectivity'
 import { graphqlClient, setDeviceMode as setGraphqlDeviceMode, setGuestToken } from './graphql'
 import {
   BLOCK_QUERY,
@@ -957,10 +958,28 @@ export async function fetchWithRefreshOn401(
 }
 
 /** `rawFetch` plus the one-shot refresh-and-retry on 401 (see below). */
+/** platform/work-offline — every answer (or its absence) tells the
+ *  offline banner whether the server can be reached. */
+async function reportingFetch(
+  url: string,
+  options: RequestOptions,
+  accessTokenOverride?: string | null,
+): Promise<Response> {
+  let response: Response
+  try {
+    response = await rawFetch(url, options, accessTokenOverride)
+  } catch (err) {
+    if (!(err instanceof DOMException && err.name === 'AbortError')) reportServerUnreachable()
+    throw err
+  }
+  reportServerAnswer(response.status)
+  return response
+}
+
 async function fetchWithRefresh(url: string, options: RequestOptions): Promise<Response> {
   if (!url.startsWith('/auth/')) await waitForSession()
   const sentWith = authBridge?.getAccessToken() ?? null
-  const response = await rawFetch(url, options)
+  const response = await reportingFetch(url, options)
 
   // Story 4.1 — transparent refresh on 401 (`retryAfter401`). Auth
   // endpoints themselves bypass it to avoid recursion.
@@ -971,7 +990,7 @@ async function fetchWithRefresh(url: string, options: RequestOptions): Promise<R
   const isAuthEndpoint =
     url.startsWith('/auth/') || url === '/devices/pair' || url === '/setup' || url === '/setup/options'
   if (response.status === 401 && !isAuthEndpoint && !deviceMode && authBridge) {
-    return retryAfter401(response, sentWith, authBridge, (token) => rawFetch(url, options, token))
+    return retryAfter401(response, sentWith, authBridge, (token) => reportingFetch(url, options, token))
   }
   return response
 }

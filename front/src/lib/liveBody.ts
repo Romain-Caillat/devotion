@@ -16,9 +16,17 @@
  * closed offline, or a socket that died without noticing, the document
  * is mirrored in localStorage (per user, per page) until a REST push is
  * answered (`liveSession.ts` tracks which edits are confirmed).
+ *
+ * platform/work-offline — a copy the server refuses for good (page gone
+ * or no longer accessible, read-only device) is not dropped: its text
+ * becomes a kept version (`offline/kept.ts`). Anything else is kept
+ * locally and retried with backoff.
  */
 import * as Y from 'yjs'
-import { pushLiveState, type ApiError } from './api'
+import { pushLiveState } from './api'
+import { keepVersion, nameOf } from './offline/kept'
+import { classifyRefusal, refusalCode, refusalParams } from './offline/refusal'
+import { emitPendingChanged } from './offline/signal'
 
 export type ContentSaveMode = 'none' | 'queue' | 'live'
 
@@ -32,10 +40,40 @@ export function contentSaveMode(opts: { collab: boolean; readOnly: boolean }): C
 }
 
 const PREFIX = 'devotion:live-doc:'
+/** When each stored copy was first written: `{pageId: ms}` per user. */
+const SINCE_PREFIX = 'devotion:live-doc-since:'
 let liveUser: string | null = null
 
 function keyOf(pageId: string): string | null {
   return liveUser ? `${PREFIX}${liveUser}:${pageId}` : null
+}
+
+function readSince(): Record<string, number> {
+  if (!liveUser) return {}
+  try {
+    return JSON.parse(localStorage.getItem(`${SINCE_PREFIX}${liveUser}`) ?? '{}') as Record<string, number>
+  } catch {
+    return {}
+  }
+}
+
+function writeSince(pageId: string, at: number | null) {
+  if (!liveUser) return
+  const since = readSince()
+  if (at === null) {
+    if (!(pageId in since)) return
+    delete since[pageId]
+  } else {
+    if (pageId in since) return
+    since[pageId] = at
+  }
+  try {
+    const k = `${SINCE_PREFIX}${liveUser}`
+    if (Object.keys(since).length === 0) localStorage.removeItem(k)
+    else localStorage.setItem(k, JSON.stringify(since))
+  } catch {
+    // Only the "since when" of the pending list is lost.
+  }
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -59,10 +97,12 @@ export function storeOfflineState(pageId: string, doc: Y.Doc): void {
   if (!k) return
   try {
     localStorage.setItem(k, toBase64(Y.encodeStateAsUpdate(doc)))
+    writeSince(pageId, Date.now())
   } catch {
     // Quota or blocked storage: the socket still resends on reconnect;
     // only the survive-a-closed-tab guarantee is lost.
   }
+  emitPendingChanged()
 }
 
 export function readOfflineState(pageId: string): Uint8Array | null {
@@ -84,14 +124,71 @@ export function clearOfflineState(pageId: string): void {
   } catch {
     // ignore
   }
+  writeSince(pageId, null)
+  emitPendingChanged()
 }
 
-/** A refusal that will not change on retry: the page is gone, or no
- *  longer writable. Auth expiry, timeouts and rate limits are retried. */
-function isPermanent(err: unknown): boolean {
-  const status = (err as Partial<ApiError> | null)?.status
-  // 413 (too large) is not the page being gone: keep the copy.
-  return typeof status === 'number' && status >= 400 && status < 500 && ![401, 408, 413, 429].includes(status)
+/** 413 (too large) is not the page being gone: keep the copy, retry. */
+const refusal = (err: unknown) => classifyRefusal(err, { alsoRetry: [413] })
+
+type SlateNode = { text: string; [mark: string]: unknown } | { children: SlateNode[]; [k: string]: unknown }
+
+/** The editor's value held by a Yjs state (Plate stores it in the
+ *  `content` XmlText: one embedded XmlText per element, its attributes
+ *  being the element's props; text runs carry their marks). */
+export function stateToValue(update: Uint8Array): SlateNode[] {
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, update)
+  const toNodes = (xt: Y.XmlText): SlateNode[] =>
+    (xt.toDelta() as { insert: unknown; attributes?: Record<string, unknown> }[]).map((op) =>
+      op.insert instanceof Y.XmlText
+        ? { ...op.insert.getAttributes(), children: withText(toNodes(op.insert)) }
+        : { ...(op.attributes ?? {}), text: String(op.insert) },
+    )
+  const withText = (nodes: SlateNode[]) => (nodes.length > 0 ? nodes : [{ text: '' }])
+  const value = toNodes(doc.get('content', Y.XmlText))
+  doc.destroy()
+  return value
+}
+
+/** Keep a refused body as a kept version. True once kept. */
+function keepRefused(pageId: string, update: Uint8Array, err: unknown): boolean {
+  let value: SlateNode[]
+  try {
+    value = stateToValue(update)
+  } catch {
+    return false
+  }
+  return keepVersion({
+    kind: 'body',
+    target: pageId,
+    title: nameOf(pageId),
+    value,
+    code: refusalCode(err),
+    params: refusalParams(err),
+  })
+}
+
+let replayTimer: ReturnType<typeof setTimeout> | null = null
+let replayDelay = 2_000
+const MAX_REPLAY_DELAY = 60_000
+
+/** A copy could not be sent for now: send it again later, backing off. */
+function scheduleReplay() {
+  if (replayTimer || typeof window === 'undefined') return
+  replayTimer = setTimeout(() => {
+    replayTimer = null
+    void replayOfflineStates()
+  }, replayDelay)
+  replayDelay = Math.min(replayDelay * 2, MAX_REPLAY_DELAY)
+}
+
+/** The server answers again: send what waits now. */
+export function replayNow(): void {
+  if (replayTimer) clearTimeout(replayTimer)
+  replayTimer = null
+  replayDelay = 2_000
+  void replayOfflineStates()
 }
 
 /** Browsers refuse `keepalive` bodies past ~64 KB. */
@@ -100,7 +197,8 @@ const KEEPALIVE_LIMIT = 60_000
 /**
  * Have the server store everything `doc` holds. Resolves true once it
  * has; false when it could not be reached (the document is then kept
- * locally and sent later) or refused it for good (nothing is kept).
+ * locally and sent later) or refused it for good (its text becomes a
+ * kept version).
  */
 export async function pushState(
   pageId: string,
@@ -117,8 +215,13 @@ export async function pushState(
     clearOfflineState(pageId)
     return true
   } catch (err) {
-    if (isPermanent(err)) clearOfflineState(pageId)
-    else storeOfflineState(pageId, doc)
+    if (refusal(err) === 'keep' && keepRefused(pageId, update, err)) {
+      clearOfflineState(pageId)
+    } else {
+      storeOfflineState(pageId, doc)
+      // An open editor resends on its own; a closed page needs a replay.
+      if (!livePages.has(pageId)) scheduleReplay()
+    }
     return false
   }
 }
@@ -163,11 +266,36 @@ export async function replayOfflineStates(): Promise<void> {
       try {
         await pushLiveState(pageId, update)
         clearOfflineState(pageId)
+        replayDelay = 2_000
       } catch (err) {
-        if (isPermanent(err)) clearOfflineState(pageId)
+        if (refusal(err) === 'keep' && keepRefused(pageId, update, err)) clearOfflineState(pageId)
+        else scheduleReplay()
       }
     }),
   )
+}
+
+/** Page bodies waiting for the server, with when they were first kept
+ *  here. Pages open in an editor are left out unless `includeOpen`:
+ *  while online, their copy lasts until the editor confirms it even
+ *  though the socket delivers every edit. */
+export function listOfflineStates(opts: { includeOpen?: boolean } = {}): { pageId: string; at: number }[] {
+  if (!liveUser) return []
+  const prefix = `${PREFIX}${liveUser}:`
+  const since = readSince()
+  const out: { pageId: string; at: number }[] = []
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (!k?.startsWith(prefix)) continue
+      const pageId = k.slice(prefix.length)
+      if (!opts.includeOpen && livePages.has(pageId)) continue
+      out.push({ pageId, at: since[pageId] ?? Date.now() })
+    }
+  } catch {
+    // Storage blocked: nothing kept here.
+  }
+  return out
 }
 
 /** True when this device holds page bodies of the signed-in user that
@@ -176,23 +304,17 @@ export async function replayOfflineStates(): Promise<void> {
  *  delivers every edit, and the editor stores it one last time as the
  *  page goes away. */
 export function hasOfflineStates(): boolean {
-  if (!liveUser) return false
-  const prefix = `${PREFIX}${liveUser}:`
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i)
-      if (k?.startsWith(prefix) && !livePages.has(k.slice(prefix.length))) return true
-    }
-  } catch {
-    // Storage blocked: nothing kept here.
-  }
-  return false
+  return listOfflineStates().length > 0
 }
 
 /** Scope the local copies to the signed-in user and send their leftovers. */
 export function setLiveBodyUser(id: string | null): void {
   if (id === liveUser) return
   liveUser = id
+  if (replayTimer) clearTimeout(replayTimer)
+  replayTimer = null
+  replayDelay = 2_000
+  emitPendingChanged()
   if (id) void replayOfflineStates()
 }
 
@@ -200,6 +322,9 @@ export function setLiveBodyUser(id: string | null): void {
 export function resetLiveBodyForTests(): void {
   liveUser = null
   livePages.clear()
+  if (replayTimer) clearTimeout(replayTimer)
+  replayTimer = null
+  replayDelay = 2_000
 }
 
 if (typeof window !== 'undefined') {
