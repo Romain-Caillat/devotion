@@ -1,7 +1,18 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router'
+import type { Value } from 'platejs'
+import { createPlateEditor } from 'platejs/react'
 import { PageView } from './PageView'
+import { DatabaseViewPlugin } from '@/components/editor/plugins/database-view-kit'
+import { LinkedViewPlugin } from '@/components/editor/plugins/linked-view-kit'
+
+/** A headless editor with the caret at the end of its last line. */
+function slashEditor(value: Value) {
+  const editor = createPlateEditor({ plugins: [DatabaseViewPlugin, LinkedViewPlugin], value })
+  editor.tf.select(editor.api.end([value.length - 1])!)
+  return editor
+}
 
 const mockGetPage = vi.fn()
 const mockUpdateBlock = vi.fn()
@@ -235,23 +246,28 @@ describe('PageView', () => {
     const { onPageCreated } = renderPageView()
     await screen.findByDisplayValue('My Test Page')
 
-    const insertNodes = vi.fn()
+    // The slash menu leaves the caret on the (now empty) line it was
+    // typed in, below some text.
+    const editor = slashEditor([
+      { type: 'p', children: [{ text: 'Intro' }] },
+      { type: 'p', children: [{ text: '' }] },
+    ])
 
     await act(async () => {
       window.dispatchEvent(
-        new CustomEvent('devotion:create-database', {
-          detail: { editor: { tf: { insertNodes } } },
-        }),
+        new CustomEvent('devotion:create-database', { detail: { editor } }),
       )
     })
 
     await waitFor(() => {
       expect(mockCreateDatabase).toHaveBeenCalledWith('test-uuid-1')
     })
-    expect(insertNodes).toHaveBeenCalledWith(
-      { type: 'database_view', collectionId: 'collection-1', children: [{ text: '' }] },
-      { select: true },
-    )
+    // The marker takes the place of the empty line — no stray blank
+    // line left above the database (debug report: "a line break I
+    // cannot delete").
+    await waitFor(() => expect(editor.children[1]).toMatchObject({ type: 'database_view', collectionId: 'collection-1' }))
+    expect(editor.children).toHaveLength(2)
+    expect(editor.children[0]).toMatchObject({ children: [{ text: 'Intro' }] })
     expect(onPageCreated).toHaveBeenCalledWith(createdCollection)
   })
   // editor/embed-editable-pages
@@ -259,15 +275,15 @@ describe('PageView', () => {
     mockCreateDatabase.mockResolvedValue({ id: 'collection-2', type: 'collection', properties: {} })
     renderPageView()
     await screen.findByDisplayValue('My Test Page')
-    const insertNodes = vi.fn()
     // The editor of the embedded page answers with its own page.
-    const embeddedEditor = { tf: { insertNodes }, getOption: () => 'embedded-page' }
+    const embeddedEditor = slashEditor([{ type: 'p', children: [{ text: '' }] }])
+    embeddedEditor.setOption(LinkedViewPlugin, 'hostPageId', 'embedded-page')
     await act(async () => {
       window.dispatchEvent(
         new CustomEvent('devotion:create-database', { detail: { editor: embeddedEditor } }),
       )
     })
     await waitFor(() => expect(mockCreateDatabase).toHaveBeenCalledWith('embedded-page'))
-    expect(insertNodes).toHaveBeenCalled()
+    await waitFor(() => expect(embeddedEditor.children[0]).toMatchObject({ type: 'database_view', collectionId: 'collection-2' }))
   })
 })
