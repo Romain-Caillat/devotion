@@ -103,6 +103,22 @@ describe('vaultExchange', () => {
     expect(r.data.block.id).toBe('p2')
   })
 
+  it('never covers a refusal with the kept copy (a revoked wall goes blank)', async () => {
+    const c = client()
+    answer({ block: block('p3') })
+    await c.query(BLOCK, { id: 'p3' }, { requestPolicy: 'network-only' }).toPromise()
+    await vi.waitFor(async () => expect(await vault.list('queries')).toHaveLength(1))
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { code: 'INVALID_DEVICE_TOKEN' } }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    const r = await c.query(BLOCK, { id: 'p3' }, { requestPolicy: 'network-only' }).toPromise()
+    expect(r.data?.block).toBeUndefined()
+    expect(r.error).toBeDefined()
+  })
+
   it('never stores a database marked "never stored", nor its entries', async () => {
     noteBlocks([block('c1', { type: 'collection', properties: { offline: 'never' } }) as Block])
     const c = client()

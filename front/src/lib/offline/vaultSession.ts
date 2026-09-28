@@ -26,6 +26,11 @@ import {
 
 let activeUser: string | null = null
 let generation = 0
+/** A paired wall is on screen: the account's vault and queues stay
+ *  closed (the device owns the slot), the account asked for is
+ *  remembered and opened once the wall goes. */
+let held = false
+let heldUser: string | null = null
 
 type Opener = (userId: string) => Promise<Vault>
 
@@ -42,6 +47,10 @@ async function openOrFallBack(userId: string, open: Opener): Promise<Vault> {
 
 /** Scope the local vault and queues to `userId` (null: nobody). */
 export function activateAccount(userId: string | null, open: Opener = openVault): Promise<Vault | null> {
+  if (held) {
+    heldUser = userId
+    return Promise.resolve(null)
+  }
   if (userId === activeUser) return whenVaultReady()
   activeUser = userId
   const mine = ++generation
@@ -101,8 +110,33 @@ export async function wipeAfterRefusedSession(userId: string, open: Opener = ope
   if (vault) await wipeReadCache(vault)
 }
 
+/**
+ * A paired restricted device takes this tab (platform/work-offline,
+ * wall screens): the account's vault and queues close, so nothing the
+ * wall reads lands in an account's vault and no account queue replays
+ * through the device. The account (the one open now, or the one asked
+ * for meanwhile) comes back on `releaseAccountVault`.
+ */
+export function holdAccountVault(): void {
+  if (held) return
+  const was = activeUser
+  void activateAccount(null)
+  held = true
+  heldUser = was
+}
+
+export function releaseAccountVault(open: Opener = openVault): Promise<Vault | null> {
+  if (!held) return whenVaultReady()
+  held = false
+  const next = heldUser
+  heldUser = null
+  return activateAccount(next, open)
+}
+
 /** Test-only. */
 export function resetVaultSessionForTests(): void {
+  held = false
+  heldUser = null
   activeUser = null
   generation++
   setVaultReady(Promise.resolve(null))

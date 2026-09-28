@@ -1,6 +1,6 @@
 import { Client, cacheExchange, fetchExchange, subscriptionExchange } from 'urql'
 import { createClient as createWSClient } from 'graphql-ws'
-import { currentAccessToken, fetchWithRefreshOn401, waitForSession } from './api'
+import { currentAccessToken, deviceGraphqlFetch, fetchWithRefreshOn401, waitForSession } from './api'
 import { vaultExchange } from './offline/vaultExchange'
 
 // Story 4.4 — guest share-token registry. `<GuestView>` calls
@@ -76,12 +76,17 @@ export const graphqlClient = new Client({
   // The guest surface has no refresh token: a 401 there means the link
   // expired or was revoked, which <GuestView> handles itself.
   fetch: (input, init) =>
-    guestToken || deviceMode ? fetch(input, init) : fetchWithRefreshOn401(input, init),
+    guestToken
+      ? fetch(input, init)
+      : deviceMode
+        ? deviceGraphqlFetch(input, init)
+        : fetchWithRefreshOn401(input, init),
   exchanges: [
     cacheExchange,
     // platform/work-offline — reads kept for, and answered, offline.
-    // Guests and paired walls keep nothing on this device.
-    vaultExchange({ skip: () => !!guestToken || deviceMode }),
+    // Guests keep nothing on this device; a paired wall keeps its own
+    // vault (lib/offline/deviceVault.ts owns the slot meanwhile).
+    vaultExchange({ skip: () => !!guestToken }),
     fetchExchange,
     subscriptionExchange({
       forwardSubscription(request) {

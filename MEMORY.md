@@ -304,6 +304,18 @@ bytes. Three rules follow, each silent when broken:
   pending ones.
 - **Replays ask the server, not the vault** (`fetchPage`, not `getPage`):
   deciding a conflict on a cached block keeps a version for nothing.
+- **A paired wall owns the tab's vault slot** (`deviceVault.ts`,
+  `store.setDeviceSlot`, `vaultSession.holdAccountVault`). While it is
+  on screen, `currentVault()` is the device vault or null, never an
+  account's, and `activateAccount` is only remembered (replayed when
+  the wall goes); the outbox and kept versions run under the device
+  key `device-<id>`. Anything that starts the account outbox must not
+  start it while `deviceSlotActive()`. The device vault's door keeps
+  only its scope (allowed dashboards, their widgets' databases, what
+  sits under them) and refuses any record holding an envelope.
+- **Only `INVALID_DEVICE_TOKEN` wipes a wall's vault**, and a refusal
+  (any status but 502/503/504) is never covered by a kept answer:
+  `vaultExchange` falls back only when the server gave no answer.
 
 ### Semantic index lock order
 

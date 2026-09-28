@@ -139,7 +139,8 @@
   },
   "quickAdd": {
     "placeholder": "Ajouter une entrée…",
-    "failed": "Impossible d'ajouter l'entrée."
+    "failed": "Impossible d'ajouter l'entrée.",
+    "queued": "Entrée ajoutée sur cet écran : elle sera envoyée au retour du réseau."
   },
   "calendar": {
     "noDateColumn": "Cette base n'a pas de colonne de dates.",

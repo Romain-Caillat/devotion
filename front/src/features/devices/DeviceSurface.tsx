@@ -12,6 +12,13 @@ import {
   type DeviceSelf,
 } from '@/lib/api'
 import { forgetPairedDevice, getPairedDevice, rememberPairedDevice } from '@/lib/pairedDevice'
+import {
+  activateDevice,
+  deactivateDevice,
+  deviceSelf,
+  forgetDeviceVault,
+  rememberDeviceSelf,
+} from '@/lib/offline/deviceVault'
 
 /** How often an idle wall checks it still has access, so a revoked
  *  display goes blank without waiting for someone to touch it. */
@@ -36,8 +43,10 @@ export function DeviceDisconnected() {
   )
 }
 
-/** Forget this browser's pairing after a revoke. */
-function forgetDevice() {
+/** Forget this browser's pairing after a revoke: first the wall's
+ *  vault (all of it), then the marker and the device cookie. */
+async function forgetDevice(deviceId: string | null) {
+  if (deviceId) await forgetDeviceVault(deviceId).catch(() => undefined)
   forgetPairedDevice()
   void unpairDevice().catch(() => {})
 }
@@ -47,9 +56,14 @@ function isRevoked(e: unknown): boolean {
 }
 
 /**
- * Wraps a device surface: device mode on, a heartbeat that notices a
- * revoke while the wall sits idle, and the blank "disconnected" screen
- * once it happened.
+ * Wraps a device surface: device mode on, the wall's own vault open
+ * (platform/work-offline: it keeps its dashboards through a network
+ * cut), a heartbeat that notices a revoke while the wall sits idle, and
+ * the blank "disconnected" screen once it happened.
+ *
+ * Children render once the vault is open and the device knows itself
+ * (from the server, or from its last check kept in the vault); `self`
+ * is null only when neither could say.
  */
 function DeviceSession({
   children,
@@ -58,42 +72,68 @@ function DeviceSession({
 }) {
   const [revoked, setRevoked] = useState(false)
   const [self, setSelf] = useState<DeviceSelf | null>(null)
-  // The API client speaks for the device while this is mounted. Set
-  // during the first render and again in a layout effect: the children's
-  // effects (the dashboard fetch) run before a parent's plain effect,
-  // and their very first request must already carry the device mode.
+  const [settled, setSettled] = useState(false)
+  // Read before anything can forget it: a revoke wipes this device's vault.
+  const [deviceId] = useState(() => getPairedDevice()?.id ?? null)
+  // The API client speaks for the device while this is mounted, and the
+  // wall's vault owns the slot. Set during the first render and again
+  // in a layout effect: the children's effects (the dashboard fetch)
+  // run before a parent's plain effect, and their very first request
+  // must already carry the device mode.
   useState(() => {
     setDeviceMode(true, () => setRevoked(true))
+    if (deviceId) void activateDevice(deviceId)
     return null
   })
   useLayoutEffect(() => {
     setDeviceMode(true, () => setRevoked(true))
-    return () => setDeviceMode(false)
-  }, [])
+    if (deviceId) void activateDevice(deviceId)
+    return () => {
+      setDeviceMode(false)
+      deactivateDevice()
+    }
+  }, [deviceId])
 
   useEffect(() => {
     if (revoked) {
-      forgetDevice()
+      void forgetDevice(deviceId)
       return
     }
     let cancelled = false
     const check = () =>
       getDeviceSelf()
-        .then((s) => {
-          if (!cancelled) setSelf(s)
+        .then(async (s) => {
+          if (cancelled) return
+          await rememberDeviceSelf(s)
+          if (cancelled) return
+          setSelf(s)
+          setSettled(true)
         })
         .catch((e) => {
-          if (!cancelled && isRevoked(e)) setRevoked(true)
+          if (cancelled) return
+          if (isRevoked(e)) setRevoked(true)
+          else setSettled(true)
         })
-    void check()
+    void (async () => {
+      // An offline start shows what the wall knew at its last check.
+      if (deviceId) await activateDevice(deviceId).catch(() => null)
+      if (cancelled) return
+      const known = deviceSelf()
+      if (known) {
+        setSelf((s) => s ?? known)
+        setSettled(true)
+      }
+      await check()
+    })()
     const timer = setInterval(() => void check(), HEARTBEAT_MS)
     return () => {
       cancelled = true
       clearInterval(timer)
     }
-  }, [revoked])
+  }, [revoked, deviceId])
 
   if (revoked) return <DeviceDisconnected />
+  if (!settled) return <RouteFallback />
   return <>{children(self)}</>
 }
 
@@ -121,7 +161,12 @@ export function DeviceHome() {
     <DeviceSession>
       {(self) =>
         !self ? (
-          <RouteFallback />
+          // Neither the server nor this device's last check can say.
+          <Centered title={paired.name}>
+            <p className="max-w-md text-sm text-muted-foreground">
+              {t('codes.OFFLINE_UNAVAILABLE', { ns: 'errors' })}
+            </p>
+          </Centered>
         ) : self.dashboards.length === 1 ? (
           <Navigate to={`/wall/${self.dashboards[0].id}`} replace />
         ) : (

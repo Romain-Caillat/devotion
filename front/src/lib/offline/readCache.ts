@@ -129,6 +129,18 @@ export function storagePolicyOf(blockId: string): StoragePolicy {
 
 setStoragePolicyResolver(storagePolicyOf)
 
+/** `blockId` then its ancestors as seen in reads, nearest first (an
+ *  unseen parent ends the line). */
+export function lineageOf(blockId: string): string[] {
+  const out: string[] = []
+  let id: string | null = blockId
+  for (let depth = 0; id && depth < 64; depth++) {
+    out.push(id)
+    id = known.get(id)?.parentId ?? null
+  }
+  return out
+}
+
 /** Learn where blocks sit and which databases say "never stored".
  *  A database seen as "never" for the first time this session has its
  *  records dropped from the vault at once. */

@@ -2,7 +2,9 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Skeleton } from '@/components/ui/skeleton'
+import { toast } from 'sonner'
 import { createEntry, listFilteredCollectionEntries } from '@/lib/api'
+import { deviceCreateEntry, deviceWallActive } from '@/lib/offline/deviceVault'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { emptyViewConfig, type Block, type WidgetLayoutEntry } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
@@ -127,9 +129,15 @@ function ListWidgetBodyImpl({
       // toast → user retypes Enter → DOUBLE INSERT. Letting the sub
       // handle the visual update keeps the create/refetch error
       // surfaces independent.
+      // platform/work-offline — a paired wall keeps what it adds
+      // through a network cut, and sends it once the server is back.
+      if (deviceWallActive()) {
+        if ((await deviceCreateEntry(sourceId, { title })) === 'queued') toast.info(t('quickAdd.queued'))
+        return
+      }
       await createEntry(sourceId, { title })
     },
-    [sourceId],
+    [sourceId, t],
   )
 
   // ---- Soft-deleted source guard ----

@@ -369,8 +369,37 @@ export async function openVault(userId: string): Promise<Vault> {
 
 let current: Vault | null = null
 
-/** The vault of the account signed in (or opened offline) in this tab. */
+/** A paired restricted device (wall screen) owns the slot while it is
+ *  on screen: its own vault, never an account's. `vault` is null until
+ *  the device vault is open (nothing is kept meanwhile). */
+let deviceSlot: { vault: Vault | null; ready: Promise<Vault | null> } | null = null
+
+/** Give the slot to the device vault (`ready`), or back to the
+ *  account (null). */
+export function setDeviceSlot(ready: Promise<Vault | null> | null): void {
+  if (!ready) {
+    deviceSlot = null
+    return
+  }
+  const slot: { vault: Vault | null; ready: Promise<Vault | null> } = { vault: null, ready }
+  deviceSlot = slot
+  void ready.then(
+    (v) => {
+      if (deviceSlot === slot) slot.vault = v
+    },
+    () => undefined,
+  )
+}
+
+/** True while a paired device owns the vault slot of this tab. */
+export function deviceSlotActive(): boolean {
+  return deviceSlot !== null
+}
+
+/** The vault of the account signed in (or opened offline) in this tab,
+ *  or the paired device's while it is on screen. */
 export function currentVault(): Vault | null {
+  if (deviceSlot) return deviceSlot.vault
   return current
 }
 
@@ -382,7 +411,7 @@ let ready: Promise<Vault | null> = Promise.resolve(null)
 
 /** The current account's vault once it is open (null: nobody). */
 export function whenVaultReady(): Promise<Vault | null> {
-  return ready
+  return deviceSlot ? deviceSlot.ready : ready
 }
 
 /** Set by the account activation (`vaultSession.ts`). */
@@ -418,6 +447,11 @@ export async function forgetAccountOnDevice(userId: string): Promise<void> {
     vault.close?.()
     current = null
   }
+  const device = deviceSlot?.vault as (Vault & VaultInternals) | null | undefined
+  if (device?.userId === userId) {
+    device.close?.()
+    deviceSlot = null
+  }
   if (typeof indexedDB === 'undefined') return
   await req(indexedDB.deleteDatabase(`${VAULT_DB_PREFIX}${userId}`))
 }
@@ -425,6 +459,7 @@ export async function forgetAccountOnDevice(userId: string): Promise<void> {
 /** Test-only. */
 export function resetStoreForTests(): void {
   current = null
+  deviceSlot = null
   ready = Promise.resolve(null)
   backend = openIndexedDbVault
   policyResolver = () => 'visited'
