@@ -14,6 +14,9 @@ import { addKept, listKept, resetKeptForTests } from './kept'
 import { listUnsentEdits, queueSave, resetSaveQueueForTests } from '../saveQueue'
 import { readOfflineState, resetLiveBodyForTests } from '../liveBody'
 import { currentVault, memoryVault, openVault, resetStoreForTests, type Vault } from './store'
+import { pendingOps } from './outbox'
+import { purgeLocalReadCache, setPolicy } from './policy'
+import { storagePolicyOf } from './readCache'
 
 function toBase64(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes))
@@ -111,5 +114,34 @@ describe('account activation and the one-time move from localStorage', () => {
     const reopened = await openVault(user)
     expect(await reopened.list('blocks')).toEqual([])
     expect(await reopened.list('outbox')).toHaveLength(1)
+  })
+
+  it('starts the account’s outbox before the vault is ready, and stops it on sign-out', async () => {
+    const vault = memoryVault()
+    await vault.put('outbox', '1', {
+      seq: 1, opId: 'o1', at: new Date().toISOString(), kind: 'trash', target: 'p1', payload: {}, state: 'pending',
+    })
+    await activateAccount('user-1', async () => vault)
+    expect(pendingOps().map((o) => o.target)).toEqual(['p1'])
+    await activateAccount(null)
+    expect(pendingOps()).toEqual([])
+  })
+
+  it('"clear data kept on this device" drops what was read, never what waits', async () => {
+    const vault = memoryVault()
+    await activateAccount('user-1', async () => vault)
+    await vault.put('blocks', 'b1', { block: { id: 'b1' }, cachedAt: 1 })
+    await vault.put('queries', 'q1', { data: {}, cachedAt: 1, blockIds: [] })
+    queueSave({ blockId: 'p1', field: 'title', value: 'waits', base: '""' })
+    await vi.waitFor(async () => expect(await vault.list('outbox')).toHaveLength(1))
+    await purgeLocalReadCache()
+    expect(await vault.list('blocks')).toEqual([])
+    expect(await vault.list('queries')).toEqual([])
+    expect(await vault.list('outbox')).toHaveLength(1)
+  })
+
+  it('a policy saved on this device wins over the copy read earlier', () => {
+    setPolicy('c-saved', 'never', 5)
+    expect(storagePolicyOf('c-saved')).toBe('never')
   })
 })

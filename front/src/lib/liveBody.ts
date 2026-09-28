@@ -159,6 +159,16 @@ export function clearOfflineState(pageId: string): void {
   emitPendingChanged()
 }
 
+/** "Clear data kept on this device": drop every held copy (read for
+ *  offline use). Pending copies wait for the server and stay. */
+export function dropHeldCopies(): void {
+  const map = docs()
+  if (!map) return
+  for (const [pageId, record] of [...map]) {
+    if (!record.pending) writeDoc(pageId, null)
+  }
+}
+
 /** 413 (too large) is not the page being gone: keep the copy, retry. */
 const refusal = (err: unknown) => classifyRefusal(err, { alsoRetry: [413] })
 

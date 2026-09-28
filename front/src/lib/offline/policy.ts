@@ -43,6 +43,12 @@ export function getPolicy(blockId: string): OfflinePolicy {
   return known.get(blockId)?.policy ?? DEFAULT_OFFLINE_POLICY
 }
 
+/** The policy of `blockId` when this device learnt one for it (a
+ *  database read or a policy saved here), else undefined. */
+export function knownPolicy(blockId: string): OfflinePolicy | undefined {
+  return known.get(blockId)?.policy
+}
+
 /** `sighting`: learnt from a read, not set here. A database sighted
  *  for the first time is not a change: its data was stored (or not)
  *  under the policy it already had. Returns whether anything moved. */
