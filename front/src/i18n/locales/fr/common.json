@@ -26,5 +26,9 @@
   },
   "toast": {
     "region": "Notifications"
+  },
+  "appUpdate": {
+    "available": "Nouvelle version disponible",
+    "reload": "Recharger"
   }
 }
