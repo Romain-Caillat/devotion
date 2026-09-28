@@ -250,10 +250,9 @@ navigateur sur ordinateur : « / Vue liée » en français, choix de la
 base, filtre posé sur la vue liée, la base d'origine et ses vues
 restent sans filtre.
 
-**Reste** — Vérification en largeur téléphone (non faite). Un filtre
-ajouté sans valeur est refusé par le serveur, qui affiche sa phrase
-anglaise dans le tableau jusqu'à ce qu'une valeur soit saisie (même
-comportement que dans la base). Invité d'un lien de partage : couvert par la
+**Reste** — Vérification en largeur téléphone (non faite). Le filtre
+ajouté sans valeur n'est plus envoyé au serveur (réglé le 28 septembre
+2026 par `platform/translate-the-interface`). Invité d'un lien de partage : couvert par la
 règle serveur, pas testé de bout en bout. Deux personnes qui collent la
 même vue au même instant dans une page ouverte à deux peuvent laisser
 une copie orpheline (sans effet visible). Retirer le repère d'une vue
@@ -851,6 +850,18 @@ installée, en y ajoutant une YubiKey.
 Mac ; les écrans n'ont pas été vus dans un vrai navigateur ; une vraie
 YubiKey qui rend deux sorties PRF d'une touche.
 
+✅ Livré le 28 septembre 2026 : les trois branches (fondation, écrans
+des champs et fichiers, section « Protection des données ») fusionnées
+dans main ; la migration des copies de clés porte le numéro 039.
+Vérifié au navigateur sur ordinateur, en français : la section
+« Protection des données » s'affiche avec son explication et les deux
+boutons d'activation ; « Protéger ce champ… » s'ouvre au clic droit
+sur le nom d'un champ texte d'une fiche, avec Secret, YubiKey (réservé
+à l'application), la valeur, l'indice et l'avertissement du premier
+champ. 🔴 NON MESURÉ : tout geste réel de passkey (activation,
+déverrouillage, affichage d'un champ masqué, carte, YubiKey de
+secours) — l'automate du navigateur ne sait pas produire le PRF.
+
 **Reste** — Rendre ordinaire une valeur protégée (il faut la
 déchiffrer puis la réécrire). Protéger un fichier déjà joint en clair
 (il faut le renvoyer chiffré et effacer l'ancien). Le lien « Ouvrir dans
@@ -1371,6 +1382,14 @@ en français aux lecteurs d'écran.
   vaut (et l'appareil garde la dernière langue du compte).
 🔴 NON MESURÉ au navigateur : tests automatiques seulement.
 
+✅ Livré le 28 septembre 2026 : fusionné dans main. Vérifié au
+navigateur sur ordinateur, en français : un filtre ajouté sans valeur
+reste dans le panneau sans aucun message du serveur, et disparaît quand
+on ferme le panneau ; la langue passée en anglais dans Réglages revient
+en anglais après rechargement même quand l'appareil disait français, et
+le compte la garde. 🔴 NON MESURÉ : l'import et l'échec de sauvegarde
+au navigateur ; deux appareils réels l'un après l'autre.
+
 **Reste** :
 - mots communs dupliqués dans les espaces des zones, à regrouper dans
   `common` : Aujourd'hui / Hier / Demain, Copier, Terminé, Annuler (une
@@ -1749,6 +1768,13 @@ cellule. Masquer une colonne Kanban depuis son en-tête : la vue s'en
 souvient, et l'entrée « N colonnes masquées » de la barre d'outils les
 réaffiche une à une ou toutes. Vérifié par les tests (serveur et
 interface), pas au navigateur.
+
+✅ Livré le 28 septembre 2026 : fusionné dans main. Vérifié au
+navigateur sur ordinateur : « Supprimer la propriété » depuis le clic
+droit sur l'en-tête, confirmation en français, la colonne disparaît et
+les entrées restent affichées ; une colonne Kanban masquée le reste
+après rechargement (« 1 colonne masquée »), puis se réaffiche depuis la
+barre d'outils. 🔴 NON MESURÉ : largeur téléphone et appui long.
 
 **Reste** — Appui long sur un vrai téléphone iOS et Android, sur chaque
 surface (tap parasite après l'appui sur l'agenda, glisser sous le menu
