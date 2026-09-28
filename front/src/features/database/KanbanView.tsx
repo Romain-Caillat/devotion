@@ -27,6 +27,7 @@ import {
   type ViewConfig,
 } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
+import { keepRefusedCell } from '@/lib/offline/kept'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
 import { layoutErrorMessage } from './layoutErrors'
@@ -420,7 +421,13 @@ export function KanbanView({
           if (mountedRef.current) setEntries(snapshot)
           preDragSnapshots.current.delete(entryId)
         }
-        toast.error(layoutErrorMessage(err, t('kanban.moveFailed')))
+        const kept = keepRefusedCell(err, {
+          entryId,
+          entryTitle: blockTitle(entry, ''),
+          column: groupProperty.name,
+          value: targetValue,
+        })
+        if (!kept) toast.error(layoutErrorMessage(err, t('kanban.moveFailed')))
       })
   }
 

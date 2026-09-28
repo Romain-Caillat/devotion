@@ -22,6 +22,7 @@ import {
 import { resetReadableBlocks } from './readableBlocks'
 import { setSaveQueueUser } from './saveQueue'
 import { setLiveBodyUser } from './liveBody'
+import { setKeptUser } from './offline/kept'
 import { reloadTo } from './pageReload'
 import { currentLanguage, setLanguage } from '@/i18n'
 import { LANGUAGES, type Language } from '@/i18n/config'
@@ -93,6 +94,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // previous session on this browser could not deliver.
   const userId = state.user?.id ?? null
   useEffect(() => {
+    // platform/work-offline — kept versions first: a replay refused for
+    // good lands there.
+    setKeptUser(userId)
     setSaveQueueUser(userId)
     setLiveBodyUser(userId)
     // What one account may read says nothing about the next one.

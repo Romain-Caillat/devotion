@@ -6,6 +6,9 @@ vi.mock('./api', () => ({
   pushLiveState: (...args: unknown[]) => mockPush(...args),
 }))
 
+vi.mock('sonner', () => ({ toast: { warning: vi.fn(), error: vi.fn() } }))
+
+import { listKept, resetKeptForTests, setKeptUser } from './offline/kept'
 import {
   contentSaveMode,
   hasOfflineStates,
@@ -15,6 +18,7 @@ import {
   replayOfflineStates,
   resetLiveBodyForTests,
   setLiveBodyUser,
+  stateToValue,
   storeOfflineState,
 } from './liveBody'
 
@@ -23,6 +27,27 @@ function docWith(text: string): Y.Doc {
   doc.getText('t').insert(0, text)
   return doc
 }
+
+/** A document shaped like Plate's: `content` XmlText, one embedded
+ *  XmlText per block. */
+function plateDoc(text: string): Y.Doc {
+  const doc = new Y.Doc()
+  const p = new Y.XmlText()
+  p.insert(0, text)
+  p.setAttribute('type', 'p')
+  doc.get('content', Y.XmlText).insertEmbed(0, p)
+  return doc
+}
+
+describe('stateToValue', () => {
+  it('reads blocks, text and marks back from a Yjs state', () => {
+    const doc = plateDoc('hello')
+    ;(doc.get('content', Y.XmlText).toDelta()[0].insert as Y.XmlText).format(0, 2, { bold: true })
+    expect(stateToValue(Y.encodeStateAsUpdate(doc))).toEqual([
+      { type: 'p', children: [{ text: 'he', bold: true }, { text: 'llo' }] },
+    ])
+  })
+})
 
 function textOf(update: Uint8Array): string {
   const doc = new Y.Doc()
@@ -49,7 +74,9 @@ describe('offline copies of live documents', () => {
     mockPush.mockReset()
     resetLiveBodyForTests()
     mockPush.mockResolvedValue(undefined)
+    resetKeptForTests()
     setLiveBodyUser('user-1')
+    setKeptUser('user-1')
   })
 
   it('are kept per user', () => {
@@ -74,11 +101,38 @@ describe('offline copies of live documents', () => {
     expect(textOf(readOfflineState('p1')!)).toBe('offline')
   })
 
-  it('are dropped when the page is gone for good', async () => {
+  it('become a kept version, with their text, when the page is gone for good', async () => {
+    storeOfflineState('p1', docWith('x'))
+    mockPush.mockRejectedValue(Object.assign(new Error('gone'), { status: 404, code: 'NOT_FOUND' }))
+    expect(await pushState('p1', plateDoc('lost words'))).toBe(false)
+    expect(readOfflineState('p1')).toBeNull()
+    expect(listKept()).toMatchObject([
+      { kind: 'body', target: 'p1', code: 'NOT_FOUND', value: [{ type: 'p', children: [{ text: 'lost words' }] }] },
+    ])
+  })
+
+  it('stay stored, and are not kept, when the server errors (retried later)', async () => {
+    vi.useFakeTimers()
+    try {
+      storeOfflineState('p1', docWith('x'))
+      mockPush.mockRejectedValueOnce(Object.assign(new Error('down'), { status: 503 }))
+      await replayOfflineStates()
+      expect(readOfflineState('p1')).not.toBeNull()
+      expect(listKept()).toEqual([])
+      await vi.runOnlyPendingTimersAsync()
+      expect(mockPush).toHaveBeenCalledTimes(2)
+      expect(readOfflineState('p1')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stay stored when the page cannot be kept either (no account)', async () => {
+    setKeptUser(null)
     storeOfflineState('p1', docWith('x'))
     mockPush.mockRejectedValue(Object.assign(new Error('gone'), { status: 404 }))
-    expect(await pushState('p1', docWith('x'))).toBe(false)
-    expect(readOfflineState('p1')).toBeNull()
+    await replayOfflineStates()
+    expect(readOfflineState('p1')).not.toBeNull()
   })
 
   it('are kept, not sent, when too big for a closing tab', async () => {

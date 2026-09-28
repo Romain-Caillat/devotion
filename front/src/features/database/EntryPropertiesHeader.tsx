@@ -12,6 +12,7 @@ import {
   type Property,
 } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
+import { keepRefusedCell } from '@/lib/offline/kept'
 import { databaseErrorText } from './errorText'
 import { semanticTagLabel } from './labels'
 import { CellRenderer } from './cells'
@@ -93,7 +94,14 @@ export function EntryPropertiesHeader({
       })
       onEntryUpdated(updated)
     } catch (err) {
-      toast.error(databaseErrorText(err, t('entryProperties.updateFailed')))
+      // platform/work-offline — refused for good: the value is kept.
+      const kept = keepRefusedCell(err, {
+        entryId: entry.id,
+        entryTitle: blockTitle(entry, ''),
+        column: propertyName,
+        value,
+      })
+      if (!kept) toast.error(databaseErrorText(err, t('entryProperties.updateFailed')))
     }
   }
 

@@ -27,6 +27,7 @@ import {
   type ViewConfig,
 } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
+import { keepRefusedCell } from '@/lib/offline/kept'
 import { layoutErrorMessage } from './layoutErrors'
 import { Skeleton } from '@/components/ui/skeleton'
 import { parseSchema, rollupSourceIds } from './schema'
@@ -488,7 +489,13 @@ export function TimelineView({
       markOptimistic(entryId, false)
       const entryTitle = blockTitle(entry, t('common:untitled'))
       setAnnouncement(t('timeline.moveCancelled', { title: entryTitle }))
-      toast.error(layoutErrorMessage(err, t('shared.rescheduleFailed')))
+      const kept = keepRefusedCell(err, {
+        entryId,
+        entryTitle: blockTitle(entry, ''),
+        column: dateAxisProperty.name,
+        value: newIso,
+      })
+      if (!kept) toast.error(layoutErrorMessage(err, t('shared.rescheduleFailed')))
     }
   }
 

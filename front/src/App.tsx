@@ -25,7 +25,11 @@ import {
   movePage,
 } from '@/lib/api'
 import { blockRoutePath, findHomeDashboard, type Block } from '@/lib/types'
-import { blockKind } from '@/lib/utils'
+import { blockKind, blockTitle } from '@/lib/utils'
+import { setBlockResolver } from '@/lib/offline/kept'
+import { emitPendingChanged } from '@/lib/offline/signal'
+import { OfflineBanner } from '@/features/offline/OfflineBanner'
+import { OfflineStatus } from '@/features/offline/OfflineStatus'
 import { apiErrorText } from '@/lib/errorMessages'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
@@ -126,6 +130,21 @@ function Layout() {
   const { favorites, toggleFavorite, isFavorite, removeFavorite } = useFavorites(user?.id ?? null)
   const { recent, track: trackRecent } = useRecentPages(user?.id ?? null)
   const homeDashboard = findHomeDashboard(pages, user?.id)
+
+  // platform/work-offline — kept versions and the pending list name a
+  // page from the tree. Names seen are remembered for the session: a
+  // page refused because it went to the trash has left the tree by then.
+  const seenBlocks = useRef(new Map<string, { name: string; path: string }>())
+  useEffect(() => {
+    for (const p of pages) {
+      seenBlocks.current.set(p.id, { name: blockTitle(p, ''), path: blockRoutePath(p) })
+    }
+    emitPendingChanged()
+  }, [pages])
+  useEffect(() => {
+    setBlockResolver((id) => seenBlocks.current.get(id))
+    return () => setBlockResolver(null)
+  }, [])
 
   // Track recent on active page change
   useEffect(() => {
@@ -554,6 +573,9 @@ function Layout() {
           <>
             {/* platform/gather-settings — the sidebar keeps pages; the
                 backup state only shows up here when something is wrong. */}
+            {/* platform/work-offline — what waits for the server, and
+                what it refused for good ("À récupérer"). */}
+            <OfflineStatus onNavigate={closeDrawer} />
             <BackupStatusIndicator onlyProblems />
             <DebugButton onStart={closeDrawer} />
           </>
@@ -603,6 +625,7 @@ function Layout() {
       {/* access/enforce-encryption-tiers — shown only while protected
           fields are open on this device. */}
       <LockIndicator />
+      <OfflineBanner bottom={isMobile ? `calc(${MOBILE_NAV_INSET} + 0.5rem)` : undefined} />
       {/* Every route renders inside this column. It is a row flex, like the
           shell was before it, so each view still stretches to the full
           height and keeps its own scroll area. On a phone it stops above

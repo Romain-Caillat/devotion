@@ -12,11 +12,18 @@
  * - Replay is guarded by the value the edit started from (`base`): if
  *   the server moved on in the meantime, nothing is overwritten and the
  *   user is offered to restore their version instead.
+ * - platform/work-offline — nothing is dropped: an edit the server
+ *   refuses for good (page gone or no longer accessible, invalid,
+ *   read-only device) becomes a kept version (`offline/kept.ts`);
+ *   anything else is retried with backoff.
  */
 import { toast } from 'sonner'
 import { i18n } from '@/i18n'
-import { getPage, updateBlock, type ApiError } from './api'
+import { getPage, updateBlock } from './api'
 import type { Block } from './types'
+import { addKept, keepVersion, nameOf, removeKept, type KeptKind } from './offline/kept'
+import { classifyRefusal, refusalCode, refusalParams } from './offline/refusal'
+import { emitPendingChanged } from './offline/signal'
 
 export type SaveField = 'title' | 'content'
 export type SaveState = 'idle' | 'saving' | 'saved' | 'retrying' | 'error'
@@ -34,7 +41,8 @@ interface QueueOptions {
   delay?: number
   /** Called with the server's copy once this block + field is saved. */
   onSaved?: (block: Block, sentValue: unknown) => void
-  /** Called when the server refuses the edit for good (4xx). */
+  /** Called when the server refuses the edit for good (4xx); the edit
+   *  itself is kept as a kept version, never dropped. */
   onRejected?: (error: unknown) => void
 }
 
@@ -116,7 +124,9 @@ function persist() {
   if (!k) return
   const stored = readStored()
   for (const key of Object.keys(stored)) {
-    if (!pending.has(key) && !inflight.has(key) && !awaitingReplay.has(key)) delete stored[key]
+    if (!pending.has(key) && !inflight.has(key) && !awaitingReplay.has(key) && !heldForReplay.has(key)) {
+      delete stored[key]
+    }
   }
   for (const { edit } of inflight.values()) stored[keyOf(edit.blockId, edit.field)] = edit
   for (const [key, edit] of pending) stored[key] = edit
@@ -127,16 +137,27 @@ function persist() {
     // Quota exceeded or storage blocked: the in-memory queue still
     // retries, only the survive-a-closed-tab guarantee is lost.
   }
+  emitPendingChanged()
 }
 
 /** Keys read from storage whose replay has not settled yet. */
 const awaitingReplay = new Set<Key>()
+/** Stored keys whose replay failed for now: their copy stays until a
+ *  later replay settles them. */
+const heldForReplay = new Set<Key>()
 
-/** A 4xx the server will keep giving (validation, gone, forbidden).
- *  Auth expiry, timeouts and rate limits are worth retrying. */
-function isPermanent(err: unknown): boolean {
-  const status = (err as Partial<ApiError> | null)?.status
-  return typeof status === 'number' && status >= 400 && status < 500 && ![401, 408, 429].includes(status)
+const keptKind = (field: SaveField): KeptKind => (field === 'title' ? 'title' : 'body')
+
+/** Turn an edit the server refused for good into a kept version. */
+function keepRefused(edit: PendingEdit, err: unknown, name?: string): boolean {
+  return keepVersion({
+    kind: keptKind(edit.field),
+    target: edit.blockId,
+    title: name ?? nameOf(edit.blockId),
+    value: edit.value,
+    code: refusalCode(err),
+    params: refusalParams(err),
+  })
 }
 
 function scheduleRetry() {
@@ -144,6 +165,7 @@ function scheduleRetry() {
   retryTimer = setTimeout(() => {
     retryTimer = null
     void flushAll()
+    if (heldForReplay.size > 0) void replayStored()
   }, retryDelay)
   retryDelay = Math.min(retryDelay * 2, MAX_RETRY_DELAY)
 }
@@ -224,12 +246,10 @@ async function send(key: Key, edit: PendingEdit, keepalive: boolean): Promise<vo
   } catch (err) {
     if (startedFor !== generation) return
     inflight.delete(key)
-    if (isPermanent(err)) {
+    if (classifyRefusal(err) === 'keep' && keepRefused(edit, err)) {
       rejected = true
       persist()
-      const onRejected = callbacks.get(key)?.onRejected
-      if (onRejected) onRejected(err)
-      else toast.error(i18n.t('errors:save.failed'), { duration: Infinity })
+      callbacks.get(key)?.onRejected?.(err)
     } else {
       // Offline or server down: keep it (locally too) and try again.
       const newer = pending.get(key)
@@ -258,6 +278,24 @@ export function hasUnsavedEdits(): boolean {
   return pending.size > 0 || inflight.size > 0
 }
 
+/** What waits for the server, one line per page + field, with the
+ *  time of its latest edit. */
+export function listUnsentEdits(): { blockId: string; field: SaveField; at: number }[] {
+  const all = new Map<Key, PendingEdit>(Object.entries(readStored()))
+  for (const { edit } of inflight.values()) all.set(keyOf(edit.blockId, edit.field), edit)
+  for (const [key, edit] of pending) all.set(key, edit)
+  return [...all.values()].map(({ blockId, field, at }) => ({ blockId, field, at }))
+}
+
+/** The server answers again: stop waiting for the next backoff step. */
+export function retryNow(): void {
+  if (retryTimer) clearTimeout(retryTimer)
+  retryTimer = null
+  retryDelay = 2_000
+  void flushAll()
+  void replayStored()
+}
+
 /** Edits of the signed-in account the server does not have yet: in
  *  memory, or kept on this device from an earlier session. */
 export function hasUnsentEdits(): boolean {
@@ -275,6 +313,7 @@ export async function replayStored(): Promise<void> {
     Object.entries(stored).map(async ([key, edit]) => {
       if (pending.has(key) || inflight.has(key) || awaitingReplay.has(key)) return
       awaitingReplay.add(key)
+      heldForReplay.delete(key)
       try {
         const block = await getPage(edit.blockId)
         const current = serializeField(edit.field, block.properties[edit.field])
@@ -287,23 +326,44 @@ export async function replayStored(): Promise<void> {
           queueSave(edit, { delay: 0 })
           return
         }
-        persist()
         const name = typeof block.properties.title === 'string' && block.properties.title
+        // The server moved on: this device's version is kept, so that
+        // closing the notice never loses it.
+        const kept = addKept({
+          kind: keptKind(edit.field),
+          target: edit.blockId,
+          title: name || '',
+          value: edit.value,
+          code: 'CONFLICT',
+        })
+        if (!kept) {
+          heldForReplay.add(key)
+          return
+        }
+        persist()
         toast.warning(
           i18n.t('errors:save.conflict', { name: name || i18n.t('common:untitled') }),
           {
             duration: Infinity,
             action: {
               label: i18n.t('errors:save.restoreMine'),
-              onClick: () => queueSave({ ...edit, base: current }, { delay: 0 }),
+              onClick: () => {
+                removeKept(kept.id)
+                queueSave({ ...edit, base: current }, { delay: 0 })
+              },
             },
           },
         )
       } catch (err) {
         awaitingReplay.delete(key)
-        // Gone for good (deleted, no access): nothing left to save into.
-        if (isPermanent(err)) persist()
-        // Otherwise keep it stored; the next `online` event retries.
+        // Gone for good (deleted, no access): kept for the person to
+        // recover. Otherwise it stays stored; the next `online` event
+        // or the server's return retries.
+        if (classifyRefusal(err) === 'keep' && keepRefused(edit, err)) persist()
+        else {
+          heldForReplay.add(key)
+          scheduleRetry()
+        }
       }
     }),
   )
@@ -330,6 +390,7 @@ function forgetInMemory() {
   inflight.clear()
   callbacks.clear()
   awaitingReplay.clear()
+  heldForReplay.clear()
   if (retryTimer) clearTimeout(retryTimer)
   retryTimer = null
   retryDelay = 2_000
@@ -337,6 +398,7 @@ function forgetInMemory() {
   rejected = false
   lastSavedAt = null
   notify()
+  emitPendingChanged()
 }
 
 export function subscribeSaveState(listener: () => void): () => void {

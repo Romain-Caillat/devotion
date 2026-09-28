@@ -66,5 +66,50 @@
       "signOut": "Sign out anyway",
       "switch": "Switch account anyway"
     }
+  },
+  "offline": {
+    "banner": {
+      "offline": "Offline: your changes stay on this device and will be sent when the network returns.",
+      "unreachable": "Server unreachable: your changes stay on this device and will be sent as soon as it answers."
+    },
+    "kind": {
+      "title": "Title",
+      "body": "Page text",
+      "cell": "Column “{{column}}”"
+    },
+    "pending": {
+      "button_one": "{{count}} change waiting",
+      "button_other": "{{count}} changes waiting",
+      "title": "Waiting to be sent",
+      "hint": "These changes are on this device and will be sent as soon as the server answers.",
+      "line": "{{what}}, changed {{when}}"
+    },
+    "kept": {
+      "button_one": "{{count}} to recover",
+      "button_other": "{{count}} to recover",
+      "title": "To recover",
+      "description": "Changes the server did not accept. Nothing is lost: copy them, re-create them or abandon them. They stay here for 30 days.",
+      "toast": "Change to “{{name}}” kept",
+      "toastHint": "The server refused it: find it in “To recover”.",
+      "show": "Show",
+      "line": "{{what}}, kept {{when}}",
+      "reason": {
+        "notFound": "Not found or no longer accessible",
+        "conflict": "The page changed elsewhere in the meantime",
+        "other": "Refused by the server"
+      },
+      "protected": "Protected value: it cannot be copied from here.",
+      "emptyValue": "(empty)",
+      "copy": "Copy",
+      "copied": "Copied to the clipboard",
+      "copyFailed": "Could not copy",
+      "recreate": "Re-create in a new page",
+      "recoveredTitle": "{{name}} (recovered)",
+      "recreated": "New page created with your version",
+      "recreateFailed": "The page could not be created. Try again when the server answers.",
+      "openEntry": "Open the entry",
+      "entryGone": "This entry is not found or no longer accessible.",
+      "abandon": "Abandon"
+    }
   }
 }
