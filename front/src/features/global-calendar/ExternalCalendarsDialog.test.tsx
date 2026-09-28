@@ -68,7 +68,7 @@ describe('ExternalCalendarsDialog', () => {
   it('tells why an address was refused', async () => {
     vi.mocked(listExternalCalendars).mockResolvedValue([])
     // A validation refusal with no translated text: the server's
-    // sentence says why, and is shown as is.
+    // English sentence stays in the logs, the toast says it failed.
     vi.mocked(createExternalCalendar).mockRejectedValue(
       new ApiError(
         'Could not read this calendar: The address did not return a calendar',
@@ -82,7 +82,7 @@ describe('ExternalCalendarsDialog', () => {
     fireEvent.change(screen.getByLabelText('Calendar name'), { target: { value: 'Oops' } })
     fireEvent.change(screen.getByLabelText('Calendar address'), { target: { value: 'https://example.com' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add calendar' }))
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/did not return a calendar/)))
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('Could not add this calendar'))
     expect(screen.getByText('No external calendar yet.')).toBeInTheDocument()
   })
 

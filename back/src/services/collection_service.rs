@@ -212,9 +212,11 @@ pub async fn add_property_as(
             .map_err(|e| AppError::internal("Collection schema is malformed", e))?;
 
         if schema.len() >= MAX_SCHEMA_COLUMNS {
-            return Err(AppError::ValidationError(format!(
-                "Schema is at the maximum of {MAX_SCHEMA_COLUMNS} columns"
-            )));
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_TOO_MANY_COLUMNS",
+                format!("Schema is at the maximum of {MAX_SCHEMA_COLUMNS} columns"),
+            )
+            .with("max", MAX_SCHEMA_COLUMNS));
         }
 
         // Unicode-aware case-insensitive duplicate check. Aligns with the
@@ -222,8 +224,9 @@ pub async fn add_property_as(
         // "título" are detected as duplicates on both sides.
         let new_lower = new_property.name.to_lowercase();
         if schema.iter().any(|p| p.name.to_lowercase() == new_lower) {
-            return Err(AppError::ValidationError(
-                "Property name already exists".to_string(),
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_PROPERTY_NAME_TAKEN",
+                "Property name already exists",
             ));
         }
 
@@ -461,11 +464,15 @@ pub async fn update_property_options(
             .iter()
             .any(|(id, lower)| *id != renaming_id && lower == &new_lower);
         if conflicts_with_peer {
-            return Err(AppError::ValidationError(format!(
-                "Option rename collision (#{}): renaming '{old_name}' to '{new_name}' \
-                 would conflict with another option of the same name",
-                idx + 1
-            )));
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_OPTION_NAME_TAKEN",
+                format!(
+                    "Option rename collision (#{}): renaming '{old_name}' to '{new_name}' \
+                     would conflict with another option of the same name",
+                    idx + 1
+                ),
+            )
+            .with("name", new_name.to_string()));
         }
     }
 
@@ -571,8 +578,9 @@ pub async fn delete_property(
             ))
         })?;
     if idx == 0 {
-        return Err(AppError::ValidationError(
-            "The title column cannot be deleted".to_string(),
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TITLE_COLUMN_UNDELETABLE",
+            "The title column cannot be deleted",
         ));
     }
     let removed = schema.remove(idx);
@@ -607,9 +615,11 @@ fn validate_option_list(
     new_options: &[SelectOption],
 ) -> Result<Vec<SelectOption>, AppError> {
     if new_options.len() > MAX_SELECT_OPTIONS {
-        return Err(AppError::ValidationError(format!(
-            "Too many options (max {MAX_SELECT_OPTIONS})"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TOO_MANY_OPTIONS",
+            format!("Too many options (max {MAX_SELECT_OPTIONS})"),
+        )
+        .with("max", MAX_SELECT_OPTIONS));
     }
 
     let mut errors: Vec<String> = Vec::new();
@@ -1145,14 +1155,17 @@ fn validate_new_property(
 ) -> Result<Property, AppError> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
-        return Err(AppError::ValidationError(
-            "Property name cannot be empty".to_string(),
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_EMPTY",
+            "Property name cannot be empty",
         ));
     }
     if trimmed.chars().count() > MAX_PROPERTY_NAME_LEN {
-        return Err(AppError::ValidationError(format!(
-            "Property name exceeds {MAX_PROPERTY_NAME_LEN} characters"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_TOO_LONG",
+            format!("Property name exceeds {MAX_PROPERTY_NAME_LEN} characters"),
+        )
+        .with("max", MAX_PROPERTY_NAME_LEN));
     }
     // Reject NUL bytes and ASCII control characters (except tab/newline,
     // which a user might paste accidentally — strip them at a higher layer
@@ -1162,8 +1175,9 @@ fn validate_new_property(
         .bytes()
         .any(|b| b == 0 || (b < 0x20 && b != b'\t' && b != b'\n'))
     {
-        return Err(AppError::ValidationError(
-            "Property name contains invalid control characters".to_string(),
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_CONTROL_CHARS",
+            "Property name contains invalid control characters",
         ));
     }
 
@@ -1297,20 +1311,23 @@ mod tests {
     #[test]
     fn validate_rejects_empty_name() {
         let err = validate("", "text").unwrap_err();
-        assert!(matches!(err, AppError::ValidationError(msg) if msg.contains("empty")));
+        assert!(matches!(err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_NAME_EMPTY"));
     }
 
     #[test]
     fn validate_rejects_whitespace_only_name() {
         let err = validate("   ", "text").unwrap_err();
-        assert!(matches!(err, AppError::ValidationError(msg) if msg.contains("empty")));
+        assert!(matches!(err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_NAME_EMPTY"));
     }
 
     #[test]
     fn validate_rejects_too_long_name() {
         let long = "x".repeat(129);
         let err = validate(&long, "text").unwrap_err();
-        assert!(matches!(err, AppError::ValidationError(msg) if msg.contains("exceeds")));
+        assert!(matches!(
+            err,
+            AppError::Refused(r) if r.code == "VALIDATION_ERROR_NAME_TOO_LONG" && r.params["max"] == 128
+        ));
     }
 
     #[test]
@@ -1322,17 +1339,17 @@ mod tests {
     #[test]
     fn validate_rejects_nul_bytes() {
         let err = validate("Foo\0Bar", "text").unwrap_err();
-        assert!(matches!(err, AppError::ValidationError(msg) if msg.contains("invalid control")));
+        assert!(matches!(err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_NAME_CONTROL_CHARS"));
     }
 
     #[test]
     fn validate_rejects_ascii_control_chars() {
         // Carriage return should be rejected.
         let err = validate("Foo\rBar", "text").unwrap_err();
-        assert!(matches!(err, AppError::ValidationError(_)));
+        assert!(matches!(err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_NAME_CONTROL_CHARS"));
         // Bell character.
         let err = validate("Foo\x07Bar", "text").unwrap_err();
-        assert!(matches!(err, AppError::ValidationError(_)));
+        assert!(matches!(err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_NAME_CONTROL_CHARS"));
     }
 
     #[test]
@@ -2265,8 +2282,9 @@ pub async fn set_property_protection(
         .position(|p| p.name.to_lowercase() == lower)
         .ok_or_else(|| AppError::NotFound(format!("Property '{property_name}' not found")))?;
     if level.is_some() && !schema[idx].property_type.is_protectable() {
-        return Err(AppError::ValidationError(
-            "Only text, number and date columns can be protected".into(),
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_PROTECT_TYPE",
+            "Only text, number and date columns can be protected",
         ));
     }
     if schema[idx].protection == level {

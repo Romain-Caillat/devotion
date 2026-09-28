@@ -136,9 +136,11 @@ fn clean_name(name: &str) -> Result<String, AppError> {
         return Err(AppError::ValidationError("Device name must not be empty".into()));
     }
     if name.chars().count() > MAX_NAME_CHARS {
-        return Err(AppError::ValidationError(format!(
-            "Device name is too long (max {MAX_NAME_CHARS} characters)"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_TOO_LONG",
+            format!("Device name is too long (max {MAX_NAME_CHARS} characters)"),
+        )
+        .with("max", MAX_NAME_CHARS));
     }
     Ok(name.to_string())
 }
@@ -229,9 +231,11 @@ pub async fn validate_new_device(
                 ));
             }
             if databases.len() + dashboards.len() > MAX_ALLOWLIST {
-                return Err(AppError::ValidationError(format!(
-                    "A device allowlist holds at most {MAX_ALLOWLIST} items"
-                )));
+                return Err(AppError::refused(
+                    "VALIDATION_ERROR_ALLOWLIST_TOO_LONG",
+                    format!("A device allowlist holds at most {MAX_ALLOWLIST} items"),
+                )
+                .with("max", MAX_ALLOWLIST));
             }
             if !actions.is_empty() && databases.is_empty() {
                 return Err(AppError::ValidationError(

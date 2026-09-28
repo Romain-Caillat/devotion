@@ -76,16 +76,9 @@ export function computedErrorText(value: unknown): string | null {
 
 /**
  * The text to show for a failed request: the translated text for its
- * code when one is known; else, for a validation refusal the interface
- * has no text for yet, the server's own sentence (it names the reason,
- * such as a size limit or a page that cannot be copied); else
- * `fallback`, already translated by the caller.
+ * code when one is known, else `fallback`, already translated by the
+ * caller. The server's English sentence is never shown: it is for logs.
  */
 export function apiErrorText(err: unknown, fallback: string, ns?: Namespace): string {
-  const known = apiErrorMessage(err, ns)
-  if (known) return known
-  if (err instanceof ApiError && err.code.startsWith('VALIDATION_ERROR') && err.message) {
-    return err.message
-  }
-  return fallback
+  return apiErrorMessage(err, ns) ?? fallback
 }

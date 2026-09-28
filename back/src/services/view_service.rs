@@ -85,14 +85,17 @@ fn normalize_view_name(raw: &str) -> Result<String, AppError> {
         return Err(AppError::ValidationError("View name cannot be empty".into()));
     }
     if name.chars().any(char::is_control) {
-        return Err(AppError::ValidationError(
-            "View name cannot contain control characters".into(),
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_CONTROL_CHARS",
+            "View name cannot contain control characters",
         ));
     }
     if name.chars().count() > MAX_VIEW_NAME_CHARS {
-        return Err(AppError::ValidationError(format!(
-            "View name exceeds {MAX_VIEW_NAME_CHARS} characters"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_TOO_LONG",
+            format!("View name exceeds {MAX_VIEW_NAME_CHARS} characters"),
+        )
+        .with("max", MAX_VIEW_NAME_CHARS));
     }
     Ok(name.to_string())
 }
@@ -117,9 +120,11 @@ fn inherited_tier(parent: &BlockRow) -> i16 {
 
 fn check_room(existing: usize) -> Result<(), AppError> {
     if existing >= MAX_VIEWS_PER_COLLECTION {
-        return Err(AppError::ValidationError(format!(
-            "A database holds at most {MAX_VIEWS_PER_COLLECTION} views"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TOO_MANY_VIEWS",
+            format!("A database holds at most {MAX_VIEWS_PER_COLLECTION} views"),
+        )
+        .with("max", MAX_VIEWS_PER_COLLECTION));
     }
     Ok(())
 }
@@ -297,9 +302,11 @@ pub async fn reorder_views(
     ordered: &[Uuid],
 ) -> Result<Vec<BlockRow>, AppError> {
     if ordered.len() > MAX_VIEWS_PER_COLLECTION {
-        return Err(AppError::ValidationError(format!(
-            "A database holds at most {MAX_VIEWS_PER_COLLECTION} views"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TOO_MANY_VIEWS",
+            format!("A database holds at most {MAX_VIEWS_PER_COLLECTION} views"),
+        )
+        .with("max", MAX_VIEWS_PER_COLLECTION));
     }
     let mut tx = pool.begin().await?;
     blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
@@ -330,8 +337,9 @@ pub async fn delete_view(pool: &PgPool, view_id: Uuid) -> Result<(), AppError> {
         return Err(AppError::NotFound(format!("Block {view_id} not found")));
     }
     if views.len() <= 1 {
-        return Err(AppError::ValidationError(
-            "A database must keep at least one view".into(),
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_LAST_VIEW",
+            "A database must keep at least one view",
         ));
     }
     blocks::soft_delete_leaf_in_tx(&mut tx, view_id).await?;

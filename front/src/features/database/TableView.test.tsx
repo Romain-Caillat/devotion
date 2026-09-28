@@ -405,11 +405,9 @@ describe('TableView', () => {
     fireEvent.change(titleInput, { target: { value: 'Bad' } })
     fireEvent.keyDown(titleInput, { key: 'Enter' })
 
-    await waitFor(() =>
-      expect(
-        screen.getByText(/Invalid value for 'Amount': not finite/),
-      ).toBeInTheDocument(),
-    )
+    // The server's English reason is for logs: the row says it in the reader's words.
+    await waitFor(() => expect(screen.getByText('Failed to create entry')).toBeInTheDocument())
+    expect(screen.queryByText(/not finite/)).not.toBeInTheDocument()
   })
 
   // ---------------------------------------------------------------------

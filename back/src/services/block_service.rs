@@ -271,9 +271,11 @@ fn validate_field_values(obj: &PropMap) -> Result<(), AppError> {
             .as_str()
             .ok_or_else(|| AppError::ValidationError("title must be a string".into()))?;
         if title_str.chars().count() > 512 {
-            return Err(AppError::ValidationError(
-                "Title exceeds 512 characters".into(),
-            ));
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_TITLE_TOO_LONG",
+                "Title exceeds 512 characters",
+            )
+            .with("max", 512));
         }
     }
     if let Some(rt) = obj.get("rich_text")
@@ -1079,9 +1081,11 @@ pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, A
         return Ok(Vec::new());
     }
     if trimmed.len() > 256 {
-        return Err(AppError::ValidationError(
-            "Search query too long (max 256 chars)".into(),
-        ));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_SEARCH_TOO_LONG",
+            "Search query too long (max 256 chars)",
+        )
+        .with("max", 256));
     }
     blocks::search_pages(pool, trimmed).await
 }
@@ -1207,8 +1211,9 @@ pub async fn move_page(
     }
     if let Some(parent_id) = new_parent_id {
         if parent_id == page_id {
-            return Err(AppError::ValidationError(
-                "Cannot move a page under itself".into(),
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_MOVE_CYCLE",
+                "Cannot move a page under itself",
             ));
         }
         let parent = blocks::get_block(pool, parent_id).await?;
@@ -1222,8 +1227,9 @@ pub async fn move_page(
         // `parent_id` is a descendant of `page_id`, moving `page_id` under
         // `parent_id` would create a cycle.
         if blocks::is_descendant(pool, page_id, parent_id).await? {
-            return Err(AppError::ValidationError(
-                "Cannot create circular page hierarchy".into(),
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_MOVE_CYCLE",
+                "Cannot create circular page hierarchy",
             ));
         }
     }

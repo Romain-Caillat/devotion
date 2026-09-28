@@ -257,9 +257,11 @@ fn clean_name(name: &str) -> Result<String, AppError> {
         return Err(AppError::ValidationError("Passkey name must not be empty".into()));
     }
     if name.chars().count() > MAX_NAME_CHARS {
-        return Err(AppError::ValidationError(format!(
-            "Passkey name is too long (max {MAX_NAME_CHARS} characters)"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_TOO_LONG",
+            format!("Passkey name is too long (max {MAX_NAME_CHARS} characters)"),
+        )
+        .with("max", MAX_NAME_CHARS));
     }
     Ok(name.to_string())
 }

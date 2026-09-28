@@ -173,18 +173,16 @@ describe('PropertyEditor', () => {
     expect(addProperty).not.toHaveBeenCalled()
   })
 
-  it("shows the server's validation message inline on rejection", async () => {
+  it("shows the server's refusal inline, in the reader's words", async () => {
     vi.mocked(addProperty).mockRejectedValueOnce(
-      new ApiError('Property type formula is not yet supported', 'VALIDATION_ERROR', undefined, 400),
+      new ApiError('Property name already exists', 'VALIDATION_ERROR_PROPERTY_NAME_TAKEN', undefined, 400),
     )
     renderEditor()
     fireEvent.click(screen.getByRole('button', { name: 'Add property' }))
     const nameInput = await screen.findByPlaceholderText('Property name')
     fireEvent.change(nameInput, { target: { value: 'Estimate' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /not yet supported/i,
-    )
+    expect(await screen.findByRole('alert')).toHaveTextContent('A column already has this name.')
   })
 
   it('shows a translated text when the call fails without a validation message', async () => {

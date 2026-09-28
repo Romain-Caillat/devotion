@@ -125,8 +125,9 @@ pub async fn begin_owner_passkey(
     }
     let email = email.trim();
     if !email_regex().is_match(email) {
-        return Err(AppError::ValidationError(
-            "Enter a valid email address.".into(),
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_EMAIL_INVALID",
+            "Enter a valid email address.",
         ));
     }
     passkey_service::begin_setup(passkeys, email)

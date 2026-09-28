@@ -136,7 +136,11 @@ impl QuerySpec {
 
 fn check_title(title: &str) -> Result<(), AppError> {
     if title.chars().count() > MAX_TITLE_CHARS {
-        return Err(AppError::ValidationError("Title exceeds 512 characters".into()));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TITLE_TOO_LONG",
+            "Title exceeds 512 characters",
+        )
+        .with("max", MAX_TITLE_CHARS));
     }
     Ok(())
 }

@@ -61,10 +61,12 @@ describe('useEntryActions', () => {
     expect(refetchEntries).toHaveBeenCalledTimes(1)
 
     duplicatePage.mockRejectedValue(
-      new ApiError('This page holds a database', 'VALIDATION_ERROR', undefined, 400),
+      new ApiError('This page holds a database', 'VALIDATION_ERROR_DUPLICATE_HAS_DATABASE', undefined, 400),
     )
     await act(async () => actions.onDuplicate!(entry))
-    expect(toastError).toHaveBeenCalledWith('This page holds a database')
+    expect(toastError).toHaveBeenCalledWith(
+      "A page that contains a database cannot be duplicated yet: the copy would share the original's database instead of getting its own.",
+    )
     expect(refetchEntries).toHaveBeenCalledTimes(1)
   })
 })

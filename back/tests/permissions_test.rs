@@ -1124,7 +1124,7 @@ async fn grant_to_unknown_user_returns_400() {
     let phantom = Uuid::new_v4();
     let err = grant(&pool, &graph, alice, block, Relation::Editor,
         PermissionSubjectType::User, phantom).await.unwrap_err();
-    assert!(matches!(err, AppError::ValidationError(_)), "got {err:?}");
+    assert!(matches!(&err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_GRANT_TARGET_NOT_FOUND"), "got {err:?}");
     cleanup_block(&pool, block).await;
 }
 
@@ -1137,7 +1137,7 @@ async fn grant_to_unknown_group_returns_400() {
     let phantom_group = Uuid::new_v4();
     let err = grant(&pool, &graph, alice, block, Relation::Editor,
         PermissionSubjectType::Group, phantom_group).await.unwrap_err();
-    assert!(matches!(err, AppError::ValidationError(_)), "got {err:?}");
+    assert!(matches!(&err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_GRANT_TARGET_NOT_FOUND"), "got {err:?}");
     cleanup_block(&pool, block).await;
 }
 

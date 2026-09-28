@@ -400,13 +400,7 @@ async fn add_property_rejects_case_insensitive_duplicate() {
 
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let json = read_json(response).await;
-    assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
-    assert!(
-        json["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("already exists")
-    );
+    assert_eq!(json["error"]["code"], "VALIDATION_ERROR_PROPERTY_NAME_TAKEN");
 }
 
 #[tokio::test]
@@ -426,7 +420,7 @@ async fn add_property_rejects_empty_name() {
 
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let json = read_json(response).await;
-    assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+    assert_eq!(json["error"]["code"], "VALIDATION_ERROR_NAME_EMPTY");
 }
 
 #[tokio::test]
@@ -545,13 +539,7 @@ async fn add_property_rejects_nul_bytes_in_name() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let json = read_json(response).await;
-    assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
-    assert!(
-        json["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("invalid control")
-    );
+    assert_eq!(json["error"]["code"], "VALIDATION_ERROR_NAME_CONTROL_CHARS");
 }
 
 #[tokio::test]

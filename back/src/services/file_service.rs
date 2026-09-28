@@ -157,10 +157,11 @@ async fn store_file_with(
 
     // Size limit
     if bytes.len() > MAX_SIZE {
-        return Err(AppError::ValidationError(format!(
-            "File exceeds {} MB limit",
-            MAX_SIZE / (1024 * 1024)
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_FILE_TOO_LARGE",
+            format!("File exceeds {} MB limit", MAX_SIZE / (1024 * 1024)),
+        )
+        .with("maxMb", MAX_SIZE / (1024 * 1024)));
     }
     if bytes.is_empty() {
         return Err(AppError::ValidationError("Empty file".into()));

@@ -90,9 +90,11 @@ pub fn validate(q: &SemanticQuery) -> Result<(), AppError> {
         return Err(AppError::ValidationError("At least one semantic tag is required".into()));
     }
     if q.conditions.len() > MAX_CONDITIONS {
-        return Err(AppError::ValidationError(format!(
-            "At most {MAX_CONDITIONS} conditions per query"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TOO_MANY_CONDITIONS",
+            format!("At most {MAX_CONDITIONS} conditions per query"),
+        )
+        .with("max", MAX_CONDITIONS));
     }
     for c in &q.conditions {
         if let Condition::Number(_, n) = c {
