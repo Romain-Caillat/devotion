@@ -14,8 +14,6 @@
  * Something never read here answers `OFFLINE_UNAVAILABLE`.
  */
 import {
-  CombinedError,
-  makeErrorResult,
   makeResult,
   stringifyDocument,
   type Exchange,
@@ -65,14 +63,10 @@ const keyOf = (op: Operation) =>
   requestKey(`gql:${operationName(op) ?? ''}`, stringifyDocument(op.query), op.variables)
 
 function unavailable(op: Operation): OperationResult {
-  return makeErrorResult(
-    op,
-    new CombinedError({
-      graphQLErrors: [
-        { message: 'Not available offline on this device', extensions: { code: 'OFFLINE_UNAVAILABLE' } },
-      ],
-    }),
-  )
+  return makeResult(op, {
+    data: null,
+    errors: [{ message: 'Not available offline on this device', extensions: { code: 'OFFLINE_UNAVAILABLE' } }],
+  })
 }
 
 async function fromVault(op: Operation, otherwise?: OperationResult): Promise<OperationResult> {
