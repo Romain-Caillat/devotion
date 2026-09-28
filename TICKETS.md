@@ -1614,7 +1614,7 @@ en silence.
 - **Champs protégés** : ils restent chiffrés dans le cache, exactement
   comme sur le serveur ; jamais une valeur secrète en clair sur le
   disque. Hors-ligne, un champ Secret s'ouvre avec le même geste qu'en
-  ligne, si l'appareil en a le moyen (voir *Décisions à prendre*).
+  ligne, si l'appareil en a le moyen (voir *Décisions*).
 - **Écrans muraux** : ils gardent leurs tableaux de bord pour survivre
   à une coupure, sans jamais garder plus que ce qu'ils ont le droit de
   voir.
@@ -1667,7 +1667,7 @@ aucune modification refusée n'est plus jetée sans être conservée.
    dans l'application installée ; les deux mémoires locales actuelles
    (titres en attente, textes de page) y déménagent, sans rien laisser
    derrière. Déconnexion et session expirée effacent ce qui a été lu,
-   jamais ce qui attend d'être envoyé (voir *Décisions à prendre*,
+   jamais ce qui attend d'être envoyé (voir *Décisions*,
    « Déconnexion sur un navigateur partagé »).
 3. **Démarrer et relire sans réseau.** L'application web se met en
    cache pour démarrer sans réseau ; au démarrage hors-ligne, elle
@@ -1742,7 +1742,7 @@ aucune modification refusée n'est plus jetée sans être conservée.
 - 🔴 **Appareil volé.** Le cache contient les données ordinaires des
   bases gardées. Sans la clé du cache, elles sont illisibles ; mais dans
   le navigateur, cette clé ne peut pas vivre dans une puce sécurisée
-  comme dans l'application installée (voir *Décisions à prendre*).
+  comme dans l'application installée (voir *Décisions*).
 - ⚠️ **Espace disque** : le navigateur peut effacer un stockage jugé
   superflu, surtout sur iPhone ; une modification non envoyée peut
   alors disparaître. Demander le stockage persistant et afficher le
@@ -1762,8 +1762,8 @@ aucune modification refusée n'est plus jetée sans être conservée.
   fiches dans une base « toujours disponible ») : à mesurer sur la base
   la plus grosse.
 
-**Décisions à prendre** (propriétaire ; défaut recommandé entre
-parenthèses)
+**Décisions** — ✅ Tranchées le 28 septembre 2026 par le propriétaire :
+les huit défauts recommandés (entre parenthèses) sont retenus.
 1. **Corps d'une page jamais ouverte sur cet appareil, hors-ligne** :
    lecture seule, ou modifiable avec fusion moins fine au retour ?
    (Lecture seule, sauf pour une page créée hors-ligne : la fusion au
