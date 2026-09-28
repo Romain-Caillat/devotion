@@ -8,7 +8,6 @@
     "ariaLabel": "Contenu de la page"
   },
   "slash": {
-    "empty": "Aucun résultat",
     "groups": {
       "pages": "Pages",
       "basic": "Blocs de base",
@@ -113,7 +112,6 @@
   },
   "emoji": {
     "tooltip": "Émoji",
-    "noResults": "Aucun résultat",
     "clear": "Effacer",
     "pick": "Choisissez un émoji…",
     "search": "Rechercher un émoji",
@@ -192,7 +190,6 @@
   "equation": {
     "addBlock": "Ajouter une équation TeX",
     "newInline": "Nouvelle équation",
-    "done": "Terminé",
     "emptyBlockDocx": "[Équation vide]",
     "emptyInlineDocx": "[équation]"
   },
@@ -201,10 +198,7 @@
     "deleted": "Base de données supprimée"
   },
   "date": {
-    "pick": "Choisir une date",
-    "today": "Aujourd'hui",
-    "yesterday": "Hier",
-    "tomorrow": "Demain"
+    "pick": "Choisir une date"
   },
   "table": {
     "mergeCells": "Fusionner les cellules",
@@ -237,9 +231,9 @@
     "edit": "Modifier le commentaire",
     "delete": "Supprimer le commentaire",
     "replyPlaceholder": "Répondre…",
-    "ageMinutes": "{{n}} min",
-    "ageHours": "{{n}} h",
-    "ageDays": "{{n}} j"
+    "ageMinutes": "{{n, number}} min",
+    "ageHours": "{{n, number}} h",
+    "ageDays": "{{n, number}} j"
   },
   "suggestion": {
     "lineBreaks": "sauts de ligne",
@@ -293,7 +287,6 @@
   "bookmark": {
     "loadFailed": "Impossible de charger l'aperçu",
     "failedToast": "Signet : {{message}}",
-    "linkCopied": "Lien copié",
     "urlPlaceholder": "Collez une adresse pour afficher un aperçu…",
     "submit": "Intégrer",
     "loading": "Chargement de l'aperçu…",
@@ -363,9 +356,9 @@
       "page": "Page",
       "pickPage": "Choisir une page",
       "url": "Adresse",
-      "contentCount_one": "{{count}} bloc à insérer",
-      "contentCount_many": "{{count}} blocs à insérer",
-      "contentCount_other": "{{count}} blocs à insérer",
+      "contentCount_one": "{{count, number}} bloc à insérer",
+      "contentCount_many": "{{count, number}} blocs à insérer",
+      "contentCount_other": "{{count, number}} blocs à insérer",
       "capture": "Prendre le bloc sous le bouton",
       "nothingBelow": "Il n'y a aucun bloc sous le bouton.",
       "database": "Base",
@@ -422,24 +415,23 @@
     "unsupported": "Service non pris en charge :"
   },
   "upload": {
-    "invalidSize": "Taille invalide : {{files}}",
-    "invalidType": "Type de fichier non accepté : {{files}}",
-    "tooLarge": "Trop volumineux (maximum {{max}}) : {{files}}",
-    "tooFew_one": "Il faut au moins {{count}} fichier de type {{type}}",
-    "tooFew_many": "Il faut au moins {{count}} fichiers de type {{type}}",
-    "tooFew_other": "Il faut au moins {{count}} fichiers de type {{type}}",
-    "tooMany_one": "{{count}} fichier au maximum",
-    "tooMany_many": "{{count}} fichiers au maximum",
-    "tooMany_other": "{{count}} fichiers au maximum",
-    "tooManyOfType_one": "{{count}} fichier de type {{type}} au maximum",
-    "tooManyOfType_many": "{{count}} fichiers de type {{type}} au maximum",
-    "tooManyOfType_other": "{{count}} fichiers de type {{type}} au maximum"
+    "invalidSize": "Taille invalide : {{files, number}}",
+    "invalidType": "Type de fichier non accepté : {{files, number}}",
+    "tooLarge": "Trop volumineux (maximum {{max, number}}) : {{files, number}}",
+    "tooFew_one": "Il faut au moins {{count, number}} fichier de type {{type}}",
+    "tooFew_many": "Il faut au moins {{count, number}} fichiers de type {{type}}",
+    "tooFew_other": "Il faut au moins {{count, number}} fichiers de type {{type}}",
+    "tooMany_one": "{{count, number}} fichier au maximum",
+    "tooMany_many": "{{count, number}} fichiers au maximum",
+    "tooMany_other": "{{count, number}} fichiers au maximum",
+    "tooManyOfType_one": "{{count, number}} fichier de type {{type}} au maximum",
+    "tooManyOfType_many": "{{count, number}} fichiers de type {{type}} au maximum",
+    "tooManyOfType_other": "{{count, number}} fichiers de type {{type}} au maximum"
   },
   "codeBlock": {
     "format": "Mettre en forme le code",
     "searchPlaceholder": "Rechercher un langage…",
     "noLanguage": "Aucun langage trouvé.",
-    "copy": "Copier",
     "auto": "Automatique",
     "plainText": "Texte brut",
     "notionFormula": "Formule Notion"

@@ -7,7 +7,6 @@
   "save": "Enregistrer la vue",
   "saved": "Vue enregistrée",
   "incomplete": "Choisissez au moins une étiquette et complétez chaque condition pour enregistrer.",
-  "untitledDatabase": "Base sans titre",
   "condition": {
     "kindLabel": "Type de condition",
     "opLabel": "Opérateur",

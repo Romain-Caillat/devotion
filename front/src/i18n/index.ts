@@ -1,5 +1,6 @@
 import i18n, { type BackendModule, type ResourceKey } from 'i18next'
 import { initReactI18next } from 'react-i18next'
+import { formatNumber } from '@/lib/format'
 import {
   DEFAULT_LANGUAGE,
   LANGUAGES,
@@ -68,6 +69,15 @@ export function initI18n(language: Language = detectLanguage()): Promise<unknown
       defaultNS: 'common',
       interpolation: { escapeValue: false }, // React escapes already.
       react: { useSuspense: false },
+    })
+    .then((t) => {
+      // `{{count, number}}` in a text: "1 000 000" / "1,000,000", through
+      // the one number formatter. A value that is not a number (already
+      // written out) passes as is.
+      i18n.services.formatter?.add('number', (value: unknown) =>
+        typeof value === 'number' ? formatNumber(value) : String(value),
+      )
+      return t
     })
   return ready
 }

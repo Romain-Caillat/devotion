@@ -33,7 +33,7 @@ import type { TFunction } from 'i18next';
 
 export function CodeBlockElement(props: PlateElementProps<TCodeBlockElement>) {
   const { editor, element } = props;
-  const { t } = useTranslation('editor');
+  const { t } = useTranslation(['editor', 'common']);
 
   return (
     <PlateElement
@@ -82,7 +82,7 @@ function CodeBlockCombobox() {
   const element = useElement<TCodeBlockElement>();
   const value = element.lang || 'plaintext';
   const [searchValue, setSearchValue] = React.useState('');
-  const { t } = useTranslation('editor');
+  const { t } = useTranslation(['editor', 'common']);
 
   // Filter on the displayed name, so "texte" finds Plain Text in French.
   const items = React.useMemo(
@@ -156,7 +156,7 @@ function CopyButton({
   'value'
 >) {
   const [hasCopied, setHasCopied] = React.useState(false);
-  const { t } = useTranslation('editor');
+  const { t } = useTranslation(['editor', 'common']);
 
   React.useEffect(() => {
     setTimeout(() => {
@@ -174,7 +174,7 @@ function CopyButton({
       }}
       {...props}
     >
-      <span className="sr-only">{t('codeBlock.copy')}</span>
+      <span className="sr-only">{t('common:actions.copy')}</span>
       {hasCopied ? (
         <CheckIcon className="!size-3" />
       ) : (

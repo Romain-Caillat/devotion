@@ -109,7 +109,9 @@ export function describeActor(entry: AuditEntry): string {
  * reader may open; anything else is named by its kind, never guessed.
  */
 function objectName(entry: AuditEntry): string {
-  return entry.objectTitle ? quoted(entry.objectTitle) : tr()('object.hidden')
+  // An empty title is an untitled page the reader may open.
+  if (entry.objectTitle == null) return tr()('object.hidden')
+  return quoted(entry.objectTitle || i18n.t('common:untitled'))
 }
 
 /** What happened, as one sentence without the actor. */

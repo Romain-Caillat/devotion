@@ -201,7 +201,7 @@ export function CalendarAppsPanel() {
                   aria-label={t('list.revokeLabel', { name: p.name })}
                   onClick={() => void handleRevoke(p.id)}
                 >
-                  {t('list.revoke')}
+                  {t('common:actions.revoke')}
                 </Button>
               </li>
             ))}

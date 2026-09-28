@@ -294,7 +294,7 @@ fn title_of(name: &str) -> String {
 
 fn normalize_title(t: &str) -> String {
     let t: String = t.trim().chars().filter(|c| !c.is_control()).take(MAX_TITLE_CHARS).collect();
-    if t.trim().is_empty() { "Untitled".to_string() } else { t.trim().to_string() }
+    t.trim().to_string()
 }
 
 fn key_for(path: &str, name: &str) -> String {
@@ -1164,7 +1164,7 @@ impl Runner<'_> {
             }
             Err(e) => {
                 let Some(r) = e.as_refusal() else { return Err(e) };
-                if r.message.contains("disk space") {
+                if r.code == file_service::DISK_FULL {
                     self.uploads_stopped = true;
                 }
                 self.problem(path, because("IMPORT_NOT_IMPORTED", "Not imported", &r));

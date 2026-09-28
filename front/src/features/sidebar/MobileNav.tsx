@@ -66,7 +66,7 @@ export function MobileNav({
   onCreateDatabase,
   onCreateDashboard,
 }: MobileNavProps) {
-  const { t } = useTranslation('sidebar')
+  const { t } = useTranslation(['sidebar', 'common'])
   const { pathname } = useLocation()
   return (
     <>
@@ -84,15 +84,15 @@ export function MobileNav({
         <DropdownMenuContent sheet side="top" align="end">
           <DropdownMenuItem onClick={onCreatePage}>
             <FileText size={16} className="mr-2" />
-            {t('create.page')}
+            {t('common:create.page')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={onCreateDatabase}>
             <Database size={16} className="mr-2" />
-            {t('create.database')}
+            {t('common:create.database')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={onCreateDashboard}>
             <LayoutDashboard size={16} className="mr-2" />
-            {t('create.dashboard')}
+            {t('common:create.dashboard')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

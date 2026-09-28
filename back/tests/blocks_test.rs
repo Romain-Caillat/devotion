@@ -107,7 +107,7 @@ async fn create_page_returns_201() {
     assert_eq!(response.status(), StatusCode::CREATED);
     let json = read_json(response).await;
     assert_eq!(json["data"]["type"], "page");
-    assert_eq!(json["data"]["properties"]["title"], "Untitled");
+    assert_eq!(json["data"]["properties"]["title"], "");
     assert!(json["data"]["id"].is_string());
 }
 
@@ -194,7 +194,7 @@ async fn create_dashboard_returns_dashboard_block_with_default_properties() {
     assert_eq!(response.status(), StatusCode::CREATED);
     let json = read_json(response).await;
     assert_eq!(json["data"]["type"], "dashboard");
-    assert_eq!(json["data"]["properties"]["title"], "Untitled dashboard");
+    assert_eq!(json["data"]["properties"]["title"], "");
     let layout = json["data"]["properties"]["layout"].as_array();
     assert!(layout.is_some(), "layout should be present");
     assert_eq!(layout.unwrap().len(), 0, "layout should be empty on create");
@@ -1459,7 +1459,7 @@ async fn move_page_still_requires_a_page_target_parent() {
     )
     .await
     .expect_err("a collection cannot be a move target parent");
-    assert!(matches!(err, devotion_back::error::AppError::ValidationError(_)));
+    assert_eq!(err.as_refusal().map(|r| r.code), Some("VALIDATION_ERROR_MOVE_TARGET"));
 }
 
 #[tokio::test]
@@ -2108,4 +2108,33 @@ async fn update_block_merges_a_body_from_its_base_on_a_live_page() {
     assert_eq!(response.status(), StatusCode::OK);
     let json = read_json(response).await;
     assert_eq!(json["data"]["properties"]["content"], serde_json::json!([p("a, by me"), p("b, by someone else")]));
+}
+
+#[tokio::test]
+async fn an_untitled_page_is_copied_under_the_untitled_word_of_the_copier() {
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let graph = devotion_back::services::permission_service::PermissionGraph::empty();
+    let page = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &graph)
+        .await
+        .unwrap();
+    assert_eq!(page.properties["title"], "", "a new page stores no English default");
+
+    let french = common::create_user(&pool, &format!("fr-{}@test.local", uuid::Uuid::new_v4()), false).await;
+    let english = common::create_user(&pool, &format!("en-{}@test.local", uuid::Uuid::new_v4()), false).await;
+    sqlx::query("UPDATE users SET language = 'en' WHERE id = $1")
+        .bind(english)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let copy = devotion_back::services::block_service::duplicate_page(&pool, page.id, french, &graph)
+        .await
+        .unwrap();
+    assert_eq!(copy.properties["title"], "Sans titre (copie)");
+    let copy = devotion_back::services::block_service::duplicate_page(&pool, page.id, english, &graph)
+        .await
+        .unwrap();
+    assert_eq!(copy.properties["title"], "Untitled (Copy)");
 }

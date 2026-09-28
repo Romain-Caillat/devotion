@@ -164,10 +164,12 @@ ${html}
             <DropdownMenuLabel>{t('pageMenu.export')}</DropdownMenuLabel>
             <DropdownMenuItem onClick={handleExportMarkdown}>
               <Download size={14} className="mr-2" />
+              {/* eslint-disable-next-line devotion/no-ui-literal -- file format name, the same in every language */}
               Markdown (.md)
             </DropdownMenuItem>
             <DropdownMenuItem onClick={handleExportHtml}>
               <Download size={14} className="mr-2" />
+              {/* eslint-disable-next-line devotion/no-ui-literal -- file format name, the same in every language */}
               HTML (.html)
             </DropdownMenuItem>
             <DropdownMenuItem onClick={handleExportPdf}>

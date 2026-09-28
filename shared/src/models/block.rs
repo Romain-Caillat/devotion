@@ -73,7 +73,9 @@ impl BlockType {
     /// Returns the default JSONB properties for a new block of this type.
     pub fn default_properties(&self) -> serde_json::Value {
         match self {
-            BlockType::Page => serde_json::json!({ "title": "Untitled" }),
+            // Titles start empty: each reader's interface shows its own
+            // "Untitled", in the reader's language.
+            BlockType::Page => serde_json::json!({ "title": "" }),
             BlockType::Text => serde_json::json!({ "rich_text": [] }),
             BlockType::Heading => serde_json::json!({ "rich_text": [], "level": 1 }),
             BlockType::BulletList => serde_json::json!({ "rich_text": [] }),
@@ -101,11 +103,11 @@ impl BlockType {
             // day one — pre-3.1 dashboards do not exist, post-3.1 every
             // dashboard ships with `layout: []`.
             BlockType::Dashboard => {
-                serde_json::json!({ "title": "Untitled dashboard", "layout": [] })
+                serde_json::json!({ "title": "", "layout": [] })
             }
             // The global calendar's question, without a date window.
             BlockType::GlobalView => serde_json::json!({
-                "title": "Untitled view",
+                "title": "",
                 "query": { "tags": ["is-deadline", "is-event"], "conditions": [] }
             }),
             // Never created from defaults: `linked_view_service::create`
@@ -186,7 +188,7 @@ mod tests {
         let props = BlockType::Dashboard.default_properties();
         assert_eq!(
             props,
-            serde_json::json!({ "title": "Untitled dashboard", "layout": [] })
+            serde_json::json!({ "title": "", "layout": [] })
         );
         // Layout MUST be an empty array (not null, not absent) so the
         // round-trip shape stays stable from creation; future stories

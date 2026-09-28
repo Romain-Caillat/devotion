@@ -942,7 +942,7 @@ pub async fn search_collection_entries(
     // Code-review fix: branch on the RAW `query`, not the wrapped
     // `pattern`. The empty-query branch returns the most-recently-
     // updated 50 entries regardless of whether their title is NULL
-    // (titles default to "Untitled" via blockTitle on the client, but
+    // (untitled entries are named by blockTitle on the client, but
     // the raw `properties->>'title'` can be NULL for freshly-created
     // entries, and `ILIKE '%%'` would silently drop them).
     let is_empty_query = query.is_empty();

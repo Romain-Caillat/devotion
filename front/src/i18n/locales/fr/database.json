@@ -1,5 +1,4 @@
 {
-  "untitledDatabase": "Base sans titre",
   "propertyType": {
     "text": "Texte",
     "number": "Nombre",
@@ -120,7 +119,31 @@
   "errors": {
     "VALIDATION_ERROR_ORPHAN_PROPERTY": "Cette colonne n'existe plus dans la base.",
     "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND": "L'entrée liée est introuvable : elle a peut-être été supprimée.",
-    "NOT_FOUND": "Introuvable : l'élément a peut-être été supprimé."
+    "NOT_FOUND": "Introuvable : l'élément a peut-être été supprimé.",
+    "COMPUTE_EXPECTED_NUMBER": "La formule attend un nombre à cet endroit.",
+    "COMPUTE_EXPECTED_DATE": "La formule attend une date à cet endroit.",
+    "COMPUTE_NOT_A_DATE": "« {{value}} » n'est pas une date.",
+    "COMPUTE_NOT_A_NUMBER": "« {{value}} » n'est pas un nombre.",
+    "COMPUTE_DATE_OUT_OF_RANGE": "La date obtenue sort du calendrier.",
+    "COMPUTE_UNKNOWN_UNIT": "Unité « {{unit}} » inconnue : utilisez days, weeks, months, years, hours ou minutes.",
+    "COMPUTE_NO_ENTRY": "Aucune entrée à lire ici.",
+    "COMPUTE_UNKNOWN_COLUMN": "Aucune colonne « {{column}} » n'est disponible ici.",
+    "COMPUTE_TEXT_TOO_LONG": "Le texte obtenu est trop long.",
+    "COMPUTE_INVALID_DATE_FORMAT": "Format de date « {{format}} » invalide.",
+    "COMPUTE_TOO_LONG_TO_EVALUATE": "La formule demande trop de calculs.",
+    "COMPUTE_ARITHMETIC": "Calcul impossible (division par zéro ?).",
+    "COMPUTE_EVAL_FAILED": "La formule n'a pas pu être calculée pour cette entrée.",
+    "COMPUTE_NOT_FINITE": "Le résultat n'est pas un nombre fini (division par zéro ?).",
+    "COMPUTE_UNSUPPORTED_RESULT": "La formule donne un résultat que la cellule ne sait pas afficher.",
+    "COMPUTE_FORMULA_EMPTY": "La formule est vide.",
+    "COMPUTE_FORMULA_INVALID": "La formule est mal écrite.",
+    "COMPUTE_DEPENDENCY_FAILED": "La colonne « {{column}} », que lit cette formule, a une erreur.",
+    "COMPUTE_ROLLUP_NOT_CONFIGURED": "Cette agrégation n'est pas encore réglée.",
+    "COMPUTE_CIRCULAR": "Ces formules se lisent l'une l'autre en boucle.",
+    "COMPUTE_ROLLUP_MISSING_COLUMN": "La base liée n'a pas de colonne « {{column}} ».",
+    "COMPUTE_ROLLUP_OF_ROLLUP": "Une agrégation ne peut pas lire une autre agrégation.",
+    "COMPUTE_TOTAL_TOO_LARGE": "Le total est trop grand.",
+    "COMPUTE_AVERAGE_TOO_LARGE": "La moyenne est trop grande."
   },
   "cells": {
     "clearSelection": "Effacer la sélection",
@@ -141,14 +164,13 @@
     "select": {
       "searchPlaceholder": "Rechercher une option…",
       "listAriaLabel": "Options de {{name}}",
-      "noMatch": "Aucun résultat",
       "noOptions": "Aucune option pour l'instant : ouvrez l'éditeur de la propriété pour en ajouter.",
       "orphanTitle": "La valeur « {{label}} » ne fait plus partie des options."
     },
     "relation": {
-      "cardAriaLabel_one": "{{label}} : {{count}} lien",
-      "cardAriaLabel_many": "{{label}} : {{count}} de liens",
-      "cardAriaLabel_other": "{{label}} : {{count}} liens",
+      "cardAriaLabel_one": "{{label}} : {{count, number}} lien",
+      "cardAriaLabel_many": "{{label}} : {{count, number}} de liens",
+      "cardAriaLabel_other": "{{label}} : {{count, number}} liens",
       "searchFailed": "La recherche a échoué.",
       "createFailed": "Impossible de créer l'entrée.",
       "openAriaLabel": "Relation : {{title}}, ouvre l'entrée",
@@ -164,7 +186,7 @@
   },
   "filter": {
     "trigger": "Filtrer",
-    "triggerCount": "Filtrer · {{count}}",
+    "triggerCount": "Filtrer · {{count, number}}",
     "popoverAriaLabel": "Filtres",
     "empty": "Aucun filtre pour l'instant.",
     "rowLegend": "Filtre {{index}} : {{property}} {{operator}}",
@@ -180,7 +202,7 @@
   },
   "sort": {
     "trigger": "Trier",
-    "triggerCount": "Trier · {{count}}",
+    "triggerCount": "Trier · {{count, number}}",
     "popoverAriaLabel": "Tris",
     "empty": "Aucun tri pour l'instant.",
     "rowLegend": "Tri {{index}} : {{property}} {{direction}}",
@@ -200,14 +222,13 @@
     "triggerWithValue": "Regrouper : {{name}}",
     "ariaLabel": "Regrouper par",
     "empty": "Ajoutez une colonne Liste de choix pour pouvoir regrouper.",
-    "propertyAriaLabel": "Propriété de regroupement",
-    "none": "Aucun"
+    "propertyAriaLabel": "Propriété de regroupement"
   },
   "columns": {
     "trigger": "Colonnes",
-    "triggerHidden_one": "Colonnes ({{count}} masquée)",
-    "triggerHidden_many": "Colonnes ({{count}} masquées)",
-    "triggerHidden_other": "Colonnes ({{count}} masquées)",
+    "triggerHidden_one": "Colonnes ({{count, number}} masquée)",
+    "triggerHidden_many": "Colonnes ({{count, number}} masquées)",
+    "triggerHidden_other": "Colonnes ({{count, number}} masquées)",
     "ariaLabel": "Colonnes",
     "onlyTitle": "Cette base n'a que sa colonne de titre."
   },
@@ -264,20 +285,9 @@
     "removeAriaLabel": "Retirer l'option {{index}}",
     "add": "+ Ajouter une option",
     "colorAriaLabel": "Couleur de l'option {{index}}",
-    "noColor": "Sans couleur",
-    "color": {
-      "gray": "Gris",
-      "red": "Rouge",
-      "orange": "Orange",
-      "yellow": "Jaune",
-      "green": "Vert",
-      "blue": "Bleu",
-      "purple": "Violet",
-      "pink": "Rose"
-    },
     "errors": {
       "empty": "Le nom ne peut pas être vide",
-      "tooLong": "Le nom dépasse {{max}} caractères",
+      "tooLong": "Le nom dépasse {{max, number}} caractères",
       "duplicate": "Ce nom est déjà pris"
     }
   },
@@ -287,10 +297,8 @@
     "selected": "Sélectionnée",
     "placeholder": "Choisir une base…",
     "pickerAriaLabel": "Choix de la base reliée",
-    "searchPlaceholder": "Rechercher une base…",
     "searchAriaLabel": "Rechercher une base",
     "noDatabases": "Aucune base pour l'instant : créez-en une d'abord.",
-    "noMatch": "Aucun résultat.",
     "listAriaLabel": "Bases",
     "loadFailed": "Impossible de charger les bases."
   },
@@ -329,10 +337,9 @@
     "loadFailed": "Impossible de charger les entrées.",
     "saveViewFailed": "Impossible d'enregistrer les réglages de la vue.",
     "orphanRemoved": "Filtre, tri ou regroupement retiré : la propriété « {{name}} » n'existe plus.",
-    "orphanRemovedMany_one": "Filtres, tris ou regroupements retirés : {{count}} propriété n'existe plus.",
-    "orphanRemovedMany_many": "Filtres, tris ou regroupements retirés : {{count}} de propriétés n'existent plus.",
-    "orphanRemovedMany_other": "Filtres, tris ou regroupements retirés : {{count}} propriétés n'existent plus.",
-    "undo": "Annuler",
+    "orphanRemovedMany_one": "Filtres, tris ou regroupements retirés : {{count, number}} propriété n'existe plus.",
+    "orphanRemovedMany_many": "Filtres, tris ou regroupements retirés : {{count, number}} de propriétés n'existent plus.",
+    "orphanRemovedMany_other": "Filtres, tris ou regroupements retirés : {{count, number}} propriétés n'existent plus.",
     "restoreFailed": "Impossible de rétablir : la propriété « {{name}} » manque toujours.",
     "schemaMalformed": "La structure de cette base est illisible : {{detail}}",
     "updateCellFailed": "Impossible de modifier la cellule.",
@@ -348,8 +355,7 @@
   "footer": {
     "saveFailed": "Impossible d'enregistrer le total.",
     "calculate": "Calculer",
-    "totalAriaLabel": "Total de {{name}}",
-    "none": "Aucun"
+    "totalAriaLabel": "Total de {{name}}"
   },
   "view": {
     "loadFailed": "Impossible de charger la base.",

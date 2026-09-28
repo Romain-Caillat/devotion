@@ -1,6 +1,7 @@
 import { i18n } from '@/i18n'
 import type { Namespace } from '@/i18n/config'
 import { ApiError } from './api'
+import { computedError } from './types'
 
 const CODE_LIKE = /^[A-Z][A-Z0-9_]+$/
 
@@ -55,17 +56,29 @@ export function codeText(
 }
 
 /**
+ * The reason a formula or rollup cell failed, in the language on screen,
+ * or null when the cell did not fail. The server sends `{ error, code,
+ * params }`; `error` is English, for logs. An unknown code reads as the
+ * generic "could not be computed".
+ */
+export function computedErrorText(value: unknown): string | null {
+  if (computedError(value) === null) return null
+  const { code, params } = value as { code?: unknown; params?: unknown }
+  const values =
+    typeof params === 'object' && params !== null && !Array.isArray(params)
+      ? (params as Record<string, unknown>)
+      : null
+  return (
+    codeText(typeof code === 'string' ? code : null, values, 'database') ??
+    i18n.t('database:errors.COMPUTE_EVAL_FAILED')
+  )
+}
+
+/**
  * The text to show for a failed request: the translated text for its
- * code when one is known; else, for a validation refusal the interface
- * has no text for yet, the server's own sentence (it names the reason,
- * such as a size limit or a page that cannot be copied); else
- * `fallback`, already translated by the caller.
+ * code when one is known, else `fallback`, already translated by the
+ * caller. The server's English sentence is never shown: it is for logs.
  */
 export function apiErrorText(err: unknown, fallback: string, ns?: Namespace): string {
-  const known = apiErrorMessage(err, ns)
-  if (known) return known
-  if (err instanceof ApiError && err.code.startsWith('VALIDATION_ERROR') && err.message) {
-    return err.message
-  }
-  return fallback
+  return apiErrorMessage(err, ns) ?? fallback
 }

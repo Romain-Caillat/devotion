@@ -43,7 +43,7 @@ export function EditLayoutToolbar({ saving, onSave, onCancel }: EditLayoutToolba
         aria-busy={saving}
         className="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-60"
       >
-        {t('editToolbar.done')}
+        {t('common:actions.done')}
       </button>
     </div>
   )

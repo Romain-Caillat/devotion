@@ -57,17 +57,21 @@ pub async fn create(
 ) -> Result<CreatedAppPassword, AppError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(AppError::ValidationError("App password name cannot be empty".into()));
+        return Err(AppError::refused("VALIDATION_ERROR_NAME_EMPTY", "App password name cannot be empty"));
     }
     if name.chars().count() > MAX_NAME_CHARS {
-        return Err(AppError::ValidationError(format!(
-            "App password name exceeds {MAX_NAME_CHARS} characters"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_TOO_LONG",
+            format!("App password name exceeds {MAX_NAME_CHARS} characters"),
+        )
+        .with("max", MAX_NAME_CHARS));
     }
     if db::app_passwords::list_active_for_user(pool, user_id).await?.len() >= MAX_ACTIVE_PER_USER {
-        return Err(AppError::ValidationError(format!(
-            "At most {MAX_ACTIVE_PER_USER} app passwords; revoke one first"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TOO_MANY_APP_PASSWORDS",
+            format!("At most {MAX_ACTIVE_PER_USER} app passwords; revoke one first"),
+        )
+        .with("max", MAX_ACTIVE_PER_USER));
     }
     let password = random_token();
     let row = db::app_passwords::insert(pool, user_id, name, &hmac_token(hmac_key, &password)).await?;

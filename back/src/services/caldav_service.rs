@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
+use crate::services::wording::{self, Language, Untitled};
 
 /// Length of a timed event: entries carry one instant, calendars want a
 /// span.
@@ -37,6 +38,8 @@ pub struct Calendar {
     /// URL segment: `{collection_id}.{base64url(property name)}`.
     pub segment: String,
     pub display_name: String,
+    /// The reading account's language, for what nobody titled.
+    pub language: Language,
 }
 
 #[derive(Debug, Clone)]
@@ -122,15 +125,16 @@ pub fn parse_segment(segment: &str) -> Option<(Uuid, String)> {
 
 /// The calendars a database yields: one per Date column. With several
 /// Date columns the column name is appended so they can be told apart.
-pub fn calendars_of(collection: &BlockRow) -> Vec<Calendar> {
+pub fn calendars_of(collection: &BlockRow, language: Language) -> Vec<Calendar> {
     let props = date_properties(collection);
-    let title = title_of(collection, "Untitled database");
+    let title = title_of(collection, wording::untitled(language, Untitled::Database));
     let several = props.len() > 1;
     props
         .into_iter()
         .map(|property| Calendar {
             segment: segment_for(collection.id, &property),
             display_name: if several { format!("{title} · {property}") } else { title.clone() },
+            language,
             collection: collection.clone(),
             property,
         })
@@ -139,7 +143,11 @@ pub fn calendars_of(collection: &BlockRow) -> Vec<Calendar> {
 
 /// The calendar a URL segment names, if the database exists, is alive
 /// and still has that Date column. Access is checked by the caller.
-pub async fn calendar_by_segment(pool: &PgPool, segment: &str) -> Result<Option<Calendar>, AppError> {
+pub async fn calendar_by_segment(
+    pool: &PgPool,
+    segment: &str,
+    language: Language,
+) -> Result<Option<Calendar>, AppError> {
     let Some((collection_id, property)) = parse_segment(segment) else {
         return Ok(None);
     };
@@ -151,7 +159,7 @@ pub async fn calendar_by_segment(pool: &PgPool, segment: &str) -> Result<Option<
     if collection.block_type != devotion_shared::models::block::BlockType::Collection {
         return Ok(None);
     }
-    Ok(calendars_of(&collection).into_iter().find(|c| c.property == property))
+    Ok(calendars_of(&collection, language).into_iter().find(|c| c.property == property))
 }
 
 /// The database's entries (alive pages under it). The caller filters
@@ -194,7 +202,7 @@ pub fn event_of(calendar: &Calendar, entry: &BlockRow) -> Option<Event> {
         format!("DTSTAMP:{}", ical_utc(entry.updated_at)),
         format!("CREATED:{}", ical_utc(entry.created_at)),
         format!("LAST-MODIFIED:{}", ical_utc(entry.updated_at)),
-        format!("SUMMARY:{}", escape_text(&title_of(entry, "Untitled"))),
+        format!("SUMMARY:{}", escape_text(&title_of(entry, wording::untitled(calendar.language, Untitled::Page)))),
     ];
     match start {
         EventStart::AllDay(d) => {

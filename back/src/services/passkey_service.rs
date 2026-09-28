@@ -254,12 +254,14 @@ impl PasskeyState {
 fn clean_name(name: &str) -> Result<String, AppError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(AppError::ValidationError("Passkey name must not be empty".into()));
+        return Err(AppError::refused("VALIDATION_ERROR_NAME_EMPTY", "Passkey name must not be empty"));
     }
     if name.chars().count() > MAX_NAME_CHARS {
-        return Err(AppError::ValidationError(format!(
-            "Passkey name is too long (max {MAX_NAME_CHARS} characters)"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_TOO_LONG",
+            format!("Passkey name is too long (max {MAX_NAME_CHARS} characters)"),
+        )
+        .with("max", MAX_NAME_CHARS));
     }
     Ok(name.to_string())
 }
@@ -376,7 +378,7 @@ pub(crate) async fn insert_passkey_in_tx(
     // is refused: one authenticator credential is one person's.
     db::passkeys::insert_in_tx(tx, user_id, &credential_key(passkey.cred_id().as_ref()), &json, name, 0)
         .await?
-        .ok_or_else(|| AppError::ValidationError("This passkey is already registered.".into()))
+        .ok_or_else(|| AppError::refused("VALIDATION_ERROR_PASSKEY_ALREADY_REGISTERED", "This passkey is already registered."))
 }
 
 pub async fn rename(pool: &PgPool, user_id: Uuid, id: Uuid, name: &str) -> Result<PasskeyView, AppError> {

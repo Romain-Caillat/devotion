@@ -34,7 +34,7 @@ export function RelationTargetPicker({
   onChange,
 }: RelationTargetPickerProps) {
   const { t } = useTranslation(['database', 'common'])
-  const untitled = t('untitledDatabase')
+  const untitled = t('common:untitledDatabase')
   const [open, setOpen] = useState(false)
   const [collections, setCollections] = useState<Block[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -110,7 +110,7 @@ export function RelationTargetPicker({
             className="mb-2 w-full rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('relationTarget.searchPlaceholder')}
+            placeholder={t('common:search.databasePlaceholder')}
             aria-label={t('relationTarget.searchAriaLabel')}
             aria-controls={id}
           />
@@ -126,7 +126,7 @@ export function RelationTargetPicker({
             <p className="text-xs text-muted-foreground">
               {collections.length === 0
                 ? t('relationTarget.noDatabases')
-                : t('relationTarget.noMatch')}
+                : t('common:search.noResults')}
             </p>
           )}
           <ul id={id} role="listbox" aria-label={t('relationTarget.listAriaLabel')}>

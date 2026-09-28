@@ -136,9 +136,11 @@ fn clean_name(name: &str) -> Result<String, AppError> {
         return Err(AppError::ValidationError("Device name must not be empty".into()));
     }
     if name.chars().count() > MAX_NAME_CHARS {
-        return Err(AppError::ValidationError(format!(
-            "Device name is too long (max {MAX_NAME_CHARS} characters)"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_TOO_LONG",
+            format!("Device name is too long (max {MAX_NAME_CHARS} characters)"),
+        )
+        .with("max", MAX_NAME_CHARS));
     }
     Ok(name.to_string())
 }
@@ -229,13 +231,16 @@ pub async fn validate_new_device(
                 ));
             }
             if databases.len() + dashboards.len() > MAX_ALLOWLIST {
-                return Err(AppError::ValidationError(format!(
-                    "A device allowlist holds at most {MAX_ALLOWLIST} items"
-                )));
+                return Err(AppError::refused(
+                    "VALIDATION_ERROR_ALLOWLIST_TOO_LONG",
+                    format!("A device allowlist holds at most {MAX_ALLOWLIST} items"),
+                )
+                .with("max", MAX_ALLOWLIST));
             }
             if !actions.is_empty() && databases.is_empty() {
-                return Err(AppError::ValidationError(
-                    "Write actions apply to databases: allow at least one database".into(),
+                return Err(AppError::refused(
+                    "VALIDATION_ERROR_ACTIONS_NEED_DATABASE",
+                    "Write actions apply to databases: allow at least one database",
                 ));
             }
             check_allowlist(pool, graph, owner, &databases, BlockType::Collection, "database").await?;
@@ -330,7 +335,7 @@ pub async fn renew_pairing(
         .await?
         .ok_or_else(|| AppError::NotFound("Device not found".into()))?;
     if row.paired_at.is_some() {
-        return Err(AppError::ValidationError("This device is already paired".into()));
+        return Err(AppError::refused("VALIDATION_ERROR_DEVICE_ALREADY_PAIRED", "This device is already paired"));
     }
     let raw_code = random_token();
     let expires_at = Utc::now() + Duration::minutes(PAIRING_TTL_MINUTES);

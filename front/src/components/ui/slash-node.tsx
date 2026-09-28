@@ -379,7 +379,7 @@ export function SlashInputElement(
   props: PlateElementProps<TComboboxInputElement>
 ) {
   const { editor, element } = props;
-  const { t } = useTranslation('editor');
+  const { t } = useTranslation(['editor', 'common']);
 
   return (
     <PlateElement {...props} as="span">
@@ -387,7 +387,7 @@ export function SlashInputElement(
         <InlineComboboxInput />
 
         <InlineComboboxContent>
-          <InlineComboboxEmpty>{t('slash.empty')}</InlineComboboxEmpty>
+          <InlineComboboxEmpty>{t('common:search.noResults')}</InlineComboboxEmpty>
 
           {localizeSlashGroups(t).map(({ group, items }) => (
             <InlineComboboxGroup key={group}>

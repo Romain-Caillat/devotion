@@ -208,7 +208,7 @@ function DeviceRow({
   onRevoke: () => void
   onNewLink: (p: DevicePairing) => void
 }) {
-  const { t } = useTranslation('devices')
+  const { t } = useTranslation(['devices', 'common'])
   const [busy, setBusy] = useState(false)
 
   const saveName = async (next: string) => {
@@ -355,10 +355,10 @@ function AddDeviceForm({
 }
 
 function PairingPanel({ pairing, onDone }: { pairing: DevicePairing; onDone: () => void }) {
-  const { t } = useTranslation('devices')
+  const { t } = useTranslation(['devices', 'common'])
   const copy = () => {
     void navigator.clipboard?.writeText(pairing.pairingUrl)
-    toast.success(t('pairing.copied'))
+    toast.success(t('common:status.linkCopied'))
   }
   return (
     <div className="flex flex-col gap-3" data-testid="device-pairing">
@@ -373,12 +373,12 @@ function PairingPanel({ pairing, onDone }: { pairing: DevicePairing; onDone: () 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <Input readOnly value={pairing.pairingUrl} aria-label={t('pairing.linkLabel')} className="flex-1" />
         <Button variant="ghost" size="sm" onClick={copy}>
-          {t('pairing.copy')}
+          {t('common:actions.copy')}
         </Button>
       </div>
       <div className="flex justify-end">
         <Button size="sm" onClick={onDone}>
-          {t('pairing.done')}
+          {t('common:actions.done')}
         </Button>
       </div>
     </div>

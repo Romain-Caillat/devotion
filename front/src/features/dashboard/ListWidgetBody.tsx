@@ -211,7 +211,7 @@ function ListWidgetBodyImpl({
           onCommit={handleQuickAdd}
           placeholder={t('quickAdd.placeholder')}
           ariaLabel={t('list.addAriaLabel', {
-            database: blockTitle(dataSource, t('untitledDatabase')),
+            database: blockTitle(dataSource, t('common:untitledDatabase')),
           })}
           wallMode={wallMode}
         />

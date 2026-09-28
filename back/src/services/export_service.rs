@@ -46,6 +46,7 @@ use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::compute_service::{self, Viewer};
 use crate::services::export_markdown::{self, LinkResolver};
 use crate::services::permission_service::Relation;
+use crate::services::wording::{self, Language, Untitled};
 use crate::services::{file_service, visibility_service};
 
 /// Folder holding the uploads inside the archive root.
@@ -130,7 +131,8 @@ pub async fn export_owned(
         }
     }
 
-    let mut tree = Tree::build(owned);
+    let language = wording::account_language(pool, user_id).await;
+    let mut tree = Tree::build(owned, language);
     tree.computed = computed_cells(pool, viewer, &tree).await?;
     let page_ids: Vec<Uuid> = tree
         .nodes
@@ -215,8 +217,9 @@ pub async fn export_owned(
         .map_err(|e| AppError::internal("export: reading free disk space", e))?;
     if !file_service::leaves_enough_room(available, estimate) {
         tracing::error!(available, estimate, "export refused: disk almost full");
-        return Err(AppError::ValidationError(
-            "The server is running out of disk space; the export was not created".into(),
+        return Err(AppError::refused(
+            file_service::DISK_FULL,
+            "The server is running out of disk space; the export was not created",
         ));
     }
 
@@ -382,6 +385,8 @@ struct Tree {
     /// the linked views hosted by exported pages. A linked view renders
     /// as a link to its source, when the source is exported too.
     linked: HashMap<Uuid, Uuid>,
+    /// The exporting account's language: what nobody titled is named in it.
+    language: Language,
 }
 
 /// Formula and rollup values of every exported entry, for `viewer`.
@@ -429,7 +434,7 @@ async fn computed_cells(
 }
 
 impl Tree {
-    fn build(rows: Vec<BlockRow>) -> Self {
+    fn build(rows: Vec<BlockRow>, language: Language) -> Self {
         let index: HashMap<Uuid, usize> = rows.iter().enumerate().map(|(i, r)| (r.id, i)).collect();
         let kinds: Vec<Kind> = rows
             .iter()
@@ -472,6 +477,7 @@ impl Tree {
             files: HashMap::new(),
             computed: HashMap::new(),
             linked: HashMap::new(),
+            language,
         };
         let mut visited = vec![false; tree.nodes.len()];
         let mut root_names: HashSet<String> =
@@ -512,12 +518,7 @@ impl Tree {
             }
             visited[i] = true;
             let node = &self.nodes[i];
-            let fallback = match node.kind {
-                Kind::Database => "Untitled database",
-                Kind::Dashboard => "Untitled dashboard",
-                Kind::View => "Untitled view",
-                _ => "Untitled",
-            };
+            let fallback = self.untitled(node.kind);
             let title = title_of(&node.row, fallback);
             let stem = unique_name(taken, &sanitize(&title, fallback), false);
             let has_children = !node.children.is_empty();
@@ -588,17 +589,29 @@ impl Tree {
             .collect()
     }
 
+    /// What an untitled node of this kind is called, in the exporting
+    /// account's language.
+    fn untitled(&self, kind: Kind) -> &'static str {
+        let kind = match kind {
+            Kind::Database => Untitled::Database,
+            Kind::Dashboard => Untitled::Dashboard,
+            Kind::View => Untitled::View,
+            Kind::Page | Kind::Entry => Untitled::Page,
+        };
+        wording::untitled(self.language, kind)
+    }
+
     /// Where a link to `id` should point: the node's own file, or for an
     /// entry without one, its database's CSV.
     fn target_path(&self, id: Uuid) -> Option<(String, &Vec<String>)> {
         let id = self.linked.get(&id).copied().unwrap_or(id);
         let node = &self.nodes[*self.index.get(&id)?];
         if let Some(path) = &node.file {
-            return Some((title_of(&node.row, "Untitled"), path));
+            return Some((title_of(&node.row, self.untitled(node.kind)), path));
         }
         if node.kind == Kind::Entry {
             let db = &self.nodes[*self.index.get(&node.row.parent_id?)?];
-            return db.file.as_ref().map(|p| (title_of(&node.row, "Untitled"), p));
+            return db.file.as_ref().map(|p| (title_of(&node.row, self.untitled(node.kind)), p));
         }
         None
     }
@@ -606,7 +619,7 @@ impl Tree {
     fn page_markdown(&self, i: usize) -> String {
         let node = &self.nodes[i];
         let links = Links { tree: self, from_dir: &node.dir };
-        let title = title_of(&node.row, "Untitled");
+        let title = title_of(&node.row, self.untitled(node.kind));
         let mut out = format!("# {}\n", export_markdown::escape_inline(&title.replace(['\n', '\r'], " ")));
         let body = node
             .row
@@ -652,7 +665,7 @@ impl Tree {
             if entry.kind != Kind::Entry {
                 continue;
             }
-            let mut cells = vec![title_of(&entry.row, "Untitled")];
+            let mut cells = vec![title_of(&entry.row, self.untitled(Kind::Entry))];
             for property in schema.iter().skip(1) {
                 let value = if property.property_type.is_computed() {
                     self.computed.get(&entry.row.id).and_then(|c| c.get(&property.name))
@@ -694,7 +707,7 @@ impl Tree {
             (PropertyType::Relation, Value::String(s)) => Uuid::parse_str(s)
                 .ok()
                 .and_then(|id| self.index.get(&id))
-                .map(|&n| title_of(&self.nodes[n].row, "Untitled"))
+                .map(|&n| title_of(&self.nodes[n].row, self.untitled(self.nodes[n].kind)))
                 .unwrap_or_default(),
             (PropertyType::File, Value::String(s)) => Uuid::parse_str(s)
                 .ok()
@@ -840,7 +853,7 @@ mod tests {
 
     #[test]
     fn links_percent_encode_and_climb_out_of_the_folder() {
-        let tree = Tree { nodes: Vec::new(), index: HashMap::new(), files: HashMap::new(), computed: HashMap::new(), linked: HashMap::new() };
+        let tree = Tree { nodes: Vec::new(), index: HashMap::new(), files: HashMap::new(), computed: HashMap::new(), linked: HashMap::new(), language: Language::Fr };
         let dir = vec!["Home".to_string(), "Sub".to_string()];
         let links = Links { tree: &tree, from_dir: &dir };
         assert_eq!(links.relative(&["files".into(), "my photo (1).png".into()]), "../../files/my%20photo%20%281%29.png");

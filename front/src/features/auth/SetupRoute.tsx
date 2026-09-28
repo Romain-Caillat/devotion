@@ -11,6 +11,7 @@ import {
   tooManyAttemptsMessage,
 } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
+import { apiErrorMessage } from '@/lib/errorMessages'
 import { createPasskey, isPasskeyCancel, passkeysSupported } from '@/lib/webauthn'
 
 const inputClass =
@@ -29,7 +30,8 @@ function setupErrorMessage(err: unknown): string {
     }
     if (err.status === 404) return i18n.t('auth:setup.alreadySetUp')
     if (err.status === 401) return i18n.t('auth:setup.passkeyRejected')
-    if (err.status === 400) return err.message
+    const known = apiErrorMessage(err, 'auth')
+    if (known) return known
   }
   return i18n.t('auth:setup.failed')
 }

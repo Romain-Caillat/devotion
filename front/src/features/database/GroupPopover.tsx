@@ -30,7 +30,7 @@ export function GroupPopover({
   disabled,
   disabledReason,
 }: GroupPopoverProps) {
-  const { t } = useTranslation('database')
+  const { t } = useTranslation(['database', 'common'])
   const label = groupBy ? t('group.triggerWithValue', { name: groupBy }) : t('group.trigger')
   const selectProperties = schema.filter((p) => p.type === 'select')
 
@@ -68,7 +68,7 @@ export function GroupPopover({
             value={groupBy ?? ''}
             onChange={(e) => onChange(e.target.value ? e.target.value : null)}
           >
-            <option value="">{t('group.none')}</option>
+            <option value="">{t('common:none')}</option>
             {selectProperties.map((p) => (
               <option key={p.name} value={p.name}>
                 {p.name}

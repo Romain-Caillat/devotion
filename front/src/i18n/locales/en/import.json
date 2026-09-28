@@ -16,22 +16,22 @@
     "csv": "CSV table"
   },
   "count": {
-    "pages_one": "{{count}} page",
-    "pages_other": "{{count}} pages",
-    "databases_one": "{{count}} database",
-    "databases_other": "{{count}} databases",
-    "entries_one": "{{count}} entry",
-    "entries_other": "{{count}} entries",
-    "files_one": "{{count}} file",
-    "files_other": "{{count}} files",
-    "rows_one": "{{count}} row",
-    "rows_other": "{{count}} rows"
+    "pages_one": "{{count, number}} page",
+    "pages_other": "{{count, number}} pages",
+    "databases_one": "{{count, number}} database",
+    "databases_other": "{{count, number}} databases",
+    "entries_one": "{{count, number}} entry",
+    "entries_other": "{{count, number}} entries",
+    "files_one": "{{count, number}} file",
+    "files_other": "{{count, number}} files",
+    "rows_one": "{{count, number}} row",
+    "rows_other": "{{count, number}} rows"
   },
   "problems": {
-    "summary_one": "{{count}} item could not be imported as is",
-    "summary_other": "{{count}} items could not be imported as is",
-    "more_one": "…and {{count}} more",
-    "more_other": "…and {{count}} more",
+    "summary_one": "{{count, number}} item could not be imported as is",
+    "summary_other": "{{count, number}} items could not be imported as is",
+    "more_one": "…and {{count, number}} more",
+    "more_other": "…and {{count, number}} more",
     "unknown": "Not imported as is."
   },
   "panel": {
@@ -47,9 +47,9 @@
     "importing": "Importing…"
   },
   "preview": {
-    "summary": "{{source}}: {{pages}}, {{databases}}, {{entries}}, {{files}}.",
-    "alreadyImported_one": "{{count}} item already imported will be left as it is.",
-    "alreadyImported_other": "{{count}} items already imported will be left as they are.",
+    "summary": "{{source}}: {{pages, number}}, {{databases, number}}, {{entries, number}}, {{files, number}}.",
+    "alreadyImported_one": "{{count, number}} item already imported will be left as it is.",
+    "alreadyImported_other": "{{count, number}} items already imported will be left as they are.",
     "andMore": "…and more",
     "titleColumn": "Title column",
     "titleColumnOf": "Title column of {{title}}",
@@ -58,9 +58,9 @@
     "samples": "e.g. {{samples}}"
   },
   "report": {
-    "summary": "Created {{pages}}, {{databases}}, {{entries}} and {{files}}.",
-    "alreadyImported_one": "{{count}} item had already been imported and was left as it is.",
-    "alreadyImported_other": "{{count}} items had already been imported and were left as they are.",
+    "summary": "Created {{pages, number}}, {{databases, number}}, {{entries, number}} and {{files, number}}.",
+    "alreadyImported_one": "{{count, number}} item had already been imported and was left as it is.",
+    "alreadyImported_other": "{{count, number}} items had already been imported and were left as they are.",
     "another": "Import another file"
   },
   "errors": {
@@ -75,7 +75,7 @@
     "IMPORT_ARCHIVE_UNREADABLE": "This file could not be read as an archive.",
     "IMPORT_ARCHIVE_DAMAGED": "A file in the archive is damaged.",
     "IMPORT_FILE_EMPTY": "Empty file: not imported.",
-    "IMPORT_FILE_TOO_LARGE": "Larger than {{maxMb}} MB: not imported.",
+    "IMPORT_FILE_TOO_LARGE": "Larger than {{maxMb, number}} MB: not imported.",
     "IMPORT_CSV_UNREADABLE": "Unreadable CSV table: not imported.",
     "IMPORT_CSV_EMPTY": "Empty CSV table: not imported.",
     "IMPORT_CSV_NO_HEADERS": "The first line of the table holds no column names: not imported.",
@@ -88,7 +88,7 @@
     "IMPORT_BODY_NOT_IMPORTED_withReason": "The page's content was not imported: {{reason}}",
     "IMPORT_COLUMN_NOT_IMPORTED": "Column “{{column}}” not imported.",
     "IMPORT_COLUMN_NOT_IMPORTED_withReason": "Column “{{column}}” not imported: {{reason}}",
-    "IMPORT_COLUMN_LIMIT": "Column “{{column}}” not imported: a database holds at most {{max}} columns.",
+    "IMPORT_COLUMN_LIMIT": "Column “{{column}}” not imported: a database holds at most {{max, number}} columns.",
     "IMPORT_COLUMN_RENAMED": "Column “{{column}}” renamed “{{name}}”.",
     "IMPORT_COLUMN_LEFT_OUT": "Column “{{column}}” is not in the database imported before: left out.",
     "IMPORT_CELL_FILE_NOT_FOUND": "Column “{{column}}”: file “{{file}}” not found in the archive.",
@@ -97,12 +97,12 @@
     "IMPORT_CELL_NOT_A_BOOLEAN": "Column “{{column}}”: “{{value}}” is not yes or no; cell left empty.",
     "IMPORT_CELL_NOT_AN_OPTION": "Column “{{column}}”: “{{value}}” is not one of its options; cell left empty.",
     "IMPORT_CELL_INVALID": "Column “{{column}}”: value refused; cell left empty.",
-    "IMPORT_ROWS_TRUNCATED_one": "Only the first {{max}} rows were read; {{count}} more was left out.",
-    "IMPORT_ROWS_TRUNCATED_other": "Only the first {{max}} rows were read; {{count}} more were left out.",
-    "IMPORT_CELL_FILES_EXTRA_one": "Column “{{column}}”: only the first of {{count}} file was kept.",
-    "IMPORT_CELL_FILES_EXTRA_other": "Column “{{column}}”: only the first of {{count}} files was kept.",
-    "IMPORT_LINKS_OUTSIDE_one": "{{count}} link points outside the archive: kept as text.",
-    "IMPORT_LINKS_OUTSIDE_other": "{{count}} links point outside the archive: kept as text.",
+    "IMPORT_ROWS_TRUNCATED_one": "Only the first {{max, number}} rows were read; {{count, number}} more was left out.",
+    "IMPORT_ROWS_TRUNCATED_other": "Only the first {{max, number}} rows were read; {{count, number}} more were left out.",
+    "IMPORT_CELL_FILES_EXTRA_one": "Column “{{column}}”: only the first of {{count, number}} file was kept.",
+    "IMPORT_CELL_FILES_EXTRA_other": "Column “{{column}}”: only the first of {{count, number}} files was kept.",
+    "IMPORT_LINKS_OUTSIDE_one": "{{count, number}} link points outside the archive: kept as text.",
+    "IMPORT_LINKS_OUTSIDE_other": "{{count, number}} links point outside the archive: kept as text.",
     "IMPORT_FILE_DISK_FULL": "Not imported: the server ran out of disk space."
   }
 }

@@ -132,9 +132,9 @@ export const CollabKit = [
   YjsPlugin.configure({
     options: {
       providers: [],
-      cursors: {
-        data: { name: 'You' },
-      },
+      // The name others see next to this caret is the account's, set by
+      // PlateEditor once the account is known.
+      cursors: {},
     },
   }),
 ]

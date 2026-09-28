@@ -1,5 +1,4 @@
 {
-  "untitledDatabase": "Base sans titre",
   "widgetType": {
     "list": {
       "label": "Liste",
@@ -60,16 +59,15 @@
   },
   "editToolbar": {
     "ariaLabel": "Commandes de disposition",
-    "hint": "Tab : choisir un widget · Flèches : déplacer · Maj+Flèches : redimensionner",
-    "done": "Terminé"
+    "hint": "Tab : choisir un widget · Flèches : déplacer · Maj+Flèches : redimensionner"
   },
   "frame": {
     "unknownSource": "Source inconnue",
     "ariaLabel": "{{kind}} : {{source}}",
     "ariaLabelNoSource": "Widget {{kind}}",
-    "position_one": "{{label}}, colonne {{column}}, ligne {{row}}, {{width}} colonnes de large, {{count}} ligne de haut",
-    "position_many": "{{label}}, colonne {{column}}, ligne {{row}}, {{width}} colonnes de large, {{count}} lignes de haut",
-    "position_other": "{{label}}, colonne {{column}}, ligne {{row}}, {{width}} colonnes de large, {{count}} lignes de haut",
+    "position_one": "{{label}}, colonne {{column}}, ligne {{row}}, {{width}} colonnes de large, {{count, number}} ligne de haut",
+    "position_many": "{{label}}, colonne {{column}}, ligne {{row}}, {{width}} colonnes de large, {{count, number}} lignes de haut",
+    "position_other": "{{label}}, colonne {{column}}, ligne {{row}}, {{width}} colonnes de large, {{count, number}} lignes de haut",
     "moveAriaLabel": "Déplacer le widget",
     "resizeAriaLabel": "Redimensionner le widget",
     "configure": "Configurer",
@@ -77,7 +75,6 @@
     "remove": "Retirer",
     "removeAriaLabel": "Retirer le widget",
     "removed": "Widget retiré",
-    "undo": "Annuler",
     "undoFailed": "Impossible de remettre le widget.",
     "alreadyRemoved": "Ce widget a déjà été retiré. Le tableau de bord s'actualise.",
     "dashboardGone": "Tableau de bord introuvable : il a peut-être été supprimé.",
@@ -103,9 +100,7 @@
     "loading": "Chargement des bases…",
     "empty": "<link>Créez d'abord une base</link>, puis revenez ici.",
     "filterLabel": "Filtrer les bases",
-    "searchPlaceholder": "Rechercher une base…",
-    "listAriaLabel": "Bases",
-    "noMatch": "Aucun résultat."
+    "listAriaLabel": "Bases"
   },
   "config": {
     "title": {
@@ -124,7 +119,7 @@
     "schemaFailed": "Impossible de lire les colonnes de la base.",
     "markdownLabel": "Texte",
     "markdownHint": "Markdown accepté (titres, gras, liens, listes).",
-    "textOverLimit": "Le texte dépasse la limite de {{max}} caractères.",
+    "textOverLimit": "Le texte dépasse la limite de {{max, number}} caractères.",
     "aggregateLabel": "Calcul",
     "propertyLabel": "Colonne",
     "pickNumberOption": "— choisir une colonne de nombres —",
@@ -170,7 +165,7 @@
       "max": "Maximum des entrées"
     },
     "tooMany": "Trop d'entrées : le calcul complet n'est pas encore possible.",
-    "firstN": "~ sur les {{limit}} premières"
+    "firstN": "~ sur les {{limit, number}} premières"
   },
   "text": {
     "empty": "Clic droit ou appui long sur le titre, puis <strong>Configurer</strong> pour écrire une note."

@@ -2,7 +2,7 @@ import { Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format'
-import { computedError } from '@/lib/types'
+import { computedErrorText } from '@/lib/errorMessages'
 
 interface ComputedCellProps {
   value: unknown
@@ -21,7 +21,7 @@ const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/
  */
 export function ComputedCell({ value, ariaLabel }: ComputedCellProps) {
   const { t } = useTranslation('database')
-  const error = computedError(value)
+  const error = computedErrorText(value)
   if (error) {
     return (
       <div

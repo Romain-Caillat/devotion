@@ -1,14 +1,13 @@
 {
   "shared": {
     "schemaMalformed": "Le schéma de cette base est illisible : {{message}}",
-    "entryCount_one": "{{count}} entrée",
-    "entryCount_many": "{{count}} d'entrées",
-    "entryCount_other": "{{count}} entrées",
+    "entryCount_one": "{{count, number}} entrée",
+    "entryCount_many": "{{count, number}} d'entrées",
+    "entryCount_other": "{{count, number}} entrées",
     "loadEntriesFailed": "Impossible de charger les entrées",
     "saveViewFailed": "Impossible d'enregistrer les réglages de la vue",
     "createEntryFailed": "Impossible de créer l'entrée",
     "moveCancelled": "Déplacement annulé, « {{title}} » reprend sa date d'origine",
-    "today": "Aujourd'hui",
     "openEntry": "Ouvrir {{title}}",
     "checkedValue": "{{name}} : oui",
     "rescheduleFailed": "Impossible de changer la date de l'entrée",
@@ -34,22 +33,22 @@
     "grid": {
       "label": "Calendrier de {{month}}",
       "addEntryOn": "Ajouter une entrée le {{date}}",
-      "showMore_one": "Afficher {{count}} autre entrée du {{date}}",
-      "showMore_many": "Afficher {{count}} autres entrées du {{date}}",
-      "showMore_other": "Afficher {{count}} autres entrées du {{date}}",
-      "moreCount_one": "+ {{count}} autre",
-      "moreCount_many": "+ {{count}} autres",
-      "moreCount_other": "+ {{count}} autres",
+      "showMore_one": "Afficher {{count, number}} autre entrée du {{date}}",
+      "showMore_many": "Afficher {{count, number}} autres entrées du {{date}}",
+      "showMore_other": "Afficher {{count, number}} autres entrées du {{date}}",
+      "moreCount_one": "+ {{count, number}} autre",
+      "moreCount_many": "+ {{count, number}} autres",
+      "moreCount_other": "+ {{count, number}} autres",
       "cellLabelEmpty": "{{date}}, aucune entrée",
-      "cellLabel_one": "{{date}}, {{count}} entrée",
-      "cellLabel_many": "{{date}}, {{count}} d'entrées",
-      "cellLabel_other": "{{date}}, {{count}} entrées"
+      "cellLabel_one": "{{date}}, {{count, number}} entrée",
+      "cellLabel_many": "{{date}}, {{count, number}} d'entrées",
+      "cellLabel_other": "{{date}}, {{count, number}} entrées"
     }
   },
   "timeline": {
-    "region_one": "Frise de {{count}} entrée, du {{from}} au {{to}}",
-    "region_many": "Frise de {{count}} d'entrées, du {{from}} au {{to}}",
-    "region_other": "Frise de {{count}} entrées, du {{from}} au {{to}}",
+    "region_one": "Frise de {{count, number}} entrée, du {{from}} au {{to}}",
+    "region_many": "Frise de {{count, number}} d'entrées, du {{from}} au {{to}}",
+    "region_other": "Frise de {{count, number}} entrées, du {{from}} au {{to}}",
     "previous": {
       "day": "Jour précédent",
       "week": "Semaine précédente",
@@ -91,26 +90,26 @@
     "grid": {
       "weekTick": "Sem. {{week}}",
       "laneLabel": "Entrées de la frise, {{bars}} sur {{ticks}}",
-      "barCount_one": "{{count}} barre",
-      "barCount_many": "{{count}} de barres",
-      "barCount_other": "{{count}} barres",
+      "barCount_one": "{{count, number}} barre",
+      "barCount_many": "{{count, number}} de barres",
+      "barCount_other": "{{count, number}} barres",
       "tickCount": {
-        "day_one": "{{count}} jour",
-        "day_many": "{{count}} de jours",
-        "day_other": "{{count}} jours",
-        "week_one": "{{count}} semaine",
-        "week_many": "{{count}} de semaines",
-        "week_other": "{{count}} semaines",
-        "month_one": "{{count}} mois",
-        "month_many": "{{count}} de mois",
-        "month_other": "{{count}} mois",
-        "quarter_one": "{{count}} trimestre",
-        "quarter_many": "{{count}} de trimestres",
-        "quarter_other": "{{count}} trimestres"
+        "day_one": "{{count, number}} jour",
+        "day_many": "{{count, number}} de jours",
+        "day_other": "{{count, number}} jours",
+        "week_one": "{{count, number}} semaine",
+        "week_many": "{{count, number}} de semaines",
+        "week_other": "{{count, number}} semaines",
+        "month_one": "{{count, number}} mois",
+        "month_many": "{{count, number}} de mois",
+        "month_other": "{{count, number}} mois",
+        "quarter_one": "{{count, number}} trimestre",
+        "quarter_many": "{{count, number}} de trimestres",
+        "quarter_other": "{{count, number}} trimestres"
       },
-      "barsLabel_one": "Barres de la frise : {{count}} entrée",
-      "barsLabel_many": "Barres de la frise : {{count}} d'entrées",
-      "barsLabel_other": "Barres de la frise : {{count}} entrées"
+      "barsLabel_one": "Barres de la frise : {{count, number}} entrée",
+      "barsLabel_many": "Barres de la frise : {{count, number}} d'entrées",
+      "barsLabel_other": "Barres de la frise : {{count, number}} entrées"
     }
   },
   "kanban": {
@@ -132,17 +131,6 @@
       "createIn": "Créer une entrée dans {{column}}",
       "new": "+ Nouvelle",
       "color": "Couleur",
-      "noColor": "Sans couleur",
-      "colors": {
-        "gray": "Gris",
-        "red": "Rouge",
-        "orange": "Orange",
-        "yellow": "Jaune",
-        "green": "Vert",
-        "blue": "Bleu",
-        "purple": "Violet",
-        "pink": "Rose"
-      },
       "deleteOption": "Supprimer l'option",
       "deleteTitle": "Supprimer cette option ?",
       "deleteDescription_one": "« {{name}} » disparaît des choix. Les entrées qui l'utilisent gardent leur valeur et passent dans une colonne à part, « (hors liste) », jusqu'à ce que vous leur choisissiez une autre option.",
@@ -153,9 +141,9 @@
     },
     "tabs": {
       "label": "Colonnes du Kanban",
-      "tabLabel_one": "{{column}}, {{count}} carte",
-      "tabLabel_many": "{{column}}, {{count}} de cartes",
-      "tabLabel_other": "{{column}}, {{count}} cartes"
+      "tabLabel_one": "{{column}}, {{count, number}} carte",
+      "tabLabel_many": "{{column}}, {{count, number}} de cartes",
+      "tabLabel_other": "{{column}}, {{count, number}} cartes"
     },
     "picker": {
       "label": "Choisir la propriété des colonnes",
@@ -163,24 +151,24 @@
       "intro": "Choisissez la colonne Sélection qui organise le Kanban :"
     },
     "hidden": {
-      "trigger_one": "{{count}} colonne masquée",
-      "trigger_many": "{{count}} de colonnes masquées",
-      "trigger_other": "{{count}} colonnes masquées",
+      "trigger_one": "{{count, number}} colonne masquée",
+      "trigger_many": "{{count, number}} de colonnes masquées",
+      "trigger_other": "{{count, number}} colonnes masquées",
       "label": "Colonnes masquées",
       "show": "Afficher {{column}}",
       "showAll": "Tout afficher"
     }
   },
   "gallery": {
-    "label_one": "Galerie de {{count}} entrée",
-    "label_many": "Galerie de {{count}} d'entrées",
-    "label_other": "Galerie de {{count}} entrées",
-    "groupLabel_one": "Groupe {{group}} de la galerie : {{count}} entrée",
-    "groupLabel_many": "Groupe {{group}} de la galerie : {{count}} d'entrées",
-    "groupLabel_other": "Groupe {{group}} de la galerie : {{count}} entrées",
-    "groupAnnouncement_one": "Groupe {{group}} : {{count}} entrée",
-    "groupAnnouncement_many": "Groupe {{group}} : {{count}} d'entrées",
-    "groupAnnouncement_other": "Groupe {{group}} : {{count}} entrées",
+    "label_one": "Galerie de {{count, number}} entrée",
+    "label_many": "Galerie de {{count, number}} d'entrées",
+    "label_other": "Galerie de {{count, number}} entrées",
+    "groupLabel_one": "Groupe {{group}} de la galerie : {{count, number}} entrée",
+    "groupLabel_many": "Groupe {{group}} de la galerie : {{count, number}} d'entrées",
+    "groupLabel_other": "Groupe {{group}} de la galerie : {{count, number}} entrées",
+    "groupAnnouncement_one": "Groupe {{group}} : {{count, number}} entrée",
+    "groupAnnouncement_many": "Groupe {{group}} : {{count, number}} d'entrées",
+    "groupAnnouncement_other": "Groupe {{group}} : {{count, number}} entrées",
     "created": "Entrée créée",
     "empty": "Aucune entrée pour l'instant. Créez la première !",
     "creating": "Création…",
@@ -194,7 +182,8 @@
       "description": "Choisissez le jour où placer cette entrée.",
       "newDay": "Nouveau jour",
       "confirm": "Déplacer"
-    }
+    },
+    "todaySuffix": " (aujourd'hui)"
   },
   "cardList": {
     "toggleGroup": "Replier ou déplier le groupe {{group}}",

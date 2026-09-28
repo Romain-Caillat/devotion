@@ -115,7 +115,7 @@ export function TrashView({ onRestored }: TrashViewProps) {
                             aria-label={t('row.restoreAriaLabel', { title })}
                           >
                             <RotateCcw size={12} />
-                            {t('row.restore')}
+                            {t('common:actions.restore')}
                           </button>
                           <button
                             type="button"
@@ -132,7 +132,7 @@ export function TrashView({ onRestored }: TrashViewProps) {
                   >
                     <ItemMenuItem onClick={() => handleRestore(page)}>
                       <RotateCcw size={14} aria-hidden />
-                      {t('row.restore')}
+                      {t('common:actions.restore')}
                     </ItemMenuItem>
                     <ItemMenuSeparator />
                     <ItemMenuItem variant="destructive" onClick={() => setPendingDelete(page)}>

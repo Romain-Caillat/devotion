@@ -16,8 +16,7 @@ import {
  * database vocabulary (property types, tags, totals, filter operators,
  * presentations), in the language on screen.
  *
- * The `*_LABELS` maps in `lib/types.ts` stay the English reference for
- * code that has not moved yet; screens read these helpers instead.
+ * `lib/types.ts` holds the ids only; every screen reads its names here.
  * Each map lists literal keys so a missing translation fails `tsc`.
  * Plain functions read the language at call time: a component calling
  * them must also call `useTranslation` to re-render on a switch.

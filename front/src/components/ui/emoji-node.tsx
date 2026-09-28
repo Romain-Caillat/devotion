@@ -26,7 +26,7 @@ export function EmojiInputElement(props: PlateElementProps) {
   const { children, editor, element } = props;
   const data = usePluginOption(EmojiPlugin, 'data')!;
   const [value, setValue] = React.useState('');
-  const { t } = useTranslation('editor');
+  const { t } = useTranslation(['editor', 'common']);
   const debouncedValue = useDebounce(value, 100);
   const isPending = value !== debouncedValue;
 
@@ -51,7 +51,7 @@ export function EmojiInputElement(props: PlateElementProps) {
         <InlineComboboxInput />
 
         <InlineComboboxContent>
-          {!isPending && <InlineComboboxEmpty>{t('emoji.noResults')}</InlineComboboxEmpty>}
+          {!isPending && <InlineComboboxEmpty>{t('common:search.noResults')}</InlineComboboxEmpty>}
 
           <InlineComboboxGroup>
             {filteredEmojis.map((emoji) => (

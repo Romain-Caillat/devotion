@@ -33,7 +33,7 @@ import { useTranslation } from 'react-i18next';
 export function EquationElement(props: PlateElementProps<TEquationElement>) {
   const selected = useSelected();
   const [open, setOpen] = React.useState(selected);
-  const { t } = useTranslation('editor');
+  const { t } = useTranslation(['editor', 'common']);
   const katexRef = React.useRef<HTMLDivElement | null>(null);
 
   useEquationElement({
@@ -72,6 +72,7 @@ export function EquationElement(props: PlateElementProps<TEquationElement>) {
         <EquationPopoverContent
           open={open}
           placeholder={
+            // eslint-disable-next-line devotion/no-ui-literal -- a LaTeX sample, not words
             'f(x) = \\begin{cases}\n  x^2, &\\quad x > 0 \\\\\n  0, &\\quad x = 0 \\\\\n  -x^2, &\\quad x < 0\n\\end{cases}'
           }
           isInline={false}
@@ -88,7 +89,7 @@ export function InlineEquationElement(
   props: PlateElementProps<TEquationElement>
 ) {
   const element = props.element;
-  const { t } = useTranslation('editor');
+  const { t } = useTranslation(['editor', 'common']);
   const katexRef = React.useRef<HTMLDivElement | null>(null);
   const selected = useSelected();
   const isCollapsed = useEditorSelector(
@@ -150,6 +151,7 @@ export function InlineEquationElement(
         <EquationPopoverContent
           className="my-auto"
           open={open}
+          // eslint-disable-next-line devotion/no-ui-literal -- a LaTeX sample, not words
           placeholder="E = mc^2"
           setOpen={setOpen}
           isInline
@@ -179,7 +181,7 @@ const EquationPopoverContent = ({
   const editor = useEditorRef();
   const readOnly = useReadOnly();
   const element = useElement<TEquationElement>();
-  const { t } = useTranslation('editor');
+  const { t } = useTranslation(['editor', 'common']);
 
   React.useEffect(() => {
     if (isInline && open) {
@@ -217,7 +219,7 @@ const EquationPopoverContent = ({
       />
 
       <Button variant="secondary" className="px-3" onClick={onClose}>
-        {t('equation.done')} <CornerDownLeftIcon className="size-3.5" />
+        {t('common:actions.done')} <CornerDownLeftIcon className="size-3.5" />
       </Button>
     </PopoverContent>
   );

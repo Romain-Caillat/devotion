@@ -686,10 +686,10 @@ export function TimelineView({
                 <button
                   type="button"
                   onClick={goToToday}
-                  aria-label={t('shared.today')}
+                  aria-label={t('common:dates.today')}
                   className="rounded border border-border bg-background px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  {t('shared.today')}
+                  {t('common:dates.today')}
                 </button>
                 <button
                   type="button"

@@ -631,15 +631,17 @@ pub async fn grant(
     match subject_type {
         PermissionSubjectType::User => {
             if !db::permissions::find_user_by_id(pool, subject_id).await? {
-                return Err(AppError::ValidationError(
-                    "Grant target user not found".into(),
+                return Err(AppError::refused(
+                    "VALIDATION_ERROR_GRANT_TARGET_NOT_FOUND",
+                    "Grant target user not found",
                 ));
             }
         }
         PermissionSubjectType::Group => {
             if !db::permissions::find_group_by_id(pool, subject_id).await? {
-                return Err(AppError::ValidationError(
-                    "Grant target group not found".into(),
+                return Err(AppError::refused(
+                    "VALIDATION_ERROR_GRANT_TARGET_NOT_FOUND",
+                    "Grant target group not found",
                 ));
             }
         }

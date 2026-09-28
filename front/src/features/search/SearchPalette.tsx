@@ -38,7 +38,7 @@ export function SearchPalette({
   onCreateDashboard,
   recentPages = [],
 }: SearchPaletteProps) {
-  const { t } = useTranslation('search')
+  const { t } = useTranslation(['search', 'common'])
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Block[]>([])
   const [loading, setLoading] = useState(false)
@@ -142,7 +142,7 @@ export function SearchPalette({
               className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
             <kbd className="hidden rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground sm:inline-block">
-              esc
+              {t('palette.escapeKey')}
             </kbd>
           </div>
           <Command.List className="max-h-[50vh] overflow-y-auto p-1">
@@ -169,7 +169,7 @@ export function SearchPalette({
                   >
                     <Plus size={14} className="shrink-0 text-muted-foreground" />
                     <FileText size={14} className="shrink-0 text-muted-foreground" />
-                    <span>{t('palette.newPage')}</span>
+                    <span>{t('common:create.page')}</span>
                   </Command.Item>
                 )}
                 {onCreateDatabase && (
@@ -180,7 +180,7 @@ export function SearchPalette({
                   >
                     <Plus size={14} className="shrink-0 text-muted-foreground" />
                     <Database size={14} className="shrink-0 text-muted-foreground" />
-                    <span>{t('palette.newDatabase')}</span>
+                    <span>{t('common:create.database')}</span>
                   </Command.Item>
                 )}
                 {onCreateDashboard && (
@@ -191,7 +191,7 @@ export function SearchPalette({
                   >
                     <Plus size={14} className="shrink-0 text-muted-foreground" />
                     <LayoutDashboard size={14} className="shrink-0 text-muted-foreground" />
-                    <span>{t('palette.newDashboard')}</span>
+                    <span>{t('common:create.dashboard')}</span>
                   </Command.Item>
                 )}
               </Command.Group>

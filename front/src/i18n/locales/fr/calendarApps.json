@@ -40,7 +40,6 @@
     "empty": "Aucune app connectée pour l'instant.",
     "used": "utilisé le {{date}}",
     "created": "créé le {{date}}",
-    "revoke": "Révoquer",
     "revokeLabel": "Révoquer {{name}}"
   }
 }

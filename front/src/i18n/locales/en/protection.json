@@ -12,7 +12,6 @@
     "protectedAriaLabel": "{{label}}, protected ({{level}})",
     "show": "Show",
     "hide": "Hide",
-    "copy": "Copy",
     "edit": "Edit",
     "showAriaLabel": "Show {{label}}",
     "hideAriaLabel": "Hide {{label}}",
@@ -58,7 +57,7 @@
     "previewLast4": "Keep the last 4 characters as the hint",
     "confirm": "Encrypt and protect",
     "confirmLower": "Make ordinary",
-    "progress": "Encrypting: {{done}} of {{total}}…",
+    "progress": "Encrypting: {{done, number}} of {{total, number}}…",
     "done": "The “{{name}}” column is protected.",
     "lowered": "The “{{name}}” column is ordinary again.",
     "failed": "The column could not be protected. Values already encrypted stay encrypted; you can try again.",
@@ -66,8 +65,8 @@
   },
   "lock": {
     "ariaLabel": "Protected fields open on this device",
-    "secret_one": "Secrets open · {{count}} min",
-    "secret_other": "Secrets open · {{count}} min",
+    "secret_one": "Secrets open · {{count, number}} min",
+    "secret_other": "Secrets open · {{count, number}} min",
     "yubikey": "YubiKey open",
     "lockNow": "Lock now",
     "locked": "Protected fields locked."

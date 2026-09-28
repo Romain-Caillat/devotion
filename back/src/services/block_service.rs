@@ -1,6 +1,6 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
-use crate::services::{history_service, linked_view_service, live_doc_service, view_service};
+use crate::services::{history_service, linked_view_service, live_doc_service, view_service, wording};
 use crate::services::collection_service::Superseded;
 use crate::services::permission_service::{self, PermissionGraph};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
@@ -398,6 +398,9 @@ fn validate_type_constraints(obj: &PropMap, block: &BlockRow) -> Result<(), AppE
     Ok(())
 }
 
+/// Longest title a block may carry.
+pub const MAX_TITLE_CHARS: usize = 512;
+
 /// Shape/length checks for individual field values. The title length
 /// cap is our only "hard" rule here; array shape checks guard against
 /// accidentally persisting a scalar where the renderer expects a list.
@@ -416,10 +419,12 @@ fn validate_field_values(obj: &PropMap) -> Result<(), AppError> {
         let title_str = title
             .as_str()
             .ok_or_else(|| AppError::ValidationError("title must be a string".into()))?;
-        if title_str.chars().count() > 512 {
-            return Err(AppError::ValidationError(
-                "Title exceeds 512 characters".into(),
-            ));
+        if title_str.chars().count() > MAX_TITLE_CHARS {
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_TITLE_TOO_LONG",
+                format!("Title exceeds {MAX_TITLE_CHARS} characters"),
+            )
+            .with("max", MAX_TITLE_CHARS));
         }
     }
     if let Some(rt) = obj.get("rich_text")
@@ -1225,9 +1230,11 @@ pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, A
         return Ok(Vec::new());
     }
     if trimmed.len() > 256 {
-        return Err(AppError::ValidationError(
-            "Search query too long (max 256 chars)".into(),
-        ));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_SEARCH_TOO_LONG",
+            "Search query too long (max 256 chars)",
+        )
+        .with("max", 256));
     }
     blocks::search_pages(pool, trimmed).await
 }
@@ -1241,9 +1248,11 @@ pub async fn duplicate_page(
     // The copy takes the body as stored: store what is still being typed.
     live_doc_service::LiveDocs::global().save_if_open(id).await?;
     let original = blocks::get_block(pool, id).await?;
+    let language = wording::account_language(pool, created_by).await;
     if original.block_type != BlockType::Page {
-        return Err(AppError::ValidationError(
-            "Can only duplicate page blocks".into(),
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_DUPLICATE_NOT_A_PAGE",
+            "Can only duplicate page blocks",
         ));
     }
     // `databases/nest-in-pages` — refuse, loudly, to duplicate a page
@@ -1282,10 +1291,13 @@ pub async fn duplicate_page(
         // name belongs to the original: two entries sharing it would
         // make one of them unreachable over CardDAV.
         obj.remove("dav");
-        let new_title = match obj.get("title").and_then(|t| t.as_str()) {
-            Some(title) => format!("{title} (Copy)"),
-            None => "Untitled (Copy)".to_string(),
-        };
+        // The copy says it is one, in the language of the person
+        // copying it ("Sans titre (copie)" for an untitled page).
+        let new_title = wording::page_copy_title(
+            language,
+            obj.get("title").and_then(|t| t.as_str()),
+            MAX_TITLE_CHARS,
+        );
         obj.insert("title".to_string(), serde_json::Value::String(new_title));
     }
     // databases/embed-linked-views — the page's linked views are copied
@@ -1353,14 +1365,16 @@ pub async fn move_page(
     }
     if let Some(parent_id) = new_parent_id {
         if parent_id == page_id {
-            return Err(AppError::ValidationError(
-                "Cannot move a page under itself".into(),
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_MOVE_CYCLE",
+                "Cannot move a page under itself",
             ));
         }
         let parent = blocks::get_block(pool, parent_id).await?;
         if parent.block_type != BlockType::Page {
-            return Err(AppError::ValidationError(
-                "Target parent must be a page".into(),
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_MOVE_TARGET",
+                "Target parent must be a page",
             ));
         }
         // Detect circular reference in a single recursive CTE query instead
@@ -1368,8 +1382,9 @@ pub async fn move_page(
         // `parent_id` is a descendant of `page_id`, moving `page_id` under
         // `parent_id` would create a cycle.
         if blocks::is_descendant(pool, page_id, parent_id).await? {
-            return Err(AppError::ValidationError(
-                "Cannot create circular page hierarchy".into(),
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_MOVE_CYCLE",
+                "Cannot create circular page hierarchy",
             ));
         }
     }

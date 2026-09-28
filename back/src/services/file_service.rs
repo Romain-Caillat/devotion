@@ -137,6 +137,9 @@ pub async fn store_encrypted_file(
     store_file_with(pool, PROTECTED_FILENAME, PROTECTED_MIME, bytes, Some(&header)).await
 }
 
+/// The code of a refusal for lack of disk space (an upload, an export).
+pub const DISK_FULL: &str = "VALIDATION_ERROR_DISK_FULL";
+
 pub const PROTECTED_FILENAME: &str = "protected.bin";
 pub const PROTECTED_MIME: &str = "application/octet-stream";
 
@@ -157,10 +160,11 @@ async fn store_file_with(
 
     // Size limit
     if bytes.len() > MAX_SIZE {
-        return Err(AppError::ValidationError(format!(
-            "File exceeds {} MB limit",
-            MAX_SIZE / (1024 * 1024)
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_FILE_TOO_LARGE",
+            format!("File exceeds {} MB limit", MAX_SIZE / (1024 * 1024)),
+        )
+        .with("maxMb", MAX_SIZE / (1024 * 1024)));
     }
     if bytes.is_empty() {
         return Err(AppError::ValidationError("Empty file".into()));
@@ -196,8 +200,9 @@ async fn store_file_with(
         .map_err(|e| AppError::internal("Failed to read free disk space", e))?;
     if !leaves_enough_room(available, bytes.len() as u64) {
         tracing::error!(available, "upload refused: storage disk almost full");
-        return Err(AppError::ValidationError(
-            "The server is running out of disk space; the file was not saved".into(),
+        return Err(AppError::refused(
+            DISK_FULL,
+            "The server is running out of disk space; the file was not saved",
         ));
     }
 

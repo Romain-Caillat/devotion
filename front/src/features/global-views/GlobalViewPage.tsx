@@ -16,7 +16,6 @@ import {
 } from '@/lib/api'
 import {
   ALL_SEMANTIC_TAGS,
-  SEMANTIC_TAG_LABELS,
   effectiveAtLeast,
   type Block,
 } from '@/lib/types'
@@ -25,6 +24,7 @@ import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
 import { formatNumber } from '@/lib/format'
 import { layoutErrorMessage } from '@/features/database/layoutErrors'
+import { semanticTagLabel } from '@/features/database/labels'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
 import { flush, queueSave, serializeField } from '@/lib/saveQueue'
@@ -328,7 +328,7 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
 
   const grouped = useMemo(() => {
     if (!result) return []
-    const untitled = t('untitledDatabase')
+    const untitled = t('common:untitledDatabase')
     const titles = new Map(result.databases.map((d) => [d.id, d.title || untitled]))
     const groups = new Map<string, GlobalMatch[]>()
     for (const m of result.matches) {
@@ -410,7 +410,7 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
                       : 'border-border text-foreground hover:bg-muted'
                   } disabled:opacity-60`}
                 >
-                  {SEMANTIC_TAG_LABELS[tag]}
+                  {semanticTagLabel(tag)}
                 </button>
               )
             })}

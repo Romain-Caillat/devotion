@@ -519,7 +519,7 @@ export function CalendarView({
                   onClick={() => goToMonth(utcStartOfCurrentMonth())}
                   className="rounded border border-border bg-background px-2.5 py-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  {t('shared.today')}
+                  {t('common:dates.today')}
                 </button>
                 <button
                   type="button"

@@ -40,10 +40,7 @@
   },
   "link": {
     "title": "Link for {{name}}",
-    "hint": "Send this link to the person. They open it on their own device. It works once, for 7 days, and will not be shown again.",
-    "copy": "Copy",
-    "copied": "Link copied",
-    "done": "Done"
+    "hint": "Send this link to the person. They open it on their own device. It works once, for 7 days, and will not be shown again."
   },
   "invitations": {
     "title": "Open invitations",

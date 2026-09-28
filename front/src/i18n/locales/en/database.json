@@ -1,5 +1,4 @@
 {
-  "untitledDatabase": "Untitled database",
   "propertyType": {
     "text": "Text",
     "number": "Number",
@@ -120,7 +119,31 @@
   "errors": {
     "VALIDATION_ERROR_ORPHAN_PROPERTY": "This column no longer exists in the database.",
     "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND": "The linked entry cannot be found; it may have been deleted.",
-    "NOT_FOUND": "Not found; it may have been deleted."
+    "NOT_FOUND": "Not found; it may have been deleted.",
+    "COMPUTE_EXPECTED_NUMBER": "The formula expects a number here.",
+    "COMPUTE_EXPECTED_DATE": "The formula expects a date here.",
+    "COMPUTE_NOT_A_DATE": "“{{value}}” is not a date.",
+    "COMPUTE_NOT_A_NUMBER": "“{{value}}” is not a number.",
+    "COMPUTE_DATE_OUT_OF_RANGE": "The resulting date is out of range.",
+    "COMPUTE_UNKNOWN_UNIT": "Unknown unit “{{unit}}”: use days, weeks, months, years, hours or minutes.",
+    "COMPUTE_NO_ENTRY": "No entry to read here.",
+    "COMPUTE_UNKNOWN_COLUMN": "No column “{{column}}” is available here.",
+    "COMPUTE_TEXT_TOO_LONG": "The resulting text is too long.",
+    "COMPUTE_INVALID_DATE_FORMAT": "Invalid date format “{{format}}”.",
+    "COMPUTE_TOO_LONG_TO_EVALUATE": "The formula takes too many steps to compute.",
+    "COMPUTE_ARITHMETIC": "The calculation is impossible (division by zero?).",
+    "COMPUTE_EVAL_FAILED": "The formula could not be computed for this entry.",
+    "COMPUTE_NOT_FINITE": "The result is not a finite number (division by zero?).",
+    "COMPUTE_UNSUPPORTED_RESULT": "The formula gives a result the cell cannot show.",
+    "COMPUTE_FORMULA_EMPTY": "The formula is empty.",
+    "COMPUTE_FORMULA_INVALID": "The formula is not written correctly.",
+    "COMPUTE_DEPENDENCY_FAILED": "The column “{{column}}” this formula reads has an error.",
+    "COMPUTE_ROLLUP_NOT_CONFIGURED": "This rollup is not set up yet.",
+    "COMPUTE_CIRCULAR": "These formulas read each other in a loop.",
+    "COMPUTE_ROLLUP_MISSING_COLUMN": "The linked database has no column “{{column}}”.",
+    "COMPUTE_ROLLUP_OF_ROLLUP": "A rollup cannot read another rollup.",
+    "COMPUTE_TOTAL_TOO_LARGE": "The total is too large.",
+    "COMPUTE_AVERAGE_TOO_LARGE": "The average is too large."
   },
   "cells": {
     "clearSelection": "Clear selection",
@@ -141,13 +164,12 @@
     "select": {
       "searchPlaceholder": "Search options…",
       "listAriaLabel": "{{name}} options",
-      "noMatch": "No match",
       "noOptions": "No options defined — open the property editor to add some.",
       "orphanTitle": "Value '{{label}}' is no longer a declared option."
     },
     "relation": {
-      "cardAriaLabel_one": "{{label}}: {{count}} link",
-      "cardAriaLabel_other": "{{label}}: {{count}} links",
+      "cardAriaLabel_one": "{{label}}: {{count, number}} link",
+      "cardAriaLabel_other": "{{label}}: {{count, number}} links",
       "searchFailed": "Failed to search entries",
       "createFailed": "Failed to create entry",
       "openAriaLabel": "Relation: {{title}}, opens entry",
@@ -163,7 +185,7 @@
   },
   "filter": {
     "trigger": "Filter",
-    "triggerCount": "Filter · {{count}}",
+    "triggerCount": "Filter · {{count, number}}",
     "popoverAriaLabel": "Filters",
     "empty": "No filters yet.",
     "rowLegend": "Filter row {{index}}: {{property}} {{operator}}",
@@ -179,7 +201,7 @@
   },
   "sort": {
     "trigger": "Sort",
-    "triggerCount": "Sort · {{count}}",
+    "triggerCount": "Sort · {{count, number}}",
     "popoverAriaLabel": "Sorts",
     "empty": "No sorts yet.",
     "rowLegend": "Sort row {{index}}: {{property}} {{direction}}",
@@ -199,13 +221,12 @@
     "triggerWithValue": "Group: {{name}}",
     "ariaLabel": "Group by",
     "empty": "Add a Select column to enable grouping.",
-    "propertyAriaLabel": "Group by property",
-    "none": "None"
+    "propertyAriaLabel": "Group by property"
   },
   "columns": {
     "trigger": "Columns",
-    "triggerHidden_one": "Columns ({{count}} hidden)",
-    "triggerHidden_other": "Columns ({{count}} hidden)",
+    "triggerHidden_one": "Columns ({{count, number}} hidden)",
+    "triggerHidden_other": "Columns ({{count, number}} hidden)",
     "ariaLabel": "Columns",
     "onlyTitle": "This database has only its title column."
   },
@@ -262,20 +283,9 @@
     "removeAriaLabel": "Remove option {{index}}",
     "add": "+ Add option",
     "colorAriaLabel": "Option {{index}} colour",
-    "noColor": "No colour",
-    "color": {
-      "gray": "Gray",
-      "red": "Red",
-      "orange": "Orange",
-      "yellow": "Yellow",
-      "green": "Green",
-      "blue": "Blue",
-      "purple": "Purple",
-      "pink": "Pink"
-    },
     "errors": {
       "empty": "Name cannot be empty",
-      "tooLong": "Name exceeds {{max}} characters",
+      "tooLong": "Name exceeds {{max, number}} characters",
       "duplicate": "Duplicate name"
     }
   },
@@ -285,10 +295,8 @@
     "selected": "Selected",
     "placeholder": "Pick a database…",
     "pickerAriaLabel": "Target database picker",
-    "searchPlaceholder": "Search databases…",
     "searchAriaLabel": "Search databases",
     "noDatabases": "No databases yet — create one first.",
-    "noMatch": "No matches.",
     "listAriaLabel": "Databases",
     "loadFailed": "Failed to load databases"
   },
@@ -327,9 +335,8 @@
     "loadFailed": "Failed to load entries",
     "saveViewFailed": "Failed to save view config",
     "orphanRemoved": "Removed stale filter/sort/group referring to '{{name}}' (property no longer exists).",
-    "orphanRemovedMany_one": "Removed stale filter/sort/group referring to '{{count}} property' (property no longer exists).",
-    "orphanRemovedMany_other": "Removed stale filter/sort/group referring to '{{count}} properties' (property no longer exists).",
-    "undo": "Undo",
+    "orphanRemovedMany_one": "Removed stale filter/sort/group referring to '{{count, number}} property' (property no longer exists).",
+    "orphanRemovedMany_other": "Removed stale filter/sort/group referring to '{{count, number}} properties' (property no longer exists).",
     "restoreFailed": "Cannot restore: property '{{name}}' is still missing from the schema.",
     "schemaMalformed": "Database schema is malformed: {{detail}}",
     "updateCellFailed": "Failed to update cell",
@@ -345,8 +352,7 @@
   "footer": {
     "saveFailed": "Failed to save the total",
     "calculate": "Calculate",
-    "totalAriaLabel": "Total for {{name}}",
-    "none": "None"
+    "totalAriaLabel": "Total for {{name}}"
   },
   "view": {
     "loadFailed": "Failed to load database",

@@ -4,21 +4,21 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
+import noUiLiteral from './eslint-rules/no-ui-literal.js'
+
+// Vendored shadcn/ui + Plate components. These are imported from
+// upstream registries with their own style conventions (lots of
+// `any`, unused vars, console calls) and fixes should be sent
+// upstream — rewriting them here would drift on every re-import.
+// They get only the no-UI-text rule below: the editor's screens live
+// there, and their words must be translated like everyone else's.
+const VENDORED = ['src/components/ui/**', 'src/components/editor/plugins/**']
 
 export default defineConfig([
-  globalIgnores([
-    'dist',
-    // Vendored shadcn/ui + Plate components. These are imported from
-    // upstream registries with their own style conventions (lots of
-    // `any`, unused vars, console calls) and fixes should be sent
-    // upstream — rewriting them here would drift on every re-import.
-    // Our own code under `src/features`, `src/lib`, `src/components`
-    // (top-level) and the App/main entries stays fully linted.
-    'src/components/ui/**',
-    'src/components/editor/plugins/**',
-  ]),
+  globalIgnores(['dist']),
   {
     files: ['**/*.{ts,tsx}'],
+    ignores: VENDORED,
     extends: [
       js.configs.recommended,
       tseslint.configs.recommended,
@@ -41,6 +41,29 @@ export default defineConfig([
       // them to avoid setState-in-effect would obscure the intent.
       // Revisit once React's own guidance stabilizes.
       'react-hooks/set-state-in-effect': 'off',
+    },
+  },
+  {
+    // Vendored files carry upstream `eslint-disable react-hooks/...`
+    // comments: the plugin is loaded (no rule turned on) so they resolve.
+    files: VENDORED,
+    plugins: { 'react-hooks': reactHooks },
+  },
+  {
+    // platform/translate-the-interface — every word a person reads
+    // comes from t(). Tests run in English and assert on text, so they
+    // are out of scope.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/test-setup.ts'],
+    languageOptions: {
+      parser: tseslint.parser,
+    },
+    // Vendored files carry upstream eslint-disable comments naming
+    // rules this block does not load; they are not ours to report.
+    linterOptions: { reportUnusedDisableDirectives: 'off' },
+    plugins: { devotion: { rules: { 'no-ui-literal': noUiLiteral } } },
+    rules: {
+      'devotion/no-ui-literal': 'error',
     },
   },
 ])

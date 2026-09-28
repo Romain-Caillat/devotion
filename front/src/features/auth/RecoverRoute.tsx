@@ -10,6 +10,7 @@ import {
   tooManyAttemptsMessage,
 } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
+import { apiErrorMessage } from '@/lib/errorMessages'
 import { createPasskey, isPasskeyCancel, passkeysSupported } from '@/lib/webauthn'
 
 function recoveryErrorMessage(err: unknown): string {
@@ -24,7 +25,8 @@ function recoveryErrorMessage(err: unknown): string {
       return i18n.t('auth:recover.unavailable')
     }
     if (err.status === 401) return i18n.t('auth:recover.passkeyRejected')
-    if (err.status === 400) return err.message
+    const known = apiErrorMessage(err, 'auth')
+    if (known) return known
   }
   return i18n.t('auth:recover.failed')
 }

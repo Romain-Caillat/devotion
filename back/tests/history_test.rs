@@ -135,7 +135,7 @@ async fn saves_in_one_sitting_make_one_version_after_the_original() {
     assert_eq!(patch(app(pool.clone()), id, json!({ "content": content })).await, StatusCode::OK);
 
     let revisions = history(&pool, id).await;
-    assert_eq!(titles(&revisions), ["Draft", "Untitled"], "the edit, then the page as it was");
+    assert_eq!(titles(&revisions), ["Draft", ""], "the edit, then the page as it was");
     assert_eq!(author_ids(&revisions[0]), [TEST_USER_ID.to_string()]);
     assert!(author_ids(&revisions[1]).is_empty());
 
@@ -145,7 +145,7 @@ async fn saves_in_one_sitting_make_one_version_after_the_original() {
     )
     .await;
     assert_eq!(detail["data"]["properties"]["content"], content);
-    assert_eq!(detail["data"]["previousProperties"]["title"], "Untitled");
+    assert_eq!(detail["data"]["previousProperties"]["title"], "");
 }
 
 #[tokio::test]
@@ -158,7 +158,7 @@ async fn yesterdays_state_is_kept_once_editing_resumes() {
     patch(app(pool.clone()), id, json!({ "title": "Today" })).await;
 
     let revisions = history(&pool, id).await;
-    assert_eq!(titles(&revisions), ["Today", "Yesterday", "Untitled"]);
+    assert_eq!(titles(&revisions), ["Today", "Yesterday", ""]);
 }
 
 #[tokio::test]
@@ -174,13 +174,13 @@ async fn editing_together_shares_a_version_but_an_echoed_save_credits_nobody() {
     // A second open editor saves the body it just received.
     assert_eq!(patch(as_partner(), id, json!({ "title": "Mine" })).await, StatusCode::OK);
     let revisions = history(&pool, id).await;
-    assert_eq!(titles(&revisions), ["Mine", "Untitled"]);
+    assert_eq!(titles(&revisions), ["Mine", ""]);
     assert_eq!(author_ids(&revisions[0]), [me.clone()]);
 
     // A real edit in the same sitting joins the version.
     patch(as_partner(), id, json!({ "title": "Ours" })).await;
     let revisions = history(&pool, id).await;
-    assert_eq!(titles(&revisions), ["Ours", "Untitled"]);
+    assert_eq!(titles(&revisions), ["Ours", ""]);
     assert_eq!(author_ids(&revisions[0]), [me.clone(), partner.to_string()]);
     assert_eq!(revisions[0]["authors"][0]["email"], serde_json::Value::Null, "not a users row");
 
@@ -188,7 +188,7 @@ async fn editing_together_shares_a_version_but_an_echoed_save_credits_nobody() {
     age(&pool, id, 60).await;
     patch(as_partner(), id, json!({ "title": "Theirs" })).await;
     let revisions = history(&pool, id).await;
-    assert_eq!(titles(&revisions), ["Theirs", "Ours", "Untitled"]);
+    assert_eq!(titles(&revisions), ["Theirs", "Ours", ""]);
     assert_eq!(author_ids(&revisions[0]), [partner.to_string()]);
 }
 

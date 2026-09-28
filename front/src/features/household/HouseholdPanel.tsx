@@ -48,7 +48,7 @@ function memberName(m: HouseholdAccount): string {
  * action; the admin controls only spare others a 403.
  */
 export function HouseholdPanel() {
-  const { t } = useTranslation('household')
+  const { t } = useTranslation(['household', 'common'])
   const { user } = useAuth()
   const [members, setMembers] = useState<HouseholdAccount[] | null>(null)
   const [invitations, setInvitations] = useState<HouseholdInvitation[]>([])
@@ -231,7 +231,7 @@ function MemberRow({
   canRemove: boolean
   onRemove: () => void
 }) {
-  const { t } = useTranslation('household')
+  const { t } = useTranslation(['household', 'common'])
   const name = memberName(member)
   const copyEmail = () => {
     void navigator.clipboard?.writeText(member.email)
@@ -275,7 +275,7 @@ function InvitationRow({
   onApprove: () => void
   onWithdraw: () => void
 }) {
-  const { t } = useTranslation('household')
+  const { t } = useTranslation(['household', 'common'])
   const requested = invitation.state === 'requested'
   const detail =
     invitation.state === 'invited'
@@ -326,7 +326,7 @@ function AddPersonForm({
   onCancel: () => void
   onCreated: (name: string, url: string) => void
 }) {
-  const { t } = useTranslation('household')
+  const { t } = useTranslation(['household', 'common'])
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
@@ -379,10 +379,10 @@ function AddPersonForm({
 }
 
 function InvitationLink({ name, url, onDone }: { name: string; url: string; onDone: () => void }) {
-  const { t } = useTranslation('household')
+  const { t } = useTranslation(['household', 'common'])
   const copy = () => {
     void navigator.clipboard?.writeText(url)
-    toast.success(t('link.copied'))
+    toast.success(t('common:status.linkCopied'))
   }
   return (
     <div className="flex flex-col gap-2 rounded-md border border-border p-3" data-testid="household-join-link">
@@ -391,12 +391,12 @@ function InvitationLink({ name, url, onDone }: { name: string; url: string; onDo
       <div className="flex items-center gap-2">
         <Input readOnly value={url} onFocus={(e) => e.currentTarget.select()} aria-label={t('link.title', { name })} />
         <Button variant="outline" size="sm" onClick={copy}>
-          {t('link.copy')}
+          {t('common:actions.copy')}
         </Button>
       </div>
       <div className="flex justify-end">
         <Button size="sm" onClick={onDone}>
-          {t('link.done')}
+          {t('common:actions.done')}
         </Button>
       </div>
     </div>

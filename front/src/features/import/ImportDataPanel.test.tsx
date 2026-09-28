@@ -104,15 +104,15 @@ describe('ImportDataPanel', () => {
   })
 
   it('says why a file cannot be imported', async () => {
-    // A validation refusal with no translated text yet: the server's
-    // reason beats the generic fallback.
+    // A validation refusal with no translated text: the server's English
+    // reason stays in the logs, the toast says the file cannot be imported.
     vi.mocked(previewImport).mockRejectedValue(
       new ApiError('Unsupported file', 'VALIDATION_ERROR', undefined, 400),
     )
     render(<ImportDataPanel />)
       const file = new File(['MZ'], 'tool.exe')
     fireEvent.change(screen.getByLabelText('File to import'), { target: { files: [file] } })
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith('Unsupported file'))
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('This file cannot be imported'))
     expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled()
   })
 

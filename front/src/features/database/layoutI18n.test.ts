@@ -27,7 +27,7 @@ describe('database layouts in French', () => {
     expect(count(0)).toBe('0 entrée')
     expect(count(1)).toBe('1 entrée')
     expect(count(3)).toBe('3 entrées')
-    expect(count(1_000_000)).toBe("1000000 d'entrées")
+    expect(count(1_000_000)).toBe("1\u202f000\u202f000 d'entrées")
   })
 
   it('shows a translated fallback, never a raw network error', async () => {
@@ -40,14 +40,16 @@ describe('database layouts in French', () => {
 })
 
 describe('layoutErrorMessage', () => {
-  it("keeps the server's reason for a validation refusal it has no text for", () => {
+  it("never shows the server's English sentence for a refusal it has no text for", () => {
     const refusal = new ApiError('Calendar name cannot be empty', 'VALIDATION_ERROR', undefined, 400)
-    expect(layoutErrorMessage(refusal, 'fallback')).toBe('Calendar name cannot be empty')
+    expect(layoutErrorMessage(refusal, 'fallback')).toBe('fallback')
   })
 
-  it('recognises a GraphQL validation refusal by its code alone', () => {
-    const refusal = new ApiError('Option name exceeds 60 characters', 'VALIDATION_ERROR_OPTION_NAME')
-    expect(layoutErrorMessage(refusal, 'fallback')).toBe('Option name exceeds 60 characters')
+  it('says a coded refusal with its values, numbers in the language on screen', () => {
+    const refusal = new ApiError('Too many options (max 1000)', 'VALIDATION_ERROR_TOO_MANY_OPTIONS', undefined, 400, undefined, {
+      max: 1000,
+    })
+    expect(layoutErrorMessage(refusal, 'fallback')).toBe('A column holds at most 1,000 options.')
   })
 
   it('uses the fallback for any other server failure', () => {

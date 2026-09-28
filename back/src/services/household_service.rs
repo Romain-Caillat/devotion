@@ -164,10 +164,14 @@ pub struct Invited {
 fn clean_name(name: &str) -> Result<String, AppError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(AppError::ValidationError("Enter the person's name.".into()));
+        return Err(AppError::refused("VALIDATION_ERROR_NAME_EMPTY", "Enter the person's name."));
     }
     if name.chars().count() > MAX_NAME_CHARS {
-        return Err(AppError::ValidationError(format!("Name is too long (max {MAX_NAME_CHARS} characters)")));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_TOO_LONG",
+            format!("Name is too long (max {MAX_NAME_CHARS} characters)"),
+        )
+        .with("max", MAX_NAME_CHARS));
     }
     Ok(name.to_string())
 }
@@ -183,14 +187,15 @@ pub async fn invite(
     let name = clean_name(name)?;
     let email = email.trim();
     if !email_regex().is_match(email) {
-        return Err(AppError::ValidationError("Enter a valid email address.".into()));
+        return Err(AppError::refused("VALIDATION_ERROR_EMAIL_INVALID", "Enter a valid email address."));
     }
     let code = random_token();
     let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
     db::household::lock_users_in_tx(&mut tx).await?;
     if db::household::email_taken_in_tx(&mut tx, email, None).await? {
-        return Err(AppError::ValidationError(
-            "This email is already a member or already invited.".into(),
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_EMAIL_TAKEN",
+            "This email is already a member or already invited.",
         ));
     }
     let row = db::household::insert_in_tx(
@@ -382,7 +387,7 @@ pub async fn approve(
         .ok_or_else(|| AppError::internal("approve member", "stored join passkey does not parse"))?;
     db::household::lock_users_in_tx(&mut tx).await?;
     if db::household::email_taken_in_tx(&mut tx, &row.email, Some(row.id)).await? {
-        return Err(AppError::ValidationError("This email is already a member.".into()));
+        return Err(AppError::refused("VALIDATION_ERROR_EMAIL_TAKEN", "This email is already a member."));
     }
     db::household::insert_user_in_tx(&mut tx, row.user_id, &row.email, &row.name).await?;
     let passkey_name = row.description.clone().unwrap_or_else(|| "Passkey".into());

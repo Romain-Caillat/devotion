@@ -284,7 +284,7 @@ async fn duplicate_copies_the_settings_right_after_the_original() {
     let views = list_views(&pool, db).await;
     let order: Vec<Uuid> = views.iter().map(|v| v.id).collect();
     assert_eq!(order, [first, copy, last]);
-    assert_eq!(views[1].properties["name"], "Spends (copy)");
+    assert_eq!(views[1].properties["name"], "Spends (copie)");
     assert_eq!(views[1].properties["filters"], views[0].properties["filters"]);
 }
 

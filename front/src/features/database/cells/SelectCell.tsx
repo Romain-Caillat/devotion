@@ -31,7 +31,7 @@ export function SelectCell({
   ariaLabel,
   alwaysEditing,
 }: SelectCellProps) {
-  const { t } = useTranslation('database')
+  const { t } = useTranslation(['database', 'common'])
   const options: SelectOption[] = property.options ?? []
   const stored = typeof value === 'string' && value ? value : null
 
@@ -203,7 +203,7 @@ export function SelectCell({
             style={{ left: popupPos.left, top: popupPos.top, width: popupPos.width }}
           >
             {filteredOptions.length === 0 && (
-              <li className="px-2 py-1 text-xs text-muted-foreground">{t('cells.select.noMatch')}</li>
+              <li className="px-2 py-1 text-xs text-muted-foreground">{t('common:search.noResults')}</li>
             )}
             {filteredOptions.map((opt, idx) => (
               <li
@@ -262,7 +262,7 @@ interface ChipProps {
 }
 
 function Chip({ option, label }: ChipProps) {
-  const { t } = useTranslation('database')
+  const { t } = useTranslation(['database', 'common'])
   const colourClass = option?.color
     ? OPTION_COLOR_CLASSES[option.color]
     : option

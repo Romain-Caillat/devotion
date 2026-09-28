@@ -8,7 +8,6 @@
     "ariaLabel": "Page content editor"
   },
   "slash": {
-    "empty": "No results",
     "groups": {
       "pages": "Pages",
       "basic": "Basic blocks",
@@ -113,7 +112,6 @@
   },
   "emoji": {
     "tooltip": "Emoji",
-    "noResults": "No results",
     "clear": "Clear",
     "pick": "Pick an emoji...",
     "search": "Search all emoji",
@@ -192,7 +190,6 @@
   "equation": {
     "addBlock": "Add a Tex equation",
     "newInline": "New equation",
-    "done": "Done",
     "emptyBlockDocx": "[Empty equation]",
     "emptyInlineDocx": "[equation]"
   },
@@ -201,10 +198,7 @@
     "deleted": "Database deleted"
   },
   "date": {
-    "pick": "Pick a date",
-    "today": "Today",
-    "yesterday": "Yesterday",
-    "tomorrow": "Tomorrow"
+    "pick": "Pick a date"
   },
   "table": {
     "mergeCells": "Merge cells",
@@ -237,9 +231,9 @@
     "edit": "Edit comment",
     "delete": "Delete comment",
     "replyPlaceholder": "Reply...",
-    "ageMinutes": "{{n}}m",
-    "ageHours": "{{n}}h",
-    "ageDays": "{{n}}d"
+    "ageMinutes": "{{n, number}}m",
+    "ageHours": "{{n, number}}h",
+    "ageDays": "{{n, number}}d"
   },
   "suggestion": {
     "lineBreaks": "line breaks",
@@ -293,7 +287,6 @@
   "bookmark": {
     "loadFailed": "Failed to load preview",
     "failedToast": "Bookmark: {{message}}",
-    "linkCopied": "Link copied to clipboard",
     "urlPlaceholder": "Paste a URL to preview...",
     "submit": "Embed",
     "loading": "Loading preview…",
@@ -363,8 +356,8 @@
       "page": "Page",
       "pickPage": "Choose a page",
       "url": "Address",
-      "contentCount_one": "{{count}} block to insert",
-      "contentCount_other": "{{count}} blocks to insert",
+      "contentCount_one": "{{count, number}} block to insert",
+      "contentCount_other": "{{count, number}} blocks to insert",
       "capture": "Use the block below the button",
       "nothingBelow": "There is no block below the button.",
       "database": "Database",
@@ -421,21 +414,20 @@
     "unsupported": "Unsupported embed provider:"
   },
   "upload": {
-    "invalidSize": "The size of files {{files}} is invalid",
-    "invalidType": "The type of files {{files}} is invalid",
-    "tooLarge": "The size of files {{files}} is larger than {{max}}",
-    "tooFew_one": "The minimum number of files is {{count}} for {{type}}",
-    "tooFew_other": "The minimum number of files is {{count}} for {{type}}",
-    "tooMany_one": "The maximum number of files is {{count}}",
-    "tooMany_other": "The maximum number of files is {{count}}",
-    "tooManyOfType_one": "The maximum number of files is {{count}} for {{type}}",
-    "tooManyOfType_other": "The maximum number of files is {{count}} for {{type}}"
+    "invalidSize": "The size of files {{files, number}} is invalid",
+    "invalidType": "The type of files {{files, number}} is invalid",
+    "tooLarge": "The size of files {{files, number}} is larger than {{max, number}}",
+    "tooFew_one": "The minimum number of files is {{count, number}} for {{type}}",
+    "tooFew_other": "The minimum number of files is {{count, number}} for {{type}}",
+    "tooMany_one": "The maximum number of files is {{count, number}}",
+    "tooMany_other": "The maximum number of files is {{count, number}}",
+    "tooManyOfType_one": "The maximum number of files is {{count, number}} for {{type}}",
+    "tooManyOfType_other": "The maximum number of files is {{count, number}} for {{type}}"
   },
   "codeBlock": {
     "format": "Format code",
     "searchPlaceholder": "Search language...",
     "noLanguage": "No language found.",
-    "copy": "Copy",
     "auto": "Auto",
     "plainText": "Plain Text",
     "notionFormula": "Notion Formula"

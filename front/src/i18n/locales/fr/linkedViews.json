@@ -1,12 +1,9 @@
 {
   "picker": {
-    "placeholder": "Rechercher une base…",
-    "empty": "Aucune base trouvée",
-    "untitled": "Base sans titre"
+    "empty": "Aucune base trouvée"
   },
   "header": {
-    "openSource": "Ouvrir la base « {{title}} »",
-    "untitled": "Base sans titre"
+    "openSource": "Ouvrir la base « {{title}} »"
   },
   "view": {
     "loading": "Chargement de la vue liée",

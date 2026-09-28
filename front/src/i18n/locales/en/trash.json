@@ -6,7 +6,6 @@
     "loadFailed": "Failed to load trash"
   },
   "row": {
-    "restore": "Restore",
     "restoreAriaLabel": "Restore {{title}}",
     "deleteAriaLabel": "Delete {{title}} permanently",
     "deletePermanently": "Delete permanently",

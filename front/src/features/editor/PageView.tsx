@@ -208,7 +208,7 @@ export function PageView({
         const t = blockTitle(p, '')
         setTitle(t)
         lastSavedTitle.current = t
-        if (t === 'Untitled' || t === '') {
+        if (t === '') {
           isNewPage.current = true
         }
         // Detect entry-vs-plain-page by fetching the parent block if any.
@@ -317,7 +317,7 @@ export function PageView({
         onPageCreated?.(moved)
         if (detail?.editor) {
           detail.editor.tf.insertNodes(
-            { type: 'page_link', pageId: moved.id, title: 'Untitled', children: [{ text: '' }] },
+            { type: 'page_link', pageId: moved.id, title: '', children: [{ text: '' }] },
             { select: true },
           )
         }
@@ -508,9 +508,9 @@ export function PageView({
             position={pagePicker.position}
             onSelect={handlePagePicked}
             onClose={() => setPagePicker(null)}
-            placeholder={t('linkedViews:picker.placeholder')}
+            placeholder={t('common:search.databasePlaceholder')}
             emptyLabel={t('linkedViews:picker.empty')}
-            untitledLabel={t('linkedViews:picker.untitled')}
+            untitledLabel={t('common:untitledDatabase')}
             icon={<Table2 size={14} className="shrink-0 text-muted-foreground" />}
           />
         ) : pagePicker.kind === 'embedded_page' ? (

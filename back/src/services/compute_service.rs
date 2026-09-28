@@ -96,8 +96,52 @@ static ISO_DATE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$").expect("static regex")
 });
 
-fn err<T>(msg: impl Into<String>) -> RhaiResult<T> {
-    Err(msg.into().into())
+/// A computed cell that failed. It travels as `{"error", "code",
+/// "params"}` in the cell: the screen shows the translated text of
+/// `code` filled with `params`; the English `error` is for logs and the
+/// API. Codes: `COMPUTE_<CASE>`.
+#[derive(Debug, Clone)]
+struct CellError {
+    code: String,
+    message: String,
+    params: serde_json::Map<String, Value>,
+}
+
+impl CellError {
+    fn new(code: &str, message: impl Into<String>) -> Self {
+        CellError { code: code.to_string(), message: message.into(), params: Default::default() }
+    }
+
+    fn with(mut self, key: &str, value: impl Into<Value>) -> Self {
+        self.params.insert(key.to_string(), value.into());
+        self
+    }
+}
+
+impl From<CellError> for Box<EvalAltResult> {
+    fn from(e: CellError) -> Self {
+        Box::new(EvalAltResult::ErrorRuntime(Dynamic::from(e), rhai::Position::NONE))
+    }
+}
+
+fn err<T>(e: CellError) -> RhaiResult<T> {
+    Err(e.into())
+}
+
+fn unknown_unit(unit: &str) -> CellError {
+    CellError::new(
+        "COMPUTE_UNKNOWN_UNIT",
+        format!("unknown unit '{unit}' (use days, weeks, months, years, hours or minutes)"),
+    )
+    .with("unit", unit)
+}
+
+fn date_out_of_range() -> CellError {
+    CellError::new("COMPUTE_DATE_OUT_OF_RANGE", "date out of range")
+}
+
+fn text_too_long() -> CellError {
+    CellError::new("COMPUTE_TEXT_TOO_LONG", "text too long")
 }
 
 fn num(d: &Dynamic) -> RhaiResult<f64> {
@@ -107,7 +151,7 @@ fn num(d: &Dynamic) -> RhaiResult<f64> {
     if let Some(i) = d.clone().try_cast::<i64>() {
         return Ok(i as f64);
     }
-    err(format!("expected a number, got {}", d.type_name()))
+    err(CellError::new("COMPUTE_EXPECTED_NUMBER", format!("expected a number, got {}", d.type_name())))
 }
 
 fn date_arg(d: &Dynamic) -> RhaiResult<DateTime<Utc>> {
@@ -115,9 +159,13 @@ fn date_arg(d: &Dynamic) -> RhaiResult<DateTime<Utc>> {
         return Ok(dt);
     }
     if let Some(s) = d.clone().try_cast::<ImmutableString>() {
-        return parse_date(&s).ok_or_else(|| format!("'{s}' is not a date").into());
+        return parse_date(&s).ok_or_else(|| {
+            CellError::new("COMPUTE_NOT_A_DATE", format!("'{s}' is not a date"))
+                .with("value", s.to_string())
+                .into()
+        });
     }
-    err(format!("expected a date, got {}", d.type_name()))
+    err(CellError::new("COMPUTE_EXPECTED_DATE", format!("expected a date, got {}", d.type_name())))
 }
 
 fn parse_date(s: &str) -> Option<DateTime<Utc>> {
@@ -180,13 +228,13 @@ fn unit_duration(n: f64, unit: &str, from: DateTime<Utc>) -> RhaiResult<DateTime
         "weeks" | "week" => add(Duration::try_weeks(whole)),
         "months" | "month" | "years" | "year" => {
             let months = if unit.starts_with('y') { whole.checked_mul(12) } else { Some(whole) };
-            let Some(months) = months else { return err("date out of range") };
+            let Some(months) = months else { return err(date_out_of_range()) };
             let m = Months::new(months.unsigned_abs().min(u32::MAX as u64) as u32);
             if months >= 0 { from.checked_add_months(m) } else { from.checked_sub_months(m) }
         }
-        other => return err(format!("unknown unit '{other}' (use days, weeks, months, years, hours or minutes)")),
+        other => return err(unknown_unit(other)),
     };
-    out.ok_or_else(|| "date out of range".into())
+    out.ok_or_else(|| date_out_of_range().into())
 }
 
 fn between(a: DateTime<Utc>, b: DateTime<Utc>, unit: &str) -> RhaiResult<f64> {
@@ -207,7 +255,7 @@ fn between(a: DateTime<Utc>, b: DateTime<Utc>, unit: &str) -> RhaiResult<f64> {
             }
             if unit.starts_with('y') { (months / 12) as f64 } else { months as f64 }
         }
-        other => return err(format!("unknown unit '{other}' (use days, weeks, months, years, hours or minutes)")),
+        other => return err(unknown_unit(other)),
     };
     Ok(v.trunc())
 }
@@ -243,10 +291,16 @@ fn build_engine() -> Engine {
     e.register_fn("prop", |name: &str| -> RhaiResult<Dynamic> {
         ROW.with(|row| {
             let row = row.borrow();
-            let Some(row) = row.as_ref() else { return err("no entry in scope") };
+            let Some(row) = row.as_ref() else {
+                return err(CellError::new("COMPUTE_NO_ENTRY", "no entry in scope"));
+            };
             match row.get(&name.to_lowercase()) {
                 Some(v) => Ok(v.clone()),
-                None => err(format!("no column named \"{name}\" is available here")),
+                None => err(CellError::new(
+                    "COMPUTE_UNKNOWN_COLUMN",
+                    format!("no column named \"{name}\" is available here"),
+                )
+                .with("column", name)),
             }
         })
     });
@@ -280,7 +334,7 @@ fn build_engine() -> Engine {
         let s = to_text(&a);
         match s.trim().replace(',', ".").parse::<f64>() {
             Ok(n) if n.is_finite() => Ok(Dynamic::from_float(n)),
-            _ => err(format!("'{s}' is not a number")),
+            _ => err(CellError::new("COMPUTE_NOT_A_NUMBER", format!("'{s}' is not a number")).with("value", s.clone())),
         }
     });
 
@@ -312,7 +366,7 @@ fn build_engine() -> Engine {
         let hits = s.matches(from).count();
         let size = s.len() - hits * from.len() + hits * to.len();
         if size > MAX_TEXT_BYTES {
-            return err("text too long");
+            return err(text_too_long());
         }
         Ok(s.replace(from, to))
     });
@@ -321,7 +375,7 @@ fn build_engine() -> Engine {
         let size = parts.iter().map(String::len).sum::<usize>()
             + sep.len() * parts.len().saturating_sub(1);
         if size > MAX_TEXT_BYTES {
-            return err("text too long");
+            return err(text_too_long());
         }
         Ok(parts.join(sep))
     });
@@ -353,7 +407,8 @@ fn build_engine() -> Engine {
         let items: Vec<Item> = StrftimeItems::new(fmt).collect();
         // chrono panics when Display meets an invalid specifier; refuse it first.
         if items.iter().any(|i| matches!(i, Item::Error)) || fmt.len() > 100 {
-            return err(format!("invalid date format '{fmt}'"));
+            return err(CellError::new("COMPUTE_INVALID_DATE_FORMAT", format!("invalid date format '{fmt}'"))
+                .with("format", fmt));
         }
         Ok(date_arg(&d)?.format_with_items(items.into_iter()).to_string())
     });
@@ -380,7 +435,7 @@ fn compile(src: &str) -> Result<AST, String> {
     ENGINE.compile_expression(src).map_err(|e| e.to_string())
 }
 
-fn eval_formula(ast: &AST, row: HashMap<String, Dynamic>) -> Result<Dynamic, String> {
+fn eval_formula(ast: &AST, row: HashMap<String, Dynamic>) -> Result<Dynamic, CellError> {
     struct Reset;
     impl Drop for Reset {
         fn drop(&mut self) {
@@ -394,23 +449,31 @@ fn eval_formula(ast: &AST, row: HashMap<String, Dynamic>) -> Result<Dynamic, Str
         .map_err(|e| clean_error(&e))
 }
 
-fn clean_error(e: &EvalAltResult) -> String {
+fn clean_error(e: &EvalAltResult) -> CellError {
+    // Drop Rhai's "(line 1, position 5)" suffix: formulas are one line.
+    let plain = |e: &EvalAltResult| {
+        let s = e.to_string();
+        match s.find(" (line ") {
+            Some(i) => s[..i].to_string(),
+            None => s,
+        }
+    };
     match e {
         EvalAltResult::ErrorInFunctionCall(_, _, inner, _) => clean_error(inner),
-        EvalAltResult::ErrorRuntime(v, _) => v.to_string(),
-        EvalAltResult::ErrorTooManyOperations(_) => "formula is too long to evaluate".into(),
-        other => {
-            let s = other.to_string();
-            // Drop Rhai's "(line 1, position 5)" suffix: formulas are one line.
-            match s.find(" (line ") {
-                Some(i) => s[..i].to_string(),
-                None => s,
-            }
+        EvalAltResult::ErrorRuntime(v, _) => match v.clone().try_cast::<CellError>() {
+            Some(c) => c,
+            None => CellError::new("COMPUTE_EVAL_FAILED", v.to_string()),
+        },
+        EvalAltResult::ErrorTooManyOperations(_) => {
+            CellError::new("COMPUTE_TOO_LONG_TO_EVALUATE", "formula is too long to evaluate")
         }
+        EvalAltResult::ErrorDataTooLarge(..) => text_too_long(),
+        EvalAltResult::ErrorArithmetic(..) => CellError::new("COMPUTE_ARITHMETIC", plain(e)),
+        other => CellError::new("COMPUTE_EVAL_FAILED", plain(other)),
     }
 }
 
-fn dynamic_to_json(d: Dynamic) -> Result<Value, String> {
+fn dynamic_to_json(d: Dynamic) -> Result<Value, CellError> {
     if d.is_unit() {
         return Ok(Value::Null);
     }
@@ -422,7 +485,10 @@ fn dynamic_to_json(d: Dynamic) -> Result<Value, String> {
     }
     if let Some(f) = d.clone().try_cast::<f64>() {
         if !f.is_finite() {
-            return Err("the result is not a finite number (division by zero?)".into());
+            return Err(CellError::new(
+                "COMPUTE_NOT_FINITE",
+                "the result is not a finite number (division by zero?)",
+            ));
         }
         return Ok(number_value(f));
     }
@@ -439,7 +505,7 @@ fn dynamic_to_json(d: Dynamic) -> Result<Value, String> {
             .collect::<Result<Vec<_>, _>>()
             .map(Value::Array);
     }
-    Err(format!("unsupported result ({})", d.type_name()))
+    Err(CellError::new("COMPUTE_UNSUPPORTED_RESULT", format!("unsupported result ({})", d.type_name())))
 }
 
 fn number_value(f: f64) -> Value {
@@ -451,9 +517,9 @@ fn number_value(f: f64) -> Value {
 }
 
 /// A stored / computed JSON cell → the value a formula sees.
-fn json_to_dynamic(v: &Value, t: PropertyType) -> Result<Dynamic, String> {
-    if let Some(msg) = error_of(v) {
-        return Err(msg.to_string());
+fn json_to_dynamic(v: &Value, t: PropertyType) -> Result<Dynamic, CellError> {
+    if let Some(e) = error_of(v) {
+        return Err(e);
     }
     Ok(match v {
         Value::Null => Dynamic::UNIT,
@@ -478,13 +544,24 @@ fn json_to_dynamic(v: &Value, t: PropertyType) -> Result<Dynamic, String> {
 }
 
 /// A cell that failed to compute is stored in the response as
-/// `{"error": "…"}` so the UI can say why.
-fn error_value(msg: impl Into<String>) -> Value {
-    serde_json::json!({ "error": msg.into() })
+/// `{"error": "…", "code": "COMPUTE_…", "params": {…}}` so the UI can
+/// say why, in the reader's language.
+fn error_value(e: CellError) -> Value {
+    let mut v = serde_json::json!({ "error": e.message, "code": e.code });
+    if !e.params.is_empty() {
+        v["params"] = Value::Object(e.params);
+    }
+    v
 }
 
-fn error_of(v: &Value) -> Option<&str> {
-    v.as_object().and_then(|o| o.get("error")).and_then(|e| e.as_str())
+fn error_of(v: &Value) -> Option<CellError> {
+    let o = v.as_object()?;
+    let message = o.get("error")?.as_str()?;
+    Some(CellError {
+        code: o.get("code").and_then(Value::as_str).unwrap_or("COMPUTE_EVAL_FAILED").to_string(),
+        message: message.to_string(),
+        params: o.get("params").and_then(Value::as_object).cloned().unwrap_or_default(),
+    })
 }
 
 // ============================================================
@@ -672,7 +749,7 @@ pub async fn validate_rollup(
 
 struct FormulaStep {
     name: String,
-    ast: Result<AST, String>,
+    ast: Result<AST, CellError>,
     deps: Vec<String>,
 }
 
@@ -684,7 +761,7 @@ struct Plan {
     /// Topologically ordered remaining formulas.
     late: Vec<FormulaStep>,
     /// Formulas that could not be ordered (circular reference).
-    broken: Vec<(String, String)>,
+    broken: Vec<(String, CellError)>,
 }
 
 impl Plan {
@@ -697,7 +774,10 @@ impl Plan {
         for p in schema.iter().filter(|p| p.property_type == PropertyType::Rollup) {
             match &p.rollup {
                 Some(cfg) => plan.rollups.push((p.name.clone(), cfg.clone())),
-                None => plan.broken.push((p.name.clone(), "rollup is not configured".into())),
+                None => plan.broken.push((
+                    p.name.clone(),
+                    CellError::new("COMPUTE_ROLLUP_NOT_CONFIGURED", "rollup is not configured"),
+                )),
             }
         }
 
@@ -726,16 +806,21 @@ impl Plan {
             }
         }
         for p in remaining {
-            plan.broken.push((p.name.clone(), "circular reference between formulas".into()));
+            plan.broken.push((
+                p.name.clone(),
+                CellError::new("COMPUTE_CIRCULAR", "circular reference between formulas"),
+            ));
         }
         for p in ordered {
             let src = p.formula.as_deref().unwrap_or("");
             let step = FormulaStep {
                 name: p.name.clone(),
                 ast: if src.trim().is_empty() {
-                    Err("formula is empty".into())
+                    Err(CellError::new("COMPUTE_FORMULA_EMPTY", "formula is empty"))
                 } else {
-                    compile(src)
+                    compile(src).map_err(|e| {
+                        CellError::new("COMPUTE_FORMULA_INVALID", format!("invalid formula: {e}"))
+                    })
                 },
                 deps: formula_references(src),
             };
@@ -797,7 +882,7 @@ pub fn cell<'a>(entry: &'a BlockRow, name: &str) -> Option<&'a Value> {
 
 fn run_step(schema: &[Property], step: &FormulaStep, entry: &mut BlockRow) {
     let result = match &step.ast {
-        Err(e) => Err(format!("invalid formula: {e}")),
+        Err(e) => Err(e.clone()),
         Ok(ast) => {
             let mut row = HashMap::with_capacity(step.deps.len());
             let mut dep_error = None;
@@ -809,7 +894,13 @@ fn run_step(schema: &[Property], step: &FormulaStep, entry: &mut BlockRow) {
                         row.insert(p.name.to_lowercase(), d);
                     }
                     Err(e) => {
-                        dep_error = Some(format!("\"{}\" has an error: {e}", p.name));
+                        dep_error = Some(
+                            CellError::new(
+                                "COMPUTE_DEPENDENCY_FAILED",
+                                format!("\"{}\" has an error: {}", p.name, e.message),
+                            )
+                            .with("column", p.name.clone()),
+                        );
                         break;
                     }
                 }
@@ -905,18 +996,21 @@ async fn rollup_values(
 
     // Configuration errors only surface once the caller can see at least
     // one linked entry, so they never reveal anything about the source.
-    let config_error: Option<String> = match find(&source_schema, &cfg.relation_property) {
-        None => Some(format!(
-            "the linked database has no column \"{}\"",
-            cfg.relation_property
-        )),
+    let missing = |column: &str| {
+        CellError::new(
+            "COMPUTE_ROLLUP_MISSING_COLUMN",
+            format!("the linked database has no column \"{column}\""),
+        )
+        .with("column", column)
+    };
+    let config_error: Option<CellError> = match find(&source_schema, &cfg.relation_property) {
+        None => Some(missing(&cfg.relation_property)),
         Some(_) => match &cfg.target_property {
-            Some(t) if find(&source_schema, t).is_none() => {
-                Some(format!("the linked database has no column \"{t}\""))
-            }
-            Some(t) if !is_local(&source_schema, t) => {
-                Some("a rollup cannot read another rollup".to_string())
-            }
+            Some(t) if find(&source_schema, t).is_none() => Some(missing(t)),
+            Some(t) if !is_local(&source_schema, t) => Some(CellError::new(
+                "COMPUTE_ROLLUP_OF_ROLLUP",
+                "a rollup cannot read another rollup",
+            )),
             _ => None,
         },
     };
@@ -1043,7 +1137,9 @@ pub fn aggregate<'a>(values: impl Iterator<Item = Option<&'a Value>>, f: Aggrega
             for n in &nums {
                 match sum.checked_add(*n) {
                     Some(s) => sum = s,
-                    None => return error_value("total is too large"),
+                    None => {
+                        return error_value(CellError::new("COMPUTE_TOTAL_TOO_LARGE", "total is too large"));
+                    }
                 }
             }
             if f == Aggregate::Sum {
@@ -1054,7 +1150,7 @@ pub fn aggregate<'a>(values: impl Iterator<Item = Option<&'a Value>>, f: Aggrega
             }
             match sum.checked_div(Decimal::from(nums.len() as i64)) {
                 Some(avg) => decimal_value(avg.round_dp(10)),
-                None => error_value("average is too large"),
+                None => error_value(CellError::new("COMPUTE_AVERAGE_TOO_LARGE", "average is too large")),
             }
         }
         Aggregate::Min | Aggregate::Max => {
@@ -1268,6 +1364,29 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_cell_says_why_with_a_code_and_the_values_its_text_needs() {
+        let schema = vec![
+            prop("Title", PropertyType::Text, None),
+            prop("Code", PropertyType::Text, None),
+            prop("Parsed", PropertyType::Formula, Some(r#"number(prop("Code"))"#)),
+            prop("Uses parsed", PropertyType::Formula, Some(r#"prop("Parsed") + 1"#)),
+            prop("Later", PropertyType::Formula, Some(r#"date_add(now(), 1, "fortnights")"#)),
+        ];
+        let mut e = entry(json!({ "Code": "abc" }));
+        run_local(&schema, &mut e);
+        let parsed = cell(&e, "Parsed").unwrap();
+        assert_eq!(parsed["code"], "COMPUTE_NOT_A_NUMBER");
+        assert_eq!(parsed["params"]["value"], "abc");
+        // A formula reading a failed cell names that column, with its own code.
+        let uses = cell(&e, "Uses parsed").unwrap();
+        assert_eq!(uses["code"], "COMPUTE_DEPENDENCY_FAILED");
+        assert_eq!(uses["params"]["column"], "Parsed");
+        let later = cell(&e, "Later").unwrap();
+        assert_eq!(later["code"], "COMPUTE_UNKNOWN_UNIT");
+        assert_eq!(later["params"]["unit"], "fortnights");
+    }
+
+    #[test]
     fn formulas_chain_in_dependency_order_whatever_the_column_order() {
         let schema = vec![
             prop("Title", PropertyType::Text, None),
@@ -1466,7 +1585,11 @@ mod tests {
         assert!(!matches_filter(None, FilterOperator::Lt, Some(&json!(1))));
         assert!(matches_filter(Some(&json!("Hello")), FilterOperator::Contains, Some(&json!("ell"))));
         assert!(!matches_filter(None, FilterOperator::NotContains, Some(&json!("a"))));
-        assert!(matches_filter(Some(&error_value("x")), FilterOperator::IsEmpty, None));
+        assert!(matches_filter(
+            Some(&error_value(CellError::new("COMPUTE_EVAL_FAILED", "x"))),
+            FilterOperator::IsEmpty,
+            None
+        ));
     }
 
     #[test]

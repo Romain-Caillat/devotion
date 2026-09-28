@@ -25,7 +25,7 @@ interface FormulaFieldProps {
 }
 
 export function FormulaField({ value, onChange }: FormulaFieldProps) {
-  const { t } = useTranslation('database')
+  const { t } = useTranslation(['database', 'common'])
   const code = { code: <code /> }
   return (
     <div className="flex flex-col gap-1 text-xs">
@@ -92,7 +92,7 @@ function schemaOf(block: Block): Property[] {
  * rollup reads "the entries that link here".
  */
 export function RollupField({ collectionId, value, onChange }: RollupFieldProps) {
-  const { t } = useTranslation('database')
+  const { t } = useTranslation(['database', 'common'])
   const [sources, setSources] = useState<RollupSource[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -182,7 +182,7 @@ export function RollupField({ collectionId, value, onChange }: RollupFieldProps)
           {sources.map((s) => (
             <option key={s.key} value={s.key}>
               {t('rollup.source', {
-                database: blockTitle(s.collection, t('untitledDatabase')),
+                database: blockTitle(s.collection, t('common:untitledDatabase')),
                 relation: s.relation,
               })}
             </option>

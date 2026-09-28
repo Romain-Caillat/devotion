@@ -43,7 +43,7 @@ export interface ProtectedValueProps {
  * l'application" instead: it never opens there.
  */
 export function ProtectedValue({ type, columnLevel, value, onCommit, ariaLabel, compact }: ProtectedValueProps) {
-  const { t } = useTranslation('protection')
+  const { t } = useTranslation(['protection', 'common'])
   const envelope = isEnvelope(value) ? value : null
   const redacted = isRedacted(value) ? value : null
   const level: Level = envelope?.level ?? redacted?.level ?? columnLevel ?? 'secret'
@@ -167,7 +167,7 @@ export function ProtectedValue({ type, columnLevel, value, onCommit, ariaLabel, 
             disabled={busy}
             onClick={() => void copy()}
             aria-label={t('value.copyAriaLabel', { label: ariaLabel })}
-            title={t('value.copy')}
+            title={t('common:actions.copy')}
           >
             <Copy size={14} aria-hidden="true" />
           </button>

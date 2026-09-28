@@ -73,7 +73,7 @@ pub fn parse_tags<'a>(tags: impl Iterator<Item = &'a str>) -> Result<Vec<Semanti
         .map(|t| t.parse::<SemanticTag>().map_err(AppError::ValidationError))
         .collect::<Result<Vec<_>, _>>()?;
     if tags.is_empty() {
-        return Err(AppError::ValidationError("At least one semantic tag is required".into()));
+        return Err(AppError::refused("VALIDATION_ERROR_TAG_REQUIRED", "At least one semantic tag is required"));
     }
     Ok(tags)
 }
@@ -136,7 +136,11 @@ impl QuerySpec {
 
 fn check_title(title: &str) -> Result<(), AppError> {
     if title.chars().count() > MAX_TITLE_CHARS {
-        return Err(AppError::ValidationError("Title exceeds 512 characters".into()));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TITLE_TOO_LONG",
+            "Title exceeds 512 characters",
+        )
+        .with("max", MAX_TITLE_CHARS));
     }
     Ok(())
 }

@@ -38,7 +38,7 @@ export function SelectOptionsEditor({
   onValidityChange,
   propertyName: _propertyName,
 }: SelectOptionsEditorProps) {
-  const { t } = useTranslation('database')
+  const { t } = useTranslation(['database', 'common'])
   const errors = useMemo(() => validate(value, t), [value, t])
   const inputRefs = useRef<Array<HTMLInputElement | null>>([])
   // Focus the most-recently-added row's name input.
@@ -201,7 +201,7 @@ interface ColorPickerProps {
  *   handled natively by the radiogroup pattern via Tab ordering.
  */
 function ColorPicker({ value, onChange, index }: ColorPickerProps) {
-  const { t } = useTranslation('database')
+  const { t } = useTranslation(['database', 'common'])
   return (
     <div
       role="radiogroup"
@@ -212,8 +212,8 @@ function ColorPicker({ value, onChange, index }: ColorPickerProps) {
         type="button"
         role="radio"
         aria-checked={value === undefined}
-        aria-label={t('selectOptions.noColor')}
-        title={t('selectOptions.noColor')}
+        aria-label={t('common:colors.none')}
+        title={t('common:colors.none')}
         className={`h-5 w-5 rounded-full border border-border bg-background focus:outline-none focus:ring-2 focus:ring-ring ${
           value === undefined ? 'ring-2 ring-ring' : ''
         }`}
@@ -225,8 +225,8 @@ function ColorPicker({ value, onChange, index }: ColorPickerProps) {
           type="button"
           role="radio"
           aria-checked={value === colour}
-          aria-label={t(`selectOptions.color.${colour}`)}
-          title={t(`selectOptions.color.${colour}`)}
+          aria-label={t(`common:colors.${colour}`)}
+          title={t(`common:colors.${colour}`)}
           className={`h-5 w-5 rounded-full border border-border focus:outline-none focus:ring-2 focus:ring-ring ${
             OPTION_COLOR_CLASSES[colour]
           } ${value === colour ? 'ring-2 ring-ring' : ''}`}

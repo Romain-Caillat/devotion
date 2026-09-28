@@ -1,12 +1,9 @@
 {
   "picker": {
-    "placeholder": "Search databases…",
-    "empty": "No databases found",
-    "untitled": "Untitled database"
+    "empty": "No databases found"
   },
   "header": {
-    "openSource": "Open the database “{{title}}”",
-    "untitled": "Untitled database"
+    "openSource": "Open the database “{{title}}”"
   },
   "view": {
     "loading": "Loading the linked view",

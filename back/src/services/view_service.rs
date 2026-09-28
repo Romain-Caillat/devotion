@@ -31,6 +31,7 @@ use crate::services::collection_service;
 use crate::services::compute_service::{self, Viewer};
 use crate::services::permission_service::PermissionGraph;
 use crate::services::visibility_service;
+use crate::services::wording;
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
 use devotion_shared::models::property::{Property, PropertyType};
@@ -82,27 +83,29 @@ pub(crate) fn view_type_label(t: ViewType) -> &'static str {
 fn normalize_view_name(raw: &str) -> Result<String, AppError> {
     let name = raw.trim();
     if name.is_empty() {
-        return Err(AppError::ValidationError("View name cannot be empty".into()));
+        return Err(AppError::refused("VALIDATION_ERROR_NAME_EMPTY", "View name cannot be empty"));
     }
     if name.chars().any(char::is_control) {
-        return Err(AppError::ValidationError(
-            "View name cannot contain control characters".into(),
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_CONTROL_CHARS",
+            "View name cannot contain control characters",
         ));
     }
     if name.chars().count() > MAX_VIEW_NAME_CHARS {
-        return Err(AppError::ValidationError(format!(
-            "View name exceeds {MAX_VIEW_NAME_CHARS} characters"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_TOO_LONG",
+            format!("View name exceeds {MAX_VIEW_NAME_CHARS} characters"),
+        )
+        .with("max", MAX_VIEW_NAME_CHARS));
     }
     Ok(name.to_string())
 }
 
 /// Name given to a duplicate: "<name> (copy)", clipped so it still fits.
-fn copy_name(original: &str) -> String {
-    const SUFFIX: &str = " (copy)";
-    let keep = MAX_VIEW_NAME_CHARS - SUFFIX.chars().count();
+fn copy_name(original: &str, suffix: &str) -> String {
+    let keep = MAX_VIEW_NAME_CHARS - suffix.chars().count();
     let base: String = original.chars().take(keep).collect();
-    format!("{}{SUFFIX}", base.trim_end())
+    format!("{}{suffix}", base.trim_end())
 }
 
 /// A view block inherits its collection's tier so a view on a high-tier
@@ -117,9 +120,11 @@ fn inherited_tier(parent: &BlockRow) -> i16 {
 
 fn check_room(existing: usize) -> Result<(), AppError> {
     if existing >= MAX_VIEWS_PER_COLLECTION {
-        return Err(AppError::ValidationError(format!(
-            "A database holds at most {MAX_VIEWS_PER_COLLECTION} views"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TOO_MANY_VIEWS",
+            format!("A database holds at most {MAX_VIEWS_PER_COLLECTION} views"),
+        )
+        .with("max", MAX_VIEWS_PER_COLLECTION));
     }
     Ok(())
 }
@@ -246,6 +251,7 @@ pub async fn duplicate_view(
     pool: &PgPool,
     graph: &PermissionGraph,
     view_id: Uuid,
+    language: wording::Language,
 ) -> Result<BlockRow, AppError> {
     let (_, collection_id) = load_view(pool, view_id).await?;
 
@@ -261,14 +267,20 @@ pub async fn duplicate_view(
 
     let source = &views[source_pos];
     let mut properties = source.properties.clone();
-    let source_name = source
-        .properties
-        .get("name")
-        .and_then(|n| n.as_str())
-        .unwrap_or("Untitled view")
-        .to_string();
+    // A source still under its default name (stored in English, shown
+    // in each reader's language) is copied under the copier's words.
+    let view_type = stored_view_config(&source.properties).view_type;
+    let source_name = match source.properties.get("name").and_then(|n| n.as_str()) {
+        Some(name) if !name.trim().is_empty() && name != view_type_label(view_type) => {
+            name.to_string()
+        }
+        _ => wording::view_type_label(language, view_type).to_string(),
+    };
     if let Some(obj) = properties.as_object_mut() {
-        obj.insert("name".into(), serde_json::Value::String(copy_name(&source_name)));
+        obj.insert(
+            "name".into(),
+            serde_json::Value::String(copy_name(&source_name, wording::view_copy_suffix(language))),
+        );
     }
     let created = blocks::create_block_in_tx(
         &mut tx,
@@ -297,9 +309,11 @@ pub async fn reorder_views(
     ordered: &[Uuid],
 ) -> Result<Vec<BlockRow>, AppError> {
     if ordered.len() > MAX_VIEWS_PER_COLLECTION {
-        return Err(AppError::ValidationError(format!(
-            "A database holds at most {MAX_VIEWS_PER_COLLECTION} views"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TOO_MANY_VIEWS",
+            format!("A database holds at most {MAX_VIEWS_PER_COLLECTION} views"),
+        )
+        .with("max", MAX_VIEWS_PER_COLLECTION));
     }
     let mut tx = pool.begin().await?;
     blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
@@ -330,8 +344,9 @@ pub async fn delete_view(pool: &PgPool, view_id: Uuid) -> Result<(), AppError> {
         return Err(AppError::NotFound(format!("Block {view_id} not found")));
     }
     if views.len() <= 1 {
-        return Err(AppError::ValidationError(
-            "A database must keep at least one view".into(),
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_LAST_VIEW",
+            "A database must keep at least one view",
         ));
     }
     blocks::soft_delete_leaf_in_tx(&mut tx, view_id).await?;
@@ -417,14 +432,18 @@ pub(crate) fn config_partial(
 ) -> Result<Value, AppError> {
     validate_view_config(schema, new_config)?;
     if hidden.properties.len() > MAX_HIDDEN_PROPERTIES {
-        return Err(AppError::ValidationError(format!(
-            "hiddenProperties exceeds {MAX_HIDDEN_PROPERTIES} entries"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TOO_MANY_HIDDEN_COLUMNS",
+            format!("hiddenProperties exceeds {MAX_HIDDEN_PROPERTIES} entries"),
+        )
+        .with("max", MAX_HIDDEN_PROPERTIES));
     }
     if hidden.options.len() > MAX_HIDDEN_OPTIONS {
-        return Err(AppError::ValidationError(format!(
-            "hiddenOptions exceeds {MAX_HIDDEN_OPTIONS} entries"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TOO_MANY_HIDDEN_OPTIONS",
+            format!("hiddenOptions exceeds {MAX_HIDDEN_OPTIONS} entries"),
+        )
+        .with("max", MAX_HIDDEN_OPTIONS));
     }
     let hidden_options = canonical_hidden_options(schema, &hidden.options);
     let hidden = canonical_hidden_properties(schema, &hidden.properties);
@@ -996,6 +1015,18 @@ mod tests {
             group_by: Some("status".to_string()),
         };
         validate_view_config(&schema, &config).unwrap();
+    }
+
+    #[test]
+    fn hiding_too_many_columns_is_refused_with_its_limit() {
+        let hidden = Hidden {
+            properties: (0..=MAX_HIDDEN_PROPERTIES).map(|i| format!("c{i}")).collect(),
+            options: vec![],
+        };
+        let err = config_partial(&schema_fixture(), &ViewConfig::default(), &hidden).unwrap_err();
+        let refusal = err.as_refusal().expect("a refusal");
+        assert_eq!(refusal.code, "VALIDATION_ERROR_TOO_MANY_HIDDEN_COLUMNS");
+        assert_eq!(refusal.params["max"], MAX_HIDDEN_PROPERTIES);
     }
 
     #[test]

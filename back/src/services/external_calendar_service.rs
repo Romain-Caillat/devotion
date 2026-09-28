@@ -395,9 +395,11 @@ pub async fn events(
         return Err(AppError::ValidationError("'to' must be after 'from'".into()));
     }
     if to - from > chrono::Duration::days(MAX_READ_DAYS) {
-        return Err(AppError::ValidationError(format!(
-            "A range of at most {MAX_READ_DAYS} days can be read at once"
-        )));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_RANGE_TOO_LONG",
+            format!("A range of at most {MAX_READ_DAYS} days can be read at once"),
+        )
+        .with("max", MAX_READ_DAYS));
     }
     let calendars = db::list_for_user(pool, user_id)
         .await?

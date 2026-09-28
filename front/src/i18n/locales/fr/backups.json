@@ -2,13 +2,13 @@
   "panel": {
     "intro": "Le serveur fait régulièrement une sauvegarde chiffrée de toutes vos données. Les archives sont écrites dans le dossier indiqué par DEVOTION_BACKUP_HOST_DIR sur le serveur.",
     "loadFailed": "Impossible de lire l'état des sauvegardes.",
-    "schedule": "{{archives}} sur le disque, les {{kept}} plus récentes conservées, {{every}}.",
-    "archives_one": "{{count}} sauvegarde",
-    "archives_many": "{{count}} sauvegardes",
-    "archives_other": "{{count}} sauvegardes",
+    "schedule": "{{archives, number}} sur le disque, les {{kept, number}} plus récentes conservées, {{every}}.",
+    "archives_one": "{{count, number}} sauvegarde",
+    "archives_many": "{{count, number}} sauvegardes",
+    "archives_other": "{{count, number}} sauvegardes",
     "every_one": "une toutes les heures",
-    "every_many": "une toutes les {{count}} heures",
-    "every_other": "une toutes les {{count}} heures"
+    "every_many": "une toutes les {{count, number}} heures",
+    "every_other": "une toutes les {{count, number}} heures"
   },
   "status": {
     "off": "Sauvegardes désactivées",
@@ -20,9 +20,9 @@
     "stale": "Dernière sauvegarde {{when}}",
     "staleDetail": "Les sauvegardes ne tournent plus. Consultez les journaux du serveur.",
     "ok": "Sauvegardé {{when}}",
-    "okDetail_one": "{{count}} sauvegarde conservée.",
-    "okDetail_many": "{{count}} sauvegardes conservées.",
-    "okDetail_other": "{{count}} sauvegardes conservées.",
+    "okDetail_one": "{{count, number}} sauvegarde conservée.",
+    "okDetail_many": "{{count, number}} sauvegardes conservées.",
+    "okDetail_other": "{{count, number}} sauvegardes conservées.",
     "failedUnknown": "La sauvegarde a échoué (voir les journaux du serveur)."
   }
 }
