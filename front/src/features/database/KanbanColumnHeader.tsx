@@ -149,7 +149,7 @@ export function KanbanColumnHeader({
                       aria-hidden
                       className="h-3 w-3 rounded-full border border-border bg-background"
                     />
-                    {t('kanban.column.noColor')}
+                    {t('common:colors.none')}
                   </ContextMenuRadioItem>
                   {OPTION_COLORS.map((color) => (
                     <ContextMenuRadioItem key={color} value={color} closeOnClick>
@@ -157,7 +157,7 @@ export function KanbanColumnHeader({
                         aria-hidden
                         className={`h-3 w-3 rounded-full border border-border ${OPTION_COLOR_CLASSES[color]}`}
                       />
-                      {t(`kanban.column.colors.${color}`)}
+                      {t(`common:colors.${color}`)}
                     </ContextMenuRadioItem>
                   ))}
                 </ContextMenuRadioGroup>

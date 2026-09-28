@@ -42,7 +42,7 @@ export function TableFooter({
   onCollectionUpdated,
   readOnly = false,
 }: TableFooterProps) {
-  const { t } = useTranslation('database')
+  const { t } = useTranslation(['database', 'common'])
   const [totals, setTotals] = useState<Record<string, unknown>>({})
   const seq = useRef(0)
   const hasTotals = schema.some((p) => p.total)
@@ -121,7 +121,7 @@ export function TableFooter({
                       void setTotal(property, (e.target.value || null) as Aggregate | null)
                     }
                   >
-                    <option value="">{t('footer.none')}</option>
+                    <option value="">{t('common:none')}</option>
                     {ALL_AGGREGATES.map((a) => (
                       <option key={a} value={a}>
                         {aggregateLabel(a)}

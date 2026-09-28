@@ -183,7 +183,7 @@ export function ShareDialog({
   const onCopyUrl = useCallback(() => {
     if (!generatedUrl) return
     void navigator.clipboard?.writeText(generatedUrl)
-    toast.success(t('link.copied'))
+    toast.success(t('common:status.linkCopied'))
   }, [generatedUrl, t])
 
   const onConfirmRevokeLink = useCallback(async () => {
@@ -394,7 +394,7 @@ export function ShareDialog({
                   onClick={onCopyUrl}
                   data-testid="share-copy-link-button"
                 >
-                  {t('link.copy')}
+                  {t('common:actions.copy')}
                 </Button>
               </div>
             )}
@@ -419,7 +419,7 @@ export function ShareDialog({
                       onClick={() => setPendingLinkRevoke(link)}
                       data-testid={`share-link-revoke-${link.id}`}
                     >
-                      {t('link.revoke')}
+                      {t('common:actions.revoke')}
                     </Button>
                   </li>
                 ))}
@@ -545,7 +545,7 @@ export function ShareDialog({
               }}
               data-testid="share-link-revoke-confirm-action"
             >
-              {t('link.revoke')}
+              {t('common:actions.revoke')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

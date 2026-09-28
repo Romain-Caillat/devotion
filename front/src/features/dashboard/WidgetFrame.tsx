@@ -98,7 +98,7 @@ export function WidgetFrame({
   wallMode = false,
   readOnly = false,
 }: WidgetFrameProps) {
-  const { t } = useTranslation('dashboard')
+  const { t } = useTranslation(['dashboard', 'common'])
   const [configOpen, setConfigOpen] = useState(false)
   const [removing, setRemoving] = useState(false)
   // Configure opens a dialog: the closing menu must not pull focus
@@ -126,7 +126,7 @@ export function WidgetFrame({
   const sourceLabel = isTextKind
     ? null
     : dataSource
-      ? blockTitle(dataSource, t('untitledDatabase'))
+      ? blockTitle(dataSource, t('common:untitledDatabase'))
       : t('frame.unknownSource')
 
   const handleRemove = useCallback(async () => {
@@ -136,7 +136,7 @@ export function WidgetFrame({
       await removeWidget(dashboardId, entry.id)
       toast.success(t('frame.removed'), {
         action: {
-          label: t('frame.undo'),
+          label: t('common:actions.undo'),
           onClick: () => {
             void addWidget(dashboardId, {
               type: entry.type,

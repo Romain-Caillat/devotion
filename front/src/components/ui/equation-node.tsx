@@ -33,7 +33,7 @@ import { useTranslation } from 'react-i18next';
 export function EquationElement(props: PlateElementProps<TEquationElement>) {
   const selected = useSelected();
   const [open, setOpen] = React.useState(selected);
-  const { t } = useTranslation('editor');
+  const { t } = useTranslation(['editor', 'common']);
   const katexRef = React.useRef<HTMLDivElement | null>(null);
 
   useEquationElement({
@@ -88,7 +88,7 @@ export function InlineEquationElement(
   props: PlateElementProps<TEquationElement>
 ) {
   const element = props.element;
-  const { t } = useTranslation('editor');
+  const { t } = useTranslation(['editor', 'common']);
   const katexRef = React.useRef<HTMLDivElement | null>(null);
   const selected = useSelected();
   const isCollapsed = useEditorSelector(
@@ -179,7 +179,7 @@ const EquationPopoverContent = ({
   const editor = useEditorRef();
   const readOnly = useReadOnly();
   const element = useElement<TEquationElement>();
-  const { t } = useTranslation('editor');
+  const { t } = useTranslation(['editor', 'common']);
 
   React.useEffect(() => {
     if (isInline && open) {
@@ -217,7 +217,7 @@ const EquationPopoverContent = ({
       />
 
       <Button variant="secondary" className="px-3" onClick={onClose}>
-        {t('equation.done')} <CornerDownLeftIcon className="size-3.5" />
+        {t('common:actions.done')} <CornerDownLeftIcon className="size-3.5" />
       </Button>
     </PopoverContent>
   );

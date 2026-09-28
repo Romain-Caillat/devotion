@@ -104,7 +104,7 @@ export function Sidebar({
   account,
   mobile = false,
 }: SidebarProps) {
-  const { t } = useTranslation('sidebar')
+  const { t } = useTranslation(['sidebar', 'common'])
   const location = useLocation()
   const drawerOpen = mobile && !collapsed
   useEffect(() => {
@@ -223,18 +223,18 @@ export function Sidebar({
             <DropdownMenuContent sheet align="end" className="min-w-[160px]">
               <DropdownMenuItem onClick={onCreatePage}>
                 <FileText size={14} className="mr-2" />
-                {t('create.page')}
+                {t('common:create.page')}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={onCreateDatabase}>
                 <Database size={14} className="mr-2" />
-                {t('create.database')}
+                {t('common:create.database')}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={onCreateDashboard}
                 aria-label={t('create.dashboardAriaLabel')}
               >
                 <LayoutDashboard size={14} className="mr-2" />
-                {t('create.dashboard')}
+                {t('common:create.dashboard')}
               </DropdownMenuItem>
               {onCreateView && (
                 <DropdownMenuItem onClick={onCreateView} aria-label={t('create.viewAriaLabel')}>
@@ -325,7 +325,7 @@ export function Sidebar({
              *  sections still hide when empty (no `onCreate`). */}
             <SidebarSection
               title={t('section.dashboards')}
-              createLabel={t('section.newDashboard')}
+              createLabel={t('common:create.dashboard')}
               icon="layout-dashboard"
               pages={pages}
               pageIds={dashboardIds}
@@ -412,7 +412,7 @@ export function SidebarToggle({
    */
   onGoHome?: () => void
 }) {
-  const { t } = useTranslation('sidebar')
+  const { t } = useTranslation(['sidebar', 'common'])
   return (
     // Desktop only: `<Layout>` does not mount it on a phone, where the
     // bottom bar carries both entries (Home, Pages).

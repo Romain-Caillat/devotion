@@ -1,5 +1,4 @@
 {
-  "untitledDatabase": "Untitled database",
   "widgetType": {
     "list": {
       "label": "List",
@@ -60,8 +59,7 @@
   },
   "editToolbar": {
     "ariaLabel": "Edit layout controls",
-    "hint": "Tab a widget · Arrows move · Shift+Arrows resize",
-    "done": "Done"
+    "hint": "Tab a widget · Arrows move · Shift+Arrows resize"
   },
   "frame": {
     "unknownSource": "Unknown source",
@@ -76,7 +74,6 @@
     "remove": "Remove",
     "removeAriaLabel": "Remove widget",
     "removed": "Widget removed",
-    "undo": "Undo",
     "undoFailed": "Failed to undo widget removal",
     "alreadyRemoved": "Widget already removed. Refreshing dashboard.",
     "dashboardGone": "Dashboard not found — it may have been deleted.",
@@ -102,9 +99,7 @@
     "loading": "Loading databases…",
     "empty": "<link>Create a database first</link>, then come back here.",
     "filterLabel": "Filter databases",
-    "searchPlaceholder": "Search databases…",
-    "listAriaLabel": "Databases",
-    "noMatch": "No matches."
+    "listAriaLabel": "Databases"
   },
   "config": {
     "title": {

@@ -8,7 +8,6 @@
     "ariaLabel": "Page content editor"
   },
   "slash": {
-    "empty": "No results",
     "groups": {
       "pages": "Pages",
       "basic": "Basic blocks",
@@ -113,7 +112,6 @@
   },
   "emoji": {
     "tooltip": "Emoji",
-    "noResults": "No results",
     "clear": "Clear",
     "pick": "Pick an emoji...",
     "search": "Search all emoji",
@@ -192,7 +190,6 @@
   "equation": {
     "addBlock": "Add a Tex equation",
     "newInline": "New equation",
-    "done": "Done",
     "emptyBlockDocx": "[Empty equation]",
     "emptyInlineDocx": "[equation]"
   },
@@ -201,10 +198,7 @@
     "deleted": "Database deleted"
   },
   "date": {
-    "pick": "Pick a date",
-    "today": "Today",
-    "yesterday": "Yesterday",
-    "tomorrow": "Tomorrow"
+    "pick": "Pick a date"
   },
   "table": {
     "mergeCells": "Merge cells",
@@ -293,7 +287,6 @@
   "bookmark": {
     "loadFailed": "Failed to load preview",
     "failedToast": "Bookmark: {{message}}",
-    "linkCopied": "Link copied to clipboard",
     "urlPlaceholder": "Paste a URL to preview...",
     "submit": "Embed",
     "loading": "Loading preview…",
@@ -435,7 +428,6 @@
     "format": "Format code",
     "searchPlaceholder": "Search language...",
     "noLanguage": "No language found.",
-    "copy": "Copy",
     "auto": "Auto",
     "plainText": "Plain Text",
     "notionFormula": "Notion Formula"

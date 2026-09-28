@@ -1,5 +1,4 @@
 {
-  "untitledDatabase": "Base sans titre",
   "propertyType": {
     "text": "Texte",
     "number": "Nombre",
@@ -141,7 +140,6 @@
     "select": {
       "searchPlaceholder": "Rechercher une option…",
       "listAriaLabel": "Options de {{name}}",
-      "noMatch": "Aucun résultat",
       "noOptions": "Aucune option pour l'instant : ouvrez l'éditeur de la propriété pour en ajouter.",
       "orphanTitle": "La valeur « {{label}} » ne fait plus partie des options."
     },
@@ -200,8 +198,7 @@
     "triggerWithValue": "Regrouper : {{name}}",
     "ariaLabel": "Regrouper par",
     "empty": "Ajoutez une colonne Liste de choix pour pouvoir regrouper.",
-    "propertyAriaLabel": "Propriété de regroupement",
-    "none": "Aucun"
+    "propertyAriaLabel": "Propriété de regroupement"
   },
   "columns": {
     "trigger": "Colonnes",
@@ -264,17 +261,6 @@
     "removeAriaLabel": "Retirer l'option {{index}}",
     "add": "+ Ajouter une option",
     "colorAriaLabel": "Couleur de l'option {{index}}",
-    "noColor": "Sans couleur",
-    "color": {
-      "gray": "Gris",
-      "red": "Rouge",
-      "orange": "Orange",
-      "yellow": "Jaune",
-      "green": "Vert",
-      "blue": "Bleu",
-      "purple": "Violet",
-      "pink": "Rose"
-    },
     "errors": {
       "empty": "Le nom ne peut pas être vide",
       "tooLong": "Le nom dépasse {{max}} caractères",
@@ -287,10 +273,8 @@
     "selected": "Sélectionnée",
     "placeholder": "Choisir une base…",
     "pickerAriaLabel": "Choix de la base reliée",
-    "searchPlaceholder": "Rechercher une base…",
     "searchAriaLabel": "Rechercher une base",
     "noDatabases": "Aucune base pour l'instant : créez-en une d'abord.",
-    "noMatch": "Aucun résultat.",
     "listAriaLabel": "Bases",
     "loadFailed": "Impossible de charger les bases."
   },
@@ -332,7 +316,6 @@
     "orphanRemovedMany_one": "Filtres, tris ou regroupements retirés : {{count}} propriété n'existe plus.",
     "orphanRemovedMany_many": "Filtres, tris ou regroupements retirés : {{count}} de propriétés n'existent plus.",
     "orphanRemovedMany_other": "Filtres, tris ou regroupements retirés : {{count}} propriétés n'existent plus.",
-    "undo": "Annuler",
     "restoreFailed": "Impossible de rétablir : la propriété « {{name}} » manque toujours.",
     "schemaMalformed": "La structure de cette base est illisible : {{detail}}",
     "updateCellFailed": "Impossible de modifier la cellule.",
@@ -348,8 +331,7 @@
   "footer": {
     "saveFailed": "Impossible d'enregistrer le total.",
     "calculate": "Calculer",
-    "totalAriaLabel": "Total de {{name}}",
-    "none": "Aucun"
+    "totalAriaLabel": "Total de {{name}}"
   },
   "view": {
     "loadFailed": "Impossible de charger la base.",

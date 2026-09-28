@@ -1,5 +1,4 @@
 {
-  "untitledDatabase": "Untitled database",
   "propertyType": {
     "text": "Text",
     "number": "Number",
@@ -141,7 +140,6 @@
     "select": {
       "searchPlaceholder": "Search options…",
       "listAriaLabel": "{{name}} options",
-      "noMatch": "No match",
       "noOptions": "No options defined — open the property editor to add some.",
       "orphanTitle": "Value '{{label}}' is no longer a declared option."
     },
@@ -199,8 +197,7 @@
     "triggerWithValue": "Group: {{name}}",
     "ariaLabel": "Group by",
     "empty": "Add a Select column to enable grouping.",
-    "propertyAriaLabel": "Group by property",
-    "none": "None"
+    "propertyAriaLabel": "Group by property"
   },
   "columns": {
     "trigger": "Columns",
@@ -262,17 +259,6 @@
     "removeAriaLabel": "Remove option {{index}}",
     "add": "+ Add option",
     "colorAriaLabel": "Option {{index}} colour",
-    "noColor": "No colour",
-    "color": {
-      "gray": "Gray",
-      "red": "Red",
-      "orange": "Orange",
-      "yellow": "Yellow",
-      "green": "Green",
-      "blue": "Blue",
-      "purple": "Purple",
-      "pink": "Pink"
-    },
     "errors": {
       "empty": "Name cannot be empty",
       "tooLong": "Name exceeds {{max}} characters",
@@ -285,10 +271,8 @@
     "selected": "Selected",
     "placeholder": "Pick a database…",
     "pickerAriaLabel": "Target database picker",
-    "searchPlaceholder": "Search databases…",
     "searchAriaLabel": "Search databases",
     "noDatabases": "No databases yet — create one first.",
-    "noMatch": "No matches.",
     "listAriaLabel": "Databases",
     "loadFailed": "Failed to load databases"
   },
@@ -329,7 +313,6 @@
     "orphanRemoved": "Removed stale filter/sort/group referring to '{{name}}' (property no longer exists).",
     "orphanRemovedMany_one": "Removed stale filter/sort/group referring to '{{count}} property' (property no longer exists).",
     "orphanRemovedMany_other": "Removed stale filter/sort/group referring to '{{count}} properties' (property no longer exists).",
-    "undo": "Undo",
     "restoreFailed": "Cannot restore: property '{{name}}' is still missing from the schema.",
     "schemaMalformed": "Database schema is malformed: {{detail}}",
     "updateCellFailed": "Failed to update cell",
@@ -345,8 +328,7 @@
   "footer": {
     "saveFailed": "Failed to save the total",
     "calculate": "Calculate",
-    "totalAriaLabel": "Total for {{name}}",
-    "none": "None"
+    "totalAriaLabel": "Total for {{name}}"
   },
   "view": {
     "loadFailed": "Failed to load database",

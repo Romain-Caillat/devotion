@@ -63,9 +63,6 @@
     "description": "Cherchez une commande à lancer…"
   },
   "dateChip": {
-    "today": "Aujourd'hui",
-    "yesterday": "Hier",
-    "tomorrow": "Demain",
     "empty": "Choisir une date"
   }
 }

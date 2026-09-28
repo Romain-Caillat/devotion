@@ -8,7 +8,6 @@
     "ariaLabel": "Contenu de la page"
   },
   "slash": {
-    "empty": "Aucun résultat",
     "groups": {
       "pages": "Pages",
       "basic": "Blocs de base",
@@ -113,7 +112,6 @@
   },
   "emoji": {
     "tooltip": "Émoji",
-    "noResults": "Aucun résultat",
     "clear": "Effacer",
     "pick": "Choisissez un émoji…",
     "search": "Rechercher un émoji",
@@ -192,7 +190,6 @@
   "equation": {
     "addBlock": "Ajouter une équation TeX",
     "newInline": "Nouvelle équation",
-    "done": "Terminé",
     "emptyBlockDocx": "[Équation vide]",
     "emptyInlineDocx": "[équation]"
   },
@@ -201,10 +198,7 @@
     "deleted": "Base de données supprimée"
   },
   "date": {
-    "pick": "Choisir une date",
-    "today": "Aujourd'hui",
-    "yesterday": "Hier",
-    "tomorrow": "Demain"
+    "pick": "Choisir une date"
   },
   "table": {
     "mergeCells": "Fusionner les cellules",
@@ -293,7 +287,6 @@
   "bookmark": {
     "loadFailed": "Impossible de charger l'aperçu",
     "failedToast": "Signet : {{message}}",
-    "linkCopied": "Lien copié",
     "urlPlaceholder": "Collez une adresse pour afficher un aperçu…",
     "submit": "Intégrer",
     "loading": "Chargement de l'aperçu…",
@@ -439,7 +432,6 @@
     "format": "Mettre en forme le code",
     "searchPlaceholder": "Rechercher un langage…",
     "noLanguage": "Aucun langage trouvé.",
-    "copy": "Copier",
     "auto": "Automatique",
     "plainText": "Texte brut",
     "notionFormula": "Formule Notion"

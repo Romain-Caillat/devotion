@@ -63,9 +63,6 @@
     "description": "Search for a command to run..."
   },
   "dateChip": {
-    "today": "Today",
-    "yesterday": "Yesterday",
-    "tomorrow": "Tomorrow",
     "empty": "Pick a date"
   }
 }

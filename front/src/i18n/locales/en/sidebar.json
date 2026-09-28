@@ -4,9 +4,6 @@
   },
   "create": {
     "menuLabel": "Create new",
-    "page": "New page",
-    "database": "New database",
-    "dashboard": "New dashboard",
     "dashboardAriaLabel": "Create new dashboard",
     "view": "New view",
     "viewAriaLabel": "Create new view"
@@ -28,7 +25,6 @@
     "dashboards": "Dashboards",
     "views": "Views",
     "pages": "Pages",
-    "newDashboard": "New dashboard",
     "newView": "New view"
   },
   "item": {

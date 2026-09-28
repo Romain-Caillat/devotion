@@ -224,7 +224,7 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
             .filter((p) => p.type === 'date')
             .map((p) => ({
               databaseId: s.id,
-              databaseTitle: s.title || t('untitledDatabase'),
+              databaseTitle: s.title || t('common:untitledDatabase'),
               property: p.name,
             })),
         ),
@@ -315,7 +315,7 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
               onClick={() => setMonth(utcStartOfCurrentMonth())}
               className="rounded border border-border bg-background px-2.5 py-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              {t('today')}
+              {t('common:dates.today')}
             </button>
             <button
               type="button"
@@ -540,7 +540,7 @@ function buildRows(
   const usedNames = new Map<string, number>()
   const optionOf = new Map<string, SelectOption>()
   ids.forEach((id, i) => {
-    const base = titles.get(id) || i18n.t('globalCalendar:untitledDatabase')
+    const base = titles.get(id) || i18n.t('common:untitledDatabase')
     // The grid matches options by name: two databases with the same
     // title must still get two colours.
     const n = (usedNames.get(base) ?? 0) + 1

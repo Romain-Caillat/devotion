@@ -114,7 +114,7 @@ export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
     if (!element.url) return;
     navigator.clipboard
       ?.writeText(element.url)
-      .then(() => toast.success(t('bookmark.linkCopied')))
+      .then(() => toast.success(t('common:status.linkCopied')))
       .catch(() => toast.error(t('blockMenu.copyFailed'), { duration: Infinity }));
   }, [element.url, t]);
 

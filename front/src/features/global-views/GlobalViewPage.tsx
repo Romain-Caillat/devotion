@@ -328,7 +328,7 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
 
   const grouped = useMemo(() => {
     if (!result) return []
-    const untitled = t('untitledDatabase')
+    const untitled = t('common:untitledDatabase')
     const titles = new Map(result.databases.map((d) => [d.id, d.title || untitled]))
     const groups = new Map<string, GlobalMatch[]>()
     for (const m of result.matches) {

@@ -1,7 +1,6 @@
 {
   "title": "Calendar",
   "externalButton": "External calendars",
-  "today": "Today",
   "previousMonth": "Previous month",
   "nextMonth": "Next month",
   "legend": "Databases",
@@ -12,7 +11,6 @@
   "chooseTarget": "Choose where to add it.",
   "movedTo": "Moved to {{date}}",
   "noWritableDatabase": "None of the databases on this calendar lets you add entries.",
-  "untitledDatabase": "Untitled database",
   "untitledEvent": "Untitled event",
   "externalSource": "{{name}} (external)",
   "empty": {

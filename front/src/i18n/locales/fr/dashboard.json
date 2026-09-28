@@ -1,5 +1,4 @@
 {
-  "untitledDatabase": "Base sans titre",
   "widgetType": {
     "list": {
       "label": "Liste",
@@ -60,8 +59,7 @@
   },
   "editToolbar": {
     "ariaLabel": "Commandes de disposition",
-    "hint": "Tab : choisir un widget · Flèches : déplacer · Maj+Flèches : redimensionner",
-    "done": "Terminé"
+    "hint": "Tab : choisir un widget · Flèches : déplacer · Maj+Flèches : redimensionner"
   },
   "frame": {
     "unknownSource": "Source inconnue",
@@ -77,7 +75,6 @@
     "remove": "Retirer",
     "removeAriaLabel": "Retirer le widget",
     "removed": "Widget retiré",
-    "undo": "Annuler",
     "undoFailed": "Impossible de remettre le widget.",
     "alreadyRemoved": "Ce widget a déjà été retiré. Le tableau de bord s'actualise.",
     "dashboardGone": "Tableau de bord introuvable : il a peut-être été supprimé.",
@@ -103,9 +100,7 @@
     "loading": "Chargement des bases…",
     "empty": "<link>Créez d'abord une base</link>, puis revenez ici.",
     "filterLabel": "Filtrer les bases",
-    "searchPlaceholder": "Rechercher une base…",
-    "listAriaLabel": "Bases",
-    "noMatch": "Aucun résultat."
+    "listAriaLabel": "Bases"
   },
   "config": {
     "title": {

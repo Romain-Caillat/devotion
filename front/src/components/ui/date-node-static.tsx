@@ -24,9 +24,9 @@ function dateLabel(date: string): string {
     new Date(today.setDate(today.getDate() + 2)).toDateString() ===
     elementDate.toDateString();
 
-  if (isToday) return i18n.t('shell:dateChip.today');
-  if (isYesterday) return i18n.t('shell:dateChip.yesterday');
-  if (isTomorrow) return i18n.t('shell:dateChip.tomorrow');
+  if (isToday) return i18n.t('common:dates.today');
+  if (isYesterday) return i18n.t('common:dates.yesterday');
+  if (isTomorrow) return i18n.t('common:dates.tomorrow');
 
   return formatDate(elementDate, {
     day: 'numeric',

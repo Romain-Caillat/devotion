@@ -54,9 +54,9 @@ function formatDateLabel(raw: unknown): string {
   const date = parseStoredDate(raw);
   if (!date) return i18n.t('editor:date.pick');
 
-  if (isToday(date)) return i18n.t('editor:date.today');
-  if (isYesterday(date)) return i18n.t('editor:date.yesterday');
-  if (isTomorrow(date)) return i18n.t('editor:date.tomorrow');
+  if (isToday(date)) return i18n.t('common:dates.today');
+  if (isYesterday(date)) return i18n.t('common:dates.yesterday');
+  if (isTomorrow(date)) return i18n.t('common:dates.tomorrow');
 
   return formatDate(date, { day: 'numeric', month: 'short', year: 'numeric' });
 }

@@ -45,7 +45,7 @@ export function CollectionListPicker({
   emptyState,
   autoFocus = true,
 }: CollectionListPickerProps) {
-  const { t } = useTranslation('dashboard')
+  const { t } = useTranslation(['dashboard', 'common'])
   const [collections, setCollections] = useState<Block[] | null>(null)
   // The server's translated wording for the failure, '' when none is
   // known (the generic text is picked at render, in the current language).
@@ -75,7 +75,7 @@ export function CollectionListPicker({
     const q = search.trim().toLowerCase()
     if (!q) return collections
     return collections.filter((c) =>
-      blockTitle(c, t('untitledDatabase')).toLowerCase().includes(q),
+      blockTitle(c, t('common:untitledDatabase')).toLowerCase().includes(q),
     )
   }, [collections, search, t])
 
@@ -139,7 +139,7 @@ export function CollectionListPicker({
         autoFocus={autoFocus}
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        placeholder={t('collections.searchPlaceholder')}
+        placeholder={t('common:search.databasePlaceholder')}
         className="rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
       />
       <ul
@@ -149,7 +149,7 @@ export function CollectionListPicker({
       >
         {filtered.length === 0 ? (
           <li className="px-2 py-3 text-center text-sm text-muted-foreground">
-            {t('collections.noMatch')}
+            {t('common:search.noResults')}
           </li>
         ) : (
           filtered.map((c) => {
@@ -165,7 +165,7 @@ export function CollectionListPicker({
                     selected ? 'bg-muted font-medium' : ''
                   }`}
                 >
-                  {blockTitle(c, t('untitledDatabase'))}
+                  {blockTitle(c, t('common:untitledDatabase'))}
                 </button>
               </li>
             )

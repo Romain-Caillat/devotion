@@ -44,10 +44,7 @@
   },
   "pairing": {
     "intro": "Ouvrez ce lien sur <strong>{{name}}</strong>. Il ne sert qu'une fois, dans les 15 minutes. La première personne qui l'ouvre obtient l'accès de l'appareil : envoyez-le uniquement à l'appareil lui-même.",
-    "linkLabel": "Lien d'association",
-    "copy": "Copier",
-    "copied": "Lien copié",
-    "done": "Terminé"
+    "linkLabel": "Lien d'association"
   },
   "scope": {
     "dashboards": "Tableaux de bord",

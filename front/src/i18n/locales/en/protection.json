@@ -12,7 +12,6 @@
     "protectedAriaLabel": "{{label}}, protected ({{level}})",
     "show": "Show",
     "hide": "Hide",
-    "copy": "Copy",
     "edit": "Edit",
     "showAriaLabel": "Show {{label}}",
     "hideAriaLabel": "Hide {{label}}",

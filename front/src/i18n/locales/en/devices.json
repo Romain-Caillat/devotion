@@ -44,10 +44,7 @@
   },
   "pairing": {
     "intro": "Open this link on <strong>{{name}}</strong>. It works once, within 15 minutes. Anyone who opens it first gets the device's access, so send it only to the device itself.",
-    "linkLabel": "Pairing link",
-    "copy": "Copy",
-    "copied": "Link copied",
-    "done": "Done"
+    "linkLabel": "Pairing link"
   },
   "scope": {
     "dashboards": "Dashboards",

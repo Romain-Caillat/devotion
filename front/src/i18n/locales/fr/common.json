@@ -12,11 +12,17 @@
     "remove": "Retirer",
     "rename": "Renommer",
     "retry": "Réessayer",
-    "save": "Enregistrer"
+    "save": "Enregistrer",
+    "copy": "Copier",
+    "done": "Terminé",
+    "undo": "Annuler",
+    "revoke": "Révoquer",
+    "restore": "Restaurer"
   },
   "status": {
     "loading": "Chargement…",
-    "saving": "Enregistrement…"
+    "saving": "Enregistrement…",
+    "linkCopied": "Lien copié"
   },
   "untitled": "Sans titre",
   "language": {
@@ -26,5 +32,32 @@
   },
   "toast": {
     "region": "Notifications"
+  },
+  "dates": {
+    "today": "Aujourd'hui",
+    "yesterday": "Hier",
+    "tomorrow": "Demain"
+  },
+  "none": "Aucun",
+  "search": {
+    "databasePlaceholder": "Rechercher une base…",
+    "noResults": "Aucun résultat"
+  },
+  "create": {
+    "page": "Nouvelle page",
+    "database": "Nouvelle base de données",
+    "dashboard": "Nouveau tableau de bord"
+  },
+  "untitledDatabase": "Base sans titre",
+  "colors": {
+    "none": "Sans couleur",
+    "gray": "Gris",
+    "red": "Rouge",
+    "orange": "Orange",
+    "yellow": "Jaune",
+    "green": "Vert",
+    "blue": "Bleu",
+    "purple": "Violet",
+    "pink": "Rose"
   }
 }

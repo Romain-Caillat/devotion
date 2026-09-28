@@ -7,7 +7,6 @@
   "save": "Save view",
   "saved": "View saved",
   "incomplete": "Pick at least one tag and complete every condition to save.",
-  "untitledDatabase": "Untitled database",
   "condition": {
     "kindLabel": "Condition type",
     "opLabel": "Operator",

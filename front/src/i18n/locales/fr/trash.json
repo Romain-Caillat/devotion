@@ -6,7 +6,6 @@
     "loadFailed": "Impossible de charger la corbeille"
   },
   "row": {
-    "restore": "Restaurer",
     "restoreAriaLabel": "Restaurer {{title}}",
     "deleteAriaLabel": "Supprimer définitivement {{title}}",
     "deletePermanently": "Supprimer définitivement",

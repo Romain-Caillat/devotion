@@ -47,13 +47,13 @@ export function DatabaseHeader({
   showColumns,
   extraControls,
 }: DatabaseHeaderProps) {
-  const { t } = useTranslation(['database', 'linkedViews'])
+  const { t } = useTranslation(['database', 'linkedViews', 'common'])
   // databases/embed-linked-views — a linked view shows its source's
   // title as a link to the source (never renamed from here), and hides
   // the controls its reader may not use: settings follow the host page,
   // columns follow the source.
   const { canEditConfig, canEditSchema, openSource } = useViewSource()
-  const title = blockTitle(collection, t('untitledDatabase'))
+  const title = blockTitle(collection, t('common:untitledDatabase'))
   return (
     <div
       className={

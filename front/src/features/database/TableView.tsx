@@ -446,7 +446,7 @@ export function TableView({
       {
         duration: 5000,
         action: {
-          label: t('table.undo'),
+          label: t('common:actions.undo'),
           onClick: () => {
             cancelPendingOrphanPersist()
             const stillOrphan = orphanNames.some(

@@ -508,9 +508,9 @@ export function PageView({
             position={pagePicker.position}
             onSelect={handlePagePicked}
             onClose={() => setPagePicker(null)}
-            placeholder={t('linkedViews:picker.placeholder')}
+            placeholder={t('common:search.databasePlaceholder')}
             emptyLabel={t('linkedViews:picker.empty')}
-            untitledLabel={t('linkedViews:picker.untitled')}
+            untitledLabel={t('common:untitledDatabase')}
             icon={<Table2 size={14} className="shrink-0 text-muted-foreground" />}
           />
         ) : pagePicker.kind === 'embedded_page' ? (

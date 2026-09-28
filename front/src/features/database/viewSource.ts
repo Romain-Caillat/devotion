@@ -67,7 +67,7 @@ export function useCreateEntryInView(collection: Block, viewBlock: Block, config
             if (shown.some((e) => e.id === created.id)) return
             toast(
               i18n.t('linkedViews:toast.hiddenByFilters', {
-                database: blockTitle(collection, i18n.t('linkedViews:header.untitled')),
+                database: blockTitle(collection, i18n.t('common:untitledDatabase')),
               }),
               {
                 action: { label: i18n.t('linkedViews:toast.open'), onClick: () => navigate(`/page/${created.id}`) },
