@@ -23,19 +23,35 @@ import { resetReadableBlocks } from './readableBlocks'
 import { setSaveQueueUser } from './saveQueue'
 import { setLiveBodyUser } from './liveBody'
 import { reloadTo } from './pageReload'
+import { forgetLastAccount, readLastAccount, rememberLastAccount } from './lastAccount'
 import { currentLanguage, setLanguage } from '@/i18n'
 import { LANGUAGES, type Language } from '@/i18n/config'
 
+/**
+ * Where the session stands:
+ * - `restoring`: the silent refresh on mount has not been answered yet;
+ * - `signed-in`: the server confirmed the session;
+ * - `offline` (platform/work-offline): the network was down at start,
+ *   so the app opened the last account known on this device without
+ *   the server's word. `user` is then a stand-in built from that
+ *   record (no email, no token); the refresh keeps trying behind it and
+ *   turns the state into `signed-in` or, on a 401, `signed-out`;
+ * - `signed-out`: no session.
+ */
+export type AuthStatus = 'restoring' | 'signed-in' | 'offline' | 'signed-out'
+
 interface AuthState {
-  /** The current user, or null when not authenticated. */
+  /** The current user, or null when not authenticated. While `offline`,
+   *  the last account known on this device (see `AuthStatus`). */
   user: AuthUser | null
-  /** True while the silent-refresh-on-mount is in flight. */
-  isAuthenticating: boolean
+  status: AuthStatus
   /** Last error message from a refresh attempt; cleared on success. */
   error: string | null
 }
 
 interface AuthContextValue extends AuthState {
+  /** True while the silent-refresh-on-mount is in flight. */
+  isAuthenticating: boolean
   isAuthenticated: boolean
   /** access/sign-in-without-password — take over a session a sign-in
    *  path (a passkey, an approved device request, the setup or a
@@ -72,7 +88,7 @@ const SESSION_CHANNEL = 'devotion-auth-session'
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({
     user: null,
-    isAuthenticating: true,
+    status: 'restoring',
     error: null,
   })
   const accessTokenRef = useRef<string | null>(null)
@@ -84,7 +100,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const setSession = useCallback(
     (user: AuthUser | null, accessToken: string | null) => {
       accessTokenRef.current = accessToken
-      setState({ user, isAuthenticating: false, error: null })
+      if (user) rememberLastAccount(user)
+      setState({ user, status: user ? 'signed-in' : 'signed-out', error: null })
     },
     [],
   )
@@ -144,6 +161,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // session is over already.
         if ((err as { status?: number } | null)?.status !== 401) throw err
       }
+      // platform/work-offline — an explicit sign-out leaves no account
+      // for an offline start to reopen.
+      forgetLastAccount()
       // The other tabs share the cookie that was just cleared.
       channelRef.current?.postMessage({ type: 'signed-out' })
       leaveAccount(opts.switchAccount ? '/login?switch=1' : '/login')
@@ -180,6 +200,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [leaveAccount])
 
+  // platform/work-offline — a start without network opens the shell of
+  // the last account signed in on this device (a 401 on its refresh
+  // does not forget it: it may be an expiry, and later lots find the
+  // account's offline data through it). Only while still restoring, and
+  // only when there is such an account: otherwise keep waiting.
+  const enterOffline = useCallback(() => {
+    const last = readLastAccount()
+    if (!last) return
+    setState((s) =>
+      s.status !== 'restoring'
+        ? s
+        : {
+            user: { id: last.id, email: '', name: last.name, language: last.language },
+            status: 'offline',
+            error: null,
+          },
+    )
+  }, [])
+
   const refresh = useCallback(async (): Promise<string | null> => {
     try {
       const res = await refreshRequest()
@@ -201,14 +240,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Only a refusal from the server ends the session. Anything else
       // (network error, 502/503/504 while the server restarts) keeps the
       // user signed in: rethrown, it makes the caller retry.
-      if ((err as { status?: number } | null)?.status === 401) {
+      const status = (err as { status?: number } | null)?.status
+      if (status === 401) {
         accessTokenRef.current = null
-        setState({ user: null, isAuthenticating: false, error: null })
+        setState({ user: null, status: 'signed-out', error: null })
         return null
       }
+      // platform/work-offline — no answer at all (the request never got
+      // a response): the network is down, not the server restarting.
+      // A start still waiting opens the last known account meanwhile.
+      if (status === undefined) enterOffline()
       throw err
     }
-  }, [setSession, leaveAccount])
+  }, [setSession, leaveAccount, enterOffline])
 
   // The WebSocket connections (live editing, realtime) authenticate
   // with the access token at connect time and cannot refresh it on a
@@ -224,7 +268,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const onUnauthenticated = useCallback(() => {
     unlockSession.lockAll()
     accessTokenRef.current = null
-    setState({ user: null, isAuthenticating: false, error: null })
+    setState({ user: null, status: 'signed-out', error: null })
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event(REDIRECT_EVENT))
     }
@@ -263,6 +307,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (initialRefreshStartedRef.current) return
     initialRefreshStartedRef.current = true
+    // The browser already knows it has no network: no need to wait for
+    // the first refresh attempt to fail.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) enterOffline()
     void (async () => {
       try {
         await restoreSession()
@@ -272,18 +319,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })()
     async function restoreSession() {
       // `refresh` (via the bridge) sets the session itself on success.
-      // While the server does not answer, keep the spinner and the
-      // request gate closed and keep trying: a restart is not a sign-out.
+      // While the server does not answer, keep the spinner (or, without
+      // network, the offline shell) and the request gate closed and keep
+      // trying: a restart is not a sign-out.
       const outcome = await restoreSessionUntilAnswered()
       if (outcome === 'ok') return
       // No valid session — leave user null, stop the spinner.
-      setState({ user: null, isAuthenticating: false, error: null })
+      setState({ user: null, status: 'signed-out', error: null })
     }
-  }, [setSession])
+  }, [setSession, enterOffline])
 
   const value = useMemo<AuthContextValue>(
     () => ({
       ...state,
+      isAuthenticating: state.status === 'restoring',
       isAuthenticated: state.user !== null,
       adoptSession,
       logout,
