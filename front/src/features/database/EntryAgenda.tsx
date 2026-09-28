@@ -295,42 +295,45 @@ function AgendaRow({
   // The move sheet takes focus when it opens: the menu must not hand it
   // back to the row on its way out.
   const moveChosen = useRef(false)
+  const row = (
+    <button
+      type="button"
+      disabled={pending}
+      onClick={() => onOpen(entry.id)}
+      className="flex min-h-11 w-full flex-col gap-1 rounded-md border border-border bg-background px-3 py-2 text-left text-sm shadow-sm hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+    >
+      <span className="font-medium text-foreground">{title}</span>
+      {previews.length > 0 && (
+        <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+          {previews.map(({ property, value }) => (
+            <span key={property.name} className="min-w-0 truncate">
+              <CellRenderer
+                property={property}
+                value={value}
+                onCommit={NOOP}
+                ariaLabel={t('shared.previewLabel', { name: property.name })}
+                variant="card"
+              />
+            </span>
+          ))}
+        </span>
+      )}
+    </button>
+  )
+  // Nothing to offer (a read-only database, no actions): no menu at all,
+  // so the browser keeps its own and nothing can open an empty one.
+  if (pending || (!actions && !onMove)) return <li className="list-none">{row}</li>
   return (
     <li className="list-none">
       <EntryMenu
         entry={entry}
         {...actions}
-        disabled={pending || (!actions && !onMove)}
         finalFocus={() => {
           const back = !moveChosen.current
           moveChosen.current = false
           return back
         }}
-        render={
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => onOpen(entry.id)}
-            className="flex min-h-11 w-full flex-col gap-1 rounded-md border border-border bg-background px-3 py-2 text-left text-sm shadow-sm hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-          >
-            <span className="font-medium text-foreground">{title}</span>
-            {previews.length > 0 && (
-              <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                {previews.map(({ property, value }) => (
-                  <span key={property.name} className="min-w-0 truncate">
-                    <CellRenderer
-                      property={property}
-                      value={value}
-                      onCommit={NOOP}
-                      ariaLabel={t('shared.previewLabel', { name: property.name })}
-                      variant="card"
-                    />
-                  </span>
-                ))}
-              </span>
-            )}
-          </button>
-        }
+        render={row}
       >
         {onMove && (
           <ItemMenuItem
