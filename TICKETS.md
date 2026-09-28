@@ -1555,7 +1555,64 @@ fin, l'intégrateur l'ajoute à `common`.
 
 **Origine** — Revue de l'éditeur du 10 septembre 2026
 
-### `platform/work-offline` · todo
+### `platform/work-offline` · doing (six étapes livrées sur le web ; application installée restante)
+
+✅ Livré le 28 septembre 2026, fusionné dans main, les six étapes pour
+le navigateur :
+- plus rien n'est jeté en silence : bandeau « Hors ligne » ou « Serveur
+  injoignable », compteur des modifications en attente, liste « À
+  récupérer » (copier, recréer, abandonner ; 30 jours) ;
+- un coffre local chiffré par compte ; deux personnes du même
+  navigateur ne voient jamais celui de l'autre ; la déconnexion efface
+  ce qui a été lu, jamais ce qui attend ;
+- l'application démarre et se relit sans réseau (pages, bases, vues,
+  barre latérale), marquée « Version du … » ; une page déjà ouverte ici
+  se modifie hors ligne, une autre reste en lecture seule ;
+- écrire sans réseau : fiches, pages, cellules, titres, corbeille,
+  envoyés dans l'ordre au retour, sans doublon ; la dernière version
+  envoyée gagne et la valeur écrasée est conservée (« À récupérer » et
+  historique de la fiche) ; champs protégés scellés avant la file ;
+- synchronisation entre appareils, par le serveur : rattrapage de ce
+  qui a changé ailleurs au démarrage, au retour du réseau et toutes les
+  15 minutes ; pointage quotidien des fiches supprimées ou devenues
+  inaccessibles ; copie tenue à jour en temps réel en ligne ;
+- trois réglages par base (menu de la base et Réglages, espace occupé,
+  « Vider les données gardées ») ; structure des bases verrouillée hors
+  ligne ;
+- écrans muraux : coffre propre à l'écran, limité à ce qu'il peut voir,
+  effacé à la révocation.
+
+Vérifié : tests serveur 1228/0, interface 1214/0. **Le cas d'origine
+passe au navigateur**, serveur coupé : fiche créée, cellule changée,
+paragraphe ajouté, application rechargée sans serveur, les trois sont
+là ; serveur relancé, les trois arrivent, une seule fiche (lu dans la
+base). Deux défauts trouvés et corrigés pendant ce passage : le
+démarrage restait sur « Chargement… » quand le serveur était injoignable
+derrière la passerelle, et la barre latérale restait vide après un
+rechargement hors ligne.
+🔴 NON MESURÉ : deux vrais appareils (seul le test automatique à deux
+coffres couvre le rattrapage et les conflits) ; iPhone ; coupure réelle
+du réseau (le passage a coupé le serveur, pas le Wi-Fi) ; écran mural
+réel.
+
+**Reste** :
+- application installée : stockage propre (base locale et trousseau du
+  système), et la faire joindre le serveur en production ; seul le
+  point de branchement existe ;
+- oubli explicite de l'appareil : sait tout effacer, mais aucun écran
+  ne le déclenche ;
+- hors ligne, les lectures non gardées (partages, recherche, widgets
+  de tableau de bord) chargent sans fin au lieu de dire
+  « indisponible » ;
+- au rechargement hors ligne, une page met une dizaine de secondes à
+  passer de « Connexion… » à sa copie gardée ;
+- point « en attente » absent du calendrier, de la frise et de la
+  galerie ; fiche créée hors ligne dans une vue filtrée non préremplie
+  par ses filtres ;
+- une page simple (hors base) modifiée ailleurs n'est rattrapée qu'en
+  la rouvrant en ligne ;
+- la liste « À récupérer » n'a pas de corbeille : une version expirée
+  disparaît.
 
 Regroupe les anciens `platform/resolve-conflicts` (conflits entre
 appareils) et `platform/replicate-selectively` (ce que chaque appareil
