@@ -9,7 +9,6 @@ import {
   ApiError,
   getBlocksByIds,
   listFilteredCollectionEntries,
-  updateEntryValues,
 } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
@@ -22,6 +21,7 @@ import {
 } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { keepRefusedCell } from '@/lib/offline/kept'
+import { saveEntryValues } from '@/features/offline/writes'
 import { databaseErrorText } from './errorText'
 import { PropertyEditor } from './PropertyEditor'
 import { ColumnHeaderMenu } from './ColumnHeaderMenu'
@@ -561,9 +561,11 @@ export function TableView({
     // list cannot overwrite our optimistic per-row replace (Bug D).
     refetchSeq.current++
     try {
-      const updated = await updateEntryValues(entry.id, {
-        [propertyName]: value,
-      } satisfies EntryValues)
+      const updated = await saveEntryValues(
+        entry,
+        { [propertyName]: value } satisfies EntryValues,
+        { collection },
+      )
       refetchSeq.current++
       setEntries((prev) => prev.map((e) => (e.id === entry.id ? updated : e)))
     } catch (err) {

@@ -8,7 +8,6 @@ import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
 import {
   listFilteredCollectionEntries,
-  updateEntryValues,
 } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
@@ -21,6 +20,7 @@ import {
 } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { keepRefusedCell } from '@/lib/offline/kept'
+import { saveEntryValues } from '@/features/offline/writes'
 import { layoutErrorMessage } from './layoutErrors'
 import { Skeleton } from '@/components/ui/skeleton'
 import { parseSchema, rollupSourceIds } from './schema'
@@ -424,9 +424,7 @@ export function CalendarView({
     const title = blockTitle(target, t('common:untitled'))
     const newDateLabel = formatUtcDate(parsedNew, 'd MMMM yyyy')
     setAnnouncement(t('calendar.movedEntry', { title, date: newDateLabel }))
-    updateEntryValues(entryId, {
-      [dateAxisProperty.name]: newIso,
-    } satisfies EntryValues)
+    saveEntryValues(target, { [dateAxisProperty.name]: newIso } satisfies EntryValues, { collection })
       .then((updated) => {
         preDragEntriesRef.current.delete(entryId)
         if (!mountedRef.current) {

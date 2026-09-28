@@ -2,7 +2,8 @@ import { useMemo, type Dispatch, type MutableRefObject, type SetStateAction } fr
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
-import { deleteBlock, duplicatePage } from '@/lib/api'
+import { duplicatePage } from '@/lib/api'
+import { trashBlock } from '@/features/offline/writes'
 import type { Block } from '@/lib/types'
 import { databaseErrorText } from './errorText'
 
@@ -62,7 +63,7 @@ export function useEntryActions({
       onDelete: async (entry: Block) => {
         refetchSeqRef.current++
         try {
-          await deleteBlock(entry.id)
+          await trashBlock(entry)
           refetchSeqRef.current++
           setEntries((prev) => prev.filter((e) => e.id !== entry.id))
         } catch (err) {

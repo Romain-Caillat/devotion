@@ -18,12 +18,11 @@ import {
   createDashboard,
   createDatabase,
   createGlobalView,
-  createPage,
-  deleteBlock,
   duplicatePage,
   listPageTree,
   movePage,
 } from '@/lib/api'
+import { createPageIn, trashBlock } from '@/features/offline/writes'
 import { blockRoutePath, findHomeDashboard, type Block } from '@/lib/types'
 import { blockKind, blockTitle } from '@/lib/utils'
 import { rememberCollections } from '@/lib/offline/policy'
@@ -240,7 +239,7 @@ function Layout() {
     if (creating) return
     setCreating(true)
     try {
-      const page = await createPage()
+      const page = await createPageIn()
       setPages((prev) => [page, ...prev])
       navigate(`/page/${page.id}`)
       toast.success(t('create.done.page'))
@@ -388,7 +387,7 @@ function Layout() {
       // with the trash surface, which lists databases too.
       const kind = blockKind(block)
       try {
-        await deleteBlock(id)
+        await trashBlock(block ?? { id })
         // `databases/nest-in-pages` — the backend trash cascades to every
         // living descendant (a nested database, a sub-page). Dropping
         // only the clicked id would leave those descendants in `pages`

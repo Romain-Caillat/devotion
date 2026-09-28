@@ -110,7 +110,9 @@
     "VALIDATION_ERROR_URL_TOO_LONG": "This address is too long.",
     "VALIDATION_ERROR_URL_INVALID": "Enter a web address that starts with http:// or https://.",
     "VALIDATION_ERROR_ACTIONS_NEED_DATABASE": "Write actions apply to databases: allow at least one database.",
-    "PAYLOAD_TOO_LARGE": "Too large to save at once: shorten the content or spread it over several pages."
+    "PAYLOAD_TOO_LARGE": "Too large to save at once: shorten the content or spread it over several pages.",
+    "OFFLINE_PROTECTED_UNSEALED": "Offline, the protected field “{{column}}” is saved only sealed: unlock it with your passkey, or wait for the network.",
+    "OFFLINE_NOT_READY": "This device’s storage is not ready yet: try again in a moment."
   },
   "save": {
     "failed": "Failed to save",

@@ -551,8 +551,34 @@ export interface NewKeyCopy {
   ct: string
 }
 
-export function listKeyCopies(): Promise<KeyCopy[]> {
-  return request<KeyCopy[]>('/keys')
+const KEY_COPIES_KEY = 'rest:keyCopies'
+
+/**
+ * platform/work-offline — the passkey copies are kept (ciphertext
+ * sealed again under the vault's key) so a protected field can be
+ * unlocked offline with a passkey or a YubiKey (owner decision "champ
+ * Secret hors-ligne"). The paper card's copy never is: a copy of it on
+ * a stolen device could be attacked at leisure.
+ */
+export async function listKeyCopies(): Promise<KeyCopy[]> {
+  if (guestToken || deviceMode) return request<KeyCopy[]>('/keys')
+  const fromVault = async () =>
+    (await keptAnswer(KEY_COPIES_KEY, { mark: false }))?.data as KeyCopy[] | undefined
+  if (servingFromVault()) {
+    const hit = await fromVault()
+    if (hit) return hit
+    if (isOfflineSession()) throw offlineUnavailable()
+  }
+  try {
+    const copies = await request<KeyCopy[]>('/keys')
+    keepAnswer(KEY_COPIES_KEY, copies.filter((c) => c.wrapper === 'passkey'))
+    return copies
+  } catch (err) {
+    if (!isNetworkFailure(err)) throw err
+    const hit = await fromVault()
+    if (hit) return hit
+    throw err
+  }
 }
 
 /**
