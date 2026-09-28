@@ -21,6 +21,7 @@ vi.mock('@/features/export/ExportDataPanel', () => ({ ExportDataPanel: () => <p>
 vi.mock('@/features/semantic-index/RebuildIndexPanel', () => ({
   RebuildIndexPanel: () => <p>index panel</p>,
 }))
+vi.mock('@/features/offline/OfflinePanel', () => ({ OfflinePanel: () => <p>offline panel</p> }))
 vi.mock('@/features/calendar-apps/CalendarAppsPanel', () => ({
   CalendarAppsPanel: () => <p>calendar apps panel</p>,
 }))
@@ -62,6 +63,7 @@ describe('SettingsView', () => {
       'import panel',
       'export panel',
       'index panel',
+      'offline panel',
       'calendar apps panel',
     ]) {
       expect(screen.getByText(text)).toBeInTheDocument()
