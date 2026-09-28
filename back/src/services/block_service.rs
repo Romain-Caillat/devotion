@@ -1,6 +1,7 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
 use crate::services::{history_service, linked_view_service, live_doc_service, view_service};
+use crate::services::collection_service::Superseded;
 use crate::services::permission_service::{self, PermissionGraph};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
@@ -46,6 +47,91 @@ pub async fn create_page(
         blocks::create_block(pool, "page", None, properties, DEFAULT_ENCRYPTION_TIER).await?;
     set_owner(pool, permission_graph, &block, created_by).await;
     Ok(block)
+}
+
+/// platform/work-offline — the one answer for an id that is not this
+/// caller's replay. Byte-identical to `ensure_can_read`'s denial, so a
+/// client-chosen id can never probe whether a block exists (404 on
+/// deny, never a distinct 409).
+pub fn replay_refused() -> AppError {
+    AppError::NotFound("Block not found".into())
+}
+
+/// platform/work-offline — a create whose client-chosen id already
+/// exists. The same author creating that page under the same parent,
+/// still alive, is a replay (a lost response): the existing block is
+/// the answer. Anything else (another author, another parent, another
+/// kind, in the trash) is `replay_refused`.
+pub fn resolve_replayed_create(
+    existing: BlockRow,
+    parent_id: Option<Uuid>,
+    ident: blocks::NewBlockIdentity,
+) -> Result<BlockRow, AppError> {
+    let same = existing.alive
+        && existing.block_type == BlockType::Page
+        && existing.parent_id == parent_id
+        && ident.created_by.is_some()
+        && existing.created_by == ident.created_by;
+    if same { Ok(existing) } else { Err(replay_refused()) }
+}
+
+/// The insert found the id taken (`ON CONFLICT DO NOTHING`): a
+/// concurrent replay committed first. Read what won and resolve it.
+pub async fn resolve_lost_insert_race(
+    pool: &PgPool,
+    parent_id: Option<Uuid>,
+    ident: blocks::NewBlockIdentity,
+) -> Result<BlockRow, AppError> {
+    let Some(id) = ident.id else {
+        return Err(AppError::internal("insert returned no row", "no client id"));
+    };
+    match blocks::block_by_id_any_state(pool, id).await? {
+        Some(row) => resolve_replayed_create(row, parent_id, ident),
+        None => Err(replay_refused()),
+    }
+}
+
+/// platform/work-offline — `create_page` / `create_child_page` with an
+/// optional client-chosen id, idempotent for the same author and parent
+/// (see `resolve_replayed_create`). Returns the page and whether this
+/// call created it. The caller has already checked it may write under
+/// `parent_id`; the parent must be an alive page (else 404).
+pub async fn create_page_as(
+    pool: &PgPool,
+    id: Option<Uuid>,
+    parent_id: Option<Uuid>,
+    created_by: Uuid,
+    permission_graph: &PermissionGraph,
+) -> Result<(BlockRow, bool), AppError> {
+    let ident = blocks::NewBlockIdentity { id, created_by: Some(created_by) };
+    if let Some(id) = id
+        && let Some(existing) = blocks::block_by_id_any_state(pool, id).await?
+    {
+        return resolve_replayed_create(existing, parent_id, ident).map(|row| (row, false));
+    }
+    if let Some(parent_id) = parent_id {
+        let parent = blocks::get_block(pool, parent_id).await?;
+        if parent.block_type != BlockType::Page {
+            return Err(AppError::NotFound(format!("Block {parent_id} not found")));
+        }
+    }
+    let mut tx = pool.begin().await?;
+    let inserted = blocks::create_block_as_in_tx(
+        &mut tx,
+        ident,
+        "page",
+        parent_id,
+        BlockType::Page.default_properties(),
+        DEFAULT_ENCRYPTION_TIER,
+    )
+    .await?;
+    let Some(block) = inserted else {
+        drop(tx);
+        return resolve_lost_insert_race(pool, parent_id, ident).await.map(|row| (row, false));
+    };
+    tx.commit().await?;
+    set_owner(pool, permission_graph, &block, created_by).await;
+    Ok((block, true))
 }
 
 /// platform/import-existing-data — a page created directly under
@@ -135,12 +221,40 @@ pub async fn update_block_properties_from(
     base_content: Option<Vec<serde_json::Value>>,
     author: Uuid,
 ) -> Result<BlockRow, AppError> {
+    let base = WriteBase { content: base_content, title: None };
+    update_block_properties_on(pool, id, properties, base, author)
+        .await
+        .map(|(row, _)| row)
+}
+
+/// What a generic PATCH was edited on (`base` next to `properties`).
+#[derive(Debug, Default)]
+pub struct WriteBase {
+    /// The body the writer edited (live pages merge only its changes).
+    pub content: Option<Vec<serde_json::Value>>,
+    /// platform/work-offline — the title the writer edited. A page title
+    /// changed since is still overwritten (last writer wins); the
+    /// overwritten title comes back as `superseded` and stays in history.
+    pub title: Option<String>,
+}
+
+/// `update_block_properties_from` with a full `WriteBase`; returns the
+/// block and what it overwrote that was not the writer's base
+/// (`cell: "title"`).
+pub async fn update_block_properties_on(
+    pool: &PgPool,
+    id: Uuid,
+    properties: serde_json::Value,
+    base: WriteBase,
+    author: Uuid,
+) -> Result<(BlockRow, Vec<Superseded>), AppError> {
     let block = blocks::get_block(pool, id).await?;
     if let Some(obj) = properties.as_object() {
         validate_property_keys(obj)?;
         validate_type_constraints(obj, &block)?;
         validate_field_values(obj)?;
     }
+    let base_title = base.title.as_deref();
     // editor/anchor-live-editing-server-side — a page body has one
     // write source: its live document once it has one
     // (`live_doc_service::LiveDocs::write_body`). The other keys take
@@ -152,39 +266,59 @@ pub async fn update_block_properties_from(
         if let Some(obj) = others.as_object_mut() {
             obj.remove("content");
         }
+        let mut superseded = Vec::new();
         if others.as_object().is_some_and(|o| !o.is_empty()) {
-            write_page_properties(pool, id, others, author).await?;
+            superseded = write_page_properties(pool, id, others, base_title, author).await?.1;
         }
         let nodes = content.as_array().cloned().unwrap_or_default();
-        return live_doc_service::LiveDocs::global()
-            .write_body(pool, id, base_content.as_deref(), &nodes, author)
-            .await;
+        let row = live_doc_service::LiveDocs::global()
+            .write_body(pool, id, base.content.as_deref(), &nodes, author)
+            .await?;
+        return Ok((row, superseded));
     }
     if block.block_type != BlockType::Page {
-        return blocks::merge_block_properties(pool, id, properties).await;
+        return Ok((blocks::merge_block_properties(pool, id, properties).await?, Vec::new()));
     }
-    write_page_properties(pool, id, properties, author).await
+    write_page_properties(pool, id, properties, base_title, author).await
 }
 
-/// A page's properties other than its body.
+/// A page's properties other than its body. With `base_title`, a title
+/// that moved since the writer read it is reported as superseded.
 async fn write_page_properties(
     pool: &PgPool,
     id: Uuid,
     properties: serde_json::Value,
+    base_title: Option<&str>,
     author: Uuid,
-) -> Result<BlockRow, AppError> {
+) -> Result<(BlockRow, Vec<Superseded>), AppError> {
     if !history_service::touches_history(&properties) {
-        return blocks::merge_block_properties(pool, id, properties).await;
+        return Ok((blocks::merge_block_properties(pool, id, properties).await?, Vec::new()));
     }
     // editor/restore-page-history — the write and its version commit
     // together, under the page's row lock so concurrent saves cannot
     // both open a version.
     let mut tx = pool.begin().await?;
     let before = blocks::lock_block_in_tx(&mut tx, id, BlockType::Page).await?;
+    let mut superseded = Vec::new();
+    let new_title = properties.get("title").and_then(|t| t.as_str());
+    if let (Some(base), Some(new)) = (base_title, new_title) {
+        let current = before.properties.get("title").and_then(|t| t.as_str()).unwrap_or("");
+        if current != base && current != new {
+            superseded.push(Superseded {
+                cell: "title".into(),
+                server_value: serde_json::Value::String(current.to_string()),
+            });
+        }
+    }
     let updated = blocks::merge_block_properties_in_tx(&mut tx, id, properties).await?;
-    history_service::record_in_tx(&mut tx, &before, &updated.properties, author).await?;
+    if superseded.is_empty() {
+        history_service::record_in_tx(&mut tx, &before, &updated.properties, author).await?;
+    } else {
+        history_service::record_superseding_in_tx(&mut tx, &before, &updated.properties, author)
+            .await?;
+    }
     tx.commit().await?;
-    Ok(updated)
+    Ok((updated, superseded))
 }
 
 type PropMap = serde_json::Map<String, serde_json::Value>;
@@ -198,7 +332,7 @@ fn validate_property_keys(obj: &PropMap) -> Result<(), AppError> {
     for key in obj.keys() {
         match key.as_str() {
             "title" | "rich_text" | "level" | "language" | "icon" | "content"
-            | "favoritedAt" | "cover" | "layout" | "pageWidth" => {}
+            | "favoritedAt" | "cover" | "layout" | "pageWidth" | "offline" => {}
             "schema" => {
                 return Err(AppError::ValidationError(
                     "Schema cannot be updated through PATCH /api/blocks/{id}; use POST /api/blocks/{id}/properties".into(),
@@ -259,6 +393,8 @@ fn validate_type_constraints(obj: &PropMap, block: &BlockRow) -> Result<(), AppE
     // collection.
     check("layout", BlockType::Dashboard)?;
     check("pageWidth", BlockType::Page)?;
+    // platform/work-offline — a database's replication policy.
+    check("offline", BlockType::Collection)?;
     Ok(())
 }
 
@@ -266,6 +402,16 @@ fn validate_type_constraints(obj: &PropMap, block: &BlockRow) -> Result<(), AppE
 /// cap is our only "hard" rule here; array shape checks guard against
 /// accidentally persisting a scalar where the renderer expects a list.
 fn validate_field_values(obj: &PropMap) -> Result<(), AppError> {
+    // platform/work-offline — same rule as the dedicated route
+    // (`collection_service::set_offline_policy`), through the one shared
+    // parser: only the three policies, never `null`.
+    if let Some(policy) = obj.get("offline")
+        && devotion_shared::models::offline::OfflinePolicy::from_json(policy).is_none()
+    {
+        return Err(AppError::ValidationError(
+            "offline must be one of 'always', 'visited', 'never'".into(),
+        ));
+    }
     if let Some(title) = obj.get("title") {
         let title_str = title
             .as_str()

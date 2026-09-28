@@ -15,13 +15,38 @@ use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::pagination::{self, Pagination};
 use crate::services::{block_service, compute_service, widget_service};
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreatePageBody {
+    /// platform/work-offline — a client-chosen id: sending the same
+    /// create again returns the page it made (200) instead of a second
+    /// one.
+    #[serde(default)]
+    pub id: Option<Uuid>,
+    /// Create the page under this page (a sub-page) instead of at the root.
+    #[serde(default)]
+    pub parent_id: Option<Uuid>,
+}
+
+/// `POST /api/blocks/pages` — 201 with the new page; 200 with the
+/// existing one when `id` names a page this caller already created
+/// under the same parent (a replayed create). No body, or `{}`, is the
+/// plain root-level create.
 pub async fn create_page(
     State(pool): State<PgPool>,
     access: Access,
-) -> Result<impl IntoResponse, AppError> {
+    body: Option<Json<CreatePageBody>>,
+) -> Result<axum::response::Response, AppError> {
     let created_by = access.user_id()?;
-    let block = block_service::create_page(&pool, created_by, &access.graph).await?;
-    Ok(created(block))
+    let body = body.map(|Json(b)| b).unwrap_or_default();
+    if let Some(parent) = body.parent_id {
+        access.linked_view_gate(&pool, parent).await?;
+        access.write(parent).await?;
+    }
+    let (block, fresh) =
+        block_service::create_page_as(&pool, body.id, body.parent_id, created_by, &access.graph)
+            .await?;
+    Ok(if fresh { created(block).into_response() } else { ok(block).into_response() })
 }
 
 /// Story 3.1 — create a new top-level dashboard block. Mirrors
@@ -70,8 +95,15 @@ pub struct UpdateBlockBody {
 pub struct UpdateBase {
     #[serde(default)]
     pub content: Option<Vec<serde_json::Value>>,
+    /// platform/work-offline — the page title the edit was made on. A
+    /// title changed since is still overwritten (last writer wins) and
+    /// comes back in `superseded` as `{cell: "title", serverValue}`.
+    #[serde(default)]
+    pub title: Option<String>,
 }
 
+/// `PATCH /api/blocks/{id}` — answers `{data, superseded}`;
+/// `superseded` is empty unless a `base.title` was overtaken.
 pub async fn update_block(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
@@ -81,12 +113,16 @@ pub async fn update_block(
     access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     let author = access.caller.subject_id;
-    let base = body.base.and_then(|b| b.content);
-    let block = block_service::update_block_properties_from(&pool, id, body.properties, base, author).await?;
+    let base = body
+        .base
+        .map(|b| block_service::WriteBase { content: b.content, title: b.title })
+        .unwrap_or_default();
+    let (block, superseded) =
+        block_service::update_block_properties_on(&pool, id, body.properties, base, author).await?;
     // Strip hidden links first: formulas read what the reader sees.
     let block = access.hide_one(&pool, block).await?;
     let block = compute_service::with_computed_values(&pool, &access.viewer(), block).await?;
-    Ok(ok(block))
+    Ok(Json(serde_json::json!({ "data": block, "superseded": superseded })))
 }
 
 /// editor/anchor-live-editing-server-side — merge a Yjs update (raw

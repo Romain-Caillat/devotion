@@ -5,7 +5,7 @@ use crate::services::protected_value;
 use crate::services::permission_service::{self, PermissionGraph};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
-use crate::services::compute_service;
+use crate::services::{block_service, compute_service};
 use devotion_shared::models::property::{
     Aggregate, BehavioralTag, Decorator, Property, PropertyType, RollupConfig, SelectOption,
     SemanticTag,
@@ -710,8 +710,9 @@ pub async fn create_entry_in_view(
     title: Option<String>,
     raw_values: serde_json::Map<String, serde_json::Value>,
     filters: &[devotion_shared::models::view::Filter],
+    ident: blocks::NewBlockIdentity,
     permission_graph: &crate::services::permission_service::PermissionGraph,
-) -> Result<BlockRow, AppError> {
+) -> Result<(BlockRow, bool), AppError> {
     let collection = blocks::get_block(pool, collection_id).await?;
     if collection.block_type != BlockType::Collection {
         return Err(AppError::NotFound(format!(
@@ -731,7 +732,7 @@ pub async fn create_entry_in_view(
         .filter(|(k, _)| !explicit.contains(&k.to_lowercase()))
         .collect();
     merged.extend(raw_values);
-    create_entry(pool, collection_id, title, merged, permission_graph).await
+    create_entry_as(pool, collection_id, title, merged, serde_json::Map::new(), ident, permission_graph).await
 }
 
 /// `create_entry` plus service-owned top-level properties written in the
@@ -747,6 +748,52 @@ pub async fn create_entry_with(
     extra: serde_json::Map<String, serde_json::Value>,
     permission_graph: &crate::services::permission_service::PermissionGraph,
 ) -> Result<BlockRow, AppError> {
+    let ident = blocks::NewBlockIdentity::default();
+    create_entry_as(pool, collection_id, title, raw_values, extra, ident, permission_graph)
+        .await
+        .map(|(row, _)| row)
+}
+
+/// platform/work-offline — when `ident.id` is already taken: the entry
+/// of that replayed create, or the 404 of `resolve_replayed_create`.
+/// `None` when the id is free (or none was given). Callers run it before
+/// anything a replay no longer needs (the view it was created from may
+/// be gone since).
+pub async fn find_replayed_entry(
+    pool: &PgPool,
+    collection_id: Uuid,
+    ident: blocks::NewBlockIdentity,
+) -> Result<Option<BlockRow>, AppError> {
+    let Some(id) = ident.id else { return Ok(None) };
+    match blocks::block_by_id_any_state(pool, id).await? {
+        Some(existing) => {
+            block_service::resolve_replayed_create(existing, Some(collection_id), ident).map(Some)
+        }
+        None => Ok(None),
+    }
+}
+
+/// `create_entry_with` under a given identity (platform/work-offline):
+/// `ident.created_by` is recorded as the entry's author, and a
+/// client-chosen `ident.id` makes the create idempotent. Returns the
+/// entry and whether this call created it (`false`: the same author
+/// already created this id under this collection, and that entry is
+/// returned untouched). An id taken by anything else is the same 404 as
+/// an unreadable collection (`block_service::resolve_replayed_create`).
+pub async fn create_entry_as(
+    pool: &PgPool,
+    collection_id: Uuid,
+    title: Option<String>,
+    raw_values: serde_json::Map<String, serde_json::Value>,
+    extra: serde_json::Map<String, serde_json::Value>,
+    ident: blocks::NewBlockIdentity,
+    permission_graph: &crate::services::permission_service::PermissionGraph,
+) -> Result<(BlockRow, bool), AppError> {
+    // A replay answers before validation: the values it carried may no
+    // longer validate (a column deleted since), the entry exists anyway.
+    if let Some(existing) = find_replayed_entry(pool, collection_id, ident).await? {
+        return Ok((existing, false));
+    }
     if extra.contains_key("title") || extra.contains_key("values") {
         return Err(AppError::internal(
             "create_entry_with: extra properties overlap title/values",
@@ -789,21 +836,29 @@ pub async fn create_entry_with(
     if let Some(values) = properties.get("values").and_then(|v| v.as_object()) {
         ensure_no_clear_value_in_protected(&locked_schema, values)?;
     }
-    let entry = blocks::create_block_in_tx(
+    let inserted = blocks::create_block_as_in_tx(
         &mut tx,
+        ident,
         "page",
         Some(collection_id),
         serde_json::Value::Object(properties),
         DEFAULT_ENCRYPTION_TIER,
     )
     .await?;
+    let Some(entry) = inserted else {
+        // A concurrent replay of the same create won the insert.
+        drop(tx);
+        return block_service::resolve_lost_insert_race(pool, Some(collection_id), ident)
+            .await
+            .map(|row| (row, false));
+    };
     tx.commit().await?;
     // Story 4.3 — register the entry in the in-memory permission
     // graph so `can_access(user, entry, _)` walks find the parent
     // collection's tuples. No explicit owner tuple needed — entries
     // inherit from the collection by design.
     permission_graph.add_block(entry.id, Some(collection_id)).await;
-    Ok(entry)
+    Ok((entry, true))
 }
 
 /// Partial update of a database entry's `values` map. Story 2.3.
@@ -830,6 +885,130 @@ pub async fn update_entry_values(
     raw_values: serde_json::Map<String, serde_json::Value>,
     author: Uuid,
 ) -> Result<BlockRow, AppError> {
+    update_entry_values_from(pool, entry_id, raw_values, None, author)
+        .await
+        .map(|(row, _)| row)
+}
+
+/// platform/work-offline — a server value a write overwrote although
+/// it was not the one the writer's edit was made on (another device
+/// passed in between). Last writer wins; this is the loser, returned to
+/// the writer and kept in the page history.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Superseded {
+    pub cell: String,
+    pub server_value: serde_json::Value,
+}
+
+/// platform/work-offline — two stored values are the same cell value:
+/// JSON equality with numbers compared by value (`1` and `1.0` are one
+/// number: the client serialises `2.0` as `2`). Object key order never
+/// matters.
+pub fn same_value(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x == y || x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_value(p, q))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same_value(v, w)))
+        }
+        _ => a == b,
+    }
+}
+
+/// Whether the writer's `base` is the server's `current` value. A keyless
+/// reader only ever saw an envelope's redacted form, so that form is what
+/// its base is compared with.
+fn base_matches(base: &serde_json::Value, current: &serde_json::Value) -> bool {
+    if protected_value::is_envelope(current)
+        && base.get("redacted") == Some(&serde_json::Value::Bool(true))
+    {
+        return same_value(base, &protected_value::redact(current));
+    }
+    same_value(base, current)
+}
+
+/// The strings of a multi-select value (`null` / absent: none). `None`
+/// when the value is not a plain list (an envelope, a stray shape).
+fn string_set(v: Option<&serde_json::Value>) -> Option<Vec<String>> {
+    match v {
+        None | Some(serde_json::Value::Null) => Some(Vec::new()),
+        Some(serde_json::Value::Array(items)) => {
+            items.iter().map(|i| i.as_str().map(str::to_string)).collect()
+        }
+        _ => None,
+    }
+}
+
+/// platform/work-offline — a multi-select edited on `base` applies its
+/// diff to the server's `current` set: what the writer added is added,
+/// what it removed is removed, what someone else added meanwhile stays.
+/// `None` when a side is not a plain list (then the cell is a scalar).
+fn merge_set_edit(
+    base: &serde_json::Value,
+    current: Option<&serde_json::Value>,
+    new: &serde_json::Value,
+) -> Option<serde_json::Value> {
+    let base = string_set(Some(base))?;
+    let current = string_set(current)?;
+    let new = string_set(Some(new))?;
+    let removed: HashSet<&String> = base.iter().filter(|b| !new.contains(b)).collect();
+    let mut out: Vec<String> = current.into_iter().filter(|c| !removed.contains(c)).collect();
+    for n in new {
+        if !base.contains(&n) && !out.contains(&n) {
+            out.push(n);
+        }
+    }
+    Some(if out.is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_json::Value::Array(out.into_iter().map(serde_json::Value::String).collect())
+    })
+}
+
+/// Canonicalise a `base` map's keys like the values' keys, and require
+/// each to be a cell the write sets: a base for a cell not written means
+/// nothing and is refused rather than ignored.
+fn canonical_base(
+    schema: &[Property],
+    base: serde_json::Map<String, serde_json::Value>,
+    written: &serde_json::Map<String, serde_json::Value>,
+) -> Result<HashMap<String, serde_json::Value>, AppError> {
+    let mut out = HashMap::with_capacity(base.len());
+    for (key, value) in base {
+        let lower = key.to_lowercase();
+        let Some(prop) = schema.iter().find(|p| p.name.to_lowercase() == lower) else {
+            return Err(AppError::ValidationError(format!("Unknown property '{key}'")));
+        };
+        if !written.contains_key(&prop.name) {
+            return Err(AppError::ValidationError(format!(
+                "base names '{key}', which this write does not set"
+            )));
+        }
+        out.insert(prop.name.clone(), value);
+    }
+    Ok(out)
+}
+
+/// `update_entry_values` with an optional per-cell `base`
+/// (platform/work-offline). For a cell with a base, under the entry's
+/// row lock:
+/// - multi-select: the edit's diff against the base is applied to the
+///   server's current set (nothing to supersede);
+/// - any other cell: the write applies (last writer wins); when the
+///   server value differs from both the base and the new value, it is
+///   returned in `superseded` and the page history keeps it as its own
+///   version, so other devices can bring it back.
+pub async fn update_entry_values_from(
+    pool: &PgPool,
+    entry_id: Uuid,
+    raw_values: serde_json::Map<String, serde_json::Value>,
+    base: Option<serde_json::Map<String, serde_json::Value>>,
+    author: Uuid,
+) -> Result<(BlockRow, Vec<Superseded>), AppError> {
     // Validation reads happen before the transaction: no pool
     // connection may be taken while the row lock is held, or concurrent
     // saves starve the pool waiting for each other.
@@ -851,6 +1030,15 @@ pub async fn update_entry_values(
     let schema: Vec<Property> = parse_schema(&parent.properties)?;
 
     let canonical = validate_and_canonicalize_values(&schema, raw_values)?;
+    let base = match base {
+        Some(b) => canonical_base(&schema, b, &canonical)?,
+        None => HashMap::new(),
+    };
+    let multi_select: HashSet<&str> = schema
+        .iter()
+        .filter(|p| p.property_type == PropertyType::MultiSelect)
+        .map(|p| p.name.as_str())
+        .collect();
     // access/enforce-encryption-tiers — cells now written encrypted: any
     // clear value they held is erased from the page's history below.
     let now_protected: Vec<String> = canonical
@@ -884,7 +1072,25 @@ pub async fn update_entry_values(
         .and_then(|v| v.as_object())
         .cloned()
         .unwrap_or_default();
-    for (key, value) in canonical {
+    let mut superseded: Vec<Superseded> = Vec::new();
+    for (key, mut value) in canonical {
+        if let Some(b) = base.get(&key) {
+            let current = merged.get(&key);
+            let set_merge = if multi_select.contains(key.as_str()) {
+                merge_set_edit(b, current, &value)
+            } else {
+                None
+            };
+            match set_merge {
+                Some(v) => value = v,
+                None => {
+                    let current = current.cloned().unwrap_or(serde_json::Value::Null);
+                    if !base_matches(b, &current) && !same_value(&value, &current) {
+                        superseded.push(Superseded { cell: key.clone(), server_value: current });
+                    }
+                }
+            }
+        }
         if value.is_null() {
             merged.remove(&key);
         } else {
@@ -899,14 +1105,46 @@ pub async fn update_entry_values(
     };
 
     let updated = blocks::set_entry_values_in_tx(&mut tx, entry_id, new_values).await?;
-    history_service::record_in_tx(&mut tx, &entry, &updated.properties, author).await?;
+    if superseded.is_empty() {
+        history_service::record_in_tx(&mut tx, &entry, &updated.properties, author).await?;
+    } else {
+        history_service::record_superseding_in_tx(&mut tx, &entry, &updated.properties, author)
+            .await?;
+    }
     // After the history write: that write may itself have kept the prior
     // (clear) state as the first version.
     for key in &now_protected {
         crate::db::revisions::erase_clear_values_in_tx(&mut tx, &[entry_id], key).await?;
     }
     tx.commit().await?;
-    Ok(updated)
+    Ok((updated, superseded))
+}
+
+/// platform/work-offline — set what a database lets devices keep
+/// (`properties.offline`). Strip-then-merge of that one key: every other
+/// key of the collection is preserved. Same rule as the generic PATCH
+/// (`block_service::validate_field_values`), through the one shared
+/// parser. Anything but an alive collection is 404.
+pub async fn set_offline_policy(
+    pool: &PgPool,
+    collection_id: Uuid,
+    policy: &serde_json::Value,
+) -> Result<BlockRow, AppError> {
+    use devotion_shared::models::offline::OfflinePolicy;
+    let collection = blocks::get_block(pool, collection_id).await?;
+    if collection.block_type != BlockType::Collection {
+        return Err(AppError::NotFound(format!("Collection {collection_id} not found")));
+    }
+    let policy = OfflinePolicy::from_json(policy).ok_or_else(|| {
+        AppError::ValidationError("offline must be one of 'always', 'visited', 'never'".into())
+    })?;
+    blocks::set_top_level_property(
+        pool,
+        collection_id,
+        "offline",
+        serde_json::Value::String(policy.as_wire_str().into()),
+    )
+    .await
 }
 
 /// compute-columns — every alive collection holding a Relation column

@@ -1264,6 +1264,130 @@ pub async fn create_block_in_tx(
     Ok(row)
 }
 
+/// A new block's identity when the client may choose it
+/// (platform/work-offline): the id, and who creates it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NewBlockIdentity {
+    pub id: Option<Uuid>,
+    pub created_by: Option<Uuid>,
+}
+
+/// platform/work-offline — `create_block_in_tx` with an optional
+/// client-chosen id and a recorded author. `None` when the id is already
+/// taken (`ON CONFLICT DO NOTHING`): a plain insert would surface a
+/// unique violation, i.e. an existence oracle. The caller decides what
+/// an existing row means (`block_by_id_any_state`).
+pub async fn create_block_as_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ident: NewBlockIdentity,
+    block_type: &str,
+    parent_id: Option<Uuid>,
+    properties: serde_json::Value,
+    encryption_tier: i16,
+) -> Result<Option<BlockRow>, AppError> {
+    let row = sqlx::query_as::<_, BlockRow>(
+        r#"
+        INSERT INTO blocks (id, type, parent_id, properties, encryption_tier, created_by)
+        VALUES (COALESCE($1, gen_random_uuid()), $2, $3, $4, $5, $6)
+        ON CONFLICT (id) DO NOTHING
+        RETURNING *
+        "#,
+    )
+    .bind(ident.id)
+    .bind(block_type)
+    .bind(parent_id)
+    .bind(properties)
+    .bind(encryption_tier)
+    .bind(ident.created_by)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(row)
+}
+
+/// A block by id whatever its state (alive or in the trash), or `None`.
+pub async fn block_by_id_any_state(pool: &PgPool, id: Uuid) -> Result<Option<BlockRow>, AppError> {
+    let row = sqlx::query_as::<_, BlockRow>("SELECT * FROM blocks WHERE id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row)
+}
+
+/// platform/work-offline — the direct children of `parent_id` of the
+/// given types changed after `(updated_at, id)`, alive or trashed,
+/// oldest change first. Keyed on a unique total order so pages neither
+/// repeat nor skip a row.
+pub async fn list_children_changed_after(
+    pool: &PgPool,
+    parent_id: Uuid,
+    types: &[&str],
+    after: Option<(chrono::DateTime<chrono::Utc>, Uuid)>,
+    limit: i64,
+) -> Result<Vec<BlockRow>, AppError> {
+    let (at, id) = match after {
+        Some((a, i)) => (Some(a), Some(i)),
+        None => (None, None),
+    };
+    let types: Vec<String> = types.iter().map(|t| t.to_string()).collect();
+    let rows = sqlx::query_as::<_, BlockRow>(
+        "SELECT * FROM blocks WHERE parent_id = $1 AND type = ANY($2) \
+         AND ($3::timestamptz IS NULL OR (updated_at, id) > ($3, $4::uuid)) \
+         ORDER BY updated_at ASC, id ASC LIMIT $5",
+    )
+    .bind(parent_id)
+    .bind(&types)
+    .bind(at)
+    .bind(id)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// platform/work-offline — ids of the alive direct children of
+/// `parent_id` of one type.
+pub async fn list_alive_child_ids(
+    pool: &PgPool,
+    parent_id: Uuid,
+    block_type: &str,
+) -> Result<Vec<Uuid>, AppError> {
+    let ids = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM blocks WHERE parent_id = $1 AND type = $2 AND alive = true ORDER BY id",
+    )
+    .bind(parent_id)
+    .bind(block_type)
+    .fetch_all(pool)
+    .await?;
+    Ok(ids)
+}
+
+/// platform/work-offline — strip-then-merge of one top-level key
+/// (`properties - key || {key: value}`) on an alive block. Kind-agnostic:
+/// the caller checks the block type.
+pub async fn set_top_level_property(
+    pool: &PgPool,
+    id: Uuid,
+    key: &str,
+    value: serde_json::Value,
+) -> Result<BlockRow, AppError> {
+    let row = sqlx::query_as::<_, BlockRow>(
+        r#"
+        UPDATE blocks
+        SET properties = (properties - $2) || jsonb_build_object($2, $3::jsonb),
+            version = version + 1
+        WHERE id = $1 AND alive = true
+        RETURNING *
+        "#,
+    )
+    .bind(id)
+    .bind(key)
+    .bind(value)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))?;
+    Ok(row)
+}
+
 /// Atomic strip-then-merge of the open-view marker on a collection's
 /// `properties`. Strips both `activeViewId` and the pre-named-views
 /// `activeViewType` (so a stale legacy key can never outlive the new
