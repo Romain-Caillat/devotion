@@ -144,9 +144,9 @@
       "orphanTitle": "La valeur « {{label}} » ne fait plus partie des options."
     },
     "relation": {
-      "cardAriaLabel_one": "{{label}} : {{count}} lien",
-      "cardAriaLabel_many": "{{label}} : {{count}} de liens",
-      "cardAriaLabel_other": "{{label}} : {{count}} liens",
+      "cardAriaLabel_one": "{{label}} : {{count, number}} lien",
+      "cardAriaLabel_many": "{{label}} : {{count, number}} de liens",
+      "cardAriaLabel_other": "{{label}} : {{count, number}} liens",
       "searchFailed": "La recherche a échoué.",
       "createFailed": "Impossible de créer l'entrée.",
       "openAriaLabel": "Relation : {{title}}, ouvre l'entrée",
@@ -162,7 +162,7 @@
   },
   "filter": {
     "trigger": "Filtrer",
-    "triggerCount": "Filtrer · {{count}}",
+    "triggerCount": "Filtrer · {{count, number}}",
     "popoverAriaLabel": "Filtres",
     "empty": "Aucun filtre pour l'instant.",
     "rowLegend": "Filtre {{index}} : {{property}} {{operator}}",
@@ -178,7 +178,7 @@
   },
   "sort": {
     "trigger": "Trier",
-    "triggerCount": "Trier · {{count}}",
+    "triggerCount": "Trier · {{count, number}}",
     "popoverAriaLabel": "Tris",
     "empty": "Aucun tri pour l'instant.",
     "rowLegend": "Tri {{index}} : {{property}} {{direction}}",
@@ -202,9 +202,9 @@
   },
   "columns": {
     "trigger": "Colonnes",
-    "triggerHidden_one": "Colonnes ({{count}} masquée)",
-    "triggerHidden_many": "Colonnes ({{count}} masquées)",
-    "triggerHidden_other": "Colonnes ({{count}} masquées)",
+    "triggerHidden_one": "Colonnes ({{count, number}} masquée)",
+    "triggerHidden_many": "Colonnes ({{count, number}} masquées)",
+    "triggerHidden_other": "Colonnes ({{count, number}} masquées)",
     "ariaLabel": "Colonnes",
     "onlyTitle": "Cette base n'a que sa colonne de titre."
   },
@@ -263,7 +263,7 @@
     "colorAriaLabel": "Couleur de l'option {{index}}",
     "errors": {
       "empty": "Le nom ne peut pas être vide",
-      "tooLong": "Le nom dépasse {{max}} caractères",
+      "tooLong": "Le nom dépasse {{max, number}} caractères",
       "duplicate": "Ce nom est déjà pris"
     }
   },
@@ -313,9 +313,9 @@
     "loadFailed": "Impossible de charger les entrées.",
     "saveViewFailed": "Impossible d'enregistrer les réglages de la vue.",
     "orphanRemoved": "Filtre, tri ou regroupement retiré : la propriété « {{name}} » n'existe plus.",
-    "orphanRemovedMany_one": "Filtres, tris ou regroupements retirés : {{count}} propriété n'existe plus.",
-    "orphanRemovedMany_many": "Filtres, tris ou regroupements retirés : {{count}} de propriétés n'existent plus.",
-    "orphanRemovedMany_other": "Filtres, tris ou regroupements retirés : {{count}} propriétés n'existent plus.",
+    "orphanRemovedMany_one": "Filtres, tris ou regroupements retirés : {{count, number}} propriété n'existe plus.",
+    "orphanRemovedMany_many": "Filtres, tris ou regroupements retirés : {{count, number}} de propriétés n'existent plus.",
+    "orphanRemovedMany_other": "Filtres, tris ou regroupements retirés : {{count, number}} propriétés n'existent plus.",
     "restoreFailed": "Impossible de rétablir : la propriété « {{name}} » manque toujours.",
     "schemaMalformed": "La structure de cette base est illisible : {{detail}}",
     "updateCellFailed": "Impossible de modifier la cellule.",

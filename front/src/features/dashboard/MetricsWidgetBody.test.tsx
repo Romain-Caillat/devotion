@@ -182,7 +182,7 @@ describe('MetricsWidgetBody (Story 3.3)', () => {
         dataSource={collection}
       />,
     )
-    expect(await screen.findByText(/first 1000/i)).toBeInTheDocument()
+    expect(await screen.findByText(/first 1,000/i)).toBeInTheDocument()
     // The displayed sum corresponds to the truncated 1000-row sample
     // (tests render in English).
     expect(screen.getByText('1,000')).toBeInTheDocument()

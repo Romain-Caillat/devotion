@@ -21,7 +21,7 @@
     "description": "From the external calendar {{calendar}}. Read-only: change it in the calendar it comes from.",
     "when": "When",
     "where": "Where",
-    "allDay": "{{days}}, all day",
+    "allDay": "{{days, number}}, all day",
     "dateAtTime": "{{date}}, {{time}}"
   },
   "errors": {
@@ -40,9 +40,9 @@
     "add": "Add calendar",
     "adding": "Adding…",
     "none": "No external calendar yet.",
-    "eventCount_one": "{{count}} event",
-    "eventCount_other": "{{count}} events",
-    "statusUpdated": "{{count}} · updated {{when}}",
+    "eventCount_one": "{{count, number}} event",
+    "eventCount_other": "{{count, number}} events",
+    "statusUpdated": "{{count, number}} · updated {{when}}",
     "lastError": "Last update failed: {{error}}",
     "refresh": "Refresh",
     "refreshing": "Refreshing…",

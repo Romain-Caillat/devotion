@@ -21,7 +21,7 @@
     "description": "Vient du calendrier externe {{calendar}}. En lecture seule : modifiez-le dans son calendrier d'origine.",
     "when": "Quand",
     "where": "Où",
-    "allDay": "{{days}}, toute la journée",
+    "allDay": "{{days, number}}, toute la journée",
     "dateAtTime": "{{date}} à {{time}}"
   },
   "errors": {
@@ -40,10 +40,10 @@
     "add": "Ajouter le calendrier",
     "adding": "Ajout…",
     "none": "Aucun calendrier externe pour l'instant.",
-    "eventCount_one": "{{count}} événement",
-    "eventCount_many": "{{count}} d'événements",
-    "eventCount_other": "{{count}} événements",
-    "statusUpdated": "{{count}} · mis à jour le {{when}}",
+    "eventCount_one": "{{count, number}} événement",
+    "eventCount_many": "{{count, number}} d'événements",
+    "eventCount_other": "{{count, number}} événements",
+    "statusUpdated": "{{count, number}} · mis à jour le {{when}}",
     "lastError": "Échec de la dernière mise à jour : {{error}}",
     "refresh": "Actualiser",
     "refreshing": "Actualisation…",

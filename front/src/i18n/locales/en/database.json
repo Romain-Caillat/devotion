@@ -144,8 +144,8 @@
       "orphanTitle": "Value '{{label}}' is no longer a declared option."
     },
     "relation": {
-      "cardAriaLabel_one": "{{label}}: {{count}} link",
-      "cardAriaLabel_other": "{{label}}: {{count}} links",
+      "cardAriaLabel_one": "{{label}}: {{count, number}} link",
+      "cardAriaLabel_other": "{{label}}: {{count, number}} links",
       "searchFailed": "Failed to search entries",
       "createFailed": "Failed to create entry",
       "openAriaLabel": "Relation: {{title}}, opens entry",
@@ -161,7 +161,7 @@
   },
   "filter": {
     "trigger": "Filter",
-    "triggerCount": "Filter · {{count}}",
+    "triggerCount": "Filter · {{count, number}}",
     "popoverAriaLabel": "Filters",
     "empty": "No filters yet.",
     "rowLegend": "Filter row {{index}}: {{property}} {{operator}}",
@@ -177,7 +177,7 @@
   },
   "sort": {
     "trigger": "Sort",
-    "triggerCount": "Sort · {{count}}",
+    "triggerCount": "Sort · {{count, number}}",
     "popoverAriaLabel": "Sorts",
     "empty": "No sorts yet.",
     "rowLegend": "Sort row {{index}}: {{property}} {{direction}}",
@@ -201,8 +201,8 @@
   },
   "columns": {
     "trigger": "Columns",
-    "triggerHidden_one": "Columns ({{count}} hidden)",
-    "triggerHidden_other": "Columns ({{count}} hidden)",
+    "triggerHidden_one": "Columns ({{count, number}} hidden)",
+    "triggerHidden_other": "Columns ({{count, number}} hidden)",
     "ariaLabel": "Columns",
     "onlyTitle": "This database has only its title column."
   },
@@ -261,7 +261,7 @@
     "colorAriaLabel": "Option {{index}} colour",
     "errors": {
       "empty": "Name cannot be empty",
-      "tooLong": "Name exceeds {{max}} characters",
+      "tooLong": "Name exceeds {{max, number}} characters",
       "duplicate": "Duplicate name"
     }
   },
@@ -311,8 +311,8 @@
     "loadFailed": "Failed to load entries",
     "saveViewFailed": "Failed to save view config",
     "orphanRemoved": "Removed stale filter/sort/group referring to '{{name}}' (property no longer exists).",
-    "orphanRemovedMany_one": "Removed stale filter/sort/group referring to '{{count}} property' (property no longer exists).",
-    "orphanRemovedMany_other": "Removed stale filter/sort/group referring to '{{count}} properties' (property no longer exists).",
+    "orphanRemovedMany_one": "Removed stale filter/sort/group referring to '{{count, number}} property' (property no longer exists).",
+    "orphanRemovedMany_other": "Removed stale filter/sort/group referring to '{{count, number}} properties' (property no longer exists).",
     "restoreFailed": "Cannot restore: property '{{name}}' is still missing from the schema.",
     "schemaMalformed": "Database schema is malformed: {{detail}}",
     "updateCellFailed": "Failed to update cell",

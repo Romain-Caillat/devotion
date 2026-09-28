@@ -5,9 +5,9 @@
     "download": "Télécharger",
     "preparing": "Préparation…",
     "downloaded": "Export téléchargé.",
-    "downloadedMissing_one": "Export téléchargé, mais {{count}} fichier manquait sur le serveur.",
-    "downloadedMissing_many": "Export téléchargé, mais {{count}} fichiers manquaient sur le serveur.",
-    "downloadedMissing_other": "Export téléchargé, mais {{count}} fichiers manquaient sur le serveur.",
+    "downloadedMissing_one": "Export téléchargé, mais {{count, number}} fichier manquait sur le serveur.",
+    "downloadedMissing_many": "Export téléchargé, mais {{count, number}} fichiers manquaient sur le serveur.",
+    "downloadedMissing_other": "Export téléchargé, mais {{count, number}} fichiers manquaient sur le serveur.",
     "failed": "L'export a échoué."
   }
 }

@@ -8,8 +8,8 @@
     "createHeading": "Create",
     "createKeywords": "new,create",
     "recentHeading": "Recent",
-    "results_one": "{{count}} result",
-    "results_other": "{{count}} results",
+    "results_one": "{{count, number}} result",
+    "results_other": "{{count, number}} results",
     "escapeKey": "esc"
   }
 }

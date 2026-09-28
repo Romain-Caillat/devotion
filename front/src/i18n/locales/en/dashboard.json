@@ -65,8 +65,8 @@
     "unknownSource": "Unknown source",
     "ariaLabel": "{{kind}} of {{source}}",
     "ariaLabelNoSource": "{{kind}} widget",
-    "position_one": "{{label}}, column {{column}} row {{row}}, {{width}} columns wide {{count}} row tall",
-    "position_other": "{{label}}, column {{column}} row {{row}}, {{width}} columns wide {{count}} rows tall",
+    "position_one": "{{label}}, column {{column}} row {{row}}, {{width}} columns wide {{count, number}} row tall",
+    "position_other": "{{label}}, column {{column}} row {{row}}, {{width}} columns wide {{count, number}} rows tall",
     "moveAriaLabel": "Move widget",
     "resizeAriaLabel": "Resize widget",
     "configure": "Configure",
@@ -118,7 +118,7 @@
     "schemaFailed": "Failed to load schema.",
     "markdownLabel": "Markdown",
     "markdownHint": "Markdown supported (headings, bold, links, lists).",
-    "textOverLimit": "Text exceeds the {{max}}-char limit.",
+    "textOverLimit": "Text exceeds the {{max, number}}-char limit.",
     "aggregateLabel": "Aggregate",
     "propertyLabel": "Property",
     "pickNumberOption": "— pick a number column —",
@@ -164,7 +164,7 @@
       "max": "Max of entries"
     },
     "tooMany": "Too many entries — full aggregate awaits server-side pushdown",
-    "firstN": "~ first {{limit}}"
+    "firstN": "~ first {{limit, number}}"
   },
   "text": {
     "empty": "Right-click or long-press the title, then choose <strong>Configure</strong> to add a note."

@@ -2,11 +2,11 @@
   "panel": {
     "intro": "The server makes an encrypted backup of all your data on a schedule. Archives are written to the folder set by DEVOTION_BACKUP_HOST_DIR on the server.",
     "loadFailed": "Could not read the backup status",
-    "schedule": "{{archives}} on disk, the latest {{kept}} kept, {{every}}.",
-    "archives_one": "{{count}} backup",
-    "archives_other": "{{count}} backups",
+    "schedule": "{{archives, number}} on disk, the latest {{kept, number}} kept, {{every}}.",
+    "archives_one": "{{count, number}} backup",
+    "archives_other": "{{count, number}} backups",
     "every_one": "one every hour",
-    "every_other": "one every {{count}} hours"
+    "every_other": "one every {{count, number}} hours"
   },
   "status": {
     "off": "Backups off",
@@ -18,8 +18,8 @@
     "stale": "Last backup {{when}}",
     "staleDetail": "Backups have stopped running. Check the server logs.",
     "ok": "Backed up {{when}}",
-    "okDetail_one": "{{count}} backup kept.",
-    "okDetail_other": "{{count}} backups kept.",
+    "okDetail_one": "{{count, number}} backup kept.",
+    "okDetail_other": "{{count, number}} backups kept.",
     "failedUnknown": "The backup failed (see the server logs)."
   }
 }

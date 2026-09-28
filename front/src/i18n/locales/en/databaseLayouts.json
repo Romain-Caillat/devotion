@@ -1,8 +1,8 @@
 {
   "shared": {
     "schemaMalformed": "Database schema is malformed: {{message}}",
-    "entryCount_one": "{{count}} entry",
-    "entryCount_other": "{{count}} entries",
+    "entryCount_one": "{{count, number}} entry",
+    "entryCount_other": "{{count, number}} entries",
     "loadEntriesFailed": "Failed to load entries",
     "saveViewFailed": "Failed to save view config",
     "createEntryFailed": "Failed to create entry",
@@ -32,18 +32,18 @@
     "grid": {
       "label": "Calendar for {{month}}",
       "addEntryOn": "Add entry on {{date}}",
-      "showMore_one": "Show {{count}} more on {{date}}",
-      "showMore_other": "Show {{count}} more on {{date}}",
-      "moreCount_one": "+ {{count}} more",
-      "moreCount_other": "+ {{count}} more",
+      "showMore_one": "Show {{count, number}} more on {{date}}",
+      "showMore_other": "Show {{count, number}} more on {{date}}",
+      "moreCount_one": "+ {{count, number}} more",
+      "moreCount_other": "+ {{count, number}} more",
       "cellLabelEmpty": "{{date}}, no entries",
-      "cellLabel_one": "{{date}}, {{count}} entry",
-      "cellLabel_other": "{{date}}, {{count}} entries"
+      "cellLabel_one": "{{date}}, {{count, number}} entry",
+      "cellLabel_other": "{{date}}, {{count, number}} entries"
     }
   },
   "timeline": {
-    "region_one": "Timeline of {{count}} entry from {{from}} to {{to}}",
-    "region_other": "Timeline of {{count}} entries from {{from}} to {{to}}",
+    "region_one": "Timeline of {{count, number}} entry from {{from}} to {{to}}",
+    "region_other": "Timeline of {{count, number}} entries from {{from}} to {{to}}",
     "previous": {
       "day": "Previous day",
       "week": "Previous week",
@@ -85,20 +85,20 @@
     "grid": {
       "weekTick": "Wk {{week}}",
       "laneLabel": "Timeline entries, {{bars}} across {{ticks}}",
-      "barCount_one": "{{count}} bar",
-      "barCount_other": "{{count}} bars",
+      "barCount_one": "{{count, number}} bar",
+      "barCount_other": "{{count, number}} bars",
       "tickCount": {
-        "day_one": "{{count}} day",
-        "day_other": "{{count}} days",
-        "week_one": "{{count}} week",
-        "week_other": "{{count}} weeks",
-        "month_one": "{{count}} month",
-        "month_other": "{{count}} months",
-        "quarter_one": "{{count}} quarter",
-        "quarter_other": "{{count}} quarters"
+        "day_one": "{{count, number}} day",
+        "day_other": "{{count, number}} days",
+        "week_one": "{{count, number}} week",
+        "week_other": "{{count, number}} weeks",
+        "month_one": "{{count, number}} month",
+        "month_other": "{{count, number}} months",
+        "quarter_one": "{{count, number}} quarter",
+        "quarter_other": "{{count, number}} quarters"
       },
-      "barsLabel_one": "Timeline bars: {{count}} entry",
-      "barsLabel_other": "Timeline bars: {{count}} entries"
+      "barsLabel_one": "Timeline bars: {{count, number}} entry",
+      "barsLabel_other": "Timeline bars: {{count, number}} entries"
     }
   },
   "kanban": {
@@ -129,8 +129,8 @@
     },
     "tabs": {
       "label": "Kanban columns",
-      "tabLabel_one": "{{column}}, {{count}} card",
-      "tabLabel_other": "{{column}}, {{count}} cards"
+      "tabLabel_one": "{{column}}, {{count, number}} card",
+      "tabLabel_other": "{{column}}, {{count, number}} cards"
     },
     "picker": {
       "label": "Choose a column property",
@@ -138,20 +138,20 @@
       "intro": "Pick a Select column to drive the Kanban board:"
     },
     "hidden": {
-      "trigger_one": "{{count}} hidden column",
-      "trigger_other": "{{count}} hidden columns",
+      "trigger_one": "{{count, number}} hidden column",
+      "trigger_other": "{{count, number}} hidden columns",
       "label": "Hidden columns",
       "show": "Show {{column}}",
       "showAll": "Show all"
     }
   },
   "gallery": {
-    "label_one": "Gallery of {{count}} entry",
-    "label_other": "Gallery of {{count}} entries",
-    "groupLabel_one": "Gallery group {{group}}: {{count}} entry",
-    "groupLabel_other": "Gallery group {{group}}: {{count}} entries",
-    "groupAnnouncement_one": "Group {{group}}: {{count}} entry",
-    "groupAnnouncement_other": "Group {{group}}: {{count}} entries",
+    "label_one": "Gallery of {{count, number}} entry",
+    "label_other": "Gallery of {{count, number}} entries",
+    "groupLabel_one": "Gallery group {{group}}: {{count, number}} entry",
+    "groupLabel_other": "Gallery group {{group}}: {{count, number}} entries",
+    "groupAnnouncement_one": "Group {{group}}: {{count, number}} entry",
+    "groupAnnouncement_other": "Group {{group}}: {{count, number}} entries",
     "created": "Created entry",
     "empty": "No entries yet — create your first one",
     "creating": "Creating…",

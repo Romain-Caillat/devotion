@@ -27,7 +27,7 @@ describe('database layouts in French', () => {
     expect(count(0)).toBe('0 entrée')
     expect(count(1)).toBe('1 entrée')
     expect(count(3)).toBe('3 entrées')
-    expect(count(1_000_000)).toBe("1000000 d'entrées")
+    expect(count(1_000_000)).toBe("1\u202f000\u202f000 d'entrées")
   })
 
   it('shows a translated fallback, never a raw network error', async () => {

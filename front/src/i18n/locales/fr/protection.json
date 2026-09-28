@@ -57,7 +57,7 @@
     "previewLast4": "Garder les 4 derniers caractères comme indice",
     "confirm": "Chiffrer et protéger",
     "confirmLower": "Rendre ordinaire",
-    "progress": "Chiffrement : {{done}} sur {{total}}…",
+    "progress": "Chiffrement : {{done}} sur {{total, number}}…",
     "done": "La colonne « {{name}} » est protégée.",
     "lowered": "La colonne « {{name}} » est redevenue ordinaire.",
     "failed": "La colonne n'a pas pu être protégée. Les valeurs déjà chiffrées le restent ; vous pouvez réessayer.",
@@ -65,9 +65,9 @@
   },
   "lock": {
     "ariaLabel": "Champs protégés ouverts sur cet appareil",
-    "secret_one": "Secrets ouverts · {{count}} min",
-    "secret_many": "Secrets ouverts · {{count}} min",
-    "secret_other": "Secrets ouverts · {{count}} min",
+    "secret_one": "Secrets ouverts · {{count, number}} min",
+    "secret_many": "Secrets ouverts · {{count, number}} min",
+    "secret_other": "Secrets ouverts · {{count, number}} min",
     "yubikey": "YubiKey ouverte",
     "lockNow": "Verrouiller maintenant",
     "locked": "Champs protégés verrouillés."

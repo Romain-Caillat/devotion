@@ -8,9 +8,9 @@
     "createHeading": "Créer",
     "createKeywords": "nouv,créer,creer",
     "recentHeading": "Récents",
-    "results_one": "{{count}} résultat",
-    "results_many": "{{count}} résultats",
-    "results_other": "{{count}} résultats",
+    "results_one": "{{count, number}} résultat",
+    "results_many": "{{count, number}} résultats",
+    "results_other": "{{count, number}} résultats",
     "escapeKey": "Échap"
   }
 }

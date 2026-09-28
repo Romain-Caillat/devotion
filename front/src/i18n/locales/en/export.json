@@ -5,8 +5,8 @@
     "download": "Download",
     "preparing": "Preparing…",
     "downloaded": "Export downloaded.",
-    "downloadedMissing_one": "Export downloaded, but {{count}} file was missing on the server.",
-    "downloadedMissing_other": "Export downloaded, but {{count}} files were missing on the server.",
+    "downloadedMissing_one": "Export downloaded, but {{count, number}} file was missing on the server.",
+    "downloadedMissing_other": "Export downloaded, but {{count, number}} files were missing on the server.",
     "failed": "Export failed"
   }
 }
