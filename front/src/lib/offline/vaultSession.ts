@@ -90,16 +90,19 @@ export function activateAccount(userId: string | null, open: Opener = openVault)
     setCurrentVault(vault)
     // Kept versions first: a replay refused for good lands there.
     setKeptUser(userId)
-    setSaveQueueUser(userId)
-    setLiveBodyUser(userId)
-    // Before the vault is announced ready: a read answered from it
-    // right after a reload already shows what still waits.
+    // The outbox loads before the two queues replay: a title or body of
+    // a page created offline must see that page's create still queued
+    // (else its replay meets a 404 and is kept for nothing). And before
+    // the vault is announced ready: a read answered from it right after
+    // a reload already shows what still waits.
     try {
       await startOutbox(vault)
     } catch (err) {
       console.error('[offline] outbox not started', err)
     }
     if (mine !== generation) return null
+    setSaveQueueUser(userId)
+    setLiveBodyUser(userId)
     return vault
   })()
   setVaultReady(ready)

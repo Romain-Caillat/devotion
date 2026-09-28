@@ -22,7 +22,8 @@ import { listKept, resetKeptForTests } from './kept'
 import { resetSaveQueueForTests } from '../saveQueue'
 import { readOfflineState, resetLiveBodyForTests, storeHeldState, storeOfflineState } from '../liveBody'
 import { listUnsentChanges } from '../unsentChanges'
-import { createEntryIn, saveEntryValues } from '@/features/offline/writes'
+import { createEntryIn, createPageIn, saveEntryValues } from '@/features/offline/writes'
+import { queueSave, serializeField } from '../saveQueue'
 
 const collection: Block = {
   id: 'c1',
@@ -57,6 +58,8 @@ const server = {
   created: [] as string[],
   cellWrites: [] as Array<Record<string, unknown>>,
   bodyPushes: 0,
+  log: [] as string[],
+  pages: new Set<string>(),
 }
 
 function json(body: unknown, status = 200): Response {
@@ -95,6 +98,21 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
     server.entries.set(values[1], next)
     return json({ data: next, superseded: [] })
   }
+  if (url === '/blocks/pages' && method === 'POST') {
+    const id = String(body?.id)
+    server.log.push(`create ${id}`)
+    server.pages.add(id)
+    return json({ data: { ...e1, id, parentId: null, properties: {} } })
+  }
+  const patch = url.match(/^\/blocks\/([^/]+)$/)
+  if (patch && method === 'GET' && server.pages.has(patch[1])) {
+    return json({ data: { ...e1, id: patch[1], parentId: null, properties: { title: '' } } })
+  }
+  if (patch && method === 'PATCH') {
+    server.log.push(`title ${patch[1]}`)
+    if (!server.pages.has(patch[1])) return json({ error: { code: 'NOT_FOUND', message: 'gone' } }, 404)
+    return json({ data: { ...e1, id: patch[1], properties: (body?.properties as object) ?? {} }, superseded: [] })
+  }
   if (url === '/blocks/p1/live-state' && method === 'POST') {
     server.bodyPushes++
     return new Response(null, { status: 204 })
@@ -120,6 +138,8 @@ describe('le cas d’origine (platform/work-offline)', () => {
     server.created = []
     server.cellWrites = []
     server.bodyPushes = 0
+    server.log = []
+    server.pages = new Set()
     resetStoreForTests()
     resetReadCacheForTests()
     resetConnectivityForTests()
@@ -185,5 +205,21 @@ describe('le cas d’origine (platform/work-offline)', () => {
     expect(server.bodyPushes).toBe(1)
     expect(listKept()).toEqual([])
     expect(listUnsentChanges()).toEqual([])
+  })
+  it('a page created offline and titled, reopened online: created first, title kept on it', async () => {
+    await activateAccount('u1', async () => vault)
+    online = false
+    reportServerUnreachable()
+    const page = await createPageIn()
+    queueSave({ blockId: page.id, field: 'title', value: 'Courses', base: serializeField('title', '') }, { delay: 0 })
+    await vi.waitFor(async () => expect(await vault.get('outbox', `setTitle:${page.id}`)).toBeDefined())
+
+    // Closed, reopened with the network back.
+    resetModules()
+    online = true
+    reportServerAnswer(200)
+    await activateAccount('u1', async () => vault)
+    await vi.waitFor(() => expect(server.log).toEqual([`create ${page.id}`, `title ${page.id}`]), { timeout: 4_000 })
+    expect(listKept()).toEqual([])
   })
 })

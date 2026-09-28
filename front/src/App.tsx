@@ -530,7 +530,13 @@ function Layout() {
                 const fresh = byId.get(p.id)
                 if (!fresh || fresh.version === p.version) return p
                 changed = true
-                return { ...p, ...fresh }
+                // What the tree shows only: never a page body.
+                return {
+                  ...p,
+                  parentId: fresh.parentId,
+                  version: fresh.version,
+                  properties: { ...p.properties, title: fresh.properties.title },
+                }
               })
             return changed ? next : prev
           })
