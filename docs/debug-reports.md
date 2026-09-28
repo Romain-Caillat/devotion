@@ -25,8 +25,8 @@ pages, search or export.
 | `id`, `createdAt` | set by the server |
 | `userId`, `userEmail` | the sender, set by the server (`userId` becomes null if the member is removed; the email stays) |
 | `prompt` | what the person wrote |
-| `elements[]` | `tag`, `id`, `classes`, `text` (short), `path` (a CSS selector that finds it again), `components` (nearest React components, innermost first, development builds only), `rect` (viewport position and size in CSS px), `html` (`outerHTML`, truncated) |
-| `context` | `url`, `route`, `pageId` (when on a page, database, dashboard or view), `viewport`, `userAgent`, `appVersion`, `commit` (when the build knows it), `theme`, `language`, `console` (the last 20 errors and warnings since debug mode was on) |
+| `elements[]` | `tag`, `id`, `classes`, `text` (short), `path` (a CSS selector that finds it again), `components` (nearest React components, innermost first; production builds: see "Components in production builds"), `rect` (viewport position and size in CSS px), `html` (`outerHTML`, truncated) |
+| `context` | `url`, `route`, `pageId` (when on a page, database, dashboard or view), `viewport`, `userAgent`, `appVersion`, `commit` (full SHA, when the build knows it: see "Where the build information comes from"), `theme`, `language`, `console` (the last 20 errors and warnings since debug mode was on) |
 | `serverVersion` | the backend's version |
 
 Share links, pairing links, signed file addresses and bearer tokens are
@@ -67,8 +67,18 @@ devotion-server debug-reports --since 24h     # also 30m, 7d, 2026-09-27, or RFC
 devotion-server debug-reports --since 7d --limit 500
 ```
 
-In the Docker install: `docker compose exec server devotion-server
+In the Docker install: `docker compose exec -T server devotion-server
 debug-reports --since 24h`. It needs `DATABASE_URL`, like the server.
+
+Stdout carries the JSON and nothing else, so it pipes straight into
+`jq`: log lines (of every command, and of the server itself) go to
+stderr, uncoloured unless stderr is a terminal. The command only reads;
+it runs no migration.
+
+```bash
+docker compose exec -T server devotion-server debug-reports --since 7d \
+  | jq '.[] | {createdAt, prompt, commit: .context.commit}'
+```
 
 ### Over HTTP
 
@@ -82,3 +92,42 @@ card sends.
 browser console on the same route returns the element. `components`
 names the React component to open in `front/src`; `html` and `text`
 help when the markup has changed since.
+
+`context.commit` is the commit the front was built from. Main may have
+moved since the report: read `path` and `components` against that
+commit (`git show <commit>:front/src/...`).
+
+### Where the build information comes from
+
+`front/build-plugins/buildInfo.ts` writes two `<meta>` tags into
+`index.html`, which the report reads:
+
+- `devotion-version`: `front/package.json`'s version, kept equal to
+  `back/Cargo.toml`'s and the desktop app's by a test.
+- `devotion-commit`: `DEVOTION_COMMIT` if set, else `git rev-parse
+  HEAD`, else left out. The Docker build context has no `.git`
+  (`.dockerignore`), so `docker-compose.yml` passes `DEVOTION_COMMIT` as
+  a build argument of the web image, and `deploy/prod-deploy.sh` sets it
+  to the commit it deploys. A manual `docker compose up --build` without
+  it still builds, with no commit in the reports.
+
+In development the dev server recomputes the commit on each page load:
+after a commit, reloading the page is enough for reports to name it.
+
+### Components in production builds
+
+The minifier renames every function, and React only knows a component
+by its function, so a production build would name nothing (or noise
+such as `Jr`). `front/build-plugins/componentNames.ts` appends
+`X.displayName ??= "X"` for each component declared at the top level
+of `front/src/**/*.tsx`, and `describeElement.ts` trusts only
+`displayName` outside development. Cost: about 7 KB raw, 2 KB gzipped
+(0.1% of the bundle).
+
+Not named: the vendored primitives of `front/src/components/ui/`
+(`Button`, `DialogContent`…: naming them would keep their unused exports
+in the bundle, and they say little), components declared inside another
+function, and shapes other than `function X(`, `const X = (…) =>`,
+`forwardRef` and `memo`. Libraries that set their own `displayName`
+(Radix) still appear. Keeping every name instead (`output.keepNames`)
+was measured at +7.5% raw, +4% gzipped, most of it for dependencies.

@@ -253,7 +253,8 @@ git checkout v0.3.0
 #    Edit .env: DEVOTION_VERSION=v0.3.0
 
 # 4. Rebuild and restart. The app is unavailable for a minute or two.
-docker compose up -d --build --wait
+#    DEVOTION_COMMIT only labels debug reports (docs/debug-reports.md).
+DEVOTION_COMMIT=$(git rev-parse HEAD) docker compose up -d --build --wait
 ```
 
 Then check that `https://<address>/api/ready` shows the new version.

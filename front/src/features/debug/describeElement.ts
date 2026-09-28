@@ -16,7 +16,10 @@ export interface ElementInfo {
   text: string
   /** A CSS selector that finds this element again. */
   path: string
-  /** Nearest React components, innermost first (development builds). */
+  /**
+   * Nearest React components, innermost first. A production build only
+   * knows those with a `displayName`.
+   */
   components: string[]
   rect: ElementRect
   /** `outerHTML`, truncated. */
@@ -67,27 +70,32 @@ export function cssPath(el: Element): string {
 }
 
 type Fiber = { type: unknown; return: Fiber | null }
+type Named = { displayName?: string; name?: string }
 
-function componentName(type: unknown): string | null {
+/**
+ * A production build minifies function names into noise (`Jr`), so there
+ * only `displayName` counts: the build sets it on the app's own
+ * components (`front/build-plugins/componentNames.ts`), and some
+ * libraries set their own.
+ */
+function nameOf(x: Named, dev: boolean): string | null {
+  return x.displayName || (dev ? x.name : undefined) || null
+}
+
+function componentName(type: unknown, dev: boolean): string | null {
   if (!type || typeof type === 'string') return null
-  const t = type as {
-    displayName?: string
-    name?: string
-    render?: { displayName?: string; name?: string }
-    type?: unknown
-  }
-  if (typeof type === 'function') return t.displayName || t.name || null
+  const t = type as Named & { render?: Named; type?: unknown }
+  if (typeof type === 'function') return nameOf(t, dev)
   if (typeof type === 'object') {
     if (t.displayName) return t.displayName
-    if (t.render) return t.render.displayName || t.render.name || null
-    if (t.type) return componentName(t.type)
+    if (t.render) return nameOf(t.render, dev)
+    if (t.type) return componentName(t.type, dev)
   }
   return null
 }
 
 /** Names of the React components around `el`, innermost first. */
-export function reactComponents(el: Element): string[] {
-  if (!import.meta.env.DEV) return []
+export function reactComponents(el: Element, dev: boolean = import.meta.env.DEV): string[] {
   let node: Element | null = el
   let fiber: Fiber | null = null
   while (node && !fiber) {
@@ -97,7 +105,7 @@ export function reactComponents(el: Element): string[] {
   }
   const names: string[] = []
   for (let f = fiber; f && names.length < MAX_COMPONENTS; f = f.return) {
-    const name = componentName(f.type)
+    const name = componentName(f.type, dev)
     if (name && names[names.length - 1] !== name) names.push(name)
   }
   return names

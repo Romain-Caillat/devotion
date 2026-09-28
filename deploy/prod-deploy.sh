@@ -49,7 +49,7 @@ if ! /usr/sbin/pct exec $CTID -- bash -euo pipefail -c "
   git fetch --quiet /root/devotion.bundle $BRANCH
   git checkout --quiet --detach $REMOTE_SHA
   echo 'Rebuilding and redeploying...'
-  docker compose up -d --build --wait
+  DEVOTION_COMMIT=$REMOTE_SHA docker compose up -d --build --wait
   docker image prune -f > /dev/null
   docker builder prune -f --filter until=72h > /dev/null
 "; then
