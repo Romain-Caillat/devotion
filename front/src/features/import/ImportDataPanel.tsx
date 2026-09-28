@@ -80,7 +80,7 @@ function optionsFrom(choices: Record<string, DatabaseChoices>): ImportOptions {
 }
 
 function Tree({ nodes }: { nodes: ImportTreeNode[] }) {
-  const { t } = useTranslation('import')
+  const { t } = useTranslation(['import', 'common'])
   return (
     <ul className="ml-3 list-none space-y-0.5 border-l pl-2">
       {nodes.map((n, i) => (

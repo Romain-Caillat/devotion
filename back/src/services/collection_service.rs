@@ -1519,11 +1519,8 @@ mod tests {
     #[test]
     fn validate_new_property_rejects_relation_without_target() {
         let err = validate_with_target("Owner", "relation", None).unwrap_err();
-        let AppError::ValidationError(msg) = err else {
-            panic!("expected ValidationError");
-        };
-        assert!(msg.contains("targetCollectionId"), "msg = {msg}");
-        assert!(msg.contains("Relation"), "msg = {msg}");
+        let refusal = err.as_refusal().expect("a refusal");
+        assert_eq!(refusal.code, "VALIDATION_ERROR_RELATION_TARGET_REQUIRED");
     }
 
     #[test]
@@ -2178,10 +2175,9 @@ mod tests {
             m.insert(format!("k{i}"), serde_json::json!(1));
         }
         let err = validate_and_canonicalize_values(&schema, m).unwrap_err();
-        let AppError::ValidationError(msg) = err else {
-            panic!("expected ValidationError");
-        };
-        assert!(msg.contains("maximum"));
+        let refusal = err.as_refusal().expect("a refusal");
+        assert_eq!(refusal.code, "VALIDATION_ERROR_TOO_MANY_VALUES");
+        assert_eq!(refusal.params["max"], MAX_VALUES_KEYS);
     }
 
     #[test]
