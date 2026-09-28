@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router'
 import { Toaster } from 'sonner'
 import { DashboardView } from './DashboardView'
+import { setKeptUser } from '@/lib/offline/kept'
 import type { Block, WidgetLayoutEntry } from '@/lib/types'
 
 // Story 3.2 — DashboardView now also calls getBlocksByIds (batched
@@ -216,7 +217,9 @@ describe('DashboardView (Story 3.1 base + Story 3.2 widget composition)', () => 
   it('rolls back the title when the server refuses it', async () => {
     vi.useFakeTimers()
     vi.mocked(getPage).mockResolvedValue(makeDashboard())
-    // A refusal (4xx) rolls back; a network failure would be retried.
+    // A refusal (4xx) rolls back (the typed title is kept as a kept
+    // version); a network failure would be retried.
+    setKeptUser('u1')
     vi.mocked(updateBlock).mockRejectedValue(Object.assign(new Error('boom'), { status: 400 }))
 
     renderAt('/dashboard/dash-1')
@@ -237,6 +240,7 @@ describe('DashboardView (Story 3.1 base + Story 3.2 widget composition)', () => 
       )
     })
 
+    setKeptUser(null)
     vi.useRealTimers()
   })
 
