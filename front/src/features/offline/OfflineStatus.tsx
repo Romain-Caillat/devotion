@@ -141,7 +141,7 @@ function KeptItem({
   const reason =
     version.code === 'NOT_FOUND'
       ? t('offline.kept.reason.notFound')
-      : version.code === 'CONFLICT'
+      : version.code === 'CONFLICT' || version.code === 'SUPERSEDED'
         ? t('offline.kept.reason.conflict')
         : (codeText(version.code, version.params) ?? t('offline.kept.reason.other'))
 

@@ -131,6 +131,27 @@ describe('outbox order', () => {
 })
 
 describe('outbox coalescing', () => {
+  it('a relation folded into an earlier op still waits for the new entry', async () => {
+    vi.useFakeTimers()
+    let n = 0
+    answer = (c) => (c.url === '/blocks/a/values' && n++ === 0 ? 'network' : ok({}))
+    await enqueue({ kind: 'setCells', target: 'a', values: { x: 1 } })
+    await vi.advanceTimersByTimeAsync(0)
+    const b = await enqueue({ kind: 'createEntry', parent: 'col' })
+    const hold = deferred()
+    const prev = answer
+    answer = (c) => (c.method === 'POST' ? hold.promise : prev(c))
+    const merged = await enqueue({ kind: 'setCells', target: 'a', values: { rel: [b.target] } })
+    expect(merged.seq).toBeLessThan(b.seq)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(calls.filter((c) => c.url === '/blocks/a/values')).toHaveLength(1)
+    hold.resolve(ok({ id: b.target }, {}, 201))
+    await vi.advanceTimersByTimeAsync(0)
+    await flush()
+    expect(calls.map((c) => c.url)).toEqual(['/blocks/a/values', '/blocks/col/entries', '/blocks/a/values'])
+    expect(calls[2].body).toEqual({ values: { x: 1, rel: [b.target] } })
+  })
+
   it('merges cell edits on one entry, keeping the earliest base per cell', async () => {
     const create = deferred()
     answer = (c) => (c.method === 'POST' ? create.promise : ok({}))

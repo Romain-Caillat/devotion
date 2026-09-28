@@ -315,9 +315,13 @@ function mentions(op: OutboxOp, id: string): boolean {
 
 function blocked(op: OutboxOp): boolean {
   for (const o of ops.values()) {
-    if (o.seq >= op.seq || o.state === 'kept') continue
-    if (o.target === op.target) return true
-    if (isCreate(o) && (o.target === op.parent || mentions(op, o.target))) return true
+    if (o.seq === op.seq || o.state === 'kept') continue
+    if (o.seq < op.seq && o.target === op.target) return true
+    // Any seq: coalescing can fold a later reference to a new block
+    // into an op queued before that block's create.
+    if (isCreate(o) && o.target !== op.target && (o.target === op.parent || mentions(op, o.target))) {
+      return true
+    }
   }
   return false
 }
