@@ -4294,7 +4294,7 @@ async fn relation_property_rejects_when_target_field_omitted() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let json = read_json(response).await;
-    assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+    assert_eq!(json["error"]["code"], "VALIDATION_ERROR_RELATION_TARGET_REQUIRED");
     assert!(
         json["error"]["message"]
             .as_str()

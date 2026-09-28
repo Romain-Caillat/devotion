@@ -1459,7 +1459,7 @@ async fn move_page_still_requires_a_page_target_parent() {
     )
     .await
     .expect_err("a collection cannot be a move target parent");
-    assert!(matches!(err, devotion_back::error::AppError::ValidationError(_)));
+    assert_eq!(err.as_refusal().map(|r| r.code), Some("VALIDATION_ERROR_MOVE_TARGET"));
 }
 
 #[tokio::test]
