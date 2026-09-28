@@ -160,13 +160,14 @@ export function clearOfflineState(pageId: string): void {
   emitPendingChanged()
 }
 
-/** "Clear data kept on this device": drop every held copy (read for
- *  offline use). Pending copies wait for the server and stay. */
-export function dropHeldCopies(): void {
+/** platform/work-offline — drop the held (never the pending) copies of
+ *  the pages `which` names: gone from the server, or their database now
+ *  says "never stored", or everything when `which` is omitted ("clear data kept on this device"). An editor open on one keeps its document. */
+export function dropHeldCopies(which: (pageId: string) => boolean = () => true): void {
   const map = docs()
   if (!map) return
   for (const [pageId, record] of [...map]) {
-    if (!record.pending) writeDoc(pageId, null)
+    if (!record.pending && which(pageId)) writeDoc(pageId, null)
   }
 }
 

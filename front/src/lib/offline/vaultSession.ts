@@ -29,6 +29,25 @@ import {
 
 let activeUser: string | null = null
 let generation = 0
+const activatedListeners = new Set<(vault: Vault | null) => void>()
+
+/** Called with the account's vault once its queues are live, and with
+ *  null when the tab leaves that account (the catch-up starts and stops
+ *  there). */
+export function onVaultActivated(listener: (vault: Vault | null) => void): () => void {
+  activatedListeners.add(listener)
+  return () => activatedListeners.delete(listener)
+}
+
+function announce(vault: Vault | null) {
+  activatedListeners.forEach((l) => {
+    try {
+      l(vault)
+    } catch (err) {
+      console.error('[offline] vault listener failed', err)
+    }
+  })
+}
 
 // One policy for the whole tab: the vault's chokepoint (through
 // `readCache.storagePolicyOf`) sees a policy saved from the database
@@ -69,6 +88,7 @@ export function activateAccount(userId: string | null, open: Opener = openVault)
   setSaveQueueUser(null)
   setLiveBodyUser(null)
   setCurrentVault(null)
+  announce(null)
   if (!userId) {
     setVaultReady(Promise.resolve(null))
     return whenVaultReady()
@@ -103,6 +123,7 @@ export function activateAccount(userId: string | null, open: Opener = openVault)
     if (mine !== generation) return null
     setSaveQueueUser(userId)
     setLiveBodyUser(userId)
+    announce(vault)
     return vault
   })()
   setVaultReady(ready)
@@ -139,4 +160,5 @@ export function resetVaultSessionForTests(): void {
   generation++
   setVaultReady(Promise.resolve(null))
   setCurrentVault(null)
+  activatedListeners.clear()
 }

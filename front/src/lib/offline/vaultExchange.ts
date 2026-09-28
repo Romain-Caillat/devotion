@@ -49,7 +49,7 @@ function operationName(op: Operation): string | null {
 }
 
 /** Block ids named by the request itself (the page, the database). */
-function idsOfVariables(variables: unknown): string[] {
+export function idsOfVariables(variables: unknown): string[] {
   if (!variables || typeof variables !== 'object') return []
   const out: string[] = []
   for (const [k, v] of Object.entries(variables as Record<string, unknown>)) {
@@ -59,8 +59,12 @@ function idsOfVariables(variables: unknown): string[] {
   return out
 }
 
-const keyOf = (op: Operation) =>
-  requestKey(`gql:${operationName(op) ?? ''}`, stringifyDocument(op.query), op.variables)
+/** The vault key of a GraphQL read: its name, text and variables. */
+export function gqlRequestKey(name: string, query: string, variables: unknown): Promise<string> {
+  return requestKey(`gql:${name}`, query, variables)
+}
+
+const keyOf = (op: Operation) => gqlRequestKey(operationName(op) ?? '', stringifyDocument(op.query), op.variables)
 
 function unavailable(op: Operation): OperationResult {
   return makeResult(op, {
@@ -88,7 +92,8 @@ async function fromVault(op: Operation, otherwise?: OperationResult): Promise<Op
 }
 
 async function keep(op: Operation, data: unknown): Promise<void> {
-  keepAnswer(await keyOf(op), data, idsOfVariables(op.variables))
+  const request = { name: operationName(op) ?? '', query: stringifyDocument(op.query), variables: op.variables ?? null }
+  keepAnswer(await keyOf(op), data, idsOfVariables(op.variables), { request })
 }
 
 /**
@@ -128,6 +133,8 @@ export function vaultExchange(opts: { skip: () => boolean }): Exchange {
           const op = result.operation
           const name = op.kind === 'query' ? operationName(op) : null
           if (!name || !KEPT_OPERATIONS.has(name) || opts.skip()) return fromValue(result)
+          // The catch-up (sync.ts) keeps its own reads, in its own vault.
+          if (op.context.offlineSync) return fromValue(result)
           if (!result.error && result.data) {
             void keep(op, result.data).catch(() => undefined)
             return fromValue(result)

@@ -46,6 +46,8 @@
     "purge": "Clear data kept on this device",
     "purgeHint": "Changes waiting for the network are not touched.",
     "purged": "Data kept on this device was cleared.",
-    "purgeFailed": "Kept data could not be cleared."
+    "purgeFailed": "Kept data could not be cleared.",
+    "syncedAt": "Synced {{when}}",
+    "notSynced": "Not synced on this device yet"
   }
 }

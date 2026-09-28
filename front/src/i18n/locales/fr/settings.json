@@ -46,6 +46,8 @@
     "purge": "Vider les données gardées sur cet appareil",
     "purgeHint": "Les modifications qui attendent le réseau ne sont pas touchées.",
     "purged": "Les données gardées sur cet appareil ont été vidées.",
-    "purgeFailed": "Les données gardées n'ont pas pu être vidées."
+    "purgeFailed": "Les données gardées n'ont pas pu être vidées.",
+    "syncedAt": "Synchronisée {{when}}",
+    "notSynced": "Pas encore synchronisée sur cet appareil"
   }
 }

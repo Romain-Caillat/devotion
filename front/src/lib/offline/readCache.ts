@@ -172,8 +172,18 @@ export async function purgeNeverStored(): Promise<void> {
   if (vault) await purgeNever(vault)
 }
 
-/** Drop every read-cache record whose block is "never stored". */
-async function purgeNever(vault: Vault): Promise<void> {
+/** A database's policy just changed here (saved on this device, or
+ *  learnt from another one): the store's chokepoint follows at once. */
+export function notePolicy(collectionId: string, policy: StoragePolicy): void {
+  const had = known.get(collectionId)
+  known.set(collectionId, { parentId: had?.parentId ?? null, type: 'collection', offline: policy })
+  if (policy === 'never') purgedNever.add(collectionId)
+  else purgedNever.delete(collectionId)
+}
+
+/** Drop every read-cache record whose block is "never stored" (pending
+ *  page bodies stay: they wait for the server). */
+export async function purgeNever(vault: Vault): Promise<void> {
   const blocks = await vault.list<CachedBlock>('blocks')
   for (const { id, value } of blocks) {
     if (value.block) noteBlocks([value.block])
@@ -196,14 +206,23 @@ export interface CachedBlock {
   cachedAt: number
 }
 
+/** The GraphQL read an answer came from, so the catch-up can ask it
+ *  again (the record id is a hash; the request sits sealed inside). */
+export interface KeptRequest {
+  name: string
+  query: string
+  variables: unknown
+}
+
 export interface CachedQuery {
   data: unknown
   cachedAt: number
   /** Every block the answer is about: the policy chokepoint checks them. */
   blockIds: string[]
+  request?: KeptRequest
 }
 
-function looksLikeBlock(v: unknown): v is Block {
+export function looksLikeBlock(v: unknown): v is Block {
   if (!v || typeof v !== 'object') return false
   const o = v as Partial<Block>
   return typeof o.id === 'string' && typeof o.type === 'string' && !!o.properties && typeof o.properties === 'object'
@@ -245,7 +264,7 @@ export function keepAnswer(
   key: string | null,
   data: unknown,
   aboutIds: string[] = [],
-  opts: { partialBlocks?: boolean } = {},
+  opts: { partialBlocks?: boolean; request?: KeptRequest } = {},
 ): void {
   const vault = currentVault()
   const blocks = blocksIn(data)
@@ -254,7 +273,10 @@ export function keepAnswer(
   if (!vault) return
   const cachedAt = Date.now()
   const blockIds = [...new Set([...aboutIds, ...blocks.map((b) => b.id)])]
-  if (key) void vault.put<CachedQuery>('queries', key, { data, cachedAt, blockIds }).catch(logWriteError)
+  if (key) {
+    const record: CachedQuery = { data, cachedAt, blockIds, ...(opts.request ? { request: opts.request } : {}) }
+    void vault.put<CachedQuery>('queries', key, record).catch(logWriteError)
+  }
   // A partial copy (the sidebar tree) must never replace a full one.
   if (opts.partialBlocks) return
   for (const block of blocks) {

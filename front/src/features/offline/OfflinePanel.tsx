@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import type { Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
-import { formatBytes } from '@/lib/format'
+import { formatBytes, formatRelativeTime } from '@/lib/format'
 import { isInstalledApp } from '@/lib/crypto/session'
 import {
   OFFLINE_POLICIES,
@@ -12,6 +12,7 @@ import {
   rememberCollections,
   type OfflinePolicy,
 } from '@/lib/offline/policy'
+import { lastSyncedAt, subscribeSyncStatus } from '@/lib/offline/syncStatus'
 import { useIsOffline } from './useOffline'
 import { offlinePolicyTexts, useChangeOfflinePolicy, useOfflinePolicy } from './useOfflinePolicy'
 
@@ -95,12 +96,20 @@ function DatabasePolicyRow({ database }: { database: Block }) {
   const offline = useIsOffline()
   const texts = offlinePolicyTexts()
   const name = blockTitle(database, t('common:untitledDatabase'))
+  const syncedAt = useSyncExternalStore(subscribeSyncStatus, () => lastSyncedAt(database.id))
 
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 py-2">
       <div className="min-w-0">
         <p className="truncate text-sm text-foreground">{name}</p>
         <p className="text-xs text-muted-foreground">{texts[policy].hint}</p>
+        {policy !== 'never' && (
+          <p className="text-xs text-muted-foreground" data-testid="offline-synced">
+            {syncedAt === null
+              ? t('settings:offline.notSynced')
+              : t('settings:offline.syncedAt', { when: formatRelativeTime(syncedAt) })}
+          </p>
+        )}
       </div>
       <select
         aria-label={t('settings:offline.selectAriaLabel', { name })}
