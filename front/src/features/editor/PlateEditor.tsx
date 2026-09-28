@@ -17,6 +17,7 @@ import { LinkedViewPlugin } from '@/components/editor/plugins/linked-view-kit';
 import { ActionButtonPlugin } from '@/components/editor/plugins/action-button-kit';
 import { FileScopeProvider } from '@/lib/fileUrls';
 import { useCurrentUser } from '@/lib/auth';
+import { useReadingFromVault } from '@/features/offline/VaultVersionMarker';
 
 const EMPTY_VALUE: Value = [
   { type: 'p', children: [{ text: '' }] },
@@ -294,6 +295,13 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
     }, [pageId]);
 
     const connecting = collabEnabled && liveMode === 'connecting';
+    // platform/work-offline — owner decision "corps d'une page": without
+    // the server, a body is editable only from a copy this device holds
+    // (the live session attached to it); a page never opened here stays
+    // read-only, since its text could not be merged character by
+    // character later.
+    const readingFromVault = useReadingFromVault();
+    const offlineReadOnly = collabEnabled && liveMode === 'fallback' && readingFromVault;
 
     return (
       // Uploads in the body are served at addresses signed for this page.
@@ -315,16 +323,21 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
               {t('plateEditor.connecting')}
             </p>
           )}
+          {offlineReadOnly && (
+            <p role="status" className={embedded ? 'px-3 pt-2 text-xs text-muted-foreground' : 'px-4 pt-4 text-xs text-muted-foreground md:px-16'}>
+              {t('plateEditor.offlineReadOnly')}
+            </p>
+          )}
           <Editor
             variant="none"
             className={embedded ? 'size-full px-3 py-2 text-base' : 'size-full px-4 pt-4 pb-72 text-base md:px-16'}
             aria-label={t('plateEditor.ariaLabel')}
             aria-busy={connecting || undefined}
-            readOnly={readOnly || connecting}
+            readOnly={readOnly || connecting || offlineReadOnly}
             // Shown only while the whole page is empty; on an empty line
             // of a non-empty page BlockPlaceholderKit takes over with the
             // same hint, so the two never stack.
-            placeholder={readOnly || connecting ? undefined : t('placeholder.emptyPage')}
+            placeholder={readOnly || connecting || offlineReadOnly ? undefined : t('placeholder.emptyPage')}
           />
         </EditorContainer>
       </Plate>

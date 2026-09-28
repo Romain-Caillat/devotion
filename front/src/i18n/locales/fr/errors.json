@@ -13,6 +13,7 @@
     "cancelled": "La vérification par clé d'accès a été annulée. Rien n'a changé."
   },
   "codes": {
+    "OFFLINE_UNAVAILABLE": "Pas encore disponible hors ligne : ouvrez-le une fois avec le réseau sur cet appareil.",
     "INVALID_PASSKEY": "La nouvelle clé d'accès n'a pas été acceptée. Réessayez.",
     "LAST_PASSKEY": "C'est votre seul moyen de vous connecter. Ajoutez une autre clé d'accès avant de retirer celle-ci.",
     "PASSKEY_REQUIRED": "Ajoutez d'abord une clé d'accès à votre compte (Réglages, puis Clés d'accès).",

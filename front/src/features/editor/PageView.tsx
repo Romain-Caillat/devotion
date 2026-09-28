@@ -36,6 +36,7 @@ import { effectiveAtLeast } from '@/lib/types'
 import { toast } from 'sonner'
 import { flush, queueSave, serializeField } from '@/lib/saveQueue'
 import { SaveIndicator } from './SaveIndicator'
+import { VaultVersionMarker } from '@/features/offline/VaultVersionMarker'
 import type { Value } from 'platejs'
 import { LinkedViewPlugin } from '@/components/editor/plugins/linked-view-kit'
 import { flushEditor } from './editorFlush'
@@ -570,6 +571,7 @@ export function PageView({
             }}
           />
           <div className="flex items-center gap-1">
+            <VaultVersionMarker blockId={page.id} className="mr-1" />
             {!readOnly && <SaveIndicator />}
             {canShare && id && (
               <Button

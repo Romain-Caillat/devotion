@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { VaultVersionMarker } from '@/features/offline/VaultVersionMarker'
 import { ArrowUpRight } from 'lucide-react'
 import type { Block, Property, ViewConfig } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
@@ -95,6 +96,7 @@ export function DatabaseHeader({
             : 'flex min-w-0 max-w-full flex-wrap items-center gap-2'
         }
       >
+        <VaultVersionMarker blockId={collection.id} />
         {titleAction && <div className="flex shrink-0 items-center">{titleAction}</div>}
         {canEditConfig ? (
           <DatabaseToolbar

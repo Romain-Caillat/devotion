@@ -68,6 +68,8 @@
     }
   },
   "offline": {
+    "version": "Version of {{date}}",
+    "versionHint": "Read from this device, the server is not answering. Formulas and totals show their last known value.",
     "banner": {
       "offline": "Offline: your changes stay on this device and will be sent when the network returns.",
       "unreachable": "Server unreachable: your changes stay on this device and will be sent as soon as it answers."
