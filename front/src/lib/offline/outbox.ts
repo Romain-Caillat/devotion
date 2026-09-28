@@ -149,6 +149,10 @@ let offServerBack: (() => void) | null = null
 let idleWaiters: Array<() => void> = []
 const listeners = new Set<() => void>()
 let snapshot: OutboxOp[] | null = null
+const createSentListeners = new Set<(id: string) => void>()
+const sentListeners = new Set<(ops: OutboxOp[]) => void>()
+/** Ops the server accepted since the log last went idle. */
+let sentBatch: OutboxOp[] = []
 
 /** Vault writes go one after the other: a send finishing and an
  *  enqueue coalescing never interleave their put and delete. */
@@ -353,6 +357,11 @@ function settleIdle() {
   if (running.size > 0) return
   const now = Date.now()
   if (vault && [...ops.values()].some((op) => ready(op, now))) return
+  if (sentBatch.length > 0) {
+    const batch = sentBatch
+    sentBatch = []
+    sentListeners.forEach((l) => l(batch))
+  }
   const waiters = idleWaiters
   idleWaiters = []
   waiters.forEach((w) => w())
@@ -418,6 +427,9 @@ async function send(op: OutboxOp): Promise<void> {
       attempts.delete(op.seq)
       const keep = superseded.map((s) => supersededRecord(inflight, s))
       await serial(() => (keep.length > 0 ? keepOps([{ ...inflight, state: 'kept', keep }]) : forget(v, inflight)))
+      if (gen !== generation) return
+      sentBatch.push(inflight)
+      if (isCreate(inflight)) createSentListeners.forEach((l) => l(inflight.target))
       return
     }
     // A trash the server no longer finds is done: the block is gone
@@ -569,6 +581,37 @@ export function pendingOps(): OutboxOp[] {
   return snapshot
 }
 
+/** True while this device's log still holds the create of `id`: the
+ *  server does not know that block yet. */
+export function awaitsCreate(id: string): boolean {
+  for (const op of ops.values()) {
+    if (op.state !== 'kept' && isCreate(op) && op.target === id) return true
+  }
+  return false
+}
+
+/** True when a write on `id` must go through the log: something on it
+ *  (or its create) still waits there, so a direct call would overtake it. */
+export function hasPendingOn(id: string): boolean {
+  for (const op of ops.values()) {
+    if (op.state !== 'kept' && op.target === id) return true
+  }
+  return false
+}
+
+/** Called with the id of each block this log created on the server. */
+export function onCreateSent(listener: (id: string) => void): () => void {
+  createSentListeners.add(listener)
+  return () => createSentListeners.delete(listener)
+}
+
+/** Called once the log goes idle, with every op the server accepted
+ *  meanwhile (screens refetch what the server computed from them). */
+export function onOpsSent(listener: (ops: OutboxOp[]) => void): () => void {
+  sentListeners.add(listener)
+  return () => sentListeners.delete(listener)
+}
+
 export function subscribeOutbox(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
@@ -625,6 +668,7 @@ export function stopOutbox(): void {
   running.clear()
   retryAt.clear()
   attempts.clear()
+  sentBatch = []
   nextSeq = 1
   const waiters = idleWaiters
   idleWaiters = []

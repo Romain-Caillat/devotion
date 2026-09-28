@@ -1557,10 +1557,12 @@ export async function replayTitle(
   id: string,
   title: string,
   baseTitle?: string,
+  opts: { keepalive?: boolean } = {},
 ): Promise<WriteAnswer> {
   const json = await requestJson(`/blocks/${id}`, {
     method: 'PATCH',
     body: { properties: { title }, ...(baseTitle !== undefined ? { base: { title: baseTitle } } : {}) },
+    ...(opts.keepalive ? { keepalive: true } : {}),
   })
   return writeAnswer(json)
 }
