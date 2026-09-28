@@ -52,7 +52,7 @@ export function DatabaseHeader({
   // title as a link to the source (never renamed from here), and hides
   // the controls its reader may not use: settings follow the host page,
   // columns follow the source.
-  const { canEditConfig, canEditSchema, openSource } = useViewSource()
+  const { canEditConfig, canEditSchema, openSource, structureLocked } = useViewSource()
   const title = blockTitle(collection, t('common:untitledDatabase'))
   return (
     <div
@@ -96,7 +96,7 @@ export function DatabaseHeader({
         }
       >
         {titleAction && <div className="flex shrink-0 items-center">{titleAction}</div>}
-        {canEditConfig ? (
+        {canEditConfig || structureLocked?.config ? (
           <DatabaseToolbar
             schema={schema}
             config={config}
@@ -104,11 +104,13 @@ export function DatabaseHeader({
             viewTabs={viewTabs}
             showColumns={showColumns}
             extraControls={extraControls}
+            disabled={structureLocked?.config}
+            disabledReason={structureLocked?.reason}
           />
         ) : (
           viewTabs
         )}
-        {canEditSchema && (
+        {(canEditSchema || structureLocked?.schema) && (
           <div className="shrink-0">
             <PropertyEditor
               collectionId={collection.id}

@@ -31,7 +31,10 @@ import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
 import { ShareDialog, useEffectiveRole } from '@/features/permissions'
 import { Button } from '@/components/ui/button'
 import { effectiveAtLeast } from '@/lib/types'
-import { ViewSourceContext, type ViewSource } from './viewSource'
+import { nativeViewSource, ViewSourceContext, type ViewSource } from './viewSource'
+import { DatabaseMenu } from './DatabaseMenu'
+import { useIsOffline } from '@/features/offline/useOffline'
+import { rememberCollections } from '@/lib/offline/policy'
 
 /** The view to open: the remembered one when it still exists, else the
  *  first view of the database. */
@@ -410,6 +413,36 @@ export function DatabaseView({
     }
   }, [linkedViewId, readOnly, pageRole, effectiveRole, collectionIdForSource])
 
+  // platform/work-offline — changing a database's structure (columns,
+  // views, view settings) needs the network: offline, every such
+  // control is disabled with one reason, decided here for the five
+  // views and the shared header.
+  const offline = useIsOffline()
+  const baseSource = linkedSource ?? nativeViewSource
+  const source: ViewSource = useMemo(
+    () =>
+      offline
+        ? {
+            ...baseSource,
+            canEditConfig: false,
+            canEditSchema: false,
+            structureLocked: {
+              config: baseSource.canEditConfig,
+              schema: baseSource.canEditSchema,
+              reason: i18n.t('database:offlinePolicy.structureNeedsNetwork'),
+            },
+          }
+        : baseSource,
+    [offline, baseSource],
+  )
+  // What each device keeps is a write on the database, from its page.
+  const canSetOffline = !linkedViewId && !readOnly && effectiveAtLeast(effectiveRole, 'editor')
+
+  // The policy of every opened database, for the local store.
+  useEffect(() => {
+    if (collection) rememberCollections([collection])
+  }, [collection])
+
   const handleRetry = useCallback(() => {
     setRetryCounter((n) => n + 1)
   }, [])
@@ -519,16 +552,21 @@ export function DatabaseView({
     <div role="tabpanel" aria-label={t('view.panelAriaLabel')} className="flex min-w-0 flex-1 flex-col">
       {/* `nest-in-pages` — no Share trigger inline; the surface has no page
           chrome at all when embedded. Sharing stays a full-page action. */}
-      {!embedded && canShare && id && (
-        <div className="flex justify-end px-4 pt-2 md:px-12">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setShareOpen(true)}
-            data-testid="database-share-trigger"
-          >
-            {t('view.share')}
-          </Button>
+      {!embedded && id && (canShare || canSetOffline) && (
+        <div className="flex items-center justify-end gap-1 px-4 pt-2 md:px-12">
+          {canShare && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setShareOpen(true)}
+              data-testid="database-share-trigger"
+            >
+              {t('view.share')}
+            </Button>
+          )}
+          {canSetOffline && (
+            <DatabaseMenu collection={collection} onCollectionUpdated={handleCollectionUpdated} />
+          )}
         </div>
       )}
       {!embedded && id && (
@@ -539,11 +577,7 @@ export function DatabaseView({
           objectKindLabel="database"
         />
       )}
-      {linkedSource ? (
-        <ViewSourceContext.Provider value={linkedSource}>{dispatched}</ViewSourceContext.Provider>
-      ) : (
-        dispatched
-      )}
+      <ViewSourceContext.Provider value={source}>{dispatched}</ViewSourceContext.Provider>
     </div>
   )
 }

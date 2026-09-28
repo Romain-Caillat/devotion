@@ -34,15 +34,19 @@ export interface ViewSource {
   /** Set on a linked view: its header shows the source's title as a
    *  link to the source. */
   openSource?: () => void
+  /** platform/work-offline — set while offline: what the reader could
+   *  change online (`canEdit*` are then false) and why they cannot now.
+   *  Those controls stay on screen, disabled, with `reason` as tooltip. */
+  structureLocked?: { config: boolean; schema: boolean; reason: string }
 }
 
-const nativeSource: ViewSource = {
+export const nativeViewSource: ViewSource = {
   saveConfig: (viewBlock, config) => updateViewConfig(viewBlock.id, config),
   canEditConfig: true,
   canEditSchema: true,
 }
 
-export const ViewSourceContext = createContext<ViewSource>(nativeSource)
+export const ViewSourceContext = createContext<ViewSource>(nativeViewSource)
 
 export function useViewSource(): ViewSource {
   return useContext(ViewSourceContext)

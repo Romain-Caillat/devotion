@@ -36,6 +36,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { displayViewName as viewName, viewTypeLabel } from './labels'
+import { useViewSource } from './viewSource'
+import { LockedControl } from './LockedControl'
 
 const VIEW_TYPE_ICONS: Record<ViewType, LucideIcon> = {
   table: Table2,
@@ -82,7 +84,11 @@ function presentationHint(viewType: ViewType, schema: Property[]): string | unde
  * long press, Shift+F10): rename, duplicate, move, delete.
  * Double-clicking a tab also renames it.
  */
-export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: ViewTabsProps) {
+export function ViewTabs({ views, activeViewId, schema, onSelect, actions: offered }: ViewTabsProps) {
+  // platform/work-offline — offline, views switch but cannot be
+  // managed: the "+" stays, disabled, with the reason.
+  const { structureLocked } = useViewSource()
+  const actions = structureLocked ? undefined : offered
   const { t } = useTranslation(['database', 'common'])
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<Block | null>(null)
@@ -181,6 +187,18 @@ export function ViewTabs({ views, activeViewId, schema, onSelect, actions }: Vie
             if (next !== null && next !== viewName(renaming)) actions.onRename(renaming, next)
           }}
         />
+      )}
+      {offered && structureLocked && (
+        <LockedControl reason={structureLocked.reason} className="shrink-0">
+          <button
+            type="button"
+            disabled
+            aria-label={t('viewTabs.addAriaLabel')}
+            className="rounded p-1 text-muted-foreground opacity-50"
+          >
+            <Plus size={14} aria-hidden />
+          </button>
+        </LockedControl>
       )}
       {actions && (
         <DropdownMenu>
