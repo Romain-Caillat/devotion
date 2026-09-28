@@ -29,6 +29,7 @@ import {
   noteBlocks,
   servingFromVault,
   storagePolicyOf,
+  whenServingFromVault,
 } from './offline/readCache'
 import { graphqlClient, setDeviceMode as setGraphqlDeviceMode, setGuestToken } from './graphql'
 import {
@@ -1415,7 +1416,19 @@ export async function getPage(id: string): Promise<Block> {
     if (isOfflineSession()) throw offlineUnavailable()
   }
   try {
-    const block = await fetchPage(id)
+    const request = fetchPage(id)
+    const offline = whenServingFromVault()
+    const won = await Promise.race([
+      request.then((b) => ({ b })),
+      offline.promise.then(() => null),
+    ]).finally(offline.cancel)
+    if (won === null) {
+      // Went offline while the request waited behind the session gate.
+      request.catch(() => undefined)
+      const hit = await fromVault()
+      if (hit) return hit
+    }
+    const block = won?.b ?? (await request)
     keepAnswer(null, block)
     return block
   } catch (err) {
@@ -1491,7 +1504,19 @@ export async function listPageTree(onProgress?: (soFar: Block[]) => void): Promi
     if (isOfflineSession()) throw offlineUnavailable()
   }
   try {
-    const tree = await requestAllPages<Block>('/blocks/pages/tree', onProgress)
+    const request = requestAllPages<Block>('/blocks/pages/tree', onProgress)
+    const offline = whenServingFromVault()
+    const won = await Promise.race([
+      request.then((t) => ({ t })),
+      offline.promise.then(() => null),
+    ]).finally(offline.cancel)
+    if (won === null) {
+      // Went offline while the request waited: the kept tree answers.
+      request.catch(() => undefined)
+      const hit = await fromVault()
+      if (hit) return hit
+    }
+    const tree = won?.t ?? (await request)
     noteBlocks(tree)
     keepAnswer(
       PAGE_TREE_KEY,

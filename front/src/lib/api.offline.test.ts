@@ -54,4 +54,23 @@ describe('pages read without the server (platform/work-offline)', () => {
     expect((err as { code?: string }).code).toBe('OFFLINE_UNAVAILABLE')
     expect(fetchSpy).not.toHaveBeenCalled()
   })
+
+  it('a read left waiting while the start restores answers from the vault once offline', async () => {
+    const { getPage } = await import('./api')
+    const store = await import('./offline/store')
+    const { setOfflineSession } = await import('./offline/readCache')
+    const vault = store.memoryVault()
+    store.setCurrentVault(vault)
+    store.setVaultReady(Promise.resolve(vault))
+    const page = { id: 'p1', type: 'page', parentId: null, properties: { title: 'Courses' } }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: page }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    await getPage('p1')
+    await vi.waitFor(async () => expect(await vault.get('blocks', 'p1')).toBeDefined())
+
+    // The next request never answers (it waits behind the session gate).
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => undefined)))
+    const pending = getPage('p1')
+    setOfflineSession(true)
+    expect((await pending).properties.title).toBe('Courses')
+  })
 })

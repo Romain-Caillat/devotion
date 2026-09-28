@@ -45,6 +45,24 @@ export function servingFromVault(): boolean {
   return offlineSession || isOffline()
 }
 
+/** Resolves once reads should come from the vault (at once when they
+ *  already do). A request made while the session was still restoring
+ *  waits behind the api.ts gate, which stays closed offline: racing it
+ *  with this lets the screen fall back to the kept copy. */
+export function whenServingFromVault(): { promise: Promise<void>; cancel: () => void } {
+  let off: () => void = () => undefined
+  const promise = new Promise<void>((resolve) => {
+    if (servingFromVault()) return resolve()
+    off = subscribeServingFromVault(() => {
+      if (servingFromVault()) {
+        off()
+        resolve()
+      }
+    })
+  })
+  return { promise, cancel: () => off() }
+}
+
 export function subscribeServingFromVault(listener: () => void): () => void {
   sessionListeners.add(listener)
   const off = subscribeConnectivity(listener)
