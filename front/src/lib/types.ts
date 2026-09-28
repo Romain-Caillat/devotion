@@ -151,9 +151,9 @@ export function blockContent<T = unknown>(
  * without any translation layer.
  *
  * SINGLE SOURCE OF TRUTH — everything in this module (the union type,
- * the ordered list, the disabled set, the labels) derives from
+ * the ordered list, the disabled set) derives from
  * `PROPERTY_TYPE_DEFS` below. Adding a new type is a one-line edit:
- * drop an entry into the array, and the TypeScript union + label map
+ * drop an entry into the array, and the TypeScript union and lists
  * regenerate automatically. This closes the shotgun-surgery gap where
  * we previously had a type, an ALL list, a DISABLED set, and a LABELS
  * map all declaring their own copy of the variants.
@@ -163,17 +163,17 @@ export function blockContent<T = unknown>(
  * of truth across both layers.
  */
 const PROPERTY_TYPE_DEFS = [
-  { id: 'text', label: 'Text', disabled: false },
-  { id: 'number', label: 'Number', disabled: false },
-  { id: 'date', label: 'Date', disabled: false },
-  { id: 'boolean', label: 'Boolean', disabled: false },
-  { id: 'select', label: 'Select', disabled: false },
-  { id: 'multi-select', label: 'Multi-select', disabled: false },
-  { id: 'relation', label: 'Relation', disabled: false },
-  { id: 'file', label: 'File', disabled: false },
-  { id: 'formula', label: 'Formula', disabled: false },
-  { id: 'rollup', label: 'Rollup', disabled: false },
-  { id: 'api-embed', label: 'API / Embed', disabled: true },
+  { id: 'text', disabled: false },
+  { id: 'number', disabled: false },
+  { id: 'date', disabled: false },
+  { id: 'boolean', disabled: false },
+  { id: 'select', disabled: false },
+  { id: 'multi-select', disabled: false },
+  { id: 'relation', disabled: false },
+  { id: 'file', disabled: false },
+  { id: 'formula', disabled: false },
+  { id: 'rollup', disabled: false },
+  { id: 'api-embed', disabled: true },
 ] as const
 
 export type PropertyType = (typeof PROPERTY_TYPE_DEFS)[number]['id']
@@ -186,10 +186,6 @@ export const DISABLED_PROPERTY_TYPES: ReadonlySet<PropertyType> = new Set(
   PROPERTY_TYPE_DEFS.filter((d) => d.disabled).map((d) => d.id),
 )
 
-export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = Object.fromEntries(
-  PROPERTY_TYPE_DEFS.map((d) => [d.id, d.label]),
-) as Record<PropertyType, string>
-
 /**
  * Semantic tags mirror `devotion_shared::models::property::SemanticTag`.
  * Story 2.2 surfaces these in the PropertyEditor's Advanced section so
@@ -197,40 +193,17 @@ export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = Object.fromEnt
  * (global calendar, transversal views, LLM retrieval).
  *
  * Single source of truth: the `*_DEFS` array below. Adding a new tag is
- * a one-line change — the union type, the ordered list, the label map,
- * and the description map all regenerate automatically.
+ * a one-line change — the union type and the ordered list regenerate
+ * automatically. Displayed names live in `features/database/labels.ts`
+ * and the `database` catalog, in the language on screen.
  */
 const SEMANTIC_TAG_DEFS = [
-  {
-    id: 'is-deadline',
-    label: 'Deadline',
-    description: 'Date properties that appear in the global calendar',
-  },
-  {
-    id: 'is-event',
-    label: 'Event',
-    description: 'Calendar events aggregated in transversal views',
-  },
-  {
-    id: 'is-location',
-    label: 'Location',
-    description: 'Addresses and places for geospatial queries',
-  },
-  {
-    id: 'is-amount',
-    label: 'Amount',
-    description: 'Monetary values — aggregated across databases',
-  },
-  {
-    id: 'is-person',
-    label: 'Person',
-    description: 'People / relation targets for CRM-style queries',
-  },
-  {
-    id: 'is-status',
-    label: 'Status',
-    description: 'Workflow status values (paid, overdue, pending...)',
-  },
+  { id: 'is-deadline' },
+  { id: 'is-event' },
+  { id: 'is-location' },
+  { id: 'is-amount' },
+  { id: 'is-person' },
+  { id: 'is-status' },
 ] as const
 
 export type SemanticTag = (typeof SEMANTIC_TAG_DEFS)[number]['id']
@@ -238,14 +211,6 @@ export type SemanticTag = (typeof SEMANTIC_TAG_DEFS)[number]['id']
 export const ALL_SEMANTIC_TAGS: readonly SemanticTag[] = SEMANTIC_TAG_DEFS.map(
   (d) => d.id,
 )
-
-export const SEMANTIC_TAG_LABELS: Record<SemanticTag, string> = Object.fromEntries(
-  SEMANTIC_TAG_DEFS.map((d) => [d.id, d.label]),
-) as Record<SemanticTag, string>
-
-export const SEMANTIC_TAG_DESCRIPTIONS: Record<SemanticTag, string> = Object.fromEntries(
-  SEMANTIC_TAG_DEFS.map((d) => [d.id, d.description]),
-) as Record<SemanticTag, string>
 
 /**
  * Decorators mirror `devotion_shared::models::property::Decorator`.
@@ -255,44 +220,16 @@ export const SEMANTIC_TAG_DESCRIPTIONS: Record<SemanticTag, string> = Object.fro
  * Epic 4, workflow is Epic 8, auto-captured is Epic 7.
  */
 const DECORATOR_DEFS = [
-  {
-    id: 'zero-knowledge',
-    label: 'Zero-knowledge',
-    description: 'Client-side encrypted — the server cannot read this column',
-  },
-  {
-    id: 'encrypted-server',
-    label: 'Server-encrypted',
-    description: 'Encrypted on the server with an audit log on every access',
-  },
-  {
-    id: 'encrypted-rest',
-    label: 'Encrypted at rest',
-    description: 'Encrypted by the database storage layer',
-  },
-  {
-    id: 'workflow',
-    label: 'Workflow',
-    description: 'Changes trigger automation workflows',
-  },
-  {
-    id: 'auto-captured',
-    label: 'Auto-captured',
-    description: 'Filled automatically by the capture pipeline',
-  },
+  { id: 'zero-knowledge' },
+  { id: 'encrypted-server' },
+  { id: 'encrypted-rest' },
+  { id: 'workflow' },
+  { id: 'auto-captured' },
 ] as const
 
 export type Decorator = (typeof DECORATOR_DEFS)[number]['id']
 
 export const ALL_DECORATORS: readonly Decorator[] = DECORATOR_DEFS.map((d) => d.id)
-
-export const DECORATOR_LABELS: Record<Decorator, string> = Object.fromEntries(
-  DECORATOR_DEFS.map((d) => [d.id, d.label]),
-) as Record<Decorator, string>
-
-export const DECORATOR_DESCRIPTIONS: Record<Decorator, string> = Object.fromEntries(
-  DECORATOR_DEFS.map((d) => [d.id, d.description]),
-) as Record<Decorator, string>
 
 /**
  * Behavioral tags mirror `devotion_shared::models::property::BehavioralTag`.
@@ -306,26 +243,10 @@ export const DECORATOR_DESCRIPTIONS: Record<Decorator, string> = Object.fromEntr
  *   - `deprecated` is a display hint for a future polish story
  */
 const BEHAVIORAL_TAG_DEFS = [
-  {
-    id: 'required',
-    label: 'Required',
-    description: 'Cannot be empty on an entry',
-  },
-  {
-    id: 'indexed',
-    label: 'Indexed',
-    description: 'Fast to search and filter',
-  },
-  {
-    id: 'shared',
-    label: 'Shared',
-    description: 'Visible to the household group by default',
-  },
-  {
-    id: 'deprecated',
-    label: 'Deprecated',
-    description: 'Legacy — hidden from new entries',
-  },
+  { id: 'required' },
+  { id: 'indexed' },
+  { id: 'shared' },
+  { id: 'deprecated' },
 ] as const
 
 export type BehavioralTag = (typeof BEHAVIORAL_TAG_DEFS)[number]['id']
@@ -333,15 +254,6 @@ export type BehavioralTag = (typeof BEHAVIORAL_TAG_DEFS)[number]['id']
 export const ALL_BEHAVIORAL_TAGS: readonly BehavioralTag[] = BEHAVIORAL_TAG_DEFS.map(
   (d) => d.id,
 )
-
-export const BEHAVIORAL_TAG_LABELS: Record<BehavioralTag, string> = Object.fromEntries(
-  BEHAVIORAL_TAG_DEFS.map((d) => [d.id, d.label]),
-) as Record<BehavioralTag, string>
-
-export const BEHAVIORAL_TAG_DESCRIPTIONS: Record<BehavioralTag, string> =
-  Object.fromEntries(
-    BEHAVIORAL_TAG_DEFS.map((d) => [d.id, d.description]),
-  ) as Record<BehavioralTag, string>
 
 /**
  * Database property column. The three tag fields are optional on the
@@ -390,24 +302,20 @@ export interface Property {
  * rollups (over the linked entries) and footer totals (over the rows).
  */
 const AGGREGATE_DEFS = [
-  { id: 'count', label: 'Count all', needsProperty: false },
-  { id: 'count_values', label: 'Count values', needsProperty: true },
-  { id: 'count_empty', label: 'Count empty', needsProperty: true },
-  { id: 'count_checked', label: 'Count checked', needsProperty: true },
-  { id: 'count_unchecked', label: 'Count unchecked', needsProperty: true },
-  { id: 'sum', label: 'Sum', needsProperty: true },
-  { id: 'average', label: 'Average', needsProperty: true },
-  { id: 'min', label: 'Min', needsProperty: true },
-  { id: 'max', label: 'Max', needsProperty: true },
+  { id: 'count', needsProperty: false },
+  { id: 'count_values', needsProperty: true },
+  { id: 'count_empty', needsProperty: true },
+  { id: 'count_checked', needsProperty: true },
+  { id: 'count_unchecked', needsProperty: true },
+  { id: 'sum', needsProperty: true },
+  { id: 'average', needsProperty: true },
+  { id: 'min', needsProperty: true },
+  { id: 'max', needsProperty: true },
 ] as const
 
 export type Aggregate = (typeof AGGREGATE_DEFS)[number]['id']
 
 export const ALL_AGGREGATES: readonly Aggregate[] = AGGREGATE_DEFS.map((d) => d.id)
-
-export const AGGREGATE_LABELS: Record<Aggregate, string> = Object.fromEntries(
-  AGGREGATE_DEFS.map((d) => [d.id, d.label]),
-) as Record<Aggregate, string>
 
 /** `false` only for the plain entry count, which reads no column. */
 export function aggregateNeedsProperty(a: Aggregate): boolean {
@@ -494,35 +402,31 @@ export interface EntryProperties {
  * snake_case to match the serde rename.
  *
  * Single source of truth — everything below (the union type, the
- * labels map, the takes-value predicate) derives from
+ * takes-value predicate) derives from
  * `FILTER_OPERATOR_DEFS`.
  */
 export const FILTER_OPERATOR_DEFS = [
-  { id: 'equals', label: 'Equals', takesValue: true },
-  { id: 'not_equals', label: 'Does not equal', takesValue: true },
-  { id: 'contains', label: 'Contains', takesValue: true },
-  { id: 'not_contains', label: 'Does not contain', takesValue: true },
-  { id: 'starts_with', label: 'Starts with', takesValue: true },
-  { id: 'ends_with', label: 'Ends with', takesValue: true },
-  { id: 'gt', label: 'Greater than', takesValue: true },
-  { id: 'gte', label: '≥', takesValue: true },
-  { id: 'lt', label: 'Less than', takesValue: true },
-  { id: 'lte', label: '≤', takesValue: true },
-  { id: 'before', label: 'Before', takesValue: true },
-  { id: 'after', label: 'After', takesValue: true },
-  { id: 'on_or_before', label: 'On or before', takesValue: true },
-  { id: 'on_or_after', label: 'On or after', takesValue: true },
-  { id: 'is_empty', label: 'Is empty', takesValue: false },
-  { id: 'is_not_empty', label: 'Is not empty', takesValue: false },
-  { id: 'contains_any', label: 'Contains any of', takesValue: true },
-  { id: 'contains_all', label: 'Contains all of', takesValue: true },
+  { id: 'equals', takesValue: true },
+  { id: 'not_equals', takesValue: true },
+  { id: 'contains', takesValue: true },
+  { id: 'not_contains', takesValue: true },
+  { id: 'starts_with', takesValue: true },
+  { id: 'ends_with', takesValue: true },
+  { id: 'gt', takesValue: true },
+  { id: 'gte', takesValue: true },
+  { id: 'lt', takesValue: true },
+  { id: 'lte', takesValue: true },
+  { id: 'before', takesValue: true },
+  { id: 'after', takesValue: true },
+  { id: 'on_or_before', takesValue: true },
+  { id: 'on_or_after', takesValue: true },
+  { id: 'is_empty', takesValue: false },
+  { id: 'is_not_empty', takesValue: false },
+  { id: 'contains_any', takesValue: true },
+  { id: 'contains_all', takesValue: true },
 ] as const
 
 export type FilterOperator = (typeof FILTER_OPERATOR_DEFS)[number]['id']
-
-export const FILTER_OPERATOR_LABELS: Record<FilterOperator, string> = Object.fromEntries(
-  FILTER_OPERATOR_DEFS.map((d) => [d.id, d.label]),
-) as Record<FilterOperator, string>
 
 export function operatorTakesValue(op: FilterOperator): boolean {
   return FILTER_OPERATOR_DEFS.find((d) => d.id === op)?.takesValue ?? true
@@ -627,23 +531,6 @@ export function emptyViewConfig(): ViewConfig {
   }
 }
 
-/** Label of each presentation, also the default name of a new view. */
-export const VIEW_TYPE_LABELS: Record<ViewType, string> = {
-  table: 'Table',
-  kanban: 'Kanban',
-  calendar: 'Calendar',
-  gallery: 'Gallery',
-  timeline: 'Timeline',
-}
-
-/** Display name of a view block (`properties.name`), falling back to
- *  its presentation's label. */
-export function viewName(view: Block): string {
-  const raw = view.properties.name
-  if (typeof raw === 'string' && raw.trim()) return raw
-  return VIEW_TYPE_LABELS[parseViewConfig(view.properties).viewType]
-}
-
 /**
  * Parse a view block's `properties` JSONB into a typed `ViewConfig`.
  * Missing keys → empty defaults. Malformed shapes are coerced to
@@ -710,31 +597,15 @@ export function parseViewConfig(properties: Record<string, unknown>): ViewConfig
 /**
  * Story 3.2 — widget kinds. Mirrors the Rust `WidgetType` enum
  * (kebab-case serde values) so payloads round-trip with no
- * translation. SINGLE SOURCE OF TRUTH — the union, the ordered list,
- * the labels and the descriptions all derive from `WIDGET_TYPE_DEFS`
+ * translation. SINGLE SOURCE OF TRUTH — the union and the ordered list
+ * all derive from `WIDGET_TYPE_DEFS`
  * (mirrors the `PROPERTY_TYPE_DEFS` precedent earlier in this file).
  */
 const WIDGET_TYPE_DEFS = [
-  {
-    id: 'list',
-    label: 'List',
-    description: 'Scrollable list of database entries',
-  },
-  {
-    id: 'metrics',
-    label: 'Metrics',
-    description: 'Aggregate count or sum from a database',
-  },
-  {
-    id: 'calendar',
-    label: 'Calendar',
-    description: 'Compact month view of date-tagged entries',
-  },
-  {
-    id: 'text',
-    label: 'Text',
-    description: 'Free-form markdown note',
-  },
+  { id: 'list' },
+  { id: 'metrics' },
+  { id: 'calendar' },
+  { id: 'text' },
 ] as const
 
 export type WidgetType = (typeof WIDGET_TYPE_DEFS)[number]['id']
@@ -742,14 +613,6 @@ export type WidgetType = (typeof WIDGET_TYPE_DEFS)[number]['id']
 export const ALL_WIDGET_TYPES: readonly WidgetType[] = WIDGET_TYPE_DEFS.map(
   (d) => d.id,
 )
-
-export const WIDGET_TYPE_LABELS: Record<WidgetType, string> = Object.fromEntries(
-  WIDGET_TYPE_DEFS.map((d) => [d.id, d.label]),
-) as Record<WidgetType, string>
-
-export const WIDGET_TYPE_DESCRIPTIONS: Record<WidgetType, string> = Object.fromEntries(
-  WIDGET_TYPE_DEFS.map((d) => [d.id, d.description]),
-) as Record<WidgetType, string>
 
 /**
  * Story 3.2 + 3.3 — one entry inside a Dashboard's `properties.layout`.
