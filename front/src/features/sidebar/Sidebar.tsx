@@ -5,6 +5,7 @@ import { LONG_PRESS_MS } from '@/hooks/use-drag-sensors'
 import { PageTree } from './PageTree'
 import { PageTreeSkeleton } from './PageTreeSkeleton'
 import { SidebarSection } from './SidebarSection'
+import { SECTION_BODY_CLASS, SECTION_HEADER_CLASS } from './sidebarIndent'
 import type { Block } from '@/lib/types'
 import {
   Database,
@@ -360,21 +361,26 @@ export function Sidebar({
               <div className="mx-2 my-2 border-t border-border" aria-hidden="true" />
             )}
             <div className="flex flex-1 flex-col">
-              <div className="flex items-center gap-1 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className={SECTION_HEADER_CLASS}>
+                {/* Stands in for the chevron of the collapsible sections,
+                 *  so every section icon and title lines up. */}
+                <span className="w-3 shrink-0" aria-hidden="true" />
                 <FileText size={12} />
                 <span>{t('section.pages')}</span>
               </div>
-              <PageTree
-                pages={treePages}
-                activePage={activePage}
-                onSelectPage={onSelectPage}
-                onMovePage={onMovePage}
-                onDeletePage={onDeletePage}
-                onDuplicatePage={onDuplicatePage}
-                onToggleFavorite={onToggleFavorite}
-                isFavorite={isFavorite}
-                onRenamePage={onRenamePage}
-              />
+              <div className={SECTION_BODY_CLASS}>
+                <PageTree
+                  pages={treePages}
+                  activePage={activePage}
+                  onSelectPage={onSelectPage}
+                  onMovePage={onMovePage}
+                  onDeletePage={onDeletePage}
+                  onDuplicatePage={onDuplicatePage}
+                  onToggleFavorite={onToggleFavorite}
+                  isFavorite={isFavorite}
+                  onRenamePage={onRenamePage}
+                />
+              </div>
             </div>
             {onOpenTrash && (
               <button
