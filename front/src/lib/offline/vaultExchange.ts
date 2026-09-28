@@ -1,0 +1,134 @@
+/**
+ * platform/work-offline, step 3 — the urql exchange that keeps GraphQL
+ * reads for offline use and answers them from the vault without the
+ * server. Placed right before `fetchExchange`.
+ *
+ * - Online: a successful read of a page, a database (its entries, views,
+ *   totals, relations) is written through to the vault; blocks of a
+ *   database marked "never stored" are refused by the vault itself.
+ * - Offline session (the last account opened without the server) or
+ *   network down: the read is answered from the vault and never reaches
+ *   `fetchExchange`, so the closed request gate is never touched.
+ * - Online, but the request got no answer: the kept answer, if any,
+ *   stands in for the network error.
+ * Something never read here answers `OFFLINE_UNAVAILABLE`.
+ */
+import {
+  CombinedError,
+  makeErrorResult,
+  makeResult,
+  stringifyDocument,
+  type Exchange,
+  type Operation,
+  type OperationResult,
+} from '@urql/core'
+import { filter, fromPromise, fromValue, merge, mergeMap, pipe, share } from 'wonka'
+import {
+  isOfflineSession,
+  keepAnswer,
+  keptAnswer,
+  requestKey,
+  servingFromVault,
+} from './readCache'
+
+/** Reads of what a person opens: pages, databases and their views. */
+export const KEPT_OPERATIONS: ReadonlySet<string> = new Set([
+  'Block',
+  'CollectionEntries',
+  'FilteredCollectionEntries',
+  'LinkedView',
+  'CollectionViews',
+  'BlocksByIds',
+  'CollectionTotals',
+  'IncomingRelations',
+])
+
+function operationName(op: Operation): string | null {
+  for (const def of op.query.definitions) {
+    if (def.kind === 'OperationDefinition') return def.name?.value ?? null
+  }
+  return null
+}
+
+/** Block ids named by the request itself (the page, the database). */
+function idsOfVariables(variables: unknown): string[] {
+  if (!variables || typeof variables !== 'object') return []
+  const out: string[] = []
+  for (const [k, v] of Object.entries(variables as Record<string, unknown>)) {
+    if ((k === 'id' || k.endsWith('Id')) && typeof v === 'string') out.push(v)
+    if (k === 'ids' && Array.isArray(v)) out.push(...v.filter((x): x is string => typeof x === 'string'))
+  }
+  return out
+}
+
+const keyOf = (op: Operation) =>
+  requestKey(`gql:${operationName(op) ?? ''}`, stringifyDocument(op.query), op.variables)
+
+function unavailable(op: Operation): OperationResult {
+  return makeErrorResult(
+    op,
+    new CombinedError({
+      graphQLErrors: [
+        { message: 'Not available offline on this device', extensions: { code: 'OFFLINE_UNAVAILABLE' } },
+      ],
+    }),
+  )
+}
+
+async function fromVault(op: Operation, otherwise?: OperationResult): Promise<OperationResult> {
+  const hit = await keptAnswer(await keyOf(op)).catch(() => undefined)
+  if (hit) return makeResult(op, { data: hit.data as Record<string, unknown> })
+  return otherwise ?? unavailable(op)
+}
+
+async function keep(op: Operation, data: unknown): Promise<void> {
+  keepAnswer(await keyOf(op), data, idsOfVariables(op.variables))
+}
+
+/**
+ * `skip`: true when nothing may be kept nor answered from the vault
+ * (a guest link, a paired wall: later lot).
+ */
+export function vaultExchange(opts: { skip: () => boolean }): Exchange {
+  return ({ forward }) =>
+    (ops$) => {
+      const decided$ = pipe(
+        ops$,
+        mergeMap((op) => {
+          const name = op.kind === 'query' ? operationName(op) : null
+          const kept = !!name && KEPT_OPERATIONS.has(name) && !opts.skip()
+          // An offline session has no server to ask; a network known to
+          // be down is not worth the wait either.
+          const local = kept && (isOfflineSession() || servingFromVault())
+          return fromValue({ op, kept, local })
+        }),
+        share,
+      )
+      const local$ = pipe(
+        decided$,
+        filter((d) => d.local),
+        mergeMap((d) => fromPromise(fromVault(d.op))),
+      )
+      const forwarded$ = pipe(
+        decided$,
+        filter((d) => !d.local),
+        mergeMap((d) => fromValue(d.op)),
+        forward,
+      )
+      const answered$ = pipe(
+        forwarded$,
+        mergeMap((result) => {
+          const op = result.operation
+          const name = op.kind === 'query' ? operationName(op) : null
+          if (!name || !KEPT_OPERATIONS.has(name) || opts.skip()) return fromValue(result)
+          if (!result.error && result.data) {
+            void keep(op, result.data).catch(() => undefined)
+            return fromValue(result)
+          }
+          if (result.error?.networkError) return fromPromise(fromVault(op, result))
+          return fromValue(result)
+        }),
+      )
+      return merge([local$, answered$])
+    }
+}

@@ -378,6 +378,18 @@ export function setCurrentVault(vault: Vault | null): void {
   current = vault
 }
 
+let ready: Promise<Vault | null> = Promise.resolve(null)
+
+/** The current account's vault once it is open (null: nobody). */
+export function whenVaultReady(): Promise<Vault | null> {
+  return ready
+}
+
+/** Set by the account activation (`vaultSession.ts`). */
+export function setVaultReady(next: Promise<Vault | null>): void {
+  ready = next
+}
+
 // ----- wipes (owner decision "déconnexion", appendix "Encryption") -----
 
 /** What was read: dropped on sign-out and on a refused refresh. */
@@ -413,6 +425,7 @@ export async function forgetAccountOnDevice(userId: string): Promise<void> {
 /** Test-only. */
 export function resetStoreForTests(): void {
   current = null
+  ready = Promise.resolve(null)
   backend = openIndexedDbVault
   policyResolver = () => 'visited'
 }

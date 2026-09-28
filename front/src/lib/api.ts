@@ -18,6 +18,16 @@ import type {
 } from './types'
 import { i18n } from '@/i18n'
 import { reportServerAnswer, reportServerUnreachable } from './offline/connectivity'
+import {
+  isNetworkFailure,
+  isOfflineSession,
+  keepAnswer,
+  keptAnswer,
+  keptBlock,
+  noteBlocks,
+  servingFromVault,
+  storagePolicyOf,
+} from './offline/readCache'
 import { graphqlClient, setDeviceMode as setGraphqlDeviceMode, setGuestToken } from './graphql'
 import {
   BLOCK_QUERY,
@@ -1300,7 +1310,39 @@ export function updatePropertyTags(
   })
 }
 
-export function getPage(id: string): Promise<Block> {
+/** platform/work-offline — what a screen gets for something never read
+ *  on this device while the server cannot be reached. */
+export function offlineUnavailable(): ApiError {
+  return new ApiError('Not available offline on this device', 'OFFLINE_UNAVAILABLE')
+}
+
+/**
+ * A block for a screen. platform/work-offline — kept for offline reading
+ * once read; answered from the account's vault while the server cannot
+ * be reached (the screen then marks it "version du …").
+ */
+export async function getPage(id: string): Promise<Block> {
+  if (guestToken || deviceMode) return fetchPage(id)
+  if (servingFromVault()) {
+    const hit = await keptBlock(id)
+    if (hit) return hit.block
+    if (isOfflineSession()) throw offlineUnavailable()
+  }
+  try {
+    const block = await fetchPage(id)
+    keepAnswer(null, block)
+    return block
+  } catch (err) {
+    if (!isNetworkFailure(err)) throw err
+    const hit = await keptBlock(id)
+    if (hit) return hit.block
+    throw err
+  }
+}
+
+/** The server's copy of a block, never an offline one (a replay decides
+ *  a conflict on it). */
+export function fetchPage(id: string): Promise<Block> {
   return request<Block>(`/blocks/${id}`)
 }
 
@@ -1346,8 +1388,35 @@ export function deleteBlock(id: string): Promise<void> {
  * `onProgress` receives the blocks loaded so far while later pages are
  * still on their way (see `requestAllPages`).
  */
-export function listPageTree(onProgress?: (soFar: Block[]) => void): Promise<Block[]> {
-  return requestAllPages<Block>('/blocks/pages/tree', onProgress)
+const PAGE_TREE_KEY = 'rest:pageTree'
+
+/** platform/work-offline — the sidebar's tree is kept for an offline
+ *  start, without the databases marked "never stored" (nor what they
+ *  hold). */
+export async function listPageTree(onProgress?: (soFar: Block[]) => void): Promise<Block[]> {
+  if (guestToken || deviceMode) return requestAllPages<Block>('/blocks/pages/tree', onProgress)
+  const fromVault = async () => (await keptAnswer(PAGE_TREE_KEY, { mark: false }))?.data as Block[] | undefined
+  if (servingFromVault()) {
+    const hit = await fromVault()
+    if (hit) return hit
+    if (isOfflineSession()) throw offlineUnavailable()
+  }
+  try {
+    const tree = await requestAllPages<Block>('/blocks/pages/tree', onProgress)
+    noteBlocks(tree)
+    keepAnswer(
+      PAGE_TREE_KEY,
+      tree.filter((b) => storagePolicyOf(b.id) !== 'never'),
+      [],
+      { partialBlocks: true },
+    )
+    return tree
+  } catch (err) {
+    if (!isNetworkFailure(err)) throw err
+    const hit = await fromVault()
+    if (hit) return hit
+    throw err
+  }
 }
 
 // GraphQL query functions

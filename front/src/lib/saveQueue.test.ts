@@ -4,7 +4,7 @@ const mockUpdateBlock = vi.fn()
 const mockGetPage = vi.fn()
 vi.mock('./api', () => ({
   updateBlock: (...args: unknown[]) => mockUpdateBlock(...args),
-  getPage: (...args: unknown[]) => mockGetPage(...args),
+  fetchPage: (...args: unknown[]) => mockGetPage(...args),
 }))
 const mockToastWarning = vi.fn()
 vi.mock('sonner', () => ({
@@ -21,10 +21,11 @@ import {
   replayStored,
   serializeField,
   setSaveQueueUser,
+  seedStoredEditsForTests,
+  storedEditsForTests,
 } from './saveQueue'
 
-const STORE = 'devotion:pending-edits:user-1'
-const stored = () => JSON.parse(localStorage.getItem(STORE) ?? '{}')
+const stored = () => storedEditsForTests('user-1') ?? {}
 const block = (properties: Record<string, unknown>) => ({ id: 'p1', properties })
 
 describe('serializeField', () => {
@@ -58,7 +59,7 @@ describe('saveQueue', () => {
     expect(stored()['p1:title'].value).toBe('New')
     resolve(block({ title: 'New' }))
     await done
-    expect(localStorage.getItem(STORE)).toBeNull()
+    expect(storedEditsForTests('user-1')).toBeNull()
     expect(getSaveSnapshot().state).toBe('saved')
   })
 
@@ -89,7 +90,7 @@ describe('saveQueue', () => {
     mockGetPage.mockResolvedValue(block({ content: [] }))
     window.dispatchEvent(new Event('online'))
     await vi.waitFor(() => expect(mockUpdateBlock).toHaveBeenCalledTimes(2))
-    await vi.waitFor(() => expect(localStorage.getItem(STORE)).toBeNull())
+    await vi.waitFor(() => expect(storedEditsForTests('user-1')).toBeNull())
   })
 
   it('a refusal for good becomes a kept version, not retried forever', async () => {
@@ -101,7 +102,7 @@ describe('saveQueue', () => {
     await flush('p1', 'content')
     expect(onRejected).toHaveBeenCalled()
     expect(getSaveSnapshot().state).toBe('error')
-    expect(localStorage.getItem(STORE)).toBeNull()
+    expect(storedEditsForTests('user-1')).toBeNull()
     expect(listKept()).toMatchObject([
       { kind: 'body', target: 'p1', value: [{ text: 'mine' }], code: 'NOT_FOUND' },
     ])
@@ -126,17 +127,14 @@ describe('saveQueue', () => {
     expect(getSaveSnapshot().state).toBe('retrying')
     await vi.runAllTimersAsync()
     expect(mockUpdateBlock).toHaveBeenCalledTimes(2)
-    expect(localStorage.getItem(STORE)).toBeNull()
+    expect(storedEditsForTests('user-1')).toBeNull()
     expect(listKept()).toEqual([])
   })
 
   it('lists what waits, including edits left by an earlier session', () => {
     setSaveQueueUser(null)
     mockGetPage.mockReturnValue(new Promise(() => {}))
-    localStorage.setItem(
-      STORE,
-      JSON.stringify({ 'p2:title': { blockId: 'p2', field: 'title', value: 'B', base: '""', at: 5 } }),
-    )
+    seedStoredEditsForTests('user-1', { 'p2:title': { blockId: 'p2', field: 'title', value: 'B', base: '""', at: 5 } })
     setSaveQueueUser('user-1')
     queueSave({ blockId: 'p1', field: 'content', value: [], base: '[]' })
     expect(listUnsentEdits().map((e) => `${e.blockId}:${e.field}`).sort()).toEqual([
@@ -146,21 +144,15 @@ describe('saveQueue', () => {
   })
 
   it('a stored edit whose page is gone is kept at replay', async () => {
-    localStorage.setItem(
-      STORE,
-      JSON.stringify({ 'p1:title': { blockId: 'p1', field: 'title', value: 'Mine', base: '"Old"', at: 1 } }),
-    )
+    seedStoredEditsForTests('user-1', { 'p1:title': { blockId: 'p1', field: 'title', value: 'Mine', base: '"Old"', at: 1 } })
     mockGetPage.mockRejectedValue(Object.assign(new Error('gone'), { status: 404, code: 'NOT_FOUND' }))
     await replayStored()
-    expect(localStorage.getItem(STORE)).toBeNull()
+    expect(storedEditsForTests('user-1')).toBeNull()
     expect(listKept()).toMatchObject([{ kind: 'title', value: 'Mine', code: 'NOT_FOUND' }])
   })
 
   it('a stored edit whose replay fails for now survives other saves', async () => {
-    localStorage.setItem(
-      STORE,
-      JSON.stringify({ 'p2:title': { blockId: 'p2', field: 'title', value: 'B', base: '""', at: 5 } }),
-    )
+    seedStoredEditsForTests('user-1', { 'p2:title': { blockId: 'p2', field: 'title', value: 'B', base: '""', at: 5 } })
     mockGetPage.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     await replayStored()
     mockUpdateBlock.mockResolvedValue(block({ title: 'A' }))
@@ -170,10 +162,7 @@ describe('saveQueue', () => {
   })
 
   it('replays a stored edit when the server still holds its base', async () => {
-    localStorage.setItem(
-      STORE,
-      JSON.stringify({ 'p1:title': { blockId: 'p1', field: 'title', value: 'New', base: '"Old"', at: 1 } }),
-    )
+    seedStoredEditsForTests('user-1', { 'p1:title': { blockId: 'p1', field: 'title', value: 'New', base: '"Old"', at: 1 } })
     mockUpdateBlock.mockResolvedValue(block({ title: 'New' }))
     await replayStored()
     await vi.runAllTimersAsync()
@@ -181,24 +170,21 @@ describe('saveQueue', () => {
   })
 
   it('never overwrites newer server content on replay; offers to restore instead', async () => {
-    localStorage.setItem(
-      STORE,
-      JSON.stringify({ 'p1:title': { blockId: 'p1', field: 'title', value: 'Mine', base: '"Old"', at: 1 } }),
-    )
+    seedStoredEditsForTests('user-1', { 'p1:title': { blockId: 'p1', field: 'title', value: 'Mine', base: '"Old"', at: 1 } })
     mockGetPage.mockResolvedValue(block({ title: 'Changed elsewhere' }))
     await replayStored()
     await vi.runAllTimersAsync()
     expect(mockUpdateBlock).not.toHaveBeenCalled()
     expect(mockToastWarning).toHaveBeenCalled()
-    expect(localStorage.getItem(STORE)).toBeNull()
+    expect(storedEditsForTests('user-1')).toBeNull()
     // Closing the notice does not lose it.
     expect(listKept()).toMatchObject([{ value: 'Mine', code: 'CONFLICT' }])
   })
 
   it('keeps one user’s unsaved edits away from another user', () => {
     queueSave({ blockId: 'p1', field: 'title', value: 'A', base: '"Old"' })
-    expect(localStorage.getItem('devotion:pending-edits:user-1')).not.toBeNull()
-    expect(localStorage.getItem('devotion:pending-edits:user-2')).toBeNull()
+    expect(storedEditsForTests('user-1')).not.toBeNull()
+    expect(storedEditsForTests('user-2')).toBeNull()
   })
 
   it('never sends a signed-out account’s edit once another account signs in', async () => {
@@ -222,6 +208,6 @@ describe('saveQueue', () => {
     await sending
     await vi.runAllTimersAsync()
     expect(mockUpdateBlock).toHaveBeenCalledTimes(1)
-    expect(localStorage.getItem('devotion:pending-edits:user-2')).toBeNull()
+    expect(storedEditsForTests('user-2')).toBeNull()
   })
 })

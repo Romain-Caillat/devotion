@@ -21,8 +21,8 @@ import {
 } from './api'
 import { resetReadableBlocks } from './readableBlocks'
 import { setSaveQueueUser } from './saveQueue'
-import { setLiveBodyUser } from './liveBody'
-import { setKeptUser } from './offline/kept'
+import { activateAccount, wipeAfterRefusedSession, wipeAfterSignOut } from './offline/vaultSession'
+import { setOfflineSession } from './offline/readCache'
 import { reloadTo } from './pageReload'
 import { forgetLastAccount, readLastAccount, rememberLastAccount } from './lastAccount'
 import { currentLanguage, setLanguage } from '@/i18n'
@@ -68,6 +68,26 @@ interface AuthContextValue extends AuthState {
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
+/** Resolves when `work` does, or after `ms` at the latest. */
+function withinMs(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([
+    work.then(() => undefined),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms)
+    }),
+  ]).finally(() => clearTimeout(timer))
+}
+
+/** platform/work-offline — the session was refused (401): what was read
+ *  on this device goes, what waits to be sent stays (not proof of a
+ *  revocation). The account is the one on screen, else the last one
+ *  known here (a refused start). */
+function wipeReadCacheOf(userId: string | null | undefined): void {
+  const id = userId ?? readLastAccount()?.id
+  if (id) void wipeAfterRefusedSession(id).catch(() => undefined)
+}
+
 const REDIRECT_EVENT = 'auth-redirect-to-login'
 const SESSION_CHANNEL = 'devotion-auth-session'
 
@@ -102,6 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (user: AuthUser | null, accessToken: string | null) => {
       accessTokenRef.current = accessToken
       if (user) rememberLastAccount(user)
+      setOfflineSession(false)
       setState({ user, status: user ? 'signed-in' : 'signed-out', error: null })
     },
     [],
@@ -109,13 +130,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Unsaved edits are kept per user; once signed in, replay whatever a
   // previous session on this browser could not deliver.
+  // platform/work-offline — while the tab runs on the last known account
+  // without the server, screens read the local vault only.
+  useEffect(() => {
+    setOfflineSession(state.status === 'offline')
+  }, [state.status])
+
   const userId = state.user?.id ?? null
   useEffect(() => {
-    // platform/work-offline — kept versions first: a replay refused for
-    // good lands there.
-    setKeptUser(userId)
-    setSaveQueueUser(userId)
-    setLiveBodyUser(userId)
+    // platform/work-offline — the account's vault opens, its local
+    // queues load from it, then they replay (see vaultSession.ts).
+    void activateAccount(userId)
     // What one account may read says nothing about the next one.
     resetReadableBlocks()
   }, [userId])
@@ -166,8 +191,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if ((err as { status?: number } | null)?.status !== 401) throw err
       }
       // platform/work-offline — an explicit sign-out leaves no account
-      // for an offline start to reopen.
-      forgetLastAccount()
+      // for an offline start to reopen, and nothing that was read
+      // (owner decision "déconnexion"): only what waits to be sent
+      // stays, for this account's next sign-in here. Bounded: a stuck
+      // storage must not hold the sign-out.
+      const leaving = userIdRef.current
+      await withinMs(
+        Promise.all([leaving ? wipeAfterSignOut(leaving) : null, forgetLastAccount()]),
+        2_000,
+      ).catch((err: unknown) => console.warn('[offline] read cache not wiped at sign-out', err))
       // The other tabs share the cookie that was just cleared.
       channelRef.current?.postMessage({ type: 'signed-out' })
       leaveAccount(opts.switchAccount ? '/login?switch=1' : '/login')
@@ -212,15 +244,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const enterOffline = useCallback(() => {
     const last = readLastAccount()
     if (!last) return
-    setState((s) =>
-      s.status !== 'restoring'
-        ? s
-        : {
-            user: { id: last.id, email: '', name: last.name, language: last.language },
-            status: 'offline',
-            error: null,
-          },
-    )
+    setState((s) => {
+      if (s.status !== 'restoring') return s
+      // Now, before the screens mount and read: from the vault only.
+      setOfflineSession(true)
+      return {
+        user: { id: last.id, email: '', name: last.name, language: last.language },
+        status: 'offline',
+        error: null,
+      }
+    })
   }, [])
 
   const refresh = useCallback(async (): Promise<string | null> => {
@@ -247,6 +280,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const status = (err as { status?: number } | null)?.status
       if (status === 401) {
         accessTokenRef.current = null
+        wipeReadCacheOf(userIdRef.current)
         setState({ user: null, status: 'signed-out', error: null })
         return null
       }
@@ -272,6 +306,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const onUnauthenticated = useCallback(() => {
     unlockSession.lockAll()
     accessTokenRef.current = null
+    wipeReadCacheOf(userIdRef.current)
     setState({ user: null, status: 'signed-out', error: null })
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event(REDIRECT_EVENT))

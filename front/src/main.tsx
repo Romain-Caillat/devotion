@@ -13,6 +13,7 @@ import { getDebugMode } from '@/lib/debugMode'
 import { installConsoleBuffer } from '@/lib/consoleBuffer'
 import { installAutoLock } from '@/lib/crypto/session'
 import { registerAppShell } from '@/lib/appShell'
+import { loadLastAccount } from '@/lib/lastAccount'
 
 initTheme()
 // platform/report-ui-feedback — keep recent console errors for debug
@@ -38,7 +39,12 @@ if (!rootEl) throw new Error('Root element #root not found in DOM')
 // platform/translate-the-interface — render once the detected language's
 // texts are loaded: no Suspense boundary, no flash of the wrong language.
 // If they fail to load, render anyway (keys beat a blank screen).
-await initI18n().catch((err: unknown) => console.error('i18n init failed', err))
+// platform/work-offline — the last account known here is read before the
+// first render: an offline start opens its shell (and its vault) at once.
+await Promise.all([
+  initI18n().catch((err: unknown) => console.error('i18n init failed', err)),
+  loadLastAccount().catch((err: unknown) => console.error('last account not read', err)),
+])
 
 createRoot(rootEl).render(
   <StrictMode>

@@ -5,7 +5,7 @@
  * - Edits are debounced per block + field, but the timer lives here,
  *   not in a component: leaving a page never cancels a pending save,
  *   and callers flush on unmount to send it right away.
- * - Every unsaved edit is mirrored in localStorage (per user, since a
+ * - Every unsaved edit is mirrored in the account's vault (per user, since a
  *   household shares a browser) until the server confirms it. Closing
  *   the tab fires a best-effort `keepalive` request; whatever did not
  *   make it is replayed at the next sign-in or when the network returns.
@@ -19,16 +19,17 @@
  */
 import { toast } from 'sonner'
 import { i18n } from '@/i18n'
-import { getPage, updateBlock } from './api'
+import { fetchPage, updateBlock } from './api'
 import type { Block } from './types'
 import { addKept, keepVersion, nameOf, removeKept, type KeptKind } from './offline/kept'
 import { classifyRefusal, refusalCode, refusalParams } from './offline/refusal'
 import { emitPendingChanged } from './offline/signal'
+import type { Vault } from './offline/store'
 
 export type SaveField = 'title' | 'content'
 export type SaveState = 'idle' | 'saving' | 'saved' | 'retrying' | 'error'
 
-interface PendingEdit {
+export interface PendingEdit {
   blockId: string
   field: SaveField
   value: unknown
@@ -103,39 +104,107 @@ function notify() {
   }
 }
 
-function storageKey(): string | null {
-  return userId ? `devotion:pending-edits:${userId}` : null
+// ----- the local copy: the account's outbox (platform/work-offline) -----
+
+/**
+ * One outbox record per page + field (`setTitle:<id>` / `setBody:<id>`),
+ * in the shape of the appendix's outbox format, so the writes lot reads
+ * them next to its own ops.
+ */
+export interface EditOutboxRecord {
+  seq: number
+  opId: string
+  at: string
+  kind: 'setTitle' | 'setBody'
+  target: string
+  payload: { value: unknown }
+  base: { title?: string; content?: string }
+  state: 'pending'
 }
 
-function readStored(): Record<Key, PendingEdit> {
-  const k = storageKey()
-  if (!k) return {}
-  try {
-    return JSON.parse(localStorage.getItem(k) ?? '{}') as Record<Key, PendingEdit>
-  } catch {
-    return {}
+const EDIT_KINDS = { title: 'setTitle', content: 'setBody' } as const
+
+export const outboxIdOf = (blockId: string, field: SaveField): string =>
+  `${EDIT_KINDS[field]}:${blockId}`
+
+export function editToRecord(edit: PendingEdit): EditOutboxRecord {
+  return {
+    seq: edit.at,
+    opId:
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${edit.at}-${Math.random().toString(36).slice(2)}`,
+    at: new Date(edit.at).toISOString(),
+    kind: EDIT_KINDS[edit.field],
+    target: edit.blockId,
+    payload: { value: edit.value },
+    base: { [edit.field]: edit.base },
+    state: 'pending',
   }
+}
+
+function recordToEdit(r: EditOutboxRecord): PendingEdit | null {
+  const field: SaveField | null = r.kind === 'setTitle' ? 'title' : r.kind === 'setBody' ? 'content' : null
+  if (!field || typeof r.target !== 'string') return null
+  return {
+    blockId: r.target,
+    field,
+    value: r.payload?.value,
+    base: r.base?.[field] ?? serializeField(field, undefined),
+    at: Date.parse(r.at) || r.seq || Date.now(),
+  }
+}
+
+/** Unconfirmed edits per account, in memory; the account's vault holds
+ *  the durable copy (written through, in order). */
+const storedByUser = new Map<string, Map<Key, PendingEdit>>()
+const vaults = new Map<string, Vault>()
+
+function readStored(): Record<Key, PendingEdit> {
+  return userId ? Object.fromEntries(storedByUser.get(userId) ?? []) : {}
+}
+
+/** Load an account's unsent titles and bodies from its vault (once per
+ *  sign-in, before `setSaveQueueUser`). */
+export async function hydrateSaveQueue(user: string, vault: Vault): Promise<void> {
+  const records = await vault.list<EditOutboxRecord>('outbox')
+  const map = new Map<Key, PendingEdit>()
+  for (const { value } of records) {
+    const edit = recordToEdit(value)
+    if (edit) map.set(keyOf(edit.blockId, edit.field), edit)
+  }
+  storedByUser.set(user, map)
+  vaults.set(user, vault)
+}
+
+function logWriteError(err: unknown) {
+  console.error('[offline] pending edit not stored', err)
 }
 
 /** Mirror every edit the server has not confirmed yet. Entries from an
  *  earlier session that are still waiting for replay are kept. */
 function persist() {
-  const k = storageKey()
-  if (!k) return
-  const stored = readStored()
-  for (const key of Object.keys(stored)) {
+  if (!userId) return
+  const before = storedByUser.get(userId) ?? new Map<Key, PendingEdit>()
+  const stored = new Map(before)
+  for (const key of stored.keys()) {
     if (!pending.has(key) && !inflight.has(key) && !awaitingReplay.has(key) && !heldForReplay.has(key)) {
-      delete stored[key]
+      stored.delete(key)
     }
   }
-  for (const { edit } of inflight.values()) stored[keyOf(edit.blockId, edit.field)] = edit
-  for (const [key, edit] of pending) stored[key] = edit
-  try {
-    if (Object.keys(stored).length === 0) localStorage.removeItem(k)
-    else localStorage.setItem(k, JSON.stringify(stored))
-  } catch {
-    // Quota exceeded or storage blocked: the in-memory queue still
-    // retries, only the survive-a-closed-tab guarantee is lost.
+  for (const { edit } of inflight.values()) stored.set(keyOf(edit.blockId, edit.field), edit)
+  for (const [key, edit] of pending) stored.set(key, edit)
+  storedByUser.set(userId, stored)
+  const vault = vaults.get(userId)
+  if (vault) {
+    for (const [key, edit] of stored) {
+      if (before.get(key) !== edit) {
+        void vault.put('outbox', outboxIdOf(edit.blockId, edit.field), editToRecord(edit)).catch(logWriteError)
+      }
+    }
+    for (const [key, edit] of before) {
+      if (!stored.has(key)) void vault.delete('outbox', outboxIdOf(edit.blockId, edit.field)).catch(logWriteError)
+    }
   }
   emitPendingChanged()
 }
@@ -315,7 +384,9 @@ export async function replayStored(): Promise<void> {
       awaitingReplay.add(key)
       heldForReplay.delete(key)
       try {
-        const block = await getPage(edit.blockId)
+        // The server's copy, never the offline one: comparing with a cached
+        // body would decide a conflict on stale data.
+        const block = await fetchPage(edit.blockId)
         const current = serializeField(edit.field, block.properties[edit.field])
         awaitingReplay.delete(key)
         if (current === serializeField(edit.field, edit.value)) {
@@ -379,7 +450,10 @@ export function setSaveQueueUser(id: string | null): void {
   if (id === userId) return
   if (userId !== null) forgetInMemory()
   userId = id
-  if (id) void replayStored()
+  if (!id) return
+  // Edits typed while the account's vault was opening get their copy now.
+  if (pending.size > 0 || inflight.size > 0) persist()
+  void replayStored()
 }
 
 function forgetInMemory() {
@@ -410,10 +484,23 @@ export function getSaveSnapshot(): SaveSnapshot {
   return snapshot
 }
 
+/** Test-only: the unconfirmed edits kept for `user`, or null. */
+export function storedEditsForTests(user: string): Record<string, PendingEdit> | null {
+  const map = storedByUser.get(user)
+  return map && map.size > 0 ? Object.fromEntries(map) : null
+}
+
+/** Test-only: edits an earlier session left for `user`. */
+export function seedStoredEditsForTests(user: string, edits: Record<string, PendingEdit>): void {
+  storedByUser.set(user, new Map(Object.entries(edits)))
+}
+
 /** Test-only: forget all state between tests. */
 export function resetSaveQueueForTests(): void {
   forgetInMemory()
   userId = null
+  storedByUser.clear()
+  vaults.clear()
   snapshot = { state: 'idle', lastSavedAt: null }
 }
 

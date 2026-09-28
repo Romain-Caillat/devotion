@@ -6,6 +6,7 @@ vi.mock('sonner', () => ({ toast: { warning: (...a: unknown[]) => mockWarning(..
 import {
   KEPT_LIFETIME_MS,
   addKept,
+  hydrateKept,
   keepRefusedCell,
   keptText,
   listKept,
@@ -14,6 +15,7 @@ import {
   setKeptUser,
   subscribeKept,
 } from './kept'
+import { memoryVault } from './store'
 
 const cell = { entryId: 'e1', entryTitle: 'Loyer', column: 'Montant', value: 820 }
 
@@ -33,12 +35,15 @@ describe('kept versions', () => {
     expect(listKept()).toHaveLength(1)
   })
 
-  it('expire after 30 days, and are dropped from storage then', () => {
+  it('expire after 30 days, and are dropped from storage then', async () => {
+    const vault = memoryVault()
+    await hydrateKept('user-1', vault)
     const now = Date.now()
     addKept({ kind: 'title', target: 'old', title: '', value: 'x', code: 'NOT_FOUND', at: now - KEPT_LIFETIME_MS - 1 })
     addKept({ kind: 'title', target: 'new', title: '', value: 'y', code: 'NOT_FOUND', at: now - 1000 })
     expect(listKept(now).map((v) => v.target)).toEqual(['new'])
-    expect(JSON.parse(localStorage.getItem('devotion:kept:user-1')!)).toHaveLength(1)
+    await Promise.resolve()
+    expect(await vault.list('kept')).toHaveLength(1)
   })
 
   it('a later refusal on the same cell replaces the earlier one', () => {

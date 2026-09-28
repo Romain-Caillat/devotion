@@ -8,9 +8,8 @@
  * decision "durée de vie") and is dropped when the list is read.
  *
  * Storage is hidden behind `listKept` / `addKept` / `removeKept` /
- * `subscribeKept`: for now one localStorage key per account
- * (`devotion:kept:<userId>`); step 2 moves it into the account's
- * encrypted local vault without touching callers.
+ * `subscribeKept`: an in-memory list per account, written through to
+ * the account's encrypted vault (`store.ts`, store `kept`).
  *
  * Invariant: a caller deletes its own copy of a change only once
  * `addKept` returned a record; if the kept version could not be
@@ -20,6 +19,7 @@ import { toast } from 'sonner'
 import { i18n } from '@/i18n'
 import { isProtected } from '../crypto/values'
 import { classifyRefusal, refusalCode, refusalParams } from './refusal'
+import type { Vault } from './store'
 
 export type KeptKind = 'title' | 'body' | 'cell'
 
@@ -50,35 +50,54 @@ export const KEPT_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000
 let keptUser: string | null = null
 let cache: KeptVersion[] | null = null
 const listeners = new Set<() => void>()
-
-function storageKey(): string | null {
-  return keptUser ? `devotion:kept:${keptUser}` : null
-}
+/** Kept versions per account, in memory; the account's vault holds
+ *  the durable copy (written through, in order). */
+const mirrors = new Map<string, KeptVersion[]>()
+const vaults = new Map<string, Vault>()
 
 function emit() {
   listeners.forEach((l) => l())
 }
 
 function read(): KeptVersion[] {
-  const k = storageKey()
-  if (!k) return []
-  try {
-    const raw = JSON.parse(localStorage.getItem(k) ?? '[]') as unknown
-    return Array.isArray(raw) ? (raw as KeptVersion[]) : []
-  } catch {
-    return []
-  }
+  return keptUser ? [...(mirrors.get(keptUser) ?? [])] : []
 }
 
 function write(list: KeptVersion[]): boolean {
-  const k = storageKey()
-  if (!k) return false
-  try {
-    if (list.length === 0) localStorage.removeItem(k)
-    else localStorage.setItem(k, JSON.stringify(list))
-    return true
-  } catch {
-    return false
+  if (!keptUser) return false
+  const before = new Map((mirrors.get(keptUser) ?? []).map((v) => [v.id, v]))
+  mirrors.set(keptUser, list)
+  const vault = vaults.get(keptUser)
+  if (vault) {
+    const after = new Set(list.map((v) => v.id))
+    for (const v of list) {
+      if (before.get(v.id) !== v) void vault.put('kept', v.id, v).catch(logWriteError)
+    }
+    for (const id of before.keys()) {
+      if (!after.has(id)) void vault.delete('kept', id).catch(logWriteError)
+    }
+  }
+  return true
+}
+
+function logWriteError(err: unknown) {
+  console.error('[offline] kept version not stored', err)
+}
+
+/** Load an account's kept versions from its vault (once per sign-in,
+ *  before `setKeptUser`); later changes are written through to it, in
+ *  order, so a kept version always lands before the queue deletes its
+ *  own copy. */
+export async function hydrateKept(userId: string, vault: Vault): Promise<void> {
+  const stored = await vault.list<KeptVersion>('kept')
+  mirrors.set(
+    userId,
+    stored.map((r) => r.value),
+  )
+  vaults.set(userId, vault)
+  if (userId === keptUser) {
+    cache = null
+    emit()
   }
 }
 
@@ -243,6 +262,8 @@ export function keptText(version: Pick<KeptVersion, 'kind' | 'value'>): string |
 export function resetKeptForTests(): void {
   keptUser = null
   cache = null
+  mirrors.clear()
+  vaults.clear()
   blockResolver = null
   listeners.clear()
   openListeners.clear()

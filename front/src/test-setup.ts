@@ -1,5 +1,8 @@
 import { afterEach } from 'vitest'
 import '@testing-library/jest-dom/vitest'
+// platform/work-offline — the local vault and the last-account record
+// live in IndexedDB; jsdom has none.
+import 'fake-indexeddb/auto'
 import { i18n, initI18n } from './i18n'
 
 // platform/translate-the-interface — tests run in English (the text

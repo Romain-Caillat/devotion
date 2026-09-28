@@ -115,6 +115,26 @@ describe('LiveSession — the editor and the server-held document', () => {
     expect(s.modes).toEqual(['live'])
   })
 
+  it('a page opened here once opens for editing offline, from its held copy', async () => {
+    const online = setup('opened yesterday')
+    online.session.start()
+    online.provider().sync()
+    await flushPromises()
+    online.session.destroy()
+    // The held copy is not an unsent change, and is never pushed back.
+    expect(readOfflineState('p1')).toBeNull()
+    expect(readOfflineState('p1', { includeHeld: true })).not.toBeNull()
+
+    const offline = setup('')
+    offline.session.start()
+    await vi.advanceTimersByTimeAsync(1_001)
+    expect(offline.attachedWith).toEqual(['opened yesterday'])
+    expect(offline.modes).toEqual(['live'])
+    offline.doc.getText('content').insert(0, 'more ')
+    // An edit made on it waits to be sent.
+    expect(readOfflineState('p1')).not.toBeNull()
+  })
+
   it('keeps offline edits locally, then stores them once reconnected', async () => {
     const s = setup('abc')
     s.session.start()

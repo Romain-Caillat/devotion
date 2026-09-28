@@ -1,6 +1,7 @@
 import { Client, cacheExchange, fetchExchange, subscriptionExchange } from 'urql'
 import { createClient as createWSClient } from 'graphql-ws'
 import { currentAccessToken, fetchWithRefreshOn401, waitForSession } from './api'
+import { vaultExchange } from './offline/vaultExchange'
 
 // Story 4.4 — guest share-token registry. `<GuestView>` calls
 // `setGuestToken(raw)` on mount so every GraphQL request (HTTP + WS)
@@ -78,6 +79,9 @@ export const graphqlClient = new Client({
     guestToken || deviceMode ? fetch(input, init) : fetchWithRefreshOn401(input, init),
   exchanges: [
     cacheExchange,
+    // platform/work-offline — reads kept for, and answered, offline.
+    // Guests and paired walls keep nothing on this device.
+    vaultExchange({ skip: () => !!guestToken || deviceMode }),
     fetchExchange,
     subscriptionExchange({
       forwardSubscription(request) {
