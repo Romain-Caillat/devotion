@@ -38,7 +38,8 @@ export function PageLinkElement(props: PlateElementProps<PageLinkElement>) {
     );
   }
 
-  const title = blockTitle(target, element.title || 'Untitled');
+  // The live title; an untitled page reads "Untitled" in the reader's language.
+  const title = blockTitle(target);
 
   return (
     <PlateElement {...props}>

@@ -87,7 +87,7 @@ function Tree({ nodes }: { nodes: ImportTreeNode[] }) {
         <li key={`${n.title}-${i}`}>
           <span className="text-sm">
             {n.kind === 'database' ? '▦ ' : ''}
-            {n.title}
+            {n.title || t('common:untitled')}
             {n.kind === 'database' && (
               <span className="text-muted-foreground"> · {t('count.entries', { count: n.rows })}</span>
             )}
@@ -239,7 +239,7 @@ export function ImportDataPanel() {
             return (
               <fieldset key={db.key} className="space-y-2 rounded border p-3">
                 <legend className="px-1 text-sm font-medium">
-                  {db.title} · {t('count.rows', { count: db.rows })}
+                  {db.title || t('common:untitled')} · {t('count.rows', { count: db.rows })}
                 </legend>
                 <label className="flex flex-wrap items-center gap-2 text-sm">
                   <span>{t('preview.titleColumn')}</span>

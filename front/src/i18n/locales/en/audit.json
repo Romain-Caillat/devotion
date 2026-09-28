@@ -57,8 +57,8 @@
     "hidden": "an item you cannot open"
   },
   "lock": {
-    "seconds": "{{n}} s",
-    "minutes": "{{n}} min",
+    "seconds": "{{n, number}} s",
+    "minutes": "{{n, number}} min",
     "tries_one": " after {{count, number}} failed attempt",
     "tries_other": " after {{count, number}} failed attempts",
     "from": " from {{address}}",

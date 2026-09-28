@@ -57,7 +57,7 @@
     "previewLast4": "Garder les 4 derniers caractères comme indice",
     "confirm": "Chiffrer et protéger",
     "confirmLower": "Rendre ordinaire",
-    "progress": "Chiffrement : {{done}} sur {{total, number}}…",
+    "progress": "Chiffrement : {{done, number}} sur {{total, number}}…",
     "done": "La colonne « {{name}} » est protégée.",
     "lowered": "La colonne « {{name}} » est redevenue ordinaire.",
     "failed": "La colonne n'a pas pu être protégée. Les valeurs déjà chiffrées le restent ; vous pouvez réessayer.",

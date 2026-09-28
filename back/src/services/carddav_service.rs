@@ -60,6 +60,7 @@ use crate::error::AppError;
 use crate::services::block_service;
 use crate::services::caldav_service::{escape_text, fold_line, title_of};
 use crate::services::collection_service;
+use crate::services::wording::{self, Language, Untitled};
 use crate::services::protected_value;
 use crate::services::permission_service::PermissionGraph;
 
@@ -103,6 +104,8 @@ pub struct AddressBook {
     /// URL segment: the database id.
     pub segment: String,
     pub display_name: String,
+    /// The reading account's language, for what nobody titled.
+    pub language: Language,
 }
 
 #[derive(Debug, Clone)]
@@ -174,11 +177,12 @@ pub fn columns_of(collection: &BlockRow) -> Option<Columns> {
     (!c.emails.is_empty() || !c.phones.is_empty()).then_some(c)
 }
 
-pub fn address_book_of(collection: &BlockRow) -> Option<AddressBook> {
+pub fn address_book_of(collection: &BlockRow, language: Language) -> Option<AddressBook> {
     let columns = columns_of(collection)?;
     Some(AddressBook {
         segment: collection.id.to_string(),
-        display_name: title_of(collection, "Untitled database"),
+        display_name: title_of(collection, wording::untitled(language, Untitled::Database)),
+        language,
         collection: collection.clone(),
         columns,
     })
@@ -197,7 +201,11 @@ pub async fn candidate_collections(pool: &PgPool) -> Result<Vec<BlockRow>, AppEr
 
 /// The address book a URL segment names, if the database exists, is
 /// alive and is a people database. Access is checked by the caller.
-pub async fn address_book_by_segment(pool: &PgPool, segment: &str) -> Result<Option<AddressBook>, AppError> {
+pub async fn address_book_by_segment(
+    pool: &PgPool,
+    segment: &str,
+    language: Language,
+) -> Result<Option<AddressBook>, AppError> {
     let Ok(id) = Uuid::parse_str(segment) else {
         return Ok(None);
     };
@@ -209,7 +217,7 @@ pub async fn address_book_by_segment(pool: &PgPool, segment: &str) -> Result<Opt
     if collection.block_type != devotion_shared::models::block::BlockType::Collection {
         return Ok(None);
     }
-    Ok(address_book_of(&collection))
+    Ok(address_book_of(&collection, language))
 }
 
 /// The database's entries (alive pages under it). The caller filters
@@ -325,7 +333,7 @@ fn ical_utc(t: DateTime<Utc>) -> String {
 /// The vCard of one entry.
 pub fn card_of(book: &AddressBook, entry: &BlockRow, version: VcardVersion) -> Card {
     let cols = &book.columns;
-    let title = title_of(entry, "Untitled");
+    let title = title_of(entry, wording::untitled(book.language, Untitled::Page));
     let v3 = version == VcardVersion::V3;
     let mut lines = vec![
         "BEGIN:VCARD".to_string(),
@@ -638,8 +646,23 @@ pub fn write_of(columns: &Columns, card: &ParsedCard) -> CardWrite {
         .or_else(|| non_empty(from_n))
         .or_else(|| card.emails.first().cloned())
         .or_else(|| card.phones.first().cloned())
-        .unwrap_or_else(|| "Untitled".to_string());
+        // Nothing names the contact: it stays untitled, and each reader
+        // sees "Untitled" in their own language.
+        .unwrap_or_default();
     CardWrite { title, values }
+}
+
+impl AddressBook {
+    /// The write a card asks for. A name that is only the untitled word
+    /// this book was served with is the phone echoing it back: the
+    /// contact stays untitled.
+    fn write_of(&self, card: &ParsedCard) -> CardWrite {
+        let mut w = write_of(&self.columns, card);
+        if w.title == wording::untitled(self.language, Untitled::Page) {
+            w.title.clear();
+        }
+        w
+    }
 }
 
 /// Create the contact `name` in `book`. The app's resource name and UID
@@ -651,7 +674,7 @@ pub async fn create_card(
     name: &str,
     card: &ParsedCard,
 ) -> Result<BlockRow, AppError> {
-    let w = write_of(&book.columns, card);
+    let w = book.write_of(card);
     let mut dav = Map::new();
     dav.insert("name".into(), Value::String(name.to_string()));
     if let Some(uid) = &card.uid {
@@ -670,7 +693,7 @@ pub async fn update_card(
     card: &ParsedCard,
     author: Uuid,
 ) -> Result<(), AppError> {
-    let mut w = write_of(&book.columns, card);
+    let mut w = book.write_of(card);
     // access/enforce-encryption-tiers — the phone only ever saw a
     // protected cell's preview (or nothing): writing that back would
     // replace the ciphertext. A protected cell is never written from here.

@@ -208,7 +208,7 @@ export function PageView({
         const t = blockTitle(p, '')
         setTitle(t)
         lastSavedTitle.current = t
-        if (t === 'Untitled' || t === '') {
+        if (t === '') {
           isNewPage.current = true
         }
         // Detect entry-vs-plain-page by fetching the parent block if any.
@@ -317,7 +317,7 @@ export function PageView({
         onPageCreated?.(moved)
         if (detail?.editor) {
           detail.editor.tf.insertNodes(
-            { type: 'page_link', pageId: moved.id, title: 'Untitled', children: [{ text: '' }] },
+            { type: 'page_link', pageId: moved.id, title: '', children: [{ text: '' }] },
             { select: true },
           )
         }

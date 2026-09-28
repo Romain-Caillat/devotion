@@ -558,3 +558,49 @@ async fn trashing_the_page_around_a_database_removes_its_calendar() {
     let (s, _, _) = dav(&app, "GET", &cal, Some(&auth), None, "").await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn what_nobody_titled_is_named_in_the_account_language() {
+    let Some(pool) = connect_pool("caldav").await else { return };
+    let app = router(pool.clone());
+    for (language, database, entry) in
+        [(None, "Base sans titre", "Sans titre"), (Some("en"), "Untitled database", "Untitled")]
+    {
+        let (user, email) = seed_user(&pool).await;
+        sqlx::query("UPDATE users SET language = $2 WHERE id = $1")
+            .bind(user)
+            .bind(language)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (collection, _) = seed_calendar(&pool, user, "").await;
+        let graph = PermissionGraph::build_from_db(&pool).await.unwrap();
+        let mut values = serde_json::Map::new();
+        values.insert("Due".into(), serde_json::json!("2026-05-02T00:00:00Z"));
+        collection_service::create_entry(&pool, collection, None, values, &graph).await.unwrap();
+        let password = mint_app_password(&app, &bearer_for(&pool, &email).await).await;
+        let auth = basic(&email, &password);
+
+        let (_, _, body) =
+            dav(&app, "PROPFIND", &format!("/dav/calendars/{user}/"), Some(&auth), Some("1"), PROPFIND_HOME)
+                .await;
+        assert!(body.contains(&format!("<d:displayname>{database}</d:displayname>")), "{body}");
+        let cal_href = hrefs(&body)
+            .into_iter()
+            .find(|h| h.contains(&collection.to_string()))
+            .expect("database listed as a calendar");
+        let (_, _, body) = dav(
+            &app,
+            "REPORT",
+            &cal_href,
+            Some(&auth),
+            Some("1"),
+            r#"<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+                 <d:prop><c:calendar-data/></d:prop>
+                 <c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"/></c:comp-filter></c:filter>
+               </c:calendar-query>"#,
+        )
+        .await;
+        assert!(body.contains(&format!("SUMMARY:{entry}&#13;")), "{body}");
+    }
+}

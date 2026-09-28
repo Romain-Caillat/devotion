@@ -46,6 +46,7 @@ use crate::services::app_password_service;
 use crate::services::auth::AuthState;
 use crate::services::caldav_service::{self, Calendar, Event};
 use crate::services::carddav_service::{self, AddressBook, Card, VcardVersion};
+use crate::services::wording;
 use crate::services::permission_service::PermissionGraphExt;
 use crate::services::throttle_service::{self, Surface};
 
@@ -145,7 +146,8 @@ async fn handle(
     throttle.throttle.record_success(Surface::AppPassword, username.as_deref());
     let user_id = caller.subject_id;
     let access = Access { caller, graph };
-    let ctx = Ctx { pool: &pool, access: &access, user_id, email };
+    let language = wording::account_language(&pool, user_id).await;
+    let ctx = Ctx { pool: &pool, access: &access, user_id, email, language };
 
     let path = req.uri().path().to_string();
     let depth = depth_of(&req);
@@ -273,6 +275,8 @@ struct Ctx<'a> {
     access: &'a Access,
     user_id: Uuid,
     email: String,
+    /// The account's language: what nobody titled is named in it.
+    language: wording::Language,
 }
 
 impl Ctx<'_> {
@@ -293,13 +297,13 @@ impl Ctx<'_> {
     async fn calendars(&self) -> Result<Vec<Calendar>, AppError> {
         let collections = caldav_service::candidate_collections(self.pool).await?;
         let readable = self.access.visible(collections, |c| c.id).await;
-        Ok(readable.iter().flat_map(caldav_service::calendars_of).collect())
+        Ok(readable.iter().flat_map(|c| caldav_service::calendars_of(c, self.language)).collect())
     }
 
     /// The calendar named by `segment`, if the caller may read it.
     async fn calendar(&self, segment: &str) -> Result<Calendar, AppError> {
         let not_found = || AppError::NotFound("Calendar not found".into());
-        let cal = caldav_service::calendar_by_segment(self.pool, segment).await?.ok_or_else(not_found)?;
+        let cal = caldav_service::calendar_by_segment(self.pool, segment, self.language).await?.ok_or_else(not_found)?;
         self.access.read(cal.collection.id).await.map_err(|_| not_found())?;
         Ok(cal)
     }
@@ -358,13 +362,13 @@ impl Ctx<'_> {
     async fn address_books(&self) -> Result<Vec<AddressBook>, AppError> {
         let collections = carddav_service::candidate_collections(self.pool).await?;
         let readable = self.access.visible(collections, |c| c.id).await;
-        Ok(readable.iter().filter_map(carddav_service::address_book_of).collect())
+        Ok(readable.iter().filter_map(|c| carddav_service::address_book_of(c, self.language)).collect())
     }
 
     /// The address book named by `segment`, if the caller may read it.
     async fn address_book(&self, segment: &str) -> Result<AddressBook, AppError> {
         let not_found = || AppError::NotFound("Address book not found".into());
-        let book = carddav_service::address_book_by_segment(self.pool, segment).await?.ok_or_else(not_found)?;
+        let book = carddav_service::address_book_by_segment(self.pool, segment, self.language).await?.ok_or_else(not_found)?;
         self.access.read(book.collection.id).await.map_err(|_| not_found())?;
         Ok(book)
     }

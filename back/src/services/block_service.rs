@@ -262,6 +262,9 @@ fn validate_type_constraints(obj: &PropMap, block: &BlockRow) -> Result<(), AppE
     Ok(())
 }
 
+/// Longest title a block may carry.
+pub const MAX_TITLE_CHARS: usize = 512;
+
 /// Shape/length checks for individual field values. The title length
 /// cap is our only "hard" rule here; array shape checks guard against
 /// accidentally persisting a scalar where the renderer expects a list.
@@ -270,12 +273,12 @@ fn validate_field_values(obj: &PropMap) -> Result<(), AppError> {
         let title_str = title
             .as_str()
             .ok_or_else(|| AppError::ValidationError("title must be a string".into()))?;
-        if title_str.chars().count() > 512 {
+        if title_str.chars().count() > MAX_TITLE_CHARS {
             return Err(AppError::refused(
                 "VALIDATION_ERROR_TITLE_TOO_LONG",
-                "Title exceeds 512 characters",
+                format!("Title exceeds {MAX_TITLE_CHARS} characters"),
             )
-            .with("max", 512));
+            .with("max", MAX_TITLE_CHARS));
         }
     }
     if let Some(rt) = obj.get("rich_text")
@@ -1141,14 +1144,13 @@ pub async fn duplicate_page(
         // name belongs to the original: two entries sharing it would
         // make one of them unreachable over CardDAV.
         obj.remove("dav");
-        // An untitled page's copy stays untitled; a titled one says it
-        // is a copy, in the language of the person copying it.
-        let new_title = match obj.get("title").and_then(|t| t.as_str()) {
-            Some(title) if !title.trim().is_empty() => {
-                format!("{title}{}", wording::page_copy_suffix(language))
-            }
-            _ => String::new(),
-        };
+        // The copy says it is one, in the language of the person
+        // copying it ("Sans titre (copie)" for an untitled page).
+        let new_title = wording::page_copy_title(
+            language,
+            obj.get("title").and_then(|t| t.as_str()),
+            MAX_TITLE_CHARS,
+        );
         obj.insert("title".to_string(), serde_json::Value::String(new_title));
     }
     // databases/embed-linked-views — the page's linked views are copied

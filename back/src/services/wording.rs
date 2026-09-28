@@ -30,6 +30,44 @@ pub async fn account_language(pool: &PgPool, user_id: Uuid) -> Language {
     }
 }
 
+/// What a reader with no interface of its own (a calendar or contacts
+/// app, an exported file) sees for a block nobody titled. The
+/// interface says the same in its own catalogs.
+pub fn untitled(lang: Language, kind: Untitled) -> &'static str {
+    match (lang, kind) {
+        (Language::Fr, Untitled::Page) => "Sans titre",
+        (Language::Fr, Untitled::Database) => "Base sans titre",
+        (Language::Fr, Untitled::Dashboard) => "Tableau de bord sans titre",
+        (Language::Fr, Untitled::View) => "Vue sans titre",
+        (Language::En, Untitled::Page) => "Untitled",
+        (Language::En, Untitled::Database) => "Untitled database",
+        (Language::En, Untitled::Dashboard) => "Untitled dashboard",
+        (Language::En, Untitled::View) => "Untitled view",
+    }
+}
+
+/// The kind of block an untitled fallback names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Untitled {
+    Page,
+    Database,
+    Dashboard,
+    View,
+}
+
+/// A duplicated page's title: the original's, or the untitled word,
+/// followed by the copy suffix, clipped to the title limit.
+pub fn page_copy_title(lang: Language, original: Option<&str>, max_chars: usize) -> String {
+    let base = original
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .unwrap_or(untitled(lang, Untitled::Page));
+    let suffix = page_copy_suffix(lang);
+    let keep = max_chars.saturating_sub(suffix.chars().count());
+    let clipped: String = base.chars().take(keep).collect();
+    format!("{}{suffix}", clipped.trim_end())
+}
+
 /// Appended to a duplicated page's title.
 pub fn page_copy_suffix(lang: Language) -> &'static str {
     match lang {
@@ -60,5 +98,25 @@ pub fn view_type_label(lang: Language, t: ViewType) -> &'static str {
         (Language::En, ViewType::Calendar) => "Calendar",
         (Language::En, ViewType::Gallery) => "Gallery",
         (Language::En, ViewType::Timeline) => "Timeline",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_untitled_page_copy_is_named_in_the_copier_language() {
+        assert_eq!(page_copy_title(Language::Fr, None, 512), "Sans titre (copie)");
+        assert_eq!(page_copy_title(Language::En, Some("  "), 512), "Untitled (Copy)");
+        assert_eq!(page_copy_title(Language::Fr, Some("Budget"), 512), "Budget (copie)");
+    }
+
+    #[test]
+    fn a_long_title_copy_still_fits_the_limit() {
+        let long = "a".repeat(512);
+        let copy = page_copy_title(Language::Fr, Some(&long), 512);
+        assert_eq!(copy.chars().count(), 512);
+        assert!(copy.ends_with(" (copie)"));
     }
 }

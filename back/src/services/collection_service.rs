@@ -692,7 +692,7 @@ fn validate_option_list(
 ///   `PropertyType::validate_value` — errors across multiple cells are
 ///   accumulated so the frontend gets one response with every bad field.
 /// - `title` is trimmed; `None` / empty / whitespace-only collapses to
-///   `"Untitled"` (matches `BlockType::Page::default_properties()`).
+///   `""` (matches `BlockType::Page::default_properties()`).
 /// - The `values` key is omitted from the persisted JSONB when the
 ///   canonical map ends up empty — bit-identical to a regular page with
 ///   no custom values, so downstream consumers that don't know about
@@ -2218,9 +2218,9 @@ mod tests {
     }
 
     /// Normalization contract for entry titles — `None` / whitespace-only
-    /// → "Untitled", matches BlockType::Page::default_properties().
+    /// → "", matches BlockType::Page::default_properties().
     #[test]
-    fn normalize_title_falls_back_to_untitled() {
+    fn normalize_title_collapses_blank_to_empty() {
         assert_eq!(normalize_title(None), "");
         assert_eq!(normalize_title(Some(String::new())), "");
         assert_eq!(normalize_title(Some("   ".to_string())), "");

@@ -1409,7 +1409,7 @@ async fn create_entry_default_title_when_empty() {
             .unwrap();
         assert_eq!(response.status(), StatusCode::CREATED);
         let json = read_json(response).await;
-        assert_eq!(json["data"]["properties"]["title"], "Untitled");
+        assert_eq!(json["data"]["properties"]["title"], "");
     }
 }
 

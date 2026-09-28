@@ -114,6 +114,6 @@ export async function commitEntryTitle(
   entryId: string,
   title: string,
 ): Promise<Block> {
-  const trimmed = title.trim() || 'Untitled'
-  return updateBlock(entryId, { title: trimmed })
+  // Blank stays blank: each reader's interface says "Untitled".
+  return updateBlock(entryId, { title: title.trim() })
 }

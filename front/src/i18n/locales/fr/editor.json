@@ -231,9 +231,9 @@
     "edit": "Modifier le commentaire",
     "delete": "Supprimer le commentaire",
     "replyPlaceholder": "Répondre…",
-    "ageMinutes": "{{n}} min",
-    "ageHours": "{{n}} h",
-    "ageDays": "{{n}} j"
+    "ageMinutes": "{{n, number}} min",
+    "ageHours": "{{n, number}} h",
+    "ageDays": "{{n, number}} j"
   },
   "suggestion": {
     "lineBreaks": "sauts de ligne",

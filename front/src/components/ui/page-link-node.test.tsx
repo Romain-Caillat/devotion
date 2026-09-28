@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getBlocksByIds } from '@/lib/api'
 import { resetReadableBlocks } from '@/lib/readableBlocks'
+import { i18n } from '@/i18n'
 import { PageLinkElement } from './page-link-node'
 import { MentionElement } from './mention-node'
 
@@ -67,6 +68,20 @@ describe('links to other pages (access/hide-inaccessible-objects)', () => {
     pageLink('page-ok', 'Stale title')
     await waitFor(() => expect(screen.getByText('Current title')).toBeInTheDocument())
     expect(screen.queryByText('Stale title')).not.toBeInTheDocument()
+  })
+
+  it('a link to an untitled page says so in the reader language, never its stored title', async () => {
+    await i18n.changeLanguage('fr')
+    try {
+      vi.mocked(getBlocksByIds).mockImplementation(async () => [
+        { ...readable, id: 'page-blank', properties: { title: '' } } as never,
+      ])
+      pageLink('page-blank', 'Untitled')
+      await waitFor(() => expect(screen.getByText('Sans titre')).toBeInTheDocument())
+      expect(screen.queryByText('Untitled')).not.toBeInTheDocument()
+    } finally {
+      await i18n.changeLanguage('en')
+    }
   })
 
   it('a page link to an unreadable page renders nothing, not even its stored title', async () => {

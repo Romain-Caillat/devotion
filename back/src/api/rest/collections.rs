@@ -472,7 +472,7 @@ pub async fn set_property_protection(
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CreateEntryBody {
     /// Optional title. `None` / empty / whitespace-only collapses to
-    /// "Untitled" on the server — matches the default for plain pages.
+    /// an empty title — matches the default for plain pages.
     #[serde(default)]
     pub title: Option<String>,
     /// Optional per-property values keyed by property name (case-

@@ -62,7 +62,8 @@ export function MentionElement(
       </PlateElement>
     );
   }
-  const label = blockTitle(target, element.value || 'Untitled');
+  // The live title; an untitled page reads "Untitled" in the reader's language.
+  const label = blockTitle(target);
 
   const handleClick = (e: React.MouseEvent) => {
     if (readOnly) {
