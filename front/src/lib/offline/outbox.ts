@@ -34,6 +34,7 @@ import { isEnvelope } from '../crypto/values'
 import { onServerBack } from './connectivity'
 import { addKept, keepVersion, nameOf, type NewKeptVersion } from './kept'
 import { classifyRefusal, refusalCode, refusalParams } from './refusal'
+import { setQueuedOpsSource } from './overlay'
 import { emitPendingChanged } from './signal'
 import type { Vault } from './store'
 
@@ -611,6 +612,8 @@ export function onOpsSent(listener: (ops: OutboxOp[]) => void): () => void {
   sentListeners.add(listener)
   return () => sentListeners.delete(listener)
 }
+
+setQueuedOpsSource(pendingOps)
 
 export function subscribeOutbox(listener: () => void): () => void {
   listeners.add(listener)

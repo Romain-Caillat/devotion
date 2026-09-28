@@ -31,6 +31,7 @@ import { classifyRefusal, refusalCode, refusalParams } from './offline/refusal'
 import { emitPendingChanged } from './offline/signal'
 import type { Vault } from './offline/store'
 import { awaitsCreate, onCreateSent } from './offline/outbox'
+import { setPendingTitleSource } from './offline/overlay'
 
 export type SaveField = 'title' | 'content'
 export type SaveState = 'idle' | 'saving' | 'saved' | 'retrying' | 'error'
@@ -556,6 +557,13 @@ export function resetSaveQueueForTests(): void {
   vaults.clear()
   snapshot = { state: 'idle', lastSavedAt: null }
 }
+
+// Reads answered from the vault show the titles still waiting here.
+setPendingTitleSource((id) => {
+  const key = keyOf(id, 'title')
+  const edit = pending.get(key) ?? inflight.get(key)?.edit ?? (userId ? storedByUser.get(userId)?.get(key) : undefined)
+  return edit && typeof edit.value === 'string' ? edit.value : undefined
+})
 
 // A page created on this device reached the server: what waited for it goes now.
 onCreateSent((id) => {
