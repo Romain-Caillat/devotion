@@ -75,7 +75,12 @@
     "kind": {
       "title": "Title",
       "body": "Page text",
-      "cell": "Column “{{column}}”"
+      "cell": "Column “{{column}}”",
+      "createEntry": "Entry created",
+      "setCells_one": "Cell “{{columns}}”",
+      "setCells_other": "Cells “{{columns}}”",
+      "trash": "Moved to trash",
+      "createPage": "Page created"
     },
     "pending": {
       "button_one": "{{count}} change waiting",
