@@ -378,9 +378,16 @@ describe('offline start (platform/work-offline)', () => {
     expect(lastState?.isAuthenticating).toBe(true)
   })
 
-  it('a restarting server (502) is not offline: the spinner stays', async () => {
+  it('a server unreachable behind its gateway (502) opens the last account offline', async () => {
     await rememberAccount()
     refreshRequestMock.mockRejectedValue(Object.assign(new Error('Bad Gateway'), { status: 502 }))
+    renderProvider()
+    await waitFor(() => expect(lastState?.status).toBe('offline'))
+  })
+
+  it('a 500 is not offline: the spinner stays', async () => {
+    await rememberAccount()
+    refreshRequestMock.mockRejectedValue(Object.assign(new Error('Internal'), { status: 500 }))
     renderProvider()
     await waitFor(() => expect(refreshRequestMock.mock.calls.length).toBeGreaterThan(2))
     expect(lastState?.status).toBe('restoring')

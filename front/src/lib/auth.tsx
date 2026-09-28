@@ -284,10 +284,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setState({ user: null, status: 'signed-out', error: null })
         return null
       }
-      // platform/work-offline — no answer at all (the request never got
-      // a response): the network is down, not the server restarting.
-      // A start still waiting opens the last known account meanwhile.
-      if (status === undefined) enterOffline()
+      // platform/work-offline — no answer at all (the network is down),
+      // or a gateway saying the server behind it is unreachable: a start
+      // still waiting opens the last known account meanwhile, and the
+      // retry loop keeps asking behind it.
+      if (status === undefined || status === 502 || status === 503 || status === 504) enterOffline()
       throw err
     }
   }, [setSession, leaveAccount, enterOffline])
