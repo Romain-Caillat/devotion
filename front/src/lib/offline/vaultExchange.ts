@@ -26,7 +26,6 @@ import {
   keepAnswer,
   keptAnswer,
   requestKey,
-  servingFromVault,
 } from './readCache'
 
 /** Reads of what a person opens: pages, databases and their views. */
@@ -91,9 +90,10 @@ export function vaultExchange(opts: { skip: () => boolean }): Exchange {
         mergeMap((op) => {
           const name = op.kind === 'query' ? operationName(op) : null
           const kept = !!name && KEPT_OPERATIONS.has(name) && !opts.skip()
-          // An offline session has no server to ask; a network known to
-          // be down is not worth the wait either.
-          const local = kept && (isOfflineSession() || servingFromVault())
+          // An offline session has no server to ask (the request gate is
+          // closed). Otherwise the server is asked, and its silence is
+          // answered from the vault below.
+          const local = kept && isOfflineSession()
           return fromValue({ op, kept, local })
         }),
         share,

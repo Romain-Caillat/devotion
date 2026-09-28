@@ -29,6 +29,7 @@ import {
   storeHeldState,
   storeOfflineState,
 } from '@/lib/liveBody'
+import { servingFromVault } from '@/lib/offline/readCache'
 
 export type LiveMode = 'connecting' | 'live' | 'fallback'
 
@@ -199,9 +200,11 @@ export class LiveSession {
   private async onTimeout() {
     this.timer = null
     if (this.attached || this.destroyed) return
-    // No server: a copy held from an earlier visit (or one waiting to
-    // be sent) opens the page for editing offline.
-    const copy = readOfflineState(this.opts.pageId, { includeHeld: true })
+    // No server at all: a copy held from an earlier visit (or one
+    // waiting to be sent) opens the page for editing offline. Online
+    // with a slow or blocked socket, a held copy may be days old: the
+    // fresh body over REST is the better read (fallback).
+    const copy = readOfflineState(this.opts.pageId, { includeHeld: servingFromVault() })
     if (copy) {
       Y.applyUpdate(this.opts.doc, copy, OFFLINE_COPY)
       await this.attach()

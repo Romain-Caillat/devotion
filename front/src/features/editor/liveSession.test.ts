@@ -8,6 +8,7 @@ vi.mock('@/lib/api', () => ({
 
 import { LiveSession, type LiveMode, type ProviderCallbacks } from './liveSession'
 import { readOfflineState, resetLiveBodyForTests, setLiveBodyUser, storeOfflineState } from '@/lib/liveBody'
+import { setOfflineSession } from '@/lib/offline/readCache'
 
 /** A socket we drive by hand; `server` plays the reference copy. */
 class FakeProvider {
@@ -125,14 +126,32 @@ describe('LiveSession — the editor and the server-held document', () => {
     expect(readOfflineState('p1')).toBeNull()
     expect(readOfflineState('p1', { includeHeld: true })).not.toBeNull()
 
-    const offline = setup('')
-    offline.session.start()
+    setOfflineSession(true)
+    try {
+      const offline = setup('')
+      offline.session.start()
+      await vi.advanceTimersByTimeAsync(1_001)
+      expect(offline.attachedWith).toEqual(['opened yesterday'])
+      expect(offline.modes).toEqual(['live'])
+      offline.doc.getText('content').insert(0, 'more ')
+      // An edit made on it waits to be sent.
+      expect(readOfflineState('p1')).not.toBeNull()
+    } finally {
+      setOfflineSession(false)
+    }
+  })
+
+  it('online with a socket that never gets through, a held copy is not used (fresh body instead)', async () => {
+    const online = setup('opened yesterday')
+    online.session.start()
+    online.provider().sync()
+    await flushPromises()
+    online.session.destroy()
+    const s = setup('')
+    s.session.start()
     await vi.advanceTimersByTimeAsync(1_001)
-    expect(offline.attachedWith).toEqual(['opened yesterday'])
-    expect(offline.modes).toEqual(['live'])
-    offline.doc.getText('content').insert(0, 'more ')
-    // An edit made on it waits to be sent.
-    expect(readOfflineState('p1')).not.toBeNull()
+    expect(s.attach).not.toHaveBeenCalled()
+    expect(s.modes).toEqual(['fallback'])
   })
 
   it('keeps offline edits locally, then stores them once reconnected', async () => {

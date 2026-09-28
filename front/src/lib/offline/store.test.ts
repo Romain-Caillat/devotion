@@ -1,5 +1,9 @@
 import 'fake-indexeddb/auto'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('sonner', () => ({ toast: { warning: vi.fn() } }))
+
+import { hydrateKept, keepRefusedCell, resetKeptForTests, setKeptUser } from './kept'
 import {
   forgetAccountOnDevice,
   memoryVault,
@@ -40,7 +44,10 @@ async function rawDump(userId: string): Promise<string> {
   return parts.join('\n')
 }
 
-afterEach(() => resetStoreForTests())
+afterEach(() => {
+  resetStoreForTests()
+  resetKeptForTests()
+})
 
 describe('vault (IndexedDB)', () => {
   it('seals every value: the raw database holds no clear record', async () => {
@@ -51,13 +58,27 @@ describe('vault (IndexedDB)', () => {
       block: { id: 'entry-1', properties: { title: 'ordinary-sentinel-title', values: { pin: envelope } } },
     })
     await vault.put('outbox', 'setTitle:p1', { payload: { value: 'queued-sentinel' } })
+    // A Secret cell refused for good, kept the way the cell editors keep
+    // it: they commit the sealed envelope (no preview), never clear text.
+    await hydrateKept(user, vault)
+    setKeptUser(user)
+    expect(
+      keepRefusedCell(Object.assign(new Error('gone'), { status: 404, code: 'NOT_FOUND' }), {
+        entryId: 'entry-1',
+        entryTitle: 'kept-entry-sentinel',
+        column: 'PIN',
+        value: { ...envelope, ct: 'a2VwdC1jaXBoZXI=' },
+      }),
+    ).toBe(true)
+    await vi.waitFor(async () => expect(await vault.list('kept')).toHaveLength(1))
     const raw = await rawDump(user)
     expect(raw).not.toContain('ordinary-sentinel-title')
     expect(raw).not.toContain('queued-sentinel')
-    // The Secret cell's clear value never reaches any store, and even
-    // its envelope is sealed once more.
-    expect(raw).not.toContain('1234-secret-clear')
+    expect(raw).not.toContain('kept-entry-sentinel')
+    // A protected envelope is stored as received, and sealed once more:
+    // not even its ciphertext shows in the raw database.
     expect(raw).not.toContain('Y2lwaGVy')
+    expect(raw).not.toContain('a2VwdC1jaXBoZXI=')
     expect(await vault.get('blocks', 'entry-1')).toEqual({
       block: { id: 'entry-1', properties: { title: 'ordinary-sentinel-title', values: { pin: envelope } } },
     })
