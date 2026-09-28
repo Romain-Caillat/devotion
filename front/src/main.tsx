@@ -12,6 +12,7 @@ import { initTheme } from '@/lib/theme'
 import { getDebugMode } from '@/lib/debugMode'
 import { installConsoleBuffer } from '@/lib/consoleBuffer'
 import { installAutoLock } from '@/lib/crypto/session'
+import { registerAppShell } from '@/lib/appShell'
 
 initTheme()
 // platform/report-ui-feedback — keep recent console errors for debug
@@ -59,3 +60,7 @@ createRoot(rootEl).render(
     </ErrorBoundary>
   </StrictMode>,
 )
+
+// platform/work-offline — keep the built app on this browser so it
+// starts without network (web build only).
+registerAppShell()

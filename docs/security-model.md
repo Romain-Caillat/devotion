@@ -233,6 +233,8 @@ The admin (master) can:
 
 **Mitigation:** Accepted trade-off for Secret fields (server reachable over NetBird only). Put the most sensitive values at the YubiKey level. After a suspected compromise, rotate `K_secret` from the installed app.
 
+**Offline app shell:** the web app is kept by a service worker so it starts without network, so a trapped page it kept would outlive the server's repair (it updates only when a new version is published and the page accepts it). After a server compromise, clearing each browser's site data (cache and service worker) is part of the procedure.
+
 ### Scenario: Phone stolen (unlocked)
 
 **Attacker gains:** Ordinary data; Secret fields only if a Secret session is open (at most 15 minutes, closed when the screen sleeps) or if biometrics are bypassed; refresh token in keychain

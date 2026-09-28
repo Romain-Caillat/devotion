@@ -37,6 +37,7 @@ vi.mock('./pageReload', () => ({ reloadTo: (to: string) => reloadToMock(to) }))
 import { AuthProvider, useAuth } from './auth'
 import { i18n } from '@/i18n'
 import { LANGUAGE_STORAGE_KEY } from '@/i18n/config'
+import { LAST_ACCOUNT_KEY } from './lastAccount'
 
 function session(id: string) {
   return {
@@ -67,6 +68,7 @@ beforeEach(() => {
   reloadToMock.mockReset()
   registerAuthBridgeMock.mockReset()
   lastState = null
+  localStorage.removeItem(LAST_ACCOUNT_KEY)
 })
 
 function renderProvider() {
@@ -288,5 +290,116 @@ describe('account language (polish-errors-lang)', () => {
     renderProvider()
     await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('user:u-none@example.com'))
     expect(i18n.language).toBe('en')
+  })
+})
+
+describe('offline start (platform/work-offline)', () => {
+  const offlineError = () => new TypeError('Failed to fetch')
+  function rememberAccount() {
+    localStorage.setItem(
+      LAST_ACCOUNT_KEY,
+      JSON.stringify({ id: 'u-9', name: 'Lina', language: null }),
+    )
+  }
+
+  it('remembers the signed-in account on this device, without any token', async () => {
+    refreshRequestMock.mockResolvedValueOnce({
+      ...session('u-9'),
+      user: { id: 'u-9', email: 'lina@example.com', name: 'Lina', language: 'fr' },
+    })
+    renderProvider()
+    await waitFor(() => expect(lastState?.status).toBe('signed-in'))
+    const stored = localStorage.getItem(LAST_ACCOUNT_KEY)!
+    expect(JSON.parse(stored)).toEqual({ id: 'u-9', name: 'Lina', language: 'fr' })
+    expect(stored).not.toContain('access-u-9')
+    expect(stored).not.toContain('refresh-u-9')
+  })
+
+  it('without network, opens the last account instead of waiting, then signs out on a 401', async () => {
+    rememberAccount()
+    let online = false
+    refreshRequestMock.mockImplementation(() =>
+      online
+        ? Promise.reject(Object.assign(new Error('expired'), { status: 401 }))
+        : Promise.reject(offlineError()),
+    )
+    renderProvider()
+    await waitFor(() => expect(lastState?.status).toBe('offline'))
+    expect(lastState?.isAuthenticating).toBe(false)
+    expect(lastState?.isAuthenticated).toBe(true)
+    expect(lastState?.user).toMatchObject({ id: 'u-9', name: 'Lina' })
+    expect(bridge!.getAccessToken()).toBeNull()
+
+    online = true
+    await waitFor(() => expect(lastState?.status).toBe('signed-out'))
+    expect(lastState?.user).toBeNull()
+  })
+
+  it('when the network comes back, the refresh turns the offline shell into the session', async () => {
+    rememberAccount()
+    refreshRequestMock
+      .mockRejectedValueOnce(offlineError())
+      .mockResolvedValueOnce({
+        ...session('u-9'),
+        user: { id: 'u-9', email: 'lina@example.com', name: 'Lina' },
+      })
+    const seen: string[] = []
+    render(
+      <AuthProvider>
+        <Probe onState={(s) => seen.push(s.status)} />
+      </AuthProvider>,
+    )
+    await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('user:lina@example.com'))
+    expect(seen).toContain('offline')
+    expect(seen).not.toContain('signed-out')
+    expect(bridge!.getAccessToken()).toBe('access-u-9')
+  })
+
+  it('a browser that knows it is offline opens the shell before any refresh fails', async () => {
+    rememberAccount()
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      refreshRequestMock.mockReturnValue(new Promise(() => {}))
+      renderProvider()
+      await waitFor(() => expect(lastState?.status).toBe('offline'))
+    } finally {
+      onLine.mockRestore()
+    }
+  })
+
+  it('without a known account, keeps waiting for the server', async () => {
+    refreshRequestMock.mockRejectedValue(offlineError())
+    renderProvider()
+    await waitFor(() => expect(refreshRequestMock.mock.calls.length).toBeGreaterThan(2))
+    expect(lastState?.status).toBe('restoring')
+    expect(lastState?.isAuthenticating).toBe(true)
+  })
+
+  it('a restarting server (502) is not offline: the spinner stays', async () => {
+    rememberAccount()
+    refreshRequestMock.mockRejectedValue(Object.assign(new Error('Bad Gateway'), { status: 502 }))
+    renderProvider()
+    await waitFor(() => expect(refreshRequestMock.mock.calls.length).toBeGreaterThan(2))
+    expect(lastState?.status).toBe('restoring')
+  })
+
+  it('an explicit sign-out forgets the account', async () => {
+    refreshRequestMock.mockResolvedValueOnce(session('u-9'))
+    logoutRequestMock.mockResolvedValueOnce(undefined)
+    renderProvider()
+    await waitFor(() => expect(lastState?.isAuthenticated).toBe(true))
+    expect(localStorage.getItem(LAST_ACCOUNT_KEY)).not.toBeNull()
+    await act(async () => {
+      await lastState!.logout()
+    })
+    expect(localStorage.getItem(LAST_ACCOUNT_KEY)).toBeNull()
+  })
+
+  it('a session that expired (401) keeps the account for the next offline start', async () => {
+    rememberAccount()
+    refreshRequestMock.mockRejectedValueOnce(Object.assign(new Error('expired'), { status: 401 }))
+    renderProvider()
+    await waitFor(() => expect(lastState?.status).toBe('signed-out'))
+    expect(localStorage.getItem(LAST_ACCOUNT_KEY)).not.toBeNull()
   })
 })

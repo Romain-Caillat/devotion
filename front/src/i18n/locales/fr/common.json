@@ -59,5 +59,9 @@
     "blue": "Bleu",
     "purple": "Violet",
     "pink": "Rose"
+  },
+  "appUpdate": {
+    "available": "Nouvelle version disponible",
+    "reload": "Recharger"
   }
 }
