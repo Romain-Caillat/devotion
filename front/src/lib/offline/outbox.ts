@@ -510,8 +510,14 @@ function records(op: OutboxOp, code: string, params?: Record<string, unknown>): 
       return cells
     case 'setTitle':
       return [{ ...common, kind: 'title', value: op.payload.title ?? '' }]
-    case 'createEntry':
-      return [{ ...common, kind: 'title', value: op.payload.title ?? '' }, ...cells]
+    case 'createEntry': {
+      // One entry to re-create: its versions say where, and share the opId.
+      const from = { origin: 'createEntry' as const, ...(op.parent ? { parent: op.parent } : {}) }
+      return [
+        { ...common, ...from, kind: 'title', value: op.payload.title ?? '' },
+        ...cells.map((c) => ({ ...c, ...from })),
+      ]
+    }
     case 'createPage':
     case 'trash':
       return [{ ...common, kind: 'title', value: labelOf(op) }]

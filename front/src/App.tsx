@@ -19,10 +19,12 @@ import {
   createDatabase,
   createGlobalView,
   duplicatePage,
+  getBlocksByIds,
   listPageTree,
   movePage,
 } from '@/lib/api'
 import { createPageIn, trashBlock } from '@/features/offline/writes'
+import { onPageCreatedElsewhere } from '@/features/offline/events'
 import { blockRoutePath, findHomeDashboard, type Block } from '@/lib/types'
 import { blockKind, blockTitle } from '@/lib/utils'
 import { rememberCollections } from '@/lib/offline/policy'
@@ -340,6 +342,10 @@ function Layout() {
     })
   }, [])
 
+  // platform/work-offline — a page re-created from "À récupérer" is
+  // listed at once, like the shell's own creates.
+  useEffect(() => onPageCreatedElsewhere(handlePageCreated), [handlePageCreated])
+
   const handleMovePage = useCallback(
     async (id: string, parentId: string | null, sortOrder: number) => {
       // Collections cannot be re-parented / re-ordered via drag today —
@@ -487,6 +493,54 @@ function Layout() {
     params['*'] === undefined ||
     (homeDashboard !== undefined && activePageId === homeDashboard.id)
 
+  const pagesRef = useRef(pages)
+  useEffect(() => {
+    pagesRef.current = pages
+  }, [pages])
+  const toCheck = useRef(new Set<string>())
+  const checkTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (checkTimer.current) clearTimeout(checkTimer.current)
+    },
+    [],
+  )
+  const checkTreePagesSoon = useCallback((id: string) => {
+    toCheck.current.add(id)
+    if (checkTimer.current) return
+    checkTimer.current = setTimeout(() => {
+      checkTimer.current = null
+      const ids = [...toCheck.current].slice(0, 200)
+      toCheck.current.clear()
+      void getBlocksByIds(ids)
+        .then((found) => {
+          const byId = new Map(found.map((b) => [b.id, b]))
+          setPages((prev) => {
+            const gone = new Set(ids.filter((id) => !byId.has(id)))
+            // Descendants follow a trashed page (the trash cascades).
+            for (;;) {
+              const before = gone.size
+              for (const p of prev) if (p.parentId && gone.has(p.parentId)) gone.add(p.id)
+              if (gone.size === before) break
+            }
+            let changed = gone.size > 0
+            const next = prev
+              .filter((p) => !gone.has(p.id))
+              .map((p) => {
+                const fresh = byId.get(p.id)
+                if (!fresh || fresh.version === p.version) return p
+                changed = true
+                return { ...p, ...fresh }
+              })
+            return changed ? next : prev
+          })
+        })
+        .catch(() => {
+          /* the next tree load catches up */
+        })
+    }, 500)
+  }, [])
+
   // Subscribe to real-time block changes via GraphQL subscription.
   // We only refresh the sidebar on structural changes (INSERT = new page,
   // DELETE = soft-delete to trash). Content UPDATEs fire on every keystroke
@@ -498,7 +552,7 @@ function Layout() {
   // by eventual consistency otherwise. A follow-up could add a dedicated
   // "structural change" NOTIFY event to cover that case cleanly.
   const handleBlockChange = useCallback(
-    (event: { eventType: string; blockType: string }) => {
+    (event: { id: string; eventType: string; blockType: string }) => {
       // The sidebar tree shows pages, collections, AND dashboards
       // (Story 3.1) — all three count as structural changes for the
       // refresh.
@@ -511,9 +565,16 @@ function Layout() {
         return
       if (event.eventType === 'INSERT' || event.eventType === 'DELETE') {
         refreshPagesSoon()
+        return
+      }
+      // A move to the trash is an UPDATE (the row stays, not alive):
+      // a page of the tree that changed is checked, and leaves the tree
+      // when the server no longer returns it (trashed, or out of reach).
+      if (event.eventType === 'UPDATE' && pagesRef.current.some((p) => p.id === event.id)) {
+        checkTreePagesSoon(event.id)
       }
     },
-    [refreshPagesSoon],
+    [refreshPagesSoon, checkTreePagesSoon],
   )
   useBlockChangeSubscription(handleBlockChange)
 

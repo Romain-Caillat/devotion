@@ -529,6 +529,14 @@ function forgetInMemory() {
   emitPendingChanged()
 }
 
+/** The person dealt with the refused edit (re-created or abandoned
+ *  it): the page no longer says "not saved". */
+export function acknowledgeRejected(): void {
+  if (!rejected) return
+  rejected = false
+  notify()
+}
+
 export function subscribeSaveState(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)

@@ -104,7 +104,8 @@
       "reason": {
         "notFound": "Not found or no longer accessible",
         "conflict": "The page changed elsewhere in the meantime",
-        "other": "Refused by the server"
+        "other": "Refused by the server",
+        "superseded": "Replaced by your version sent later: this is the one it overwrote"
       },
       "protected": "Protected value: it cannot be copied from here.",
       "emptyValue": "(empty)",
@@ -117,7 +118,10 @@
       "recreateFailed": "The page could not be created. Try again when the server answers.",
       "openEntry": "Open the entry",
       "entryGone": "This entry is not found or no longer accessible.",
-      "abandon": "Abandon"
+      "abandon": "Abandon",
+      "recreateEntry": "Re-create the entry",
+      "entryRecreated": "Entry re-created with your values",
+      "databaseGone": "Its database is not found or no longer accessible: copy the values to keep them."
     }
   }
 }

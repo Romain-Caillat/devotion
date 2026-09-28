@@ -39,6 +39,11 @@ export interface KeptVersion {
   /** Server code of the refusal (`NOT_FOUND`, `VALIDATION_ERROR_*`, …). */
   code: string
   params?: Record<string, unknown>
+  /** Set when it comes from an entry created on this device that the
+   *  server refused: its versions (title, one per cell) share an `opId`
+   *  and can re-create the entry in `parent`, its database. */
+  origin?: 'createEntry'
+  parent?: string
   /** Milliseconds since epoch. */
   at: number
 }

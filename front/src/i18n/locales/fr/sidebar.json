@@ -107,7 +107,8 @@
       "reason": {
         "notFound": "Introuvable ou plus accessible",
         "conflict": "La page a changé ailleurs entre-temps",
-        "other": "Refusée par le serveur"
+        "other": "Refusée par le serveur",
+        "superseded": "Remplacée par votre version envoyée plus tard : voici celle qu’elle a écrasée"
       },
       "protected": "Valeur protégée : elle ne peut pas être copiée d'ici.",
       "emptyValue": "(vide)",
@@ -120,7 +121,10 @@
       "recreateFailed": "La page n'a pas pu être créée. Réessayez quand le serveur répondra.",
       "openEntry": "Ouvrir la fiche",
       "entryGone": "Cette fiche est introuvable ou plus accessible.",
-      "abandon": "Abandonner"
+      "abandon": "Abandonner",
+      "recreateEntry": "Recréer la fiche",
+      "entryRecreated": "Fiche recréée avec vos valeurs",
+      "databaseGone": "Sa base est introuvable ou plus accessible : copiez les valeurs pour les garder."
     }
   }
 }
