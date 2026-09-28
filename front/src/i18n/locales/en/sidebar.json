@@ -29,7 +29,8 @@
     "views": "Views",
     "pages": "Pages",
     "newDashboard": "New dashboard",
-    "newView": "New view"
+    "newView": "New view",
+    "newViewHint": "A list that gathers dates, amounts or places from all your databases"
   },
   "item": {
     "addFavorite": "Add to favorites",

@@ -382,6 +382,14 @@ describe('Sidebar (global-query/save-global-views)', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /create new view/i }))
     expect(onCreateView).toHaveBeenCalledTimes(1)
   })
+
+  it('says on hover what the Views "+" creates', () => {
+    renderSidebar({ onCreateView: vi.fn() })
+    expect(screen.getByRole('button', { name: 'New view' })).toHaveAttribute(
+      'title',
+      'A list that gathers dates, amounts or places from all your databases',
+    )
+  })
 })
 
 // Debug feedback — "VS Code-like indentation": every section body sits

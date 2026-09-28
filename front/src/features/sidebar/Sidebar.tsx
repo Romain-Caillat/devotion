@@ -342,6 +342,7 @@ export function Sidebar({
               <SidebarSection
                 title={t('section.views')}
                 createLabel={t('section.newView')}
+                createHint={t('section.newViewHint')}
                 icon="list-filter"
                 pages={pages}
                 pageIds={viewIds}
