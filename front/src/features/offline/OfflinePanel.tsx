@@ -6,6 +6,8 @@ import type { Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { formatBytes, formatRelativeTime } from '@/lib/format'
 import { isInstalledApp } from '@/lib/crypto/session'
+import { tauriInvoke } from '@/lib/tauri'
+import { tauriVaultUsage } from '@/lib/offline/tauriVault'
 import {
   OFFLINE_POLICIES,
   purgeLocalReadCache,
@@ -16,8 +18,12 @@ import { lastSyncedAt, subscribeSyncStatus } from '@/lib/offline/syncStatus'
 import { useIsOffline } from './useOffline'
 import { offlinePolicyTexts, useChangeOfflinePolicy, useOfflinePolicy } from './useOfflinePolicy'
 
-/** What this origin holds on the device; null when the browser cannot say. */
+/** What this origin (or the installed app's vault files) holds on the
+ *  device; null when it cannot say. */
 async function estimateUsage(): Promise<number | null> {
+  // The installed app keeps its vaults in SQLite, outside the webview.
+  const invoke = tauriInvoke()
+  if (invoke) return tauriVaultUsage(invoke)
   try {
     const estimate = await navigator.storage?.estimate?.()
     return typeof estimate?.usage === 'number' ? estimate.usage : null
@@ -69,9 +75,9 @@ export function OfflinePanel({ pages }: { pages: Block[] }) {
           ))}
         </ul>
       )}
-      {!isInstalledApp() && (
-        <p className="text-xs text-muted-foreground">{t('database:offlinePolicy.webNote')}</p>
-      )}
+      <p className="text-xs text-muted-foreground">
+        {t(isInstalledApp() ? 'database:offlinePolicy.appNote' : 'database:offlinePolicy.webNote')}
+      </p>
       <p className="text-sm text-foreground" data-testid="offline-usage">
         {usage === undefined
           ? null

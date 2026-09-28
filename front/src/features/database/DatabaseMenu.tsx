@@ -68,8 +68,10 @@ export function DatabaseMenu({
                 <span className="flex flex-col gap-0.5">
                   <span>{texts[p].label}</span>
                   <span className="text-xs text-muted-foreground">{texts[p].hint}</span>
-                  {p === 'always' && web && (
-                    <span className="text-xs text-muted-foreground">{t('offlinePolicy.webNote')}</span>
+                  {p === 'always' && (
+                    <span className="text-xs text-muted-foreground">
+                      {t(web ? 'offlinePolicy.webNote' : 'offlinePolicy.appNote')}
+                    </span>
                   )}
                 </span>
               </DropdownMenuRadioItem>
