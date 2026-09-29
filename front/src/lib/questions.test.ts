@@ -37,6 +37,19 @@ describe('answerParts', () => {
 })
 
 describe('askDevotion', () => {
+  it('sends a follow-up after a very long answer, cut to the kept length', async () => {
+    vi.mocked(apiStream).mockResolvedValue(sse(['event: done\ndata: {"stop":"end_turn"}\n\n']))
+    const long = 'é'.repeat(9000)
+    const history = Array.from({ length: 14 }, (_, i) => ({
+      role: i % 2 === 0 ? ('user' as const) : ('assistant' as const),
+      text: long,
+    }))
+    for await (const ev of askDevotion('Et ensuite ?', history)) void ev
+    const body = vi.mocked(apiStream).mock.calls.at(-1)![1]!.body as { history: { text: string }[] }
+    expect(body.history).toHaveLength(10)
+    for (const turn of body.history) expect(turn.text).toHaveLength(4000)
+  })
+
   it('reads steps and citations, then stops at done', async () => {
     vi.mocked(apiStream).mockResolvedValue(
       sse([
@@ -51,7 +64,7 @@ describe('askDevotion', () => {
     for await (const ev of askDevotion('Q ?', [{ role: 'user', text: 'avant' }])) out.push(ev)
     expect(out.map((e) => e.type)).toEqual(['model', 'step', 'token', 'citation', 'done'])
     expect(out[3]).toEqual({ type: 'citation', citation: entry })
-    expect(vi.mocked(apiStream).mock.calls[0][1]).toMatchObject({
+    expect(vi.mocked(apiStream).mock.calls.at(-1)![1]).toMatchObject({
       method: 'POST',
       body: { question: 'Q ?', history: [{ role: 'user', text: 'avant' }] },
     })

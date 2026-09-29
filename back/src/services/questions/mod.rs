@@ -36,9 +36,9 @@ pub use tools::Citation;
 
 /// Longest question, in characters.
 pub const MAX_QUESTION_CHARS: usize = 2000;
-/// Earlier turns sent back with a follow-up question.
+/// Earlier turns sent back with a follow-up question (the last ones).
 pub const MAX_HISTORY_TURNS: usize = 10;
-/// Longest earlier turn, in characters.
+/// Longest earlier turn sent back, in characters (longer ones are cut).
 pub const MAX_TURN_CHARS: usize = 4000;
 /// Model calls per question, the last one without tools.
 pub const MAX_ROUNDS: usize = 6;
@@ -76,12 +76,6 @@ impl Question {
             return Err(AppError::refused("VALIDATION_ERROR_QUESTION_LENGTH", "question must be 1-2000 characters")
                 .with("max", MAX_QUESTION_CHARS));
         }
-        if self.history.len() > MAX_HISTORY_TURNS
-            || self.history.iter().any(|t| t.text.chars().count() > MAX_TURN_CHARS)
-        {
-            return Err(AppError::refused("VALIDATION_ERROR_QUESTION_HISTORY", "conversation too long")
-                .with("max", MAX_HISTORY_TURNS));
-        }
         Ok(())
     }
 }
@@ -113,14 +107,20 @@ Answer in the language of the question, briefly."
     )
 }
 
+/// The conversation for the model: the last `MAX_HISTORY_TURNS` turns,
+/// each cut to `MAX_TURN_CHARS` (a long answer never blocks a follow-up),
+/// then the question.
 fn history_messages(q: &Question) -> Vec<ChatMessage> {
-    let mut out: Vec<ChatMessage> = q
-        .history
+    let start = q.history.len().saturating_sub(MAX_HISTORY_TURNS);
+    let mut out: Vec<ChatMessage> = q.history[start..]
         .iter()
         .filter(|t| !t.text.trim().is_empty())
-        .map(|t| match t.role {
-            Role::User => ChatMessage::user_text(t.text.trim()),
-            Role::Assistant => ChatMessage::Assistant { text: t.text.trim().to_string(), tool_calls: vec![] },
+        .map(|t| {
+            let text: String = t.text.trim().chars().take(MAX_TURN_CHARS).collect();
+            match t.role {
+                Role::User => ChatMessage::user_text(text),
+                Role::Assistant => ChatMessage::Assistant { text, tool_calls: vec![] },
+            }
         })
         .collect();
     out.push(ChatMessage::user_text(q.question.trim()));
@@ -288,6 +288,32 @@ async fn tool_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_conversation_is_trimmed_never_refused() {
+        let long = "é".repeat(MAX_TURN_CHARS + 500);
+        let q = Question {
+            question: "Et ensuite ?".into(),
+            history: (0..MAX_HISTORY_TURNS + 4)
+                .map(|i| Turn { role: if i % 2 == 0 { Role::User } else { Role::Assistant }, text: long.clone() })
+                .collect(),
+        };
+        assert!(q.validate().is_ok());
+        let messages = history_messages(&q);
+        assert_eq!(messages.len(), MAX_HISTORY_TURNS + 1);
+        for m in &messages[..MAX_HISTORY_TURNS] {
+            let text = match m {
+                ChatMessage::User { content } => match &content[0] {
+                    crate::services::llm::types::ContentPart::Text { text } => text.clone(),
+                    _ => unreachable!(),
+                },
+                ChatMessage::Assistant { text, .. } => text.clone(),
+                _ => unreachable!(),
+            };
+            assert_eq!(text.chars().count(), MAX_TURN_CHARS);
+        }
+        assert_eq!(messages.last(), Some(&ChatMessage::user_text("Et ensuite ?")));
+    }
 
     #[test]
     fn markers_are_read_in_order_once_and_junk_is_skipped() {

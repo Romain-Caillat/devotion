@@ -3,7 +3,7 @@
 //! Signed-in people only (guests and devices: 401; not on the
 //! restricted-device list). Body `{ question, history? }`
 //! (`services::questions::Question`). Refusals before the stream are
-//! plain JSON errors (`LLM_NOT_CONFIGURED`, `VALIDATION_ERROR_QUESTION_*`).
+//! plain JSON errors (`LLM_NOT_CONFIGURED`, `VALIDATION_ERROR_QUESTION_LENGTH`).
 //!
 //! The answer is SSE, in the shared framing of `api::rest::llm`:
 //! `model` first, then `token` `{text}` and `step` `{tool}` (a tool the
@@ -27,7 +27,8 @@ use crate::error::AppError;
 use crate::services::llm::{LlmEngine, Purpose};
 use crate::services::questions::{self, Event, Question};
 
-pub const BODY_LIMIT: usize = 64 * 1024;
+/// Ten earlier turns of up to 4000 characters, in any script.
+pub const BODY_LIMIT: usize = 256 * 1024;
 
 pub async fn ask(
     State(pool): State<PgPool>,

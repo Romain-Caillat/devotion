@@ -32,8 +32,10 @@ export type QuestionEvent =
   | { type: 'done'; stop: string }
   | { type: 'error'; code: string }
 
-/** Earlier turns sent with a follow-up (the server's cap). */
+/** Earlier turns sent with a follow-up, each cut to a length (the
+ *  server keeps the same, so a long answer never blocks a follow-up). */
 export const MAX_HISTORY_TURNS = 10
+export const MAX_TURN_CHARS = 4000
 export const MAX_QUESTION_CHARS = 2000
 
 function asCitation(data: unknown): Citation | null {
@@ -60,7 +62,10 @@ export async function* askDevotion(
   history: QuestionTurn[] = [],
   signal?: AbortSignal,
 ): AsyncGenerator<QuestionEvent> {
-  const body = { question, history: history.slice(-MAX_HISTORY_TURNS) }
+  const turns = history
+    .slice(-MAX_HISTORY_TURNS)
+    .map((turn) => ({ role: turn.role, text: Array.from(turn.text).slice(0, MAX_TURN_CHARS).join('') }))
+  const body = { question, history: turns }
   for await (const ev of streamModelAnswer('/questions', body, signal)) {
     switch (ev.type) {
       case 'model':

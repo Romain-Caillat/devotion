@@ -123,7 +123,6 @@
     "LLM_KEY_UNREADABLE": "The stored key can no longer be read: the owner must enter it again.",
     "LLM_VISION_UNSUPPORTED": "This model does not read images.",
     "VALIDATION_ERROR_QUESTION_LENGTH": "A question is at most {{max, number}} characters long.",
-    "VALIDATION_ERROR_QUESTION_HISTORY": "The conversation is too long: start a new one.",
     "VALIDATION_ERROR_WIDGET_CONFIG_QUESTION": "A pinned question is 1 to {{max, number}} characters long."
   },
   "save": {
