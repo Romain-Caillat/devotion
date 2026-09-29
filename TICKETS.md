@@ -1294,6 +1294,31 @@ ouverture ponctuelle laisse une trace consultable.
 
 **Origine** — `epics.md` Story 8.5
 
+### `intelligence/work-in-my-space` · todo · à spécifier (problème noté, pas de solution choisie)
+
+**Pourquoi** — Entretenir un outil de vie coûte trop de temps : saisir,
+ranger, catégoriser, restructurer, écrire, réfléchir. Exemple vécu :
+recopier les dépenses d'un carnet dans une base, alors qu'une photo et
+un modèle pourraient trier par date et faire les catégories, et plus
+tard recevoir les données bancaires. Un modèle seul ne suffit pas (un
+chat n'est pas un espace où vivre) ; il faut aussi une interface
+native. L'idée : l'équivalent d'un « Claude Cowork » dans Devotion, qui
+aide à réfléchir, écrire et entretenir l'espace.
+
+**Contraintes déjà connues**
+- Agir avec les droits de la personne, jamais sur un champ protégé.
+- Demander avant ce qui est risqué ; pouvoir tout annuler ; tout au
+  journal.
+- Rester dans une plateforme possédée par l'utilisateur.
+
+**Pistes évoquées, non retenues** — Agent maison dans Devotion ;
+outil open source intégré ; Devotion exposé en MCP à un agent
+extérieur (sans interface native). Absorbera sans doute
+`intelligence/automate-workflows` et `intelligence/validate-by-risk`.
+
+**Quand** — Après un premier usage réel des questions et des documents
+avec un vrai modèle.
+
 ---
 
 ## Épic `alerts`
