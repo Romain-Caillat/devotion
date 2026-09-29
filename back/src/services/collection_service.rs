@@ -192,6 +192,12 @@ pub async fn add_property_as(
     // Lock-free read, same TOCTOU posture as the Relation target below —
     // a later drift renders as an error cell, never a wrong number.
     let mut new_property = new_property;
+    // intelligence/answer-questions — an obvious column (a date, an
+    // amount, a place) is tagged for cross-database search when its
+    // creator set no tag (`semantic_index_service::auto_tags`).
+    if new_property.semantic_tags.is_empty() {
+        new_property.semantic_tags = crate::services::semantic_index_service::auto_tags(&new_property);
+    }
     if let Some(cfg) = new_property.rollup.take() {
         new_property.rollup = Some(compute_service::validate_rollup(pool, collection_id, cfg).await?);
     }

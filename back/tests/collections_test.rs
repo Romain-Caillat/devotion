@@ -247,7 +247,7 @@ async fn add_property_round_trip_preserves_order() {
         .clone()
         .oneshot(add_property_request(
             &collection.id.to_string(),
-            "Amount",
+            "Quantity",
             "number",
         ))
         .await
@@ -284,15 +284,17 @@ async fn add_property_round_trip_preserves_order() {
     assert_eq!(schema.len(), 3);
     assert_eq!(schema[0]["name"], "Title");
     assert_eq!(schema[0]["type"], "text");
-    assert_eq!(schema[1]["name"], "Amount");
+    assert_eq!(schema[1]["name"], "Quantity");
     assert_eq!(schema[1]["type"], "number");
     assert_eq!(schema[2]["name"], "Due Date");
     assert_eq!(schema[2]["type"], "date");
     // Task 6.11 guardrail: tag-free entries must not have tag keys.
     assert!(
-        schema[2].get("semanticTags").is_none(),
+        schema[1].get("semanticTags").is_none(),
         "tag-free property must not serialize semanticTags key"
     );
+    // intelligence/answer-questions: a date column tags itself.
+    assert_eq!(schema[2]["semanticTags"], serde_json::json!(["is-deadline"]));
 }
 
 /// Regression test for AC5-1: the reload path that the frontend uses
@@ -1162,7 +1164,7 @@ async fn create_property_backward_compat_no_tags() {
     let response = app
         .oneshot(add_property_request(
             &collection.id.to_string(),
-            "Amount",
+            "Quantity",
             "number",
         ))
         .await
@@ -1171,7 +1173,7 @@ async fn create_property_backward_compat_no_tags() {
     let json = read_json(response).await;
     let schema = json["data"]["properties"]["schema"].as_array().unwrap();
     let amount = &schema[1];
-    assert_eq!(amount["name"], "Amount");
+    assert_eq!(amount["name"], "Quantity");
     assert_eq!(amount["type"], "number");
     // Absent, not null. `.get("x").is_none()` is the right check.
     assert!(
