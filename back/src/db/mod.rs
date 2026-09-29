@@ -4,6 +4,7 @@ pub mod blocks;
 pub mod debug_reports;
 pub mod device_requests;
 pub mod devices;
+pub mod documents;
 pub mod external_calendars;
 pub mod files;
 pub mod household;

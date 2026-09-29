@@ -76,10 +76,14 @@ pub enum AuditEvent {
     /// question or document: who, which model, where it goes (never
     /// the content).
     ModelCalled,
+    /// capture/photograph-documents — a document was read by the
+    /// person's documents model (its type, whether it became an entry
+    /// alone; never its name or content).
+    DocumentRead,
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 34] = [
+    pub const ALL: [AuditEvent; 35] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -114,6 +118,7 @@ impl AuditEvent {
         Self::MemberRemoved,
         Self::ActionRun,
         Self::ModelCalled,
+        Self::DocumentRead,
     ];
 
     pub fn as_wire_str(self) -> &'static str {
@@ -152,6 +157,7 @@ impl AuditEvent {
             Self::MemberRemoved => "member_removed",
             Self::ActionRun => "action_run",
             Self::ModelCalled => "model_called",
+            Self::DocumentRead => "document_read",
         }
     }
 
@@ -180,7 +186,9 @@ impl AuditEvent {
             | Self::MemberJoinDenied
             | Self::MemberRemoved => "permissions",
             Self::ShareLinkCreated | Self::ShareLinkRevoked | Self::ShareLinkOpened => "sharing",
-            Self::DataExported | Self::PermanentlyDeleted | Self::ActionRun | Self::ModelCalled => "data",
+            Self::DataExported | Self::PermanentlyDeleted | Self::ActionRun | Self::ModelCalled | Self::DocumentRead => {
+                "data"
+            }
             Self::BackupRestored | Self::AuditPurged => "system",
             Self::DeviceRegistered
             | Self::DevicePaired

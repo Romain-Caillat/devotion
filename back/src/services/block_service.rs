@@ -332,7 +332,8 @@ fn validate_property_keys(obj: &PropMap) -> Result<(), AppError> {
     for key in obj.keys() {
         match key.as_str() {
             "title" | "rich_text" | "level" | "language" | "icon" | "content"
-            | "favoritedAt" | "cover" | "layout" | "pageWidth" | "offline" => {}
+            | "favoritedAt" | "cover" | "layout" | "pageWidth" | "offline"
+            | "documentAutoCreate" => {}
             "schema" => {
                 return Err(AppError::ValidationError(
                     "Schema cannot be updated through PATCH /api/blocks/{id}; use POST /api/blocks/{id}/properties".into(),
@@ -395,6 +396,8 @@ fn validate_type_constraints(obj: &PropMap, block: &BlockRow) -> Result<(), AppE
     check("pageWidth", BlockType::Page)?;
     // platform/work-offline — a database's replication policy.
     check("offline", BlockType::Collection)?;
+    // capture/photograph-documents — "create alone when everything is sure".
+    check("documentAutoCreate", BlockType::Collection)?;
     Ok(())
 }
 
@@ -414,6 +417,13 @@ fn validate_field_values(obj: &PropMap) -> Result<(), AppError> {
         return Err(AppError::ValidationError(
             "offline must be one of 'always', 'visited', 'never'".into(),
         ));
+    }
+    // capture/photograph-documents — same rule as the dedicated route
+    // (`collection_service::set_document_auto_create`): a boolean only.
+    if let Some(v) = obj.get("documentAutoCreate")
+        && !v.is_boolean()
+    {
+        return Err(AppError::ValidationError("documentAutoCreate must be a boolean".into()));
     }
     if let Some(title) = obj.get("title") {
         let title_str = title

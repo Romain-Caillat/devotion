@@ -285,6 +285,12 @@ silent when broken:
   ignored.
 - The egress label is derived from the literal host (no DNS) and stored
   only when the owner overrides it, so a new address re-derives it.
+- **A document is confirmed by its capture id, never a file id**
+  (capture/photograph-documents, `document_service`): `block_file_urls`
+  signs every upload an entry points at, so a confirm taking a raw file id
+  would let anyone attach, then download, someone else's upload. Only
+  writable databases are offered to the model, never a protected,
+  computed, link or file column; correction examples are stored redacted.
 - `FakeProvider` exists only under the `fake-llm` feature, enabled by
   the crate's self dev-dependency; `cargo tree -e normal` must never
   show it.
