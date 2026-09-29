@@ -74,9 +74,11 @@ impl ExternalCalendarConfig {
     /// - `DEVOTION_EXTERNAL_CALENDARS_REFRESH_MINUTES` — default 30,
     ///   at least 5.
     pub fn from_env() -> Self {
-        let mut cfg = Self::default();
-        cfg.allow_private =
-            std::env::var("DEVOTION_EXTERNAL_CALENDARS_ALLOW_PRIVATE").as_deref() == Ok("true");
+        let mut cfg = Self {
+            allow_private: std::env::var("DEVOTION_EXTERNAL_CALENDARS_ALLOW_PRIVATE").as_deref()
+                == Ok("true"),
+            ..Self::default()
+        };
         if let Some(minutes) = std::env::var("DEVOTION_EXTERNAL_CALENDARS_REFRESH_MINUTES")
             .ok()
             .and_then(|v| v.trim().parse::<u64>().ok())

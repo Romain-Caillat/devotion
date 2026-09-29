@@ -18,23 +18,24 @@ export function useSingleFlight(task: () => Promise<unknown>): () => void {
     latest.current = task
   }, [task])
 
-  const run = useCallback(() => {
-    if (running.current) {
-      queued.current = true
-      return
+  return useCallback(() => {
+    const go = () => {
+      if (running.current) {
+        queued.current = true
+        return
+      }
+      running.current = true
+      void latest
+        .current()
+        .catch(() => {})
+        .finally(() => {
+          running.current = false
+          if (queued.current) {
+            queued.current = false
+            go()
+          }
+        })
     }
-    running.current = true
-    void latest
-      .current()
-      .catch(() => {})
-      .finally(() => {
-        running.current = false
-        if (queued.current) {
-          queued.current = false
-          run()
-        }
-      })
+    go()
   }, [])
-
-  return run
 }

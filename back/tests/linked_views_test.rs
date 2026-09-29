@@ -658,8 +658,8 @@ async fn trashing_the_page_takes_its_linked_views_and_leaves_the_source() {
     let f = fixture(&pool).await;
     let (status, _) = owner_call(&pool, "DELETE", &format!("/api/blocks/{}", f.page), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    assert_eq!(stored(&pool, f.view).await.unwrap().0, false);
-    assert_eq!(stored(&pool, f.tasks).await.unwrap().0, true);
+    assert!(!stored(&pool, f.view).await.unwrap().0);
+    assert!(stored(&pool, f.tasks).await.unwrap().0);
     let (status, _) = owner_call(
         &pool,
         "POST",
@@ -668,7 +668,7 @@ async fn trashing_the_page_takes_its_linked_views_and_leaves_the_source() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(stored(&pool, f.view).await.unwrap().0, true);
+    assert!(stored(&pool, f.view).await.unwrap().0);
 }
 
 #[tokio::test]
@@ -702,11 +702,7 @@ async fn purging_the_source_removes_its_linked_views_and_their_grants() {
         .await
         .unwrap();
     assert_eq!(tuples, 0);
-    assert_eq!(
-        stored(&pool, f.page).await.unwrap().0,
-        true,
-        "the page stays"
-    );
+    assert!(stored(&pool, f.page).await.unwrap().0, "the page stays");
 }
 
 #[tokio::test]

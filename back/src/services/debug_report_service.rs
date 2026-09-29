@@ -281,10 +281,10 @@ pub async fn create(
     let report = DebugReport::from(row);
 
     // The row is the record: a file that cannot be written only warns.
-    if let Some(dir) = &cfg.dir {
-        if let Err(e) = write_file(dir, &report) {
-            tracing::warn!(dir = %dir.display(), "debug report {} not written to disk: {e}", report.id);
-        }
+    if let Some(dir) = &cfg.dir
+        && let Err(e) = write_file(dir, &report)
+    {
+        tracing::warn!(dir = %dir.display(), "debug report {} not written to disk: {e}", report.id);
     }
     Ok(report)
 }

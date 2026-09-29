@@ -397,8 +397,7 @@ impl SignInThrottle {
             .filter_map(|v| v.to_str().ok())
             .flat_map(|v| v.split(','))
             .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .next_back()
+            .rfind(|s| !s.is_empty())
             .and_then(|s| s.parse::<IpAddr>().ok())
             .map(canonical);
         Some(forwarded.unwrap_or(peer))
@@ -556,12 +555,11 @@ impl SignInThrottle {
         let mut entries = self.inner.entries.lock().expect("throttle lock");
         let mut out = Vec::new();
         for key in keys {
-            if let Some((_, failures, d)) = Self::bump(&self.inner, &mut entries, &key, now) {
-                if let Some(l) =
+            if let Some((_, failures, d)) = Self::bump(&self.inner, &mut entries, &key, now)
+                && let Some(l) =
                     Self::report(&mut entries, &key, surface, account, address, failures, d)
-                {
-                    out.push(l);
-                }
+            {
+                out.push(l);
             }
         }
         out
@@ -638,8 +636,8 @@ impl Ticket {
         let mut entries = self.throttle.inner.entries.lock().expect("throttle lock");
         let mut out = Vec::new();
         for (key, armed) in &self.reserved {
-            if let Some((_, failures, d)) = armed {
-                if let Some(l) = SignInThrottle::report(
+            if let Some((_, failures, d)) = armed
+                && let Some(l) = SignInThrottle::report(
                     &mut entries,
                     key,
                     self.surface,
@@ -647,9 +645,9 @@ impl Ticket {
                     self.address,
                     *failures,
                     *d,
-                ) {
-                    out.push(l);
-                }
+                )
+            {
+                out.push(l);
             }
         }
         out
@@ -662,10 +660,10 @@ impl Ticket {
     ) {
         if let Some(entry) = entries.get_mut(key) {
             entry.failures = entry.failures.saturating_sub(1);
-            if let Some((until, _, _)) = armed {
-                if entry.locked_until == Some(until) {
-                    entry.locked_until = None;
-                }
+            if let Some((until, _, _)) = armed
+                && entry.locked_until == Some(until)
+            {
+                entry.locked_until = None;
             }
         }
     }

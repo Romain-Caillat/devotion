@@ -112,10 +112,11 @@ pub fn parse_events(body: &str) -> Vec<VEvent> {
             }
             "END" => {
                 let comp = value.trim().to_ascii_uppercase();
-                if comp == "VEVENT" && stack.len() == 2 {
-                    if let Some(ev) = current.take() {
-                        events.push(ev);
-                    }
+                if comp == "VEVENT"
+                    && stack.len() == 2
+                    && let Some(ev) = current.take()
+                {
+                    events.push(ev);
                 }
                 if let Some(pos) = stack.iter().rposition(|c| *c == comp) {
                     stack.truncate(pos);
@@ -329,11 +330,11 @@ fn unfold(body: &str) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for raw in body.trim_start_matches('\u{feff}').split('\n') {
         let raw = raw.strip_suffix('\r').unwrap_or(raw);
-        if let Some(rest) = raw.strip_prefix([' ', '\t']) {
-            if let Some(last) = lines.last_mut() {
-                last.push_str(rest);
-                continue;
-            }
+        if let Some(rest) = raw.strip_prefix([' ', '\t'])
+            && let Some(last) = lines.last_mut()
+        {
+            last.push_str(rest);
+            continue;
         }
         if !raw.is_empty() {
             lines.push(raw.to_string());
@@ -489,13 +490,12 @@ fn resolve_tzid(tzid: &str) -> Option<chrono_tz::Tz> {
     // `/mozilla.org/20050126_1/Europe/Paris` → `Europe/Paris`.
     let segments: Vec<&str> = tzid.split('/').filter(|s| !s.is_empty()).collect();
     for n in [3, 2] {
-        if segments.len() >= n {
-            if let Ok(tz) = segments[segments.len() - n..]
+        if segments.len() >= n
+            && let Ok(tz) = segments[segments.len() - n..]
                 .join("/")
                 .parse::<chrono_tz::Tz>()
-            {
-                return Some(tz);
-            }
+        {
+            return Some(tz);
         }
     }
     let windows = match tzid {

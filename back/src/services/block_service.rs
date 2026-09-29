@@ -734,6 +734,297 @@ pub(crate) fn validate_geometry_fields(
     Ok(())
 }
 
+/// Sort key of the tree's paging order (roots first); see
+/// `db::blocks::list_page_tree_after`. `sort_order` travels as its bit
+/// pattern: a float printed then parsed back may land one step away
+/// (reorder midpoints are exactly such floats), which would skip or
+/// repeat a row at a page boundary, and a non-finite one would not
+/// survive JSON at all.
+pub type TreeKey = (bool, u64, Uuid);
+
+pub fn tree_key(row: &BlockRow) -> TreeKey {
+    (row.parent_id.is_some(), row.sort_order.to_bits(), row.id)
+}
+
+pub async fn list_page_tree_after(
+    pool: &PgPool,
+    after: Option<TreeKey>,
+    limit: i64,
+) -> Result<Vec<BlockRow>, AppError> {
+    let after = after.map(|(nested, bits, id)| (nested, f64::from_bits(bits), id));
+    blocks::list_page_tree_after(pool, after, limit).await
+}
+
+/// Sort key of the trash's paging order (most recent first).
+pub type TrashKey = (chrono::DateTime<chrono::Utc>, Uuid);
+
+pub fn trash_key(row: &BlockRow) -> TrashKey {
+    (row.updated_at, row.id)
+}
+
+pub async fn list_trashed_pages(
+    pool: &PgPool,
+    after: Option<TrashKey>,
+    limit: i64,
+) -> Result<Vec<BlockRow>, AppError> {
+    blocks::list_trashed_pages(pool, after, limit).await
+}
+
+pub async fn restore_page(
+    pool: &PgPool,
+    id: Uuid,
+    graph: &PermissionGraph,
+) -> Result<BlockRow, AppError> {
+    let (restored, cascaded) = blocks::restore_block(pool, id).await?;
+    // Story 4.3 — re-add the block to the in-memory parents map.
+    // The block's existing owner tuple is preserved (soft-delete
+    // doesn't drop tuples; only `permanent_delete_block` does), so
+    // no new tuple insert is needed.
+    //
+    // `databases/nest-in-pages` — and re-add every descendant the
+    // trash cascade brought back with it. `build_from_db` populates
+    // `parents` from alive rows only, so a restart taken while the
+    // subtree was in the trash leaves those descendants unknown to
+    // the graph. A database's entries hold no tuple of their own
+    // (they inherit from the collection), so an unknown entry is an
+    // entry `can_access` refuses — which today silences realtime on
+    // it, and 404s it the day the read guard lands.
+    graph.add_block(restored.id, restored.parent_id).await;
+    for &(child_id, child_parent) in &cascaded {
+        graph.add_block(child_id, child_parent).await;
+    }
+    Ok(restored)
+}
+
+/// `databases/nest-in-pages` — the hard delete now removes the whole
+/// subtree (a page's nested databases, their entries, sub-pages), so the
+/// permission-tuple / share-token / in-memory-graph cleanup below runs
+/// over **every** deleted id, not just the root. Without an FK from
+/// `permissions` to `blocks` nothing cascades on its own (MEMORY, "No
+/// foreign keys on `object_id`"), and a leftover tuple on a recycled id
+/// would be a live grant nobody can see.
+///
+/// Ordering follows the single-write-source rule: the SQL delete has
+/// already committed inside `blocks::permanent_delete_block`, then the
+/// tuple/token rows go, then the in-memory graph edges.
+pub async fn permanent_delete_block(
+    pool: &PgPool,
+    id: Uuid,
+    graph: &PermissionGraph,
+) -> Result<Vec<Uuid>, AppError> {
+    let mut deleted = blocks::permanent_delete_block(pool, id).await?;
+    // databases/embed-linked-views — a purged database takes its linked
+    // views with it, wherever they are (alive pages included): a linked
+    // view can never come back pointing at nothing.
+    match crate::services::linked_view_service::sweep_for_purged(pool, &deleted).await {
+        Ok(views) => deleted.extend(views),
+        Err(e) => {
+            tracing::error!("linked views of purged blocks {deleted:?} were not removed: {e:?}")
+        }
+    }
+    for &gone in &deleted {
+        if let Err(e) = crate::db::permissions::delete_tuples_by_object(pool, gone).await {
+            tracing::error!(
+                "permission_service: failed to drop tuples for permanently-deleted block {gone}: {e:?}"
+            );
+        }
+        graph.remove_block(gone).await;
+        // Story 4.4 — drop any guest share token anchored at or scoped to
+        // this block so a hard-deleted block leaves no dangling live link.
+        // Best-effort sequential cleanup (mirror of the permissions drop
+        // above); NOT a transaction.
+        if let Err(e) = crate::db::share_tokens::delete_by_object_or_scope(pool, gone).await {
+            tracing::error!(
+                "share_token_service: failed to drop share tokens for permanently-deleted block {gone}: {e:?}"
+            );
+        }
+    }
+    Ok(deleted)
+}
+
+/// How many results a page search returns, counted after the caller's
+/// read filter (the SQL query itself is uncapped for that reason).
+pub const SEARCH_RESULT_LIMIT: usize = 50;
+
+pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, AppError> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    if trimmed.len() > 256 {
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_SEARCH_TOO_LONG",
+            "Search query too long (max 256 chars)",
+        )
+        .with("max", 256));
+    }
+    blocks::search_pages(pool, trimmed).await
+}
+
+pub async fn duplicate_page(
+    pool: &PgPool,
+    id: Uuid,
+    created_by: Uuid,
+    permission_graph: &PermissionGraph,
+) -> Result<BlockRow, AppError> {
+    // The copy takes the body as stored: store what is still being typed.
+    live_doc_service::LiveDocs::global()
+        .save_if_open(id)
+        .await?;
+    let original = blocks::get_block(pool, id).await?;
+    let language = wording::account_language(pool, created_by).await;
+    if original.block_type != BlockType::Page {
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_DUPLICATE_NOT_A_PAGE",
+            "Can only duplicate page blocks",
+        ));
+    }
+    // `databases/nest-in-pages` — refuse, loudly, to duplicate a page
+    // that owns a nested database.
+    //
+    // This duplicate is shallow: it clones `properties` wholesale and
+    // copies no children. Since a nested database is a `collection`
+    // child of the page and its in-body marker carries only that
+    // collection's id, a shallow copy would hand two pages the same
+    // database. That aliasing corrupts across pages in both directions —
+    // adding a row "in the copy" writes into the original's database, and
+    // trashing the original cascades the collection away, so the copy
+    // silently degrades to "Database deleted".
+    //
+    // The two cheap alternatives are both silent: aliasing (above), or
+    // stripping the marker out of the copied body, which loses the
+    // database from the copy without saying so. Notion's behaviour — a
+    // real deep copy of schema, views and entries, with the marker
+    // rewritten to the clone's id — is a ticket of its own. Until it
+    // lands, failing where the user can see it beats corrupting data
+    // where they cannot (core value: reliability over automation).
+    //
+    // The check reads `parent_id` on the blocks table, the contract's
+    // single source of truth for nesting — not the Plate body — so
+    // `services/` needs no knowledge of the editor's node types.
+    if blocks::has_alive_child_of_type(pool, id, "collection").await? {
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_DUPLICATE_HAS_DATABASE",
+            "Cannot duplicate a page that contains a database yet: the copy would share \
+             the original's database instead of getting its own",
+        ));
+    }
+    let mut new_props = original.properties.clone();
+    if let Some(obj) = new_props.as_object_mut() {
+        // calendar-server/serve-carddav — the contacts app's resource
+        // name belongs to the original: two entries sharing it would
+        // make one of them unreachable over CardDAV.
+        obj.remove("dav");
+        // The copy says it is one, in the language of the person
+        // copying it ("Sans titre (copie)" for an untitled page).
+        let new_title = wording::page_copy_title(
+            language,
+            obj.get("title").and_then(|t| t.as_str()),
+            MAX_TITLE_CHARS,
+        );
+        obj.insert("title".to_string(), serde_json::Value::String(new_title));
+    }
+    // databases/embed-linked-views — the page's linked views are copied
+    // too, each an independent view of the same database, and the copy's
+    // body points at the copies. The ids are minted first so the body is
+    // written once, already rewritten.
+    let hosted = linked_view_service::list_hosted(pool, id).await?;
+    let copies: std::collections::HashMap<Uuid, Uuid> =
+        hosted.iter().map(|v| (v.id, Uuid::new_v4())).collect();
+    if !copies.is_empty()
+        && let Some(content) = new_props.get_mut("content")
+    {
+        linked_view_service::rewrite_marker_ids(content, &copies);
+    }
+    let duplicated = blocks::create_block(
+        pool,
+        "page",
+        original.parent_id,
+        new_props,
+        original.encryption_tier,
+    )
+    .await?;
+    // Story 4.3 — the duplicator becomes the new block's owner
+    // (mirrors macOS Finder "Duplicate" semantics: you own the copy
+    // regardless of whether you owned the source).
+    set_owner(pool, permission_graph, &duplicated, created_by).await;
+    for view in &hosted {
+        let new_id = copies[&view.id];
+        let mut properties =
+            serde_json::Value::Object(view_service::config_keys_of(&view.properties));
+        if let (Some(obj), Some(source)) = (
+            properties.as_object_mut(),
+            view.properties.get(linked_view_service::SOURCE_KEY),
+        ) {
+            obj.insert(linked_view_service::SOURCE_KEY.to_string(), source.clone());
+        }
+        blocks::create_block_with_id(
+            pool,
+            new_id,
+            linked_view_service::WIRE,
+            Some(duplicated.id),
+            properties,
+            view.encryption_tier,
+        )
+        .await?;
+        permission_graph
+            .add_block(new_id, Some(duplicated.id))
+            .await;
+    }
+    Ok(duplicated)
+}
+
+pub async fn move_page(
+    pool: &PgPool,
+    page_id: Uuid,
+    new_parent_id: Option<Uuid>,
+    new_sort_order: f64,
+    graph: &PermissionGraph,
+) -> Result<BlockRow, AppError> {
+    let page = blocks::get_block(pool, page_id).await?;
+    // `databases/nest-in-pages` — a nested collection is moved the same
+    // way a page is: only the moved block's own type is relaxed here.
+    // The target parent below is still required to be a page (or root),
+    // so a database can never become a parent itself.
+    if page.block_type != BlockType::Page && page.block_type != BlockType::Collection {
+        return Err(AppError::ValidationError(
+            "Can only move page or collection blocks".into(),
+        ));
+    }
+    if let Some(parent_id) = new_parent_id {
+        if parent_id == page_id {
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_MOVE_CYCLE",
+                "Cannot move a page under itself",
+            ));
+        }
+        let parent = blocks::get_block(pool, parent_id).await?;
+        if parent.block_type != BlockType::Page {
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_MOVE_TARGET",
+                "Target parent must be a page",
+            ));
+        }
+        // Detect circular reference in a single recursive CTE query instead
+        // of walking the parent chain with N get_block() round-trips. If
+        // `parent_id` is a descendant of `page_id`, moving `page_id` under
+        // `parent_id` would create a cycle.
+        if blocks::is_descendant(pool, page_id, parent_id).await? {
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_MOVE_CYCLE",
+                "Cannot create circular page hierarchy",
+            ));
+        }
+    }
+    let moved = blocks::move_block(pool, page_id, new_parent_id, new_sort_order).await?;
+    // Story 4.2 — mirror the new parent edge into the permission
+    // graph so subsequent `can_access` walks resolve against the
+    // post-move tuples. SQL is the durability anchor; the in-memory
+    // mutation is the perf cache that stays consistent on success.
+    graph.set_block_parent(page_id, new_parent_id).await;
+    Ok(moved)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1132,295 +1423,4 @@ mod tests {
         ]);
         assert!(validate_layout_value(&good).is_ok());
     }
-}
-
-/// Sort key of the tree's paging order (roots first); see
-/// `db::blocks::list_page_tree_after`. `sort_order` travels as its bit
-/// pattern: a float printed then parsed back may land one step away
-/// (reorder midpoints are exactly such floats), which would skip or
-/// repeat a row at a page boundary, and a non-finite one would not
-/// survive JSON at all.
-pub type TreeKey = (bool, u64, Uuid);
-
-pub fn tree_key(row: &BlockRow) -> TreeKey {
-    (row.parent_id.is_some(), row.sort_order.to_bits(), row.id)
-}
-
-pub async fn list_page_tree_after(
-    pool: &PgPool,
-    after: Option<TreeKey>,
-    limit: i64,
-) -> Result<Vec<BlockRow>, AppError> {
-    let after = after.map(|(nested, bits, id)| (nested, f64::from_bits(bits), id));
-    blocks::list_page_tree_after(pool, after, limit).await
-}
-
-/// Sort key of the trash's paging order (most recent first).
-pub type TrashKey = (chrono::DateTime<chrono::Utc>, Uuid);
-
-pub fn trash_key(row: &BlockRow) -> TrashKey {
-    (row.updated_at, row.id)
-}
-
-pub async fn list_trashed_pages(
-    pool: &PgPool,
-    after: Option<TrashKey>,
-    limit: i64,
-) -> Result<Vec<BlockRow>, AppError> {
-    blocks::list_trashed_pages(pool, after, limit).await
-}
-
-pub async fn restore_page(
-    pool: &PgPool,
-    id: Uuid,
-    graph: &PermissionGraph,
-) -> Result<BlockRow, AppError> {
-    let (restored, cascaded) = blocks::restore_block(pool, id).await?;
-    // Story 4.3 — re-add the block to the in-memory parents map.
-    // The block's existing owner tuple is preserved (soft-delete
-    // doesn't drop tuples; only `permanent_delete_block` does), so
-    // no new tuple insert is needed.
-    //
-    // `databases/nest-in-pages` — and re-add every descendant the
-    // trash cascade brought back with it. `build_from_db` populates
-    // `parents` from alive rows only, so a restart taken while the
-    // subtree was in the trash leaves those descendants unknown to
-    // the graph. A database's entries hold no tuple of their own
-    // (they inherit from the collection), so an unknown entry is an
-    // entry `can_access` refuses — which today silences realtime on
-    // it, and 404s it the day the read guard lands.
-    graph.add_block(restored.id, restored.parent_id).await;
-    for &(child_id, child_parent) in &cascaded {
-        graph.add_block(child_id, child_parent).await;
-    }
-    Ok(restored)
-}
-
-/// `databases/nest-in-pages` — the hard delete now removes the whole
-/// subtree (a page's nested databases, their entries, sub-pages), so the
-/// permission-tuple / share-token / in-memory-graph cleanup below runs
-/// over **every** deleted id, not just the root. Without an FK from
-/// `permissions` to `blocks` nothing cascades on its own (MEMORY, "No
-/// foreign keys on `object_id`"), and a leftover tuple on a recycled id
-/// would be a live grant nobody can see.
-///
-/// Ordering follows the single-write-source rule: the SQL delete has
-/// already committed inside `blocks::permanent_delete_block`, then the
-/// tuple/token rows go, then the in-memory graph edges.
-pub async fn permanent_delete_block(
-    pool: &PgPool,
-    id: Uuid,
-    graph: &PermissionGraph,
-) -> Result<Vec<Uuid>, AppError> {
-    let mut deleted = blocks::permanent_delete_block(pool, id).await?;
-    // databases/embed-linked-views — a purged database takes its linked
-    // views with it, wherever they are (alive pages included): a linked
-    // view can never come back pointing at nothing.
-    match crate::services::linked_view_service::sweep_for_purged(pool, &deleted).await {
-        Ok(views) => deleted.extend(views),
-        Err(e) => {
-            tracing::error!("linked views of purged blocks {deleted:?} were not removed: {e:?}")
-        }
-    }
-    for &gone in &deleted {
-        if let Err(e) = crate::db::permissions::delete_tuples_by_object(pool, gone).await {
-            tracing::error!(
-                "permission_service: failed to drop tuples for permanently-deleted block {gone}: {e:?}"
-            );
-        }
-        graph.remove_block(gone).await;
-        // Story 4.4 — drop any guest share token anchored at or scoped to
-        // this block so a hard-deleted block leaves no dangling live link.
-        // Best-effort sequential cleanup (mirror of the permissions drop
-        // above); NOT a transaction.
-        if let Err(e) = crate::db::share_tokens::delete_by_object_or_scope(pool, gone).await {
-            tracing::error!(
-                "share_token_service: failed to drop share tokens for permanently-deleted block {gone}: {e:?}"
-            );
-        }
-    }
-    Ok(deleted)
-}
-
-/// How many results a page search returns, counted after the caller's
-/// read filter (the SQL query itself is uncapped for that reason).
-pub const SEARCH_RESULT_LIMIT: usize = 50;
-
-pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, AppError> {
-    let trimmed = query.trim();
-    if trimmed.is_empty() {
-        return Ok(Vec::new());
-    }
-    if trimmed.len() > 256 {
-        return Err(AppError::refused(
-            "VALIDATION_ERROR_SEARCH_TOO_LONG",
-            "Search query too long (max 256 chars)",
-        )
-        .with("max", 256));
-    }
-    blocks::search_pages(pool, trimmed).await
-}
-
-pub async fn duplicate_page(
-    pool: &PgPool,
-    id: Uuid,
-    created_by: Uuid,
-    permission_graph: &PermissionGraph,
-) -> Result<BlockRow, AppError> {
-    // The copy takes the body as stored: store what is still being typed.
-    live_doc_service::LiveDocs::global()
-        .save_if_open(id)
-        .await?;
-    let original = blocks::get_block(pool, id).await?;
-    let language = wording::account_language(pool, created_by).await;
-    if original.block_type != BlockType::Page {
-        return Err(AppError::refused(
-            "VALIDATION_ERROR_DUPLICATE_NOT_A_PAGE",
-            "Can only duplicate page blocks",
-        ));
-    }
-    // `databases/nest-in-pages` — refuse, loudly, to duplicate a page
-    // that owns a nested database.
-    //
-    // This duplicate is shallow: it clones `properties` wholesale and
-    // copies no children. Since a nested database is a `collection`
-    // child of the page and its in-body marker carries only that
-    // collection's id, a shallow copy would hand two pages the same
-    // database. That aliasing corrupts across pages in both directions —
-    // adding a row "in the copy" writes into the original's database, and
-    // trashing the original cascades the collection away, so the copy
-    // silently degrades to "Database deleted".
-    //
-    // The two cheap alternatives are both silent: aliasing (above), or
-    // stripping the marker out of the copied body, which loses the
-    // database from the copy without saying so. Notion's behaviour — a
-    // real deep copy of schema, views and entries, with the marker
-    // rewritten to the clone's id — is a ticket of its own. Until it
-    // lands, failing where the user can see it beats corrupting data
-    // where they cannot (core value: reliability over automation).
-    //
-    // The check reads `parent_id` on the blocks table, the contract's
-    // single source of truth for nesting — not the Plate body — so
-    // `services/` needs no knowledge of the editor's node types.
-    if blocks::has_alive_child_of_type(pool, id, "collection").await? {
-        return Err(AppError::refused(
-            "VALIDATION_ERROR_DUPLICATE_HAS_DATABASE",
-            "Cannot duplicate a page that contains a database yet: the copy would share \
-             the original's database instead of getting its own",
-        ));
-    }
-    let mut new_props = original.properties.clone();
-    if let Some(obj) = new_props.as_object_mut() {
-        // calendar-server/serve-carddav — the contacts app's resource
-        // name belongs to the original: two entries sharing it would
-        // make one of them unreachable over CardDAV.
-        obj.remove("dav");
-        // The copy says it is one, in the language of the person
-        // copying it ("Sans titre (copie)" for an untitled page).
-        let new_title = wording::page_copy_title(
-            language,
-            obj.get("title").and_then(|t| t.as_str()),
-            MAX_TITLE_CHARS,
-        );
-        obj.insert("title".to_string(), serde_json::Value::String(new_title));
-    }
-    // databases/embed-linked-views — the page's linked views are copied
-    // too, each an independent view of the same database, and the copy's
-    // body points at the copies. The ids are minted first so the body is
-    // written once, already rewritten.
-    let hosted = linked_view_service::list_hosted(pool, id).await?;
-    let copies: std::collections::HashMap<Uuid, Uuid> =
-        hosted.iter().map(|v| (v.id, Uuid::new_v4())).collect();
-    if !copies.is_empty()
-        && let Some(content) = new_props.get_mut("content")
-    {
-        linked_view_service::rewrite_marker_ids(content, &copies);
-    }
-    let duplicated = blocks::create_block(
-        pool,
-        "page",
-        original.parent_id,
-        new_props,
-        original.encryption_tier,
-    )
-    .await?;
-    // Story 4.3 — the duplicator becomes the new block's owner
-    // (mirrors macOS Finder "Duplicate" semantics: you own the copy
-    // regardless of whether you owned the source).
-    set_owner(pool, permission_graph, &duplicated, created_by).await;
-    for view in &hosted {
-        let new_id = copies[&view.id];
-        let mut properties =
-            serde_json::Value::Object(view_service::config_keys_of(&view.properties));
-        if let (Some(obj), Some(source)) = (
-            properties.as_object_mut(),
-            view.properties.get(linked_view_service::SOURCE_KEY),
-        ) {
-            obj.insert(linked_view_service::SOURCE_KEY.to_string(), source.clone());
-        }
-        blocks::create_block_with_id(
-            pool,
-            new_id,
-            linked_view_service::WIRE,
-            Some(duplicated.id),
-            properties,
-            view.encryption_tier,
-        )
-        .await?;
-        permission_graph
-            .add_block(new_id, Some(duplicated.id))
-            .await;
-    }
-    Ok(duplicated)
-}
-
-pub async fn move_page(
-    pool: &PgPool,
-    page_id: Uuid,
-    new_parent_id: Option<Uuid>,
-    new_sort_order: f64,
-    graph: &PermissionGraph,
-) -> Result<BlockRow, AppError> {
-    let page = blocks::get_block(pool, page_id).await?;
-    // `databases/nest-in-pages` — a nested collection is moved the same
-    // way a page is: only the moved block's own type is relaxed here.
-    // The target parent below is still required to be a page (or root),
-    // so a database can never become a parent itself.
-    if page.block_type != BlockType::Page && page.block_type != BlockType::Collection {
-        return Err(AppError::ValidationError(
-            "Can only move page or collection blocks".into(),
-        ));
-    }
-    if let Some(parent_id) = new_parent_id {
-        if parent_id == page_id {
-            return Err(AppError::refused(
-                "VALIDATION_ERROR_MOVE_CYCLE",
-                "Cannot move a page under itself",
-            ));
-        }
-        let parent = blocks::get_block(pool, parent_id).await?;
-        if parent.block_type != BlockType::Page {
-            return Err(AppError::refused(
-                "VALIDATION_ERROR_MOVE_TARGET",
-                "Target parent must be a page",
-            ));
-        }
-        // Detect circular reference in a single recursive CTE query instead
-        // of walking the parent chain with N get_block() round-trips. If
-        // `parent_id` is a descendant of `page_id`, moving `page_id` under
-        // `parent_id` would create a cycle.
-        if blocks::is_descendant(pool, page_id, parent_id).await? {
-            return Err(AppError::refused(
-                "VALIDATION_ERROR_MOVE_CYCLE",
-                "Cannot create circular page hierarchy",
-            ));
-        }
-    }
-    let moved = blocks::move_block(pool, page_id, new_parent_id, new_sort_order).await?;
-    // Story 4.2 — mirror the new parent edge into the permission
-    // graph so subsequent `can_access` walks resolve against the
-    // post-move tuples. SQL is the durability anchor; the in-memory
-    // mutation is the perf cache that stays consistent on success.
-    graph.set_block_parent(page_id, new_parent_id).await;
-    Ok(moved)
 }

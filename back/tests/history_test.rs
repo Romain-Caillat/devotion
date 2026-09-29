@@ -202,7 +202,7 @@ async fn editing_together_shares_a_version_but_an_echoed_save_credits_nobody() {
     );
     let revisions = history(&pool, id).await;
     assert_eq!(titles(&revisions), ["Mine", ""]);
-    assert_eq!(author_ids(&revisions[0]), [me.clone()]);
+    assert_eq!(author_ids(&revisions[0]), std::slice::from_ref(&me));
 
     // A real edit in the same sitting joins the version.
     patch(as_partner(), id, json!({ "title": "Ours" })).await;
