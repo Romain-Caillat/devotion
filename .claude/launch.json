@@ -26,6 +26,15 @@
       ],
       "port": 4173,
       "url": "http://127.0.0.1:4173"
+    },
+    {
+      "name": "front",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": [
+        "run",
+        "dev:front"
+      ],
+      "port": 3334
     }
   ]
 }
