@@ -16,7 +16,6 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::api::rest::access::Access;
-use crate::api::rest::global_query::answer;
 use crate::api::rest::response::{created, ok};
 use crate::error::AppError;
 use crate::services::global_view_service::{self, QuerySpec};
@@ -61,7 +60,7 @@ pub async fn results(
     access.read(id).await?;
     let view = global_view_service::get_view(&pool, id).await?;
     let q = global_view_service::stored_query(&view)?;
-    let result = answer(&pool, &access, &q).await?;
+    let result = crate::services::semantic_index_service::answer(&pool, &access.viewer(), &q).await?;
     Ok(ok(result).into_response())
 }
 

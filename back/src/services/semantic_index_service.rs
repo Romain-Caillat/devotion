@@ -321,6 +321,31 @@ pub async fn query_across_databases(
     Ok(result)
 }
 
+/// `query_across_databases` answered for `viewer`: only readable
+/// collections are searched, then every match is checked again by entry
+/// (`ensure_role` Viewer), and databases no match comes from are dropped.
+/// The one read path of the cross-database query: the REST query, saved
+/// views and the questions tools all go through it.
+pub async fn answer(
+    pool: &PgPool,
+    viewer: &Viewer,
+    q: &SemanticQuery,
+) -> Result<GlobalQueryResult, AppError> {
+    let mut result = query_across_databases(pool, viewer, q).await?;
+    let mut kept = Vec::with_capacity(result.matches.len());
+    for m in result.matches {
+        if permission_service::ensure_role(&viewer.graph, &viewer.caller, m.entry_id, Relation::Viewer)
+            .await
+            .is_ok()
+        {
+            kept.push(m);
+        }
+    }
+    result.matches = kept;
+    result.retain_referenced_databases();
+    Ok(result)
+}
+
 /// A property of a source database that the index covers.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
