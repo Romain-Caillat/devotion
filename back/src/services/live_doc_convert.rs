@@ -28,8 +28,8 @@ use yrs::branch::BranchPtr;
 use yrs::types::text::{Diff, YChange};
 use yrs::types::{Attrs, Value};
 use yrs::{
-    Any, Doc, Map, MapRef, OffsetKind, Options, ReadTxn, StateVector, Text, TextRef,
-    Transact, TransactionMut, XmlTextPrelim, XmlTextRef,
+    Any, Doc, Map, MapRef, OffsetKind, Options, ReadTxn, StateVector, Text, TextRef, Transact,
+    TransactionMut, XmlTextPrelim, XmlTextRef,
 };
 
 /// Name of the root shared type holding the body (Plate's default).
@@ -79,7 +79,8 @@ pub fn seed_update(page_id: Uuid, content: Option<&Json>) -> Vec<u8> {
         let mut txn = doc.transact_mut();
         insert_nodes(&mut txn, &text, 0, &nodes);
     }
-    doc.transact().encode_state_as_update_v1(&StateVector::default())
+    doc.transact()
+        .encode_state_as_update_v1(&StateVector::default())
 }
 
 /// The body as the editor would read it.
@@ -109,7 +110,11 @@ pub fn merge_body(txn: &mut TransactionMut, root: &TextRef, base: &[Json], nodes
 }
 
 fn target(nodes: &[Json]) -> Vec<Json> {
-    if normalize(nodes).is_empty() { empty_value() } else { nodes.to_vec() }
+    if normalize(nodes).is_empty() {
+        empty_value()
+    } else {
+        nodes.to_vec()
+    }
 }
 
 /// Past this many cell comparisons, alignment falls back to the common
@@ -162,7 +167,11 @@ fn lcs<A, B>(a: &[A], b: &[B], eq: impl Fn(&A, &B) -> bool) -> Vec<(usize, usize
 
 /// The unmatched stretches between the pairs of an alignment of lists
 /// of lengths `n` and `m`, as `(a_range, b_range)`, in order.
-fn gaps(pairs: &[(usize, usize)], n: usize, m: usize) -> Vec<(std::ops::Range<usize>, std::ops::Range<usize>)> {
+fn gaps(
+    pairs: &[(usize, usize)],
+    n: usize,
+    m: usize,
+) -> Vec<(std::ops::Range<usize>, std::ops::Range<usize>)> {
     let mut out = Vec::new();
     let (mut i, mut j) = (0, 0);
     for &(pi, pj) in pairs.iter().chain(std::iter::once(&(n, m))) {
@@ -206,10 +215,20 @@ fn hunks(base: &[Json], side: &[Json], writer: bool) -> Vec<Hunk> {
     for (b, s) in gaps(&lcs(base, side, |a, b| a == b), base.len(), side.len()) {
         if b.len() == s.len() {
             for k in 0..b.len() {
-                out.push(Hunk { start: b.start + k, end: b.start + k + 1, with: vec![side[s.start + k].clone()], writer });
+                out.push(Hunk {
+                    start: b.start + k,
+                    end: b.start + k + 1,
+                    with: vec![side[s.start + k].clone()],
+                    writer,
+                });
             }
         } else {
-            out.push(Hunk { start: b.start, end: b.end, with: side[s].to_vec(), writer });
+            out.push(Hunk {
+                start: b.start,
+                end: b.end,
+                with: side[s].to_vec(),
+                writer,
+            });
         }
     }
     out
@@ -232,8 +251,18 @@ fn merge3(base: &[Json], current: &[Json], new: &[Json]) -> Vec<Json> {
     for cluster in clusters {
         // Clusters come in order; the clamps only keep a slip from
         // panicking inside the document's transaction.
-        let start = cluster.iter().map(|h| h.start).min().unwrap_or(pos).max(pos);
-        let end = cluster.iter().map(|h| h.end).max().unwrap_or(pos).max(start);
+        let start = cluster
+            .iter()
+            .map(|h| h.start)
+            .min()
+            .unwrap_or(pos)
+            .max(pos);
+        let end = cluster
+            .iter()
+            .map(|h| h.end)
+            .max()
+            .unwrap_or(pos)
+            .max(start);
         out.extend_from_slice(&base[pos..start]);
         let (writer, other): (Vec<&Hunk>, Vec<&Hunk>) = cluster.iter().partition(|h| h.writer);
         if writer.is_empty() || other.is_empty() {
@@ -257,8 +286,13 @@ fn merge3(base: &[Json], current: &[Json], new: &[Json]) -> Vec<Json> {
                     out.push(edited_in_place(&other, p).unwrap_or(&base[p]).clone());
                     p += 1;
                 }
-                match (edited_in_place(&[*h], h.start), edited_in_place(&other, h.start)) {
-                    (Some(mine), Some(theirs)) => out.push(merge_element(&base[h.start], theirs, mine)),
+                match (
+                    edited_in_place(&[*h], h.start),
+                    edited_in_place(&other, h.start),
+                ) {
+                    (Some(mine), Some(theirs)) => {
+                        out.push(merge_element(&base[h.start], theirs, mine))
+                    }
                     _ => out.extend_from_slice(&h.with),
                 }
                 p = p.max(h.end);
@@ -280,10 +314,13 @@ fn merge3(base: &[Json], current: &[Json], new: &[Json]) -> Vec<Json> {
 fn merge_element(base: &Json, current: &Json, new: &Json) -> Json {
     let children = |j: &Json| j.get("children").and_then(Json::as_array).cloned();
     fn props(j: &Json) -> Option<Vec<(&String, &Json)>> {
-        j.as_object().map(|o| o.iter().filter(|(k, _)| *k != "children").collect())
+        j.as_object()
+            .map(|o| o.iter().filter(|(k, _)| *k != "children").collect())
     }
     match (children(base), children(current), children(new)) {
-        (Some(b), Some(c), Some(n)) if props(base) == props(current) && props(base) == props(new) => {
+        (Some(b), Some(c), Some(n))
+            if props(base) == props(current) && props(base) == props(new) =>
+        {
             let mut out = new.clone();
             out["children"] = Json::Array(merge3(&b, &c, &n));
             out
@@ -318,14 +355,21 @@ struct Item {
 
 fn read_level<T: ReadTxn, X: Text>(txn: &T, text: &X) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::new();
-    for Diff { insert, attributes, .. } in text.diff(txn, YChange::identity) {
+    for Diff {
+        insert, attributes, ..
+    } in text.diff(txn, YChange::identity)
+    {
         match insert {
             Value::Any(Any::String(s)) => {
                 if s.is_empty() {
                     continue;
                 }
                 let marks = attrs_to_json(attributes.as_deref());
-                if let Some(Item { kind: Kind::Text(prev_marks, prev), json, len }) = out.last_mut()
+                if let Some(Item {
+                    kind: Kind::Text(prev_marks, prev),
+                    json,
+                    len,
+                }) = out.last_mut()
                     && *prev_marks == marks
                 {
                     prev.push_str(&s);
@@ -344,7 +388,11 @@ fn read_level<T: ReadTxn, X: Text>(txn: &T, text: &X) -> Vec<Item> {
                 len: 1,
                 kind: Kind::Element(x),
             }),
-            _ => out.push(Item { json: Json::Null, len: 1, kind: Kind::Opaque }),
+            _ => out.push(Item {
+                json: Json::Null,
+                len: 1,
+                kind: Kind::Opaque,
+            }),
         }
     }
     out
@@ -377,7 +425,11 @@ fn element_json<T: ReadTxn>(txn: &T, x: &XmlTextRef) -> Json {
     let children = visible(read_level(txn, x));
     obj.insert(
         "children".into(),
-        if children.is_empty() { json!([{ "text": "" }]) } else { Json::Array(children) },
+        if children.is_empty() {
+            json!([{ "text": "" }])
+        } else {
+            Json::Array(children)
+        },
     );
     Json::Object(obj)
 }
@@ -412,14 +464,20 @@ pub fn any_to_json(any: &Any) -> Json {
             if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 {
                 json!(*n as i64)
             } else {
-                serde_json::Number::from_f64(*n).map(Json::Number).unwrap_or(Json::Null)
+                serde_json::Number::from_f64(*n)
+                    .map(Json::Number)
+                    .unwrap_or(Json::Null)
             }
         }
         Any::BigInt(n) => json!(*n),
         Any::String(s) => Json::String(s.to_string()),
         Any::Buffer(_) => Json::Null,
         Any::Array(items) => Json::Array(items.iter().map(any_to_json).collect()),
-        Any::Map(map) => Json::Object(map.iter().map(|(k, v)| (k.clone(), any_to_json(v))).collect()),
+        Any::Map(map) => Json::Object(
+            map.iter()
+                .map(|(k, v)| (k.clone(), any_to_json(v)))
+                .collect(),
+        ),
     }
 }
 
@@ -433,7 +491,9 @@ pub fn json_to_any(value: &Json) -> Any {
         Json::String(s) => Any::String(Arc::from(s.as_str())),
         Json::Array(items) => Any::Array(items.iter().map(json_to_any).collect::<Vec<_>>().into()),
         Json::Object(map) => Any::Map(Arc::new(
-            map.iter().map(|(k, v)| (k.clone(), json_to_any(v))).collect::<HashMap<_, _>>(),
+            map.iter()
+                .map(|(k, v)| (k.clone(), json_to_any(v)))
+                .collect::<HashMap<_, _>>(),
         )),
     }
 }
@@ -497,23 +557,40 @@ fn normalize_element(obj: &JsonMap<String, Json>) -> Json {
             out.insert(k.clone(), v.clone());
         }
     }
-    let children = normalize(obj.get("children").and_then(Json::as_array).map(Vec::as_slice).unwrap_or(&[]));
+    let children = normalize(
+        obj.get("children")
+            .and_then(Json::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]),
+    );
     out.insert(
         "children".into(),
-        if children.is_empty() { json!([{ "text": "" }]) } else { Json::Array(children) },
+        if children.is_empty() {
+            json!([{ "text": "" }])
+        } else {
+            Json::Array(children)
+        },
     );
     Json::Object(out)
 }
 
 fn marks_to_attrs(marks: &JsonMap<String, Json>) -> Attrs {
-    marks.iter().map(|(k, v)| (Arc::from(k.as_str()), json_to_any(v))).collect()
+    marks
+        .iter()
+        .map(|(k, v)| (Arc::from(k.as_str()), json_to_any(v)))
+        .collect()
 }
 
 /// Insert `nodes` at `index`; returns the index just after them. Every
 /// run is written with its full set of marks (an empty set clears the
 /// neighbours' formatting instead of inheriting it, like the browser's
 /// `applyDelta`).
-fn insert_nodes<X: Text>(txn: &mut TransactionMut, text: &X, mut index: u32, nodes: &[Json]) -> u32 {
+fn insert_nodes<X: Text>(
+    txn: &mut TransactionMut,
+    text: &X,
+    mut index: u32,
+    nodes: &[Json],
+) -> u32 {
     for node in nodes {
         match classify(node) {
             None => {}
@@ -525,8 +602,12 @@ fn insert_nodes<X: Text>(txn: &mut TransactionMut, text: &X, mut index: u32, nod
                 index += utf16_len(s);
             }
             Some(Node::Element(obj)) => {
-                let x: XmlTextRef =
-                    text.insert_embed_with_attributes(txn, index, XmlTextPrelim::new(""), Attrs::new());
+                let x: XmlTextRef = text.insert_embed_with_attributes(
+                    txn,
+                    index,
+                    XmlTextPrelim::new(""),
+                    Attrs::new(),
+                );
                 let attributes = attributes_of(&x);
                 for (k, v) in obj {
                     if k != "children" && !v.is_null() {
@@ -581,7 +662,16 @@ fn patch_item<X: Text>(txn: &mut TransactionMut, text: &X, at: u32, old: &Item, 
             let attributes = attributes_of(x);
             let current: Vec<(String, Json)> = attributes
                 .iter(txn)
-                .map(|(k, v)| (k.to_string(), if let Value::Any(a) = v { any_to_json(&a) } else { Json::Null }))
+                .map(|(k, v)| {
+                    (
+                        k.to_string(),
+                        if let Value::Any(a) = v {
+                            any_to_json(&a)
+                        } else {
+                            Json::Null
+                        },
+                    )
+                })
                 .collect();
             for (k, v) in &current {
                 if k != "children" && !obj.contains_key(k) {
@@ -598,10 +688,16 @@ fn patch_item<X: Text>(txn: &mut TransactionMut, text: &X, at: u32, old: &Item, 
                     attributes.insert(txn, k.as_str(), json_to_any(v));
                 }
             }
-            let children = obj.get("children").and_then(Json::as_array).cloned().unwrap_or_default();
+            let children = obj
+                .get("children")
+                .and_then(Json::as_array)
+                .cloned()
+                .unwrap_or_default();
             patch_level(txn, x, &children);
         }
-        (Kind::Text(old_marks, old_text), Some(Node::Text(marks, new_text))) if *old_marks == marks => {
+        (Kind::Text(old_marks, old_text), Some(Node::Text(marks, new_text)))
+            if *old_marks == marks =>
+        {
             let a: Vec<u16> = old_text.encode_utf16().collect();
             let b: Vec<u16> = new_text.encode_utf16().collect();
             let mut p = 0;
@@ -710,9 +806,13 @@ mod tests {
     fn seeding_is_deterministic_and_never_empty() {
         let page = Uuid::new_v4();
         let content = json!([p("hello")]);
-        assert_eq!(seed_update(page, Some(&content)), seed_update(page, Some(&content)));
+        assert_eq!(
+            seed_update(page, Some(&content)),
+            seed_update(page, Some(&content))
+        );
         let doc = new_doc(None);
-        doc.transact_mut().apply_update(Update::decode_v1(&seed_update(page, None)).unwrap());
+        doc.transact_mut()
+            .apply_update(Update::decode_v1(&seed_update(page, None)).unwrap());
         assert_eq!(body(&doc), empty_value());
     }
 
@@ -731,12 +831,19 @@ mod tests {
         let a = doc_with(&[p("first"), p("last")]);
         let b = new_doc(None);
         b.transact_mut().apply_update(
-            Update::decode_v1(&a.transact().encode_state_as_update_v1(&StateVector::default())).unwrap(),
+            Update::decode_v1(
+                &a.transact()
+                    .encode_state_as_update_v1(&StateVector::default()),
+            )
+            .unwrap(),
         );
         patch(&a, &[p("first, edited"), p("last")]);
         patch(&b, &[p("first"), p("last, typed")]);
-        let from_b = b.transact().encode_state_as_update_v1(&a.transact().state_vector());
-        a.transact_mut().apply_update(Update::decode_v1(&from_b).unwrap());
+        let from_b = b
+            .transact()
+            .encode_state_as_update_v1(&a.transact().state_vector());
+        a.transact_mut()
+            .apply_update(Update::decode_v1(&from_b).unwrap());
         assert_eq!(body(&a), vec![p("first, edited"), p("last, typed")]);
     }
 
@@ -750,11 +857,21 @@ mod tests {
         let base = vec![p("a"), p("b"), p("c")];
         let doc = doc_with(&[p("a"), p("b, by B"), p("c"), p("d, by B")]);
         merge(&doc, &base, &[p("new"), p("a, by A"), p("b"), p("c")]);
-        assert_eq!(body(&doc), vec![p("new"), p("a, by A"), p("b, by B"), p("c"), p("d, by B")]);
+        assert_eq!(
+            body(&doc),
+            vec![p("new"), p("a, by A"), p("b, by B"), p("c"), p("d, by B")]
+        );
         // The writer deletes a block nobody else changed.
         let now = body(&doc);
-        merge(&doc, &now, &[p("new"), p("a, by A"), p("b, by B"), p("d, by B")]);
-        assert_eq!(body(&doc), vec![p("new"), p("a, by A"), p("b, by B"), p("d, by B")]);
+        merge(
+            &doc,
+            &now,
+            &[p("new"), p("a, by A"), p("b, by B"), p("d, by B")],
+        );
+        assert_eq!(
+            body(&doc),
+            vec![p("new"), p("a, by A"), p("b, by B"), p("d, by B")]
+        );
     }
 
     #[test]
@@ -773,9 +890,7 @@ mod tests {
     #[test]
     fn merging_edits_in_two_cells_of_one_table_keeps_both() {
         let cell = |t: &str| json!({ "type": "td", "children": [p(t)] });
-        let table = |a: &str, b: &str| {
-            json!({ "type": "table", "children": [{ "type": "tr", "children": [cell(a), cell(b)] }] })
-        };
+        let table = |a: &str, b: &str| json!({ "type": "table", "children": [{ "type": "tr", "children": [cell(a), cell(b)] }] });
         let base = vec![table("a", "b")];
         let doc = doc_with(&[table("a", "b, by B")]);
         merge(&doc, &base, &[table("a, by A", "b")]);
@@ -789,13 +904,23 @@ mod tests {
         let a = doc_with(&[p("one"), p("two"), p("three")]);
         let b = new_doc(None);
         b.transact_mut().apply_update(
-            Update::decode_v1(&a.transact().encode_state_as_update_v1(&StateVector::default())).unwrap(),
+            Update::decode_v1(
+                &a.transact()
+                    .encode_state_as_update_v1(&StateVector::default()),
+            )
+            .unwrap(),
         );
         patch(&a, &[p("zero"), p("one"), p("two"), p("three, edited")]);
         patch(&b, &[p("one"), p("two, typed"), p("three")]);
-        let from_b = b.transact().encode_state_as_update_v1(&a.transact().state_vector());
-        a.transact_mut().apply_update(Update::decode_v1(&from_b).unwrap());
-        assert_eq!(body(&a), vec![p("zero"), p("one"), p("two, typed"), p("three, edited")]);
+        let from_b = b
+            .transact()
+            .encode_state_as_update_v1(&a.transact().state_vector());
+        a.transact_mut()
+            .apply_update(Update::decode_v1(&from_b).unwrap());
+        assert_eq!(
+            body(&a),
+            vec![p("zero"), p("one"), p("two, typed"), p("three, edited")]
+        );
     }
 
     #[test]

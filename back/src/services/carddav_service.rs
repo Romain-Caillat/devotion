@@ -60,22 +60,58 @@ use crate::error::AppError;
 use crate::services::block_service;
 use crate::services::caldav_service::{escape_text, fold_line, title_of};
 use crate::services::collection_service;
-use crate::services::wording::{self, Language, Untitled};
-use crate::services::protected_value;
 use crate::services::permission_service::PermissionGraph;
+use crate::services::protected_value;
+use crate::services::wording::{self, Language, Untitled};
 
 /// Normalised column names (see `normalize`). Email and phone accept a
 /// suffix ("email pro", "telephone mobile"); the others match exactly.
-const EMAIL_ALIASES: &[&str] =
-    &["email", "e mail", "mail", "courriel", "adresse email", "adresse e mail", "adresse mail"];
-const PHONE_ALIASES: &[&str] =
-    &["phone", "telephone", "tel", "mobile", "portable", "cell", "cellphone", "gsm"];
+const EMAIL_ALIASES: &[&str] = &[
+    "email",
+    "e mail",
+    "mail",
+    "courriel",
+    "adresse email",
+    "adresse e mail",
+    "adresse mail",
+];
+const PHONE_ALIASES: &[&str] = &[
+    "phone",
+    "telephone",
+    "tel",
+    "mobile",
+    "portable",
+    "cell",
+    "cellphone",
+    "gsm",
+];
 const ADDRESS_ALIASES: &[&str] = &["address", "adresse", "postal address", "adresse postale"];
-const BIRTHDAY_ALIASES: &[&str] =
-    &["birthday", "birth date", "birthdate", "date of birth", "anniversaire", "date de naissance", "naissance"];
-const NOTE_ALIASES: &[&str] = &["note", "notes", "comment", "comments", "commentaire", "commentaires"];
+const BIRTHDAY_ALIASES: &[&str] = &[
+    "birthday",
+    "birth date",
+    "birthdate",
+    "date of birth",
+    "anniversaire",
+    "date de naissance",
+    "naissance",
+];
+const NOTE_ALIASES: &[&str] = &[
+    "note",
+    "notes",
+    "comment",
+    "comments",
+    "commentaire",
+    "commentaires",
+];
 const FIRST_NAME_ALIASES: &[&str] = &["first name", "firstname", "given name", "prenom"];
-const LAST_NAME_ALIASES: &[&str] = &["last name", "lastname", "family name", "surname", "nom", "nom de famille"];
+const LAST_NAME_ALIASES: &[&str] = &[
+    "last name",
+    "lastname",
+    "family name",
+    "surname",
+    "nom",
+    "nom de famille",
+];
 
 const MAX_NAME_BYTES: usize = 255;
 
@@ -136,7 +172,12 @@ fn normalize(name: &str) -> String {
 }
 
 fn matches_prefix(name: &str, aliases: &[&str]) -> bool {
-    aliases.iter().any(|a| name == *a || name.strip_prefix(a).is_some_and(|rest| rest.starts_with(' ')))
+    aliases.iter().any(|a| {
+        name == *a
+            || name
+                .strip_prefix(a)
+                .is_some_and(|rest| rest.starts_with(' '))
+    })
 }
 
 fn matches_exact(name: &str, aliases: &[&str]) -> bool {
@@ -232,7 +273,9 @@ fn dav_field<'a>(entry: &'a BlockRow, key: &str) -> Option<&'a str> {
 
 /// An entry's resource name: the one the app chose, else `{id}.vcf`.
 pub fn card_name(entry: &BlockRow) -> String {
-    dav_field(entry, "name").map(str::to_string).unwrap_or_else(|| format!("{}.vcf", entry.id))
+    dav_field(entry, "name")
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{}.vcf", entry.id))
 }
 
 /// A resource name an app may create: one non-empty path segment.
@@ -293,7 +336,13 @@ pub fn ctag(book: &AddressBook, visible_entries: &[BlockRow]) -> String {
         hasher.update(version.to_le_bytes());
     }
     let digest = hasher.finalize();
-    format!("\"{}\"", digest[..16].iter().map(|b| format!("{b:02x}")).collect::<String>())
+    format!(
+        "\"{}\"",
+        digest[..16]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    )
 }
 
 pub fn etag_of(entry: &BlockRow) -> String {
@@ -314,7 +363,9 @@ fn cell<'a>(entry: &'a BlockRow, column: &str) -> Option<&'a str> {
 
 fn birthday_of(entry: &BlockRow, column: &str) -> Option<NaiveDate> {
     let s = cell(entry, column)?;
-    DateTime::parse_from_rfc3339(s).ok().map(|t| t.with_timezone(&Utc).date_naive())
+    DateTime::parse_from_rfc3339(s)
+        .ok()
+        .map(|t| t.with_timezone(&Utc).date_naive())
 }
 
 /// "Jean-Marc Dupont" → ("Jean-Marc", "Dupont"); one word is a family
@@ -348,13 +399,29 @@ pub fn card_of(book: &AddressBook, entry: &BlockRow, version: VcardVersion) -> C
     lines.push(format!("UID:{uid}"));
     lines.push(format!("FN:{}", escape_text(&title)));
     let (given, family) = if cols.first_name.is_some() || cols.last_name.is_some() {
-        let g = cols.first_name.as_deref().and_then(|c| cell(entry, c)).unwrap_or("");
-        let f = cols.last_name.as_deref().and_then(|c| cell(entry, c)).unwrap_or("");
-        if g.is_empty() && f.is_empty() { split_title(&title) } else { (g.to_string(), f.to_string()) }
+        let g = cols
+            .first_name
+            .as_deref()
+            .and_then(|c| cell(entry, c))
+            .unwrap_or("");
+        let f = cols
+            .last_name
+            .as_deref()
+            .and_then(|c| cell(entry, c))
+            .unwrap_or("");
+        if g.is_empty() && f.is_empty() {
+            split_title(&title)
+        } else {
+            (g.to_string(), f.to_string())
+        }
     } else {
         split_title(&title)
     };
-    lines.push(format!("N:{};{};;;", escape_text(&family), escape_text(&given)));
+    lines.push(format!(
+        "N:{};{};;;",
+        escape_text(&family),
+        escape_text(&given)
+    ));
     for c in &cols.emails {
         if let Some(v) = cell(entry, c) {
             let kind = if v3 { ";TYPE=INTERNET" } else { "" };
@@ -422,11 +489,15 @@ struct Line {
 
 impl Line {
     fn param(&self, key: &str) -> Option<&str> {
-        self.params.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+        self.params
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
     }
     fn is_pref(&self) -> bool {
         self.params.iter().any(|(k, v)| {
-            k == "PREF" || (k == "TYPE" && v.split(',').any(|t| t.trim().eq_ignore_ascii_case("pref")))
+            k == "PREF"
+                || (k == "TYPE" && v.split(',').any(|t| t.trim().eq_ignore_ascii_case("pref")))
         })
     }
 }
@@ -464,15 +535,27 @@ fn parse_line(line: &str) -> Option<Line> {
     let (head, value) = (&line[..colon], &line[colon + 1..]);
     let mut parts = head.split(';');
     let name = parts.next()?;
-    let name = name.rsplit('.').next().unwrap_or(name).trim().to_ascii_uppercase();
+    let name = name
+        .rsplit('.')
+        .next()
+        .unwrap_or(name)
+        .trim()
+        .to_ascii_uppercase();
     let params = parts
         .map(|p| match p.split_once('=') {
-            Some((k, v)) => (k.trim().to_ascii_uppercase(), v.trim_matches('"').to_string()),
+            Some((k, v)) => (
+                k.trim().to_ascii_uppercase(),
+                v.trim_matches('"').to_string(),
+            ),
             // vCard 2.1 bare types: `TEL;CELL:…`.
             None => ("TYPE".to_string(), p.to_string()),
         })
         .collect();
-    Some(Line { name, params, value: value.to_string() })
+    Some(Line {
+        name,
+        params,
+        value: value.to_string(),
+    })
 }
 
 fn unescape(s: &str) -> String {
@@ -511,7 +594,10 @@ fn components(s: &str) -> Vec<String> {
         }
     }
     parts.push(current);
-    parts.iter().map(|p| unescape(p).trim().to_string()).collect()
+    parts
+        .iter()
+        .map(|p| unescape(p).trim().to_string())
+        .collect()
 }
 
 fn non_empty(s: String) -> Option<String> {
@@ -535,8 +621,14 @@ fn parse_birthday(line: &Line) -> Birthday {
 /// says what is wrong, for the app's log.
 pub fn parse_vcard(text: &str) -> Result<ParsedCard, String> {
     let lines: Vec<Line> = unfold(text).iter().filter_map(|l| parse_line(l)).collect();
-    let begins = lines.iter().filter(|l| l.name == "BEGIN" && l.value.eq_ignore_ascii_case("VCARD")).count();
-    let ends = lines.iter().filter(|l| l.name == "END" && l.value.eq_ignore_ascii_case("VCARD")).count();
+    let begins = lines
+        .iter()
+        .filter(|l| l.name == "BEGIN" && l.value.eq_ignore_ascii_case("VCARD"))
+        .count();
+    let ends = lines
+        .iter()
+        .filter(|l| l.name == "END" && l.value.eq_ignore_ascii_case("VCARD"))
+        .count();
     if begins != 1 || ends != 1 {
         return Err("expected exactly one BEGIN:VCARD … END:VCARD".into());
     }
@@ -575,7 +667,11 @@ pub fn parse_vcard(text: &str) -> Result<ParsedCard, String> {
                 }
             }
             "ADR" => {
-                let joined = components(&l.value).into_iter().filter(|c| !c.is_empty()).collect::<Vec<_>>().join(", ");
+                let joined = components(&l.value)
+                    .into_iter()
+                    .filter(|c| !c.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 if let Some(v) = non_empty(joined) {
                     card.addresses.push(v);
                 }
@@ -630,7 +726,10 @@ pub fn write_of(columns: &Columns, card: &ParsedCard) -> CardWrite {
             }
             Birthday::Date(d) => {
                 let at = d.and_time(NaiveTime::MIN).and_utc();
-                values.insert(col.clone(), Value::String(at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
+                values.insert(
+                    col.clone(),
+                    Value::String(at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+                );
             }
             Birthday::Unrepresentable => {}
         }
@@ -682,7 +781,15 @@ pub async fn create_card(
     }
     let mut extra = Map::new();
     extra.insert("dav".into(), Value::Object(dav));
-    collection_service::create_entry_with(pool, book.collection.id, Some(w.title), w.values, extra, graph).await
+    collection_service::create_entry_with(
+        pool,
+        book.collection.id,
+        Some(w.title),
+        w.values,
+        extra,
+        graph,
+    )
+    .await
 }
 
 /// Overwrite the mapped cells (and the title) of an existing contact.
@@ -714,8 +821,13 @@ pub async fn update_card(
     }
     collection_service::update_entry_values(pool, entry.id, w.values, author).await?;
     if title_of(entry, "") != w.title {
-        block_service::update_block_properties(pool, entry.id, serde_json::json!({ "title": w.title }), author)
-            .await?;
+        block_service::update_block_properties(
+            pool,
+            entry.id,
+            serde_json::json!({ "title": w.title }),
+            author,
+        )
+        .await?;
     }
     Ok(())
 }
@@ -787,12 +899,20 @@ mod tests {
             UID:ABCD-1234\r\nPHOTO;ENCODING=b;TYPE=JPEG:AAAA\r\nEND:VCARD\r\n";
         let c = parse_vcard(text).unwrap();
         assert_eq!(c.full_name.as_deref(), Some("Jean-Marc Dupont"));
-        assert_eq!((c.given.as_deref(), c.family.as_deref()), (Some("Jean-Marc"), Some("Dupont")));
+        assert_eq!(
+            (c.given.as_deref(), c.family.as_deref()),
+            (Some("Jean-Marc"), Some("Dupont"))
+        );
         assert_eq!(c.emails, vec!["jm@work.test", "jm@home.test"]);
         assert_eq!(c.phones, vec!["+33 6 12 34 56 78"]);
         assert_eq!(c.addresses, vec!["12 rue de la Paix, Paris, 75002, France"]);
         assert_eq!(c.birthday, Birthday::Unrepresentable);
-        assert!(c.note.as_deref().unwrap().starts_with("Line one\nline two, with"));
+        assert!(
+            c.note
+                .as_deref()
+                .unwrap()
+                .starts_with("Line one\nline two, with")
+        );
         assert!(c.note.as_deref().unwrap().ends_with("by the client"));
         assert_eq!(c.uid.as_deref(), Some("ABCD-1234"));
     }
@@ -800,9 +920,14 @@ mod tests {
     #[test]
     fn vcard4_birthday_and_garbage() {
         let c = parse_vcard("BEGIN:VCARD\nVERSION:4.0\nFN:A\nBDAY:19900501\nEND:VCARD\n").unwrap();
-        assert_eq!(c.birthday, Birthday::Date(NaiveDate::from_ymd_opt(1990, 5, 1).unwrap()));
+        assert_eq!(
+            c.birthday,
+            Birthday::Date(NaiveDate::from_ymd_opt(1990, 5, 1).unwrap())
+        );
         assert!(parse_vcard("hello").is_err());
-        assert!(parse_vcard("BEGIN:VCARD\nFN:A\nEND:VCARD\nBEGIN:VCARD\nFN:B\nEND:VCARD\n").is_err());
+        assert!(
+            parse_vcard("BEGIN:VCARD\nFN:A\nEND:VCARD\nBEGIN:VCARD\nFN:B\nEND:VCARD\n").is_err()
+        );
     }
 
     #[test]
@@ -813,7 +938,9 @@ mod tests {
             birthday: Some("Birthday".into()),
             ..Columns::default()
         };
-        let mut card = parse_vcard("BEGIN:VCARD\nN:Doe;Jane;;;\nEMAIL:j@d.test\nBDAY:--0501\nEND:VCARD").unwrap();
+        let mut card =
+            parse_vcard("BEGIN:VCARD\nN:Doe;Jane;;;\nEMAIL:j@d.test\nBDAY:--0501\nEND:VCARD")
+                .unwrap();
         let w = write_of(&cols, &card);
         assert_eq!(w.title, "Jane Doe");
         assert_eq!(w.values["Email"], "j@d.test");

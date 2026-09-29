@@ -116,7 +116,12 @@ pub async fn user_public(
             .fetch_optional(conn)
             .await
             .map_err(|e| AppError::internal("user lookup", e))?;
-    Ok(row.map(|(email, name, language)| UserPublic { id: user_id, email, name, language }))
+    Ok(row.map(|(email, name, language)| UserPublic {
+        id: user_id,
+        email,
+        name,
+        language,
+    }))
 }
 
 /// Interface languages a person can choose (mirrors the interface's).
@@ -125,8 +130,10 @@ pub const LANGUAGES: [&str; 2] = ["fr", "en"];
 /// polish-errors-lang — store the interface language of `user_id`.
 pub async fn set_language(pool: &PgPool, user_id: Uuid, language: &str) -> Result<(), AppError> {
     if !LANGUAGES.contains(&language) {
-        return Err(AppError::refused("VALIDATION_ERROR_LANGUAGE", "Unsupported language")
-            .with("language", language));
+        return Err(
+            AppError::refused("VALIDATION_ERROR_LANGUAGE", "Unsupported language")
+                .with("language", language),
+        );
     }
     sqlx::query("UPDATE users SET language = $2, updated_at = now() WHERE id = $1")
         .bind(user_id)
@@ -231,7 +238,12 @@ pub(crate) async fn issue_session(
     .execute(&mut **tx)
     .await
     .map_err(|e| AppError::InternalError(format!("insert session: {e}")))?;
-    Ok((access_token, refresh_token, access_expires_at, refresh_expires_at))
+    Ok((
+        access_token,
+        refresh_token,
+        access_expires_at,
+        refresh_expires_at,
+    ))
 }
 
 /// Open a session for `user_id` (optionally tagged with a trusted
@@ -280,7 +292,13 @@ pub async fn refresh(
 
     // Lock the row to prevent two concurrent refreshes from both
     // succeeding (single-use rotation invariant).
-    let row: Option<(Uuid, Uuid, DateTime<Utc>, Option<DateTime<Utc>>, Option<Uuid>)> = sqlx::query_as(
+    let row: Option<(
+        Uuid,
+        Uuid,
+        DateTime<Utc>,
+        Option<DateTime<Utc>>,
+        Option<Uuid>,
+    )> = sqlx::query_as(
         "SELECT id, user_id, refresh_expires_at, revoked_at, device_id
          FROM sessions
          WHERE refresh_token_hash = $1
@@ -445,7 +463,9 @@ pub struct AccessSession {
 
 impl AccessSession {
     pub fn of(hmac_key: &[u8], access_token: &str) -> Self {
-        Self { hash: hmac_token(hmac_key, access_token) }
+        Self {
+            hash: hmac_token(hmac_key, access_token),
+        }
     }
 
     /// False once the sign-in is over (see the type doc).
@@ -572,7 +592,10 @@ mod tests {
         let short = base64::engine::general_purpose::STANDARD.encode([1u8; 16]);
         assert!(configured_hmac_key(&config(Some(&short))).is_err());
         let good = base64::engine::general_purpose::STANDARD.encode([7u8; 32]);
-        assert_eq!(configured_hmac_key(&config(Some(&good))).unwrap(), vec![7u8; 32]);
+        assert_eq!(
+            configured_hmac_key(&config(Some(&good))).unwrap(),
+            vec![7u8; 32]
+        );
         // The server itself keeps the same key as the command.
         assert_eq!(resolve_hmac_key(&config(Some(&good))), vec![7u8; 32]);
     }

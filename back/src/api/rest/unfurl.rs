@@ -40,13 +40,17 @@ pub async fn unfurl_url(
     access.user_id()?;
     let raw_url = query.url.trim();
     if raw_url.len() > 2048 {
-        return Err(AppError::refused("VALIDATION_ERROR_URL_TOO_LONG", "URL too long"));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_URL_TOO_LONG",
+            "URL too long",
+        ));
     }
 
     // Parse and validate scheme. `url::ParseError` messages are safe to
     // expose — they describe URL syntax issues, not system state.
-    let parsed = url::Url::parse(raw_url)
-        .map_err(|e| AppError::refused("VALIDATION_ERROR_URL_INVALID", format!("Invalid URL: {e}")))?;
+    let parsed = url::Url::parse(raw_url).map_err(|e| {
+        AppError::refused("VALIDATION_ERROR_URL_INVALID", format!("Invalid URL: {e}"))
+    })?;
     let scheme = parsed.scheme();
     if scheme != "http" && scheme != "https" {
         return Err(AppError::refused(

@@ -49,7 +49,10 @@ pub(crate) async fn insert_in_tx(
     .map_err(|e| internal("insert passkey", e))
 }
 
-pub(crate) async fn list_by_user(pool: &PgPool, user_id: Uuid) -> Result<Vec<PasskeyRow>, AppError> {
+pub(crate) async fn list_by_user(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<PasskeyRow>, AppError> {
     sqlx::query_as::<_, PasskeyRow>(&format!(
         "SELECT {COLUMNS} FROM passkeys WHERE user_id = $1 ORDER BY created_at, id"
     ))

@@ -125,7 +125,6 @@ fn is_public_ipv6(ip: &Ipv6Addr) -> bool {
     true
 }
 
-
 /// Limits of one `fetch_public` call.
 #[derive(Debug, Clone)]
 pub struct FetchLimits {
@@ -158,14 +157,21 @@ impl std::fmt::Display for FetchError {
         match self {
             Self::InvalidAddress(why) => write!(f, "Invalid address: {why}"),
             Self::Blocked => {
-                write!(f, "This address points to a private network, which is not allowed")
+                write!(
+                    f,
+                    "This address points to a private network, which is not allowed"
+                )
             }
             Self::Unreachable => write!(f, "Could not reach the address"),
             Self::Timeout => write!(f, "The address took too long to answer"),
             Self::Status(code) => write!(f, "The address answered with HTTP {code}"),
             Self::TooManyRedirects => write!(f, "The address redirects too many times"),
             Self::TooLarge(max) => {
-                write!(f, "The answer is larger than {} MB", max.div_ceil(1024 * 1024))
+                write!(
+                    f,
+                    "The answer is larger than {} MB",
+                    max.div_ceil(1024 * 1024)
+                )
             }
         }
     }
@@ -191,7 +197,9 @@ async fn fetch_hops(mut url: url::Url, limits: &FetchLimits) -> Result<Vec<u8>, 
                 .get(reqwest::header::LOCATION)
                 .and_then(|v| v.to_str().ok())
                 .ok_or(FetchError::Status(status.as_u16()))?;
-            url = url.join(location).map_err(|_| FetchError::InvalidAddress("bad redirect"))?;
+            url = url
+                .join(location)
+                .map_err(|_| FetchError::InvalidAddress("bad redirect"))?;
             continue;
         }
         if !status.is_success() {
@@ -206,12 +214,18 @@ async fn fetch_hops(mut url: url::Url, limits: &FetchLimits) -> Result<Vec<u8>, 
 /// every hop, so each hop is checked like the first.
 async fn send_one(url: &url::Url, limits: &FetchLimits) -> Result<reqwest::Response, FetchError> {
     if url.scheme() != "http" && url.scheme() != "https" {
-        return Err(FetchError::InvalidAddress("only http and https are supported"));
+        return Err(FetchError::InvalidAddress(
+            "only http and https are supported",
+        ));
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(FetchError::InvalidAddress("credentials in the address are not supported"));
+        return Err(FetchError::InvalidAddress(
+            "credentials in the address are not supported",
+        ));
     }
-    let port = url.port_or_known_default().ok_or(FetchError::InvalidAddress("no port"))?;
+    let port = url
+        .port_or_known_default()
+        .ok_or(FetchError::InvalidAddress("no port"))?;
 
     let mut builder = reqwest::Client::builder()
         // A proxy from the environment would connect on our behalf and
@@ -246,13 +260,19 @@ async fn send_one(url: &url::Url, limits: &FetchLimits) -> Result<reqwest::Respo
     client.get(url.clone()).send().await.map_err(|e| {
         let timeout = e.is_timeout();
         tracing::warn!("outbound fetch failed: {}", e.without_url());
-        if timeout { FetchError::Timeout } else { FetchError::Unreachable }
+        if timeout {
+            FetchError::Timeout
+        } else {
+            FetchError::Unreachable
+        }
     })
 }
 
 async fn resolve_public(domain: &str, port: u16) -> Result<Vec<SocketAddr>, FetchError> {
     let domain = domain.trim_end_matches('.');
-    if domain.eq_ignore_ascii_case("localhost") || domain.to_ascii_lowercase().ends_with(".localhost") {
+    if domain.eq_ignore_ascii_case("localhost")
+        || domain.to_ascii_lowercase().ends_with(".localhost")
+    {
         return Err(FetchError::Blocked);
     }
     let addrs: Vec<SocketAddr> = tokio::net::lookup_host((domain, port))
@@ -279,7 +299,11 @@ async fn read_capped(mut response: reqwest::Response, max: usize) -> Result<Vec<
     while let Some(chunk) = response.chunk().await.map_err(|e| {
         let timeout = e.is_timeout();
         tracing::warn!("outbound fetch body read failed: {}", e.without_url());
-        if timeout { FetchError::Timeout } else { FetchError::Unreachable }
+        if timeout {
+            FetchError::Timeout
+        } else {
+            FetchError::Unreachable
+        }
     })? {
         if body.len() + chunk.len() > max {
             return Err(FetchError::TooLarge(max));
@@ -374,7 +398,6 @@ mod tests {
         assert!(validate_public_host("169.254.169.254", 80).is_err());
     }
 
-
     fn limits(allow_private: bool) -> FetchLimits {
         FetchLimits {
             allow_private,
@@ -393,7 +416,9 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
             loop {
-                let Ok((mut sock, _)) = listener.accept().await else { return };
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    return;
+                };
                 tokio::spawn(async move {
                     let mut buf = vec![0u8; 4096];
                     let n = sock.read(&mut buf).await.unwrap_or(0);
@@ -415,27 +440,48 @@ mod tests {
     }
 
     fn redirect(to: &str) -> String {
-        format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        format!(
+            "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
     }
 
     #[tokio::test]
     async fn fetch_refuses_loopback_unless_allowed() {
         let base = serve(|_| ok_body("hello")).await;
         let url = url::Url::parse(&base).unwrap();
-        assert_eq!(fetch_public(&url, &limits(false)).await, Err(FetchError::Blocked));
+        assert_eq!(
+            fetch_public(&url, &limits(false)).await,
+            Err(FetchError::Blocked)
+        );
         assert_eq!(fetch_public(&url, &limits(true)).await.unwrap(), b"hello");
     }
 
     #[tokio::test]
     async fn fetch_refuses_localhost_names_credentials_and_other_schemes() {
-        for addr in ["http://calendar.localhost/x.ics", "http://LOCALHOST./x.ics", "http://[::1]/x.ics", "http://169.254.169.254/latest"] {
+        for addr in [
+            "http://calendar.localhost/x.ics",
+            "http://LOCALHOST./x.ics",
+            "http://[::1]/x.ics",
+            "http://169.254.169.254/latest",
+        ] {
             let url = url::Url::parse(addr).unwrap();
-            assert_eq!(fetch_public(&url, &limits(false)).await, Err(FetchError::Blocked), "{addr}");
+            assert_eq!(
+                fetch_public(&url, &limits(false)).await,
+                Err(FetchError::Blocked),
+                "{addr}"
+            );
         }
-        for addr in ["http://user:pw@example.com/x.ics", "file:///etc/passwd", "ftp://example.com/x.ics"] {
+        for addr in [
+            "http://user:pw@example.com/x.ics",
+            "file:///etc/passwd",
+            "ftp://example.com/x.ics",
+        ] {
             let url = url::Url::parse(addr).unwrap();
             assert!(
-                matches!(fetch_public(&url, &limits(true)).await, Err(FetchError::InvalidAddress(_))),
+                matches!(
+                    fetch_public(&url, &limits(true)).await,
+                    Err(FetchError::InvalidAddress(_))
+                ),
                 "{addr}"
             );
         }
@@ -453,7 +499,10 @@ mod tests {
         let url = url::Url::parse(&format!("{base}/a")).unwrap();
         assert_eq!(fetch_public(&url, &limits(true)).await.unwrap(), b"done");
         let url = url::Url::parse(&format!("{base}/loop")).unwrap();
-        assert_eq!(fetch_public(&url, &limits(true)).await, Err(FetchError::TooManyRedirects));
+        assert_eq!(
+            fetch_public(&url, &limits(true)).await,
+            Err(FetchError::TooManyRedirects)
+        );
     }
 
     #[tokio::test]
@@ -468,10 +517,19 @@ mod tests {
         })
         .await;
         let big = url::Url::parse(&format!("{base}/big")).unwrap();
-        assert_eq!(fetch_public(&big, &limits(true)).await, Err(FetchError::TooLarge(1024)));
+        assert_eq!(
+            fetch_public(&big, &limits(true)).await,
+            Err(FetchError::TooLarge(1024))
+        );
         let chunked = url::Url::parse(&format!("{base}/chunked")).unwrap();
-        assert_eq!(fetch_public(&chunked, &limits(true)).await, Err(FetchError::TooLarge(1024)));
+        assert_eq!(
+            fetch_public(&chunked, &limits(true)).await,
+            Err(FetchError::TooLarge(1024))
+        );
         let missing = url::Url::parse(&format!("{base}/missing")).unwrap();
-        assert_eq!(fetch_public(&missing, &limits(true)).await, Err(FetchError::Status(404)));
+        assert_eq!(
+            fetch_public(&missing, &limits(true)).await,
+            Err(FetchError::Status(404))
+        );
     }
 }

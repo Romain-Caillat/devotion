@@ -36,7 +36,10 @@ pub async fn export_all(State(pool): State<PgPool>, access: Access) -> Result<Re
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
         // Lets the UI say so when some uploads could not be included.
-        [("x-export-missing-files", archive.summary.missing_files.to_string())],
+        [(
+            "x-export-missing-files",
+            archive.summary.missing_files.to_string(),
+        )],
         Body::from_stream(stream),
     )
         .into_response())

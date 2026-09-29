@@ -37,17 +37,25 @@ fn router(pool: PgPool) -> Router {
             .layer(axum::middleware::from_fn(
                 devotion_back::middleware::auth::caller_identity_middleware,
             ))
-            .layer(axum::Extension(AuthState { pool, hmac_key: HMAC_KEY.to_vec() }))
-            .layer(axum::Extension(devotion_back::services::throttle_service::SignInThrottle::default()))
-            // A graph rebuilt per request, so grants made by the test are seen.
-            .layer(axum::middleware::from_fn(move |mut req: Request, next: Next| {
-                let pool = graph_pool.clone();
-                async move {
-                    let graph = PermissionGraph::build_from_db(&pool).await.expect("graph");
-                    req.extensions_mut().insert::<PermissionGraphExt>(Arc::new(graph));
-                    next.run(req).await
-                }
+            .layer(axum::Extension(AuthState {
+                pool,
+                hmac_key: HMAC_KEY.to_vec(),
             }))
+            .layer(axum::Extension(
+                devotion_back::services::throttle_service::SignInThrottle::default(),
+            ))
+            // A graph rebuilt per request, so grants made by the test are seen.
+            .layer(axum::middleware::from_fn(
+                move |mut req: Request, next: Next| {
+                    let pool = graph_pool.clone();
+                    async move {
+                        let graph = PermissionGraph::build_from_db(&pool).await.expect("graph");
+                        req.extensions_mut()
+                            .insert::<PermissionGraphExt>(Arc::new(graph));
+                        next.run(req).await
+                    }
+                },
+            ))
     };
     let api = Router::new()
         .route(
@@ -55,7 +63,10 @@ fn router(pool: PgPool) -> Router {
             post(devotion_back::api::rest::app_passwords::create)
                 .get(devotion_back::api::rest::app_passwords::list),
         )
-        .route("/api/app-passwords/{id}", delete(devotion_back::api::rest::app_passwords::revoke));
+        .route(
+            "/api/app-passwords/{id}",
+            delete(devotion_back::api::rest::app_passwords::revoke),
+        );
     with_identity(api, pool.clone())
         .layer(tower_http::cors::CorsLayer::new().allow_methods([axum::http::Method::GET]))
         .merge(with_identity(devotion_back::api::dav::routes(), pool))
@@ -90,7 +101,10 @@ async fn mint_app_password(app: &Router, bearer: &str) -> String {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::CREATED);
-    read_json(res).await["data"]["password"].as_str().unwrap().to_string()
+    read_json(res).await["data"]["password"]
+        .as_str()
+        .unwrap()
+        .to_string()
 }
 
 fn basic(email: &str, password: &str) -> String {
@@ -122,7 +136,9 @@ async fn dav(
         .unwrap();
     let status = res.status();
     let headers = res.headers().clone();
-    let bytes = axum::body::to_bytes(res.into_body(), MAX_TEST_BODY).await.unwrap();
+    let bytes = axum::body::to_bytes(res.into_body(), MAX_TEST_BODY)
+        .await
+        .unwrap();
     (status, headers, String::from_utf8(bytes.to_vec()).unwrap())
 }
 
@@ -150,13 +166,26 @@ async fn seed_calendar_in(
     .await
     .unwrap();
     collection_service::add_property(
-        pool, collection.id, "Due", "date", vec![], vec![], vec![], vec![], None, None, None,
+        pool,
+        collection.id,
+        "Due",
+        "date",
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        None,
+        None,
+        None,
     )
     .await
     .unwrap();
     let mut ids = Vec::new();
     for (name, due) in [
-        ("Pay rent, then call A&B <now>; ok", Some("2026-05-01T00:00:00Z")),
+        (
+            "Pay rent, then call A&B <now>; ok",
+            Some("2026-05-01T00:00:00Z"),
+        ),
         ("Dentist", Some("2026-05-03T14:30:00+02:00")),
         ("Someday", None),
     ] {
@@ -164,9 +193,15 @@ async fn seed_calendar_in(
         if let Some(d) = due {
             values.insert("Due".into(), serde_json::json!(d));
         }
-        let e = collection_service::create_entry(pool, collection.id, Some(name.into()), values, &devotion_back::services::permission_service::PermissionGraph::empty())
-            .await
-            .unwrap();
+        let e = collection_service::create_entry(
+            pool,
+            collection.id,
+            Some(name.into()),
+            values,
+            &devotion_back::services::permission_service::PermissionGraph::empty(),
+        )
+        .await
+        .unwrap();
         ids.push(e.id);
     }
     (collection.id, ids)
@@ -187,7 +222,9 @@ fn hrefs(xml: &str) -> Vec<String> {
 
 #[tokio::test]
 async fn calendar_app_discovers_and_reads_events() {
-    let Some(pool) = connect_pool("caldav").await else { return };
+    let Some(pool) = connect_pool("caldav").await else {
+        return;
+    };
     let app = router(pool.clone());
     let (user, email) = seed_user(&pool).await;
     let (collection, entries) = seed_calendar(&pool, user, "Bills").await;
@@ -222,23 +259,41 @@ async fn calendar_app_discovers_and_reads_events() {
     )
     .await;
     assert_eq!(s, StatusCode::MULTI_STATUS);
-    assert!(body.contains(&format!("<d:href>/dav/calendars/{user}/</d:href>")), "{body}");
+    assert!(
+        body.contains(&format!("<d:href>/dav/calendars/{user}/</d:href>")),
+        "{body}"
+    );
     assert!(body.contains(&format!("mailto:{email}")), "{body}");
 
     // Home, depth 1: the database is a read-only calendar.
-    let (s, _, body) =
-        dav(&app, "PROPFIND", &format!("/dav/calendars/{user}/"), Some(&auth), Some("1"), PROPFIND_HOME)
-            .await;
+    let (s, _, body) = dav(
+        &app,
+        "PROPFIND",
+        &format!("/dav/calendars/{user}/"),
+        Some(&auth),
+        Some("1"),
+        PROPFIND_HOME,
+    )
+    .await;
     assert_eq!(s, StatusCode::MULTI_STATUS);
     let cal_href = hrefs(&body)
         .into_iter()
         .find(|h| h.contains(&collection.to_string()))
         .expect("database listed as a calendar");
     assert!(body.contains("<c:calendar/>"), "{body}");
-    assert!(body.contains("<d:displayname>Bills</d:displayname>"), "{body}");
+    assert!(
+        body.contains("<d:displayname>Bills</d:displayname>"),
+        "{body}"
+    );
     assert!(body.contains("<cs:getctag>"), "{body}");
-    assert!(body.contains("<d:read/>") && !body.contains("<d:write"), "{body}");
-    assert!(body.contains("HTTP/1.1 404 Not Found") && body.contains("xmlns:x"), "{body}");
+    assert!(
+        body.contains("<d:read/>") && !body.contains("<d:write"),
+        "{body}"
+    );
+    assert!(
+        body.contains("HTTP/1.1 404 Not Found") && body.contains("xmlns:x"),
+        "{body}"
+    );
 
     // Calendar, depth 1: the two dated entries, not the undated one.
     let (_, _, body) = dav(
@@ -250,7 +305,10 @@ async fn calendar_app_discovers_and_reads_events() {
         r#"<d:propfind xmlns:d="DAV:"><d:prop><d:getetag/></d:prop></d:propfind>"#,
     )
     .await;
-    let event_hrefs: Vec<String> = hrefs(&body).into_iter().filter(|h| h.ends_with(".ics")).collect();
+    let event_hrefs: Vec<String> = hrefs(&body)
+        .into_iter()
+        .filter(|h| h.ends_with(".ics"))
+        .collect();
     assert_eq!(event_hrefs.len(), 2, "{body}");
     assert!(!body.contains(&entries[2].to_string()));
 
@@ -275,7 +333,10 @@ async fn calendar_app_discovers_and_reads_events() {
     assert!(body.contains("DTSTART;VALUE=DATE:20260501"), "{body}");
     assert!(body.contains("DTEND;VALUE=DATE:20260502"), "{body}");
     assert!(body.contains("DTSTART:20260503T123000Z"), "{body}");
-    assert!(body.contains("SUMMARY:Pay rent\\, then call A&amp;B &lt;now&gt;\\; ok"), "{body}");
+    assert!(
+        body.contains("SUMMARY:Pay rent\\, then call A&amp;B &lt;now&gt;\\; ok"),
+        "{body}"
+    );
 
     // A range that misses both events.
     let (_, _, body) = dav(
@@ -312,36 +373,76 @@ async fn calendar_app_discovers_and_reads_events() {
     )
     .await;
     assert!(body.contains("BEGIN:VCALENDAR"), "{body}");
-    assert!(body.contains(&format!("<d:href>{missing}</d:href><d:status>HTTP/1.1 404 Not Found")));
+    assert!(body.contains(&format!(
+        "<d:href>{missing}</d:href><d:status>HTTP/1.1 404 Not Found"
+    )));
 
     // GET one event and the whole feed.
     let (s, h, ics) = dav(&app, "GET", &event_hrefs[0], Some(&auth), None, "").await;
     assert_eq!(s, StatusCode::OK);
-    assert!(h[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/calendar"));
+    assert!(
+        h[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("text/calendar")
+    );
     assert!(h.contains_key(header::ETAG));
     assert!(ics.starts_with("BEGIN:VCALENDAR\r\n") && ics.ends_with("END:VCALENDAR\r\n"));
     let (_, _, feed) = dav(&app, "GET", &cal_href, Some(&auth), None, "").await;
     assert_eq!(feed.matches("BEGIN:VEVENT").count(), 2);
 
     // Read-only: writes are refused.
-    let (s, _, _) = dav(&app, "PUT", &event_hrefs[0], Some(&auth), None, "BEGIN:VCALENDAR").await;
+    let (s, _, _) = dav(
+        &app,
+        "PUT",
+        &event_hrefs[0],
+        Some(&auth),
+        None,
+        "BEGIN:VCALENDAR",
+    )
+    .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     let (s, _, _) = dav(&app, "DELETE", &event_hrefs[0], Some(&auth), None, "").await;
     assert_eq!(s, StatusCode::FORBIDDEN);
 
     // The ctag moves when an entry changes.
-    let ctag = |b: &str| b.split("<cs:getctag>").nth(1).and_then(|s| s.split('<').next()).map(String::from);
-    let (_, _, before) = dav(&app, "PROPFIND", &cal_href, Some(&auth), Some("0"), PROPFIND_HOME).await;
+    let ctag = |b: &str| {
+        b.split("<cs:getctag>")
+            .nth(1)
+            .and_then(|s| s.split('<').next())
+            .map(String::from)
+    };
+    let (_, _, before) = dav(
+        &app,
+        "PROPFIND",
+        &cal_href,
+        Some(&auth),
+        Some("0"),
+        PROPFIND_HOME,
+    )
+    .await;
     let mut patch = serde_json::Map::new();
     patch.insert("Due".into(), serde_json::json!("2026-06-01T00:00:00Z"));
-    collection_service::update_entry_values(&pool, entries[1], patch, user).await.unwrap();
-    let (_, _, after) = dav(&app, "PROPFIND", &cal_href, Some(&auth), Some("0"), PROPFIND_HOME).await;
+    collection_service::update_entry_values(&pool, entries[1], patch, user)
+        .await
+        .unwrap();
+    let (_, _, after) = dav(
+        &app,
+        "PROPFIND",
+        &cal_href,
+        Some(&auth),
+        Some("0"),
+        PROPFIND_HOME,
+    )
+    .await;
     assert_ne!(ctag(&before), ctag(&after));
 }
 
 #[tokio::test]
 async fn credentials_are_app_passwords_only() {
-    let Some(pool) = connect_pool("caldav").await else { return };
+    let Some(pool) = connect_pool("caldav").await else {
+        return;
+    };
     let app = router(pool.clone());
     let (_, email) = seed_user(&pool).await;
     let bearer = bearer_for(&pool, &email).await;
@@ -350,7 +451,12 @@ async fn credentials_are_app_passwords_only() {
     // No credentials → a Basic challenge, which is what makes the app ask.
     let (s, h, _) = dav(&app, "PROPFIND", "/dav/", None, None, "").await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
-    assert!(h[header::WWW_AUTHENTICATE].to_str().unwrap().starts_with("Basic"));
+    assert!(
+        h[header::WWW_AUTHENTICATE]
+            .to_str()
+            .unwrap()
+            .starts_with("Basic")
+    );
 
     // OPTIONS needs none and reveals nothing but capabilities.
     let (s, h, _) = dav(&app, "OPTIONS", "/dav/", None, None, "").await;
@@ -380,7 +486,15 @@ async fn credentials_are_app_passwords_only() {
     .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     // And Basic on /api is refused by the middleware.
-    let (s, _, _) = dav(&app, "GET", "/api/app-passwords", Some(&basic(&email, &password)), None, "").await;
+    let (s, _, _) = dav(
+        &app,
+        "GET",
+        "/api/app-passwords",
+        Some(&basic(&email, &password)),
+        None,
+        "",
+    )
+    .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 
     // Listed without the secret; revoked → 401 on the next request.
@@ -401,7 +515,15 @@ async fn credentials_are_app_passwords_only() {
     assert!(items[0].get("password").is_none());
     let id = items[0]["id"].as_str().unwrap().to_string();
 
-    let (s, _, _) = dav(&app, "PROPFIND", "/dav/", Some(&basic(&email, &password)), None, "").await;
+    let (s, _, _) = dav(
+        &app,
+        "PROPFIND",
+        "/dav/",
+        Some(&basic(&email, &password)),
+        None,
+        "",
+    )
+    .await;
     assert_eq!(s, StatusCode::MULTI_STATUS);
 
     // Another user cannot revoke it (404), its owner can.
@@ -426,7 +548,15 @@ async fn credentials_are_app_passwords_only() {
     };
     assert_eq!(revoke(other_bearer).await, StatusCode::NOT_FOUND);
     assert_eq!(revoke(bearer.clone()).await, StatusCode::NO_CONTENT);
-    let (s, _, _) = dav(&app, "PROPFIND", "/dav/", Some(&basic(&email, &password)), None, "").await;
+    let (s, _, _) = dav(
+        &app,
+        "PROPFIND",
+        "/dav/",
+        Some(&basic(&email, &password)),
+        None,
+        "",
+    )
+    .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 
     // Creation and revocation are journaled; the secret never is.
@@ -439,37 +569,70 @@ async fn credentials_are_app_passwords_only() {
             .unwrap();
     assert_eq!(
         events,
-        vec![("app_password_created".to_string(),), ("app_password_revoked".to_string(),)]
+        vec![
+            ("app_password_created".to_string(),),
+            ("app_password_revoked".to_string(),)
+        ]
     );
-    let (n,): (i64,) =
-        sqlx::query_as("SELECT COUNT(*) FROM audit_events WHERE details::text LIKE '%' || $1 || '%'")
-            .bind(&password)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM audit_events WHERE details::text LIKE '%' || $1 || '%'",
+    )
+    .bind(&password)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(n, 0);
 }
 
 #[tokio::test]
 async fn each_reader_sees_only_what_they_may_read() {
-    let Some(pool) = connect_pool("caldav").await else { return };
+    let Some(pool) = connect_pool("caldav").await else {
+        return;
+    };
     let app = router(pool.clone());
     let (alice, alice_email) = seed_user(&pool).await;
     let (bob, bob_email) = seed_user(&pool).await;
     let (collection, entries) = seed_calendar(&pool, alice, "Alice private").await;
-    let alice_auth = basic(&alice_email, &mint_app_password(&app, &bearer_for(&pool, &alice_email).await).await);
-    let bob_auth = basic(&bob_email, &mint_app_password(&app, &bearer_for(&pool, &bob_email).await).await);
+    let alice_auth = basic(
+        &alice_email,
+        &mint_app_password(&app, &bearer_for(&pool, &alice_email).await).await,
+    );
+    let bob_auth = basic(
+        &bob_email,
+        &mint_app_password(&app, &bearer_for(&pool, &bob_email).await).await,
+    );
 
     // Alice's calendar href.
-    let (_, _, body) =
-        dav(&app, "PROPFIND", &format!("/dav/calendars/{alice}/"), Some(&alice_auth), Some("1"), PROPFIND_HOME)
-            .await;
-    let alice_cal = hrefs(&body).into_iter().find(|h| h.contains(&collection.to_string())).unwrap();
-    let segment = alice_cal.trim_end_matches('/').rsplit('/').next().unwrap().to_string();
+    let (_, _, body) = dav(
+        &app,
+        "PROPFIND",
+        &format!("/dav/calendars/{alice}/"),
+        Some(&alice_auth),
+        Some("1"),
+        PROPFIND_HOME,
+    )
+    .await;
+    let alice_cal = hrefs(&body)
+        .into_iter()
+        .find(|h| h.contains(&collection.to_string()))
+        .unwrap();
+    let segment = alice_cal
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap()
+        .to_string();
 
     // Bob's home does not list it.
-    let (_, _, body) =
-        dav(&app, "PROPFIND", &format!("/dav/calendars/{bob}/"), Some(&bob_auth), Some("1"), PROPFIND_HOME).await;
+    let (_, _, body) = dav(
+        &app,
+        "PROPFIND",
+        &format!("/dav/calendars/{bob}/"),
+        Some(&bob_auth),
+        Some("1"),
+        PROPFIND_HOME,
+    )
+    .await;
     assert!(!body.contains(&collection.to_string()), "{body}");
 
     // Alice's tree is not Bob's to browse.
@@ -485,10 +648,26 @@ async fn each_reader_sees_only_what_they_may_read() {
         assert_eq!(s, StatusCode::NOT_FOUND, "{path}");
         let (s, _, _) = dav(&app, "GET", path, Some(&bob_auth), None, "").await;
         assert_eq!(s, StatusCode::NOT_FOUND, "{path}");
-        let (s, _, _) = dav(&app, "PUT", &format!("{path}x.ics"), Some(&bob_auth), None, "").await;
+        let (s, _, _) = dav(
+            &app,
+            "PUT",
+            &format!("{path}x.ics"),
+            Some(&bob_auth),
+            None,
+            "",
+        )
+        .await;
         assert_eq!(s, StatusCode::NOT_FOUND, "{path}");
     }
-    let (s, _, _) = dav(&app, "GET", &format!("{bob_cal}{}.ics", entries[0]), Some(&bob_auth), None, "").await;
+    let (s, _, _) = dav(
+        &app,
+        "GET",
+        &format!("{bob_cal}{}.ics", entries[0]),
+        Some(&bob_auth),
+        None,
+        "",
+    )
+    .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 
     // A multiget from Bob for Alice's event: a 404 entry, no data.
@@ -523,22 +702,49 @@ async fn each_reader_sees_only_what_they_may_read() {
     )
     .await
     .unwrap();
-    let (_, _, body) =
-        dav(&app, "PROPFIND", &format!("/dav/calendars/{bob}/"), Some(&bob_auth), Some("1"), PROPFIND_HOME).await;
+    let (_, _, body) = dav(
+        &app,
+        "PROPFIND",
+        &format!("/dav/calendars/{bob}/"),
+        Some(&bob_auth),
+        Some("1"),
+        PROPFIND_HOME,
+    )
+    .await;
     assert!(body.contains(&bob_cal), "{body}");
-    let (s, _, ics) = dav(&app, "GET", &format!("{bob_cal}{}.ics", entries[0]), Some(&bob_auth), None, "").await;
+    let (s, _, ics) = dav(
+        &app,
+        "GET",
+        &format!("{bob_cal}{}.ics", entries[0]),
+        Some(&bob_auth),
+        None,
+        "",
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     assert!(ics.contains("DTSTART;VALUE=DATE:20260501"));
 
     // Trashed database: gone for everyone.
-    devotion_back::db::blocks::soft_delete_block(&pool, collection).await.unwrap();
-    let (s, _, _) = dav(&app, "PROPFIND", &alice_cal, Some(&alice_auth), Some("0"), "").await;
+    devotion_back::db::blocks::soft_delete_block(&pool, collection)
+        .await
+        .unwrap();
+    let (s, _, _) = dav(
+        &app,
+        "PROPFIND",
+        &alice_cal,
+        Some(&alice_auth),
+        Some("0"),
+        "",
+    )
+    .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
 async fn trashing_the_page_around_a_database_removes_its_calendar() {
-    let Some(pool) = connect_pool("caldav").await else { return };
+    let Some(pool) = connect_pool("caldav").await else {
+        return;
+    };
     let app = router(pool.clone());
     let (user, email) = seed_user(&pool).await;
     let graph = PermissionGraph::build_from_db(&pool).await.unwrap();
@@ -546,14 +752,38 @@ async fn trashing_the_page_around_a_database_removes_its_calendar() {
         .await
         .unwrap();
     let (collection, _) = seed_calendar_in(&pool, user, "Nested", Some(page.id)).await;
-    let auth = basic(&email, &mint_app_password(&app, &bearer_for(&pool, &email).await).await);
+    let auth = basic(
+        &email,
+        &mint_app_password(&app, &bearer_for(&pool, &email).await).await,
+    );
     let home = format!("/dav/calendars/{user}/");
 
-    let (_, _, body) = dav(&app, "PROPFIND", &home, Some(&auth), Some("1"), PROPFIND_HOME).await;
-    let cal = hrefs(&body).into_iter().find(|h| h.contains(&collection.to_string())).expect("listed");
+    let (_, _, body) = dav(
+        &app,
+        "PROPFIND",
+        &home,
+        Some(&auth),
+        Some("1"),
+        PROPFIND_HOME,
+    )
+    .await;
+    let cal = hrefs(&body)
+        .into_iter()
+        .find(|h| h.contains(&collection.to_string()))
+        .expect("listed");
 
-    devotion_back::services::block_service::delete_block(&pool, page.id).await.unwrap();
-    let (_, _, body) = dav(&app, "PROPFIND", &home, Some(&auth), Some("1"), PROPFIND_HOME).await;
+    devotion_back::services::block_service::delete_block(&pool, page.id)
+        .await
+        .unwrap();
+    let (_, _, body) = dav(
+        &app,
+        "PROPFIND",
+        &home,
+        Some(&auth),
+        Some("1"),
+        PROPFIND_HOME,
+    )
+    .await;
     assert!(!body.contains(&collection.to_string()), "{body}");
     let (s, _, _) = dav(&app, "GET", &cal, Some(&auth), None, "").await;
     assert_eq!(s, StatusCode::NOT_FOUND);
@@ -561,11 +791,14 @@ async fn trashing_the_page_around_a_database_removes_its_calendar() {
 
 #[tokio::test]
 async fn what_nobody_titled_is_named_in_the_account_language() {
-    let Some(pool) = connect_pool("caldav").await else { return };
+    let Some(pool) = connect_pool("caldav").await else {
+        return;
+    };
     let app = router(pool.clone());
-    for (language, database, entry) in
-        [(None, "Base sans titre", "Sans titre"), (Some("en"), "Untitled database", "Untitled")]
-    {
+    for (language, database, entry) in [
+        (None, "Base sans titre", "Sans titre"),
+        (Some("en"), "Untitled database", "Untitled"),
+    ] {
         let (user, email) = seed_user(&pool).await;
         sqlx::query("UPDATE users SET language = $2 WHERE id = $1")
             .bind(user)
@@ -577,14 +810,25 @@ async fn what_nobody_titled_is_named_in_the_account_language() {
         let graph = PermissionGraph::build_from_db(&pool).await.unwrap();
         let mut values = serde_json::Map::new();
         values.insert("Due".into(), serde_json::json!("2026-05-02T00:00:00Z"));
-        collection_service::create_entry(&pool, collection, None, values, &graph).await.unwrap();
+        collection_service::create_entry(&pool, collection, None, values, &graph)
+            .await
+            .unwrap();
         let password = mint_app_password(&app, &bearer_for(&pool, &email).await).await;
         let auth = basic(&email, &password);
 
-        let (_, _, body) =
-            dav(&app, "PROPFIND", &format!("/dav/calendars/{user}/"), Some(&auth), Some("1"), PROPFIND_HOME)
-                .await;
-        assert!(body.contains(&format!("<d:displayname>{database}</d:displayname>")), "{body}");
+        let (_, _, body) = dav(
+            &app,
+            "PROPFIND",
+            &format!("/dav/calendars/{user}/"),
+            Some(&auth),
+            Some("1"),
+            PROPFIND_HOME,
+        )
+        .await;
+        assert!(
+            body.contains(&format!("<d:displayname>{database}</d:displayname>")),
+            "{body}"
+        );
         let cal_href = hrefs(&body)
             .into_iter()
             .find(|h| h.contains(&collection.to_string()))

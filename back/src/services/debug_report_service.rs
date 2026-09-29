@@ -179,20 +179,28 @@ impl DebugReportsConfig {
     }
 
     pub fn with_dir(dir: Option<PathBuf>) -> Self {
-        Self { dir, limiter: Arc::default() }
+        Self {
+            dir,
+            limiter: Arc::default(),
+        }
     }
 
     /// Count one report for `user`; refused past the budget.
     fn spend(&self, user: Uuid, now: Instant) -> Result<(), AppError> {
         let mut map = self.limiter.lock().unwrap_or_else(|p| p.into_inner());
         let sent = map.entry(user).or_default();
-        while sent.front().is_some_and(|t| now.duration_since(*t) >= RATE_WINDOW) {
+        while sent
+            .front()
+            .is_some_and(|t| now.duration_since(*t) >= RATE_WINDOW)
+        {
             sent.pop_front();
         }
         if sent.len() >= RATE_BUDGET {
             let oldest = *sent.front().expect("non-empty past the budget");
             let wait = RATE_WINDOW.saturating_sub(now.duration_since(oldest));
-            return Err(AppError::TooManyRequests { retry_after_secs: wait.as_secs().max(1) });
+            return Err(AppError::TooManyRequests {
+                retry_after_secs: wait.as_secs().max(1),
+            });
         }
         sent.push_back(now);
         Ok(())
@@ -206,9 +214,15 @@ pub async fn create(
     user_id: Uuid,
     report: NewReport,
 ) -> Result<DebugReport, AppError> {
-    let NewReport { prompt, mut elements, mut context } = report;
+    let NewReport {
+        prompt,
+        mut elements,
+        mut context,
+    } = report;
     if elements.is_empty() {
-        return Err(AppError::ValidationError("A report needs at least one element".into()));
+        return Err(AppError::ValidationError(
+            "A report needs at least one element".into(),
+        ));
     }
     if elements.len() > MAX_ELEMENTS {
         return Err(AppError::ValidationError(format!(
@@ -239,9 +253,14 @@ pub async fn create(
     context.url = mask_secrets(&clip(&context.url, MAX_URL_CHARS));
     context.route = mask_secrets(&clip(&context.route, MAX_URL_CHARS));
     context.user_agent = clip(&context.user_agent, MAX_SHORT_CHARS);
-    for s in [&mut context.app_version, &mut context.commit, &mut context.theme, &mut context.language]
-        .into_iter()
-        .flatten()
+    for s in [
+        &mut context.app_version,
+        &mut context.commit,
+        &mut context.theme,
+        &mut context.language,
+    ]
+    .into_iter()
+    .flatten()
     {
         *s = clip(s, MAX_SHORT_CHARS);
     }
@@ -277,13 +296,21 @@ pub async fn list(
     limit: Option<i64>,
 ) -> Result<Vec<DebugReport>, AppError> {
     let limit = limit.unwrap_or(DEFAULT_LIST).clamp(1, MAX_LIST);
-    Ok(debug_reports::list(pool, since, limit).await?.into_iter().map(DebugReport::from).collect())
+    Ok(debug_reports::list(pool, since, limit)
+        .await?
+        .into_iter()
+        .map(DebugReport::from)
+        .collect())
 }
 
 /// `<utc timestamp>-<id>.json`: file names sort by time. Written under
 /// a temporary name and renamed, so a reader never sees half a file.
 pub fn file_name(report: &DebugReport) -> String {
-    format!("{}-{}.json", report.created_at.format("%Y%m%dT%H%M%S%.3fZ"), report.id)
+    format!(
+        "{}-{}.json",
+        report.created_at.format("%Y%m%dT%H%M%S%.3fZ"),
+        report.id
+    )
 }
 
 fn write_file(dir: &Path, report: &DebugReport) -> std::io::Result<()> {
@@ -340,9 +367,8 @@ pub fn mask_secrets(s: &str) -> String {
         )
         .expect("static regex")
     });
-    let path = PATH.get_or_init(|| {
-        Regex::new(r#"(/(?:share|pair)/)[^/?#"'\s<>]+"#).expect("static regex")
-    });
+    let path = PATH
+        .get_or_init(|| Regex::new(r#"(/(?:share|pair)/)[^/?#"'\s<>]+"#).expect("static regex"));
     let bearer = BEARER
         .get_or_init(|| Regex::new(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+").expect("static regex"));
     let s = query.replace_all(s, "${1}REDACTED");
@@ -359,17 +385,42 @@ mod tests {
         let s = mask_secrets(
             r#"<img src="/api/files/abc?exp=1700&amp;sig=deadbeef"> /share/tok123/block/x?st=zzz&view=2 Bearer ey.J.x"#,
         );
-        assert!(!s.contains("deadbeef") && !s.contains("tok123") && !s.contains("zzz") && !s.contains("ey.J.x"), "{s}");
-        assert!(s.contains("/api/files/abc?exp=1700") && s.contains("view=2") && s.contains("/block/x"), "{s}");
+        assert!(
+            !s.contains("deadbeef")
+                && !s.contains("tok123")
+                && !s.contains("zzz")
+                && !s.contains("ey.J.x"),
+            "{s}"
+        );
+        assert!(
+            s.contains("/api/files/abc?exp=1700") && s.contains("view=2") && s.contains("/block/x"),
+            "{s}"
+        );
     }
 
     #[test]
     fn since_accepts_dates_instants_and_spans() {
-        let now = DateTime::parse_from_rfc3339("2026-09-27T12:00:00Z").unwrap().with_timezone(&Utc);
-        assert_eq!(parse_since("2026-09-01", now).unwrap().to_rfc3339(), "2026-09-01T00:00:00+00:00");
-        assert_eq!(parse_since("2026-09-27T10:00:00+02:00", now).unwrap().to_rfc3339(), "2026-09-27T08:00:00+00:00");
-        assert_eq!(parse_since("2h", now).unwrap().to_rfc3339(), "2026-09-27T10:00:00+00:00");
-        assert_eq!(parse_since("7d", now).unwrap().to_rfc3339(), "2026-09-20T12:00:00+00:00");
+        let now = DateTime::parse_from_rfc3339("2026-09-27T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        assert_eq!(
+            parse_since("2026-09-01", now).unwrap().to_rfc3339(),
+            "2026-09-01T00:00:00+00:00"
+        );
+        assert_eq!(
+            parse_since("2026-09-27T10:00:00+02:00", now)
+                .unwrap()
+                .to_rfc3339(),
+            "2026-09-27T08:00:00+00:00"
+        );
+        assert_eq!(
+            parse_since("2h", now).unwrap().to_rfc3339(),
+            "2026-09-27T10:00:00+00:00"
+        );
+        assert_eq!(
+            parse_since("7d", now).unwrap().to_rfc3339(),
+            "2026-09-20T12:00:00+00:00"
+        );
         assert!(parse_since("yesterday", now).is_none());
         assert!(parse_since("5w", now).is_none());
     }
@@ -382,7 +433,10 @@ mod tests {
         for _ in 0..RATE_BUDGET {
             cfg.spend(user, t0).unwrap();
         }
-        assert!(matches!(cfg.spend(user, t0), Err(AppError::TooManyRequests { .. })));
+        assert!(matches!(
+            cfg.spend(user, t0),
+            Err(AppError::TooManyRequests { .. })
+        ));
         // Someone else is not affected.
         cfg.spend(Uuid::new_v4(), t0).unwrap();
         cfg.spend(user, t0 + RATE_WINDOW).unwrap();

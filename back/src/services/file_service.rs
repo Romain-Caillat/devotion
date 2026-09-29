@@ -134,7 +134,14 @@ pub async fn store_encrypted_file(
 ) -> Result<FileRow, AppError> {
     let header = crate::services::protected_value::validate_file_header(encryption)
         .map_err(AppError::ValidationError)?;
-    store_file_with(pool, PROTECTED_FILENAME, PROTECTED_MIME, bytes, Some(&header)).await
+    store_file_with(
+        pool,
+        PROTECTED_FILENAME,
+        PROTECTED_MIME,
+        bytes,
+        Some(&header),
+    )
+    .await
 }
 
 /// The code of a refusal for lack of disk space (an upload, an export).

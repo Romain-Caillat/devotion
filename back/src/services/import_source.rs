@@ -38,7 +38,9 @@ pub struct TempFile {
 
 impl TempFile {
     pub fn new(dir: &Path, suffix: &str) -> Self {
-        Self { path: dir.join(format!("devotion-import-{}{suffix}", Uuid::new_v4())) }
+        Self {
+            path: dir.join(format!("devotion-import-{}{suffix}", Uuid::new_v4())),
+        }
     }
 }
 
@@ -100,7 +102,10 @@ fn too_big(code: &'static str, what: &str) -> AppError {
 }
 
 fn unreadable(e: impl std::fmt::Display) -> AppError {
-    AppError::refused("IMPORT_ARCHIVE_UNREADABLE", format!("The file could not be read as an archive: {e}"))
+    AppError::refused(
+        "IMPORT_ARCHIVE_UNREADABLE",
+        format!("The file could not be read as an archive: {e}"),
+    )
 }
 
 pub fn format_of(file_name: &str, head: &[u8]) -> Option<Format> {
@@ -119,7 +124,9 @@ pub fn format_of(file_name: &str, head: &[u8]) -> Option<Format> {
 /// Skipped silently: operating-system litter, never user content.
 fn is_litter(path: &str) -> bool {
     path.starts_with("__MACOSX/")
-        || path.split('/').any(|c| c == ".DS_Store" || c == "Thumbs.db" || c.starts_with("._"))
+        || path
+            .split('/')
+            .any(|c| c == ".DS_Store" || c == "Thumbs.db" || c.starts_with("._"))
 }
 
 /// A safe, normalised entry name, or `None` for anything that tries to
@@ -159,16 +166,27 @@ impl Source {
             Format::Markdown | Format::Csv => {
                 let size = std::fs::metadata(staged).map(|m| m.len()).unwrap_or(0);
                 if size > MAX_TEXT_BYTES {
-                    return Err(too_big("IMPORT_TOO_LARGE_PAGE", "a single page or table is limited to 10 MB"));
+                    return Err(too_big(
+                        "IMPORT_TOO_LARGE_PAGE",
+                        "a single page or table is limited to 10 MB",
+                    ));
                 }
-                let bytes = std::fs::read(staged).map_err(|e| AppError::internal("import: reading the upload", e))?;
+                let bytes = std::fs::read(staged)
+                    .map_err(|e| AppError::internal("import: reading the upload", e))?;
                 let name = file_name.rsplit(['/', '\\']).next().unwrap_or(file_name);
                 let path = clean_name(name).unwrap_or_else(|| {
-                    if format == Format::Csv { "import.csv".into() } else { "import.md".into() }
+                    if format == Format::Csv {
+                        "import.csv".into()
+                    } else {
+                        "import.md".into()
+                    }
                 });
                 Ok(Source {
                     format,
-                    files: vec![SourceFile { path, loc: Loc::Single }],
+                    files: vec![SourceFile {
+                        path,
+                        loc: Loc::Single,
+                    }],
                     archives: Vec::new(),
                     single: Some(bytes),
                     _temps: Vec::new(),
@@ -179,7 +197,8 @@ impl Source {
     }
 
     fn open_zip(staged: &Path, tmp_dir: &Path) -> Result<Source, AppError> {
-        let outer = File::open(staged).map_err(|e| AppError::internal("import: reading the upload", e))?;
+        let outer =
+            File::open(staged).map_err(|e| AppError::internal("import: reading the upload", e))?;
         let outer = zip::ZipArchive::new(outer).map_err(unreadable)?;
         let mut source = Source {
             format: Format::Zip,
@@ -202,20 +221,29 @@ impl Source {
                 let mut entry = archive.by_index(index).map_err(unreadable)?;
                 let size = entry.size();
                 if size > MAX_IMPORT_BYTES {
-                    return Err(too_big("IMPORT_TOO_LARGE_PART", "a part inside the archive exceeds 512 MB"));
+                    return Err(too_big(
+                        "IMPORT_TOO_LARGE_PART",
+                        "a part inside the archive exceeds 512 MB",
+                    ));
                 }
                 ensure_room(tmp_dir, size)?;
-                let mut out = File::create(&temp.path).map_err(|e| AppError::internal("import: staging a part", e))?;
+                let mut out = File::create(&temp.path)
+                    .map_err(|e| AppError::internal("import: staging a part", e))?;
                 let copied = std::io::copy(&mut (&mut entry).take(MAX_IMPORT_BYTES + 1), &mut out)
                     .map_err(unreadable)?;
-                out.flush().map_err(|e| AppError::internal("import: staging a part", e))?;
+                out.flush()
+                    .map_err(|e| AppError::internal("import: staging a part", e))?;
                 copied
             };
             source.count_inflated(copied)?;
             if copied > MAX_IMPORT_BYTES {
-                return Err(too_big("IMPORT_TOO_LARGE_PART", "a part inside the archive exceeds 512 MB"));
+                return Err(too_big(
+                    "IMPORT_TOO_LARGE_PART",
+                    "a part inside the archive exceeds 512 MB",
+                ));
             }
-            let file = File::open(&temp.path).map_err(|e| AppError::internal("import: staging a part", e))?;
+            let file = File::open(&temp.path)
+                .map_err(|e| AppError::internal("import: staging a part", e))?;
             let archive = zip::ZipArchive::new(file).map_err(unreadable)?;
             source.archives.push(archive);
             source._temps.push(temp);
@@ -253,12 +281,21 @@ impl Source {
             }
             *declared = declared.saturating_add(size);
             if *declared > MAX_UNCOMPRESSED {
-                return Err(too_big("IMPORT_TOO_LARGE_UNPACKED", "its content exceeds 2 GB once unpacked"));
+                return Err(too_big(
+                    "IMPORT_TOO_LARGE_UNPACKED",
+                    "its content exceeds 2 GB once unpacked",
+                ));
             }
             if self.files.len() >= MAX_ENTRIES {
-                return Err(too_big("IMPORT_TOO_MANY_FILES", "it holds more than 20,000 files"));
+                return Err(too_big(
+                    "IMPORT_TOO_MANY_FILES",
+                    "it holds more than 20,000 files",
+                ));
             }
-            self.files.push(SourceFile { path, loc: Loc::Zip { archive: at, index } });
+            self.files.push(SourceFile {
+                path,
+                loc: Loc::Zip { archive: at, index },
+            });
         }
         Ok(())
     }
@@ -266,7 +303,10 @@ impl Source {
     fn count_inflated(&mut self, n: u64) -> Result<(), AppError> {
         self.inflated = self.inflated.saturating_add(n);
         if self.inflated > MAX_UNCOMPRESSED {
-            return Err(too_big("IMPORT_TOO_LARGE_UNPACKED", "its content exceeds 2 GB once unpacked"));
+            return Err(too_big(
+                "IMPORT_TOO_LARGE_UNPACKED",
+                "its content exceeds 2 GB once unpacked",
+            ));
         }
         Ok(())
     }
@@ -281,12 +321,12 @@ impl Source {
                 let archive = &mut self.archives[archive];
                 let entry = archive.by_index(index).map_err(unreadable)?;
                 let mut buf = Vec::new();
-                entry
-                    .take(limit + 1)
-                    .read_to_end(&mut buf)
-                    .map_err(|e| {
-                        AppError::refused("IMPORT_ARCHIVE_DAMAGED", format!("A file in the archive is damaged: {e}"))
-                    })?;
+                entry.take(limit + 1).read_to_end(&mut buf).map_err(|e| {
+                    AppError::refused(
+                        "IMPORT_ARCHIVE_DAMAGED",
+                        format!("A file in the archive is damaged: {e}"),
+                    )
+                })?;
                 buf
             }
         };
@@ -307,7 +347,8 @@ mod tests {
         {
             let mut w = zip::ZipWriter::new(&mut buf);
             for (name, bytes) in entries {
-                w.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                w.start_file(*name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
                 w.write_all(bytes).unwrap();
             }
             w.finish().unwrap();
@@ -337,7 +378,10 @@ mod tests {
         let mut source = Source::open(&staged.path, "export.zip", &dir).unwrap();
         let paths: Vec<&str> = source.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths, vec!["Home 0123456789abcdef0123456789abcdef.md"]);
-        assert_eq!(source.read(0, MAX_TEXT_BYTES).unwrap().unwrap(), b"# Home\n");
+        assert_eq!(
+            source.read(0, MAX_TEXT_BYTES).unwrap().unwrap(),
+            b"# Home\n"
+        );
     }
 
     #[test]

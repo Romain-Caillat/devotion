@@ -247,11 +247,13 @@ pub(crate) async fn revoke(pool: &PgPool, id: Uuid, owner_id: Uuid) -> Result<bo
     if res.rows_affected() == 0 {
         return Ok(false);
     }
-    sqlx::query("UPDATE sessions SET revoked_at = now() WHERE device_id = $1 AND revoked_at IS NULL")
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| internal("revoke device sessions", e))?;
+    sqlx::query(
+        "UPDATE sessions SET revoked_at = now() WHERE device_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| internal("revoke device sessions", e))?;
     tx.commit().await.map_err(|e| internal("commit", e))?;
     Ok(true)
 }

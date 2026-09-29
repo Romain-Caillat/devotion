@@ -39,7 +39,10 @@ pub async fn connect_pool(suite_name: &str) -> Option<PgPool> {
     let database_url = match std::env::var("TEST_DATABASE_URL") {
         Ok(url) => url,
         Err(_) => {
-            eprintln!("⚠ TEST_DATABASE_URL not set — SKIPPING {} integration tests", suite_name);
+            eprintln!(
+                "⚠ TEST_DATABASE_URL not set — SKIPPING {} integration tests",
+                suite_name
+            );
             return None;
         }
     };
@@ -85,7 +88,8 @@ pub async fn read_json(response: axum::response::Response) -> serde_json::Value 
 /// tests act as. Blocks created through the API are owned by it (the
 /// real auto-owner-on-create path), so ordinary tests exercise the real
 /// gates without each one minting a user.
-pub const TEST_USER_ID: uuid::Uuid = uuid::Uuid::from_u128(0x7e57_0000_0000_4000_8000_0000_0000_0001);
+pub const TEST_USER_ID: uuid::Uuid =
+    uuid::Uuid::from_u128(0x7e57_0000_0000_4000_8000_0000_0000_0001);
 
 pub fn test_user() -> devotion_back::services::auth::CallerIdentity {
     user_identity(TEST_USER_ID)
@@ -110,7 +114,9 @@ pub fn user_identity(id: uuid::Uuid) -> devotion_back::services::auth::CallerIde
 /// a permission graph rebuilt from the database.
 pub async fn test_viewer(pool: &PgPool) -> devotion_back::services::compute_service::Viewer {
     use devotion_back::services::permission_service::PermissionGraph;
-    let graph = PermissionGraph::build_from_db(pool).await.expect("build permission graph");
+    let graph = PermissionGraph::build_from_db(pool)
+        .await
+        .expect("build permission graph");
     devotion_back::services::compute_service::Viewer::new(std::sync::Arc::new(graph), test_user())
 }
 
@@ -123,21 +129,24 @@ pub fn as_test_user(router: axum::Router, pool: PgPool) -> axum::Router {
     use axum::middleware::Next;
     use devotion_back::services::auth::CallerIdentity;
     use devotion_back::services::permission_service::{PermissionGraph, PermissionGraphExt};
-    router.layer(axum::middleware::from_fn(move |mut req: Request, next: Next| {
-        let pool = pool.clone();
-        async move {
-            if req.extensions().get::<CallerIdentity>().is_none() {
-                req.extensions_mut().insert(test_user());
+    router.layer(axum::middleware::from_fn(
+        move |mut req: Request, next: Next| {
+            let pool = pool.clone();
+            async move {
+                if req.extensions().get::<CallerIdentity>().is_none() {
+                    req.extensions_mut().insert(test_user());
+                }
+                if req.extensions().get::<PermissionGraphExt>().is_none() {
+                    let graph = PermissionGraph::build_from_db(&pool)
+                        .await
+                        .expect("build permission graph");
+                    req.extensions_mut()
+                        .insert::<PermissionGraphExt>(std::sync::Arc::new(graph));
+                }
+                next.run(req).await
             }
-            if req.extensions().get::<PermissionGraphExt>().is_none() {
-                let graph = PermissionGraph::build_from_db(&pool)
-                    .await
-                    .expect("build permission graph");
-                req.extensions_mut().insert::<PermissionGraphExt>(std::sync::Arc::new(graph));
-            }
-            next.run(req).await
-        }
-    }))
+        },
+    ))
 }
 
 /// access/sign-in-without-password — insert an account. There are no

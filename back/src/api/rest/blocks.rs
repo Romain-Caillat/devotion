@@ -46,7 +46,11 @@ pub async fn create_page(
     let (block, fresh) =
         block_service::create_page_as(&pool, body.id, body.parent_id, created_by, &access.graph)
             .await?;
-    Ok(if fresh { created(block).into_response() } else { ok(block).into_response() })
+    Ok(if fresh {
+        created(block).into_response()
+    } else {
+        ok(block).into_response()
+    })
 }
 
 /// Story 3.1 — create a new top-level dashboard block. Mirrors
@@ -115,14 +119,19 @@ pub async fn update_block(
     let author = access.caller.subject_id;
     let base = body
         .base
-        .map(|b| block_service::WriteBase { content: b.content, title: b.title })
+        .map(|b| block_service::WriteBase {
+            content: b.content,
+            title: b.title,
+        })
         .unwrap_or_default();
     let (block, superseded) =
         block_service::update_block_properties_on(&pool, id, body.properties, base, author).await?;
     // Strip hidden links first: formulas read what the reader sees.
     let block = access.hide_one(&pool, block).await?;
     let block = compute_service::with_computed_values(&pool, &access.viewer(), block).await?;
-    Ok(Json(serde_json::json!({ "data": block, "superseded": superseded })))
+    Ok(Json(
+        serde_json::json!({ "data": block, "superseded": superseded }),
+    ))
 }
 
 /// editor/anchor-live-editing-server-side — merge a Yjs update (raw
@@ -164,9 +173,7 @@ pub struct PageParams {
     pub limit: Option<i64>,
 }
 
-fn page_params(
-    params: Result<Query<PageParams>, QueryRejection>,
-) -> Result<PageParams, AppError> {
+fn page_params(params: Result<Query<PageParams>, QueryRejection>) -> Result<PageParams, AppError> {
     params
         .map(|Query(p)| p)
         .map_err(|e| AppError::ValidationError(e.body_text()))
@@ -383,9 +390,7 @@ pub async fn patch_widget(
         None => None,
         Some(serde_json::Value::Null) => Some(None),
         Some(serde_json::Value::String(s)) => Some(Some(s.parse::<Uuid>().map_err(|_| {
-            AppError::ValidationError(
-                "dataSourceId must be a UUID string or null".into(),
-            )
+            AppError::ValidationError("dataSourceId must be a UUID string or null".into())
         })?)),
         Some(_) => {
             return Err(AppError::ValidationError(
@@ -398,14 +403,9 @@ pub async fn patch_widget(
         access.linked_view_gate(&pool, source).await?;
         access.read(source).await?;
     }
-    let block = widget_service::patch_widget(
-        &pool,
-        dashboard_id,
-        widget_id,
-        parsed_source,
-        body.config,
-    )
-    .await?;
+    let block =
+        widget_service::patch_widget(&pool, dashboard_id, widget_id, parsed_source, body.config)
+            .await?;
     Ok(ok(block))
 }
 

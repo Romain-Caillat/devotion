@@ -36,7 +36,9 @@ pub enum AppError {
     Forbidden(String),
     /// access/rate-limit-sign-in — too many failed attempts at a
     /// credential; retry after this many seconds (429 + `Retry-After`).
-    TooManyRequests { retry_after_secs: u64 },
+    TooManyRequests {
+        retry_after_secs: u64,
+    },
 }
 
 /// See `AppError::Refused`.
@@ -49,7 +51,11 @@ pub struct Refusal {
 
 impl Refusal {
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Refusal { code, message: message.into(), params: Map::new() }
+        Refusal {
+            code,
+            message: message.into(),
+            params: Map::new(),
+        }
     }
 
     /// Adds one value for the text.
@@ -86,7 +92,11 @@ impl AppError {
         match self {
             AppError::ValidationError(msg) => {
                 let d = classify_validation(msg);
-                Some(Refusal { code: d.code, message: msg.clone(), params: d.params })
+                Some(Refusal {
+                    code: d.code,
+                    message: msg.clone(),
+                    params: d.params,
+                })
             }
             AppError::Refused(r) => Some(r.clone()),
             _ => None,
@@ -131,9 +141,7 @@ pub fn classify_validation(message: &str) -> ErrorDetails {
     // Story 2.10: Relation target validation surfaces a unique needle so
     // we can route a structured code to the client without exposing
     // whether the target was the wrong type vs. nonexistent (Gap #13).
-    if message.starts_with("Relation target collection ")
-        && message.contains(" not found")
-    {
+    if message.starts_with("Relation target collection ") && message.contains(" not found") {
         return ErrorDetails {
             code: "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND",
             orphan_property: None,
@@ -359,7 +367,10 @@ impl IntoResponse for AppError {
                 } });
                 return (
                     StatusCode::TOO_MANY_REQUESTS,
-                    [(axum::http::header::RETRY_AFTER, retry_after_secs.to_string())],
+                    [(
+                        axum::http::header::RETRY_AFTER,
+                        retry_after_secs.to_string(),
+                    )],
                     Json(body),
                 )
                     .into_response();
@@ -530,11 +541,17 @@ mod tests {
 
     #[tokio::test]
     async fn refused_error_carries_its_code_and_params() {
-        let err = AppError::refused("VALIDATION_ERROR_FORMULA_UNKNOWN_COLUMN", "Formula refers to …")
-            .with("column", "Price");
+        let err = AppError::refused(
+            "VALIDATION_ERROR_FORMULA_UNKNOWN_COLUMN",
+            "Formula refers to …",
+        )
+        .with("column", "Price");
         let (status, json) = error_to_json(err).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(json["error"]["code"], "VALIDATION_ERROR_FORMULA_UNKNOWN_COLUMN");
+        assert_eq!(
+            json["error"]["code"],
+            "VALIDATION_ERROR_FORMULA_UNKNOWN_COLUMN"
+        );
         assert_eq!(json["error"]["details"]["params"]["column"], "Price");
     }
 
@@ -547,7 +564,10 @@ mod tests {
         assert_eq!(json["error"]["details"]["params"]["property"], "Title");
         // A stale filter reported first still wins (orphan recovery).
         let both = "Unknown property 'Ghost' in filter #1; Filter on 'Title': x";
-        assert_eq!(classify_validation(both).code, "VALIDATION_ERROR_ORPHAN_PROPERTY");
+        assert_eq!(
+            classify_validation(both).code,
+            "VALIDATION_ERROR_ORPHAN_PROPERTY"
+        );
     }
 
     #[tokio::test]

@@ -41,7 +41,10 @@ async fn fresh_user(pool: &PgPool, admin: bool) -> (Uuid, String) {
 }
 
 async fn page_owned_by(pool: &PgPool, graph: &PermissionGraph, owner: Uuid) -> Uuid {
-    block_service::create_page(pool, owner, graph).await.unwrap().id
+    block_service::create_page(pool, owner, graph)
+        .await
+        .unwrap()
+        .id
 }
 
 fn app(pool: &PgPool, graph: &PermissionGraphExt, caller: CallerIdentity) -> Router {
@@ -54,16 +57,33 @@ fn app(pool: &PgPool, graph: &PermissionGraphExt, caller: CallerIdentity) -> Rou
         .with_state(pool.clone())
         .layer(axum::Extension(caller))
         .layer(axum::Extension::<PermissionGraphExt>(graph.clone()))
-        .layer(axum::Extension(AuthState { pool: pool.clone(), hmac_key: TEST_KEY.to_vec() }))
+        .layer(axum::Extension(AuthState {
+            pool: pool.clone(),
+            hmac_key: TEST_KEY.to_vec(),
+        }))
 }
 
-async fn get_audit(pool: &PgPool, graph: &PermissionGraphExt, caller: CallerIdentity, query: &str) -> (StatusCode, Value) {
+async fn get_audit(
+    pool: &PgPool,
+    graph: &PermissionGraphExt,
+    caller: CallerIdentity,
+    query: &str,
+) -> (StatusCode, Value) {
     let res = app(pool, graph, caller)
-        .oneshot(Request::builder().uri(format!("/api/audit?{query}")).body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/audit?{query}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     let status = res.status();
-    let body = if status == StatusCode::OK { read_json(res).await } else { Value::Null };
+    let body = if status == StatusCode::OK {
+        read_json(res).await
+    } else {
+        Value::Null
+    };
     (status, body)
 }
 
@@ -73,15 +93,25 @@ fn entries(body: &Value) -> Vec<Value> {
 
 #[tokio::test]
 async fn a_grant_appears_in_the_journal_and_the_filters_narrow_it() {
-    let Some((pool, graph)) = setup().await else { return };
+    let Some((pool, graph)) = setup().await else {
+        return;
+    };
     let (admin, _) = fresh_user(&pool, true).await;
     let (owner, owner_email) = fresh_user(&pool, false).await;
     let (friend, friend_email) = fresh_user(&pool, false).await;
     let page = page_owned_by(&pool, &graph, owner).await;
 
-    permission_service::grant(&pool, &graph, owner, page, Relation::Viewer, PermissionSubjectType::User, friend)
-        .await
-        .unwrap();
+    permission_service::grant(
+        &pool,
+        &graph,
+        owner,
+        page,
+        Relation::Viewer,
+        PermissionSubjectType::User,
+        friend,
+    )
+    .await
+    .unwrap();
 
     let as_admin = || user_identity(admin);
     let (status, body) = get_audit(&pool, &graph, as_admin(), &format!("object={page}")).await;
@@ -122,18 +152,38 @@ async fn a_grant_appears_in_the_journal_and_the_filters_narrow_it() {
 
 #[tokio::test]
 async fn the_administrator_sees_titles_only_of_what_they_can_read() {
-    let Some((pool, graph)) = setup().await else { return };
+    let Some((pool, graph)) = setup().await else {
+        return;
+    };
     let (admin, _) = fresh_user(&pool, true).await;
     let (owner, _) = fresh_user(&pool, false).await;
     let page = page_owned_by(&pool, &graph, owner).await;
-    devotion_back::db::blocks::merge_block_properties(&pool, page, json!({ "title": "Taxes 2025" }))
-        .await
-        .unwrap();
-    permission_service::grant(&pool, &graph, owner, page, Relation::Viewer, PermissionSubjectType::User, admin)
-        .await
-        .unwrap();
+    devotion_back::db::blocks::merge_block_properties(
+        &pool,
+        page,
+        json!({ "title": "Taxes 2025" }),
+    )
+    .await
+    .unwrap();
+    permission_service::grant(
+        &pool,
+        &graph,
+        owner,
+        page,
+        Relation::Viewer,
+        PermissionSubjectType::User,
+        admin,
+    )
+    .await
+    .unwrap();
 
-    let (_, body) = get_audit(&pool, &graph, user_identity(admin), &format!("object={page}")).await;
+    let (_, body) = get_audit(
+        &pool,
+        &graph,
+        user_identity(admin),
+        &format!("object={page}"),
+    )
+    .await;
     let found = entries(&body);
     assert_eq!(found.len(), 1, "{body}");
     assert_eq!(found[0]["objectTitle"], "Taxes 2025");
@@ -141,12 +191,22 @@ async fn the_administrator_sees_titles_only_of_what_they_can_read() {
 
 #[tokio::test]
 async fn only_administrators_read_the_journal() {
-    let Some((pool, graph)) = setup().await else { return };
+    let Some((pool, graph)) = setup().await else {
+        return;
+    };
     let (user, _) = fresh_user(&pool, false).await;
     let (status, _) = get_audit(&pool, &graph, user_identity(user), "").await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "a non-admin must not learn the journal exists");
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "a non-admin must not learn the journal exists"
+    );
     let (status, _) = get_audit(&pool, &graph, user_identity(user), "bogus=1&actor=x").await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "not even through a malformed query");
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "not even through a malformed query"
+    );
 
     let guest = CallerIdentity {
         subject_id: Uuid::new_v4(),
@@ -165,9 +225,18 @@ async fn only_administrators_read_the_journal() {
 
 #[tokio::test]
 async fn nothing_edits_or_deletes_an_event() {
-    let Some((pool, _graph)) = setup().await else { return };
+    let Some((pool, _graph)) = setup().await else {
+        return;
+    };
     let object = Uuid::new_v4();
-    audit_service::record(&pool, AuditEvent::DataExported, Actor::system(), Some(object), json!({})).await;
+    audit_service::record(
+        &pool,
+        AuditEvent::DataExported,
+        Actor::system(),
+        Some(object),
+        json!({}),
+    )
+    .await;
 
     let update = sqlx::query("UPDATE audit_events SET event = 'sign_in' WHERE object_id = $1")
         .bind(object)
@@ -194,7 +263,10 @@ async fn nothing_edits_or_deletes_an_event() {
             .bind(object)
             .execute(&mut *tx)
             .await;
-        assert!(delete.is_err(), "DELETE with retention {days} must be refused");
+        assert!(
+            delete.is_err(),
+            "DELETE with retention {days} must be refused"
+        );
     }
 
     // A TRUNCATE inside a transaction we roll back: if the trigger ever
@@ -214,7 +286,9 @@ async fn nothing_edits_or_deletes_an_event() {
 
 #[tokio::test]
 async fn the_purge_drops_only_events_past_the_retention_and_says_so() {
-    let Some((pool, _graph)) = setup().await else { return };
+    let Some((pool, _graph)) = setup().await else {
+        return;
+    };
     let old = Uuid::new_v4();
     let young = Uuid::new_v4();
     sqlx::query(
@@ -232,17 +306,25 @@ async fn the_purge_drops_only_events_past_the_retention_and_says_so() {
     .await
     .unwrap();
 
-    let deleted = audit_service::purge(&pool, &AuditConfig { retention_days: Some(365) }).await.unwrap();
+    let deleted = audit_service::purge(
+        &pool,
+        &AuditConfig {
+            retention_days: Some(365),
+        },
+    )
+    .await
+    .unwrap();
     assert!(deleted >= 1);
 
     let count = |id: Uuid| {
         let pool = pool.clone();
         async move {
-            let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM audit_events WHERE object_id = $1")
-                .bind(id)
-                .fetch_one(&pool)
-                .await
-                .unwrap();
+            let (n,): (i64,) =
+                sqlx::query_as("SELECT COUNT(*) FROM audit_events WHERE object_id = $1")
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
             n
         }
     };
@@ -257,7 +339,17 @@ async fn the_purge_drops_only_events_past_the_retention_and_says_so() {
     assert!(purges >= 1, "the purge itself is journaled");
 
     // Retention off: nothing goes.
-    assert_eq!(audit_service::purge(&pool, &AuditConfig { retention_days: None }).await.unwrap(), 0);
+    assert_eq!(
+        audit_service::purge(
+            &pool,
+            &AuditConfig {
+                retention_days: None
+            }
+        )
+        .await
+        .unwrap(),
+        0
+    );
 }
 
 #[test]
@@ -271,7 +363,9 @@ fn retention_is_off_by_default_and_never_under_the_floor() {
 
 #[tokio::test]
 async fn a_guest_link_opening_is_journaled_once_per_visit() {
-    let Some((pool, graph)) = setup().await else { return };
+    let Some((pool, graph)) = setup().await else {
+        return;
+    };
     let (owner, _) = fresh_user(&pool, false).await;
     let page = page_owned_by(&pool, &graph, owner).await;
     let minted = share_token_service::mint(&pool, TEST_KEY, &graph, owner, page, vec![], 3600)
@@ -292,9 +386,13 @@ async fn a_guest_link_opening_is_journaled_once_per_visit() {
     let events: Vec<&str> = events.iter().map(|(e,)| e.as_str()).collect();
     assert_eq!(events, vec!["share_link_created", "share_link_opened"]);
 
-    share_token_service::revoke(&pool, &graph, owner, minted.id).await.unwrap();
+    share_token_service::revoke(&pool, &graph, owner, minted.id)
+        .await
+        .unwrap();
     // Revoking again changes nothing and journals nothing.
-    share_token_service::revoke(&pool, &graph, owner, minted.id).await.unwrap();
+    share_token_service::revoke(&pool, &graph, owner, minted.id)
+        .await
+        .unwrap();
     let (revokes,): (i64,) = sqlx::query_as(
         "SELECT COUNT(*) FROM audit_events WHERE object_id = $1 AND event = 'share_link_revoked'",
     )
@@ -307,12 +405,18 @@ async fn a_guest_link_opening_is_journaled_once_per_visit() {
 
 #[tokio::test]
 async fn a_permanent_delete_is_journaled_with_ids_only() {
-    let Some((pool, graph)) = setup().await else { return };
+    let Some((pool, graph)) = setup().await else {
+        return;
+    };
     let (admin, _) = fresh_user(&pool, true).await;
     let page = page_owned_by(&pool, &graph, admin).await;
-    devotion_back::db::blocks::merge_block_properties(&pool, page, json!({ "title": "Secret plans" }))
-        .await
-        .unwrap();
+    devotion_back::db::blocks::merge_block_properties(
+        &pool,
+        page,
+        json!({ "title": "Secret plans" }),
+    )
+    .await
+    .unwrap();
     block_service::delete_block(&pool, page).await.unwrap();
 
     let res = app(&pool, &graph, user_identity(admin))
@@ -327,7 +431,13 @@ async fn a_permanent_delete_is_journaled_with_ids_only() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::NO_CONTENT);
 
-    let (_, body) = get_audit(&pool, &graph, user_identity(admin), &format!("object={page}")).await;
+    let (_, body) = get_audit(
+        &pool,
+        &graph,
+        user_identity(admin),
+        &format!("object={page}"),
+    )
+    .await;
     let found = entries(&body);
     assert_eq!(found.len(), 1, "{body}");
     assert_eq!(found[0]["event"], "permanently_deleted");
@@ -337,21 +447,50 @@ async fn a_permanent_delete_is_journaled_with_ids_only() {
 
 #[tokio::test]
 async fn pages_walk_back_in_time_without_overlap() {
-    let Some((pool, graph)) = setup().await else { return };
+    let Some((pool, graph)) = setup().await else {
+        return;
+    };
     let (admin, _) = fresh_user(&pool, true).await;
     let object = Uuid::new_v4();
     for _ in 0..3 {
-        audit_service::record(&pool, AuditEvent::DataExported, Actor::user(admin), Some(object), json!({})).await;
+        audit_service::record(
+            &pool,
+            AuditEvent::DataExported,
+            Actor::user(admin),
+            Some(object),
+            json!({}),
+        )
+        .await;
     }
-    let (_, first) = get_audit(&pool, &graph, user_identity(admin), &format!("object={object}&limit=2")).await;
-    let first_ids: Vec<i64> = entries(&first).iter().map(|e| e["id"].as_i64().unwrap()).collect();
+    let (_, first) = get_audit(
+        &pool,
+        &graph,
+        user_identity(admin),
+        &format!("object={object}&limit=2"),
+    )
+    .await;
+    let first_ids: Vec<i64> = entries(&first)
+        .iter()
+        .map(|e| e["id"].as_i64().unwrap())
+        .collect();
     assert_eq!(first_ids.len(), 2);
     assert!(first_ids[0] > first_ids[1], "newest first");
-    let cursor = first["nextCursor"].as_str().expect("a next page").to_string();
+    let cursor = first["nextCursor"]
+        .as_str()
+        .expect("a next page")
+        .to_string();
 
-    let (_, second) =
-        get_audit(&pool, &graph, user_identity(admin), &format!("object={object}&limit=2&cursor={cursor}")).await;
-    let second_ids: Vec<i64> = entries(&second).iter().map(|e| e["id"].as_i64().unwrap()).collect();
+    let (_, second) = get_audit(
+        &pool,
+        &graph,
+        user_identity(admin),
+        &format!("object={object}&limit=2&cursor={cursor}"),
+    )
+    .await;
+    let second_ids: Vec<i64> = entries(&second)
+        .iter()
+        .map(|e| e["id"].as_i64().unwrap())
+        .collect();
     assert_eq!(second_ids.len(), 1);
     assert!(second_ids[0] < first_ids[1]);
     assert!(second["nextCursor"].is_null());

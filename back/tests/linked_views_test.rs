@@ -24,17 +24,31 @@ fn app(pool: PgPool) -> Router {
     let router = Router::new()
         .route(
             "/api/blocks/{id}",
-            get(blocks::get_block).patch(blocks::update_block).delete(blocks::delete_block),
+            get(blocks::get_block)
+                .patch(blocks::update_block)
+                .delete(blocks::delete_block),
         )
         .route("/api/blocks/{id}/live-state", post(blocks::push_live_state))
         .route("/api/blocks/{id}/restore", post(blocks::restore_page))
-        .route("/api/blocks/{id}/permanent", delete(blocks::permanent_delete_block))
+        .route(
+            "/api/blocks/{id}/permanent",
+            delete(blocks::permanent_delete_block),
+        )
         .route("/api/blocks/{id}/duplicate", post(blocks::duplicate_page))
         .route("/api/blocks/{id}/entries", post(collections::create_entry))
-        .route("/api/blocks/{id}/view-config", patch(collections::update_view_config))
+        .route(
+            "/api/blocks/{id}/view-config",
+            patch(collections::update_view_config),
+        )
         .route("/api/blocks/{id}/linked-views", post(linked_views::create))
-        .route("/api/blocks/{id}/linked-view-config", patch(linked_views::update_config))
-        .route("/api/blocks/{id}/linked-view-copy", post(linked_views::copy))
+        .route(
+            "/api/blocks/{id}/linked-view-config",
+            patch(linked_views::update_config),
+        )
+        .route(
+            "/api/blocks/{id}/linked-view-copy",
+            post(linked_views::copy),
+        )
         .with_state(pool.clone());
     common::as_test_user(router, pool)
 }
@@ -54,12 +68,19 @@ async fn call(router: Router, method: &str, uri: &str, body: Option<Value>) -> (
     };
     let res = router.oneshot(req).await.unwrap();
     let status = res.status();
-    let bytes = axum::body::to_bytes(res.into_body(), common::MAX_TEST_BODY).await.unwrap();
+    let bytes = axum::body::to_bytes(res.into_body(), common::MAX_TEST_BODY)
+        .await
+        .unwrap();
     let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     (status, json)
 }
 
-async fn owner_call(pool: &PgPool, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+async fn owner_call(
+    pool: &PgPool,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
     call(app(pool.clone()), method, uri, body).await
 }
 
@@ -73,7 +94,12 @@ async fn gql(pool: &PgPool, who: &CallerIdentity, query: &str) -> async_graphql:
 }
 
 async fn insert_user(pool: &PgPool) -> Uuid {
-    common::create_user(pool, &format!("linked-{}@example.test", Uuid::new_v4()), false).await
+    common::create_user(
+        pool,
+        &format!("linked-{}@example.test", Uuid::new_v4()),
+        false,
+    )
+    .await
 }
 
 async fn share(pool: &PgPool, object: Uuid, relation: &str, user: Uuid) {
@@ -99,14 +125,27 @@ struct Fixture {
 /// Status text, Estimate number, Due date, Tags multi-select).
 async fn fixture(pool: &PgPool) -> Fixture {
     let graph = PermissionGraph::empty();
-    let page = block_service::create_page(pool, TEST_USER_ID, &graph).await.unwrap().id;
+    let page = block_service::create_page(pool, TEST_USER_ID, &graph)
+        .await
+        .unwrap()
+        .id;
     let tasks = collection_service::create_database(pool, TEST_USER_ID, &graph, None)
         .await
         .unwrap()
         .id;
     for (name, ty) in [("Status", "text"), ("Estimate", "number"), ("Due", "date")] {
         collection_service::add_property(
-            pool, tasks, name, ty, vec![], vec![], vec![], vec![], None, None, None,
+            pool,
+            tasks,
+            name,
+            ty,
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            None,
+            None,
+            None,
         )
         .await
         .unwrap();
@@ -159,26 +198,45 @@ async fn stored(pool: &PgPool, id: Uuid) -> Option<(bool, Value)> {
 
 #[tokio::test]
 async fn a_new_linked_view_copies_the_first_view_then_lives_on_its_own() {
-    let Some(pool) = connect_pool("linked_views").await else { return };
+    let Some(pool) = connect_pool("linked_views").await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
-    let page = block_service::create_page(&pool, TEST_USER_ID, &graph).await.unwrap().id;
+    let page = block_service::create_page(&pool, TEST_USER_ID, &graph)
+        .await
+        .unwrap()
+        .id;
     let tasks = collection_service::create_database(&pool, TEST_USER_ID, &graph, None)
         .await
         .unwrap()
         .id;
     collection_service::add_property(
-        &pool, tasks, "Status", "text", vec![], vec![], vec![], vec![], None, None, None,
+        &pool,
+        tasks,
+        "Status",
+        "text",
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        None,
+        None,
+        None,
     )
     .await
     .unwrap();
     // The database's first view filters on Status.
-    let views = devotion_back::services::view_service::list_views(&pool, &graph, tasks).await.unwrap();
+    let views = devotion_back::services::view_service::list_views(&pool, &graph, tasks)
+        .await
+        .unwrap();
     let native = views[0].id;
     let (status, _) = owner_call(
         &pool,
         "PATCH",
         &format!("/api/blocks/{native}/view-config"),
-        Some(json!({ "filters": [{ "property": "Status", "operator": "equals", "value": "open" }] })),
+        Some(
+            json!({ "filters": [{ "property": "Status", "operator": "equals", "value": "open" }] }),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -192,7 +250,10 @@ async fn a_new_linked_view_copies_the_first_view_then_lives_on_its_own() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let view: Uuid = body["data"]["id"].as_str().unwrap().parse().unwrap();
-    assert_eq!(body["data"]["properties"]["filters"][0]["value"], json!("open"));
+    assert_eq!(
+        body["data"]["properties"]["filters"][0]["value"],
+        json!("open")
+    );
 
     // Changing the linked view never touches the database's own view.
     set_filters(&pool, view, json!([])).await;
@@ -205,7 +266,9 @@ async fn a_new_linked_view_copies_the_first_view_then_lives_on_its_own() {
 
 #[tokio::test]
 async fn a_page_reader_who_cannot_read_the_source_sees_nothing() {
-    let Some(pool) = connect_pool("linked_views").await else { return };
+    let Some(pool) = connect_pool("linked_views").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let reader = insert_user(&pool).await;
     share(&pool, f.page, "editor", reader).await;
@@ -215,52 +278,124 @@ async fn a_page_reader_who_cannot_read_the_source_sees_nothing() {
     // including the writes a page editor could otherwise attempt (404,
     // never a 403 that would confirm the view is there).
     let missing = Uuid::new_v4();
-    let (absent_status, absent_body) =
-        call(as_user(&pool, &who), "GET", &format!("/api/blocks/{missing}"), None).await;
+    let (absent_status, absent_body) = call(
+        as_user(&pool, &who),
+        "GET",
+        &format!("/api/blocks/{missing}"),
+        None,
+    )
+    .await;
     for (method, uri, body) in [
         ("GET", format!("/api/blocks/{}", f.view), None),
-        ("PATCH", format!("/api/blocks/{}/linked-view-config", f.view), Some(json!({}))),
-        ("POST", format!("/api/blocks/{}/linked-view-copy", f.view), Some(json!({ "parentId": f.page }))),
+        (
+            "PATCH",
+            format!("/api/blocks/{}/linked-view-config", f.view),
+            Some(json!({})),
+        ),
+        (
+            "POST",
+            format!("/api/blocks/{}/linked-view-copy", f.view),
+            Some(json!({ "parentId": f.page })),
+        ),
         ("DELETE", format!("/api/blocks/{}", f.view), None),
         ("POST", format!("/api/blocks/{}/live-state", f.view), None),
-        ("PATCH", format!("/api/blocks/{}/view-config", f.view), Some(json!({}))),
+        (
+            "PATCH",
+            format!("/api/blocks/{}/view-config", f.view),
+            Some(json!({})),
+        ),
     ] {
         let (status, json) = call(as_user(&pool, &who), method, &uri, body).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}: {json}");
         assert_eq!(status, absent_status);
-        assert_eq!(json["error"]["code"], absent_body["error"]["code"], "{method} {uri}");
+        assert_eq!(
+            json["error"]["code"], absent_body["error"]["code"],
+            "{method} {uri}"
+        );
     }
 
     // GraphQL, single and batched.
-    let res = gql(&pool, &who, &format!(r#"{{ linkedView(id: "{}") {{ view {{ id }} source {{ id }} }} }}"#, f.view)).await;
+    let res = gql(
+        &pool,
+        &who,
+        &format!(
+            r#"{{ linkedView(id: "{}") {{ view {{ id }} source {{ id }} }} }}"#,
+            f.view
+        ),
+    )
+    .await;
     assert_eq!(res.errors.len(), 1);
-    assert_eq!(res.errors[0].extensions.as_ref().unwrap().get("code").unwrap().to_string(), "\"NOT_FOUND\"");
-    let res = gql(&pool, &who, &format!(r#"{{ block(id: "{}") {{ id properties }} }}"#, f.view)).await;
+    assert_eq!(
+        res.errors[0]
+            .extensions
+            .as_ref()
+            .unwrap()
+            .get("code")
+            .unwrap()
+            .to_string(),
+        "\"NOT_FOUND\""
+    );
+    let res = gql(
+        &pool,
+        &who,
+        &format!(r#"{{ block(id: "{}") {{ id properties }} }}"#, f.view),
+    )
+    .await;
     assert_eq!(res.errors.len(), 1, "{:?}", res.data);
     let res = gql(
         &pool,
         &who,
-        &format!(r#"{{ blocksByIds(ids: ["{}", "{}"]) {{ id }} }}"#, f.view, f.page),
+        &format!(
+            r#"{{ blocksByIds(ids: ["{}", "{}"]) {{ id }} }}"#,
+            f.view, f.page
+        ),
     )
     .await;
     let ids = res.data.into_json().unwrap()["blocksByIds"].to_string();
     assert!(!ids.contains(&f.view.to_string()), "{ids}");
     assert!(ids.contains(&f.page.to_string()), "{ids}");
-    let res = gql(&pool, &who, &format!(r#"{{ effectiveRoleOnBlock(blockId: "{}") }}"#, f.view)).await;
-    assert_eq!(res.data.into_json().unwrap()["effectiveRoleOnBlock"], json!("none"));
+    let res = gql(
+        &pool,
+        &who,
+        &format!(r#"{{ effectiveRoleOnBlock(blockId: "{}") }}"#, f.view),
+    )
+    .await;
+    assert_eq!(
+        res.data.into_json().unwrap()["effectiveRoleOnBlock"],
+        json!("none")
+    );
 
     // Once the source is readable, the same reader sees the view.
     share(&pool, f.tasks, "viewer", reader).await;
-    let (status, _) = call(as_user(&pool, &who), "GET", &format!("/api/blocks/{}", f.view), None).await;
+    let (status, _) = call(
+        as_user(&pool, &who),
+        "GET",
+        &format!("/api/blocks/{}", f.view),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
-    let res = gql(&pool, &who, &format!(r#"{{ linkedView(id: "{}") {{ source {{ id }} }} }}"#, f.view)).await;
+    let res = gql(
+        &pool,
+        &who,
+        &format!(
+            r#"{{ linkedView(id: "{}") {{ source {{ id }} }} }}"#,
+            f.view
+        ),
+    )
+    .await;
     assert!(res.errors.is_empty(), "{:?}", res.errors);
-    assert_eq!(res.data.into_json().unwrap()["linkedView"]["source"]["id"], json!(f.tasks.to_string()));
+    assert_eq!(
+        res.data.into_json().unwrap()["linkedView"]["source"]["id"],
+        json!(f.tasks.to_string())
+    );
 }
 
 #[tokio::test]
 async fn the_source_can_never_be_retargeted() {
-    let Some(pool) = connect_pool("linked_views").await else { return };
+    let Some(pool) = connect_pool("linked_views").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let graph = PermissionGraph::empty();
     let other_db = collection_service::create_database(&pool, TEST_USER_ID, &graph, None)
@@ -299,7 +434,9 @@ async fn the_source_can_never_be_retargeted() {
 
 #[tokio::test]
 async fn settings_follow_the_page_and_entries_follow_the_source() {
-    let Some(pool) = connect_pool("linked_views").await else { return };
+    let Some(pool) = connect_pool("linked_views").await else {
+        return;
+    };
     let f = fixture(&pool).await;
 
     // Page viewer, source editor: entries yes, settings no.
@@ -315,7 +452,11 @@ async fn settings_follow_the_page_and_entries_follow_the_source() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    assert_eq!(body["data"]["parentId"], json!(f.tasks.to_string()), "created in the source");
+    assert_eq!(
+        body["data"]["parentId"],
+        json!(f.tasks.to_string()),
+        "created in the source"
+    );
     let (status, _) = call(
         as_user(&pool, &who),
         "PATCH",
@@ -334,7 +475,9 @@ async fn settings_follow_the_page_and_entries_follow_the_source() {
         as_user(&pool, &who),
         "PATCH",
         &format!("/api/blocks/{}/linked-view-config", f.view),
-        Some(json!({ "filters": [{ "property": "Status", "operator": "equals", "value": "done" }] })),
+        Some(
+            json!({ "filters": [{ "property": "Status", "operator": "equals", "value": "done" }] }),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -350,7 +493,9 @@ async fn settings_follow_the_page_and_entries_follow_the_source() {
 
 #[tokio::test]
 async fn a_new_entry_is_prefilled_from_unambiguous_filters_only() {
-    let Some(pool) = connect_pool("linked_views").await else { return };
+    let Some(pool) = connect_pool("linked_views").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     set_filters(
         &pool,
@@ -374,8 +519,14 @@ async fn a_new_entry_is_prefilled_from_unambiguous_filters_only() {
     let values = &body["data"]["properties"]["values"];
     assert_eq!(values["Status"], json!("open"));
     assert_eq!(values["Tags"], json!(["home", "work"]));
-    assert!(values.get("Due").is_none(), "`after` guesses nothing: {values}");
-    assert!(values.get("Estimate").is_none(), "`gt` guesses nothing: {values}");
+    assert!(
+        values.get("Due").is_none(),
+        "`after` guesses nothing: {values}"
+    );
+    assert!(
+        values.get("Estimate").is_none(),
+        "`gt` guesses nothing: {values}"
+    );
 
     // What the person typed wins over the filter.
     let (_, body) = owner_call(
@@ -385,8 +536,14 @@ async fn a_new_entry_is_prefilled_from_unambiguous_filters_only() {
         Some(json!({ "viewId": f.view, "values": { "Status": "draft" } })),
     )
     .await;
-    assert_eq!(body["data"]["properties"]["values"]["Status"], json!("draft"));
-    assert_eq!(body["data"]["properties"]["values"]["Tags"], json!(["home", "work"]));
+    assert_eq!(
+        body["data"]["properties"]["values"]["Status"],
+        json!("draft")
+    );
+    assert_eq!(
+        body["data"]["properties"]["values"]["Tags"],
+        json!(["home", "work"])
+    );
 
     // Two `equals` on one column cannot both hold: nothing is guessed.
     set_filters(
@@ -426,7 +583,9 @@ async fn a_new_entry_is_prefilled_from_unambiguous_filters_only() {
 
 #[tokio::test]
 async fn the_same_prefill_applies_to_a_view_of_the_database_itself() {
-    let Some(pool) = connect_pool("linked_views").await else { return };
+    let Some(pool) = connect_pool("linked_views").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let graph = PermissionGraph::empty();
     let native = devotion_back::services::view_service::list_views(&pool, &graph, f.tasks)
@@ -454,38 +613,69 @@ async fn the_same_prefill_applies_to_a_view_of_the_database_itself() {
 
 #[tokio::test]
 async fn trashing_the_source_hides_its_linked_views_and_restoring_brings_them_back() {
-    let Some(pool) = connect_pool("linked_views").await else { return };
+    let Some(pool) = connect_pool("linked_views").await else {
+        return;
+    };
     let f = fixture(&pool).await;
-    set_filters(&pool, f.view, json!([{ "property": "Status", "operator": "equals", "value": "open" }])).await;
+    set_filters(
+        &pool,
+        f.view,
+        json!([{ "property": "Status", "operator": "equals", "value": "open" }]),
+    )
+    .await;
 
     let (status, _) = owner_call(&pool, "DELETE", &format!("/api/blocks/{}", f.tasks), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _) = owner_call(&pool, "GET", &format!("/api/blocks/{}", f.view), None).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "hidden while the source is in the trash");
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "hidden while the source is in the trash"
+    );
 
-    let (status, _) = owner_call(&pool, "POST", &format!("/api/blocks/{}/restore", f.tasks), None).await;
+    let (status, _) = owner_call(
+        &pool,
+        "POST",
+        &format!("/api/blocks/{}/restore", f.tasks),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let (status, body) = owner_call(&pool, "GET", &format!("/api/blocks/{}", f.view), None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["data"]["properties"]["filters"][0]["value"], json!("open"), "settings kept");
+    assert_eq!(
+        body["data"]["properties"]["filters"][0]["value"],
+        json!("open"),
+        "settings kept"
+    );
 }
 
 #[tokio::test]
 async fn trashing_the_page_takes_its_linked_views_and_leaves_the_source() {
-    let Some(pool) = connect_pool("linked_views").await else { return };
+    let Some(pool) = connect_pool("linked_views").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let (status, _) = owner_call(&pool, "DELETE", &format!("/api/blocks/{}", f.page), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(stored(&pool, f.view).await.unwrap().0, false);
     assert_eq!(stored(&pool, f.tasks).await.unwrap().0, true);
-    let (status, _) = owner_call(&pool, "POST", &format!("/api/blocks/{}/restore", f.page), None).await;
+    let (status, _) = owner_call(
+        &pool,
+        "POST",
+        &format!("/api/blocks/{}/restore", f.page),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(stored(&pool, f.view).await.unwrap().0, true);
 }
 
 #[tokio::test]
 async fn purging_the_source_removes_its_linked_views_and_their_grants() {
-    let Some(pool) = connect_pool("linked_views").await else { return };
+    let Some(pool) = connect_pool("linked_views").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let stray = insert_user(&pool).await;
     // A tuple on the linked view (written behind the API's back) must not
@@ -493,24 +683,44 @@ async fn purging_the_source_removes_its_linked_views_and_their_grants() {
     share(&pool, f.view, "viewer", stray).await;
 
     owner_call(&pool, "DELETE", &format!("/api/blocks/{}", f.tasks), None).await;
-    let (status, _) = owner_call(&pool, "DELETE", &format!("/api/blocks/{}/permanent", f.tasks), None).await;
+    let (status, _) = owner_call(
+        &pool,
+        "DELETE",
+        &format!("/api/blocks/{}/permanent", f.tasks),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
-    assert!(stored(&pool, f.view).await.is_none(), "the linked view is gone for good");
+    assert!(
+        stored(&pool, f.view).await.is_none(),
+        "the linked view is gone for good"
+    );
     let (tuples,): (i64,) = sqlx::query_as("SELECT count(*) FROM permissions WHERE object_id = $1")
         .bind(f.view)
         .fetch_one(&pool)
         .await
         .unwrap();
     assert_eq!(tuples, 0);
-    assert_eq!(stored(&pool, f.page).await.unwrap().0, true, "the page stays");
+    assert_eq!(
+        stored(&pool, f.page).await.unwrap().0,
+        true,
+        "the page stays"
+    );
 }
 
 #[tokio::test]
 async fn a_duplicated_page_gets_its_own_linked_views() {
-    let Some(pool) = connect_pool("linked_views").await else { return };
+    let Some(pool) = connect_pool("linked_views").await else {
+        return;
+    };
     let f = fixture(&pool).await;
-    set_filters(&pool, f.view, json!([{ "property": "Status", "operator": "equals", "value": "open" }])).await;
+    set_filters(
+        &pool,
+        f.view,
+        json!([{ "property": "Status", "operator": "equals", "value": "open" }]),
+    )
+    .await;
     let body = json!([
         { "type": "p", "children": [{ "text": "Tasks of the project" }] },
         { "type": "linked_view", "linkedViewId": f.view.to_string(), "children": [{ "text": "" }] },
@@ -522,17 +732,30 @@ async fn a_duplicated_page_gets_its_own_linked_views() {
         .await
         .unwrap();
 
-    let (status, dup) = owner_call(&pool, "POST", &format!("/api/blocks/{}/duplicate", f.page), None).await;
+    let (status, dup) = owner_call(
+        &pool,
+        "POST",
+        &format!("/api/blocks/{}/duplicate", f.page),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{dup}");
     let copy_page: Uuid = dup["data"]["id"].as_str().unwrap().parse().unwrap();
-    let marker = dup["data"]["properties"]["content"][1]["linkedViewId"].as_str().unwrap().to_string();
+    let marker = dup["data"]["properties"]["content"][1]["linkedViewId"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let copy_view: Uuid = marker.parse().unwrap();
     assert_ne!(copy_view, f.view, "the copy points at its own linked view");
 
-    let (status, copied) = owner_call(&pool, "GET", &format!("/api/blocks/{copy_view}"), None).await;
+    let (status, copied) =
+        owner_call(&pool, "GET", &format!("/api/blocks/{copy_view}"), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(copied["data"]["parentId"], json!(copy_page.to_string()));
-    assert_eq!(copied["data"]["properties"]["filters"][0]["value"], json!("open"));
+    assert_eq!(
+        copied["data"]["properties"]["filters"][0]["value"],
+        json!("open")
+    );
 
     // Independent: changing the copy leaves the original alone.
     set_filters(&pool, copy_view, json!([])).await;
@@ -542,10 +765,15 @@ async fn a_duplicated_page_gets_its_own_linked_views() {
 
 #[tokio::test]
 async fn a_pasted_linked_view_is_copied_into_the_target_page() {
-    let Some(pool) = connect_pool("linked_views").await else { return };
+    let Some(pool) = connect_pool("linked_views").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let graph = PermissionGraph::empty();
-    let other_page = block_service::create_page(&pool, TEST_USER_ID, &graph).await.unwrap().id;
+    let other_page = block_service::create_page(&pool, TEST_USER_ID, &graph)
+        .await
+        .unwrap()
+        .id;
     let (status, body) = owner_call(
         &pool,
         "POST",
@@ -555,6 +783,9 @@ async fn a_pasted_linked_view_is_copied_into_the_target_page() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(body["data"]["parentId"], json!(other_page.to_string()));
-    assert_eq!(body["data"]["properties"]["sourceCollectionId"], json!(f.tasks.to_string()));
+    assert_eq!(
+        body["data"]["properties"]["sourceCollectionId"],
+        json!(f.tasks.to_string())
+    );
     assert_ne!(body["data"]["id"], json!(f.view.to_string()));
 }

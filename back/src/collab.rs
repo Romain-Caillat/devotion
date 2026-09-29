@@ -10,10 +10,7 @@
 //! again before every change and periodically; share-link guests and
 //! devices never join.
 
-use axum::extract::{
-    Path, State,
-    ws::WebSocketUpgrade,
-};
+use axum::extract::{Path, State, ws::WebSocketUpgrade};
 use axum::response::IntoResponse;
 use futures_util::StreamExt;
 use sqlx::PgPool;
@@ -44,7 +41,10 @@ pub async fn collab_ws_handler(
             let (sink, stream) = socket.split();
             let sink = AxumSink::from(sink);
             let stream = AxumStream::from(stream);
-            if let Err(e) = LiveDocs::global().serve(&pool, page_id, peer, sink, stream).await {
+            if let Err(e) = LiveDocs::global()
+                .serve(&pool, page_id, peer, sink, stream)
+                .await
+            {
                 tracing::debug!(%page_id, "collab peer refused: {e:?}");
             }
         })

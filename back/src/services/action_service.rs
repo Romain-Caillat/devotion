@@ -123,7 +123,9 @@ impl Variables {
     }
 
     fn node(&self, node: &Value) -> Option<Value> {
-        let Value::Object(map) = node else { return Some(node.clone()) };
+        let Value::Object(map) = node else {
+            return Some(node.clone());
+        };
         if map
             .get("type")
             .and_then(Value::as_str)
@@ -186,7 +188,11 @@ pub struct StepReport {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum OpenTarget {
     Page { page_id: Uuid },
     Url { url: String },
@@ -315,7 +321,11 @@ pub async fn run(
         }
     }
 
-    let outcome = if failed.is_some() { RunOutcome::Failed } else { RunOutcome::Done };
+    let outcome = if failed.is_some() {
+        RunOutcome::Failed
+    } else {
+        RunOutcome::Done
+    };
     let mut details = json!({
         "label": scope.label,
         "steps": program.steps.len(),
@@ -326,8 +336,14 @@ pub async fn run(
         details["failedType"] = json!(program.steps[n - 1].type_name());
         details["code"] = json!(code);
     }
-    audit_service::record(pool, AuditEvent::ActionRun, Actor::caller(scope.caller), Some(scope.host_id), details)
-        .await;
+    audit_service::record(
+        pool,
+        AuditEvent::ActionRun,
+        Actor::caller(scope.caller),
+        Some(scope.host_id),
+        details,
+    )
+    .await;
 
     Ok(RunReport {
         outcome,
@@ -335,20 +351,33 @@ pub async fn run(
         failed_step: failed.map(|(n, _)| n),
         // Opening something after a failed run would show a half-made
         // result as if it were done.
-        open: if outcome == RunOutcome::Done { open } else { None },
+        open: if outcome == RunOutcome::Done {
+            open
+        } else {
+            None
+        },
     })
 }
 
 /// The linked-view read rule, then the role: 404 for what the clicker
 /// cannot see, 403 only for what they see but may not change.
-async fn gate(pool: &PgPool, scope: &RunScope<'_>, id: Uuid, role: Relation) -> Result<(), StepError> {
+async fn gate(
+    pool: &PgPool,
+    scope: &RunScope<'_>,
+    id: Uuid,
+    role: Relation,
+) -> Result<(), StepError> {
     linked_view_service::ensure_readable_id(pool, scope.graph, scope.caller, id).await?;
     ensure_role(scope.graph, scope.caller, id, role).await?;
     Ok(())
 }
 
 /// The block a target designates (`here`, `previous`, `page`).
-fn target_block(scope: &RunScope<'_>, target: &Target, previous: Option<Uuid>) -> Result<Uuid, StepError> {
+fn target_block(
+    scope: &RunScope<'_>,
+    target: &Target,
+    previous: Option<Uuid>,
+) -> Result<Uuid, StepError> {
     match target {
         Target::Here => Ok(scope.host_id),
         Target::Previous => previous.ok_or_else(|| step_error("ACTION_NO_PREVIOUS_RESULT")),
@@ -404,10 +433,15 @@ fn is_blank_body(nodes: &[Value]) -> bool {
         [] => true,
         [only] => {
             let children = only.get("children").and_then(Value::as_array);
-            only.get("type").and_then(Value::as_str).is_none_or(|t| t == "p")
+            only.get("type")
+                .and_then(Value::as_str)
+                .is_none_or(|t| t == "p")
                 && children.is_some_and(|c| {
-                    c.iter()
-                        .all(|leaf| leaf.get("text").and_then(Value::as_str).is_some_and(str::is_empty))
+                    c.iter().all(|leaf| {
+                        leaf.get("text")
+                            .and_then(Value::as_str)
+                            .is_some_and(str::is_empty)
+                    })
                 })
         }
         _ => false,
@@ -431,10 +465,18 @@ async fn insert_nodes(
         return Err(step_error("ACTION_NOT_A_PAGE"));
     }
     if matches!(target, Target::Here) {
-        return Ok(Done { block_id: Some(page_id), insert: Some(nodes), open: None });
+        return Ok(Done {
+            block_id: Some(page_id),
+            insert: Some(nodes),
+            open: None,
+        });
     }
     if nodes.is_empty() {
-        return Ok(Done { block_id: Some(page_id), insert: None, open: None });
+        return Ok(Done {
+            block_id: Some(page_id),
+            insert: None,
+            open: None,
+        });
     }
     // Append to the body as it is now, and say so (`base`): the live
     // document then merges only this insertion, never undoing what
@@ -449,7 +491,11 @@ async fn insert_nodes(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let mut body = if is_blank_body(&current) { Vec::new() } else { current.clone() };
+    let mut body = if is_blank_body(&current) {
+        Vec::new()
+    } else {
+        current.clone()
+    };
     body.extend(nodes);
     block_service::update_block_properties_from(
         pool,
@@ -459,7 +505,11 @@ async fn insert_nodes(
         scope.caller.subject_id,
     )
     .await?;
-    Ok(Done { block_id: Some(page_id), insert: None, open: None })
+    Ok(Done {
+        block_id: Some(page_id),
+        insert: None,
+        open: None,
+    })
 }
 
 async fn run_step(
@@ -471,10 +521,14 @@ async fn run_step(
 ) -> Result<Done, StepError> {
     let author = scope.caller.subject_id;
     match step {
-        ActionStep::InsertContent { target, content, .. } => {
-            insert_nodes(pool, scope, target, previous, vars.content(content)).await
-        }
-        ActionStep::InsertTemplate { target, template_id, .. } => {
+        ActionStep::InsertContent {
+            target, content, ..
+        } => insert_nodes(pool, scope, target, previous, vars.content(content)).await,
+        ActionStep::InsertTemplate {
+            target,
+            template_id,
+            ..
+        } => {
             // Reading the template needs only the right to read it; one
             // the clicker cannot see (or that is gone) is "not found".
             gate(pool, scope, *template_id, Relation::Viewer).await?;
@@ -493,10 +547,19 @@ async fn run_step(
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
-            let nodes = if is_blank_body(&body) { Vec::new() } else { vars.content(&body) };
+            let nodes = if is_blank_body(&body) {
+                Vec::new()
+            } else {
+                vars.content(&body)
+            };
             insert_nodes(pool, scope, target, previous, nodes).await
         }
-        ActionStep::CreateEntry { database_id, title, values, .. } => {
+        ActionStep::CreateEntry {
+            database_id,
+            title,
+            values,
+            ..
+        } => {
             gate(pool, scope, *database_id, Relation::Editor).await?;
             let database = blocks::get_block(pool, *database_id).await?;
             if database.block_type != BlockType::Collection {
@@ -511,9 +574,18 @@ async fn run_step(
                 scope.graph,
             )
             .await?;
-            Ok(Done { block_id: Some(entry.id), insert: None, open: None })
+            Ok(Done {
+                block_id: Some(entry.id),
+                insert: None,
+                open: None,
+            })
         }
-        ActionStep::DuplicatePage { template_id, parent_id, title, .. } => {
+        ActionStep::DuplicatePage {
+            template_id,
+            parent_id,
+            title,
+            ..
+        } => {
             // As `POST /api/blocks/{id}/duplicate`: the copy lands next to
             // the template, so writing there is required.
             gate(pool, scope, *template_id, Relation::Editor).await?;
@@ -525,36 +597,67 @@ async fn run_step(
             let copy = block_service::duplicate_page(pool, *template_id, author, scope.graph)
                 .await
                 .map_err(|e| match e {
-                    AppError::ValidationError(_) | AppError::Refused(_) => step_error("ACTION_CANNOT_COPY_PAGE"),
+                    AppError::ValidationError(_) | AppError::Refused(_) => {
+                        step_error("ACTION_CANNOT_COPY_PAGE")
+                    }
                     other => other.into(),
                 })?;
             if let Some(title) = title_of(vars, title) {
-                block_service::update_block_properties(pool, copy.id, json!({ "title": title }), author)
-                    .await?;
+                block_service::update_block_properties(
+                    pool,
+                    copy.id,
+                    json!({ "title": title }),
+                    author,
+                )
+                .await?;
             }
             if let Some(parent) = parent_id
                 && copy.parent_id != Some(*parent)
             {
-                block_service::move_page(pool, copy.id, Some(*parent), copy.sort_order, scope.graph)
-                    .await?;
+                block_service::move_page(
+                    pool,
+                    copy.id,
+                    Some(*parent),
+                    copy.sort_order,
+                    scope.graph,
+                )
+                .await?;
             }
-            Ok(Done { block_id: Some(copy.id), insert: None, open: None })
+            Ok(Done {
+                block_id: Some(copy.id),
+                insert: None,
+                open: None,
+            })
         }
-        ActionStep::SetProperty { target, property, value, .. } => {
+        ActionStep::SetProperty {
+            target,
+            property,
+            value,
+            ..
+        } => {
             let entry_id = target_block(scope, target, previous)?;
             gate(pool, scope, entry_id, Relation::Editor).await?;
             let schema = entry_schema(pool, entry_id).await?;
             let mut values = serde_json::Map::new();
-            values.insert(property.clone(), vars.cell(property_type(&schema, property), value));
+            values.insert(
+                property.clone(),
+                vars.cell(property_type(&schema, property), value),
+            );
             collection_service::update_entry_values(pool, entry_id, values, author).await?;
-            Ok(Done { block_id: Some(entry_id), insert: None, open: None })
+            Ok(Done {
+                block_id: Some(entry_id),
+                insert: None,
+                open: None,
+            })
         }
         ActionStep::Open { target, .. } => {
             if let Target::Url { url } = target {
                 return Ok(Done {
                     block_id: None,
                     insert: None,
-                    open: Some(OpenTarget::Url { url: url.trim().to_string() }),
+                    open: Some(OpenTarget::Url {
+                        url: url.trim().to_string(),
+                    }),
                 });
             }
             let page_id = target_block(scope, target, previous)?;
@@ -589,9 +692,18 @@ mod tests {
     fn the_clickers_day_wins_over_the_servers() {
         // 00:30 in Paris is still the 26th in UTC.
         let v = vars();
-        assert_eq!(v.cell(Some(&PropertyType::Date), &json!("{today}")), json!("2026-09-27T00:00:00Z"));
-        assert_eq!(v.cell(Some(&PropertyType::Date), &json!("{now}")), json!("2026-09-27T00:30:00+02:00"));
-        assert_eq!(v.text("Réunion du {date} ({me})"), "Réunion du 27 septembre 2026 (Romain)");
+        assert_eq!(
+            v.cell(Some(&PropertyType::Date), &json!("{today}")),
+            json!("2026-09-27T00:00:00Z")
+        );
+        assert_eq!(
+            v.cell(Some(&PropertyType::Date), &json!("{now}")),
+            json!("2026-09-27T00:30:00+02:00")
+        );
+        assert_eq!(
+            v.text("Réunion du {date} ({me})"),
+            "Réunion du 27 septembre 2026 (Romain)"
+        );
     }
 
     #[test]
@@ -603,7 +715,10 @@ mod tests {
         ];
         let out = vars().content(&nodes);
         assert_eq!(out.len(), 2);
-        assert_eq!(out[0], json!({ "type": "p", "children": [{ "text": "Ordre du jour 27 septembre 2026" }] }));
+        assert_eq!(
+            out[0],
+            json!({ "type": "p", "children": [{ "text": "Ordre du jour 27 septembre 2026" }] })
+        );
         assert_eq!(out[1]["children"], json!([{ "text": "" }]));
     }
 }

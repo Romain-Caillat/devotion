@@ -43,7 +43,10 @@ impl IcsTime {
 fn local_to_utc(tz: chrono_tz::Tz, ndt: NaiveDateTime) -> DateTime<Utc> {
     tz.from_local_datetime(&ndt)
         .earliest()
-        .or_else(|| tz.from_local_datetime(&(ndt + Duration::hours(1))).earliest())
+        .or_else(|| {
+            tz.from_local_datetime(&(ndt + Duration::hours(1)))
+                .earliest()
+        })
         .map(|t| t.with_timezone(&Utc))
         .unwrap_or_else(|| Utc.from_utc_datetime(&ndt))
 }
@@ -81,7 +84,10 @@ const MAX_PER_SERIES: u16 = 2000;
 
 /// Whether the body looks like an iCalendar feed at all.
 pub fn looks_like_calendar(body: &str) -> bool {
-    body.trim_start_matches('\u{feff}').trim_start().to_ascii_uppercase().starts_with("BEGIN:VCALENDAR")
+    body.trim_start_matches('\u{feff}')
+        .trim_start()
+        .to_ascii_uppercase()
+        .starts_with("BEGIN:VCALENDAR")
 }
 
 /// Parse every `VEVENT` of a feed. Lines that cannot be read are
@@ -92,7 +98,9 @@ pub fn parse_events(body: &str) -> Vec<VEvent> {
     let mut stack: Vec<String> = Vec::new();
     let mut current: Option<VEvent> = None;
     for line in unfold(body) {
-        let Some((name, params, value)) = split_line(&line) else { continue };
+        let Some((name, params, value)) = split_line(&line) else {
+            continue;
+        };
         match name.as_str() {
             "BEGIN" => {
                 let comp = value.trim().to_ascii_uppercase();
@@ -117,7 +125,9 @@ pub fn parse_events(body: &str) -> Vec<VEvent> {
             _ => {}
         }
         let in_event = stack.last().map(String::as_str) == Some("VEVENT") && stack.len() == 2;
-        let Some(ev) = current.as_mut().filter(|_| in_event) else { continue };
+        let Some(ev) = current.as_mut().filter(|_| in_event) else {
+            continue;
+        };
         match name.as_str() {
             "UID" => ev.uid = cap(value.trim()),
             "SUMMARY" => ev.summary = cap(&unescape(&value)),
@@ -142,13 +152,21 @@ pub fn parse_events(body: &str) -> Vec<VEvent> {
 /// Every occurrence that overlaps `[from, to)`, sorted by start, at most
 /// `max` of them. Overrides replace the occurrence they name; cancelled
 /// ones remove it.
-pub fn expand(events: &[VEvent], from: DateTime<Utc>, to: DateTime<Utc>, max: usize) -> Vec<Occurrence> {
+pub fn expand(
+    events: &[VEvent],
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+    max: usize,
+) -> Vec<Occurrence> {
     use std::collections::{HashMap, HashSet};
     // uid → start instants replaced by an override.
     let mut overridden: HashMap<&str, HashSet<DateTime<Utc>>> = HashMap::new();
     for ev in events {
         if let Some(rid) = ev.recurrence_id {
-            overridden.entry(ev.uid.as_str()).or_default().insert(rid.to_utc());
+            overridden
+                .entry(ev.uid.as_str())
+                .or_default()
+                .insert(rid.to_utc());
         }
     }
     let mut out = Vec::new();
@@ -186,7 +204,11 @@ pub fn expand(events: &[VEvent], from: DateTime<Utc>, to: DateTime<Utc>, max: us
             push(starts_at);
         }
     }
-    out.sort_by(|a, b| a.starts_at.cmp(&b.starts_at).then_with(|| a.uid.cmp(&b.uid)));
+    out.sort_by(|a, b| {
+        a.starts_at
+            .cmp(&b.starts_at)
+            .then_with(|| a.uid.cmp(&b.uid))
+    });
     out.dedup_by(|a, b| a.uid == b.uid && a.starts_at == b.starts_at);
     out.truncate(max);
     out
@@ -201,13 +223,22 @@ fn event_duration(ev: &VEvent, start: IcsTime) -> Duration {
     };
     // A negative or absurd span (an end before the start, or longer than
     // a year) is read as an instant.
-    if d < Duration::zero() || d > Duration::days(366) { Duration::zero() } else { d }
+    if d < Duration::zero() || d > Duration::days(366) {
+        Duration::zero()
+    } else {
+        d
+    }
 }
 
 /// Start instants of a recurring event between `from` and `to`: the
 /// rule's, plus its extra dates. A rule that cannot be read yields the
 /// first occurrence alone.
-fn series_starts(ev: &VEvent, start: IcsTime, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<DateTime<Utc>> {
+fn series_starts(
+    ev: &VEvent,
+    start: IcsTime,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Vec<DateTime<Utc>> {
     let mut starts: Vec<DateTime<Utc>> = ev.rdates.iter().map(|t| t.to_utc()).collect();
     starts.push(start.to_utc());
     if let Some(rule) = &ev.rrule {
@@ -219,7 +250,12 @@ fn series_starts(ev: &VEvent, start: IcsTime, from: DateTime<Utc>, to: DateTime<
     starts
 }
 
-fn rule_starts(rule: &str, start: IcsTime, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<DateTime<Utc>>, String> {
+fn rule_starts(
+    rule: &str,
+    start: IcsTime,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Result<Vec<DateTime<Utc>>, String> {
     let (tz, local_start) = match start {
         IcsTime::Date(d) => (rrule::Tz::UTC, d.and_hms_opt(0, 0, 0).unwrap()),
         IcsTime::Utc(t) => (rrule::Tz::UTC, t.naive_utc()),
@@ -229,16 +265,24 @@ fn rule_starts(rule: &str, start: IcsTime, from: DateTime<Utc>, to: DateTime<Utc
     let dt_start = tz
         .from_local_datetime(&local_start)
         .earliest()
-        .or_else(|| tz.from_local_datetime(&(local_start + Duration::hours(1))).earliest())
+        .or_else(|| {
+            tz.from_local_datetime(&(local_start + Duration::hours(1)))
+                .earliest()
+        })
         .ok_or("start falls in a time-zone gap")?;
     let rule = normalize_until(rule, start);
-    let parsed: rrule::RRule<rrule::Unvalidated> = rule.parse().map_err(|e: rrule::RRuleError| e.to_string())?;
+    let parsed: rrule::RRule<rrule::Unvalidated> =
+        rule.parse().map_err(|e: rrule::RRuleError| e.to_string())?;
     let set = parsed.build(dt_start).map_err(|e| e.to_string())?;
     let result = set
         .after(from.with_timezone(&rrule::Tz::UTC))
         .before(to.with_timezone(&rrule::Tz::UTC))
         .all(MAX_PER_SERIES);
-    Ok(result.dates.into_iter().map(|d| d.with_timezone(&Utc)).collect())
+    Ok(result
+        .dates
+        .into_iter()
+        .map(|d| d.with_timezone(&Utc))
+        .collect())
 }
 
 /// RFC 5545 wants `UNTIL` in UTC when the start has a zone; feeds often
@@ -247,7 +291,9 @@ fn rule_starts(rule: &str, start: IcsTime, from: DateTime<Utc>, to: DateTime<Utc
 fn normalize_until(rule: &str, start: IcsTime) -> String {
     rule.split(';')
         .map(|part| {
-            let Some((k, v)) = part.split_once('=') else { return part.to_string() };
+            let Some((k, v)) = part.split_once('=') else {
+                return part.to_string();
+            };
             if !k.trim().eq_ignore_ascii_case("UNTIL") {
                 return part.to_string();
             }
@@ -318,7 +364,10 @@ fn split_line(line: &str) -> Option<(String, Vec<(String, String)>, String)> {
     let params = parts
         .filter_map(|p| {
             let (k, v) = p.split_once('=')?;
-            Some((k.trim().to_ascii_uppercase(), v.trim().trim_matches('"').to_string()))
+            Some((
+                k.trim().to_ascii_uppercase(),
+                v.trim().trim_matches('"').to_string(),
+            ))
         })
         .collect();
     Some((name, params, value.to_string()))
@@ -341,7 +390,10 @@ fn split_unquoted(s: &str, sep: char) -> Vec<&str> {
 }
 
 fn param<'a>(params: &'a [(String, String)], name: &str) -> Option<&'a str> {
-    params.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    params
+        .iter()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.as_str())
 }
 
 fn unescape(value: &str) -> String {
@@ -381,7 +433,9 @@ fn parse_time_list(params: &[(String, String)], value: &str) -> Vec<IcsTime> {
 
 fn parse_value(v: &str, zone: Option<chrono_tz::Tz>, date_only: bool) -> Option<IcsTime> {
     if date_only || (v.len() == 8 && !v.contains('T')) {
-        return NaiveDate::parse_from_str(&v[..v.len().min(8)], "%Y%m%d").ok().map(IcsTime::Date);
+        return NaiveDate::parse_from_str(&v[..v.len().min(8)], "%Y%m%d")
+            .ok()
+            .map(IcsTime::Date);
     }
     if let Some(utc) = v.strip_suffix(['Z', 'z']) {
         let ndt = NaiveDateTime::parse_from_str(utc, "%Y%m%dT%H%M%S").ok()?;
@@ -436,7 +490,10 @@ fn resolve_tzid(tzid: &str) -> Option<chrono_tz::Tz> {
     let segments: Vec<&str> = tzid.split('/').filter(|s| !s.is_empty()).collect();
     for n in [3, 2] {
         if segments.len() >= n {
-            if let Ok(tz) = segments[segments.len() - n..].join("/").parse::<chrono_tz::Tz>() {
+            if let Ok(tz) = segments[segments.len() - n..]
+                .join("/")
+                .parse::<chrono_tz::Tz>()
+            {
                 return Some(tz);
             }
         }
@@ -487,7 +544,12 @@ mod tests {
              DTSTART:20261005T080000Z\r\nDTEND:20261005T090000Z\r\n\
              BEGIN:VALARM\r\nSUMMARY:Alarm text\r\nEND:VALARM\r\nEND:VEVENT\r\n",
         );
-        let occ = expand(&parse_events(&body), utc("2026-10-01T00:00:00Z"), utc("2026-11-01T00:00:00Z"), 100);
+        let occ = expand(
+            &parse_events(&body),
+            utc("2026-10-01T00:00:00Z"),
+            utc("2026-11-01T00:00:00Z"),
+            100,
+        );
         assert_eq!(occ.len(), 1);
         assert_eq!(occ[0].title, "Dentist, then lunch");
         assert_eq!(occ[0].location.as_deref(), Some("12 rue X; Paris"));
@@ -502,10 +564,19 @@ mod tests {
             "BEGIN:VEVENT\r\nUID:w\r\nSUMMARY:Standup\r\nDTSTART;TZID=Europe/Paris:20261019T090000\r\n\
              DTEND;TZID=Europe/Paris:20261019T091500\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\nEND:VEVENT\r\n",
         );
-        let occ = expand(&parse_events(&body), utc("2026-10-01T00:00:00Z"), utc("2026-12-01T00:00:00Z"), 100);
+        let occ = expand(
+            &parse_events(&body),
+            utc("2026-10-01T00:00:00Z"),
+            utc("2026-12-01T00:00:00Z"),
+            100,
+        );
         assert_eq!(
             starts(&occ),
-            ["2026-10-19T07:00:00+00:00", "2026-10-26T08:00:00+00:00", "2026-11-02T08:00:00+00:00"]
+            [
+                "2026-10-19T07:00:00+00:00",
+                "2026-10-26T08:00:00+00:00",
+                "2026-11-02T08:00:00+00:00"
+            ]
         );
         assert_eq!(occ[1].ends_at - occ[1].starts_at, Duration::minutes(15));
     }
@@ -520,10 +591,19 @@ mod tests {
              BEGIN:VEVENT\r\nUID:r\r\nRECURRENCE-ID:20261004T180000Z\r\nSTATUS:CANCELLED\r\n\
              DTSTART:20261004T180000Z\r\nEND:VEVENT\r\n",
         );
-        let occ = expand(&parse_events(&body), utc("2026-09-01T00:00:00Z"), utc("2026-11-01T00:00:00Z"), 100);
+        let occ = expand(
+            &parse_events(&body),
+            utc("2026-09-01T00:00:00Z"),
+            utc("2026-11-01T00:00:00Z"),
+            100,
+        );
         assert_eq!(
             starts(&occ),
-            ["2026-10-01T18:00:00+00:00", "2026-10-03T20:00:00+00:00", "2026-10-05T18:00:00+00:00"]
+            [
+                "2026-10-01T18:00:00+00:00",
+                "2026-10-03T20:00:00+00:00",
+                "2026-10-05T18:00:00+00:00"
+            ]
         );
         assert_eq!(occ[1].title, "Gym (moved)");
     }
@@ -535,7 +615,12 @@ mod tests {
              BEGIN:VEVENT\r\nUID:b\r\nSUMMARY:Bins\r\nDTSTART;TZID=Europe/Paris:20261001T070000\r\n\
              RRULE:FREQ=WEEKLY;UNTIL=20261015\r\nEND:VEVENT\r\n",
         );
-        let occ = expand(&parse_events(&body), utc("2026-10-01T00:00:00Z"), utc("2026-11-01T00:00:00Z"), 100);
+        let occ = expand(
+            &parse_events(&body),
+            utc("2026-10-01T00:00:00Z"),
+            utc("2026-11-01T00:00:00Z"),
+            100,
+        );
         let holidays = occ.iter().find(|o| o.uid == "h").unwrap();
         assert!(holidays.all_day);
         assert_eq!(holidays.starts_at, utc("2026-10-20T00:00:00Z"));
@@ -549,9 +634,19 @@ mod tests {
         let body = feed(
             "BEGIN:VEVENT\r\nUID:d\r\nSUMMARY:Pill\r\nDTSTART:20200101T080000Z\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT\r\n",
         );
-        let occ = expand(&parse_events(&body), utc("2026-10-01T00:00:00Z"), utc("2026-10-08T00:00:00Z"), 100);
+        let occ = expand(
+            &parse_events(&body),
+            utc("2026-10-01T00:00:00Z"),
+            utc("2026-10-08T00:00:00Z"),
+            100,
+        );
         assert_eq!(occ.len(), 7);
-        let capped = expand(&parse_events(&body), utc("2026-10-01T00:00:00Z"), utc("2026-10-08T00:00:00Z"), 3);
+        let capped = expand(
+            &parse_events(&body),
+            utc("2026-10-01T00:00:00Z"),
+            utc("2026-10-08T00:00:00Z"),
+            3,
+        );
         assert_eq!(capped.len(), 3);
     }
 
@@ -561,7 +656,12 @@ mod tests {
             "BEGIN:VEVENT\r\nUID:t\r\nSUMMARY:Trip\r\nDTSTART;VALUE=DATE:20260928\r\nDTEND;VALUE=DATE:20261004\r\n\
              RRULE:FREQ=YEARLY\r\nEND:VEVENT\r\n",
         );
-        let occ = expand(&parse_events(&body), utc("2026-10-01T00:00:00Z"), utc("2026-11-01T00:00:00Z"), 100);
+        let occ = expand(
+            &parse_events(&body),
+            utc("2026-10-01T00:00:00Z"),
+            utc("2026-11-01T00:00:00Z"),
+            100,
+        );
         assert_eq!(starts(&occ), ["2026-09-28T00:00:00+00:00"]);
     }
 
@@ -572,22 +672,42 @@ mod tests {
              BEGIN:VEVENT\r\nUID:v\r\nSUMMARY:Odd\r\nDTSTART:20261006T100000Z\r\nRRULE:FREQ=SOMETIMES\r\nEND:VEVENT\r\n\
              BEGIN:VEVENT\r\nUID:x\r\nSUMMARY:No start\r\nEND:VEVENT\r\n",
         );
-        let occ = expand(&parse_events(&body), utc("2026-10-01T00:00:00Z"), utc("2026-11-01T00:00:00Z"), 100);
-        assert_eq!(starts(&occ), ["2026-10-05T10:00:00+00:00", "2026-10-06T10:00:00+00:00"]);
+        let occ = expand(
+            &parse_events(&body),
+            utc("2026-10-01T00:00:00Z"),
+            utc("2026-11-01T00:00:00Z"),
+            100,
+        );
+        assert_eq!(
+            starts(&occ),
+            ["2026-10-05T10:00:00+00:00", "2026-10-06T10:00:00+00:00"]
+        );
     }
 
     #[test]
     fn prefixed_and_windows_zone_names() {
-        assert_eq!(resolve_tzid("/mozilla.org/20050126_1/Europe/Paris"), Some(chrono_tz::Europe::Paris));
-        assert_eq!(resolve_tzid("Romance Standard Time"), Some(chrono_tz::Europe::Paris));
-        assert_eq!(resolve_tzid("America/Argentina/Buenos_Aires"), Some(chrono_tz::America::Argentina::Buenos_Aires));
+        assert_eq!(
+            resolve_tzid("/mozilla.org/20050126_1/Europe/Paris"),
+            Some(chrono_tz::Europe::Paris)
+        );
+        assert_eq!(
+            resolve_tzid("Romance Standard Time"),
+            Some(chrono_tz::Europe::Paris)
+        );
+        assert_eq!(
+            resolve_tzid("America/Argentina/Buenos_Aires"),
+            Some(chrono_tz::America::Argentina::Buenos_Aires)
+        );
         assert_eq!(resolve_tzid("Nowhere"), None);
     }
 
     #[test]
     fn durations() {
         assert_eq!(parse_duration("P1W"), Some(Duration::weeks(1)));
-        assert_eq!(parse_duration("P1DT2H30M"), Some(Duration::hours(26) + Duration::minutes(30)));
+        assert_eq!(
+            parse_duration("P1DT2H30M"),
+            Some(Duration::hours(26) + Duration::minutes(30))
+        );
         assert_eq!(parse_duration("-PT15M"), Some(-Duration::minutes(15)));
         assert_eq!(parse_duration("P1H"), None);
         assert_eq!(parse_duration("PT5"), None);

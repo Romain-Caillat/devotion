@@ -24,7 +24,11 @@ pub enum Target {
     Page(Uuid),
     Database(Uuid),
     /// An uploaded file; `image` renders it inline.
-    File { id: Uuid, name: String, image: bool },
+    File {
+        id: Uuid,
+        name: String,
+        image: bool,
+    },
     /// Kept as written (web links, mail links, anchors).
     External(String),
 }
@@ -78,12 +82,17 @@ pub fn split_title(md: &str) -> (Option<String>, &str) {
 /// database entry. Only keys `is_key` accepts are taken, so a body that
 /// happens to start with "Note: …" stays intact when "Note" is no
 /// column. Returns the pairs and the remaining body.
-pub fn split_property_lines(body: &str, is_key: impl Fn(&str) -> bool) -> (Vec<(String, String)>, &str) {
+pub fn split_property_lines(
+    body: &str,
+    is_key: impl Fn(&str) -> bool,
+) -> (Vec<(String, String)>, &str) {
     let mut props = Vec::new();
     let mut rest = body.trim_start_matches(['\n', '\r']);
     loop {
         let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
-        let Some((key, value)) = line.split_once(": ") else { break };
+        let Some((key, value)) = line.split_once(": ") else {
+            break;
+        };
         let key = key.trim();
         if key.is_empty() || !is_key(key) {
             break;
@@ -119,12 +128,17 @@ enum K {
     Para,
     Heading(u8),
     Quote,
-    Code { lang: String, body: String },
+    Code {
+        lang: String,
+        body: String,
+    },
     Html(String),
     List(Option<u64>),
     Item(Option<bool>),
     Table,
-    Row { head: bool },
+    Row {
+        head: bool,
+    },
     Cell,
     Em,
     Strong,
@@ -149,7 +163,10 @@ struct N {
 
 impl N {
     fn new(kind: K) -> Self {
-        Self { kind, children: Vec::new() }
+        Self {
+            kind,
+            children: Vec::new(),
+        }
     }
 }
 
@@ -213,17 +230,29 @@ fn parse(md: &str) -> N {
                 }
             }
             Event::InlineHtml(t) => {
-                let text = if is_br(&t) { "\n".to_string() } else { String::new() };
+                let text = if is_br(&t) {
+                    "\n".to_string()
+                } else {
+                    String::new()
+                };
                 if !text.is_empty() {
                     push_leaf(&mut stack, N::new(K::Text(text)));
                 }
             }
-            Event::FootnoteReference(t) => push_leaf(&mut stack, N::new(K::Text(format!("[^{t}]")))),
+            Event::FootnoteReference(t) => {
+                push_leaf(&mut stack, N::new(K::Text(format!("[^{t}]"))))
+            }
             // Line structure of notes is meaningful: keep it.
-            Event::SoftBreak | Event::HardBreak => push_leaf(&mut stack, N::new(K::Text("\n".into()))),
+            Event::SoftBreak | Event::HardBreak => {
+                push_leaf(&mut stack, N::new(K::Text("\n".into())))
+            }
             Event::Rule => push_leaf(&mut stack, N::new(K::Rule)),
             Event::TaskListMarker(checked) => {
-                if let Some(item) = stack.iter_mut().rev().find(|n| matches!(n.kind, K::Item(_))) {
+                if let Some(item) = stack
+                    .iter_mut()
+                    .rev()
+                    .find(|n| matches!(n.kind, K::Item(_)))
+                {
                     item.kind = K::Item(Some(checked));
                 }
             }
@@ -279,7 +308,11 @@ fn empty_text() -> Value {
 }
 
 fn with_children(mut node: Map<String, Value>, children: Vec<Value>) -> Value {
-    let children = if children.is_empty() { vec![empty_text()] } else { children };
+    let children = if children.is_empty() {
+        vec![empty_text()]
+    } else {
+        children
+    };
     node.insert("children".into(), Value::Array(children));
     Value::Object(node)
 }
@@ -355,7 +388,13 @@ fn leaf(text: &str, m: Marks, code: bool) -> Value {
 
 /// Inline content. Images cannot sit inside a paragraph in the editor:
 /// they are pushed to `hoisted` and emitted right after the block.
-fn emit_inlines(nodes: &[N], m: Marks, links: &dyn Links, out: &mut Vec<Value>, hoisted: &mut Vec<Value>) {
+fn emit_inlines(
+    nodes: &[N],
+    m: Marks,
+    links: &dyn Links,
+    out: &mut Vec<Value>,
+    hoisted: &mut Vec<Value>,
+) {
     for n in nodes {
         match &n.kind {
             K::Text(t) => out.push(leaf(t, m, false)),
@@ -365,9 +404,21 @@ fn emit_inlines(nodes: &[N], m: Marks, links: &dyn Links, out: &mut Vec<Value>, 
                 "texExpression": t,
                 "children": [empty_text()],
             })),
-            K::Em => emit_inlines(&n.children, Marks { italic: true, ..m }, links, out, hoisted),
+            K::Em => emit_inlines(
+                &n.children,
+                Marks { italic: true, ..m },
+                links,
+                out,
+                hoisted,
+            ),
             K::Strong => emit_inlines(&n.children, Marks { bold: true, ..m }, links, out, hoisted),
-            K::Strike => emit_inlines(&n.children, Marks { strike: true, ..m }, links, out, hoisted),
+            K::Strike => emit_inlines(
+                &n.children,
+                Marks { strike: true, ..m },
+                links,
+                out,
+                hoisted,
+            ),
             K::Link(href) => {
                 let mut label = Vec::new();
                 emit_inlines(&n.children, m, links, &mut label, hoisted);
@@ -438,7 +489,9 @@ fn lone_link_block(children: &[N], links: &dyn Links) -> Option<Value> {
         .iter()
         .filter(|n| !matches!(&n.kind, K::Text(t) if t.trim().is_empty()))
         .collect();
-    let [only] = significant.as_slice() else { return None };
+    let [only] = significant.as_slice() else {
+        return None;
+    };
     match &only.kind {
         K::Image(href) => image_block(href, &plain(&only.children), links),
         K::Link(href) => match links.resolve(href)? {
@@ -493,7 +546,12 @@ fn emit_blocks(nodes: &[N], links: &dyn Links, depth: u64, out: &mut Vec<Value>)
                 Some(block) => out.push(block),
                 None => inline_block("p", &n.children, links, out),
             },
-            K::Heading(level) => inline_block(&format!("h{}", level.clamp(&1, &6)), &n.children, links, out),
+            K::Heading(level) => inline_block(
+                &format!("h{}", level.clamp(&1, &6)),
+                &n.children,
+                links,
+                out,
+            ),
             K::Quote => {
                 // The editor's quote holds one run of text: paragraphs
                 // are joined by line breaks.
@@ -542,7 +600,15 @@ fn emit_blocks(nodes: &[N], links: &dyn Links, depth: u64, out: &mut Vec<Value>)
                         (None, true) => "decimal",
                         (None, false) => "disc",
                     };
-                    emit_item(item, style, task, if i == 0 { *start } else { None }, depth + 1, links, out);
+                    emit_item(
+                        item,
+                        style,
+                        task,
+                        if i == 0 { *start } else { None },
+                        depth + 1,
+                        links,
+                        out,
+                    );
                 }
             }
             K::Table => {
@@ -550,14 +616,22 @@ fn emit_blocks(nodes: &[N], links: &dyn Links, depth: u64, out: &mut Vec<Value>)
                     .children
                     .iter()
                     .filter_map(|row| {
-                        let K::Row { head } = row.kind else { return None };
+                        let K::Row { head } = row.kind else {
+                            return None;
+                        };
                         let cells = row
                             .children
                             .iter()
                             .map(|cell| {
                                 let mut inl = Vec::new();
                                 let mut hoisted = Vec::new();
-                                emit_inlines(&cell.children, Marks::default(), links, &mut inl, &mut hoisted);
+                                emit_inlines(
+                                    &cell.children,
+                                    Marks::default(),
+                                    links,
+                                    &mut inl,
+                                    &mut hoisted,
+                                );
                                 let mut blocks = vec![paragraph(inl)];
                                 blocks.extend(hoisted);
                                 element(if head { "th" } else { "td" }, blocks)
@@ -571,7 +645,9 @@ fn emit_blocks(nodes: &[N], links: &dyn Links, depth: u64, out: &mut Vec<Value>)
                 }
             }
             K::Rule => out.push(void("hr", json!({}))),
-            K::DisplayMath(tex) => out.push(void("equation", json!({ "texExpression": tex.trim() }))),
+            K::DisplayMath(tex) => {
+                out.push(void("equation", json!({ "texExpression": tex.trim() })))
+            }
             _ => emit_blocks(&n.children, links, depth, out),
         }
     }
@@ -590,7 +666,11 @@ fn emit_item(
     // The item's own line: its leading inline run, or its first paragraph.
     let mut first: Vec<N> = Vec::new();
     let mut rest: &[N] = &item.children;
-    let lead = item.children.iter().take_while(|c| is_inline(&c.kind)).count();
+    let lead = item
+        .children
+        .iter()
+        .take_while(|c| is_inline(&c.kind))
+        .count();
     if lead > 0 {
         first = item.children[..lead].to_vec();
         rest = &item.children[lead..];
@@ -621,7 +701,13 @@ fn emit_item(
             K::Para => {
                 let mut inl = Vec::new();
                 let mut hoisted = Vec::new();
-                emit_inlines(&child.children, Marks::default(), links, &mut inl, &mut hoisted);
+                emit_inlines(
+                    &child.children,
+                    Marks::default(),
+                    links,
+                    &mut inl,
+                    &mut hoisted,
+                );
                 let mut m = Map::new();
                 m.insert("type".into(), json!("p"));
                 m.insert("indent".into(), json!(depth));
@@ -643,7 +729,8 @@ mod tests {
     impl Links for Map_ {
         fn resolve(&self, href: &str) -> Option<Target> {
             self.0.get(href).cloned().or_else(|| {
-                href.starts_with("http").then(|| Target::External(href.to_string()))
+                href.starts_with("http")
+                    .then(|| Target::External(href.to_string()))
             })
         }
     }
@@ -674,7 +761,8 @@ mod tests {
 
     #[test]
     fn text_is_never_dropped() {
-        let md = "<aside>\nCallout text\n</aside>\n\nA footnote[^1] and <span>inline html</span>.\n";
+        let md =
+            "<aside>\nCallout text\n</aside>\n\nA footnote[^1] and <span>inline html</span>.\n";
         let out = round_trip(md);
         assert!(out.contains("Callout text"), "{out}");
         assert!(out.contains("inline html"), "{out}");
@@ -689,8 +777,22 @@ mod tests {
         let links = Map_(HashMap::from([
             ("Sub%20abc.md".to_string(), Target::Page(page)),
             ("Tasks.csv".to_string(), Target::Database(db)),
-            ("doc.pdf".to_string(), Target::File { id: file, name: "doc.pdf".into(), image: false }),
-            ("pic.png".to_string(), Target::File { id: file, name: "pic.png".into(), image: true }),
+            (
+                "doc.pdf".to_string(),
+                Target::File {
+                    id: file,
+                    name: "doc.pdf".into(),
+                    image: false,
+                },
+            ),
+            (
+                "pic.png".to_string(),
+                Target::File {
+                    id: file,
+                    name: "pic.png".into(),
+                    image: true,
+                },
+            ),
         ]));
         let md = "[Sub](Sub%20abc.md)\n\n[Tasks](Tasks.csv)\n\n[doc.pdf](doc.pdf)\n\nSee [the sub page](Sub%20abc.md) and [gone](missing.md).\n\n![a picture](pic.png)\n";
         let nodes = to_nodes(md, &links);
@@ -704,7 +806,13 @@ mod tests {
         assert_eq!(inline[1]["type"], "a");
         assert_eq!(inline[1]["url"], format!("/page/{page}"));
         // An unresolved link keeps its text, loses the link.
-        assert!(inline.as_array().unwrap().iter().any(|n| n["text"] == "gone"));
+        assert!(
+            inline
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|n| n["text"] == "gone")
+        );
         assert_eq!(nodes[4]["type"], "img");
         assert_eq!(nodes[4]["caption"][0]["text"], "a picture");
     }
@@ -715,13 +823,22 @@ mod tests {
         let (title, body) = split_title(md);
         assert_eq!(title.as_deref(), Some("Buy milk"));
         let (props, rest) = split_property_lines(body, |k| k == "Status" || k == "Due");
-        assert_eq!(props, vec![("Status".into(), "Done".into()), ("Due".into(), "September 25, 2026".into())]);
+        assert_eq!(
+            props,
+            vec![
+                ("Status".into(), "Done".into()),
+                ("Due".into(), "September 25, 2026".into())
+            ]
+        );
         assert!(rest.contains("Note: this line is body text."));
     }
 
     #[test]
     fn an_empty_document_is_one_empty_paragraph() {
         let nodes = to_nodes("", &none());
-        assert_eq!(nodes, vec![json!({"type": "p", "children": [{"text": ""}]})]);
+        assert_eq!(
+            nodes,
+            vec![json!({"type": "p", "children": [{"text": ""}]})]
+        );
     }
 }

@@ -117,7 +117,10 @@ where
                 // Same escaping as `db::blocks::search_pages` (MEMORY,
                 // "LIKE escaping must be mirrored exactly"): `100%`
                 // matches a literal `%`, it never widens the match.
-                let escaped = v.replace('\\', r"\\").replace('%', r"\%").replace('_', r"\_");
+                let escaped = v
+                    .replace('\\', r"\\")
+                    .replace('%', r"\%")
+                    .replace('_', r"\_");
                 qb.push(" AND value_text ILIKE ")
                     .push_bind(format!("%{escaped}%"))
                     .push(" ESCAPE '\\'");

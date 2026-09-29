@@ -40,7 +40,10 @@ pub fn referenced_files(nodes: &Value, out: &mut Vec<Uuid>) {
     match nodes {
         Value::Array(items) => items.iter().for_each(|n| referenced_files(n, out)),
         Value::Object(map) => {
-            if let Some(id) = map.get("url").and_then(Value::as_str).and_then(file_id_from_url)
+            if let Some(id) = map
+                .get("url")
+                .and_then(Value::as_str)
+                .and_then(file_id_from_url)
                 && !out.contains(&id)
             {
                 out.push(id);
@@ -94,11 +97,15 @@ fn ty(node: &Value) -> &str {
 }
 
 fn str_attr<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
-    node.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
+    node.get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
 }
 
 fn children(node: &Value) -> &[Value] {
-    node.get("children").and_then(Value::as_array).map_or(&[], Vec::as_slice)
+    node.get("children")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
 }
 
 fn is_block_element(node: &Value) -> bool {
@@ -120,7 +127,11 @@ fn render_blocks(items: &[Value], links: &dyn LinkResolver) -> String {
         let list_style = str_attr(node, "listStyleType");
         let rendered = match list_style {
             Some(style) => {
-                let indent = node.get("indent").and_then(Value::as_u64).unwrap_or(1).max(1) as usize;
+                let indent = node
+                    .get("indent")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(1)
+                    .max(1) as usize;
                 counters.truncate(indent);
                 counters.resize(indent, 0);
                 let start = node.get("listStart").and_then(Value::as_u64);
@@ -138,7 +149,11 @@ fn render_blocks(items: &[Value], links: &dyn LinkResolver) -> String {
         }
         let is_list = list_style.is_some();
         if !out.is_empty() {
-            out.push_str(if is_list && prev_was_list { "\n" } else { "\n\n" });
+            out.push_str(if is_list && prev_was_list {
+                "\n"
+            } else {
+                "\n\n"
+            });
         }
         out.push_str(&rendered);
         prev_was_list = is_list;
@@ -146,12 +161,23 @@ fn render_blocks(items: &[Value], links: &dyn LinkResolver) -> String {
     out
 }
 
-fn render_list_item(node: &Value, style: &str, indent: usize, n: u64, links: &dyn LinkResolver) -> String {
+fn render_list_item(
+    node: &Value,
+    style: &str,
+    indent: usize,
+    n: u64,
+    links: &dyn LinkResolver,
+) -> String {
     let pad = "  ".repeat(indent - 1);
     let marker = match style {
-        "decimal" | "lower-alpha" | "upper-alpha" | "lower-roman" | "upper-roman" => format!("{n}."),
+        "decimal" | "lower-alpha" | "upper-alpha" | "lower-roman" | "upper-roman" => {
+            format!("{n}.")
+        }
         "todo" => {
-            let checked = node.get("checked").and_then(Value::as_bool).unwrap_or(false);
+            let checked = node
+                .get("checked")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             format!("- [{}]", if checked { "x" } else { " " })
         }
         _ => "-".to_string(),
@@ -241,7 +267,13 @@ fn quote(body: &str) -> String {
         return String::new();
     }
     body.lines()
-        .map(|l| if l.is_empty() { ">".to_string() } else { format!("> {l}") })
+        .map(|l| {
+            if l.is_empty() {
+                ">".to_string()
+            } else {
+                format!("> {l}")
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -274,7 +306,10 @@ fn media_url(node: &Value, links: &dyn LinkResolver) -> Option<String> {
 fn resolve_url(url: &str, links: &dyn LinkResolver) -> String {
     match file_id_from_url(url).and_then(|id| links.file(id)) {
         Some(path) => path,
-        None => url.replace(' ', "%20").replace(')', "%29").replace('(', "%28"),
+        None => url
+            .replace(' ', "%20")
+            .replace(')', "%29")
+            .replace('(', "%28"),
     }
 }
 
@@ -296,7 +331,11 @@ fn render_table(node: &Value, links: &dyn LinkResolver) -> String {
                 .iter()
                 .map(|cell| {
                     let text = if has_block_children(cell) {
-                        children(cell).iter().map(|b| render_block(b, links)).collect::<Vec<_>>().join(" ")
+                        children(cell)
+                            .iter()
+                            .map(|b| render_block(b, links))
+                            .collect::<Vec<_>>()
+                            .join(" ")
                     } else {
                         inline(children(cell), links)
                     };
@@ -314,7 +353,10 @@ fn render_table(node: &Value, links: &dyn LinkResolver) -> String {
         padded.resize(width, "");
         format!("| {} |", padded.join(" | "))
     };
-    let mut out = vec![line(&rows[0]), format!("|{}|", vec![" --- "; width].join("|"))];
+    let mut out = vec![
+        line(&rows[0]),
+        format!("|{}|", vec![" --- "; width].join("|")),
+    ];
     out.extend(rows[1..].iter().map(|r| line(r)));
     out.join("\n")
 }
@@ -339,14 +381,20 @@ fn inline(nodes: &[Value], links: &dyn LinkResolver) -> String {
                 let label = inline(children(node), links);
                 match str_attr(node, "url") {
                     Some(url) => {
-                        let label = if label.is_empty() { escape_inline(url) } else { label };
+                        let label = if label.is_empty() {
+                            escape_inline(url)
+                        } else {
+                            label
+                        };
                         out.push_str(&format!("[{label}]({})", resolve_url(url, links)));
                     }
                     None => out.push_str(&label),
                 }
             }
             "mention" => {
-                let value = str_attr(node, "value").map(str::to_string).unwrap_or_else(|| plain_text(node));
+                let value = str_attr(node, "value")
+                    .map(str::to_string)
+                    .unwrap_or_else(|| plain_text(node));
                 out.push_str(&escape_inline(&format!("@{value}")));
             }
             "date" => match str_attr(node, "date") {
@@ -380,7 +428,11 @@ fn marked(text: &str, node: &Value) -> String {
     let core = text.trim();
     let mut s = if flag("code") {
         let fence = if core.contains('`') { "``" } else { "`" };
-        let pad = if core.starts_with('`') || core.ends_with('`') { " " } else { "" };
+        let pad = if core.starts_with('`') || core.ends_with('`') {
+            " "
+        } else {
+            ""
+        };
         format!("{fence}{pad}{core}{pad}{fence}")
     } else {
         escape_inline(core).replace('\n', "  \n")
@@ -483,12 +535,16 @@ mod tests {
 
     #[test]
     fn table_becomes_a_pipe_table() {
-        let cell = |t: &str| json!({"type": "td", "children": [{"type": "p", "children": [{"text": t}]}]});
+        let cell =
+            |t: &str| json!({"type": "td", "children": [{"type": "p", "children": [{"text": t}]}]});
         let doc = json!([{"type": "table", "children": [
             {"type": "tr", "children": [cell("Item"), cell("Price")]},
             {"type": "tr", "children": [cell("Rent | flat"), cell("900")]}
         ]}]);
-        assert_eq!(md(doc), "| Item | Price |\n| --- | --- |\n| Rent \\| flat | 900 |\n");
+        assert_eq!(
+            md(doc),
+            "| Item | Price |\n| --- | --- |\n| Rent \\| flat | 900 |\n"
+        );
     }
 
     #[test]
@@ -539,8 +595,14 @@ mod tests {
 
     #[test]
     fn empty_document_has_no_content() {
-        assert!(!has_content(&json!([{"type": "p", "children": [{"text": ""}]}])));
-        assert!(has_content(&json!([{"type": "p", "children": [{"text": "x"}]}])));
-        assert!(has_content(&json!([{"type": "hr", "children": [{"text": ""}]}])));
+        assert!(!has_content(
+            &json!([{"type": "p", "children": [{"text": ""}]}])
+        ));
+        assert!(has_content(
+            &json!([{"type": "p", "children": [{"text": "x"}]}])
+        ));
+        assert!(has_content(
+            &json!([{"type": "hr", "children": [{"text": ""}]}])
+        ));
     }
 }

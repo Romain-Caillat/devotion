@@ -84,11 +84,13 @@ pub(crate) async fn find_active_by_hash(
 }
 
 pub(crate) async fn touch_last_used(pool: &PgPool, id: Uuid) -> Result<(), AppError> {
-    sqlx::query("UPDATE app_passwords SET last_used_at = now()
-         WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')")
-        .bind(id)
-        .execute(pool)
-        .await
-        .map_err(|e| AppError::InternalError(format!("touch app password: {e}")))?;
+    sqlx::query(
+        "UPDATE app_passwords SET last_used_at = now()
+         WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .map_err(|e| AppError::InternalError(format!("touch app password: {e}")))?;
     Ok(())
 }

@@ -49,7 +49,9 @@ pub struct SignInBody {
 }
 
 // POST /api/auth/passkey/options — public.
-pub async fn sign_in_options(Extension(passkeys): Extension<PasskeyState>) -> Result<Response, AppError> {
+pub async fn sign_in_options(
+    Extension(passkeys): Extension<PasskeyState>,
+) -> Result<Response, AppError> {
     Ok(ok(passkey_service::begin_sign_in(&passkeys)?).into_response())
 }
 
@@ -100,7 +102,12 @@ pub async fn sign_in(
     )
     .await;
     let cookie = refresh_cookie_value(&login.refresh_token, is_https_request(&headers));
-    Ok((StatusCode::OK, [(header::SET_COOKIE, cookie)], Json(LoginResponse::from(login))).into_response())
+    Ok((
+        StatusCode::OK,
+        [(header::SET_COOKIE, cookie)],
+        Json(LoginResponse::from(login)),
+    )
+        .into_response())
 }
 
 // GET /api/passkeys
@@ -124,7 +131,10 @@ pub async fn registration_options(
 ) -> Result<Response, AppError> {
     let user = access.user_id()?;
     let step_up = body.and_then(|Json(b)| b.step_up);
-    Ok(ok(passkey_service::begin_registration(&pool, &passkeys, user, step_up).await?).into_response())
+    Ok(
+        ok(passkey_service::begin_registration(&pool, &passkeys, user, step_up).await?)
+            .into_response(),
+    )
 }
 
 #[derive(Debug, Deserialize)]

@@ -80,10 +80,11 @@ pub async fn count_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     page_id: Uuid,
 ) -> Result<i64, AppError> {
-    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM page_live_doc_updates WHERE page_id = $1")
-        .bind(page_id)
-        .fetch_one(&mut **tx)
-        .await?;
+    let (n,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM page_live_doc_updates WHERE page_id = $1")
+            .bind(page_id)
+            .fetch_one(&mut **tx)
+            .await?;
     Ok(n)
 }
 

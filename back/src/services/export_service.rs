@@ -41,11 +41,11 @@ use uuid::Uuid;
 use crate::db::blocks::{self, BlockRow};
 use crate::db::files;
 use crate::error::AppError;
-use crate::services::protected_value;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::compute_service::{self, Viewer};
 use crate::services::export_markdown::{self, LinkResolver};
 use crate::services::permission_service::Relation;
+use crate::services::protected_value;
 use crate::services::wording::{self, Language, Untitled};
 use crate::services::{file_service, visibility_service};
 
@@ -126,7 +126,11 @@ pub async fn export_owned(
     let now = chrono::Utc::now();
     let mut owned = Vec::new();
     for row in blocks::list_page_tree(pool).await? {
-        if viewer.graph.can_access(user_id, row.id, Relation::Owner).await {
+        if viewer
+            .graph
+            .can_access(user_id, row.id, Relation::Owner)
+            .await
+        {
             owned.push(row);
         }
     }
@@ -187,16 +191,23 @@ pub async fn export_owned(
     for (i, node) in tree.nodes.iter().enumerate() {
         match (node.kind, &node.file) {
             (Kind::Page | Kind::Entry, Some(path)) => {
-                entries.push((path.clone(), Content::Bytes(tree.page_markdown(i).into_bytes())));
+                entries.push((
+                    path.clone(),
+                    Content::Bytes(tree.page_markdown(i).into_bytes()),
+                ));
             }
             (Kind::Database, Some(path)) => {
-                entries.push((path.clone(), Content::Bytes(tree.database_csv(i).into_bytes())));
+                entries.push((
+                    path.clone(),
+                    Content::Bytes(tree.database_csv(i).into_bytes()),
+                ));
             }
             _ => {}
         }
     }
     let raw: Vec<&BlockRow> = tree.nodes.iter().map(|n| &n.row).collect();
-    let raw = serde_json::to_vec_pretty(&raw).map_err(|e| AppError::internal("export: raw JSON", e))?;
+    let raw =
+        serde_json::to_vec_pretty(&raw).map_err(|e| AppError::internal("export: raw JSON", e))?;
     entries.push((vec![RAW_JSON.to_string()], Content::Bytes(raw)));
     for (path, disk) in uploads {
         entries.push((path, Content::Disk(disk)));
@@ -226,7 +237,8 @@ pub async fn export_owned(
     let tmp_path = tmp_dir.join(format!("devotion-export-{}.zip.part", Uuid::new_v4()));
     let written = {
         let tmp_path = tmp_path.clone();
-        tokio::task::spawn_blocking(move || write_zip(&tmp_path, &root, entries, summary, now)).await
+        tokio::task::spawn_blocking(move || write_zip(&tmp_path, &root, entries, summary, now))
+            .await
     };
     // Any failure (including a panicked writer) leaves no partial file.
     let (file, size_bytes, summary) = written
@@ -274,7 +286,9 @@ fn write_zip(
     use chrono::{Datelike, Timelike};
     use zip::write::SimpleFileOptions;
 
-    let err = |e: &dyn std::fmt::Display| AppError::internal("export: writing the archive", e.to_string());
+    let err = |e: &dyn std::fmt::Display| {
+        AppError::internal("export: writing the archive", e.to_string())
+    };
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -319,8 +333,10 @@ fn write_zip(
             },
         }
     }
-    zip.start_file(format!("{root}/{README}"), text).map_err(|e| err(&e))?;
-    zip.write_all(readme(&summary, now).as_bytes()).map_err(|e| err(&e))?;
+    zip.start_file(format!("{root}/{README}"), text)
+        .map_err(|e| err(&e))?;
+    zip.write_all(readme(&summary, now).as_bytes())
+        .map_err(|e| err(&e))?;
 
     let mut file = zip.finish().map_err(|e| err(&e))?;
     file.flush().map_err(|e| err(&e))?;
@@ -419,8 +435,13 @@ async fn computed_cells(
         if rows.is_empty() {
             continue;
         }
-        let mut rows =
-            visibility_service::hide_unreadable_relations(pool, &viewer.graph, &viewer.caller, rows).await?;
+        let mut rows = visibility_service::hide_unreadable_relations(
+            pool,
+            &viewer.graph,
+            &viewer.caller,
+            rows,
+        )
+        .await?;
         compute_service::compute_entries(pool, viewer, &schema, &mut rows).await?;
         for row in rows {
             let cells: serde_json::Map<String, Value> = computed
@@ -447,7 +468,11 @@ impl Tree {
                         .parent_id
                         .and_then(|p| index.get(&p))
                         .is_some_and(|&p| rows[p].block_type == BlockType::Collection);
-                    if parent_is_db { Kind::Entry } else { Kind::Page }
+                    if parent_is_db {
+                        Kind::Entry
+                    } else {
+                        Kind::Page
+                    }
                 }
             })
             .collect();
@@ -481,13 +506,19 @@ impl Tree {
         };
         let mut visited = vec![false; tree.nodes.len()];
         let mut root_names: HashSet<String> =
-            [FILES_DIR, "readme", RAW_JSON.trim_end_matches(".json")].iter().map(|s| s.to_string()).collect();
+            [FILES_DIR, "readme", RAW_JSON.trim_end_matches(".json")]
+                .iter()
+                .map(|s| s.to_string())
+                .collect();
         tree.place(&roots, Vec::new(), &mut root_names, &mut visited);
         // A parent cycle (a bug elsewhere) would leave nodes unreached:
         // export them at the root rather than drop them.
         let stray: Vec<usize> = (0..tree.nodes.len()).filter(|&i| !visited[i]).collect();
         if !stray.is_empty() {
-            tracing::warn!("export: {} blocks unreachable from a root (parent cycle?)", stray.len());
+            tracing::warn!(
+                "export: {} blocks unreachable from a root (parent cycle?)",
+                stray.len()
+            );
             tree.place(&stray, Vec::new(), &mut root_names, &mut visited);
         }
         tree
@@ -495,7 +526,13 @@ impl Tree {
 
     /// Give each node a unique name in its folder, then its children,
     /// breadth first (no recursion: depth is unbounded in the data).
-    fn place(&mut self, first: &[usize], dir: Vec<String>, taken: &mut HashSet<String>, visited: &mut [bool]) {
+    fn place(
+        &mut self,
+        first: &[usize],
+        dir: Vec<String>,
+        taken: &mut HashSet<String>,
+        visited: &mut [bool],
+    ) {
         let mut queue: std::collections::VecDeque<(Vec<usize>, Vec<String>, HashSet<String>)> =
             std::collections::VecDeque::new();
         self.place_level(first, &dir, taken, visited, &mut queue);
@@ -525,7 +562,11 @@ impl Tree {
             let file = match node.kind {
                 Kind::Page => Some(format!("{stem}.md")),
                 Kind::Entry => {
-                    let body = node.row.properties.get("content").is_some_and(export_markdown::has_content);
+                    let body = node
+                        .row
+                        .properties
+                        .get("content")
+                        .is_some_and(export_markdown::has_content);
                     (body || has_children).then(|| format!("{stem}.md"))
                 }
                 Kind::Database => Some(format!("{stem}.csv")),
@@ -561,7 +602,9 @@ impl Tree {
                             p.decorators.iter().any(|d| {
                                 matches!(
                                     d,
-                                    Decorator::ZeroKnowledge | Decorator::EncryptedServer | Decorator::EncryptedRest
+                                    Decorator::ZeroKnowledge
+                                        | Decorator::EncryptedServer
+                                        | Decorator::EncryptedRest
                                 )
                             })
                         })
@@ -611,16 +654,25 @@ impl Tree {
         }
         if node.kind == Kind::Entry {
             let db = &self.nodes[*self.index.get(&node.row.parent_id?)?];
-            return db.file.as_ref().map(|p| (title_of(&node.row, self.untitled(node.kind)), p));
+            return db
+                .file
+                .as_ref()
+                .map(|p| (title_of(&node.row, self.untitled(node.kind)), p));
         }
         None
     }
 
     fn page_markdown(&self, i: usize) -> String {
         let node = &self.nodes[i];
-        let links = Links { tree: self, from_dir: &node.dir };
+        let links = Links {
+            tree: self,
+            from_dir: &node.dir,
+        };
         let title = title_of(&node.row, self.untitled(node.kind));
-        let mut out = format!("# {}\n", export_markdown::escape_inline(&title.replace(['\n', '\r'], " ")));
+        let mut out = format!(
+            "# {}\n",
+            export_markdown::escape_inline(&title.replace(['\n', '\r'], " "))
+        );
         let body = node
             .row
             .properties
@@ -651,7 +703,10 @@ impl Tree {
     fn database_csv(&self, i: usize) -> String {
         let db = &self.nodes[i];
         let schema = schema_of(&db.row);
-        let links = Links { tree: self, from_dir: &db.dir };
+        let links = Links {
+            tree: self,
+            from_dir: &db.dir,
+        };
         let mut header: Vec<String> = schema.iter().map(|p| p.name.clone()).collect();
         if header.is_empty() {
             header.push("Title".to_string());
@@ -668,13 +723,17 @@ impl Tree {
             let mut cells = vec![title_of(&entry.row, self.untitled(Kind::Entry))];
             for property in schema.iter().skip(1) {
                 let value = if property.property_type.is_computed() {
-                    self.computed.get(&entry.row.id).and_then(|c| c.get(&property.name))
+                    self.computed
+                        .get(&entry.row.id)
+                        .and_then(|c| c.get(&property.name))
                 } else {
                     // A protected value shows its clear preview; the
                     // ciphertext travels in `devotion-blocks.json`.
                     entry_value(&entry.row, &property.name).and_then(protected_value::cleartext)
                 };
-                let cell = value.map(|v| self.cell(property.property_type, v, &links)).unwrap_or_default();
+                let cell = value
+                    .map(|v| self.cell(property.property_type, v, &links))
+                    .unwrap_or_default();
                 cells.push(cell);
             }
             out.push_str(&csv_line(&cells));
@@ -687,7 +746,9 @@ impl Tree {
             (_, Value::Null) => String::new(),
             // A formula or rollup that failed to compute, as spreadsheets
             // write it.
-            (PropertyType::Formula | PropertyType::Rollup, Value::Object(o)) if o.contains_key("error") => {
+            (PropertyType::Formula | PropertyType::Rollup, Value::Object(o))
+                if o.contains_key("error") =>
+            {
                 "#ERROR".to_string()
             }
             (PropertyType::Formula | PropertyType::Rollup, Value::Array(items)) => items
@@ -699,9 +760,11 @@ impl Tree {
                 })
                 .collect::<Vec<_>>()
                 .join(", "),
-            (PropertyType::MultiSelect, Value::Array(items)) => {
-                items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")
-            }
+            (PropertyType::MultiSelect, Value::Array(items)) => items
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", "),
             // Only name what is exported too; an id or a title of
             // something the caller does not own would leak.
             (PropertyType::Relation, Value::String(s)) => Uuid::parse_str(s)
@@ -740,7 +803,9 @@ impl LinkResolver for Links<'_> {
     }
 
     fn block(&self, id: Uuid) -> Option<(String, String)> {
-        self.tree.target_path(id).map(|(title, path)| (title, self.relative(path)))
+        self.tree
+            .target_path(id)
+            .map(|(title, path)| (title, self.relative(path)))
     }
 }
 
@@ -769,7 +834,10 @@ fn entry_value<'a>(row: &'a BlockRow, name: &str) -> Option<&'a Value> {
     let values = row.properties.get("values")?.as_object()?;
     values.get(name).or_else(|| {
         let lower = name.to_lowercase();
-        values.iter().find(|(k, _)| k.to_lowercase() == lower).map(|(_, v)| v)
+        values
+            .iter()
+            .find(|(k, _)| k.to_lowercase() == lower)
+            .map(|(_, v)| v)
     })
 }
 
@@ -778,11 +846,27 @@ fn entry_value<'a>(row: &'a BlockRow, name: &str) -> Option<&'a Value> {
 fn sanitize(title: &str, fallback: &str) -> String {
     let cleaned: String = title
         .chars()
-        .map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '_' } else { c })
+        .map(|c| {
+            if c.is_control() || r#"/\:*?"<>|"#.contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
-    let cleaned: String = cleaned.trim().trim_start_matches('.').trim_end_matches(['.', ' ']).chars().take(MAX_NAME_CHARS).collect();
+    let cleaned: String = cleaned
+        .trim()
+        .trim_start_matches('.')
+        .trim_end_matches(['.', ' '])
+        .chars()
+        .take(MAX_NAME_CHARS)
+        .collect();
     let cleaned = cleaned.trim().to_string();
-    if cleaned.is_empty() { fallback.to_string() } else { cleaned }
+    if cleaned.is_empty() {
+        fallback.to_string()
+    } else {
+        cleaned
+    }
 }
 
 /// `name`, or `name (2)`, `name (3)`… — unique in `taken`, compared
@@ -838,24 +922,51 @@ mod tests {
     #[test]
     fn names_are_safe_and_unique() {
         let mut taken = HashSet::new();
-        assert_eq!(unique_name(&mut taken, &sanitize("../../etc/passwd", "x"), false), "_.._etc_passwd");
-        assert_eq!(unique_name(&mut taken, &sanitize("  ", "Untitled"), false), "Untitled");
-        assert_eq!(unique_name(&mut taken, &sanitize("untitled", "Untitled"), false), "untitled (2)");
+        assert_eq!(
+            unique_name(&mut taken, &sanitize("../../etc/passwd", "x"), false),
+            "_.._etc_passwd"
+        );
+        assert_eq!(
+            unique_name(&mut taken, &sanitize("  ", "Untitled"), false),
+            "Untitled"
+        );
+        assert_eq!(
+            unique_name(&mut taken, &sanitize("untitled", "Untitled"), false),
+            "untitled (2)"
+        );
         assert_eq!(unique_name(&mut taken, "photo.png", true), "photo.png");
         assert_eq!(unique_name(&mut taken, "Photo.PNG", true), "Photo (2).PNG");
     }
 
     #[test]
     fn csv_quotes_only_when_needed() {
-        let line = csv_line(&["plain".into(), "a, b".into(), "say \"hi\"".into(), "two\nlines".into()]);
+        let line = csv_line(&[
+            "plain".into(),
+            "a, b".into(),
+            "say \"hi\"".into(),
+            "two\nlines".into(),
+        ]);
         assert_eq!(line, "plain,\"a, b\",\"say \"\"hi\"\"\",\"two\nlines\"\r\n");
     }
 
     #[test]
     fn links_percent_encode_and_climb_out_of_the_folder() {
-        let tree = Tree { nodes: Vec::new(), index: HashMap::new(), files: HashMap::new(), computed: HashMap::new(), linked: HashMap::new(), language: Language::Fr };
+        let tree = Tree {
+            nodes: Vec::new(),
+            index: HashMap::new(),
+            files: HashMap::new(),
+            computed: HashMap::new(),
+            linked: HashMap::new(),
+            language: Language::Fr,
+        };
         let dir = vec!["Home".to_string(), "Sub".to_string()];
-        let links = Links { tree: &tree, from_dir: &dir };
-        assert_eq!(links.relative(&["files".into(), "my photo (1).png".into()]), "../../files/my%20photo%20%281%29.png");
+        let links = Links {
+            tree: &tree,
+            from_dir: &dir,
+        };
+        assert_eq!(
+            links.relative(&["files".into(), "my photo (1).png".into()]),
+            "../../files/my%20photo%20%281%29.png"
+        );
     }
 }

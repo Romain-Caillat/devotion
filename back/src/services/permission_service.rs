@@ -221,12 +221,7 @@ impl PermissionGraph {
     /// Walk the parent chain from `block_id` upward and return true on
     /// the first matching tuple where `tuple.relation >= required`.
     /// Stops at the root or at `MAX_DEPTH`.
-    pub async fn can_access(
-        &self,
-        user_id: Uuid,
-        block_id: Uuid,
-        required: Relation,
-    ) -> bool {
+    pub async fn can_access(&self, user_id: Uuid, block_id: Uuid, required: Relation) -> bool {
         let inner = self.inner.read().await;
         let mut current = Some(block_id);
         let mut depth = 0;
@@ -482,11 +477,7 @@ impl PermissionGraph {
     /// tuple grants the user (or `None` if the user has no access at
     /// all). Used by `grant`/`revoke` to decide grantee role caps and
     /// by `list_by_object` to gate the read.
-    pub async fn effective_relation(
-        &self,
-        user_id: Uuid,
-        block_id: Uuid,
-    ) -> Option<Relation> {
+    pub async fn effective_relation(&self, user_id: Uuid, block_id: Uuid) -> Option<Relation> {
         let inner = self.inner.read().await;
         let mut current = Some(block_id);
         let mut depth = 0usize;
@@ -739,8 +730,7 @@ pub async fn revoke(
         .await
         .map_err(|e| AppError::InternalError(format!("revoke begin tx: {e}")))?;
 
-    let primary_deleted =
-        db::permissions::delete_tuple_by_id_in_tx(&mut tx, target.id).await?;
+    let primary_deleted = db::permissions::delete_tuple_by_id_in_tx(&mut tx, target.id).await?;
     if primary_deleted == 0 {
         // Lost the race — another caller revoked between the find and
         // the delete. Surface as 404 (idempotent posture).
@@ -755,9 +745,10 @@ pub async fn revoke(
 
     let mut total_visits = 0usize;
     while let Some(grantor_id) = to_visit.pop_front() {
-        let downstream =
-            db::permissions::list_tuples_by_grantor_and_objects_in_tx(&mut tx, grantor_id, &subtree)
-                .await?;
+        let downstream = db::permissions::list_tuples_by_grantor_and_objects_in_tx(
+            &mut tx, grantor_id, &subtree,
+        )
+        .await?;
         for row in downstream {
             let pair = (row.subject_id, row.object_id);
             if !visited.insert(pair) {
@@ -769,8 +760,7 @@ pub async fn revoke(
                     "cascade revoke depth exceeded".into(),
                 ));
             }
-            let deleted =
-                db::permissions::delete_tuple_by_id_in_tx(&mut tx, row.id).await?;
+            let deleted = db::permissions::delete_tuple_by_id_in_tx(&mut tx, row.id).await?;
             if deleted > 0 {
                 cascaded_ids.push(row.id);
                 to_visit.push_back(row.subject_id);
@@ -823,8 +813,12 @@ async fn subject_label(
     subject_id: Uuid,
 ) -> Option<String> {
     let found = match subject_type {
-        PermissionSubjectType::User => db::permissions::find_user_email_by_id(pool, subject_id).await,
-        PermissionSubjectType::Group => db::permissions::find_group_name_by_id(pool, subject_id).await,
+        PermissionSubjectType::User => {
+            db::permissions::find_user_email_by_id(pool, subject_id).await
+        }
+        PermissionSubjectType::Group => {
+            db::permissions::find_group_name_by_id(pool, subject_id).await
+        }
     };
     found.ok().flatten()
 }
@@ -862,12 +856,16 @@ pub async fn list_by_object(
             continue;
         };
         let subject_label = match subject_type {
-            PermissionSubjectType::User => db::permissions::find_user_email_by_id(pool, r.subject_id)
-                .await?
-                .unwrap_or_else(|| r.subject_id.to_string()),
-            PermissionSubjectType::Group => db::permissions::find_group_name_by_id(pool, r.subject_id)
-                .await?
-                .unwrap_or_else(|| r.subject_id.to_string()),
+            PermissionSubjectType::User => {
+                db::permissions::find_user_email_by_id(pool, r.subject_id)
+                    .await?
+                    .unwrap_or_else(|| r.subject_id.to_string())
+            }
+            PermissionSubjectType::Group => {
+                db::permissions::find_group_name_by_id(pool, r.subject_id)
+                    .await?
+                    .unwrap_or_else(|| r.subject_id.to_string())
+            }
         };
         out.push(PermissionRow {
             id: r.id,
@@ -939,7 +937,9 @@ pub async fn ensure_group_access(
     }
     match needed {
         GroupAccess::View => Ok(()),
-        GroupAccess::Manage => Err(AppError::Forbidden("INSUFFICIENT_ROLE_TO_MANAGE_GROUP".into())),
+        GroupAccess::Manage => Err(AppError::Forbidden(
+            "INSUFFICIENT_ROLE_TO_MANAGE_GROUP".into(),
+        )),
     }
 }
 
@@ -1056,7 +1056,11 @@ pub async fn ensure_can_read(
     block_id: Uuid,
 ) -> Result<(), AppError> {
     let allowed = match caller.subject_type {
-        SubjectType::User => graph.can_access(caller.subject_id, block_id, Relation::Viewer).await,
+        SubjectType::User => {
+            graph
+                .can_access(caller.subject_id, block_id, Relation::Viewer)
+                .await
+        }
         SubjectType::Guest => {
             let in_scope = graph
                 .can_guest_access(caller.scoped_blocks.as_deref().unwrap_or(&[]), block_id)
@@ -1088,9 +1092,16 @@ async fn device_can_read(graph: &PermissionGraph, caller: &CallerIdentity, block
 /// owner may edit) and only when it holds a write action. Which action
 /// a route needs is the middleware's job (`middleware::auth`); this is
 /// the object-level half.
-async fn device_can_write(graph: &PermissionGraph, caller: &CallerIdentity, block_id: Uuid) -> bool {
+async fn device_can_write(
+    graph: &PermissionGraph,
+    caller: &CallerIdentity,
+    block_id: Uuid,
+) -> bool {
     caller.device_level == DeviceLevel::Restricted
-        && caller.allowed_actions.as_ref().is_some_and(|a| !a.is_empty())
+        && caller
+            .allowed_actions
+            .as_ref()
+            .is_some_and(|a| !a.is_empty())
         && graph
             .can_guest_access(caller.allowed_databases.as_deref().unwrap_or(&[]), block_id)
             .await
@@ -1113,9 +1124,15 @@ pub async fn ensure_role(
     }
     match caller.subject_type {
         SubjectType::User => {
-            if graph.can_access(caller.subject_id, block_id, required).await {
+            if graph
+                .can_access(caller.subject_id, block_id, required)
+                .await
+            {
                 Ok(())
-            } else if graph.can_access(caller.subject_id, block_id, Relation::Viewer).await {
+            } else if graph
+                .can_access(caller.subject_id, block_id, Relation::Viewer)
+                .await
+            {
                 Err(AppError::Forbidden("INSUFFICIENT_ROLE".into()))
             } else {
                 Err(AppError::NotFound("Block not found".into()))
@@ -1146,7 +1163,11 @@ pub async fn ensure_can_write(
     block_id: Uuid,
 ) -> Result<(), AppError> {
     let allowed = match caller.subject_type {
-        SubjectType::User => graph.can_access(caller.subject_id, block_id, Relation::Editor).await,
+        SubjectType::User => {
+            graph
+                .can_access(caller.subject_id, block_id, Relation::Editor)
+                .await
+        }
         SubjectType::Guest => false,
         SubjectType::Device => device_can_write(graph, caller, block_id).await,
     };

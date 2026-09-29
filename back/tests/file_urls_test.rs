@@ -33,7 +33,10 @@ const PNG: &[u8] = &[
 fn app(pool: PgPool) -> Router {
     let graph_pool = pool.clone();
     Router::new()
-        .route("/api/files/{id}", get(devotion_back::api::rest::files::get_file))
+        .route(
+            "/api/files/{id}",
+            get(devotion_back::api::rest::files::get_file),
+        )
         .route(
             "/api/files/upload",
             axum::routing::post(devotion_back::api::rest::files::upload_file),
@@ -46,13 +49,17 @@ fn app(pool: PgPool) -> Router {
         .layer(axum::middleware::from_fn(
             devotion_back::middleware::auth::caller_identity_middleware,
         ))
-        .layer(axum::Extension(AuthState { pool, hmac_key: KEY.to_vec() }))
+        .layer(axum::Extension(AuthState {
+            pool,
+            hmac_key: KEY.to_vec(),
+        }))
         .layer(axum::middleware::from_fn(
             move |mut req: axum::extract::Request, next: axum::middleware::Next| {
                 let pool = graph_pool.clone();
                 async move {
                     let graph = PermissionGraph::build_from_db(&pool).await.expect("graph");
-                    req.extensions_mut().insert::<PermissionGraphExt>(std::sync::Arc::new(graph));
+                    req.extensions_mut()
+                        .insert::<PermissionGraphExt>(std::sync::Arc::new(graph));
                     next.run(req).await
                 }
             },
@@ -61,7 +68,12 @@ fn app(pool: PgPool) -> Router {
 
 /// A fresh user and a valid access token for them.
 async fn signed_in_user(pool: &PgPool) -> (Uuid, String) {
-    let id = create_user(pool, &format!("files-{}@example.test", Uuid::new_v4()), false).await;
+    let id = create_user(
+        pool,
+        &format!("files-{}@example.test", Uuid::new_v4()),
+        false,
+    )
+    .await;
     (id, session(pool, KEY, id).await.access_token)
 }
 
@@ -86,7 +98,10 @@ async fn owned_page(pool: &PgPool, owner: Uuid, props: serde_json::Value) -> Uui
 }
 
 async fn upload(pool: &PgPool) -> Uuid {
-    file_service::store_file(pool, "photo.png", "image/png", PNG).await.expect("store").id
+    file_service::store_file(pool, "photo.png", "image/png", PNG)
+        .await
+        .expect("store")
+        .id
 }
 
 async fn fetch(app: &Router, uri: &str, token: Option<&str>) -> axum::response::Response {
@@ -94,20 +109,29 @@ async fn fetch(app: &Router, uri: &str, token: Option<&str>) -> axum::response::
     if let Some(t) = token {
         req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
     }
-    app.clone().oneshot(req.body(Body::empty()).unwrap()).await.unwrap()
+    app.clone()
+        .oneshot(req.body(Body::empty()).unwrap())
+        .await
+        .unwrap()
 }
 
 /// Signed addresses for `block`, as `token`'s holder.
 async fn file_urls(app: &Router, block: Uuid, token: &str) -> (StatusCode, serde_json::Value) {
     let res = fetch(app, &format!("/api/blocks/{block}/file-urls"), Some(token)).await;
     let status = res.status();
-    let body = if status == StatusCode::OK { read_json(res).await["data"].clone() } else { json!(null) };
+    let body = if status == StatusCode::OK {
+        read_json(res).await["data"].clone()
+    } else {
+        json!(null)
+    };
     (status, body)
 }
 
 #[tokio::test]
 async fn a_reader_gets_signed_addresses_that_serve_the_bytes_without_a_session() {
-    let Some(pool) = connect_pool("file_urls").await else { return };
+    let Some(pool) = connect_pool("file_urls").await else {
+        return;
+    };
     let (me, token) = signed_in_user(&pool).await;
     let (photo, cover) = (upload(&pool).await, upload(&pool).await);
     let page = owned_page(
@@ -123,18 +147,24 @@ async fn a_reader_gets_signed_addresses_that_serve_the_bytes_without_a_session()
     let (status, data) = file_urls(&app, page, &token).await;
     assert_eq!(status, StatusCode::OK);
     for id in [photo, cover] {
-        let url = data["urls"][id.to_string()].as_str().expect("signed address for each file");
+        let url = data["urls"][id.to_string()]
+            .as_str()
+            .expect("signed address for each file");
         // An <img> tag: no Authorization header.
         let res = fetch(&app, url, None).await;
         assert_eq!(res.status(), StatusCode::OK, "{url}");
-        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
         assert_eq!(&bytes[..], PNG);
     }
 }
 
 #[tokio::test]
 async fn a_stranger_gets_no_address_and_a_reader_gets_none_for_another_blocks_file() {
-    let Some(pool) = connect_pool("file_urls").await else { return };
+    let Some(pool) = connect_pool("file_urls").await else {
+        return;
+    };
     let (owner, _) = signed_in_user(&pool).await;
     let (stranger, stranger_token) = signed_in_user(&pool).await;
     let secret = upload(&pool).await;
@@ -148,7 +178,11 @@ async fn a_stranger_gets_no_address_and_a_reader_gets_none_for_another_blocks_fi
     let app = app(pool);
 
     let (status, _) = file_urls(&app, diary, &stranger_token).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "an unreadable block looks like a missing one");
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "an unreadable block looks like a missing one"
+    );
 
     let (status, data) = file_urls(&app, own_page, &stranger_token).await;
     assert_eq!(status, StatusCode::OK);
@@ -160,7 +194,9 @@ async fn a_stranger_gets_no_address_and_a_reader_gets_none_for_another_blocks_fi
 
 #[tokio::test]
 async fn unsigned_expired_or_forged_addresses_serve_nothing() {
-    let Some(pool) = connect_pool("file_urls").await else { return };
+    let Some(pool) = connect_pool("file_urls").await else {
+        return;
+    };
     let (_, token) = signed_in_user(&pool).await;
     let (file, other) = (upload(&pool).await, upload(&pool).await);
     let app = app(pool);
@@ -176,12 +212,19 @@ async fn unsigned_expired_or_forged_addresses_serve_nothing() {
     let cases = [
         ("unsigned", format!("/api/files/{file}")),
         ("expired", expired),
-        ("signature of another file", format!("/api/files/{file}?exp={}&sig={other_files}", now + 600)),
+        (
+            "signature of another file",
+            format!("/api/files/{file}?exp={}&sig={other_files}", now + 600),
+        ),
         ("signed with another key", forged_key),
         ("expiry pushed back", pushed),
     ];
     for (what, url) in &cases {
-        assert_eq!(fetch(&app, url, None).await.status(), StatusCode::UNAUTHORIZED, "{what}, no session");
+        assert_eq!(
+            fetch(&app, url, None).await.status(),
+            StatusCode::UNAUTHORIZED,
+            "{what}, no session"
+        );
         assert_eq!(
             fetch(&app, url, Some(&token)).await.status(),
             StatusCode::UNAUTHORIZED,
@@ -192,7 +235,9 @@ async fn unsigned_expired_or_forged_addresses_serve_nothing() {
 
 #[tokio::test]
 async fn an_upload_comes_back_with_an_address_that_shows_it_before_any_page_references_it() {
-    let Some(pool) = connect_pool("file_urls").await else { return };
+    let Some(pool) = connect_pool("file_urls").await else {
+        return;
+    };
     let (_, token) = signed_in_user(&pool).await;
     let app = app(pool);
     let boundary = "devotion-test-boundary";
@@ -210,7 +255,10 @@ async fn an_upload_comes_back_with_an_address_that_shows_it_before_any_page_refe
                 .method("POST")
                 .uri("/api/files/upload")
                 .header(header::AUTHORIZATION, format!("Bearer {token}"))
-                .header(header::CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}"))
+                .header(
+                    header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={boundary}"),
+                )
                 .body(Body::from(body))
                 .unwrap(),
         )
@@ -221,6 +269,8 @@ async fn an_upload_comes_back_with_an_address_that_shows_it_before_any_page_refe
     let url = data["signedUrl"].as_str().expect("signed address");
     let res = fetch(&app, url, None).await;
     assert_eq!(res.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
     assert_eq!(&bytes[..], PNG);
 }

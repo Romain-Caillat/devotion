@@ -267,9 +267,7 @@ pub async fn list_blocks_with_properties_containing(
 /// the trash can neither list nor restore it. The result set is small
 /// in v1 (~hundreds of blocks); a streaming variant is deferred until
 /// block counts justify it.
-pub async fn list_block_parent_pairs(
-    pool: &PgPool,
-) -> Result<Vec<(Uuid, Option<Uuid>)>, AppError> {
+pub async fn list_block_parent_pairs(pool: &PgPool) -> Result<Vec<(Uuid, Option<Uuid>)>, AppError> {
     let rows: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as("SELECT id, parent_id FROM blocks")
         .fetch_all(pool)
         .await?;
@@ -540,11 +538,7 @@ pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, A
 /// not of type `"collection"`. Type-checking lives here (not in the
 /// caller) because the lock must be held when we read the type — checking
 /// before opening the transaction would be a TOCTOU.
-pub async fn with_schema_locked<F>(
-    pool: &PgPool,
-    id: Uuid,
-    mutate: F,
-) -> Result<BlockRow, AppError>
+pub async fn with_schema_locked<F>(pool: &PgPool, id: Uuid, mutate: F) -> Result<BlockRow, AppError>
 where
     F: FnOnce(serde_json::Value) -> Result<serde_json::Value, AppError>,
 {
@@ -642,7 +636,8 @@ pub async fn properties_for_share_in_tx(
             .bind(id)
             .fetch_optional(&mut **tx)
             .await?;
-    row.map(|r| r.0).ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))
+    row.map(|r| r.0)
+        .ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))
 }
 
 /// A block's `properties` as seen inside `tx` (no lock).
@@ -650,11 +645,13 @@ pub async fn properties_in_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     id: Uuid,
 ) -> Result<serde_json::Value, AppError> {
-    let row: Option<(serde_json::Value,)> = sqlx::query_as("SELECT properties FROM blocks WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await?;
-    row.map(|r| r.0).ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))
+    let row: Option<(serde_json::Value,)> =
+        sqlx::query_as("SELECT properties FROM blocks WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    row.map(|r| r.0)
+        .ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))
 }
 
 /// Replace (or delete) the `values` key of a block's `properties` JSONB.
@@ -680,31 +677,35 @@ pub async fn set_entry_values_in_tx(
     new_values: Option<serde_json::Value>,
 ) -> Result<BlockRow, AppError> {
     let row = match new_values {
-        Some(map) => sqlx::query_as::<_, BlockRow>(
-            r#"
+        Some(map) => {
+            sqlx::query_as::<_, BlockRow>(
+                r#"
             UPDATE blocks
             SET properties = jsonb_set(properties, '{values}', $2, true),
                 version = version + 1
             WHERE id = $1 AND alive = true
             RETURNING *
             "#,
-        )
-        .bind(id)
-        .bind(map)
-        .fetch_optional(&mut **tx)
-        .await?,
-        None => sqlx::query_as::<_, BlockRow>(
-            r#"
+            )
+            .bind(id)
+            .bind(map)
+            .fetch_optional(&mut **tx)
+            .await?
+        }
+        None => {
+            sqlx::query_as::<_, BlockRow>(
+                r#"
             UPDATE blocks
             SET properties = properties - 'values',
                 version = version + 1
             WHERE id = $1 AND alive = true
             RETURNING *
             "#,
-        )
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await?,
+            )
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?
+        }
     };
     row.ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))
 }
@@ -989,10 +990,7 @@ pub async fn search_collection_entries(
 ///
 /// No `ORDER BY`: caller resolves the response into a `Map<Uuid, BlockRow>`
 /// so DB order is irrelevant. Saves a `case ... when` in SQL.
-pub async fn list_blocks_by_ids(
-    pool: &PgPool,
-    ids: &[Uuid],
-) -> Result<Vec<BlockRow>, AppError> {
+pub async fn list_blocks_by_ids(pool: &PgPool, ids: &[Uuid]) -> Result<Vec<BlockRow>, AppError> {
     const MAX_BATCH: usize = 200;
     if ids.len() > MAX_BATCH {
         return Err(AppError::ValidationError(format!(
@@ -1003,12 +1001,11 @@ pub async fn list_blocks_by_ids(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows = sqlx::query_as::<_, BlockRow>(
-        "SELECT * FROM blocks WHERE id = ANY($1) AND alive = true",
-    )
-    .bind(ids)
-    .fetch_all(pool)
-    .await?;
+    let rows =
+        sqlx::query_as::<_, BlockRow>("SELECT * FROM blocks WHERE id = ANY($1) AND alive = true")
+            .bind(ids)
+            .fetch_all(pool)
+            .await?;
     Ok(rows)
 }
 
@@ -1445,7 +1442,11 @@ pub async fn list_filtered_children_pages_masked(
     );
     let mut binds: Vec<FilterBind> = Vec::new();
     // $1 is collection_id; $2 is the mask when there is one.
-    let mask = if masked_values.is_empty() { None } else { Some("$2") };
+    let mask = if masked_values.is_empty() {
+        None
+    } else {
+        Some("$2")
+    };
     let mut next_param = if mask.is_some() { 3i32 } else { 2i32 };
 
     for filter in &config.filters {
@@ -1563,7 +1564,10 @@ fn property_paths(property: &Property, mask: Option<&str>) -> (String, String, S
         let cell = format!("properties->'values'->'{}'", property.name);
         let is_envelope = format!("jsonb_typeof({cell}) = 'object'");
         (
-            format!("(CASE WHEN {is_envelope} THEN {cell}->>'preview' ELSE properties->'values'->>'{}' END)", property.name),
+            format!(
+                "(CASE WHEN {is_envelope} THEN {cell}->>'preview' ELSE properties->'values'->>'{}' END)",
+                property.name
+            ),
             format!("(CASE WHEN {is_envelope} THEN {cell}->'preview' ELSE {cell} END)"),
             format!("properties->'values' ? '{}'", property.name),
         )
@@ -1620,9 +1624,7 @@ fn build_filter_clause_masked(
                  OR (jsonb_typeof({values_json_path}) = 'array' \
                      AND jsonb_array_length({values_json_path}) = 0))"
             ),
-            _ => format!(
-                "(NOT ({has_key}) OR ({values_path}) IS NULL OR ({values_path}) = '')"
-            ),
+            _ => format!("(NOT ({has_key}) OR ({values_path}) IS NULL OR ({values_path}) = '')"),
         };
         return Ok(match op {
             FilterOperator::IsEmpty => (empty_clause, Vec::new()),
@@ -1634,10 +1636,7 @@ fn build_filter_clause_masked(
     // Value-taking operators — value must be present at this point
     // (service layer validated via `Filter::validate_value_against`).
     let value = filter.value.as_ref().ok_or_else(|| {
-        AppError::ValidationError(format!(
-            "Operator '{}' requires a value",
-            op.as_str()
-        ))
+        AppError::ValidationError(format!("Operator '{}' requires a value", op.as_str()))
     })?;
 
     match property.property_type {
@@ -1698,14 +1697,12 @@ fn build_filter_clause_masked(
             let strings: Vec<String> = arr
                 .iter()
                 .map(|v| {
-                    v.as_str()
-                        .map(String::from)
-                        .ok_or_else(|| {
-                            AppError::ValidationError(format!(
-                                "Filter value for '{}' must be an array of strings",
-                                property.name
-                            ))
-                        })
+                    v.as_str().map(String::from).ok_or_else(|| {
+                        AppError::ValidationError(format!(
+                            "Filter value for '{}' must be an array of strings",
+                            property.name
+                        ))
+                    })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             build_multi_select_clause(op, &values_json_path, strings, next_param)
@@ -1997,9 +1994,7 @@ pub async fn move_block(
 mod tests {
     use super::*;
     use devotion_shared::models::property::{Property, PropertyType};
-    use devotion_shared::models::view::{
-        Filter, FilterOperator, Sort, SortDirection, ViewConfig,
-    };
+    use devotion_shared::models::view::{Filter, FilterOperator, Sort, SortDirection, ViewConfig};
 
     fn schema_fixture() -> Vec<Property> {
         vec![

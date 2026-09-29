@@ -33,7 +33,8 @@ pub async fn create(
     Json(body): Json<CreateAppPasswordBody>,
 ) -> Result<Response, AppError> {
     let user_id = access.user_id()?;
-    let minted = app_password_service::create(&pool, &auth_state.hmac_key, user_id, &body.name).await?;
+    let minted =
+        app_password_service::create(&pool, &auth_state.hmac_key, user_id, &body.name).await?;
     // The name only: the password itself never reaches the journal.
     audit_service::record(
         &pool,

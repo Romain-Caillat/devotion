@@ -1,8 +1,10 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
-use crate::services::{history_service, linked_view_service, live_doc_service, view_service, wording};
 use crate::services::collection_service::Superseded;
 use crate::services::permission_service::{self, PermissionGraph};
+use crate::services::{
+    history_service, linked_view_service, live_doc_service, view_service, wording,
+};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
 use sqlx::PgPool;
@@ -72,7 +74,11 @@ pub fn resolve_replayed_create(
         && existing.parent_id == parent_id
         && ident.created_by.is_some()
         && existing.created_by == ident.created_by;
-    if same { Ok(existing) } else { Err(replay_refused()) }
+    if same {
+        Ok(existing)
+    } else {
+        Err(replay_refused())
+    }
 }
 
 /// The insert found the id taken (`ON CONFLICT DO NOTHING`): a
@@ -103,7 +109,10 @@ pub async fn create_page_as(
     created_by: Uuid,
     permission_graph: &PermissionGraph,
 ) -> Result<(BlockRow, bool), AppError> {
-    let ident = blocks::NewBlockIdentity { id, created_by: Some(created_by) };
+    let ident = blocks::NewBlockIdentity {
+        id,
+        created_by: Some(created_by),
+    };
     if let Some(id) = id
         && let Some(existing) = blocks::block_by_id_any_state(pool, id).await?
     {
@@ -127,7 +136,9 @@ pub async fn create_page_as(
     .await?;
     let Some(block) = inserted else {
         drop(tx);
-        return resolve_lost_insert_race(pool, parent_id, ident).await.map(|row| (row, false));
+        return resolve_lost_insert_race(pool, parent_id, ident)
+            .await
+            .map(|row| (row, false));
     };
     tx.commit().await?;
     set_owner(pool, permission_graph, &block, created_by).await;
@@ -150,8 +161,14 @@ pub async fn create_child_page(
         return Err(AppError::NotFound(format!("Block {parent_id} not found")));
     }
     let properties = BlockType::Page.default_properties();
-    let block = blocks::create_block(pool, "page", Some(parent_id), properties, DEFAULT_ENCRYPTION_TIER)
-        .await?;
+    let block = blocks::create_block(
+        pool,
+        "page",
+        Some(parent_id),
+        properties,
+        DEFAULT_ENCRYPTION_TIER,
+    )
+    .await?;
     set_owner(pool, permission_graph, &block, created_by).await;
     Ok(block)
 }
@@ -171,14 +188,8 @@ pub async fn create_dashboard(
     permission_graph: &PermissionGraph,
 ) -> Result<BlockRow, AppError> {
     let properties = BlockType::Dashboard.default_properties();
-    let block = blocks::create_block(
-        pool,
-        "dashboard",
-        None,
-        properties,
-        DEFAULT_ENCRYPTION_TIER,
-    )
-    .await?;
+    let block =
+        blocks::create_block(pool, "dashboard", None, properties, DEFAULT_ENCRYPTION_TIER).await?;
     set_owner(pool, permission_graph, &block, created_by).await;
     Ok(block)
 }
@@ -221,7 +232,10 @@ pub async fn update_block_properties_from(
     base_content: Option<Vec<serde_json::Value>>,
     author: Uuid,
 ) -> Result<BlockRow, AppError> {
-    let base = WriteBase { content: base_content, title: None };
+    let base = WriteBase {
+        content: base_content,
+        title: None,
+    };
     update_block_properties_on(pool, id, properties, base, author)
         .await
         .map(|(row, _)| row)
@@ -268,7 +282,9 @@ pub async fn update_block_properties_on(
         }
         let mut superseded = Vec::new();
         if others.as_object().is_some_and(|o| !o.is_empty()) {
-            superseded = write_page_properties(pool, id, others, base_title, author).await?.1;
+            superseded = write_page_properties(pool, id, others, base_title, author)
+                .await?
+                .1;
         }
         let nodes = content.as_array().cloned().unwrap_or_default();
         let row = live_doc_service::LiveDocs::global()
@@ -277,7 +293,10 @@ pub async fn update_block_properties_on(
         return Ok((row, superseded));
     }
     if block.block_type != BlockType::Page {
-        return Ok((blocks::merge_block_properties(pool, id, properties).await?, Vec::new()));
+        return Ok((
+            blocks::merge_block_properties(pool, id, properties).await?,
+            Vec::new(),
+        ));
     }
     write_page_properties(pool, id, properties, base_title, author).await
 }
@@ -292,7 +311,10 @@ async fn write_page_properties(
     author: Uuid,
 ) -> Result<(BlockRow, Vec<Superseded>), AppError> {
     if !history_service::touches_history(&properties) {
-        return Ok((blocks::merge_block_properties(pool, id, properties).await?, Vec::new()));
+        return Ok((
+            blocks::merge_block_properties(pool, id, properties).await?,
+            Vec::new(),
+        ));
     }
     // editor/restore-page-history — the write and its version commit
     // together, under the page's row lock so concurrent saves cannot
@@ -302,7 +324,11 @@ async fn write_page_properties(
     let mut superseded = Vec::new();
     let new_title = properties.get("title").and_then(|t| t.as_str());
     if let (Some(base), Some(new)) = (base_title, new_title) {
-        let current = before.properties.get("title").and_then(|t| t.as_str()).unwrap_or("");
+        let current = before
+            .properties
+            .get("title")
+            .and_then(|t| t.as_str())
+            .unwrap_or("");
         if current != base && current != new {
             superseded.push(Superseded {
                 cell: "title".into(),
@@ -331,8 +357,8 @@ type PropMap = serde_json::Map<String, serde_json::Value>;
 fn validate_property_keys(obj: &PropMap) -> Result<(), AppError> {
     for key in obj.keys() {
         match key.as_str() {
-            "title" | "rich_text" | "level" | "language" | "icon" | "content"
-            | "favoritedAt" | "cover" | "layout" | "pageWidth" | "offline" => {}
+            "title" | "rich_text" | "level" | "language" | "icon" | "content" | "favoritedAt"
+            | "cover" | "layout" | "pageWidth" | "offline" => {}
             "schema" => {
                 return Err(AppError::ValidationError(
                     "Schema cannot be updated through PATCH /api/blocks/{id}; use POST /api/blocks/{id}/properties".into(),
@@ -354,7 +380,9 @@ fn validate_property_keys(obj: &PropMap) -> Result<(), AppError> {
                 ));
             }
             _ => {
-                return Err(AppError::ValidationError(format!("Unknown property: {key}")));
+                return Err(AppError::ValidationError(format!(
+                    "Unknown property: {key}"
+                )));
             }
         }
     }
@@ -486,11 +514,9 @@ pub(crate) fn validate_layout_value(layout: &serde_json::Value) -> Result<(), Ap
     const MAX_TEXT_MARKDOWN_BYTES: usize = MAX_TEXT_MARKDOWN_CHARS * 4;
     const MAX_PROPERTY_NAME_CHARS: usize = 128;
 
-    let arr = layout
-        .as_array()
-        .ok_or_else(|| AppError::ValidationError(
-            "Layout entry has invalid shape: layout must be an array".into(),
-        ))?;
+    let arr = layout.as_array().ok_or_else(|| {
+        AppError::ValidationError("Layout entry has invalid shape: layout must be an array".into())
+    })?;
     let mut seen_ids = std::collections::HashSet::with_capacity(arr.len());
     for (i, raw) in arr.iter().enumerate() {
         // Shape: deserialise into the typed struct. Review patch (P17)
@@ -499,9 +525,7 @@ pub(crate) fn validate_layout_value(layout: &serde_json::Value) -> Result<(), Ap
         // log captures details for ops; the wire stays terse.
         let entry: WidgetLayoutEntry = serde_json::from_value(raw.clone()).map_err(|e| {
             tracing::debug!(index = i, error = %e, "Layout entry shape mismatch");
-            AppError::ValidationError(format!(
-                "Layout entry has invalid shape at index {i}"
-            ))
+            AppError::ValidationError(format!("Layout entry has invalid shape at index {i}"))
         })?;
         validate_geometry_fields(entry.x, entry.y, entry.w, entry.h, i)?;
         // Tuple validation: Text → no source, others → required source.
@@ -586,9 +610,7 @@ pub(crate) fn validate_layout_value(layout: &serde_json::Value) -> Result<(), Ap
                 }
             }
             WidgetType::Metrics => {
-                if cfg.len() != 2
-                    || !cfg.contains_key("aggregate")
-                    || !cfg.contains_key("property")
+                if cfg.len() != 2 || !cfg.contains_key("aggregate") || !cfg.contains_key("property")
                 {
                     return Err(AppError::ValidationError(format!(
                         "Widget config metrics shape: keys must be exactly {{aggregate, property}} (entry index {i})"
@@ -964,9 +986,7 @@ mod tests {
         // Each kind's `default_for(...)` config round-trips through the
         // generic-PATCH validator. Sanity gate against drift between
         // shared::default_config_for and block_service::validate_layout_value.
-        use devotion_shared::models::widget::{
-            default_config_for, default_geometry, WidgetType,
-        };
+        use devotion_shared::models::widget::{WidgetType, default_config_for, default_geometry};
         let target = Uuid::new_v4();
         for kind in [
             WidgetType::Text,
@@ -1198,7 +1218,9 @@ pub async fn permanent_delete_block(
     // view can never come back pointing at nothing.
     match crate::services::linked_view_service::sweep_for_purged(pool, &deleted).await {
         Ok(views) => deleted.extend(views),
-        Err(e) => tracing::error!("linked views of purged blocks {deleted:?} were not removed: {e:?}"),
+        Err(e) => {
+            tracing::error!("linked views of purged blocks {deleted:?} were not removed: {e:?}")
+        }
     }
     for &gone in &deleted {
         if let Err(e) = crate::db::permissions::delete_tuples_by_object(pool, gone).await {
@@ -1246,7 +1268,9 @@ pub async fn duplicate_page(
     permission_graph: &PermissionGraph,
 ) -> Result<BlockRow, AppError> {
     // The copy takes the body as stored: store what is still being typed.
-    live_doc_service::LiveDocs::global().save_if_open(id).await?;
+    live_doc_service::LiveDocs::global()
+        .save_if_open(id)
+        .await?;
     let original = blocks::get_block(pool, id).await?;
     let language = wording::account_language(pool, created_by).await;
     if original.block_type != BlockType::Page {
@@ -1326,10 +1350,12 @@ pub async fn duplicate_page(
     set_owner(pool, permission_graph, &duplicated, created_by).await;
     for view in &hosted {
         let new_id = copies[&view.id];
-        let mut properties = serde_json::Value::Object(view_service::config_keys_of(&view.properties));
-        if let (Some(obj), Some(source)) =
-            (properties.as_object_mut(), view.properties.get(linked_view_service::SOURCE_KEY))
-        {
+        let mut properties =
+            serde_json::Value::Object(view_service::config_keys_of(&view.properties));
+        if let (Some(obj), Some(source)) = (
+            properties.as_object_mut(),
+            view.properties.get(linked_view_service::SOURCE_KEY),
+        ) {
             obj.insert(linked_view_service::SOURCE_KEY.to_string(), source.clone());
         }
         blocks::create_block_with_id(
@@ -1341,7 +1367,9 @@ pub async fn duplicate_page(
             view.encryption_tier,
         )
         .await?;
-        permission_graph.add_block(new_id, Some(duplicated.id)).await;
+        permission_graph
+            .add_block(new_id, Some(duplicated.id))
+            .await;
     }
     Ok(duplicated)
 }

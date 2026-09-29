@@ -39,9 +39,11 @@ use uuid::Uuid;
 use crate::db;
 use crate::db::device_requests::DeviceRequestRow;
 use crate::error::AppError;
-use crate::services::auth::{CallerIdentity, DeviceLevel, SubjectType, email_regex, hmac_token, random_token};
+use crate::services::auth::{
+    CallerIdentity, DeviceLevel, SubjectType, email_regex, hmac_token, random_token,
+};
 use crate::services::device_service::{self, DeviceKind, NewDevice, Paired, ValidDevice};
-use crate::services::passkey_service::{self, PasskeyState, StepUpPurpose, StepUpProof};
+use crate::services::passkey_service::{self, PasskeyState, StepUpProof, StepUpPurpose};
 use crate::services::permission_service::PermissionGraph;
 
 pub const REQUEST_TTL_MINUTES: i64 = 5;
@@ -163,7 +165,14 @@ pub async fn create(
         expires_at,
     )
     .await?;
-    Ok((Created { secret, match_number, expires_at }, user_id))
+    Ok((
+        Created {
+            secret,
+            match_number,
+            expires_at,
+        },
+        user_id,
+    ))
 }
 
 /// Only a signed-in user on a trusted session decides.
@@ -174,7 +183,10 @@ pub(crate) fn approver(caller: &CallerIdentity) -> Result<Uuid, AppError> {
     Ok(caller.subject_id)
 }
 
-pub async fn list_pending(pool: &PgPool, caller: &CallerIdentity) -> Result<Vec<PendingView>, AppError> {
+pub async fn list_pending(
+    pool: &PgPool,
+    caller: &CallerIdentity,
+) -> Result<Vec<PendingView>, AppError> {
     let user_id = approver(caller)?;
     Ok(db::device_requests::list_pending_for_user(pool, user_id)
         .await?
@@ -206,9 +218,16 @@ async fn lock_pending(
 
 /// Is `id` a pending request of the caller? Checked first when
 /// approving, so an id alone reveals nothing.
-pub async fn ensure_pending(pool: &PgPool, caller: &CallerIdentity, id: Uuid) -> Result<(), AppError> {
+pub async fn ensure_pending(
+    pool: &PgPool,
+    caller: &CallerIdentity,
+    id: Uuid,
+) -> Result<(), AppError> {
     let user_id = approver(caller)?;
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
     lock_pending(&mut tx, id, user_id).await?;
     Ok(())
 }
@@ -216,7 +235,9 @@ pub async fn ensure_pending(pool: &PgPool, caller: &CallerIdentity, id: Uuid) ->
 pub enum NumberCheck {
     Match,
     /// Wrong. `closed`: that was the last try, the request is over.
-    Miss { closed: bool },
+    Miss {
+        closed: bool,
+    },
 }
 
 /// The number typed on the approving device, checked before a step-up
@@ -229,7 +250,10 @@ pub async fn check_number(
     typed: i32,
 ) -> Result<NumberCheck, AppError> {
     let user_id = approver(caller)?;
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
     let row = lock_pending(&mut tx, id, user_id).await?;
     if i32::from(row.match_number) == typed {
         return Ok(NumberCheck::Match);
@@ -239,7 +263,9 @@ pub async fn check_number(
     if closed {
         db::device_requests::close_in_tx(&mut tx, id, STATUS_WRONG_NUMBER).await?;
     }
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
     Ok(NumberCheck::Miss { closed })
 }
 
@@ -265,9 +291,18 @@ pub async fn approve(
     // The description is checked before the (single-use) step-up is
     // spent, so a mistake in the allowlist does not cost a Face ID.
     let device = device_service::validate_new_device(pool, graph, caller, approval.device).await?;
-    passkey_service::verify_step_up(pool, passkeys, user_id, StepUpPurpose::Approve(id), approval.step_up)
-        .await?;
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+    passkey_service::verify_step_up(
+        pool,
+        passkeys,
+        user_id,
+        StepUpPurpose::Approve(id),
+        approval.step_up,
+    )
+    .await?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
     lock_pending(&mut tx, id, user_id).await?;
     db::device_requests::approve_in_tx(
         &mut tx,
@@ -280,17 +315,24 @@ pub async fn approve(
         Utc::now() + Duration::minutes(COLLECT_WINDOW_MINUTES),
     )
     .await?;
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
     Ok(device)
 }
 
 /// Step 2 (no).
 pub async fn deny(pool: &PgPool, caller: &CallerIdentity, id: Uuid) -> Result<(), AppError> {
     let user_id = approver(caller)?;
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
     lock_pending(&mut tx, id, user_id).await?;
     db::device_requests::deny_in_tx(&mut tx, id).await?;
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
     Ok(())
 }
 
@@ -298,7 +340,9 @@ pub enum Collected {
     Pending,
     /// Denied, expired, already collected, or no such request.
     Closed,
-    Approved { paired: Paired },
+    Approved {
+        paired: Paired,
+    },
 }
 
 /// Step 3. The new device's poll.
@@ -306,8 +350,13 @@ pub async fn collect(pool: &PgPool, hmac_key: &[u8], secret: &str) -> Result<Col
     if secret.is_empty() {
         return Ok(Collected::Closed);
     }
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
-    let Some(row) = db::device_requests::lock_by_secret_in_tx(&mut tx, &hmac_token(hmac_key, secret)).await? else {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
+    let Some(row) =
+        db::device_requests::lock_by_secret_in_tx(&mut tx, &hmac_token(hmac_key, secret)).await?
+    else {
         return Ok(Collected::Closed);
     };
     if row.expires_at <= Utc::now() {
@@ -318,21 +367,30 @@ pub async fn collect(pool: &PgPool, hmac_key: &[u8], secret: &str) -> Result<Col
         STATUS_APPROVED => {}
         _ => return Ok(Collected::Closed),
     }
-    let (Some(owner_id), Some(kind)) =
-        (row.user_id, row.device_level.as_deref().and_then(DeviceKind::from_wire_str))
-    else {
+    let (Some(owner_id), Some(kind)) = (
+        row.user_id,
+        row.device_level
+            .as_deref()
+            .and_then(DeviceKind::from_wire_str),
+    ) else {
         return Ok(Collected::Closed);
     };
     let device = ValidDevice {
-        name: row.device_name.clone().unwrap_or_else(|| row.description.clone()),
+        name: row
+            .device_name
+            .clone()
+            .unwrap_or_else(|| row.description.clone()),
         kind,
         allowed_databases: row.allowed_databases.clone(),
         allowed_dashboards: row.allowed_dashboards.clone(),
         allowed_actions: row.allowed_actions.clone(),
     };
-    let (device_id, paired) = device_service::create_paired_in_tx(&mut tx, hmac_key, owner_id, &device).await?;
+    let (device_id, paired) =
+        device_service::create_paired_in_tx(&mut tx, hmac_key, owner_id, &device).await?;
     db::device_requests::mark_collected_in_tx(&mut tx, row.id, device_id).await?;
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
     tracing::info!(request_id = %row.id, device_id = %device_id, "sign-in request collected");
     Ok(Collected::Approved { paired })
 }
@@ -344,15 +402,21 @@ mod tests {
     #[test]
     fn user_agents_are_described_coarsely() {
         assert_eq!(
-            describe_user_agent(Some("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1")),
+            describe_user_agent(Some(
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+            )),
             "Safari on iPhone"
         );
         assert_eq!(
-            describe_user_agent(Some("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0")),
+            describe_user_agent(Some(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0"
+            )),
             "Edge on Windows"
         );
         assert_eq!(
-            describe_user_agent(Some("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")),
+            describe_user_agent(Some(
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            )),
             "Chrome on macOS"
         );
         assert_eq!(describe_user_agent(None), "Unknown device");

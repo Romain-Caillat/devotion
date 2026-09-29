@@ -83,7 +83,10 @@ pub(crate) fn view_type_label(t: ViewType) -> &'static str {
 fn normalize_view_name(raw: &str) -> Result<String, AppError> {
     let name = raw.trim();
     if name.is_empty() {
-        return Err(AppError::refused("VALIDATION_ERROR_NAME_EMPTY", "View name cannot be empty"));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_EMPTY",
+            "View name cannot be empty",
+        ));
     }
     if name.chars().any(char::is_control) {
         return Err(AppError::refused(
@@ -167,7 +170,9 @@ async fn load_view(pool: &PgPool, view_id: Uuid) -> Result<(BlockRow, Uuid), App
 async fn ensure_collection(pool: &PgPool, collection_id: Uuid) -> Result<BlockRow, AppError> {
     let collection = blocks::get_block(pool, collection_id).await?;
     if collection.block_type != BlockType::Collection {
-        return Err(AppError::NotFound(format!("Block {collection_id} not found")));
+        return Err(AppError::NotFound(format!(
+            "Block {collection_id} not found"
+        )));
     }
     Ok(collection)
 }
@@ -466,7 +471,10 @@ pub(crate) fn config_partial(
             obj.insert("hiddenProperties".to_string(), serde_json::json!(hidden));
         }
         if !hidden_options.is_empty() {
-            obj.insert("hiddenOptions".to_string(), serde_json::json!(hidden_options));
+            obj.insert(
+                "hiddenOptions".to_string(),
+                serde_json::json!(hidden_options),
+            );
         }
     }
     Ok(partial)
@@ -538,7 +546,9 @@ pub(crate) fn prefill_from_filters(
         if ty.is_computed() {
             continue;
         }
-        let Some(value) = filter.value.clone() else { continue };
+        let Some(value) = filter.value.clone() else {
+            continue;
+        };
         let prefill = match (filter.operator, ty) {
             (
                 Op::Equals,
@@ -549,12 +559,14 @@ pub(crate) fn prefill_from_filters(
                 | PropertyType::Select
                 | PropertyType::Relation,
             ) => Some(value),
-            (Op::ContainsAll, PropertyType::MultiSelect) => {
-                value.as_array().filter(|a| !a.is_empty()).map(|_| value.clone())
-            }
-            (Op::ContainsAny, PropertyType::MultiSelect) => {
-                value.as_array().filter(|a| a.len() == 1).map(|_| value.clone())
-            }
+            (Op::ContainsAll, PropertyType::MultiSelect) => value
+                .as_array()
+                .filter(|a| !a.is_empty())
+                .map(|_| value.clone()),
+            (Op::ContainsAny, PropertyType::MultiSelect) => value
+                .as_array()
+                .filter(|a| a.len() == 1)
+                .map(|_| value.clone()),
             _ => None,
         };
         if let Some(v) = prefill {
@@ -613,10 +625,7 @@ fn canonical_hidden_options(schema: &[Property], requested: &[Uuid]) -> Vec<Uuid
 /// options no longer hidden Kanban columns. `None` when nothing named
 /// it. Lenient on purpose: whatever else is stale in the view stays as
 /// it is, so an unrelated old filter never blocks deleting a column.
-pub(crate) fn config_forgetting_property(
-    properties: &Value,
-    property: &Property,
-) -> Option<Value> {
+pub(crate) fn config_forgetting_property(properties: &Value, property: &Property) -> Option<Value> {
     let mut config = config_keys_of(properties);
     let lower = property.name.to_lowercase();
     let names_it = |v: &Value| {
@@ -624,8 +633,7 @@ pub(crate) fn config_forgetting_property(
             .and_then(Value::as_str)
             .is_some_and(|n| n.to_lowercase() == lower)
     };
-    let option_ids: HashSet<String> =
-        property.options.iter().map(|o| o.id.to_string()).collect();
+    let option_ids: HashSet<String> = property.options.iter().map(|o| o.id.to_string()).collect();
     let mut changed = false;
     for key in ["filters", "sorts"] {
         if let Some(Value::Array(list)) = config.get_mut(key) {
@@ -714,8 +722,7 @@ pub async fn list_filtered_entries(
         let lower = name.to_lowercase();
         schema.iter().find(|p| p.name.to_lowercase() == lower)
     };
-    let is_computed =
-        |name: &str| resolve(name).is_some_and(|p| p.property_type.is_computed());
+    let is_computed = |name: &str| resolve(name).is_some_and(|p| p.property_type.is_computed());
     let (computed_filters, stored_filters): (Vec<Filter>, Vec<Filter>) = config
         .filters
         .iter()
@@ -725,7 +732,11 @@ pub async fn list_filtered_entries(
     let stored_config = ViewConfig {
         view_type: config.view_type,
         filters: stored_filters,
-        sorts: if sort_in_memory { vec![] } else { config.sorts.clone() },
+        sorts: if sort_in_memory {
+            vec![]
+        } else {
+            config.sorts.clone()
+        },
         group_by: config.group_by.clone(),
     };
 
@@ -775,7 +786,12 @@ pub async fn list_filtered_entries(
         });
     }
     if sort_in_memory {
-        compute_service::sort_entries(&schema, &mut rows, config.group_by.as_deref(), &config.sorts);
+        compute_service::sort_entries(
+            &schema,
+            &mut rows,
+            config.group_by.as_deref(),
+            &config.sorts,
+        );
     }
     Ok(rows)
 }
@@ -1020,7 +1036,9 @@ mod tests {
     #[test]
     fn hiding_too_many_columns_is_refused_with_its_limit() {
         let hidden = Hidden {
-            properties: (0..=MAX_HIDDEN_PROPERTIES).map(|i| format!("c{i}")).collect(),
+            properties: (0..=MAX_HIDDEN_PROPERTIES)
+                .map(|i| format!("c{i}"))
+                .collect(),
             options: vec![],
         };
         let err = config_partial(&schema_fixture(), &ViewConfig::default(), &hidden).unwrap_err();

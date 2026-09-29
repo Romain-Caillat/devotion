@@ -173,7 +173,10 @@ pub async fn set_language(
     let user_id = access.user_id()?;
     let Json(body) = body.map_err(|e| AppError::ValidationError(e.body_text()))?;
     auth::set_language(&auth_state.pool, user_id, &body.language).await?;
-    Ok(crate::api::rest::response::ok(serde_json::json!({ "language": body.language })).into_response())
+    Ok(
+        crate::api::rest::response::ok(serde_json::json!({ "language": body.language }))
+            .into_response(),
+    )
 }
 
 // -------------------------- POST /api/auth/logout --------------------------

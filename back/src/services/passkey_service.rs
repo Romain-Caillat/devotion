@@ -71,18 +71,37 @@ pub enum StepUpPurpose {
 
 enum CeremonyKind {
     /// A signed-in user adding a passkey.
-    Register { user_id: Uuid, state: PasskeyRegistration },
+    Register {
+        user_id: Uuid,
+        state: PasskeyRegistration,
+    },
     /// The first-run setup creating the owner with a passkey.
-    Setup { user_id: Uuid, email: String, state: PasskeyRegistration },
+    Setup {
+        user_id: Uuid,
+        email: String,
+        state: PasskeyRegistration,
+    },
     /// A recovery link letting a browser register a new passkey.
-    Recover { user_id: Uuid, link_id: Uuid, state: PasskeyRegistration },
+    Recover {
+        user_id: Uuid,
+        link_id: Uuid,
+        state: PasskeyRegistration,
+    },
     /// An invited person registering the passkey of their future
     /// account (access/manage-household).
-    Join { invitation_id: Uuid, user_id: Uuid, state: PasskeyRegistration },
+    Join {
+        invitation_id: Uuid,
+        user_id: Uuid,
+        state: PasskeyRegistration,
+    },
     /// Signing in with a passkey (no email: discoverable).
     SignIn { state: DiscoverableAuthentication },
     /// A fresh assertion from a signed-in user, for one purpose.
-    StepUp { user_id: Uuid, purpose: StepUpPurpose, state: PasskeyAuthentication },
+    StepUp {
+        user_id: Uuid,
+        purpose: StepUpPurpose,
+        state: PasskeyAuthentication,
+    },
 }
 
 struct Ceremony {
@@ -137,7 +156,12 @@ pub struct PasskeyView {
 }
 
 fn view(row: db::passkeys::PasskeyRow) -> PasskeyView {
-    PasskeyView { id: row.id, name: row.name, created_at: row.created_at, last_used_at: row.last_used_at }
+    PasskeyView {
+        id: row.id,
+        name: row.name,
+        created_at: row.created_at,
+        last_used_at: row.last_used_at,
+    }
 }
 
 fn unavailable() -> AppError {
@@ -179,7 +203,10 @@ impl PasskeyState {
 
     fn with(webauthn: Option<Webauthn>) -> Self {
         Self {
-            inner: Arc::new(Inner { webauthn, ceremonies: Mutex::new(HashMap::new()) }),
+            inner: Arc::new(Inner {
+                webauthn,
+                ceremonies: Mutex::new(HashMap::new()),
+            }),
         }
     }
 
@@ -196,7 +223,9 @@ impl PasskeyState {
                 .and_then(|u| u.host_str().map(str::to_string))
         });
         let Some(rp_id) = rp_id else {
-            tracing::warn!("passkeys disabled: no relying party id could be derived; set DEVOTION_WEBAUTHN_RP_ID");
+            tracing::warn!(
+                "passkeys disabled: no relying party id could be derived; set DEVOTION_WEBAUTHN_RP_ID"
+            );
             return Self::disabled();
         };
         match Self::new(&rp_id, &origins) {
@@ -205,7 +234,9 @@ impl PasskeyState {
                 state
             }
             Err(e) => {
-                tracing::warn!("passkeys disabled: {e}. Set DEVOTION_WEBAUTHN_RP_ID and DEVOTION_WEBAUTHN_ORIGINS (see docs/passkeys.md)");
+                tracing::warn!(
+                    "passkeys disabled: {e}. Set DEVOTION_WEBAUTHN_RP_ID and DEVOTION_WEBAUTHN_ORIGINS (see docs/passkeys.md)"
+                );
                 Self::disabled()
             }
         }
@@ -226,11 +257,19 @@ impl PasskeyState {
             map.retain(|_, c| c.expires > now);
             if map.len() >= MAX_CEREMONIES {
                 tracing::warn!("passkey ceremony table full; refusing a new challenge");
-                return Err(AppError::TooManyRequests { retry_after_secs: 30 });
+                return Err(AppError::TooManyRequests {
+                    retry_after_secs: 30,
+                });
             }
         }
         let id = auth::random_token();
-        map.insert(id.clone(), Ceremony { kind, expires: now + CEREMONY_TTL });
+        map.insert(
+            id.clone(),
+            Ceremony {
+                kind,
+                expires: now + CEREMONY_TTL,
+            },
+        );
         Ok(id)
     }
 
@@ -254,7 +293,10 @@ impl PasskeyState {
 fn clean_name(name: &str) -> Result<String, AppError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(AppError::refused("VALIDATION_ERROR_NAME_EMPTY", "Passkey name must not be empty"));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_EMPTY",
+            "Passkey name must not be empty",
+        ));
     }
     if name.chars().count() > MAX_NAME_CHARS {
         return Err(AppError::refused(
@@ -295,7 +337,10 @@ fn creation_options(
     Ok((ccr, state))
 }
 
-async fn user_passkeys(pool: &PgPool, user_id: Uuid) -> Result<Vec<(db::passkeys::PasskeyRow, Passkey)>, AppError> {
+async fn user_passkeys(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<(db::passkeys::PasskeyRow, Passkey)>, AppError> {
     Ok(db::passkeys::list_by_user(pool, user_id)
         .await?
         .into_iter()
@@ -315,7 +360,11 @@ async fn email_of(pool: &PgPool, user_id: Uuid) -> Result<String, AppError> {
 // ------------------------------------------------------------ management
 
 pub async fn list(pool: &PgPool, user_id: Uuid) -> Result<Vec<PasskeyView>, AppError> {
-    Ok(db::passkeys::list_by_user(pool, user_id).await?.into_iter().map(view).collect())
+    Ok(db::passkeys::list_by_user(pool, user_id)
+        .await?
+        .into_iter()
+        .map(view)
+        .collect())
 }
 
 /// Start adding a passkey to a signed-in account. An account that
@@ -336,8 +385,14 @@ pub async fn begin_registration(
     let email = email_of(pool, user_id).await?;
     let exclude = existing.iter().map(|(_, p)| p.cred_id().clone()).collect();
     let (options, reg) = creation_options(webauthn, user_id, &email, exclude)?;
-    let ceremony_id = state.put(CeremonyKind::Register { user_id, state: reg })?;
-    Ok(Challenge { ceremony_id, options })
+    let ceremony_id = state.put(CeremonyKind::Register {
+        user_id,
+        state: reg,
+    })?;
+    Ok(Challenge {
+        ceremony_id,
+        options,
+    })
 }
 
 pub async fn finish_registration(
@@ -354,16 +409,26 @@ pub async fn finish_registration(
     // the client would read as an expired session and sign out.
     let refused = || AppError::Forbidden("INVALID_PASSKEY".into());
     let reg = match state.take(ceremony_id) {
-        Some(CeremonyKind::Register { user_id: owner, state }) if owner == user_id => state,
+        Some(CeremonyKind::Register {
+            user_id: owner,
+            state,
+        }) if owner == user_id => state,
         _ => return Err(refused()),
     };
-    let passkey = webauthn.finish_passkey_registration(credential, &reg).map_err(|e| {
-        tracing::info!("passkey registration refused: {e}");
-        refused()
-    })?;
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+    let passkey = webauthn
+        .finish_passkey_registration(credential, &reg)
+        .map_err(|e| {
+            tracing::info!("passkey registration refused: {e}");
+            refused()
+        })?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
     let row = insert_passkey_in_tx(&mut tx, user_id, &passkey, &name).await?;
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
     Ok(view(row))
 }
 
@@ -373,15 +438,33 @@ pub(crate) async fn insert_passkey_in_tx(
     passkey: &Passkey,
     name: &str,
 ) -> Result<db::passkeys::PasskeyRow, AppError> {
-    let json = serde_json::to_value(passkey).map_err(|e| AppError::internal("serialize passkey", e))?;
+    let json =
+        serde_json::to_value(passkey).map_err(|e| AppError::internal("serialize passkey", e))?;
     // A credential already registered (to this account or another one)
     // is refused: one authenticator credential is one person's.
-    db::passkeys::insert_in_tx(tx, user_id, &credential_key(passkey.cred_id().as_ref()), &json, name, 0)
-        .await?
-        .ok_or_else(|| AppError::refused("VALIDATION_ERROR_PASSKEY_ALREADY_REGISTERED", "This passkey is already registered."))
+    db::passkeys::insert_in_tx(
+        tx,
+        user_id,
+        &credential_key(passkey.cred_id().as_ref()),
+        &json,
+        name,
+        0,
+    )
+    .await?
+    .ok_or_else(|| {
+        AppError::refused(
+            "VALIDATION_ERROR_PASSKEY_ALREADY_REGISTERED",
+            "This passkey is already registered.",
+        )
+    })
 }
 
-pub async fn rename(pool: &PgPool, user_id: Uuid, id: Uuid, name: &str) -> Result<PasskeyView, AppError> {
+pub async fn rename(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+    name: &str,
+) -> Result<PasskeyView, AppError> {
     let name = clean_name(name)?;
     db::passkeys::rename(pool, id, user_id, &name)
         .await?
@@ -393,7 +476,10 @@ pub async fn rename(pool: &PgPool, user_id: Uuid, id: Uuid, name: &str) -> Resul
 /// has no way in but a recovery link from the server's command line.
 /// Returns the removed passkey's name.
 pub async fn remove(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<String, AppError> {
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
     // Serialises removals on one account: two parallel deletes of its
     // last two passkeys cannot both see "one left".
     if !db::passkeys::lock_user_in_tx(&mut tx, user_id).await? {
@@ -409,8 +495,11 @@ pub async fn remove(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<String, Ap
     if db::passkeys::count_in_tx(&mut tx, user_id).await? == 0 {
         return Err(AppError::Forbidden("LAST_PASSKEY".into()));
     }
-    crate::services::key_service::ensure_copies_survive_in_tx(&mut tx, user_id, &copies_before).await?;
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    crate::services::key_service::ensure_copies_survive_in_tx(&mut tx, user_id, &copies_before)
+        .await?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
     Ok(name)
 }
 
@@ -419,13 +508,22 @@ pub async fn remove(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<String, Ap
 /// Start creating the owner account with a passkey. The setup code has
 /// been checked by the caller; the account id is chosen now (it is the
 /// passkey's user handle) and created only when the passkey comes back.
-pub fn begin_setup(state: &PasskeyState, email: &str) -> Result<Challenge<CreationChallengeResponse>, AppError> {
+pub fn begin_setup(
+    state: &PasskeyState,
+    email: &str,
+) -> Result<Challenge<CreationChallengeResponse>, AppError> {
     let webauthn = state.webauthn()?;
     let user_id = Uuid::new_v4();
     let (options, reg) = creation_options(webauthn, user_id, email, Vec::new())?;
-    let ceremony_id =
-        state.put(CeremonyKind::Setup { user_id, email: email.to_string(), state: reg })?;
-    Ok(Challenge { ceremony_id, options })
+    let ceremony_id = state.put(CeremonyKind::Setup {
+        user_id,
+        email: email.to_string(),
+        state: reg,
+    })?;
+    Ok(Challenge {
+        ceremony_id,
+        options,
+    })
 }
 
 /// The verified passkey of a setup ceremony, with the account it is for.
@@ -442,14 +540,24 @@ pub fn finish_setup(
 ) -> Result<SetupPasskey, AppError> {
     let webauthn = state.webauthn()?;
     let (user_id, email, reg) = match state.take(ceremony_id) {
-        Some(CeremonyKind::Setup { user_id, email, state }) => (user_id, email, state),
+        Some(CeremonyKind::Setup {
+            user_id,
+            email,
+            state,
+        }) => (user_id, email, state),
         _ => return Err(invalid_passkey()),
     };
-    let passkey = webauthn.finish_passkey_registration(credential, &reg).map_err(|e| {
-        tracing::info!("setup passkey refused: {e}");
-        invalid_passkey()
-    })?;
-    Ok(SetupPasskey { user_id, email, passkey })
+    let passkey = webauthn
+        .finish_passkey_registration(credential, &reg)
+        .map_err(|e| {
+            tracing::info!("setup passkey refused: {e}");
+            invalid_passkey()
+        })?;
+    Ok(SetupPasskey {
+        user_id,
+        email,
+        passkey,
+    })
 }
 
 // ------------------------------------------------------------ recovery
@@ -465,10 +573,21 @@ pub async fn begin_recovery(
     link_id: Uuid,
 ) -> Result<Challenge<CreationChallengeResponse>, AppError> {
     let webauthn = state.webauthn()?;
-    let exclude = user_passkeys(pool, user_id).await?.iter().map(|(_, p)| p.cred_id().clone()).collect();
+    let exclude = user_passkeys(pool, user_id)
+        .await?
+        .iter()
+        .map(|(_, p)| p.cred_id().clone())
+        .collect();
     let (options, reg) = creation_options(webauthn, user_id, email, exclude)?;
-    let ceremony_id = state.put(CeremonyKind::Recover { user_id, link_id, state: reg })?;
-    Ok(Challenge { ceremony_id, options })
+    let ceremony_id = state.put(CeremonyKind::Recover {
+        user_id,
+        link_id,
+        state: reg,
+    })?;
+    Ok(Challenge {
+        ceremony_id,
+        options,
+    })
 }
 
 /// The verified passkey of a recovery ceremony: `(user id, link id, passkey)`.
@@ -479,13 +598,19 @@ pub fn finish_recovery(
 ) -> Result<(Uuid, Uuid, Passkey), AppError> {
     let webauthn = state.webauthn()?;
     let (user_id, link_id, reg) = match state.take(ceremony_id) {
-        Some(CeremonyKind::Recover { user_id, link_id, state }) => (user_id, link_id, state),
+        Some(CeremonyKind::Recover {
+            user_id,
+            link_id,
+            state,
+        }) => (user_id, link_id, state),
         _ => return Err(invalid_passkey()),
     };
-    let passkey = webauthn.finish_passkey_registration(credential, &reg).map_err(|e| {
-        tracing::info!("recovery passkey refused: {e}");
-        invalid_passkey()
-    })?;
+    let passkey = webauthn
+        .finish_passkey_registration(credential, &reg)
+        .map_err(|e| {
+            tracing::info!("recovery passkey refused: {e}");
+            invalid_passkey()
+        })?;
     Ok((user_id, link_id, passkey))
 }
 
@@ -503,8 +628,15 @@ pub fn begin_join(
 ) -> Result<Challenge<CreationChallengeResponse>, AppError> {
     let webauthn = state.webauthn()?;
     let (options, reg) = creation_options(webauthn, user_id, email, Vec::new())?;
-    let ceremony_id = state.put(CeremonyKind::Join { invitation_id, user_id, state: reg })?;
-    Ok(Challenge { ceremony_id, options })
+    let ceremony_id = state.put(CeremonyKind::Join {
+        invitation_id,
+        user_id,
+        state: reg,
+    })?;
+    Ok(Challenge {
+        ceremony_id,
+        options,
+    })
 }
 
 /// The verified passkey of a join ceremony: `(invitation id, user id, passkey)`.
@@ -515,19 +647,27 @@ pub fn finish_join(
 ) -> Result<(Uuid, Uuid, Passkey), AppError> {
     let webauthn = state.webauthn()?;
     let (invitation_id, user_id, reg) = match state.take(ceremony_id) {
-        Some(CeremonyKind::Join { invitation_id, user_id, state }) => (invitation_id, user_id, state),
+        Some(CeremonyKind::Join {
+            invitation_id,
+            user_id,
+            state,
+        }) => (invitation_id, user_id, state),
         _ => return Err(invalid_passkey()),
     };
-    let passkey = webauthn.finish_passkey_registration(credential, &reg).map_err(|e| {
-        tracing::info!("join passkey refused: {e}");
-        invalid_passkey()
-    })?;
+    let passkey = webauthn
+        .finish_passkey_registration(credential, &reg)
+        .map_err(|e| {
+            tracing::info!("join passkey refused: {e}");
+            invalid_passkey()
+        })?;
     Ok((invitation_id, user_id, passkey))
 }
 
 // ------------------------------------------------------------ sign-in
 
-pub fn begin_sign_in(state: &PasskeyState) -> Result<Challenge<RequestChallengeResponse>, AppError> {
+pub fn begin_sign_in(
+    state: &PasskeyState,
+) -> Result<Challenge<RequestChallengeResponse>, AppError> {
     let webauthn = state.webauthn()?;
     let (mut options, auth_state) = webauthn
         .start_discoverable_authentication()
@@ -535,7 +675,10 @@ pub fn begin_sign_in(state: &PasskeyState) -> Result<Challenge<RequestChallengeR
     // The sign-in button asks at once; no autofill-style mediation.
     options.mediation = None;
     let ceremony_id = state.put(CeremonyKind::SignIn { state: auth_state })?;
-    Ok(Challenge { ceremony_id, options })
+    Ok(Challenge {
+        ceremony_id,
+        options,
+    })
 }
 
 /// Verify a passkey assertion for `user_id` inside `tx`: the user's
@@ -560,7 +703,8 @@ async fn verify_in_tx(
         return Err(invalid_passkey());
     }
     passkey.update_credential(&result);
-    let json = serde_json::to_value(&passkey).map_err(|e| AppError::internal("serialize passkey", e))?;
+    let json =
+        serde_json::to_value(&passkey).map_err(|e| AppError::internal("serialize passkey", e))?;
     db::passkeys::record_use_in_tx(tx, row.id, &json, i64::from(result.counter())).await?;
     Ok((row.id, row.name))
 }
@@ -583,7 +727,10 @@ pub async fn finish_sign_in(
     let (user_id, _) = webauthn
         .identify_discoverable_authentication(credential)
         .map_err(|_| invalid_passkey())?;
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
     let (_, passkey_name) = verify_in_tx(&mut tx, user_id, credential, |keys| {
         let keys: Vec<DiscoverableKey> = keys.iter().map(DiscoverableKey::from).collect();
         webauthn
@@ -596,7 +743,9 @@ pub async fn finish_sign_in(
     let user = auth::user_public(&mut tx, user_id)
         .await?
         .ok_or_else(|| AppError::InternalError("user lookup: no such user".into()))?;
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
     Ok((
         LoginOutput {
             user,
@@ -620,15 +769,26 @@ pub async fn begin_step_up(
     purpose: StepUpPurpose,
 ) -> Result<Challenge<RequestChallengeResponse>, AppError> {
     let webauthn = state.webauthn()?;
-    let keys: Vec<Passkey> = user_passkeys(pool, user_id).await?.into_iter().map(|(_, p)| p).collect();
+    let keys: Vec<Passkey> = user_passkeys(pool, user_id)
+        .await?
+        .into_iter()
+        .map(|(_, p)| p)
+        .collect();
     if keys.is_empty() {
         return Err(AppError::Forbidden("PASSKEY_REQUIRED".into()));
     }
     let (options, auth_state) = webauthn
         .start_passkey_authentication(&keys)
         .map_err(|e| AppError::internal("start step-up", e))?;
-    let ceremony_id = state.put(CeremonyKind::StepUp { user_id, purpose, state: auth_state })?;
-    Ok(Challenge { ceremony_id, options })
+    let ceremony_id = state.put(CeremonyKind::StepUp {
+        user_id,
+        purpose,
+        state: auth_state,
+    })?;
+    Ok(Challenge {
+        ceremony_id,
+        options,
+    })
 }
 
 /// Check a step-up answer: it must come from a ceremony issued to this
@@ -644,10 +804,17 @@ pub async fn verify_step_up(
 ) -> Result<Uuid, AppError> {
     let webauthn = state.webauthn()?;
     let auth_state = match state.take(&proof.ceremony_id) {
-        Some(CeremonyKind::StepUp { user_id: owner, purpose: p, state }) if owner == user_id && p == purpose => state,
+        Some(CeremonyKind::StepUp {
+            user_id: owner,
+            purpose: p,
+            state,
+        }) if owner == user_id && p == purpose => state,
         _ => return Err(AppError::Forbidden("STEP_UP_FAILED".into())),
     };
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
     let (passkey_id, _) = verify_in_tx(&mut tx, user_id, &proof.credential, |_| {
         webauthn
             .finish_passkey_authentication(&proof.credential, &auth_state)
@@ -655,6 +822,8 @@ pub async fn verify_step_up(
     })
     .await
     .map_err(|_| AppError::Forbidden("STEP_UP_FAILED".into()))?;
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
     Ok(passkey_id)
 }

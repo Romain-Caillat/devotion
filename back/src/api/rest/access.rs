@@ -38,7 +38,9 @@ impl<S: Send + Sync> FromRequestParts<S> for Access {
             .extensions
             .get::<PermissionGraphExt>()
             .cloned()
-            .ok_or_else(|| AppError::internal("permission graph missing", "extension not mounted"))?;
+            .ok_or_else(|| {
+                AppError::internal("permission graph missing", "extension not mounted")
+            })?;
         Ok(Self { caller, graph })
     }
 }
@@ -58,8 +60,13 @@ impl Access {
     /// role check, so an unreadable linked view is a 404, never a 403.
     /// Any other block passes (one primary-key lookup).
     pub async fn linked_view_gate(&self, pool: &PgPool, block_id: Uuid) -> Result<(), AppError> {
-        crate::services::linked_view_service::ensure_readable_id(pool, &self.graph, &self.caller, block_id)
-            .await
+        crate::services::linked_view_service::ensure_readable_id(
+            pool,
+            &self.graph,
+            &self.caller,
+            block_id,
+        )
+        .await
     }
 
     pub async fn read(&self, block_id: Uuid) -> Result<(), AppError> {
@@ -96,11 +103,16 @@ impl Access {
     /// may read every pointer to one they may not (a database entry's
     /// Relation cell). Every response that carries entries goes
     /// through this or `hide_one`.
-    pub async fn hide(&self, pool: &PgPool, rows: Vec<BlockRow>) -> Result<Vec<BlockRow>, AppError> {
+    pub async fn hide(
+        &self,
+        pool: &PgPool,
+        rows: Vec<BlockRow>,
+    ) -> Result<Vec<BlockRow>, AppError> {
         visibility_service::hide_unreadable_relations(pool, &self.graph, &self.caller, rows).await
     }
 
     pub async fn hide_one(&self, pool: &PgPool, row: BlockRow) -> Result<BlockRow, AppError> {
-        visibility_service::hide_unreadable_relations_one(pool, &self.graph, &self.caller, row).await
+        visibility_service::hide_unreadable_relations_one(pool, &self.graph, &self.caller, row)
+            .await
     }
 }

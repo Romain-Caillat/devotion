@@ -49,7 +49,10 @@ mod tests {
     #[test]
     fn only_the_three_policies_parse() {
         for s in OfflinePolicy::WIRE_VALUES {
-            assert_eq!(OfflinePolicy::from_wire_str(s).map(|p| p.as_wire_str()), Some(s));
+            assert_eq!(
+                OfflinePolicy::from_wire_str(s).map(|p| p.as_wire_str()),
+                Some(s)
+            );
         }
         for bad in [
             serde_json::json!("Always"),

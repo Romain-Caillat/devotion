@@ -55,7 +55,10 @@ async fn setup() -> Option<Env> {
     let schema = build_schema(pool.clone(), events.clone(), graph.clone());
     let app = Router::new()
         .route("/api/auth/refresh", post(rest::auth::refresh))
-        .route("/api/devices", get(rest::devices::list).post(rest::devices::create))
+        .route(
+            "/api/devices",
+            get(rest::devices::list).post(rest::devices::create),
+        )
         .route("/api/devices/pair", post(rest::devices::pair))
         .route("/api/devices/unpair", post(rest::devices::unpair))
         .route("/api/devices/me", get(rest::devices::me))
@@ -63,17 +66,29 @@ async fn setup() -> Option<Env> {
             "/api/devices/{id}",
             axum::routing::patch(rest::devices::rename).delete(rest::devices::revoke),
         )
-        .route("/api/devices/{id}/pairing", post(rest::devices::renew_pairing))
+        .route(
+            "/api/devices/{id}/pairing",
+            post(rest::devices::renew_pairing),
+        )
         .route("/api/blocks/pages", post(rest::blocks::create_page))
         .route("/api/blocks/pages/tree", get(rest::blocks::list_page_tree))
         .route("/api/blocks/pages/search", get(rest::blocks::search_pages))
-        .route("/api/blocks/collections", post(rest::collections::create_database))
-        .route("/api/blocks/dashboards", post(rest::blocks::create_dashboard))
+        .route(
+            "/api/blocks/collections",
+            post(rest::collections::create_database),
+        )
+        .route(
+            "/api/blocks/dashboards",
+            post(rest::blocks::create_dashboard),
+        )
         .route(
             "/api/blocks/{id}",
             get(rest::blocks::get_block).patch(rest::blocks::update_block),
         )
-        .route("/api/blocks/{id}/entries", post(rest::collections::create_entry))
+        .route(
+            "/api/blocks/{id}/entries",
+            post(rest::collections::create_entry),
+        )
         .route(
             "/api/blocks/{id}/values",
             axum::routing::patch(rest::collections::update_entry_values),
@@ -91,13 +106,24 @@ async fn setup() -> Option<Env> {
         .layer(axum::middleware::from_fn(
             devotion_back::middleware::auth::caller_identity_middleware,
         ))
-        .layer(axum::Extension(AuthState { pool: pool.clone(), hmac_key: KEY.to_vec() }))
-        .layer(axum::Extension(devotion_back::services::throttle_service::SignInThrottle::default()))
+        .layer(axum::Extension(AuthState {
+            pool: pool.clone(),
+            hmac_key: KEY.to_vec(),
+        }))
+        .layer(axum::Extension(
+            devotion_back::services::throttle_service::SignInThrottle::default(),
+        ))
         .layer(axum::Extension(graph.clone()))
         .layer(axum::Extension(rest::share_tokens::FrontendOrigin(
             "http://app.test".into(),
         )));
-    Some(Env { pool, app, graph, events, schema })
+    Some(Env {
+        pool,
+        app,
+        graph,
+        events,
+        schema,
+    })
 }
 
 async fn fresh_user(pool: &PgPool) -> (Uuid, String) {
@@ -117,7 +143,13 @@ enum As<'a> {
     Nobody,
 }
 
-async fn call(env: &Env, who: As<'_>, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value, Option<String>) {
+async fn call(
+    env: &Env,
+    who: As<'_>,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value, Option<String>) {
     let mut req = Request::builder().method(method).uri(uri);
     match who {
         As::User(token) => req = req.header(header::AUTHORIZATION, format!("Bearer {token}")),
@@ -141,7 +173,9 @@ async fn call(env: &Env, who: As<'_>, method: &str, uri: &str, body: Option<Valu
         .headers()
         .get(header::SET_COOKIE)
         .map(|v| v.to_str().unwrap().to_string());
-    let bytes = axum::body::to_bytes(res.into_body(), common::MAX_TEST_BODY).await.unwrap();
+    let bytes = axum::body::to_bytes(res.into_body(), common::MAX_TEST_BODY)
+        .await
+        .unwrap();
     let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     (status, json, set_cookie)
 }
@@ -149,7 +183,12 @@ async fn call(env: &Env, who: As<'_>, method: &str, uri: &str, body: Option<Valu
 /// A created block's id, or a registered device's (`data.device.id`).
 fn id_of(v: &Value) -> Uuid {
     let data = &v["data"];
-    data["id"].as_str().or_else(|| data["device"]["id"].as_str()).unwrap().parse().unwrap()
+    data["id"]
+        .as_str()
+        .or_else(|| data["device"]["id"].as_str())
+        .unwrap()
+        .parse()
+        .unwrap()
 }
 
 /// Owner content: an allowed database (with one entry), an allowed
@@ -166,9 +205,23 @@ struct Content {
 
 async fn seed(env: &Env, token: &str) -> Content {
     let tag = Uuid::new_v4().simple().to_string();
-    let (_, groceries, _) = call(env, As::User(token), "POST", "/api/blocks/collections", Some(json!({}))).await;
+    let (_, groceries, _) = call(
+        env,
+        As::User(token),
+        "POST",
+        "/api/blocks/collections",
+        Some(json!({})),
+    )
+    .await;
     let groceries = id_of(&groceries);
-    let (_, finances, _) = call(env, As::User(token), "POST", "/api/blocks/collections", Some(json!({}))).await;
+    let (_, finances, _) = call(
+        env,
+        As::User(token),
+        "POST",
+        "/api/blocks/collections",
+        Some(json!({})),
+    )
+    .await;
     let finances = id_of(&finances);
     let (s, milk, _) = call(
         env,
@@ -215,8 +268,14 @@ fn cookie_value(set_cookie: &str, name: &str) -> String {
 async fn restricted_device(env: &Env, token: &str, body: Value) -> (Uuid, String) {
     let (s, reg, _) = call(env, As::User(token), "POST", "/api/devices", Some(body)).await;
     assert_eq!(s, StatusCode::CREATED, "{reg}");
-    let (s, paired, set_cookie) =
-        call(env, As::Nobody, "POST", "/api/devices/pair", Some(json!({ "code": code_of(&reg) }))).await;
+    let (s, paired, set_cookie) = call(
+        env,
+        As::Nobody,
+        "POST",
+        "/api/devices/pair",
+        Some(json!({ "code": code_of(&reg) })),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{paired}");
     assert_eq!(paired["kind"], "restricted");
     let set_cookie = set_cookie.expect("device cookie");
@@ -255,10 +314,18 @@ async fn restricted_device_sees_its_allowlist_only_and_loses_everything_on_revok
 
     // The page tree and search only return what is in scope.
     let (_, tree, _) = call(&env, dev(), "GET", "/api/blocks/pages/tree", None).await;
-    let ids: Vec<&str> = tree["data"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap()).collect();
+    let ids: Vec<&str> = tree["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["id"].as_str().unwrap())
+        .collect();
     assert!(ids.contains(&c.groceries.to_string().as_str()));
     for hidden in [c.finances, c.salary, c.diary] {
-        assert!(!ids.contains(&hidden.to_string().as_str()), "tree leaks {hidden}");
+        assert!(
+            !ids.contains(&hidden.to_string().as_str()),
+            "tree leaks {hidden}"
+        );
     }
     let search = |who| {
         let uri = format!("/api/blocks/pages/search?q={}", c.tag);
@@ -276,9 +343,15 @@ async fn restricted_device_sees_its_allowlist_only_and_loses_everything_on_revok
     };
     // The owner's search finds both entries; the device's only the allowed one.
     let owner_found = search(As::User(&token)).await;
-    assert!(owner_found.contains(&c.salary.to_string()) && owner_found.contains(&c.milk.to_string()));
+    assert!(
+        owner_found.contains(&c.salary.to_string()) && owner_found.contains(&c.milk.to_string())
+    );
     let device_found = search(dev()).await;
-    assert_eq!(device_found, vec![c.milk.to_string()], "search must only find the allowed entry");
+    assert_eq!(
+        device_found,
+        vec![c.milk.to_string()],
+        "search must only find the allowed entry"
+    );
 
     // GraphQL: a batch read keeps only the allowed id; the owner's role
     // does not transfer to the device.
@@ -287,21 +360,45 @@ async fn restricted_device_sees_its_allowlist_only_and_loses_everything_on_revok
         c.groceries, c.finances, c.diary, c.groceries
     ) });
     let (_, gql, _) = call(&env, dev(), "POST", "/api/graphql", Some(q)).await;
-    let got: Vec<&str> = gql["data"]["blocksByIds"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap()).collect();
+    let got: Vec<&str> = gql["data"]["blocksByIds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["id"].as_str().unwrap())
+        .collect();
     assert_eq!(got, vec![c.groceries.to_string().as_str()]);
     assert_eq!(gql["data"]["effectiveRoleOnBlock"], "none");
 
     // Read-only: any write is refused explicitly, whatever the target.
     for (method, uri, body) in [
-        ("PATCH", format!("/api/blocks/{}", c.groceries), json!({ "properties": { "title": "x" } })),
-        ("PATCH", format!("/api/blocks/{}", c.finances), json!({ "properties": { "title": "x" } })),
-        ("POST", format!("/api/blocks/{}/entries", c.groceries), json!({ "title": "eggs" })),
-        ("PATCH", format!("/api/blocks/{}/values", c.milk), json!({ "values": {} })),
+        (
+            "PATCH",
+            format!("/api/blocks/{}", c.groceries),
+            json!({ "properties": { "title": "x" } }),
+        ),
+        (
+            "PATCH",
+            format!("/api/blocks/{}", c.finances),
+            json!({ "properties": { "title": "x" } }),
+        ),
+        (
+            "POST",
+            format!("/api/blocks/{}/entries", c.groceries),
+            json!({ "title": "eggs" }),
+        ),
+        (
+            "PATCH",
+            format!("/api/blocks/{}/values", c.milk),
+            json!({ "values": {} }),
+        ),
         ("POST", "/api/blocks/pages".to_string(), json!({})),
     ] {
         let (s, body, _) = call(&env, dev(), method, &uri, Some(body)).await;
         assert_eq!(s, StatusCode::FORBIDDEN, "{method} {uri}");
-        assert_eq!(body["error"]["code"], "READONLY_DEVICE", "{method} {uri}: {body}");
+        assert_eq!(
+            body["error"]["code"], "READONLY_DEVICE",
+            "{method} {uri}: {body}"
+        );
     }
 
     // Administration is invisible (every route here is mounted and would
@@ -329,21 +426,43 @@ async fn restricted_device_sees_its_allowlist_only_and_loses_everything_on_revok
 
     // The owner sees it in the list, with its last activity.
     let (_, list, _) = call(&env, As::User(&token), "GET", "/api/devices", None).await;
-    let row = list["data"].as_array().unwrap().iter().find(|d| d["id"] == device_id.to_string()).unwrap().clone();
+    let row = list["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["id"] == device_id.to_string())
+        .unwrap()
+        .clone();
     assert_eq!(row["kind"], "restricted");
     assert_eq!(row["status"], "paired");
     assert!(row["lastSeenAt"].is_string());
 
     // Revoke: the very next request is refused.
-    let (s, _, _) = call(&env, As::User(&token), "DELETE", &format!("/api/devices/{device_id}"), None).await;
+    let (s, _, _) = call(
+        &env,
+        As::User(&token),
+        "DELETE",
+        &format!("/api/devices/{device_id}"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
-    for uri in [format!("/api/blocks/{}", c.groceries), "/api/devices/me".to_string()] {
+    for uri in [
+        format!("/api/blocks/{}", c.groceries),
+        "/api/devices/me".to_string(),
+    ] {
         let (s, body, _) = call(&env, dev(), "GET", &uri, None).await;
         assert_eq!(s, StatusCode::UNAUTHORIZED, "{uri}");
         assert_eq!(body["error"]["code"], "INVALID_DEVICE_TOKEN");
     }
     let (_, list, _) = call(&env, As::User(&token), "GET", "/api/devices", None).await;
-    assert!(!list["data"].as_array().unwrap().iter().any(|d| d["id"] == device_id.to_string()));
+    assert!(
+        !list["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["id"] == device_id.to_string())
+    );
     // A revoked kiosk can still forget its cookie.
     let (s, _, set_cookie) = call(&env, dev(), "POST", "/api/devices/unpair", None).await;
     assert_eq!(s, StatusCode::NO_CONTENT);
@@ -364,13 +483,34 @@ async fn pairing_code_is_single_use() {
     )
     .await;
     let code = code_of(&reg);
-    let (s, _, _) = call(&env, As::Nobody, "POST", "/api/devices/pair", Some(json!({ "code": code }))).await;
+    let (s, _, _) = call(
+        &env,
+        As::Nobody,
+        "POST",
+        "/api/devices/pair",
+        Some(json!({ "code": code })),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
-    let (s, body, _) = call(&env, As::Nobody, "POST", "/api/devices/pair", Some(json!({ "code": code }))).await;
+    let (s, body, _) = call(
+        &env,
+        As::Nobody,
+        "POST",
+        "/api/devices/pair",
+        Some(json!({ "code": code })),
+    )
+    .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     assert_eq!(body["error"]["code"], "INVALID_PAIRING_CODE");
     // A paired device gets no second link.
-    let (s, _, _) = call(&env, As::User(&token), "POST", &format!("/api/devices/{}/pairing", id_of(&reg)), None).await;
+    let (s, _, _) = call(
+        &env,
+        As::User(&token),
+        "POST",
+        &format!("/api/devices/{}/pairing", id_of(&reg)),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
 
@@ -381,7 +521,14 @@ async fn device_write_actions_stay_inside_databases_the_owner_can_edit() {
     let c = seed(&env, &token).await;
     // A database someone else owns and shares with the owner read-only.
     let (_other, other_token) = sign_in(&env.pool).await;
-    let (_, shared, _) = call(&env, As::User(&other_token), "POST", "/api/blocks/collections", Some(json!({}))).await;
+    let (_, shared, _) = call(
+        &env,
+        As::User(&other_token),
+        "POST",
+        "/api/blocks/collections",
+        Some(json!({})),
+    )
+    .await;
     let shared = id_of(&shared);
     env.graph
         .add_tuple(
@@ -389,7 +536,8 @@ async fn device_write_actions_stay_inside_databases_the_owner_can_edit() {
             devotion_back::services::permission_service::PermissionTuple {
                 id: Uuid::new_v4(),
                 relation: Relation::Viewer,
-                subject_type: devotion_back::services::permission_service::PermissionSubjectType::User,
+                subject_type:
+                    devotion_back::services::permission_service::PermissionSubjectType::User,
                 subject_id: owner,
                 granted_by: None,
             },
@@ -409,22 +557,57 @@ async fn device_write_actions_stay_inside_databases_the_owner_can_edit() {
     .await;
     let dev = || As::Device(&cookie);
 
-    let (s, created, _) = call(&env, dev(), "POST", &format!("/api/blocks/{}/entries", c.groceries), Some(json!({ "title": "eggs" }))).await;
+    let (s, created, _) = call(
+        &env,
+        dev(),
+        "POST",
+        &format!("/api/blocks/{}/entries", c.groceries),
+        Some(json!({ "title": "eggs" })),
+    )
+    .await;
     assert_eq!(s, StatusCode::CREATED, "{created}");
     // The new entry is readable by the device right away.
-    let (s, _, _) = call(&env, dev(), "GET", &format!("/api/blocks/{}", id_of(&created)), None).await;
+    let (s, _, _) = call(
+        &env,
+        dev(),
+        "GET",
+        &format!("/api/blocks/{}", id_of(&created)),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     // The owner may only read `shared`: so may the device.
     let (s, _, _) = call(&env, dev(), "GET", &format!("/api/blocks/{shared}"), None).await;
     assert_eq!(s, StatusCode::OK);
-    let (s, body, _) = call(&env, dev(), "POST", &format!("/api/blocks/{shared}/entries"), Some(json!({ "title": "x" }))).await;
+    let (s, body, _) = call(
+        &env,
+        dev(),
+        "POST",
+        &format!("/api/blocks/{shared}/entries"),
+        Some(json!({ "title": "x" })),
+    )
+    .await;
     assert_eq!(s, StatusCode::FORBIDDEN, "{body}");
     assert_eq!(body["error"]["code"], "READONLY_DEVICE");
     // Out of scope: not found, even with the action.
-    let (s, _, _) = call(&env, dev(), "POST", &format!("/api/blocks/{}/entries", c.finances), Some(json!({ "title": "x" }))).await;
+    let (s, _, _) = call(
+        &env,
+        dev(),
+        "POST",
+        &format!("/api/blocks/{}/entries", c.finances),
+        Some(json!({ "title": "x" })),
+    )
+    .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     // An action it does not hold.
-    let (s, body, _) = call(&env, dev(), "PATCH", &format!("/api/blocks/{}/values", c.milk), Some(json!({ "values": {} }))).await;
+    let (s, body, _) = call(
+        &env,
+        dev(),
+        "PATCH",
+        &format!("/api/blocks/{}/values", c.milk),
+        Some(json!({ "values": {} })),
+    )
+    .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     assert_eq!(body["error"]["code"], "READONLY_DEVICE");
 }
@@ -434,7 +617,14 @@ async fn device_access_follows_the_owner_losing_access() {
     let Some(env) = setup().await else { return };
     let (owner, token) = sign_in(&env.pool).await;
     let (_other, other_token) = sign_in(&env.pool).await;
-    let (_, shared, _) = call(&env, As::User(&other_token), "POST", "/api/blocks/collections", Some(json!({}))).await;
+    let (_, shared, _) = call(
+        &env,
+        As::User(&other_token),
+        "POST",
+        "/api/blocks/collections",
+        Some(json!({})),
+    )
+    .await;
     let shared = id_of(&shared);
     let tuple_id = Uuid::new_v4();
     env.graph
@@ -443,7 +633,8 @@ async fn device_access_follows_the_owner_losing_access() {
             devotion_back::services::permission_service::PermissionTuple {
                 id: tuple_id,
                 relation: Relation::Viewer,
-                subject_type: devotion_back::services::permission_service::PermissionSubjectType::User,
+                subject_type:
+                    devotion_back::services::permission_service::PermissionSubjectType::User,
                 subject_id: owner,
                 granted_by: None,
             },
@@ -455,10 +646,24 @@ async fn device_access_follows_the_owner_losing_access() {
         json!({ "name": "Tablet", "kind": "restricted", "allowedDatabases": [shared] }),
     )
     .await;
-    let (s, _, _) = call(&env, As::Device(&cookie), "GET", &format!("/api/blocks/{shared}"), None).await;
+    let (s, _, _) = call(
+        &env,
+        As::Device(&cookie),
+        "GET",
+        &format!("/api/blocks/{shared}"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     env.graph.remove_tuple_by_id(tuple_id).await;
-    let (s, _, _) = call(&env, As::Device(&cookie), "GET", &format!("/api/blocks/{shared}"), None).await;
+    let (s, _, _) = call(
+        &env,
+        As::Device(&cookie),
+        "GET",
+        &format!("/api/blocks/{shared}"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
@@ -468,26 +673,68 @@ async fn registration_validates_the_allowlist() {
     let (_owner, token) = sign_in(&env.pool).await;
     let c = seed(&env, &token).await;
     let (_other, other_token) = sign_in(&env.pool).await;
-    let (_, foreign, _) = call(&env, As::User(&other_token), "POST", "/api/blocks/collections", Some(json!({}))).await;
+    let (_, foreign, _) = call(
+        &env,
+        As::User(&other_token),
+        "POST",
+        "/api/blocks/collections",
+        Some(json!({})),
+    )
+    .await;
     let foreign = id_of(&foreign);
     let cases = [
         // A dashboard listed as a database.
-        (json!({ "name": "a", "kind": "restricted", "allowedDatabases": [c.kitchen] }), StatusCode::BAD_REQUEST),
+        (
+            json!({ "name": "a", "kind": "restricted", "allowedDatabases": [c.kitchen] }),
+            StatusCode::BAD_REQUEST,
+        ),
         // Someone else's database: same answer as a missing one.
-        (json!({ "name": "a", "kind": "restricted", "allowedDatabases": [foreign] }), StatusCode::NOT_FOUND),
-        (json!({ "name": "a", "kind": "restricted", "allowedDatabases": [Uuid::new_v4()] }), StatusCode::NOT_FOUND),
+        (
+            json!({ "name": "a", "kind": "restricted", "allowedDatabases": [foreign] }),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            json!({ "name": "a", "kind": "restricted", "allowedDatabases": [Uuid::new_v4()] }),
+            StatusCode::NOT_FOUND,
+        ),
         // Nothing allowed.
-        (json!({ "name": "a", "kind": "restricted" }), StatusCode::BAD_REQUEST),
-        (json!({ "name": "a", "kind": "restricted", "allowedDashboards": [c.kitchen], "allowedActions": ["delete_everything"] }), StatusCode::BAD_REQUEST),
-        (json!({ "name": "a", "kind": "trusted", "allowedDashboards": [c.kitchen] }), StatusCode::BAD_REQUEST),
-        (json!({ "name": "  ", "kind": "trusted" }), StatusCode::BAD_REQUEST),
+        (
+            json!({ "name": "a", "kind": "restricted" }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "name": "a", "kind": "restricted", "allowedDashboards": [c.kitchen], "allowedActions": ["delete_everything"] }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "name": "a", "kind": "trusted", "allowedDashboards": [c.kitchen] }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "name": "  ", "kind": "trusted" }),
+            StatusCode::BAD_REQUEST,
+        ),
     ];
     for (body, expected) in cases {
-        let (s, res, _) = call(&env, As::User(&token), "POST", "/api/devices", Some(body.clone())).await;
+        let (s, res, _) = call(
+            &env,
+            As::User(&token),
+            "POST",
+            "/api/devices",
+            Some(body.clone()),
+        )
+        .await;
         assert_eq!(s, expected, "{body} → {res}");
     }
     // A stray field is refused, never dropped.
-    let (s, _, _) = call(&env, As::User(&token), "POST", "/api/devices", Some(json!({ "name": "a", "kind": "trusted", "admin": true }))).await;
+    let (s, _, _) = call(
+        &env,
+        As::User(&token),
+        "POST",
+        "/api/devices",
+        Some(json!({ "name": "a", "kind": "trusted", "admin": true })),
+    )
+    .await;
     assert!(s.is_client_error());
 }
 
@@ -496,15 +743,43 @@ async fn owners_only_manage_their_own_devices() {
     let Some(env) = setup().await else { return };
     let (_owner, token) = sign_in(&env.pool).await;
     let (_other, other_token) = sign_in(&env.pool).await;
-    let (_, reg, _) = call(&env, As::User(&token), "POST", "/api/devices", Some(json!({ "name": "Phone", "kind": "trusted" }))).await;
+    let (_, reg, _) = call(
+        &env,
+        As::User(&token),
+        "POST",
+        "/api/devices",
+        Some(json!({ "name": "Phone", "kind": "trusted" })),
+    )
+    .await;
     let id = id_of(&reg);
-    let (s, _, _) = call(&env, As::User(&other_token), "PATCH", &format!("/api/devices/{id}"), Some(json!({ "name": "mine" }))).await;
+    let (s, _, _) = call(
+        &env,
+        As::User(&other_token),
+        "PATCH",
+        &format!("/api/devices/{id}"),
+        Some(json!({ "name": "mine" })),
+    )
+    .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    let (s, _, _) = call(&env, As::User(&other_token), "DELETE", &format!("/api/devices/{id}"), None).await;
+    let (s, _, _) = call(
+        &env,
+        As::User(&other_token),
+        "DELETE",
+        &format!("/api/devices/{id}"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     let (_, list, _) = call(&env, As::User(&other_token), "GET", "/api/devices", None).await;
     assert!(list["data"].as_array().unwrap().is_empty());
-    let (s, renamed, _) = call(&env, As::User(&token), "PATCH", &format!("/api/devices/{id}"), Some(json!({ "name": "Work phone" }))).await;
+    let (s, renamed, _) = call(
+        &env,
+        As::User(&token),
+        "PATCH",
+        &format!("/api/devices/{id}"),
+        Some(json!({ "name": "Work phone" })),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(renamed["data"]["name"], "Work phone");
     assert_eq!(renamed["data"]["status"], "pending");
@@ -515,10 +790,23 @@ async fn trusted_device_signs_in_as_its_owner_until_revoked() {
     let Some(env) = setup().await else { return };
     let (_owner, token) = sign_in(&env.pool).await;
     let c = seed(&env, &token).await;
-    let (_, reg, _) = call(&env, As::User(&token), "POST", "/api/devices", Some(json!({ "name": "Phone", "kind": "trusted" }))).await;
+    let (_, reg, _) = call(
+        &env,
+        As::User(&token),
+        "POST",
+        "/api/devices",
+        Some(json!({ "name": "Phone", "kind": "trusted" })),
+    )
+    .await;
     let device_id = id_of(&reg);
-    let (s, paired, set_cookie) =
-        call(&env, As::Nobody, "POST", "/api/devices/pair", Some(json!({ "code": code_of(&reg) }))).await;
+    let (s, paired, set_cookie) = call(
+        &env,
+        As::Nobody,
+        "POST",
+        "/api/devices/pair",
+        Some(json!({ "code": code_of(&reg) })),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{paired}");
     assert_eq!(paired["kind"], "trusted");
     assert!(set_cookie.unwrap().starts_with("refresh_token="));
@@ -526,25 +814,74 @@ async fn trusted_device_signs_in_as_its_owner_until_revoked() {
     let refresh = paired["refresh_token"].as_str().unwrap().to_string();
 
     // The device is its owner: private content included.
-    let (s, _, _) = call(&env, As::User(&device_token), "GET", &format!("/api/blocks/{}", c.diary), None).await;
+    let (s, _, _) = call(
+        &env,
+        As::User(&device_token),
+        "GET",
+        &format!("/api/blocks/{}", c.diary),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     // Refresh rotation keeps the device tag: a revoke still ends the new session.
-    let (s, rotated, _) = call(&env, As::Nobody, "POST", "/api/auth/refresh", Some(json!({ "refresh_token": refresh }))).await;
+    let (s, rotated, _) = call(
+        &env,
+        As::Nobody,
+        "POST",
+        "/api/auth/refresh",
+        Some(json!({ "refresh_token": refresh })),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     let rotated_token = rotated["access_token"].as_str().unwrap().to_string();
     let rotated_refresh = rotated["refresh_token"].as_str().unwrap().to_string();
 
-    let (s, _, _) = call(&env, As::User(&token), "DELETE", &format!("/api/devices/{device_id}"), None).await;
+    let (s, _, _) = call(
+        &env,
+        As::User(&token),
+        "DELETE",
+        &format!("/api/devices/{device_id}"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
-    let (s, _, _) = call(&env, As::User(&rotated_token), "GET", &format!("/api/blocks/{}", c.diary), None).await;
+    let (s, _, _) = call(
+        &env,
+        As::User(&rotated_token),
+        "GET",
+        &format!("/api/blocks/{}", c.diary),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
-    let (s, _, _) = call(&env, As::Nobody, "POST", "/api/auth/refresh", Some(json!({ "refresh_token": rotated_refresh }))).await;
+    let (s, _, _) = call(
+        &env,
+        As::Nobody,
+        "POST",
+        "/api/auth/refresh",
+        Some(json!({ "refresh_token": rotated_refresh })),
+    )
+    .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     // The token rotated a moment ago gets no grace once the device is revoked.
-    let (s, _, _) = call(&env, As::Nobody, "POST", "/api/auth/refresh", Some(json!({ "refresh_token": refresh }))).await;
+    let (s, _, _) = call(
+        &env,
+        As::Nobody,
+        "POST",
+        "/api/auth/refresh",
+        Some(json!({ "refresh_token": refresh })),
+    )
+    .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     // The owner's own session is untouched.
-    let (s, _, _) = call(&env, As::User(&token), "GET", &format!("/api/blocks/{}", c.diary), None).await;
+    let (s, _, _) = call(
+        &env,
+        As::User(&token),
+        "GET",
+        &format!("/api/blocks/{}", c.diary),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
 }
 
@@ -562,7 +899,9 @@ async fn device_subscription_filters_by_scope_and_ends_on_revoke() {
     )
     .await;
     let device_id = id_of(&reg);
-    let paired = device_service::pair(&env.pool, KEY, &code_of(&reg)).await.unwrap();
+    let paired = device_service::pair(&env.pool, KEY, &code_of(&reg))
+        .await
+        .unwrap();
     let raw = match paired {
         device_service::Paired::Restricted { raw_token, .. } => raw_token,
         _ => panic!("restricted expected"),
@@ -572,8 +911,8 @@ async fn device_subscription_filters_by_scope_and_ends_on_revoke() {
         .unwrap()
         .expect("device identity");
 
-    let request = async_graphql::Request::new("subscription { blockChanged { id } }")
-        .data(identity);
+    let request =
+        async_graphql::Request::new("subscription { blockChanged { id } }").data(identity);
     let mut stream = env.schema.execute_stream(request);
     let event = |id: Uuid| BlockChangeEvent {
         id: id.to_string(),
@@ -592,9 +931,14 @@ async fn device_subscription_filters_by_scope_and_ends_on_revoke() {
         .await
         .expect("an event")
         .expect("stream open");
-    assert_eq!(first.data.into_json().unwrap()["blockChanged"]["id"], c.milk.to_string());
+    assert_eq!(
+        first.data.into_json().unwrap()["blockChanged"]["id"],
+        c.milk.to_string()
+    );
 
-    device_service::revoke(&env.pool, owner, device_id).await.unwrap();
+    device_service::revoke(&env.pool, owner, device_id)
+        .await
+        .unwrap();
     env.events.send(event(c.milk)).unwrap();
     let next = tokio::time::timeout(std::time::Duration::from_secs(5), stream.next())
         .await
@@ -606,18 +950,42 @@ async fn device_subscription_filters_by_scope_and_ends_on_revoke() {
 fn device_routes_are_read_only_and_hide_administration() {
     use axum::http::Method;
     let id = Uuid::new_v4();
-    assert_eq!(device_route(&Method::GET, &format!("/api/blocks/{id}")), DeviceRoute::Read);
-    assert_eq!(device_route(&Method::GET, "/api/blocks/pages/tree"), DeviceRoute::Read);
-    assert_eq!(device_route(&Method::POST, "/api/graphql"), DeviceRoute::Read);
+    assert_eq!(
+        device_route(&Method::GET, &format!("/api/blocks/{id}")),
+        DeviceRoute::Read
+    );
+    assert_eq!(
+        device_route(&Method::GET, "/api/blocks/pages/tree"),
+        DeviceRoute::Read
+    );
+    assert_eq!(
+        device_route(&Method::POST, "/api/graphql"),
+        DeviceRoute::Read
+    );
     assert_eq!(
         device_route(&Method::POST, &format!("/api/blocks/{id}/entries")),
         DeviceRoute::Action("create_entry")
     );
-    assert_eq!(device_route(&Method::DELETE, &format!("/api/blocks/{id}")), DeviceRoute::ReadOnly);
-    assert_eq!(device_route(&Method::GET, &format!("/api/blocks/{id}/history/{id}")), DeviceRoute::Hidden);
-    assert_eq!(device_route(&Method::GET, "/api/some-future-admin-route"), DeviceRoute::Hidden);
-    assert_eq!(device_route(&Method::POST, "/api/files/upload"), DeviceRoute::Hidden);
-    assert_eq!(device_route(&Method::GET, "/api/collab/x"), DeviceRoute::Hidden);
+    assert_eq!(
+        device_route(&Method::DELETE, &format!("/api/blocks/{id}")),
+        DeviceRoute::ReadOnly
+    );
+    assert_eq!(
+        device_route(&Method::GET, &format!("/api/blocks/{id}/history/{id}")),
+        DeviceRoute::Hidden
+    );
+    assert_eq!(
+        device_route(&Method::GET, "/api/some-future-admin-route"),
+        DeviceRoute::Hidden
+    );
+    assert_eq!(
+        device_route(&Method::POST, "/api/files/upload"),
+        DeviceRoute::Hidden
+    );
+    assert_eq!(
+        device_route(&Method::GET, "/api/collab/x"),
+        DeviceRoute::Hidden
+    );
 }
 
 #[tokio::test]
@@ -630,13 +998,29 @@ async fn registering_pairing_and_revoking_a_device_are_journaled() {
         As::User(&token),
         "POST",
         "/api/devices",
-        Some(json!({ "name": "Hall wall", "kind": "restricted", "allowedDashboards": [c.kitchen] })),
+        Some(
+            json!({ "name": "Hall wall", "kind": "restricted", "allowedDashboards": [c.kitchen] }),
+        ),
     )
     .await;
     let id = id_of(&reg);
-    let (s, _, _) = call(&env, As::Nobody, "POST", "/api/devices/pair", Some(json!({ "code": code_of(&reg) }))).await;
+    let (s, _, _) = call(
+        &env,
+        As::Nobody,
+        "POST",
+        "/api/devices/pair",
+        Some(json!({ "code": code_of(&reg) })),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
-    let (s, _, _) = call(&env, As::User(&token), "DELETE", &format!("/api/devices/{id}"), None).await;
+    let (s, _, _) = call(
+        &env,
+        As::User(&token),
+        "DELETE",
+        &format!("/api/devices/{id}"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
     let rows: Vec<(String, String, Option<Uuid>)> = sqlx::query_as(
         "SELECT event, actor_type, actor_id FROM audit_events WHERE object_id = $1 ORDER BY id",
@@ -648,16 +1032,26 @@ async fn registering_pairing_and_revoking_a_device_are_journaled() {
     assert_eq!(
         rows,
         vec![
-            ("device_registered".to_string(), "user".to_string(), Some(owner)),
+            (
+                "device_registered".to_string(),
+                "user".to_string(),
+                Some(owner)
+            ),
             ("device_paired".to_string(), "device".to_string(), Some(id)),
-            ("device_revoked".to_string(), "user".to_string(), Some(owner)),
+            (
+                "device_revoked".to_string(),
+                "user".to_string(),
+                Some(owner)
+            ),
         ]
     );
     // The pairing code never lands in the journal.
-    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM audit_events WHERE details::text LIKE '%' || $1 || '%'")
-        .bind(code_of(&reg))
-        .fetch_one(&env.pool)
-        .await
-        .unwrap();
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM audit_events WHERE details::text LIKE '%' || $1 || '%'",
+    )
+    .bind(code_of(&reg))
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
     assert_eq!(n, 0);
 }

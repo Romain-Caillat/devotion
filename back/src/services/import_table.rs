@@ -89,13 +89,23 @@ pub fn parse_csv(bytes: &[u8]) -> Result<Table, Refusal> {
         .from_reader(text.as_bytes());
     let mut records = reader.records();
     let headers: Vec<String> = match records.next() {
-        Some(r) => r.map_err(unreadable_csv)?.iter().map(|h| h.trim().to_string()).collect(),
+        Some(r) => r
+            .map_err(unreadable_csv)?
+            .iter()
+            .map(|h| h.trim().to_string())
+            .collect(),
         None => return Err(Refusal::new("IMPORT_CSV_EMPTY", "the file is empty")),
     };
     if headers.iter().all(String::is_empty) {
-        return Err(Refusal::new("IMPORT_CSV_NO_HEADERS", "the first line holds no column names"));
+        return Err(Refusal::new(
+            "IMPORT_CSV_NO_HEADERS",
+            "the first line holds no column names",
+        ));
     }
-    let mut table = Table { headers, ..Table::default() };
+    let mut table = Table {
+        headers,
+        ..Table::default()
+    };
     for record in records {
         let record = record.map_err(unreadable_csv)?;
         if record.iter().all(|c| c.trim().is_empty()) {
@@ -114,8 +124,15 @@ pub fn parse_csv(bytes: &[u8]) -> Result<Table, Refusal> {
 
 /// Guess a column's type from its values. `is_file` says whether a
 /// cell points at a file shipped in the same archive.
-pub fn infer<'a>(values: impl IntoIterator<Item = &'a str>, is_file: impl Fn(&str) -> bool) -> ColumnType {
-    let values: Vec<&str> = values.into_iter().map(str::trim).filter(|v| !v.is_empty()).collect();
+pub fn infer<'a>(
+    values: impl IntoIterator<Item = &'a str>,
+    is_file: impl Fn(&str) -> bool,
+) -> ColumnType {
+    let values: Vec<&str> = values
+        .into_iter()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .collect();
     if values.is_empty() {
         return ColumnType::Text;
     }
@@ -131,12 +148,18 @@ pub fn infer<'a>(values: impl IntoIterator<Item = &'a str>, is_file: impl Fn(&st
     if values.iter().all(|v| is_file(v)) {
         return ColumnType::File;
     }
-    let fits_options =
-        |items: &[String]| items.iter().all(|i| i.chars().count() <= MAX_OPTION_NAME_CHARS);
+    let fits_options = |items: &[String]| {
+        items
+            .iter()
+            .all(|i| i.chars().count() <= MAX_OPTION_NAME_CHARS)
+    };
     if values.iter().any(|v| v.contains(',')) {
         let items: Vec<String> = values.iter().flat_map(|v| split_multi(v)).collect();
         let distinct: HashSet<&String> = items.iter().collect();
-        if fits_options(&items) && distinct.len() <= MAX_SELECT_OPTIONS && distinct.len() < items.len() {
+        if fits_options(&items)
+            && distinct.len() <= MAX_SELECT_OPTIONS
+            && distinct.len() < items.len()
+        {
             return ColumnType::MultiSelect;
         }
         return ColumnType::Text;
@@ -144,7 +167,10 @@ pub fn infer<'a>(values: impl IntoIterator<Item = &'a str>, is_file: impl Fn(&st
     let items: Vec<String> = values.iter().map(|v| v.to_string()).collect();
     let distinct: HashSet<&String> = items.iter().collect();
     // A label column repeats: at most one distinct value per two cells.
-    if fits_options(&items) && distinct.len() <= MAX_SELECT_OPTIONS && distinct.len() * 2 <= items.len() {
+    if fits_options(&items)
+        && distinct.len() <= MAX_SELECT_OPTIONS
+        && distinct.len() * 2 <= items.len()
+    {
         return ColumnType::Select;
     }
     ColumnType::Text
@@ -165,19 +191,31 @@ pub fn convert(ty: ColumnType, raw: &str) -> Result<Option<Value>, Refusal> {
     match ty {
         ColumnType::Text | ColumnType::Select => Ok(Some(json!(raw))),
         ColumnType::Number => parse_number(raw).map(Some).ok_or_else(|| {
-            Refusal::new("IMPORT_CELL_NOT_A_NUMBER", format!("'{raw}' is not a number")).with("value", raw)
+            Refusal::new(
+                "IMPORT_CELL_NOT_A_NUMBER",
+                format!("'{raw}' is not a number"),
+            )
+            .with("value", raw)
         }),
         ColumnType::Date => parse_date(raw).map(|d| Some(json!(d))).ok_or_else(|| {
-            Refusal::new("IMPORT_CELL_NOT_A_DATE", format!("'{raw}' is not a date")).with("value", raw)
+            Refusal::new("IMPORT_CELL_NOT_A_DATE", format!("'{raw}' is not a date"))
+                .with("value", raw)
         }),
         ColumnType::Boolean => parse_bool(raw).map(|b| Some(json!(b))).ok_or_else(|| {
-            Refusal::new("IMPORT_CELL_NOT_A_BOOLEAN", format!("'{raw}' is not yes or no")).with("value", raw)
+            Refusal::new(
+                "IMPORT_CELL_NOT_A_BOOLEAN",
+                format!("'{raw}' is not yes or no"),
+            )
+            .with("value", raw)
         }),
         ColumnType::MultiSelect => {
             let items = split_multi(raw);
             Ok((!items.is_empty()).then(|| json!(items)))
         }
-        ColumnType::File => Err(Refusal::new("IMPORT_CELL_INVALID", "file cells are resolved by the import")),
+        ColumnType::File => Err(Refusal::new(
+            "IMPORT_CELL_INVALID",
+            "file cells are resolved by the import",
+        )),
     }
 }
 
@@ -230,7 +268,10 @@ pub fn parse_number(raw: &str) -> Option<Value> {
     if s.is_empty() || !s.chars().any(|c| c.is_ascii_digit()) {
         return None;
     }
-    if !s.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+')) {
+    if !s
+        .chars()
+        .all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+'))
+    {
         return None;
     }
     let normalized = match (s.rfind('.'), s.rfind(',')) {
@@ -250,13 +291,45 @@ pub fn parse_number(raw: &str) -> Option<Value> {
 }
 
 const MONTHS: &[(&str, u32)] = &[
-    ("january", 1), ("february", 2), ("march", 3), ("april", 4), ("may", 5), ("june", 6),
-    ("july", 7), ("august", 8), ("september", 9), ("october", 10), ("november", 11), ("december", 12),
-    ("jan", 1), ("feb", 2), ("mar", 3), ("apr", 4), ("jun", 6), ("jul", 7), ("aug", 8),
-    ("sep", 9), ("sept", 9), ("oct", 10), ("nov", 11), ("dec", 12),
-    ("janvier", 1), ("février", 2), ("fevrier", 2), ("mars", 3), ("avril", 4), ("mai", 5),
-    ("juin", 6), ("juillet", 7), ("août", 8), ("aout", 8), ("septembre", 9), ("octobre", 10),
-    ("novembre", 11), ("décembre", 12), ("decembre", 12),
+    ("january", 1),
+    ("february", 2),
+    ("march", 3),
+    ("april", 4),
+    ("may", 5),
+    ("june", 6),
+    ("july", 7),
+    ("august", 8),
+    ("september", 9),
+    ("october", 10),
+    ("november", 11),
+    ("december", 12),
+    ("jan", 1),
+    ("feb", 2),
+    ("mar", 3),
+    ("apr", 4),
+    ("jun", 6),
+    ("jul", 7),
+    ("aug", 8),
+    ("sep", 9),
+    ("sept", 9),
+    ("oct", 10),
+    ("nov", 11),
+    ("dec", 12),
+    ("janvier", 1),
+    ("février", 2),
+    ("fevrier", 2),
+    ("mars", 3),
+    ("avril", 4),
+    ("mai", 5),
+    ("juin", 6),
+    ("juillet", 7),
+    ("août", 8),
+    ("aout", 8),
+    ("septembre", 9),
+    ("octobre", 10),
+    ("novembre", 11),
+    ("décembre", 12),
+    ("decembre", 12),
 ];
 
 fn month(name: &str) -> Option<u32> {
@@ -275,10 +348,24 @@ pub fn parse_date(raw: &str) -> Option<String> {
         return None;
     }
     if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
-        return Some(dt.with_timezone(&chrono::Utc).to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+        return Some(
+            dt.with_timezone(&chrono::Utc)
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        );
     }
-    let out = |d: NaiveDateTime| Some(d.and_utc().to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
-    for fmt in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%d/%m/%Y %H:%M"] {
+    let out = |d: NaiveDateTime| {
+        Some(
+            d.and_utc()
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        )
+    };
+    for fmt in [
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+        "%d/%m/%Y %H:%M",
+    ] {
         if let Ok(d) = NaiveDateTime::parse_from_str(s, fmt) {
             return out(d);
         }
@@ -293,15 +380,24 @@ pub fn parse_date(raw: &str) -> Option<String> {
     let cleaned = s.replace(',', " ");
     let words: Vec<&str> = cleaned.split_whitespace().collect();
     let (y, m, d, rest) = match words.as_slice() {
-        [mo, d, y, rest @ ..] if month(mo).is_some() => (y.parse().ok()?, month(mo)?, d.parse().ok()?, rest),
-        [d, mo, y, rest @ ..] if month(mo).is_some() => (y.parse().ok()?, month(mo)?, d.trim_end_matches('.').parse().ok()?, rest),
+        [mo, d, y, rest @ ..] if month(mo).is_some() => {
+            (y.parse().ok()?, month(mo)?, d.parse().ok()?, rest)
+        }
+        [d, mo, y, rest @ ..] if month(mo).is_some() => (
+            y.parse().ok()?,
+            month(mo)?,
+            d.trim_end_matches('.').parse().ok()?,
+            rest,
+        ),
         _ => return None,
     };
     let date = NaiveDate::from_ymd_opt(y, m, d)?;
     let time = match rest {
         [] => NaiveTime::MIN,
         [t] => NaiveTime::parse_from_str(t, "%H:%M").ok()?,
-        [t, ampm] => NaiveTime::parse_from_str(&format!("{t} {}", ampm.to_uppercase()), "%I:%M %p").ok()?,
+        [t, ampm] => {
+            NaiveTime::parse_from_str(&format!("{t} {}", ampm.to_uppercase()), "%I:%M %p").ok()?
+        }
         _ => return None,
     };
     out(date.and_time(time))
@@ -313,19 +409,27 @@ mod tests {
 
     #[test]
     fn csv_with_bom_quotes_newlines_and_ragged_rows_parses() {
-        let t = parse_csv(b"\xEF\xBB\xBFName,Notes,Tags\n\"Buy, milk\",\"two\nlines\",a\nShort\n\n").unwrap();
+        let t =
+            parse_csv(b"\xEF\xBB\xBFName,Notes,Tags\n\"Buy, milk\",\"two\nlines\",a\nShort\n\n")
+                .unwrap();
         assert_eq!(t.headers, vec!["Name", "Notes", "Tags"]);
-        assert_eq!(t.rows, vec![
-            vec!["Buy, milk".to_string(), "two\nlines".into(), "a".into()],
-            vec!["Short".to_string(), String::new(), String::new()],
-        ]);
+        assert_eq!(
+            t.rows,
+            vec![
+                vec!["Buy, milk".to_string(), "two\nlines".into(), "a".into()],
+                vec!["Short".to_string(), String::new(), String::new()],
+            ]
+        );
     }
 
     #[test]
     fn semicolon_csv_from_a_french_spreadsheet_parses() {
         let t = parse_csv("Libellé;Montant\nCourses;12,50\n".as_bytes()).unwrap();
         assert_eq!(t.rows[0], vec!["Courses".to_string(), "12,50".into()]);
-        assert_eq!(convert(ColumnType::Number, "12,50").unwrap(), Some(json!(12.5)));
+        assert_eq!(
+            convert(ColumnType::Number, "12,50").unwrap(),
+            Some(json!(12.5))
+        );
     }
 
     #[test]
@@ -333,21 +437,54 @@ mod tests {
         let never = |_: &str| false;
         assert_eq!(infer(["Yes", "No", "No"], never), ColumnType::Boolean);
         assert_eq!(infer(["12", "3.5", "", "-4"], never), ColumnType::Number);
-        assert_eq!(infer(["September 25, 2026", "October 1, 2026 10:30 AM"], never), ColumnType::Date);
-        assert_eq!(infer(["Done", "Todo", "Done", "Done"], never), ColumnType::Select);
-        assert_eq!(infer(["home, urgent", "home", "work, home"], never), ColumnType::MultiSelect);
-        assert_eq!(infer(["A long note", "Another one"], never), ColumnType::Text);
-        assert_eq!(infer(["Tasks/receipt.pdf"], |v: &str| v.ends_with(".pdf")), ColumnType::File);
+        assert_eq!(
+            infer(["September 25, 2026", "October 1, 2026 10:30 AM"], never),
+            ColumnType::Date
+        );
+        assert_eq!(
+            infer(["Done", "Todo", "Done", "Done"], never),
+            ColumnType::Select
+        );
+        assert_eq!(
+            infer(["home, urgent", "home", "work, home"], never),
+            ColumnType::MultiSelect
+        );
+        assert_eq!(
+            infer(["A long note", "Another one"], never),
+            ColumnType::Text
+        );
+        assert_eq!(
+            infer(["Tasks/receipt.pdf"], |v: &str| v.ends_with(".pdf")),
+            ColumnType::File
+        );
     }
 
     #[test]
     fn dates_become_utc_rfc3339() {
-        assert_eq!(parse_date("2026-09-25").as_deref(), Some("2026-09-25T00:00:00Z"));
-        assert_eq!(parse_date("25/09/2026").as_deref(), Some("2026-09-25T00:00:00Z"));
-        assert_eq!(parse_date("September 25, 2026 → September 27, 2026").as_deref(), Some("2026-09-25T00:00:00Z"));
-        assert_eq!(parse_date("Sep 25, 2026 2:30 PM").as_deref(), Some("2026-09-25T14:30:00Z"));
-        assert_eq!(parse_date("25 septembre 2026").as_deref(), Some("2026-09-25T00:00:00Z"));
-        assert_eq!(parse_date("2026-09-25T10:00:00+02:00").as_deref(), Some("2026-09-25T08:00:00Z"));
+        assert_eq!(
+            parse_date("2026-09-25").as_deref(),
+            Some("2026-09-25T00:00:00Z")
+        );
+        assert_eq!(
+            parse_date("25/09/2026").as_deref(),
+            Some("2026-09-25T00:00:00Z")
+        );
+        assert_eq!(
+            parse_date("September 25, 2026 → September 27, 2026").as_deref(),
+            Some("2026-09-25T00:00:00Z")
+        );
+        assert_eq!(
+            parse_date("Sep 25, 2026 2:30 PM").as_deref(),
+            Some("2026-09-25T14:30:00Z")
+        );
+        assert_eq!(
+            parse_date("25 septembre 2026").as_deref(),
+            Some("2026-09-25T00:00:00Z")
+        );
+        assert_eq!(
+            parse_date("2026-09-25T10:00:00+02:00").as_deref(),
+            Some("2026-09-25T08:00:00Z")
+        );
         assert_eq!(parse_date("next week"), None);
     }
 
@@ -364,13 +501,19 @@ mod tests {
     #[test]
     fn a_cell_that_does_not_fit_its_column_says_why() {
         let err = convert(ColumnType::Number, "twelve").unwrap_err();
-        assert_eq!((err.code, err.params["value"].as_str()), ("IMPORT_CELL_NOT_A_NUMBER", Some("twelve")));
+        assert_eq!(
+            (err.code, err.params["value"].as_str()),
+            ("IMPORT_CELL_NOT_A_NUMBER", Some("twelve"))
+        );
         assert_eq!(convert(ColumnType::Number, "  ").unwrap(), None);
     }
 
     #[test]
     fn select_options_are_declared_only_when_they_fit() {
-        assert_eq!(select_options(["Done", "done", "Todo"]), Some(vec!["Done".into(), "Todo".into()]));
+        assert_eq!(
+            select_options(["Done", "done", "Todo"]),
+            Some(vec!["Done".into(), "Todo".into()])
+        );
         let many: Vec<String> = (0..60).map(|i| format!("v{i}")).collect();
         assert_eq!(select_options(many.iter().map(String::as_str)), None);
     }

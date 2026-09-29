@@ -53,7 +53,12 @@ fn clock_of(body: ClockBody) -> Result<RunClock, AppError> {
         .map(|n| DateTime::parse_from_rfc3339(&n))
         .transpose()
         .map_err(|_| AppError::ValidationError("clock.now must be an RFC 3339 time".into()))?;
-    Ok(RunClock { today, now, today_text: body.today_text, now_text: body.now_text })
+    Ok(RunClock {
+        today,
+        now,
+        today_text: body.today_text,
+        now_text: body.now_text,
+    })
 }
 
 pub async fn run(
@@ -72,7 +77,12 @@ pub async fn run(
     let clock = clock_of(body.clock)?;
     let report = action_service::run(
         &pool,
-        RunScope { graph: &access.graph, caller: &access.caller, host_id, label: &label },
+        RunScope {
+            graph: &access.graph,
+            caller: &access.caller,
+            host_id,
+            label: &label,
+        },
         &body.actions,
         clock,
     )

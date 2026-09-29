@@ -23,7 +23,10 @@ pub async fn find(
     .bind(keys)
     .fetch_all(pool)
     .await?;
-    Ok(rows.into_iter().map(|(k, kind, id)| (k, (kind, id))).collect())
+    Ok(rows
+        .into_iter()
+        .map(|(k, kind, id)| (k, (kind, id)))
+        .collect())
 }
 
 pub async fn upsert(

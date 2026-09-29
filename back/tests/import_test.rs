@@ -26,15 +26,15 @@ use devotion_back::services::import_service::{self, ImportOptions, ImportReport}
 use devotion_back::services::import_source::TempFile;
 use devotion_back::services::permission_service::{PermissionGraph, Relation};
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89";
+const PNG: &[u8] =
+    b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89";
 
 async fn fresh_user(pool: &PgPool) -> Uuid {
-    let (id,): (Uuid,) =
-        sqlx::query_as("INSERT INTO users (email) VALUES ($1) RETURNING id")
-            .bind(format!("import-{}@example.test", Uuid::new_v4()))
-            .fetch_one(pool)
-            .await
-            .expect("insert user");
+    let (id,): (Uuid,) = sqlx::query_as("INSERT INTO users (email) VALUES ($1) RETURNING id")
+        .bind(format!("import-{}@example.test", Uuid::new_v4()))
+        .fetch_one(pool)
+        .await
+        .expect("insert user");
     id
 }
 
@@ -47,7 +47,8 @@ fn zip_of(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
     {
         let mut w = zip::ZipWriter::new(&mut buf);
         for (name, bytes) in entries {
-            w.start_file(name.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+            w.start_file(name.as_str(), zip::write::SimpleFileOptions::default())
+                .unwrap();
             w.write_all(bytes).unwrap();
         }
         w.finish().unwrap();
@@ -70,10 +71,13 @@ async fn import(
     options: ImportOptions,
 ) -> ImportReport {
     let file = staged(bytes);
-    let (source, plan) = import_service::open(&file, name.to_string(), &std::env::temp_dir(), options)
+    let (source, plan) =
+        import_service::open(&file, name.to_string(), &std::env::temp_dir(), options)
+            .await
+            .expect("open");
+    import_service::run(pool, graph, user, source, &plan)
         .await
-        .expect("open");
-    import_service::run(pool, graph, user, source, &plan).await.expect("run")
+        .expect("run")
 }
 
 async fn block(pool: &PgPool, id: Uuid) -> (String, Option<Uuid>, Value) {
@@ -140,7 +144,9 @@ fn estimate_as_number(key: &str) -> ImportOptions {
 
 #[tokio::test]
 async fn a_notion_export_arrives_navigable_owned_and_with_usable_databases() {
-    let Some(pool) = connect_pool("import").await else { return };
+    let Some(pool) = connect_pool("import").await else {
+        return;
+    };
     let me = fresh_user(&pool).await;
     let stranger = fresh_user(&pool).await;
     let graph = PermissionGraph::empty();
@@ -148,34 +154,61 @@ async fn a_notion_export_arrives_navigable_owned_and_with_usable_databases() {
 
     // The preview names the database and guesses its columns.
     let file = staged(&export);
-    let (_s, plan) = import_service::open(&file, "export.zip".into(), &std::env::temp_dir(), ImportOptions::default())
+    let (_s, plan) = import_service::open(
+        &file,
+        "export.zip".into(),
+        &std::env::temp_dir(),
+        ImportOptions::default(),
+    )
+    .await
+    .unwrap();
+    let preview = import_service::preview(&pool, &graph, me, &plan)
         .await
         .unwrap();
-    let preview = import_service::preview(&pool, &graph, me, &plan).await.unwrap();
     assert_eq!(preview.format, "notion");
     assert_eq!(preview.pages, 2);
-    assert_eq!(preview.databases.len(), 1, "X.csv and X_all.csv are one database");
+    assert_eq!(
+        preview.databases.len(),
+        1,
+        "X.csv and X_all.csv are one database"
+    );
     let db = &preview.databases[0];
     assert_eq!(db.rows, 4);
     let types: Vec<&str> = db.columns.iter().map(|c| c.column_type.as_str()).collect();
-    assert_eq!(types, vec!["text", "select", "date", "boolean", "text", "multi-select"]);
+    assert_eq!(
+        types,
+        vec!["text", "select", "date", "boolean", "text", "multi-select"]
+    );
     let key = db.key.clone();
 
     // The user turns Estimate into a number, although one cell is not.
-    let report = import(&pool, &graph, me, "export.zip", &export, estimate_as_number(&key)).await;
+    let report = import(
+        &pool,
+        &graph,
+        me,
+        "export.zip",
+        &export,
+        estimate_as_number(&key),
+    )
+    .await;
     assert_eq!(report.created.pages, 2);
     assert_eq!(report.created.databases, 1);
     assert_eq!(report.created.entries, 4);
     assert_eq!(report.created.files, 1);
     assert!(
         // Reported by code, with what the screen needs to say it.
-        report.problems.iter().any(|p| p.code == "IMPORT_CELL_NOT_A_NUMBER"
-            && p.params["column"] == "Estimate"
-            && p.params["value"] == "soon"),
+        report
+            .problems
+            .iter()
+            .any(|p| p.code == "IMPORT_CELL_NOT_A_NUMBER"
+                && p.params["column"] == "Estimate"
+                && p.params["value"] == "soon"),
         "the bad cell is reported: {:?}",
         report.problems
     );
-    let [home] = report.roots.as_slice() else { panic!("one root: {:?}", report.roots) };
+    let [home] = report.roots.as_slice() else {
+        panic!("one root: {:?}", report.roots)
+    };
     let home = *home;
 
     // Owned by the importer, invisible to anyone else.
@@ -210,8 +243,19 @@ async fn a_notion_export_arrives_navigable_owned_and_with_usable_databases() {
     // Links between pages point at the imported page; web links stay.
     let (_, _, notes_props) = block(&pool, *notes).await;
     let line = &notes_props["content"][0]["children"];
-    assert!(line.as_array().unwrap().iter().any(|n| n["url"] == format!("/page/{home}")), "{line}");
-    assert!(line.as_array().unwrap().iter().any(|n| n["url"] == "https://example.com"));
+    assert!(
+        line.as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["url"] == format!("/page/{home}")),
+        "{line}"
+    );
+    assert!(
+        line.as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["url"] == "https://example.com")
+    );
 
     // The database: typed columns, typed cells, entry bodies.
     let (_, _, db_props) = block(&pool, *tasks).await;
@@ -219,7 +263,12 @@ async fn a_notion_export_arrives_navigable_owned_and_with_usable_databases() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|p| (p["name"].as_str().unwrap().to_string(), p["type"].as_str().unwrap().to_string()))
+        .map(|p| {
+            (
+                p["name"].as_str().unwrap().to_string(),
+                p["type"].as_str().unwrap().to_string(),
+            )
+        })
         .collect();
     assert_eq!(
         schema,
@@ -241,15 +290,29 @@ async fn a_notion_export_arrives_navigable_owned_and_with_usable_databases() {
     assert_eq!(milk_props["values"]["Tags"], json!(["home", "urgent"]));
     let body = serde_json::to_string(&milk_props["content"]).unwrap();
     assert!(body.contains("From the corner shop."), "{body}");
-    assert!(!body.contains("Status: Todo"), "property lines are cells, not body text: {body}");
+    assert!(
+        !body.contains("Status: Todo"),
+        "property lines are cells, not body text: {body}"
+    );
     let (_, _, rent) = titled(&entries, "Pay rent");
     assert_eq!(rent["values"]["Done"], true);
-    assert!(rent["values"].get("Estimate").is_none(), "the bad cell is empty, the row kept");
+    assert!(
+        rent["values"].get("Estimate").is_none(),
+        "the bad cell is empty, the row kept"
+    );
     // Entries inherit ownership from their database.
     assert!(graph.can_access(me, *milk, Relation::Owner).await);
 
     // Replay: nothing new, nothing uploaded again.
-    let again = import(&pool, &graph, me, "export.zip", &export, estimate_as_number(&key)).await;
+    let again = import(
+        &pool,
+        &graph,
+        me,
+        "export.zip",
+        &export,
+        estimate_as_number(&key),
+    )
+    .await;
     assert_eq!(again.created, Default::default(), "{:?}", again.problems);
     assert_eq!(again.already_imported, 2 + 1 + 4);
     assert_eq!(again.roots, vec![home]);
@@ -257,7 +320,15 @@ async fn a_notion_export_arrives_navigable_owned_and_with_usable_databases() {
 
     // Someone else importing the same export gets their own copy and
     // learns nothing about the first import.
-    let theirs = import(&pool, &graph, stranger, "export.zip", &export, ImportOptions::default()).await;
+    let theirs = import(
+        &pool,
+        &graph,
+        stranger,
+        "export.zip",
+        &export,
+        ImportOptions::default(),
+    )
+    .await;
     assert_eq!(theirs.already_imported, 0);
     assert_eq!(theirs.created.pages, 2);
     assert_ne!(theirs.roots, vec![home]);
@@ -265,33 +336,84 @@ async fn a_notion_export_arrives_navigable_owned_and_with_usable_databases() {
 
 #[tokio::test]
 async fn a_trashed_import_is_left_in_the_trash_and_a_deleted_one_comes_back() {
-    let Some(pool) = connect_pool("import").await else { return };
+    let Some(pool) = connect_pool("import").await else {
+        return;
+    };
     let me = fresh_user(&pool).await;
     let graph = PermissionGraph::empty();
     let id = hex_id();
-    let export = zip_of(&[(format!("Journal {id}.md"), b"# Journal\n\nDay one.\n".to_vec())]);
+    let export = zip_of(&[(
+        format!("Journal {id}.md"),
+        b"# Journal\n\nDay one.\n".to_vec(),
+    )]);
 
-    let first = import(&pool, &graph, me, "journal.zip", &export, ImportOptions::default()).await;
+    let first = import(
+        &pool,
+        &graph,
+        me,
+        "journal.zip",
+        &export,
+        ImportOptions::default(),
+    )
+    .await;
     let journal = first.roots[0];
-    sqlx::query("UPDATE blocks SET alive = false WHERE id = $1").bind(journal).execute(&pool).await.unwrap();
-    let again = import(&pool, &graph, me, "journal.zip", &export, ImportOptions::default()).await;
+    sqlx::query("UPDATE blocks SET alive = false WHERE id = $1")
+        .bind(journal)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let again = import(
+        &pool,
+        &graph,
+        me,
+        "journal.zip",
+        &export,
+        ImportOptions::default(),
+    )
+    .await;
     assert_eq!(again.created.pages, 0, "no duplicate of a trashed page");
-    assert!(again.problems.iter().any(|p| p.code == "IMPORT_IN_TRASH"), "{:?}", again.problems);
+    assert!(
+        again.problems.iter().any(|p| p.code == "IMPORT_IN_TRASH"),
+        "{:?}",
+        again.problems
+    );
 
-    sqlx::query("DELETE FROM blocks WHERE id = $1").bind(journal).execute(&pool).await.unwrap();
-    let back = import(&pool, &graph, me, "journal.zip", &export, ImportOptions::default()).await;
+    sqlx::query("DELETE FROM blocks WHERE id = $1")
+        .bind(journal)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let back = import(
+        &pool,
+        &graph,
+        me,
+        "journal.zip",
+        &export,
+        ImportOptions::default(),
+    )
+    .await;
     assert_eq!(back.created.pages, 1, "deleted for good: imported again");
 }
 
 #[tokio::test]
 async fn a_plain_csv_becomes_a_database_and_a_replay_adds_only_new_rows() {
-    let Some(pool) = connect_pool("import").await else { return };
+    let Some(pool) = connect_pool("import").await else {
+        return;
+    };
     let me = fresh_user(&pool).await;
     let graph = PermissionGraph::empty();
     let name = format!("budget-{}.csv", Uuid::new_v4());
     let csv = "Libellé;Montant;Payé\nCourses;12,50;oui\nLoyer;900;non\n";
 
-    let report = import(&pool, &graph, me, &name, csv.as_bytes(), ImportOptions::default()).await;
+    let report = import(
+        &pool,
+        &graph,
+        me,
+        &name,
+        csv.as_bytes(),
+        ImportOptions::default(),
+    )
+    .await;
     assert_eq!(report.created.databases, 1);
     assert_eq!(report.created.entries, 2);
     let db = report.roots[0];
@@ -304,7 +426,15 @@ async fn a_plain_csv_becomes_a_database_and_a_replay_adds_only_new_rows() {
     assert_eq!(courses["values"]["Payé"], true);
 
     let more = format!("{csv}Assurance;30;non\n");
-    let again = import(&pool, &graph, me, &name, more.as_bytes(), ImportOptions::default()).await;
+    let again = import(
+        &pool,
+        &graph,
+        me,
+        &name,
+        more.as_bytes(),
+        ImportOptions::default(),
+    )
+    .await;
     assert_eq!(again.created.entries, 1, "{:?}", again.problems);
     assert_eq!(again.created.databases, 0);
     assert_eq!(children(&pool, db).await.len(), 3);
@@ -312,35 +442,67 @@ async fn a_plain_csv_becomes_a_database_and_a_replay_adds_only_new_rows() {
 
 #[tokio::test]
 async fn a_zip_of_notes_keeps_its_folders_and_attaches_unlinked_files() {
-    let Some(pool) = connect_pool("import").await else { return };
+    let Some(pool) = connect_pool("import").await else {
+        return;
+    };
     let me = fresh_user(&pool).await;
     let graph = PermissionGraph::empty();
     let folder = format!("vault-{}", Uuid::new_v4());
     let export = zip_of(&[
-        (format!("{folder}/Recipes/Pancakes.md"), b"Flour, eggs, milk.\n".to_vec()),
+        (
+            format!("{folder}/Recipes/Pancakes.md"),
+            b"Flour, eggs, milk.\n".to_vec(),
+        ),
         (format!("{folder}/Recipes/pancakes.png"), PNG.to_vec()),
-        (format!("{folder}/Ideas.md"), b"# Ideas\n\n- one\n- two\n".to_vec()),
-        (format!("{folder}/tool.svg"), b"<svg onload=alert(1)></svg>".to_vec()),
+        (
+            format!("{folder}/Ideas.md"),
+            b"# Ideas\n\n- one\n- two\n".to_vec(),
+        ),
+        (
+            format!("{folder}/tool.svg"),
+            b"<svg onload=alert(1)></svg>".to_vec(),
+        ),
     ]);
-    let report = import(&pool, &graph, me, "vault.zip", &export, ImportOptions::default()).await;
+    let report = import(
+        &pool,
+        &graph,
+        me,
+        "vault.zip",
+        &export,
+        ImportOptions::default(),
+    )
+    .await;
     // The zipped folder itself is not a page: its content is.
     assert_eq!(report.roots.len(), 2, "{:?}", report.problems);
     let mut by_title = std::collections::HashMap::new();
     for r in &report.roots {
-        by_title.insert(block(&pool, *r).await.2["title"].as_str().unwrap().to_string(), *r);
+        by_title.insert(
+            block(&pool, *r).await.2["title"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+            *r,
+        );
     }
     let recipes = by_title["Recipes"];
     assert!(by_title.contains_key("Ideas"));
     let kids = children(&pool, recipes).await;
     let (_, _, pancakes) = titled(&kids, "Pancakes");
     // A page without a title line keeps its text.
-    assert_eq!(pancakes["content"][0]["children"][0]["text"], "Flour, eggs, milk.");
+    assert_eq!(
+        pancakes["content"][0]["children"][0]["text"],
+        "Flour, eggs, milk."
+    );
     // The folder's image nothing links to is attached to the folder's
     // page rather than lost.
     let (_, _, recipes_props) = block(&pool, recipes).await;
     assert_eq!(recipes_props["content"][0]["type"], "img");
     // Outside any page, the SVG is reported, never stored.
-    assert!(report.problems.iter().any(|p| p.path.ends_with("tool.svg")), "{:?}", report.problems);
+    assert!(
+        report.problems.iter().any(|p| p.path.ends_with("tool.svg")),
+        "{:?}",
+        report.problems
+    );
 }
 
 // ---------------------------------------------------------------------
@@ -349,7 +511,10 @@ async fn a_zip_of_notes_keeps_its_folders_and_attaches_unlinked_files() {
 
 fn router(pool: PgPool, identity: CallerIdentity) -> Router {
     let app = Router::new()
-        .route("/api/import/preview", post(devotion_back::api::rest::import::preview))
+        .route(
+            "/api/import/preview",
+            post(devotion_back::api::rest::import::preview),
+        )
         .route("/api/import", post(devotion_back::api::rest::import::run))
         .with_state(pool.clone());
     common::as_test_user(app, pool).layer(axum::middleware::from_fn(
@@ -367,7 +532,12 @@ fn multipart(file_name: &str, bytes: &[u8], options: Option<Value>) -> Request<B
     let boundary = "----devotion-import-test";
     let mut body = Vec::new();
     if let Some(o) = options {
-        body.extend(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"options\"\r\n\r\n{o}\r\n").as_bytes());
+        body.extend(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"options\"\r\n\r\n{o}\r\n"
+            )
+            .as_bytes(),
+        );
     }
     body.extend(
         format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\nContent-Type: application/octet-stream\r\n\r\n")
@@ -376,48 +546,76 @@ fn multipart(file_name: &str, bytes: &[u8], options: Option<Value>) -> Request<B
     body.extend(bytes);
     body.extend(format!("\r\n--{boundary}--\r\n").as_bytes());
     Request::post("/api/import")
-        .header(header::CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}"))
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
         .body(Body::from(body))
         .unwrap()
 }
 
 #[tokio::test]
 async fn routes_import_for_a_user_and_refuse_a_share_link() {
-    let Some(pool) = connect_pool("import").await else { return };
+    let Some(pool) = connect_pool("import").await else {
+        return;
+    };
     let me = fresh_user(&pool).await;
     let name = format!("list-{}.csv", Uuid::new_v4());
     let csv = b"Name,Count\nA,1\nB,x\n";
 
     let mut req = multipart(&name, csv, None);
     *req.uri_mut() = "/api/import/preview".parse().unwrap();
-    let res = router(pool.clone(), common::user_identity(me)).oneshot(req).await.unwrap();
+    let res = router(pool.clone(), common::user_identity(me))
+        .oneshot(req)
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     let preview = common::read_json(res).await;
     let db = &preview["data"]["databases"][0];
-    assert_eq!(db["columns"][1]["type"], "text", "one non-number: guessed text");
+    assert_eq!(
+        db["columns"][1]["type"], "text",
+        "one non-number: guessed text"
+    );
     let key = db["key"].as_str().unwrap().to_string();
 
     // The choice made in the preview reaches the import.
-    let options = json!({ "databases": { key: { "columns": [{ "index": 1, "type": "number" }] } } });
-    let res = router(pool.clone(), common::user_identity(me)).oneshot(multipart(&name, csv, Some(options))).await.unwrap();
+    let options =
+        json!({ "databases": { key: { "columns": [{ "index": 1, "type": "number" }] } } });
+    let res = router(pool.clone(), common::user_identity(me))
+        .oneshot(multipart(&name, csv, Some(options)))
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     let report = common::read_json(res).await;
-    let db_id: Uuid = report["data"]["roots"][0].as_str().unwrap().parse().unwrap();
+    let db_id: Uuid = report["data"]["roots"][0]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     let (_, _, props) = block(&pool, db_id).await;
     assert_eq!(props["schema"][1]["type"], "number");
     assert_eq!(report["data"]["created"]["entries"], 2);
 
     // An unknown option is refused, not ignored.
     let bad = json!({ "databases": {}, "surprise": true });
-    let res = router(pool.clone(), common::user_identity(me)).oneshot(multipart(&name, csv, Some(bad))).await.unwrap();
+    let res = router(pool.clone(), common::user_identity(me))
+        .oneshot(multipart(&name, csv, Some(bad)))
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 
     // Not a supported file.
-    let res = router(pool.clone(), common::user_identity(me)).oneshot(multipart("tool.exe", b"MZ", None)).await.unwrap();
+    let res = router(pool.clone(), common::user_identity(me))
+        .oneshot(multipart("tool.exe", b"MZ", None))
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 
     let mut guest = common::user_identity(Uuid::new_v4());
     guest.subject_type = SubjectType::Guest;
-    let res = router(pool, guest).oneshot(multipart(&name, csv, None)).await.unwrap();
+    let res = router(pool, guest)
+        .oneshot(multipart(&name, csv, None))
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 }

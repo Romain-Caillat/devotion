@@ -57,10 +57,16 @@ pub async fn create(
     // budget caps both a flood of rows and a flood of approval prompts
     // on the owner's devices.
     let ticket = throttle.begin(Surface::DeviceRequest, Some(&body.email))?;
-    let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok());
-    let (created, user_id) =
-        device_request_service::create(&auth_state.pool, &auth_state.hmac_key, &body.email, user_agent)
-            .await?;
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok());
+    let (created, user_id) = device_request_service::create(
+        &auth_state.pool,
+        &auth_state.hmac_key,
+        &body.email,
+        user_agent,
+    )
+    .await?;
     throttle_service::record_lockouts(&auth_state.pool, ticket.failed()).await;
     let actor = match user_id {
         Some(id) => Actor::user(id),
@@ -99,12 +105,19 @@ pub async fn collect(
     headers: HeaderMap,
     Json(body): Json<CollectBody>,
 ) -> Result<Response, AppError> {
-    match device_request_service::collect(&auth_state.pool, &auth_state.hmac_key, &body.secret).await? {
+    match device_request_service::collect(&auth_state.pool, &auth_state.hmac_key, &body.secret)
+        .await?
+    {
         Collected::Pending => Ok(ok(serde_json::json!({ "status": "pending" })).into_response()),
         Collected::Closed => Ok(ok(serde_json::json!({ "status": "closed" })).into_response()),
         Collected::Approved { paired } => {
-            let (cookie, output) =
-                paired_output(&auth_state.pool, paired, is_https_request(&headers), "approval").await;
+            let (cookie, output) = paired_output(
+                &auth_state.pool,
+                paired,
+                is_https_request(&headers),
+                "approval",
+            )
+            .await;
             Ok((
                 StatusCode::OK,
                 [(header::SET_COOKIE, cookie)],

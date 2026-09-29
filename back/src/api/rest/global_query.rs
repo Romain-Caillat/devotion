@@ -43,7 +43,8 @@ pub async fn answer(
     access: &Access,
     q: &SemanticQuery,
 ) -> Result<GlobalQueryResult, AppError> {
-    let mut result = semantic_index_service::query_across_databases(pool, &access.viewer(), q).await?;
+    let mut result =
+        semantic_index_service::query_across_databases(pool, &access.viewer(), q).await?;
     result.matches = access.visible(result.matches, |m| m.entry_id).await;
     result.retain_referenced_databases();
     Ok(result)

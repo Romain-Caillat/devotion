@@ -53,7 +53,17 @@ async fn database(pool: &PgPool, owner: Uuid) -> Uuid {
 
 async fn column(pool: &PgPool, coll: Uuid, name: &str, t: &str) {
     collection_service::add_property(
-        pool, coll, name, t, vec![], vec![], vec![], vec![], None, None, None,
+        pool,
+        coll,
+        name,
+        t,
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        None,
+        None,
+        None,
     )
     .await
     .unwrap();
@@ -61,7 +71,17 @@ async fn column(pool: &PgPool, coll: Uuid, name: &str, t: &str) {
 
 async fn relation(pool: &PgPool, coll: Uuid, name: &str, target: Uuid) {
     collection_service::add_property(
-        pool, coll, name, "relation", vec![], vec![], vec![], vec![], Some(target), None, None,
+        pool,
+        coll,
+        name,
+        "relation",
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        Some(target),
+        None,
+        None,
     )
     .await
     .unwrap();
@@ -69,7 +89,17 @@ async fn relation(pool: &PgPool, coll: Uuid, name: &str, target: Uuid) {
 
 async fn formula(pool: &PgPool, coll: Uuid, name: &str, src: &str) {
     collection_service::add_property(
-        pool, coll, name, "formula", vec![], vec![], vec![], vec![], None, Some(src.into()), None,
+        pool,
+        coll,
+        name,
+        "formula",
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        None,
+        Some(src.into()),
+        None,
     )
     .await
     .unwrap();
@@ -77,7 +107,17 @@ async fn formula(pool: &PgPool, coll: Uuid, name: &str, src: &str) {
 
 async fn rollup(pool: &PgPool, coll: Uuid, name: &str, cfg: RollupConfig) {
     collection_service::add_property(
-        pool, coll, name, "rollup", vec![], vec![], vec![], vec![], None, None, Some(cfg),
+        pool,
+        coll,
+        name,
+        "rollup",
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        None,
+        None,
+        Some(cfg),
     )
     .await
     .unwrap();
@@ -115,14 +155,22 @@ fn guest(scope: Vec<Uuid>) -> CallerIdentity {
     }
 }
 
-async fn rows(pool: &PgPool, viewer: &Viewer, coll: Uuid, config: &ViewConfig) -> Vec<(String, Value)> {
+async fn rows(
+    pool: &PgPool,
+    viewer: &Viewer,
+    coll: Uuid,
+    config: &ViewConfig,
+) -> Vec<(String, Value)> {
     view_service::list_filtered_entries(pool, viewer, coll, config)
         .await
         .unwrap()
         .into_iter()
         .map(|r| {
             let title = r.properties["title"].as_str().unwrap().to_string();
-            (title, r.properties.get("values").cloned().unwrap_or(json!({})))
+            (
+                title,
+                r.properties.get("values").cloned().unwrap_or(json!({})),
+            )
         })
         .collect()
 }
@@ -155,14 +203,21 @@ fn open_tasks(tasks: Uuid) -> RollupConfig {
 
 #[tokio::test]
 async fn expenses_show_a_formula_per_row_and_an_exact_total() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let coll = database(&pool, TEST_USER_ID).await;
     column(&pool, coll, "Amount", "number").await;
     formula(&pool, coll, "With tax", r#"round(prop("Amount") * 1.2, 2)"#).await;
     entry(&pool, coll, "Bread", json!({ "Amount": 0.1 })).await;
     entry(&pool, coll, "Milk", json!({ "Amount": 0.2 })).await;
     collection_service::update_property_calculation(
-        &pool, coll, "amount", None, None, Some(Some(Aggregate::Sum)),
+        &pool,
+        coll,
+        "amount",
+        None,
+        None,
+        Some(Some(Aggregate::Sum)),
     )
     .await
     .unwrap();
@@ -170,13 +225,21 @@ async fn expenses_show_a_formula_per_row_and_an_exact_total() {
     let viewer = common::test_viewer(&pool).await;
     let got = rows(&pool, &viewer, coll, &ViewConfig::default()).await;
     assert_eq!(value_of(&got, "Bread", "With tax"), &json!(0.12));
-    let totals = view_service::collection_totals(&pool, &viewer, coll, vec![]).await.unwrap();
-    assert_eq!(totals["Amount"], json!(0.3), "decimal sum, not 0.30000000000000004");
+    let totals = view_service::collection_totals(&pool, &viewer, coll, vec![])
+        .await
+        .unwrap();
+    assert_eq!(
+        totals["Amount"],
+        json!(0.3),
+        "decimal sum, not 0.30000000000000004"
+    );
 }
 
 #[tokio::test]
 async fn editing_a_cell_returns_the_recomputed_formula() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let coll = database(&pool, TEST_USER_ID).await;
     column(&pool, coll, "Qty", "number").await;
     formula(&pool, coll, "Double", r#"prop("Qty") * 2"#).await;
@@ -198,13 +261,17 @@ async fn editing_a_cell_returns_the_recomputed_formula() {
     assert_eq!(body["data"]["properties"]["values"]["Double"], json!(42));
 
     // The computed value is never persisted.
-    let stored = devotion_back::db::blocks::get_block(&pool, id).await.unwrap();
+    let stored = devotion_back::db::blocks::get_block(&pool, id)
+        .await
+        .unwrap();
     assert!(stored.properties["values"].get("Double").is_none());
 }
 
 #[tokio::test]
 async fn a_computed_column_cannot_be_written() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let coll = database(&pool, TEST_USER_ID).await;
     formula(&pool, coll, "One", "1").await;
     let id = entry(&pool, coll, "Row", json!({})).await;
@@ -216,18 +283,47 @@ async fn a_computed_column_cannot_be_written() {
     )
     .await
     .unwrap_err();
-    assert!(matches!(err, devotion_back::error::AppError::ValidationError(_)));
+    assert!(matches!(
+        err,
+        devotion_back::error::AppError::ValidationError(_)
+    ));
 }
 
 #[tokio::test]
 async fn a_project_counts_its_open_tasks_and_follows_task_edits() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let (projects, tasks, home, garden) = projects_and_tasks(&pool, TEST_USER_ID).await;
     rollup(&pool, projects, "Open tasks", open_tasks(tasks)).await;
-    let paint = entry(&pool, tasks, "Paint", json!({ "Project": home.to_string() })).await;
-    entry(&pool, tasks, "Fix sink", json!({ "Project": home.to_string() })).await;
-    entry(&pool, tasks, "Done one", json!({ "Project": home.to_string(), "Done": true })).await;
-    entry(&pool, tasks, "Mow", json!({ "Project": garden.to_string() })).await;
+    let paint = entry(
+        &pool,
+        tasks,
+        "Paint",
+        json!({ "Project": home.to_string() }),
+    )
+    .await;
+    entry(
+        &pool,
+        tasks,
+        "Fix sink",
+        json!({ "Project": home.to_string() }),
+    )
+    .await;
+    entry(
+        &pool,
+        tasks,
+        "Done one",
+        json!({ "Project": home.to_string(), "Done": true }),
+    )
+    .await;
+    entry(
+        &pool,
+        tasks,
+        "Mow",
+        json!({ "Project": garden.to_string() }),
+    )
+    .await;
     entry(&pool, tasks, "Unlinked", json!({})).await;
 
     let viewer = common::test_viewer(&pool).await;
@@ -249,7 +345,9 @@ async fn a_project_counts_its_open_tasks_and_follows_task_edits() {
 
 #[tokio::test]
 async fn a_rollup_can_sum_a_formula_of_the_linked_entries() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let (projects, tasks, home, _) = projects_and_tasks(&pool, TEST_USER_ID).await;
     column(&pool, tasks, "Hours", "number").await;
     formula(&pool, tasks, "Minutes", r#"prop("Hours") * 60"#).await;
@@ -266,8 +364,20 @@ async fn a_rollup_can_sum_a_formula_of_the_linked_entries() {
     )
     .await;
     formula(&pool, projects, "Hours back", r#"prop("Minutes") / 60"#).await;
-    entry(&pool, tasks, "A", json!({ "Project": home.to_string(), "Hours": 1.5 })).await;
-    entry(&pool, tasks, "B", json!({ "Project": home.to_string(), "Hours": 2 })).await;
+    entry(
+        &pool,
+        tasks,
+        "A",
+        json!({ "Project": home.to_string(), "Hours": 1.5 }),
+    )
+    .await;
+    entry(
+        &pool,
+        tasks,
+        "B",
+        json!({ "Project": home.to_string(), "Hours": 2 }),
+    )
+    .await;
 
     let viewer = common::test_viewer(&pool).await;
     let got = rows(&pool, &viewer, projects, &ViewConfig::default()).await;
@@ -277,15 +387,29 @@ async fn a_rollup_can_sum_a_formula_of_the_linked_entries() {
 
 #[tokio::test]
 async fn a_rollup_never_counts_tasks_the_reader_cannot_see() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     // Tasks belong to someone else: the test user owns only Projects.
     let stranger = Uuid::new_v4();
     let (projects, tasks, home, _) = projects_and_tasks(&pool, stranger).await;
     // Defined while it was readable (service call bypasses the handler's
     // read check), then the reader lost access.
     rollup(&pool, projects, "Open tasks", open_tasks(tasks)).await;
-    entry(&pool, tasks, "Secret 1", json!({ "Project": home.to_string() })).await;
-    entry(&pool, tasks, "Secret 2", json!({ "Project": home.to_string() })).await;
+    entry(
+        &pool,
+        tasks,
+        "Secret 1",
+        json!({ "Project": home.to_string() }),
+    )
+    .await;
+    entry(
+        &pool,
+        tasks,
+        "Secret 2",
+        json!({ "Project": home.to_string() }),
+    )
+    .await;
 
     let viewer = common::test_viewer(&pool).await;
     let got = rows(&pool, &viewer, projects, &ViewConfig::default()).await;
@@ -294,11 +418,25 @@ async fn a_rollup_never_counts_tasks_the_reader_cannot_see() {
 
 #[tokio::test]
 async fn a_guest_sees_only_the_linked_entries_in_their_share_scope() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let (projects, tasks, home, _) = projects_and_tasks(&pool, TEST_USER_ID).await;
     rollup(&pool, projects, "Open tasks", open_tasks(tasks)).await;
-    let shared_task = entry(&pool, tasks, "Shared", json!({ "Project": home.to_string() })).await;
-    entry(&pool, tasks, "Private", json!({ "Project": home.to_string() })).await;
+    let shared_task = entry(
+        &pool,
+        tasks,
+        "Shared",
+        json!({ "Project": home.to_string() }),
+    )
+    .await;
+    entry(
+        &pool,
+        tasks,
+        "Private",
+        json!({ "Project": home.to_string() }),
+    )
+    .await;
 
     let only_projects = viewer_for(&pool, guest(vec![projects])).await;
     let got = rows(&pool, &only_projects, projects, &ViewConfig::default()).await;
@@ -311,7 +449,9 @@ async fn a_guest_sees_only_the_linked_entries_in_their_share_scope() {
 
 #[tokio::test]
 async fn defining_a_rollup_over_an_unreadable_database_is_a_404() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let (projects, tasks, _, _) = projects_and_tasks(&pool, Uuid::new_v4()).await;
     let body = json!({
         "name": "Open tasks",
@@ -334,7 +474,10 @@ async fn defining_a_rollup_over_an_unreadable_database_is_a_404() {
     let unreadable = app(pool.clone()).oneshot(request(&body)).await.unwrap();
     let mut missing_body = body.clone();
     missing_body["rollup"]["sourceCollectionId"] = json!(Uuid::new_v4());
-    let missing = app(pool.clone()).oneshot(request(&missing_body)).await.unwrap();
+    let missing = app(pool.clone())
+        .oneshot(request(&missing_body))
+        .await
+        .unwrap();
     assert_eq!(unreadable.status(), StatusCode::NOT_FOUND);
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     assert_eq!(read_json(unreadable).await, read_json(missing).await);
@@ -342,7 +485,9 @@ async fn defining_a_rollup_over_an_unreadable_database_is_a_404() {
 
 #[tokio::test]
 async fn circular_formulas_are_refused_when_edited() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let coll = database(&pool, TEST_USER_ID).await;
     column(&pool, coll, "N", "number").await;
     formula(&pool, coll, "A", r#"prop("N") + 1"#).await;
@@ -354,7 +499,9 @@ async fn circular_formulas_are_refused_when_edited() {
                 .method("PATCH")
                 .uri(format!("/api/blocks/{coll}/property-calculation"))
                 .header("content-type", "application/json")
-                .body(Body::from(json!({ "name": "A", "formula": "prop(\"B\") * 2" }).to_string()))
+                .body(Body::from(
+                    json!({ "name": "A", "formula": "prop(\"B\") * 2" }).to_string(),
+                ))
                 .unwrap(),
         )
         .await
@@ -366,7 +513,9 @@ async fn circular_formulas_are_refused_when_edited() {
 
 #[tokio::test]
 async fn views_filter_and_sort_on_a_formula() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let coll = database(&pool, TEST_USER_ID).await;
     column(&pool, coll, "Price", "number").await;
     column(&pool, coll, "Qty", "number").await;
@@ -382,9 +531,16 @@ async fn views_filter_and_sort_on_a_formula() {
             operator: FilterOperator::Gt,
             value: Some(json!(5)),
         }],
-        sorts: vec![Sort { property: "Line".into(), direction: SortDirection::Desc }],
+        sorts: vec![Sort {
+            property: "Line".into(),
+            direction: SortDirection::Desc,
+        }],
         ..ViewConfig::default()
     };
-    let got: Vec<String> = rows(&pool, &viewer, coll, &config).await.into_iter().map(|r| r.0).collect();
+    let got: Vec<String> = rows(&pool, &viewer, coll, &config)
+        .await
+        .into_iter()
+        .map(|r| r.0)
+        .collect();
     assert_eq!(got, vec!["big", "mid"]);
 }

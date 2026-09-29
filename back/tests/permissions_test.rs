@@ -26,7 +26,12 @@ async fn setup_pool() -> Option<PgPool> {
 }
 
 async fn fresh_user(pool: &PgPool) -> Uuid {
-    create_user(pool, &format!("perm-test-{}@example.test", Uuid::new_v4()), false).await
+    create_user(
+        pool,
+        &format!("perm-test-{}@example.test", Uuid::new_v4()),
+        false,
+    )
+    .await
 }
 
 /// An instance administrator: the one who manages group membership.
@@ -775,12 +780,11 @@ async fn set_owner_on_create_idempotent_on_duplicate_call() {
         .await
         .unwrap();
     assert_eq!(id1, id2, "ON CONFLICT must return the existing tuple id");
-    let (n,): (i64,) =
-        sqlx::query_as("SELECT COUNT(*) FROM permissions WHERE object_id = $1")
-            .bind(block)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM permissions WHERE object_id = $1")
+        .bind(block)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(n, 1);
     cleanup_block(&pool, block).await;
 }
@@ -814,10 +818,9 @@ async fn create_page_with_caller_creates_block_and_owner_tuple() {
     };
     let user = fresh_user(&pool).await;
     let graph = Arc::new(PermissionGraph::empty());
-    let block =
-        devotion_back::services::block_service::create_page(&pool, user, &graph)
-            .await
-            .expect("create_page");
+    let block = devotion_back::services::block_service::create_page(&pool, user, &graph)
+        .await
+        .expect("create_page");
     // SQL row exists.
     let (n,): (i64,) = sqlx::query_as(
         "SELECT COUNT(*) FROM permissions \
@@ -841,10 +844,9 @@ async fn create_dashboard_with_caller_creates_owner_tuple() {
     };
     let user = fresh_user(&pool).await;
     let graph = Arc::new(PermissionGraph::empty());
-    let block =
-        devotion_back::services::block_service::create_dashboard(&pool, user, &graph)
-            .await
-            .expect("create_dashboard");
+    let block = devotion_back::services::block_service::create_dashboard(&pool, user, &graph)
+        .await
+        .expect("create_dashboard");
     let (n,): (i64,) = sqlx::query_as(
         "SELECT COUNT(*) FROM permissions \
          WHERE object_id = $1 AND relation = 'owner' AND subject_id = $2",
@@ -865,14 +867,10 @@ async fn create_database_with_caller_creates_owner_tuple() {
     };
     let user = fresh_user(&pool).await;
     let graph = Arc::new(PermissionGraph::empty());
-    let block = devotion_back::services::collection_service::create_database(
-        &pool,
-        user,
-        &graph,
-        None,
-    )
-    .await
-    .expect("create_database");
+    let block =
+        devotion_back::services::collection_service::create_database(&pool, user, &graph, None)
+            .await
+            .expect("create_database");
     assert!(graph.can_access(user, block.id, Relation::Owner).await);
     cleanup_block(&pool, block.id).await;
 }
@@ -888,18 +886,15 @@ async fn move_page_with_graph_updates_parent_pointer() {
     };
     let user = fresh_user(&pool).await;
     let graph = Arc::new(PermissionGraph::empty());
-    let parent_a =
-        devotion_back::services::block_service::create_page(&pool, user, &graph)
-            .await
-            .unwrap();
-    let parent_b =
-        devotion_back::services::block_service::create_page(&pool, user, &graph)
-            .await
-            .unwrap();
-    let child =
-        devotion_back::services::block_service::create_page(&pool, user, &graph)
-            .await
-            .unwrap();
+    let parent_a = devotion_back::services::block_service::create_page(&pool, user, &graph)
+        .await
+        .unwrap();
+    let parent_b = devotion_back::services::block_service::create_page(&pool, user, &graph)
+        .await
+        .unwrap();
+    let child = devotion_back::services::block_service::create_page(&pool, user, &graph)
+        .await
+        .unwrap();
     // Manually parent child under A via SQL + graph (the create_page
     // path doesn't take a parent today; this mirrors the real "move"
     // surface).
@@ -938,10 +933,9 @@ async fn permanent_delete_block_with_graph_removes_tuples_and_node() {
     };
     let user = fresh_user(&pool).await;
     let graph = Arc::new(PermissionGraph::empty());
-    let block =
-        devotion_back::services::block_service::create_page(&pool, user, &graph)
-            .await
-            .unwrap();
+    let block = devotion_back::services::block_service::create_page(&pool, user, &graph)
+        .await
+        .unwrap();
     // Soft-delete first (matches the production lifecycle: trash → permanent).
     sqlx::query("UPDATE blocks SET alive = false WHERE id = $1")
         .bind(block.id)
@@ -1002,10 +996,12 @@ async fn boot_builds_permission_graph_from_db_with_three_blocks() {
 // Story 4.3 — Grant / Revoke / List / Household / Backfill.
 // =====================================================================
 
-use devotion_back::services::permission_service::{grant, revoke, list_by_object,
-    add_household_member, get_or_create_household_group, list_household_members,
-    remove_household_member, backfill_orphan_owners, HOUSEHOLD_GROUP_NAME};
 use devotion_back::services::permission_service::PermissionRow;
+use devotion_back::services::permission_service::{
+    HOUSEHOLD_GROUP_NAME, add_household_member, backfill_orphan_owners,
+    get_or_create_household_group, grant, list_by_object, list_household_members,
+    remove_household_member, revoke,
+};
 
 // Convenience: bind a block under the graph with a tuple of a given role
 // for a given user (mirrors what set_owner_on_create does, but for any
@@ -1048,13 +1044,24 @@ async fn seed_block_with_role(
 
 #[tokio::test]
 async fn grant_as_owner_succeeds() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
-    let id = grant(&pool, &graph, alice, block, Relation::Editor,
-        PermissionSubjectType::User, bob).await.expect("grant ok");
+    let id = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Editor,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .expect("grant ok");
     assert_ne!(id, Uuid::nil());
     assert!(graph.can_access(bob, block, Relation::Editor).await);
     cleanup_block(&pool, block).await;
@@ -1062,107 +1069,214 @@ async fn grant_as_owner_succeeds() {
 
 #[tokio::test]
 async fn grant_as_admin_below_own_succeeds() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Admin, None).await;
-    let _id = grant(&pool, &graph, alice, block, Relation::Editor,
-        PermissionSubjectType::User, bob).await.expect("admin can grant editor");
+    let _id = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Editor,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .expect("admin can grant editor");
     cleanup_block(&pool, block).await;
 }
 
 #[tokio::test]
 async fn grant_as_admin_at_own_role_succeeds_idempotent() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Admin, None).await;
-    let id1 = grant(&pool, &graph, alice, block, Relation::Admin,
-        PermissionSubjectType::User, bob).await.expect("grant admin");
-    let id2 = grant(&pool, &graph, alice, block, Relation::Admin,
-        PermissionSubjectType::User, bob).await.expect("re-grant idempotent");
+    let id1 = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Admin,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .expect("grant admin");
+    let id2 = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Admin,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .expect("re-grant idempotent");
     assert_eq!(id1, id2, "ON CONFLICT returns existing id");
     cleanup_block(&pool, block).await;
 }
 
 #[tokio::test]
 async fn grant_as_editor_returns_403_insufficient_role() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Editor, None).await;
-    let err = grant(&pool, &graph, alice, block, Relation::Viewer,
-        PermissionSubjectType::User, bob).await.unwrap_err();
-    assert!(matches!(err, AppError::Forbidden(ref c) if c == "INSUFFICIENT_ROLE_TO_GRANT"),
-        "got {err:?}");
+    let err = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Viewer,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(err, AppError::Forbidden(ref c) if c == "INSUFFICIENT_ROLE_TO_GRANT"),
+        "got {err:?}"
+    );
     cleanup_block(&pool, block).await;
 }
 
 #[tokio::test]
 async fn grant_owner_relation_as_admin_returns_403_grant_relation_exceeds_own() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Admin, None).await;
-    let err = grant(&pool, &graph, alice, block, Relation::Owner,
-        PermissionSubjectType::User, bob).await.unwrap_err();
-    assert!(matches!(err, AppError::Forbidden(ref c) if c == "GRANT_RELATION_EXCEEDS_OWN"),
-        "got {err:?}");
+    let err = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Owner,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(err, AppError::Forbidden(ref c) if c == "GRANT_RELATION_EXCEEDS_OWN"),
+        "got {err:?}"
+    );
     cleanup_block(&pool, block).await;
 }
 
 #[tokio::test]
 async fn grant_to_unknown_user_returns_400() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
     let phantom = Uuid::new_v4();
-    let err = grant(&pool, &graph, alice, block, Relation::Editor,
-        PermissionSubjectType::User, phantom).await.unwrap_err();
-    assert!(matches!(&err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_GRANT_TARGET_NOT_FOUND"), "got {err:?}");
+    let err = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Editor,
+        PermissionSubjectType::User,
+        phantom,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(&err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_GRANT_TARGET_NOT_FOUND"),
+        "got {err:?}"
+    );
     cleanup_block(&pool, block).await;
 }
 
 #[tokio::test]
 async fn grant_to_unknown_group_returns_400() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
     let phantom_group = Uuid::new_v4();
-    let err = grant(&pool, &graph, alice, block, Relation::Editor,
-        PermissionSubjectType::Group, phantom_group).await.unwrap_err();
-    assert!(matches!(&err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_GRANT_TARGET_NOT_FOUND"), "got {err:?}");
+    let err = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Editor,
+        PermissionSubjectType::Group,
+        phantom_group,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(&err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_GRANT_TARGET_NOT_FOUND"),
+        "got {err:?}"
+    );
     cleanup_block(&pool, block).await;
 }
 
 #[tokio::test]
 async fn grant_caller_no_view_on_object_returns_404() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
-    let err = grant(&pool, &graph, bob, block, Relation::Editor,
-        PermissionSubjectType::User, alice).await.unwrap_err();
+    let err = grant(
+        &pool,
+        &graph,
+        bob,
+        block,
+        Relation::Editor,
+        PermissionSubjectType::User,
+        alice,
+    )
+    .await
+    .unwrap_err();
     assert!(matches!(err, AppError::NotFound(_)), "got {err:?}");
     cleanup_block(&pool, block).await;
 }
 
 #[tokio::test]
 async fn grant_inserts_tuple_with_granted_by_caller_id() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
-    let tuple_id = grant(&pool, &graph, alice, block, Relation::Editor,
-        PermissionSubjectType::User, bob).await.expect("grant");
+    let tuple_id = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Editor,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .expect("grant");
     let (gb,): (Option<Uuid>,) = sqlx::query_as("SELECT granted_by FROM permissions WHERE id = $1")
         .bind(tuple_id)
         .fetch_one(&pool)
@@ -1176,14 +1290,27 @@ async fn grant_inserts_tuple_with_granted_by_caller_id() {
 
 #[tokio::test]
 async fn revoke_as_admin_succeeds() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Admin, None).await;
-    let tuple_id = grant(&pool, &graph, alice, block, Relation::Editor,
-        PermissionSubjectType::User, bob).await.expect("grant");
-    let outcome = revoke(&pool, &graph, alice, tuple_id).await.expect("revoke");
+    let tuple_id = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Editor,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .expect("grant");
+    let outcome = revoke(&pool, &graph, alice, tuple_id)
+        .await
+        .expect("revoke");
     assert_eq!(outcome.primary_id, tuple_id);
     assert!(outcome.cascaded_ids.is_empty());
     assert!(!graph.can_access(bob, block, Relation::Viewer).await);
@@ -1192,64 +1319,118 @@ async fn revoke_as_admin_succeeds() {
 
 #[tokio::test]
 async fn revoke_as_owner_succeeds() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
-    let tuple_id = grant(&pool, &graph, alice, block, Relation::Editor,
-        PermissionSubjectType::User, bob).await.expect("grant");
-    let _outcome = revoke(&pool, &graph, alice, tuple_id).await.expect("revoke");
+    let tuple_id = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Editor,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .expect("grant");
+    let _outcome = revoke(&pool, &graph, alice, tuple_id)
+        .await
+        .expect("revoke");
     cleanup_block(&pool, block).await;
 }
 
 #[tokio::test]
 async fn revoke_as_editor_returns_403_insufficient_role() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
     let charlie = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
     // bob has Editor on block (granted by alice).
-    let _bob_tuple = grant(&pool, &graph, alice, block, Relation::Editor,
-        PermissionSubjectType::User, bob).await.expect("grant bob");
-    let charlie_tuple = grant(&pool, &graph, alice, block, Relation::Editor,
-        PermissionSubjectType::User, charlie).await.expect("grant charlie");
+    let _bob_tuple = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Editor,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .expect("grant bob");
+    let charlie_tuple = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Editor,
+        PermissionSubjectType::User,
+        charlie,
+    )
+    .await
+    .expect("grant charlie");
     // bob tries to revoke charlie — bob is only Editor, not Admin.
     let err = revoke(&pool, &graph, bob, charlie_tuple).await.unwrap_err();
-    assert!(matches!(err, AppError::Forbidden(ref c) if c == "INSUFFICIENT_ROLE_TO_REVOKE"),
-        "got {err:?}");
+    assert!(
+        matches!(err, AppError::Forbidden(ref c) if c == "INSUFFICIENT_ROLE_TO_REVOKE"),
+        "got {err:?}"
+    );
     cleanup_block(&pool, block).await;
 }
 
 #[tokio::test]
 async fn revoke_as_no_access_returns_404() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
     let stranger = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
-    let bob_tuple = grant(&pool, &graph, alice, block, Relation::Editor,
-        PermissionSubjectType::User, bob).await.expect("grant");
-    let err = revoke(&pool, &graph, stranger, bob_tuple).await.unwrap_err();
+    let bob_tuple = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Editor,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .expect("grant");
+    let err = revoke(&pool, &graph, stranger, bob_tuple)
+        .await
+        .unwrap_err();
     assert!(matches!(err, AppError::NotFound(_)), "got {err:?}");
     cleanup_block(&pool, block).await;
 }
 
 #[tokio::test]
 async fn revoke_unknown_tuple_id_returns_404() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
-    let err = revoke(&pool, &graph, alice, Uuid::new_v4()).await.unwrap_err();
+    let err = revoke(&pool, &graph, alice, Uuid::new_v4())
+        .await
+        .unwrap_err();
     assert!(matches!(err, AppError::NotFound(_)), "got {err:?}");
 }
 
 #[tokio::test]
 async fn revoke_cascade_one_level() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
@@ -1258,16 +1439,39 @@ async fn revoke_cascade_one_level() {
     let child = insert_block(&pool, "page", Some(parent)).await;
     graph.add_block(child, Some(parent)).await;
     // Alice grants Bob Admin on parent (via grantor alice).
-    let bob_admin = grant(&pool, &graph, alice, parent, Relation::Admin,
-        PermissionSubjectType::User, bob).await.expect("grant bob admin");
+    let bob_admin = grant(
+        &pool,
+        &graph,
+        alice,
+        parent,
+        Relation::Admin,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .expect("grant bob admin");
     // Bob (now Admin) grants Carol Editor on the child block. Bob is the grantor.
-    let carol_editor = grant(&pool, &graph, bob, child, Relation::Editor,
-        PermissionSubjectType::User, carol).await.expect("grant carol");
+    let carol_editor = grant(
+        &pool,
+        &graph,
+        bob,
+        child,
+        Relation::Editor,
+        PermissionSubjectType::User,
+        carol,
+    )
+    .await
+    .expect("grant carol");
     // Alice revokes Bob's admin tuple → carol_editor cascades (granted_by=bob, object_id ∈ subtree(parent)).
-    let outcome = revoke(&pool, &graph, alice, bob_admin).await.expect("revoke");
+    let outcome = revoke(&pool, &graph, alice, bob_admin)
+        .await
+        .expect("revoke");
     assert_eq!(outcome.primary_id, bob_admin);
-    assert!(outcome.cascaded_ids.contains(&carol_editor),
-        "cascaded ids must include carol's tuple: {:?}", outcome.cascaded_ids);
+    assert!(
+        outcome.cascaded_ids.contains(&carol_editor),
+        "cascaded ids must include carol's tuple: {:?}",
+        outcome.cascaded_ids
+    );
     assert!(!graph.can_access(carol, child, Relation::Viewer).await);
     cleanup_block(&pool, child).await;
     cleanup_block(&pool, parent).await;
@@ -1275,7 +1479,9 @@ async fn revoke_cascade_one_level() {
 
 #[tokio::test]
 async fn revoke_cascade_subtree_bounded() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
@@ -1283,17 +1489,48 @@ async fn revoke_cascade_subtree_bounded() {
     let calendar = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
     let photos = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
     // Alice grants Bob admin on calendar AND admin on photos.
-    let bob_calendar = grant(&pool, &graph, alice, calendar, Relation::Admin,
-        PermissionSubjectType::User, bob).await.expect("calendar");
-    let _bob_photos = grant(&pool, &graph, alice, photos, Relation::Admin,
-        PermissionSubjectType::User, bob).await.expect("photos");
+    let bob_calendar = grant(
+        &pool,
+        &graph,
+        alice,
+        calendar,
+        Relation::Admin,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .expect("calendar");
+    let _bob_photos = grant(
+        &pool,
+        &graph,
+        alice,
+        photos,
+        Relation::Admin,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .expect("photos");
     // Bob grants carol Editor on photos.
-    let carol_photos = grant(&pool, &graph, bob, photos, Relation::Editor,
-        PermissionSubjectType::User, carol).await.expect("carol on photos");
+    let carol_photos = grant(
+        &pool,
+        &graph,
+        bob,
+        photos,
+        Relation::Editor,
+        PermissionSubjectType::User,
+        carol,
+    )
+    .await
+    .expect("carol on photos");
     // Alice revokes bob_calendar → subtree is calendar only → carol_photos must NOT cascade.
-    let outcome = revoke(&pool, &graph, alice, bob_calendar).await.expect("revoke");
-    assert!(!outcome.cascaded_ids.contains(&carol_photos),
-        "carol's photos tuple must survive the subtree-bounded cascade");
+    let outcome = revoke(&pool, &graph, alice, bob_calendar)
+        .await
+        .expect("revoke");
+    assert!(
+        !outcome.cascaded_ids.contains(&carol_photos),
+        "carol's photos tuple must survive the subtree-bounded cascade"
+    );
     assert!(graph.can_access(carol, photos, Relation::Viewer).await);
     cleanup_block(&pool, calendar).await;
     cleanup_block(&pool, photos).await;
@@ -1301,7 +1538,9 @@ async fn revoke_cascade_subtree_bounded() {
 
 #[tokio::test]
 async fn revoke_last_owner_tuple_returns_403() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
@@ -1315,41 +1554,81 @@ async fn revoke_last_owner_tuple_returns_403() {
     .await
     .unwrap();
     let err = revoke(&pool, &graph, alice, tuple_id).await.unwrap_err();
-    assert!(matches!(err, AppError::Forbidden(ref c) if c == "LAST_OWNER_PROTECTED"),
-        "got {err:?}");
+    assert!(
+        matches!(err, AppError::Forbidden(ref c) if c == "LAST_OWNER_PROTECTED"),
+        "got {err:?}"
+    );
     cleanup_block(&pool, block).await;
 }
 
 #[tokio::test]
 async fn revoke_owner_when_co_owner_exists_succeeds() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
-    let bob_owner = grant(&pool, &graph, alice, block, Relation::Owner,
-        PermissionSubjectType::User, bob).await.expect("grant bob owner");
-    let _outcome = revoke(&pool, &graph, alice, bob_owner).await.expect("revoke bob's owner");
+    let bob_owner = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Owner,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .expect("grant bob owner");
+    let _outcome = revoke(&pool, &graph, alice, bob_owner)
+        .await
+        .expect("revoke bob's owner");
     cleanup_block(&pool, block).await;
 }
 
 #[tokio::test]
 async fn revoke_owner_tuple_as_admin_returns_403_revoke_relation_exceeds_own() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
     let carol = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
-    let bob_owner = grant(&pool, &graph, alice, block, Relation::Owner,
-        PermissionSubjectType::User, bob).await.expect("grant bob owner");
-    grant(&pool, &graph, alice, block, Relation::Admin,
-        PermissionSubjectType::User, carol).await.expect("grant carol admin");
+    let bob_owner = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Owner,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .expect("grant bob owner");
+    grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Admin,
+        PermissionSubjectType::User,
+        carol,
+    )
+    .await
+    .expect("grant carol admin");
     // Carol (Admin) tries to strip Bob (co-owner).
     let err = revoke(&pool, &graph, carol, bob_owner).await.unwrap_err();
-    assert!(matches!(err, AppError::Forbidden(ref c) if c == "REVOKE_RELATION_EXCEEDS_OWN"),
-        "got {err:?}");
-    assert!(graph.can_access(bob, block, Relation::Owner).await, "bob is still an owner");
+    assert!(
+        matches!(err, AppError::Forbidden(ref c) if c == "REVOKE_RELATION_EXCEEDS_OWN"),
+        "got {err:?}"
+    );
+    assert!(
+        graph.can_access(bob, block, Relation::Owner).await,
+        "bob is still an owner"
+    );
     cleanup_block(&pool, block).await;
 }
 
@@ -1357,11 +1636,15 @@ async fn revoke_owner_tuple_as_admin_returns_403_revoke_relation_exceeds_own() {
 
 #[tokio::test]
 async fn list_by_object_as_viewer_returns_tuples() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
-    let rows = list_by_object(&pool, &graph, alice, block).await.expect("list");
+    let rows = list_by_object(&pool, &graph, alice, block)
+        .await
+        .expect("list");
     assert!(!rows.is_empty(), "expected at least the owner tuple");
     let has_owner = rows.iter().any(|r| r.relation == Relation::Owner);
     assert!(has_owner);
@@ -1370,37 +1653,58 @@ async fn list_by_object_as_viewer_returns_tuples() {
 
 #[tokio::test]
 async fn list_by_object_caller_no_view_returns_404() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let stranger = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
-    let err = list_by_object(&pool, &graph, stranger, block).await.unwrap_err();
+    let err = list_by_object(&pool, &graph, stranger, block)
+        .await
+        .unwrap_err();
     assert!(matches!(err, AppError::NotFound(_)), "got {err:?}");
     cleanup_block(&pool, block).await;
 }
 
 #[tokio::test]
 async fn list_by_object_returns_user_email_in_subject_label() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
     let rows: Vec<PermissionRow> = list_by_object(&pool, &graph, alice, block).await.unwrap();
     let alice_row = rows.iter().find(|r| r.subject_id == alice).unwrap();
-    assert!(alice_row.subject_label.contains('@'), "subject_label should be the email, got {}", alice_row.subject_label);
+    assert!(
+        alice_row.subject_label.contains('@'),
+        "subject_label should be the email, got {}",
+        alice_row.subject_label
+    );
     cleanup_block(&pool, block).await;
 }
 
 #[tokio::test]
 async fn list_by_object_sorted_by_relation_desc() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let bob = fresh_user(&pool).await;
     let block = seed_block_with_role(&pool, &graph, alice, Relation::Owner, None).await;
-    let _ = grant(&pool, &graph, alice, block, Relation::Viewer,
-        PermissionSubjectType::User, bob).await.expect("grant viewer");
+    let _ = grant(
+        &pool,
+        &graph,
+        alice,
+        block,
+        Relation::Viewer,
+        PermissionSubjectType::User,
+        bob,
+    )
+    .await
+    .expect("grant viewer");
     let rows = list_by_object(&pool, &graph, alice, block).await.unwrap();
     assert!(rows.len() >= 2);
     // The owner row must come first.
@@ -1412,35 +1716,59 @@ async fn list_by_object_sorted_by_relation_desc() {
 
 #[tokio::test]
 async fn get_or_create_household_group_creates_on_first_call() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     // Use a unique name per test so we don't collide with the singleton 'foyer'.
     let name = format!("foyer-test-{}", Uuid::new_v4().simple());
-    let id = get_or_create_household_group(&pool, &graph, &name).await.unwrap();
+    let id = get_or_create_household_group(&pool, &graph, &name)
+        .await
+        .unwrap();
     assert_ne!(id, Uuid::nil());
-    sqlx::query("DELETE FROM groups WHERE id = $1").bind(id).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM groups WHERE id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
 async fn get_or_create_household_group_idempotent() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let name = format!("foyer-test-{}", Uuid::new_v4().simple());
-    let id1 = get_or_create_household_group(&pool, &graph, &name).await.unwrap();
-    let id2 = get_or_create_household_group(&pool, &graph, &name).await.unwrap();
+    let id1 = get_or_create_household_group(&pool, &graph, &name)
+        .await
+        .unwrap();
+    let id2 = get_or_create_household_group(&pool, &graph, &name)
+        .await
+        .unwrap();
     assert_eq!(id1, id2);
-    sqlx::query("DELETE FROM groups WHERE id = $1").bind(id1).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM groups WHERE id = $1")
+        .bind(id1)
+        .execute(&pool)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
 async fn add_household_member_mirrors_into_graph() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let admin = fresh_admin(&pool).await;
     let name = format!("foyer-test-{}", Uuid::new_v4().simple());
-    let group = get_or_create_household_group(&pool, &graph, &name).await.unwrap();
-    let inserted = add_household_member(&pool, &graph, admin, group, alice).await.unwrap();
+    let group = get_or_create_household_group(&pool, &graph, &name)
+        .await
+        .unwrap();
+    let inserted = add_household_member(&pool, &graph, admin, group, alice)
+        .await
+        .unwrap();
     assert!(inserted);
     // Verify: a tuple on the group resolves via can_access for alice.
     let block = insert_block(&pool, "page", None).await;
@@ -1449,47 +1777,103 @@ async fn add_household_member_mirrors_into_graph() {
     let tuple_id: Uuid = sqlx::query_scalar(
         "INSERT INTO permissions (object_type, object_id, relation, subject_type, subject_id) \
          VALUES ('block', $1, 'editor', 'group', $2) RETURNING id",
-    ).bind(block).bind(group).fetch_one(&pool).await.unwrap();
-    graph.add_tuple(block, PermissionTuple {
-        id: tuple_id, relation: Relation::Editor,
-        subject_type: PermissionSubjectType::Group, subject_id: group,
-        granted_by: Some(alice),
-    }).await;
-    assert!(graph.can_access(alice, block, Relation::Editor).await,
-        "alice should access block via group membership");
-    sqlx::query("DELETE FROM permissions WHERE object_id = $1").bind(block).execute(&pool).await.unwrap();
-    sqlx::query("DELETE FROM blocks WHERE id = $1").bind(block).execute(&pool).await.unwrap();
-    sqlx::query("DELETE FROM group_members WHERE group_id = $1").bind(group).execute(&pool).await.unwrap();
-    sqlx::query("DELETE FROM groups WHERE id = $1").bind(group).execute(&pool).await.unwrap();
+    )
+    .bind(block)
+    .bind(group)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    graph
+        .add_tuple(
+            block,
+            PermissionTuple {
+                id: tuple_id,
+                relation: Relation::Editor,
+                subject_type: PermissionSubjectType::Group,
+                subject_id: group,
+                granted_by: Some(alice),
+            },
+        )
+        .await;
+    assert!(
+        graph.can_access(alice, block, Relation::Editor).await,
+        "alice should access block via group membership"
+    );
+    sqlx::query("DELETE FROM permissions WHERE object_id = $1")
+        .bind(block)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM blocks WHERE id = $1")
+        .bind(block)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM group_members WHERE group_id = $1")
+        .bind(group)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM groups WHERE id = $1")
+        .bind(group)
+        .execute(&pool)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
 async fn remove_household_member_mirrors_into_graph() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let admin = fresh_admin(&pool).await;
     let name = format!("foyer-test-{}", Uuid::new_v4().simple());
-    let group = get_or_create_household_group(&pool, &graph, &name).await.unwrap();
-    add_household_member(&pool, &graph, admin, group, alice).await.unwrap();
-    let removed = remove_household_member(&pool, &graph, admin, group, alice).await.unwrap();
+    let group = get_or_create_household_group(&pool, &graph, &name)
+        .await
+        .unwrap();
+    add_household_member(&pool, &graph, admin, group, alice)
+        .await
+        .unwrap();
+    let removed = remove_household_member(&pool, &graph, admin, group, alice)
+        .await
+        .unwrap();
     assert!(removed);
-    sqlx::query("DELETE FROM groups WHERE id = $1").bind(group).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM groups WHERE id = $1")
+        .bind(group)
+        .execute(&pool)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
 async fn list_household_members_returns_inserted_user() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = PermissionGraph::empty();
     let alice = fresh_user(&pool).await;
     let admin = fresh_admin(&pool).await;
     let name = format!("foyer-test-{}", Uuid::new_v4().simple());
-    let group = get_or_create_household_group(&pool, &graph, &name).await.unwrap();
-    add_household_member(&pool, &graph, admin, group, alice).await.unwrap();
+    let group = get_or_create_household_group(&pool, &graph, &name)
+        .await
+        .unwrap();
+    add_household_member(&pool, &graph, admin, group, alice)
+        .await
+        .unwrap();
     let rows = list_household_members(&pool, admin, group).await.unwrap();
     assert!(rows.iter().any(|(uid, _)| *uid == alice));
-    sqlx::query("DELETE FROM group_members WHERE group_id = $1").bind(group).execute(&pool).await.unwrap();
-    sqlx::query("DELETE FROM groups WHERE id = $1").bind(group).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM group_members WHERE group_id = $1")
+        .bind(group)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM groups WHERE id = $1")
+        .bind(group)
+        .execute(&pool)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -1507,7 +1891,9 @@ async fn household_default_name_is_foyer() {
 
 #[tokio::test]
 async fn backfill_orphan_owners_in_multi_user_db_is_noop() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let _alice = fresh_user(&pool).await;
     let _bob = fresh_user(&pool).await;
     let graph = PermissionGraph::empty();
