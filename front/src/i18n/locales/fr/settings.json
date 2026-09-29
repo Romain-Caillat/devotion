@@ -20,7 +20,8 @@
     "auditLog": "Journal d'activité",
     "theme": "Apparence",
     "debugMode": "Mode debug",
-    "offline": "Hors ligne"
+    "offline": "Hors ligne",
+    "assistant": "Assistant"
   },
   "auditLog": {
     "intro": "Chaque connexion, partage, changement de droits et suppression, avec qui l'a fait et quand.",

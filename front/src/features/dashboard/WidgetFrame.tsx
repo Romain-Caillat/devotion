@@ -12,6 +12,7 @@ import { apiErrorMessage } from '@/lib/errorMessages'
 import { CalendarWidgetBody } from './CalendarWidgetBody'
 import { ListWidgetBody } from './ListWidgetBody'
 import { MetricsWidgetBody } from './MetricsWidgetBody'
+import { QuestionWidgetBody } from './QuestionWidgetBody'
 import { TextWidgetBody } from './TextWidgetBody'
 import { WidgetConfigDialog } from './WidgetConfigDialog'
 
@@ -121,7 +122,8 @@ export function WidgetFrame({
     data: { kind: 'resize' as const, widgetId: entry.id },
   })
 
-  const isTextKind = entry.type === 'text'
+  // Text and question widgets have no data source.
+  const isTextKind = entry.type === 'text' || entry.type === 'question'
   const kindLabel = t(`widgetType.${entry.type}.label`)
   const sourceLabel = isTextKind
     ? null
@@ -324,15 +326,18 @@ export function WidgetFrame({
             </header>
           }
         >
-          <ItemMenuItem
-            onClick={() => {
-              configureChosen.current = true
-              setConfigOpen(true)
-            }}
-            aria-label={t('frame.configureAriaLabel')}
-          >
-            {t('frame.configure')}
-          </ItemMenuItem>
+          {/* A pinned question has nothing to configure: pin another. */}
+          {entry.type !== 'question' && (
+            <ItemMenuItem
+              onClick={() => {
+                configureChosen.current = true
+                setConfigOpen(true)
+              }}
+              aria-label={t('frame.configureAriaLabel')}
+            >
+              {t('frame.configure')}
+            </ItemMenuItem>
+          )}
           <ItemMenuItem
             variant="destructive"
             onClick={() => void handleRemove()}
@@ -367,6 +372,8 @@ export function WidgetFrame({
               onPatched={onPatched}
               wallMode={wallMode}
             />
+          ) : entry.type === 'question' ? (
+            <QuestionWidgetBody entry={entry} unavailable={wallMode || readOnly} />
           ) : (
             <TextWidgetBody entry={entry} />
           )}

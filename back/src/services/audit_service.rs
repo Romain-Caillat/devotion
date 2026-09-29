@@ -72,10 +72,19 @@ pub enum AuditEvent {
     /// editor/run-action-buttons — an action button ran (its outcome
     /// and, on failure, the step that stopped it).
     ActionRun,
+    /// intelligence/configure-models — a model was sent a person's
+    /// question or document: who, which model, where it goes (never
+    /// the content).
+    ModelCalled,
+    /// intelligence/answer-questions — a person asked Devotion a
+    /// question: how many model rounds and tool calls it took, how many
+    /// blocks the answer cited, how it ended (never the question, the
+    /// answer or what the tools read).
+    QuestionAsked,
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 33] = [
+    pub const ALL: [AuditEvent; 35] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -109,6 +118,8 @@ impl AuditEvent {
         Self::MemberJoinDenied,
         Self::MemberRemoved,
         Self::ActionRun,
+        Self::ModelCalled,
+        Self::QuestionAsked,
     ];
 
     pub fn as_wire_str(self) -> &'static str {
@@ -146,6 +157,8 @@ impl AuditEvent {
             Self::MemberJoinDenied => "member_join_denied",
             Self::MemberRemoved => "member_removed",
             Self::ActionRun => "action_run",
+            Self::ModelCalled => "model_called",
+            Self::QuestionAsked => "question_asked",
         }
     }
 
@@ -174,7 +187,7 @@ impl AuditEvent {
             | Self::MemberJoinDenied
             | Self::MemberRemoved => "permissions",
             Self::ShareLinkCreated | Self::ShareLinkRevoked | Self::ShareLinkOpened => "sharing",
-            Self::DataExported | Self::PermanentlyDeleted | Self::ActionRun => "data",
+            Self::DataExported | Self::PermanentlyDeleted | Self::ActionRun | Self::ModelCalled | Self::QuestionAsked => "data",
             Self::BackupRestored | Self::AuditPurged => "system",
             Self::DeviceRegistered
             | Self::DevicePaired

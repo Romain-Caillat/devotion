@@ -16,3 +16,4 @@ pub mod revisions;
 pub mod semantic_index;
 pub mod share_tokens;
 pub mod wrapped_keys;
+pub mod llm;

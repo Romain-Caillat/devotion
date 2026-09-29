@@ -1,0 +1,55 @@
+{
+  "bar": {
+    "label": "Ask Devotion",
+    "placeholder": "Ask Devotion…",
+    "shortcutMac": "⇧⌘K",
+    "shortcutOther": "Ctrl+Shift+K",
+    "noModel": "No model set up",
+    "openSettings": "Settings › Assistant"
+  },
+  "panel": {
+    "title": "Ask Devotion",
+    "intro": "Devotion searches the databases you can read, without changing anything. Protected fields are never sent to it.",
+    "placeholder": "Ask a question about your data…",
+    "followUp": "Ask another question…",
+    "inputLabel": "Your question",
+    "send": "Ask",
+    "stop": "Stop",
+    "newConversation": "New conversation",
+    "searching": "Searching your data…",
+    "writing": "Devotion is writing…",
+    "stopped": "Answer stopped.",
+    "roundCap": "Devotion stopped before checking everything: narrow the question for a complete answer.",
+    "empty": "Devotion found nothing to answer.",
+    "failed": "No answer: {{reason}}",
+    "failedGeneric": "The model did not answer.",
+    "notConfigured": "No model is chosen for questions.",
+    "notConfiguredAction": "Choose a model in Settings › Assistant"
+  },
+  "cite": {
+    "entry": "Entry",
+    "page": "Page",
+    "database": "Database",
+    "open": "Open {{title}}",
+    "untitled": "Untitled"
+  },
+  "pin": {
+    "button": "Pin to a dashboard",
+    "choose": "Choose a dashboard",
+    "none": "No dashboard yet: create one first.",
+    "done": "Question pinned to {{name}}.",
+    "failed": "The question could not be pinned.",
+    "untitled": "Untitled dashboard"
+  },
+  "widget": {
+    "refresh": "Refresh",
+    "answeredAt": "Answered on {{date}}",
+    "asking": "Devotion is searching…",
+    "unavailable": "Questions are asked from your personal devices.",
+    "notConfigured": "No model is chosen for questions.",
+    "openSettings": "Settings › Assistant",
+    "failed": "No answer: {{reason}}",
+    "failedGeneric": "The model did not answer.",
+    "empty": "Devotion found nothing to answer."
+  }
+}

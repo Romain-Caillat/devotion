@@ -57,6 +57,85 @@ pub fn tag_wire_str(tag: SemanticTag) -> &'static str {
     }
 }
 
+// =====================================================================
+// Automatic tags
+// =====================================================================
+
+/// Name stems (unaccented, lower case) that make a date column a
+/// deadline rather than a plain event. A stem matches at the start of a
+/// word ("expir" → "expiration"); `EXACT_*` words must match whole.
+const DEADLINE_STEMS: &[&str] = &["echeance", "deadline", "limite", "expir", "peremption"];
+const DEADLINE_EXACT: &[&str] = &["due"];
+const AMOUNT_STEMS: &[&str] = &[
+    "montant", "prix", "cout", "total", "somme", "amount", "price", "cost", "tarif", "salaire",
+    "loyer", "solde", "budget", "paiement", "depense", "recette", "frais", "euro",
+];
+const AMOUNT_EXACT: &[&str] = &["ht", "ttc", "eur"];
+const PLACE_STEMS: &[&str] =
+    &["lieu", "adresse", "address", "location", "localisation", "ville", "city", "endroit", "emplacement"];
+const PLACE_EXACT: &[&str] = &["place"];
+
+fn unaccent(c: char) -> char {
+    match c {
+        'à' | 'â' | 'ä' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'î' | 'ï' => 'i',
+        'ô' | 'ö' => 'o',
+        'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        other => other,
+    }
+}
+
+fn name_matches(name: &str, stems: &[&str], exact: &[&str]) -> bool {
+    let folded: String = name.to_lowercase().chars().map(unaccent).collect();
+    folded
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .any(|w| exact.contains(&w) || stems.iter().any(|s| w.starts_with(s)))
+}
+
+/// intelligence/answer-questions — the tags a column obviously deserves,
+/// so cross-database search finds it without anyone tagging it:
+///
+/// - a **date** column is an event (`is-event`), or a deadline
+///   (`is-deadline`) when its name says so ("Échéance", "Date limite",
+///   "Expiration", "Due");
+/// - a **number** column named like money ("Montant", "Prix", "Total
+///   TTC", "Loyer", a `€` sign…) is an amount (`is-amount`);
+/// - a **text** column named like a place ("Lieu", "Adresse", "Ville")
+///   is a place (`is-location`).
+///
+/// Only for a column with no tag at all, and never for a protected or
+/// encrypted column. Applied when a column is created and once, by
+/// migration 042, to existing columns: a tag someone removes stays
+/// removed. The SQL copy of this rule lives in that migration only.
+pub fn auto_tags(p: &devotion_shared::models::property::Property) -> Vec<SemanticTag> {
+    if !p.semantic_tags.is_empty()
+        || p.protection.is_some()
+        || p.decorators.iter().any(|d| {
+            matches!(d, Decorator::ZeroKnowledge | Decorator::EncryptedServer | Decorator::EncryptedRest)
+        })
+    {
+        return Vec::new();
+    }
+    match p.property_type {
+        PropertyType::Date if name_matches(&p.name, DEADLINE_STEMS, DEADLINE_EXACT) => {
+            vec![SemanticTag::IsDeadline]
+        }
+        PropertyType::Date => vec![SemanticTag::IsEvent],
+        PropertyType::Number
+            if p.name.contains('€') || name_matches(&p.name, AMOUNT_STEMS, AMOUNT_EXACT) =>
+        {
+            vec![SemanticTag::IsAmount]
+        }
+        PropertyType::Text if name_matches(&p.name, PLACE_STEMS, PLACE_EXACT) => {
+            vec![SemanticTag::IsLocation]
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// What to look for across every database: values carrying any of
 /// `tags` that satisfy every condition.
 #[derive(Debug, Clone)]
@@ -72,7 +151,7 @@ pub struct SemanticQuery {
 /// their own, so "readable collection" is exactly "readable entry".
 /// A grant made on a single entry is not honoured here: the query
 /// under-returns, it never over-returns.
-async fn readable_collections(pool: &PgPool, viewer: &Viewer) -> Result<Vec<Uuid>, AppError> {
+pub async fn readable_collections(pool: &PgPool, viewer: &Viewer) -> Result<Vec<Uuid>, AppError> {
     let mut readable = Vec::new();
     for id in db::list_alive_collection_ids(pool).await? {
         if permission_service::ensure_role(&viewer.graph, &viewer.caller, id, Relation::Viewer)
@@ -238,6 +317,31 @@ pub async fn query_across_databases(
             .collect(),
         truncated,
     };
+    result.retain_referenced_databases();
+    Ok(result)
+}
+
+/// `query_across_databases` answered for `viewer`: only readable
+/// collections are searched, then every match is checked again by entry
+/// (`ensure_role` Viewer), and databases no match comes from are dropped.
+/// The one read path of the cross-database query: the REST query, saved
+/// views and the questions tools all go through it.
+pub async fn answer(
+    pool: &PgPool,
+    viewer: &Viewer,
+    q: &SemanticQuery,
+) -> Result<GlobalQueryResult, AppError> {
+    let mut result = query_across_databases(pool, viewer, q).await?;
+    let mut kept = Vec::with_capacity(result.matches.len());
+    for m in result.matches {
+        if permission_service::ensure_role(&viewer.graph, &viewer.caller, m.entry_id, Relation::Viewer)
+            .await
+            .is_ok()
+        {
+            kept.push(m);
+        }
+    }
+    result.matches = kept;
     result.retain_referenced_databases();
     Ok(result)
 }
@@ -509,4 +613,49 @@ where
 #[allow(dead_code)] // no caller in the server binary
 pub async fn rows_for_entries(pool: &PgPool, ids: &[Uuid]) -> Result<Vec<IndexRow>, AppError> {
     db::rows_for_blocks(pool, ids).await
+}
+
+#[cfg(test)]
+mod auto_tag_tests {
+    use super::*;
+    use devotion_shared::models::property::Property;
+
+    fn prop(name: &str, ty: &str) -> Property {
+        serde_json::from_value(serde_json::json!({ "name": name, "type": ty })).unwrap()
+    }
+
+    #[test]
+    fn obvious_columns_get_their_tag_and_nothing_else_does() {
+        let cases = [
+            ("Échéance", "date", vec![SemanticTag::IsDeadline]),
+            ("Date limite", "date", vec![SemanticTag::IsDeadline]),
+            ("Due date", "date", vec![SemanticTag::IsDeadline]),
+            ("Date de naissance", "date", vec![SemanticTag::IsEvent]),
+            ("Durée résiduelle", "date", vec![SemanticTag::IsEvent]),
+            ("Montant TTC", "number", vec![SemanticTag::IsAmount]),
+            ("Prix (€)", "number", vec![SemanticTag::IsAmount]),
+            ("Coût", "number", vec![SemanticTag::IsAmount]),
+            ("Quantité", "number", vec![]),
+            ("Photos", "number", vec![]),
+            ("Adresse", "text", vec![SemanticTag::IsLocation]),
+            ("Lieu du rendez-vous", "text", vec![SemanticTag::IsLocation]),
+            ("Placement", "text", vec![]),
+            ("Notes", "text", vec![]),
+            ("Montant", "text", vec![]),
+            ("Lieu", "select", vec![]),
+        ];
+        for (name, ty, expected) in cases {
+            assert_eq!(auto_tags(&prop(name, ty)), expected, "{name} ({ty})");
+        }
+    }
+
+    #[test]
+    fn a_tagged_or_protected_column_is_left_alone() {
+        let mut tagged = prop("Échéance", "date");
+        tagged.semantic_tags = vec![SemanticTag::IsEvent];
+        assert!(auto_tags(&tagged).is_empty());
+        let mut secret = prop("Montant", "number");
+        secret.protection = Some(devotion_shared::models::property::ProtectionLevel::Secret);
+        assert!(auto_tags(&secret).is_empty());
+    }
 }

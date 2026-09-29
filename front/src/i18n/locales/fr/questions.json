@@ -1,0 +1,55 @@
+{
+  "bar": {
+    "label": "Demander à Devotion",
+    "placeholder": "Demander à Devotion…",
+    "shortcutMac": "⇧⌘K",
+    "shortcutOther": "Ctrl+Maj+K",
+    "noModel": "Aucun modèle configuré",
+    "openSettings": "Réglages › Assistant"
+  },
+  "panel": {
+    "title": "Demander à Devotion",
+    "intro": "Devotion cherche dans les bases que vous pouvez lire, sans rien modifier. Les champs protégés ne lui sont jamais envoyés.",
+    "placeholder": "Posez une question sur vos données…",
+    "followUp": "Poser une autre question…",
+    "inputLabel": "Votre question",
+    "send": "Demander",
+    "stop": "Arrêter",
+    "newConversation": "Nouvelle conversation",
+    "searching": "Recherche dans vos données…",
+    "writing": "Devotion rédige…",
+    "stopped": "Réponse arrêtée.",
+    "roundCap": "Devotion s'est arrêté avant d'avoir tout vérifié : précisez la question pour une réponse complète.",
+    "empty": "Devotion n'a rien trouvé à répondre.",
+    "failed": "Pas de réponse : {{reason}}",
+    "failedGeneric": "Le modèle n'a pas répondu.",
+    "notConfigured": "Aucun modèle n'est choisi pour les questions.",
+    "notConfiguredAction": "Choisir un modèle dans Réglages › Assistant"
+  },
+  "cite": {
+    "entry": "Fiche",
+    "page": "Page",
+    "database": "Base",
+    "open": "Ouvrir {{title}}",
+    "untitled": "Sans titre"
+  },
+  "pin": {
+    "button": "Épingler au tableau de bord",
+    "choose": "Choisir un tableau de bord",
+    "none": "Aucun tableau de bord : créez-en un d'abord.",
+    "done": "Question épinglée à {{name}}.",
+    "failed": "La question n'a pas pu être épinglée.",
+    "untitled": "Tableau de bord sans titre"
+  },
+  "widget": {
+    "refresh": "Actualiser",
+    "answeredAt": "Réponse du {{date}}",
+    "asking": "Devotion cherche…",
+    "unavailable": "Les questions se posent depuis vos appareils personnels.",
+    "notConfigured": "Aucun modèle n'est choisi pour les questions.",
+    "openSettings": "Réglages › Assistant",
+    "failed": "Pas de réponse : {{reason}}",
+    "failedGeneric": "Le modèle n'a pas répondu.",
+    "empty": "Devotion n'a rien trouvé à répondre."
+  }
+}

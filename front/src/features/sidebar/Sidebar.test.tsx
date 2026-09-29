@@ -363,16 +363,14 @@ describe('Sidebar (Story 3.1 — dashboards)', () => {
 })
 
 describe('Sidebar (global-query/save-global-views)', () => {
-  it('lists a saved view in the Views section, not in the page tree', () => {
+  it('shows a saved view nowhere in the sidebar: it opens from search', () => {
     const pages = [
       makeBlock({ id: 'p1', type: 'page', properties: { title: 'Notes' } }),
       makeBlock({ id: 'v1', type: 'global-view', properties: { title: 'Due soon' } }),
     ]
     renderSidebar({ pages, onCreateView: vi.fn() })
-    expect(screen.getAllByText('Due soon')).toHaveLength(1)
-    const views = screen.getByRole('button', { name: /views/i }).closest('div.mb-1') as HTMLElement
-    expect(within(views).getByText('Due soon')).toBeInTheDocument()
-    expect(within(views).queryByText('Notes')).not.toBeInTheDocument()
+    expect(screen.getByText('Notes')).toBeInTheDocument()
+    expect(screen.queryByText('Due soon')).not.toBeInTheDocument()
   })
 
   it('"New view" in the create menu invokes onCreateView', () => {
@@ -382,29 +380,20 @@ describe('Sidebar (global-query/save-global-views)', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /create new view/i }))
     expect(onCreateView).toHaveBeenCalledTimes(1)
   })
-
-  it('says on hover what the Views "+" creates', () => {
-    renderSidebar({ onCreateView: vi.fn() })
-    expect(screen.getByRole('button', { name: 'New view' })).toHaveAttribute(
-      'title',
-      'A list that gathers dates, amounts or places from all your databases',
-    )
-  })
 })
 
 // Debug feedback — "VS Code-like indentation": every section body sits
 // one step in behind the same guide, so entries read as children of
 // their header whatever the section.
 describe('Sidebar indentation', () => {
-  it('nests dashboards, views and pages in the same indented, guided body', () => {
+  it('nests dashboards and pages in the same indented, guided body', () => {
     const pages = [
       makeBlock({ id: 'p1', type: 'page', properties: { title: 'A page' } }),
       makeBlock({ id: 'd1', type: 'dashboard', properties: { title: 'A dashboard' } }),
-      makeBlock({ id: 'v1', type: 'global-view', properties: { title: 'A view' } }),
     ]
-    renderSidebar({ pages, onCreateView: vi.fn() })
+    renderSidebar({ pages })
     const bodyClasses = SECTION_BODY_CLASS.split(' ')
-    for (const title of ['A dashboard', 'A view', 'A page']) {
+    for (const title of ['A dashboard', 'A page']) {
       const body = screen.getByText(title).closest('.border-l')
       expect(body, title).not.toBeNull()
       for (const c of bodyClasses) expect(body!.classList.contains(c), `${title}: ${c}`).toBe(true)

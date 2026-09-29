@@ -15,6 +15,10 @@
     "text": {
       "label": "Texte",
       "description": "Une note libre, en Markdown"
+    },
+    "question": {
+      "label": "Question",
+      "description": "Une question posée à Devotion, reposée à l'ouverture"
     }
   },
   "aggregate": {
@@ -107,7 +111,8 @@
       "text": "Modifier le widget Texte",
       "list": "Configurer le widget Liste",
       "metrics": "Configurer le widget Indicateur",
-      "calendar": "Configurer le widget Calendrier"
+      "calendar": "Configurer le widget Calendrier",
+      "question": "Question épinglée"
     },
     "updated": "Widget mis à jour",
     "updateFailed": "Impossible de mettre à jour le widget.",

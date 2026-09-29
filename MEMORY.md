@@ -262,6 +262,59 @@ bytes. Three rules follow, each silent when broken:
   same transaction; raising a column erases the trash's too. Backups keep
   them until they expire.
 
+### Language models: one engine, sealed keys, redacted prompts
+
+(intelligence/configure-models, `back/src/services/llm/`.) Each rule is
+silent when broken:
+- **Provider API keys are sealed with AES-256-GCM under HKDF(`DEVOTION_TOKEN_HMAC_KEY`)**,
+  the provider id as associated data (`llm::secret`). Never under the
+  per-process fallback key: a restart would make every key unreadable.
+  Without a configured HMAC key the server refuses to store a key
+  (`LLM_SERVER_SECRET_MISSING`); backups carry the HMAC key, so a restore
+  opens them again. A key is never returned: `apiKeyLast4` only.
+- **Every prompt built from block data goes through `llm::redact`**
+  (protected values as their preview or nothing). Permission filtering is
+  NOT done there: the caller passes only what the asking person can read,
+  through the same chokepoints as REST.
+- **Every model call goes through `ModelSession::stream`**, which journals
+  `model_called` (who, model, egress; never content) and applies the
+  timeouts. A feature that calls a provider client directly skips both.
+- **Provider addresses may be private on purpose** (Ollama on the LAN):
+  the SSRF guard of `outbound_http` does not apply, but redirects are
+  never followed (the key would ride along) and environment proxies are
+  ignored.
+- The egress label is derived from the literal host (no DNS) and stored
+  only when the owner overrides it, so a new address re-derives it.
+- `FakeProvider` exists only under the `fake-llm` feature, enabled by
+  the crate's self dev-dependency; `cargo tree -e normal` must never
+  show it.
+
+### Questions to Devotion: tools read as the asker, answers are never stored
+
+(intelligence/answer-questions, `back/src/services/questions/`.) Each
+rule is silent when broken:
+- **Every tool reads through the REST chokepoints for the asker**
+  (`semantic_index_service::answer`, `readable_collections`, read role
+  then `list_filtered_entries`, linked-view gate then role then
+  `hide_unreadable_relations_one`), and every value goes through
+  `llm::redact`. A signed-in user holds keys, so `hide_unreadable_relations`
+  leaves envelopes in place: `redact` is the only thing keeping
+  ciphertext out of a prompt. Unreadable answers `tools::NOT_FOUND`,
+  byte-identical to missing.
+- **Only ids a tool returned during the question become citations.** An
+  id the model writes is never looked up: resolving it would hand out the
+  title of a block the asker cannot read.
+- **A pinned question stores the question only** (`question` widget,
+  `{question}`). A dashboard is shared; an answer is its reader's. The
+  widget asks again per reader and keeps the last answer in memory for
+  the tab, never in the layout or in storage.
+- **One loop, one `done`.** The SSE of a question frames several model
+  rounds; only the very last frame is `done`/`error` (the client reader
+  stops at the first). The last round is sent without tools.
+- **Automatic tags exist twice**: `semantic_index_service::auto_tags` at
+  column creation, and migration 042 (one-time backfill). A tag someone
+  removes stays removed; never re-run the rule at startup.
+
 ### Offline writes: replays, losers, resume points
 
 (platform/work-offline, server half.) Each rule is silent when broken:

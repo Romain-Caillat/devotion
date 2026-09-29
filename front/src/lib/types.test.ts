@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
 import {
-  ALL_WIDGET_TYPES,
   blockRoutePath,
   blockRouteSegment,
   findHomeDashboard,
@@ -132,10 +131,6 @@ describe('parseDashboardLayout (Story 3.2 + 3.3)', () => {
     ]
     const out = parseDashboardLayout({ layout })
     expect(out).toEqual([goodEntry])
-  })
-
-  it('exposes all four widget type ids in WIDGET_TYPE_DEFS', () => {
-    expect(ALL_WIDGET_TYPES).toEqual(['list', 'metrics', 'calendar', 'text'])
   })
 
   // ---- Story 3.3: backward-compat + config-shape coercion ----

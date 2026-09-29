@@ -20,7 +20,8 @@
     "auditLog": "Audit log",
     "theme": "Appearance",
     "debugMode": "Debug mode",
-    "offline": "Offline"
+    "offline": "Offline",
+    "assistant": "Assistant"
   },
   "auditLog": {
     "intro": "Every sign-in, share, permission change and deletion, with who did it and when.",

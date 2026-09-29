@@ -38,9 +38,13 @@ interface SidebarProps {
   onCreateDatabase: () => void
   /** Story 3.1 — sidebar "+ New dashboard" affordance. */
   onCreateDashboard: () => void
-  /** global-query/save-global-views — "+ New view"; the Views section
-   *  and the menu item are shown only when provided. */
+  /** global-query/save-global-views — "+ New view" in the create menu,
+   *  shown only when provided. Saved views have no sidebar section
+   *  (intelligence/answer-questions): they open from search. */
   onCreateView?: () => void
+  /** intelligence/answer-questions — the "Demander à Devotion" bar,
+   *  pinned at the top of the sidebar, shown even while the tree loads. */
+  ask?: ReactNode
   /**
    * Called when the user picks a page or collection in the sidebar.
    * Receives the full `Block` so the parent can branch on `block.type`
@@ -103,6 +107,7 @@ export function Sidebar({
   onToggleCollapse,
   footer,
   account,
+  ask,
   mobile = false,
 }: SidebarProps) {
   const { t } = useTranslation(['sidebar', 'common'])
@@ -161,11 +166,7 @@ export function Sidebar({
     () => pages.filter((p) => p.type === 'dashboard').map((p) => p.id),
     [pages],
   )
-  // Saved views get their own section too, never the page tree.
-  const viewIds = useMemo(
-    () => pages.filter((p) => p.type === 'global-view').map((p) => p.id),
-    [pages],
-  )
+  // Saved views never sit in the page tree: they open from search.
   const treePages = useMemo(
     () => pages.filter((p) => p.type !== 'dashboard' && p.type !== 'global-view'),
     [pages],
@@ -254,6 +255,7 @@ export function Sidebar({
           </button>
         </div>
       </div>
+      {ask}
       <nav className="flex flex-1 flex-col overflow-y-auto px-2 pb-2" aria-label={t('nav.ariaLabel')}>
         {/* `dashboards/set-home-screen` — rendered outside the loading
          *  branch so home is one click away even while the tree loads. */}
@@ -338,27 +340,7 @@ export function Sidebar({
               isFavorite={isFavorite}
               onDeletePage={onDeletePage}
             />
-            {onCreateView && (
-              <SidebarSection
-                title={t('section.views')}
-                createLabel={t('section.newView')}
-                createHint={t('section.newViewHint')}
-                icon="list-filter"
-                pages={pages}
-                pageIds={viewIds}
-                activePage={activePage}
-                onSelectPage={onSelectPage}
-                onCreate={onCreateView}
-                onRenamePage={onRenamePage}
-                onToggleFavorite={onToggleFavorite}
-                isFavorite={isFavorite}
-                onDeletePage={onDeletePage}
-              />
-            )}
-            {(favorites.length > 0 ||
-              recent.length > 0 ||
-              dashboardIds.length > 0 ||
-              viewIds.length > 0) && (
+            {(favorites.length > 0 || recent.length > 0 || dashboardIds.length > 0) && (
               <div className="mx-2 my-2 border-t border-border" aria-hidden="true" />
             )}
             <div className="flex flex-1 flex-col">

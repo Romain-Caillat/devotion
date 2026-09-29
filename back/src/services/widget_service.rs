@@ -120,6 +120,13 @@ pub async fn validate_new_widget(
             ));
         }
         (WidgetType::Text, None) => { /* fall through to step 2 */ }
+        (WidgetType::Question, Some(_)) => {
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_WIDGET_DATA_SOURCE_FORBIDDEN",
+                "Widget data source forbidden for type 'question'",
+            ));
+        }
+        (WidgetType::Question, None) => {}
         (WidgetType::List | WidgetType::Metrics | WidgetType::Calendar, None) => {
             return Err(AppError::ValidationError(format!(
                 "Widget data source required for type '{}'",
@@ -189,9 +196,11 @@ fn validate_config(
         WidgetType::Calendar => {
             AppError::ValidationError("Widget config calendar shape: must be an object".into())
         }
+        WidgetType::Question => question_config_error(),
     })?;
 
     match widget_type {
+        WidgetType::Question => check_question_config(obj),
         WidgetType::Text => {
             // Exact key set: { markdown }.
             ensure_keys(obj, &["markdown"], "Widget config text shape")?;
@@ -383,7 +392,35 @@ fn wire_str(widget_type: WidgetType) -> &'static str {
         WidgetType::Metrics => "metrics",
         WidgetType::Calendar => "calendar",
         WidgetType::Text => "text",
+        WidgetType::Question => "question",
     }
+}
+
+/// Longest pinned question, as for a question asked in the bar
+/// (`questions::MAX_QUESTION_CHARS`).
+const MAX_QUESTION_CHARS: usize = crate::services::questions::MAX_QUESTION_CHARS;
+
+fn question_config_error() -> AppError {
+    AppError::refused(
+        "VALIDATION_ERROR_WIDGET_CONFIG_QUESTION",
+        "Widget config question shape: must be exactly { question } with 1-2000 characters",
+    )
+    .with("max", MAX_QUESTION_CHARS)
+}
+
+/// intelligence/answer-questions — the one shape check of a question
+/// widget's config, used by the widget routes AND the generic PATCH
+/// (`block_service::validate_layout_value`): exactly `{ question }`, a
+/// non-blank string of at most 2000 characters.
+pub(crate) fn check_question_config(
+    obj: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), AppError> {
+    let ok = obj.len() == 1
+        && obj
+            .get("question")
+            .and_then(|v| v.as_str())
+            .is_some_and(|q| !q.trim().is_empty() && q.chars().count() <= MAX_QUESTION_CHARS);
+    if ok { Ok(()) } else { Err(question_config_error()) }
 }
 
 /// Story 3.2 + 3.3 — append a fresh widget to the dashboard's layout.

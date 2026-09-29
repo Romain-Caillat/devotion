@@ -1,7 +1,7 @@
 import { Command } from 'cmdk'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Database, FileText, LayoutDashboard, Plus, Search } from 'lucide-react'
+import { Database, FileText, LayoutDashboard, Plus, Search, Sparkles } from 'lucide-react'
 import { searchPages } from '@/lib/api'
 import type { Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
@@ -23,6 +23,12 @@ interface SearchPaletteProps {
   /** Story 3.1 — surface "New dashboard" in the Create group. */
   onCreateDashboard?: () => void
   recentPages?: Block[]
+  /** global-query/save-global-views — saved views, matched by title on
+   *  this list (the sidebar no longer lists them). */
+  views?: Block[]
+  /** intelligence/answer-questions — "Ask: <query>" opens the answer
+   *  panel with the typed text. */
+  onAsk?: (question: string) => void
 }
 
 /**
@@ -37,6 +43,8 @@ export function SearchPalette({
   onCreateDatabase,
   onCreateDashboard,
   recentPages = [],
+  views = [],
+  onAsk,
 }: SearchPaletteProps) {
   const { t } = useTranslation(['search', 'common'])
   const [query, setQuery] = useState('')
@@ -91,9 +99,13 @@ export function SearchPalette({
 
   if (!open) return null
 
+  const needle = query.trim().toLocaleLowerCase()
+  const matchingViews = needle
+    ? views.filter((v) => blockTitle(v).toLocaleLowerCase().includes(needle)).slice(0, 5)
+    : []
   const showRecent = query.trim() === '' && recentPages.length > 0
   const showResults = query.trim() !== '' && results.length > 0
-  const showEmpty = query.trim() !== '' && !loading && results.length === 0
+  const showEmpty = query.trim() !== '' && !loading && results.length === 0 && matchingViews.length === 0
 
   const handleSelect = (page: Block) => {
     onSelectPage(page)
@@ -159,6 +171,21 @@ export function SearchPalette({
                 {t('palette.startTyping')}
               </div>
             )}
+            {onAsk && query.trim() !== '' && (
+              <Command.Group heading={t('palette.askHeading')}>
+                <Command.Item
+                  value="ask-devotion"
+                  onSelect={() => {
+                    onAsk(query.trim())
+                    onClose()
+                  }}
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm pointer-coarse:min-h-11 aria-selected:bg-accent aria-selected:text-accent-foreground"
+                >
+                  <Sparkles size={14} className="shrink-0 text-muted-foreground" />
+                  <span className="truncate">{t('palette.ask', { query: query.trim() })}</span>
+                </Command.Item>
+              </Command.Group>
+            )}
             {showCreateActions && (
               <Command.Group heading={t('palette.createHeading')}>
                 {onCreatePage && (
@@ -200,6 +227,13 @@ export function SearchPalette({
               <Command.Group heading={t('palette.recentHeading')}>
                 {recentPages.slice(0, 5).map((page) => (
                   <ResultItem key={page.id} page={page} onSelect={handleSelect} />
+                ))}
+              </Command.Group>
+            )}
+            {matchingViews.length > 0 && (
+              <Command.Group heading={t('palette.viewsHeading')}>
+                {matchingViews.map((view) => (
+                  <ResultItem key={view.id} page={view} onSelect={handleSelect} />
                 ))}
               </Command.Group>
             )}

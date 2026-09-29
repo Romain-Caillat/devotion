@@ -113,7 +113,17 @@
     "VALIDATION_ERROR_ACTIONS_NEED_DATABASE": "Write actions apply to databases: allow at least one database.",
     "PAYLOAD_TOO_LARGE": "Too large to save at once: shorten the content or spread it over several pages.",
     "OFFLINE_PROTECTED_UNSEALED": "Offline, the protected field “{{column}}” is saved only sealed: unlock it with your passkey, or wait for the network.",
-    "OFFLINE_NOT_READY": "This device’s storage is not ready yet: try again in a moment."
+    "OFFLINE_NOT_READY": "This device’s storage is not ready yet: try again in a moment.",
+    "LLM_NOT_CONFIGURED": "No model is chosen for this. Choose one in Settings › Assistant.",
+    "LLM_PROVIDER_ERROR": "The model answered with an error.",
+    "LLM_AUTH_FAILED": "The provider refuses the access key.",
+    "LLM_UNREACHABLE": "The provider cannot be reached.",
+    "LLM_TIMEOUT": "The model did not answer in time.",
+    "LLM_CANCELLED": "Answer stopped.",
+    "LLM_KEY_UNREADABLE": "The stored key can no longer be read: the owner must enter it again.",
+    "LLM_VISION_UNSUPPORTED": "This model does not read images.",
+    "VALIDATION_ERROR_QUESTION_LENGTH": "A question is at most {{max, number}} characters long.",
+    "VALIDATION_ERROR_WIDGET_CONFIG_QUESTION": "A pinned question is 1 to {{max, number}} characters long."
   },
   "save": {
     "failed": "Failed to save",

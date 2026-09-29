@@ -5,8 +5,8 @@
 //! list (`middleware::auth::device_route`): a wall reaches neither. A
 //! guest share link gets only what its scope covers. Every match is
 //! filtered by the caller's access twice: the service only looks
-//! inside readable collections, and the handler passes the final list
-//! through `Access::visible` by entry.
+//! inside readable collections, then checks every match again by entry
+//! (`semantic_index_service::answer`).
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
@@ -19,7 +19,7 @@ use crate::api::rest::access::Access;
 use crate::api::rest::response::ok;
 use crate::error::AppError;
 use crate::services::global_view_service::{QuerySpec, parse_tags};
-use crate::services::semantic_index_service::{self, GlobalQueryResult, SemanticQuery};
+use crate::services::semantic_index_service;
 
 /// `POST /api/global-query` — the matching values across every readable
 /// database, in value order, with each entry's and database's title.
@@ -31,22 +31,8 @@ pub async fn query(
     body: Result<Json<QuerySpec>, JsonRejection>,
 ) -> Result<Response, AppError> {
     let Json(spec) = body.map_err(|e| AppError::ValidationError(e.body_text()))?;
-    let result = answer(&pool, &access, &spec.to_query()?).await?;
+    let result = semantic_index_service::answer(&pool, &access.viewer(), &spec.to_query()?).await?;
     Ok(ok(result).into_response())
-}
-
-/// The query answered for the caller: only readable collections are
-/// searched, then every match goes through `Access::visible` by entry.
-/// Shared by the ad-hoc query and saved views, so both filter alike.
-pub async fn answer(
-    pool: &PgPool,
-    access: &Access,
-    q: &SemanticQuery,
-) -> Result<GlobalQueryResult, AppError> {
-    let mut result = semantic_index_service::query_across_databases(pool, &access.viewer(), q).await?;
-    result.matches = access.visible(result.matches, |m| m.entry_id).await;
-    result.retain_referenced_databases();
-    Ok(result)
 }
 
 #[derive(Debug, Deserialize)]

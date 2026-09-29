@@ -62,3 +62,33 @@ describe('SearchPalette in French', () => {
     expect(await screen.findByText('2 résultats')).toBeInTheDocument()
   })
 })
+
+// intelligence/answer-questions — saved views left the sidebar: the
+// palette finds them by title, and turns the typed text into a question.
+describe('SearchPalette views and questions', () => {
+  it('finds a saved view by title and offers to ask the typed text', async () => {
+    vi.mocked(searchPages).mockResolvedValue([])
+    await act(() => i18n.changeLanguage('en'))
+    const onSelectPage = vi.fn()
+    const onAsk = vi.fn()
+    const view = { ...page('v1', 'Due soon'), type: 'global-view' } as Block
+    render(
+      <SearchPalette
+        open
+        onClose={() => {}}
+        onSelectPage={onSelectPage}
+        views={[view, { ...page('v2', 'Receipts'), type: 'global-view' } as Block]}
+        onAsk={onAsk}
+      />,
+    )
+    const input = screen.getByPlaceholderText('Search pages...')
+    fireEvent.change(input, { target: { value: 'due' } })
+    expect(screen.queryByText('Receipts')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Due soon'))
+    expect(onSelectPage).toHaveBeenCalledWith(view)
+
+    fireEvent.change(input, { target: { value: 'late bills?' } })
+    fireEvent.click(screen.getByText('Ask: “late bills?”'))
+    expect(onAsk).toHaveBeenCalledWith('late bills?')
+  })
+})

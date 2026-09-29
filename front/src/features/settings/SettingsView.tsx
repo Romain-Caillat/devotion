@@ -20,6 +20,7 @@ import { LanguagePicker } from '@/components/LanguagePicker'
 import { ThemePicker } from '@/components/ThemePicker'
 import { HouseholdPanel } from '@/features/household/HouseholdPanel'
 import { DebugModeToggle } from '@/features/debug/DebugModeToggle'
+import { AssistantPanel } from '@/features/assistant/AssistantPanel'
 
 interface Section {
   id: string
@@ -68,6 +69,7 @@ export function SettingsView({ pages }: { pages: Block[] }) {
         { id: 'protection', title: t('sections.protection'), render: () => <ProtectionPanel /> },
         { id: 'devices', title: t('sections.devices'), render: () => <DevicesPanel pages={pages} /> },
         { id: 'household', title: t('household:section.title'), render: () => <HouseholdPanel /> },
+        { id: 'assistant', title: t('sections.assistant'), render: () => <AssistantPanel /> },
         { id: 'language', title: t('sections.language'), render: () => <LanguagePicker showHint saveToAccount /> },
         { id: 'theme', title: t('sections.theme'), render: () => <ThemePicker /> },
       ],
