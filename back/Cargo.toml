@@ -19,7 +19,7 @@ async-graphql = "7"
 async-graphql-axum = "7"
 tokio-stream = { version = "0.1", features = ["sync"] }
 futures-util = "0.3"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "stream", "json"] }
 url = "2"
 infer = "0.16"
 yrs = "0.18"
@@ -48,7 +48,16 @@ webauthn-rs = { version = "0.5", features = ["conditional-ui"] }
 webauthn-rs-proto = "0.5"
 rrule = "0.14.0"
 chrono-tz = "0.10"
+aes-gcm = "0.10"
+hkdf = "0.12"
+
+[features]
+# intelligence/configure-models — the scripted `FakeProvider` of
+# `services::llm::fake`. Only the test build turns it on (the
+# self dev-dependency below); a release build never contains it.
+fake-llm = []
 
 [dev-dependencies]
+devotion_back = { path = ".", features = ["fake-llm"] }
 tower = { version = "0.5", features = ["util"] }
 webauthn-authenticator-rs = { version = "0.5", features = ["softpasskey"] }

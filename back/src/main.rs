@@ -87,6 +87,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             config.resolve_frontend_origin()
         );
     }
+    // intelligence/configure-models — provider keys are sealed under
+    // the configured HMAC key only (never the per-process fallback: a
+    // restart would make them unreadable).
+    let llm_engine = {
+        let key = services::auth::configured_hmac_key(&config).ok();
+        if key.is_none() {
+            tracing::warn!("DEVOTION_TOKEN_HMAC_KEY is not set: model providers cannot store an API key");
+        }
+        services::llm::LlmEngine::http(key.as_deref())
+    };
     let auth_state = services::auth::AuthState {
         pool: pool.clone(),
         hmac_key: services::auth::resolve_hmac_key(&config),
@@ -349,6 +359,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(api::rest::debug_reports::create)
                 .get(api::rest::debug_reports::list)
                 .layer(axum::extract::DefaultBodyLimit::max(api::rest::debug_reports::BODY_LIMIT)),
+        )
+        // intelligence/configure-models — providers (owner only), the
+        // models anyone may choose, each person's choice, a test
+        // question (private; hidden from restricted devices).
+        .route(
+            "/api/llm/providers",
+            get(api::rest::llm::list_providers)
+                .post(api::rest::llm::create_provider)
+                .layer(axum::extract::DefaultBodyLimit::max(api::rest::llm::BODY_LIMIT)),
+        )
+        .route(
+            "/api/llm/providers/{id}",
+            axum::routing::patch(api::rest::llm::update_provider)
+                .delete(api::rest::llm::delete_provider)
+                .layer(axum::extract::DefaultBodyLimit::max(api::rest::llm::BODY_LIMIT)),
+        )
+        .route("/api/llm/providers/{id}/test", post(api::rest::llm::test_provider))
+        .route("/api/llm/models", get(api::rest::llm::available_models))
+        .route(
+            "/api/llm/try",
+            post(api::rest::llm::try_model)
+                .layer(axum::extract::DefaultBodyLimit::max(api::rest::llm::BODY_LIMIT)),
+        )
+        .route(
+            "/api/me/models",
+            get(api::rest::llm::my_models)
+                .put(api::rest::llm::set_my_models)
+                .layer(axum::extract::DefaultBodyLimit::max(api::rest::llm::BODY_LIMIT)),
         )
         // platform/export-data — zip of everything the caller owns.
         .route("/api/export", get(api::rest::export::export_all))
@@ -706,6 +744,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::Extension(external_calendar_config))
         .layer(axum::Extension(services::debug_report_service::DebugReportsConfig::from_env()))
         .layer(axum::Extension(services::semantic_index_service::RebuildTracker::new()))
+        .layer(axum::Extension(llm_engine))
         // Story 4.2 — `Arc<PermissionGraph>` extension. Handlers read it
         // through the `Access` extractor (a missing graph is a wiring
         // bug → 500) and forward it into the service layer so the
