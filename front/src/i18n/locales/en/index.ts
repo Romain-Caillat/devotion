@@ -28,6 +28,7 @@ import household from './household.json'
 import linkedViews from './linkedViews.json'
 import debug from './debug.json'
 import protection from './protection.json'
+import assistant from './assistant.json'
 
 export default {
   common,
@@ -57,4 +58,5 @@ export default {
   linkedViews,
   debug,
   protection,
+  assistant,
 }

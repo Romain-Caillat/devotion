@@ -1,0 +1,98 @@
+{
+  "panel": {
+    "intro": "A language model can answer your questions and read your documents. Nothing is sent to it until you choose a model.",
+    "loadFailed": "The models could not be loaded.",
+    "retry": "Try again"
+  },
+  "egress": {
+    "local": "Stays at home",
+    "remote": "Sends excerpts to: {{name}}"
+  },
+  "choice": {
+    "questions": "Model for questions",
+    "documents": "Model for documents",
+    "none": "None",
+    "option": "{{label}} — {{egress}}",
+    "noModels": "The owner has not configured any model yet.",
+    "noModelsOwner": "No model is configured yet: add a provider below.",
+    "noVision": "This model does not read images: it can only read text documents.",
+    "saveFailed": "The choice could not be saved."
+  },
+  "try": {
+    "label": "Test question",
+    "placeholder": "Ask a question to try the model",
+    "hint": "This question holds none of your data.",
+    "send": "Send",
+    "stop": "Stop",
+    "answer": "The model's answer",
+    "failed": "The model did not answer."
+  },
+  "providers": {
+    "title": "Providers",
+    "intro": "Only you see this. Keys stay encrypted on the server and are never shown again.",
+    "empty": "No provider yet.",
+    "add": "Add a provider",
+    "detail_one": "{{kind}} · {{count, number}} model · {{key}}",
+    "detail_other": "{{kind}} · {{count, number}} models · {{key}}",
+    "keyHint": "•••• ends with {{last4}}",
+    "keySaved": "key saved",
+    "noKey": "no key",
+    "test": "Test",
+    "testOk": "{{name}} answers.",
+    "testFailed": "{{name}} does not answer: {{reason}}",
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteDescription": "People who chose one of its models will no longer have one.",
+    "deleteConfirm": "Delete",
+    "deleted": "{{name}} is deleted.",
+    "deleteFailed": "The provider could not be deleted."
+  },
+  "kinds": {
+    "openai_compatible": "OpenAI-compatible (Ollama, LM Studio, OpenRouter…)",
+    "anthropic": "Claude (Anthropic)"
+  },
+  "kindsShort": {
+    "openai_compatible": "OpenAI-compatible",
+    "anthropic": "Claude"
+  },
+  "form": {
+    "addTitle": "New provider",
+    "editTitle": "Edit {{name}}",
+    "name": "Name",
+    "namePlaceholder": "OpenRouter",
+    "kind": "Format",
+    "baseUrl": "Address",
+    "baseUrlHintOpenai": "Including the version, for example http://localhost:11434/v1 for Ollama.",
+    "baseUrlHintAnthropic": "https://api.anthropic.com",
+    "apiKey": "Access key",
+    "apiKeyNew": "Optional for a local model",
+    "apiKeyKeep": "•••• ends with {{last4}} — leave empty to keep it",
+    "apiKeyKeepNoHint": "Key saved — leave empty to keep it",
+    "removeKey": "Remove the key",
+    "keyWillBeRemoved": "The key will be removed on save.",
+    "models": "Models",
+    "modelId": "Identifier",
+    "modelLabel": "Display name",
+    "text": "Text",
+    "vision": "Images",
+    "egress": "Sends to",
+    "egressHint": "Left empty: “{{derived}}”, derived from the address.",
+    "egressLocal": "local",
+    "addModel": "Add a model",
+    "removeModel": "Remove the model {{name}}",
+    "save": "Save",
+    "cancel": "Cancel",
+    "saved": "{{name}} is saved.",
+    "saveFailed": "The provider could not be saved."
+  },
+  "errors": {
+    "VALIDATION_ERROR_LLM_PROVIDER_NAME": "The name must be 1 to {{max, number}} characters.",
+    "VALIDATION_ERROR_LLM_PROVIDER_URL": "The address must start with http:// or https://, with no credentials or parameters.",
+    "VALIDATION_ERROR_LLM_PROVIDER_KEY": "The key is empty or contains spaces.",
+    "VALIDATION_ERROR_LLM_PROVIDER_MODELS": "The model list is invalid: an identifier is missing or appears twice.",
+    "VALIDATION_ERROR_LLM_MODEL_UNKNOWN": "This model no longer exists.",
+    "VALIDATION_ERROR_LLM_PROMPT": "The question must be 1 to {{max, number}} characters.",
+    "LLM_SERVER_SECRET_MISSING": "The server has no secret configured (DEVOTION_TOKEN_HMAC_KEY): no key can be saved."
+  }
+}

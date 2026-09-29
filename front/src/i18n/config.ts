@@ -62,6 +62,7 @@ export const NAMESPACES = [
   'linkedViews',
   'debug',
   'protection',
+  'assistant',
 ] as const
 export type Namespace = (typeof NAMESPACES)[number]
 

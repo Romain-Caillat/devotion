@@ -1,0 +1,99 @@
+{
+  "panel": {
+    "intro": "Un modèle de langue peut répondre à vos questions et lire vos documents. Rien ne lui est envoyé tant que vous n'avez pas choisi de modèle.",
+    "loadFailed": "Les modèles n'ont pas pu être chargés.",
+    "retry": "Réessayer"
+  },
+  "egress": {
+    "local": "Reste chez vous",
+    "remote": "Envoie des extraits à : {{name}}"
+  },
+  "choice": {
+    "questions": "Modèle pour les questions",
+    "documents": "Modèle pour les documents",
+    "none": "Aucun",
+    "option": "{{label}} — {{egress}}",
+    "noModels": "Aucun modèle n'est encore configuré par le propriétaire.",
+    "noModelsOwner": "Aucun modèle n'est encore configuré : ajoutez un fournisseur ci-dessous.",
+    "noVision": "Ce modèle ne lit pas les images : il ne pourra lire que les documents en texte.",
+    "saveFailed": "Le choix n'a pas pu être enregistré."
+  },
+  "try": {
+    "label": "Question de test",
+    "placeholder": "Posez une question pour essayer le modèle",
+    "hint": "Cette question ne contient aucune de vos données.",
+    "send": "Envoyer",
+    "stop": "Arrêter",
+    "answer": "Réponse du modèle",
+    "failed": "Le modèle n'a pas répondu."
+  },
+  "providers": {
+    "title": "Fournisseurs",
+    "intro": "Visible par vous seul. Les clés restent chiffrées sur le serveur et ne sont jamais réaffichées.",
+    "empty": "Aucun fournisseur pour l'instant.",
+    "add": "Ajouter un fournisseur",
+    "detail_one": "{{kind}} · {{count, number}} modèle · {{key}}",
+    "detail_many": "{{kind}} · {{count, number}} modèles · {{key}}",
+    "detail_other": "{{kind}} · {{count, number}} modèles · {{key}}",
+    "keyHint": "•••• se termine par {{last4}}",
+    "keySaved": "clé enregistrée",
+    "noKey": "sans clé",
+    "test": "Tester",
+    "testOk": "{{name}} répond.",
+    "testFailed": "{{name}} ne répond pas : {{reason}}",
+    "edit": "Modifier",
+    "delete": "Supprimer",
+    "deleteTitle": "Supprimer {{name}} ?",
+    "deleteDescription": "Les personnes qui avaient choisi un de ses modèles n'en auront plus.",
+    "deleteConfirm": "Supprimer",
+    "deleted": "{{name}} est supprimé.",
+    "deleteFailed": "Le fournisseur n'a pas pu être supprimé."
+  },
+  "kinds": {
+    "openai_compatible": "Compatible OpenAI (Ollama, LM Studio, OpenRouter…)",
+    "anthropic": "Claude (Anthropic)"
+  },
+  "kindsShort": {
+    "openai_compatible": "Compatible OpenAI",
+    "anthropic": "Claude"
+  },
+  "form": {
+    "addTitle": "Nouveau fournisseur",
+    "editTitle": "Modifier {{name}}",
+    "name": "Nom",
+    "namePlaceholder": "OpenRouter",
+    "kind": "Format",
+    "baseUrl": "Adresse",
+    "baseUrlHintOpenai": "Avec la version, par exemple http://localhost:11434/v1 pour Ollama.",
+    "baseUrlHintAnthropic": "https://api.anthropic.com",
+    "apiKey": "Clé d'accès",
+    "apiKeyNew": "Facultative pour un modèle local",
+    "apiKeyKeep": "•••• se termine par {{last4}} — laissez vide pour la garder",
+    "apiKeyKeepNoHint": "Clé enregistrée — laissez vide pour la garder",
+    "removeKey": "Retirer la clé",
+    "keyWillBeRemoved": "La clé sera retirée à l'enregistrement.",
+    "models": "Modèles",
+    "modelId": "Identifiant",
+    "modelLabel": "Nom affiché",
+    "text": "Texte",
+    "vision": "Images",
+    "egress": "Envoie à",
+    "egressHint": "Laissé vide : « {{derived}} », déduit de l'adresse.",
+    "egressLocal": "local",
+    "addModel": "Ajouter un modèle",
+    "removeModel": "Retirer le modèle {{name}}",
+    "save": "Enregistrer",
+    "cancel": "Annuler",
+    "saved": "{{name}} est enregistré.",
+    "saveFailed": "Le fournisseur n'a pas pu être enregistré."
+  },
+  "errors": {
+    "VALIDATION_ERROR_LLM_PROVIDER_NAME": "Le nom doit faire entre 1 et {{max, number}} caractères.",
+    "VALIDATION_ERROR_LLM_PROVIDER_URL": "L'adresse doit commencer par http:// ou https://, sans identifiant ni paramètre.",
+    "VALIDATION_ERROR_LLM_PROVIDER_KEY": "La clé est vide ou contient des espaces.",
+    "VALIDATION_ERROR_LLM_PROVIDER_MODELS": "La liste des modèles est invalide : un identifiant manque ou apparaît deux fois.",
+    "VALIDATION_ERROR_LLM_MODEL_UNKNOWN": "Ce modèle n'existe plus.",
+    "VALIDATION_ERROR_LLM_PROMPT": "La question doit faire entre 1 et {{max, number}} caractères.",
+    "LLM_SERVER_SECRET_MISSING": "Le serveur n'a pas de secret configuré (DEVOTION_TOKEN_HMAC_KEY) : aucune clé ne peut être enregistrée."
+  }
+}

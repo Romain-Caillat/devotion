@@ -183,6 +183,15 @@ export function describeEvent(entry: AuditEntry): string {
       return d.outcome === 'failed'
         ? t('events.actionRunFailed', { label: quoted(d.label), object: objectName(entry), step: String(d.failedStep ?? '?') })
         : t('events.actionRun', { label: quoted(d.label), object: objectName(entry) })
+    // intelligence/configure-models
+    case 'model_called': {
+      const values = { model: quoted(d.model), egress: str(d.egress) ?? '?' }
+      const local = d.egress === 'local'
+      if (d.purpose === 'documents') {
+        return local ? t('events.modelCalledDocumentsLocal', values) : t('events.modelCalledDocuments', values)
+      }
+      return local ? t('events.modelCalledQuestionsLocal', values) : t('events.modelCalledQuestions', values)
+    }
     case 'permanently_deleted': {
       const n = Array.isArray(d.deletedIds) ? d.deletedIds.length : 1
       return t('events.permanentlyDeleted', { count: n })

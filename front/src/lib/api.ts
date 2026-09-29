@@ -874,7 +874,7 @@ function paramsOf(raw: unknown): Record<string, unknown> | undefined {
     : undefined
 }
 
-interface RequestOptions extends Omit<RequestInit, 'body'> {
+export interface RequestOptions extends Omit<RequestInit, 'body'> {
   /**
    * Body to send. Plain objects / arrays are JSON.stringified automatically
    * and `Content-Type: application/json` is added. Pass a `FormData` or
@@ -1093,6 +1093,37 @@ async function fetchWithRefresh(url: string, options: RequestOptions): Promise<R
 async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
   const json = await requestJson(url, options)
   return (json?.data ?? (json as unknown)) as T
+}
+
+/**
+ * A JSON route's `data`, with the same session handling and errors as
+ * every call in this file. For feature libraries (`lib/llm.ts`) that
+ * keep their routes next to their own types.
+ */
+export function apiRequest<T>(url: string, options: RequestOptions = {}): Promise<T> {
+  return request<T>(url, options)
+}
+
+/**
+ * intelligence/configure-models — a streamed answer (server-sent
+ * events). Same session handling as `request` (one refresh and retry on
+ * 401); a refusal before the stream starts throws the usual `ApiError`.
+ * The caller reads `response.body`.
+ */
+export async function apiStream(url: string, options: RequestOptions = {}): Promise<Response> {
+  const headers = new Headers(options.headers)
+  headers.set('Accept', 'text/event-stream')
+  const response = await fetchWithRefresh(url, { ...options, headers })
+  if (response.ok) return response
+  const json = await response.json().catch(() => null)
+  throw new ApiError(
+    json?.error?.message ?? `Request failed (${response.status})`,
+    typeof json?.error?.code === 'string' ? json.error.code : 'UNKNOWN_ERROR',
+    undefined,
+    response.status,
+    retryAfterOf(response, json),
+    paramsOf(json?.error?.details?.params),
+  )
 }
 
 /**
