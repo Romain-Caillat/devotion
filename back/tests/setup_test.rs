@@ -73,8 +73,14 @@ fn app(pool: PgPool, setup: SetupState) -> Router {
             get(devotion_back::api::rest::setup::status)
                 .post(devotion_back::api::rest::setup::complete),
         )
-        .route("/api/setup/options", post(devotion_back::api::rest::setup::options))
-        .route("/api/auth/refresh", post(devotion_back::api::rest::auth::refresh))
+        .route(
+            "/api/setup/options",
+            post(devotion_back::api::rest::setup::options),
+        )
+        .route(
+            "/api/auth/refresh",
+            post(devotion_back::api::rest::auth::refresh),
+        )
         .route("/api/devices", get(devotion_back::api::rest::devices::list))
         .route("/api/ready", get(devotion_back::api::rest::health::ready))
         .route("/api/users", get(|| async { "private" }))
@@ -83,7 +89,9 @@ fn app(pool: PgPool, setup: SetupState) -> Router {
             devotion_back::middleware::auth::caller_identity_middleware,
         ))
         .layer(axum::Extension(auth_state))
-        .layer(axum::Extension(devotion_back::services::throttle_service::SignInThrottle::default()))
+        .layer(axum::Extension(
+            devotion_back::services::throttle_service::SignInThrottle::default(),
+        ))
         .layer(axum::Extension(setup))
         .layer(axum::Extension(passkeys))
         // A fresh database has no tuples: the empty graph is what boot
@@ -111,11 +119,17 @@ fn get_req(uri: &str) -> Request<Body> {
 /// is outside what the signature covers).
 fn register(options: &Value) -> Value {
     let mut ccr: CreationChallengeResponse = serde_json::from_value(options.clone()).unwrap();
-    let sel = ccr.public_key.authenticator_selection.as_mut().expect("authenticator selection");
+    let sel = ccr
+        .public_key
+        .authenticator_selection
+        .as_mut()
+        .expect("authenticator selection");
     sel.require_resident_key = false;
     sel.resident_key = None;
     let mut key = WebauthnAuthenticator::new(SoftPasskey::new(true));
-    let reg = key.do_registration(Url::parse(ORIGIN).unwrap(), ccr).expect("register");
+    let reg = key
+        .do_registration(Url::parse(ORIGIN).unwrap(), ccr)
+        .expect("register");
     serde_json::to_value(&reg).unwrap()
 }
 
@@ -123,7 +137,10 @@ fn register(options: &Value) -> Value {
 async fn begin(app: &Router, code: &str, email: &str) -> (StatusCode, Value) {
     let res = app
         .clone()
-        .oneshot(post_json("/api/setup/options", json!({ "token": code, "email": email })))
+        .oneshot(post_json(
+            "/api/setup/options",
+            json!({ "token": code, "email": email }),
+        ))
         .await
         .unwrap();
     let status = res.status();
@@ -171,7 +188,10 @@ async fn setup_creates_the_owner_with_a_passkey_once_then_closes() {
 
     let (status, challenge) = begin(&app, CODE, "owner@example.test").await;
     assert_eq!(status, StatusCode::OK, "{challenge}");
-    assert!(setup.token().is_some(), "the code is spent only once the passkey is in");
+    assert!(
+        setup.token().is_some(),
+        "the code is spent only once the passkey is in"
+    );
     let res = app.clone().oneshot(finish_req(&challenge)).await.unwrap();
     assert_eq!(res.status(), StatusCode::CREATED);
     let cookie = res
@@ -207,7 +227,10 @@ async fn setup_creates_the_owner_with_a_passkey_once_then_closes() {
         .unwrap();
     let res = app.clone().oneshot(refresh).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
-    let access = read_json(res).await["access_token"].as_str().unwrap().to_string();
+    let access = read_json(res).await["access_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let devices = Request::builder()
         .uri("/api/devices")
         .header("authorization", format!("Bearer {access}"))
@@ -254,7 +277,10 @@ async fn wrong_code_bad_email_and_forged_passkeys_are_refused() {
     let credential = register(&challenge["data"]["options"]);
     let res = app
         .clone()
-        .oneshot(post_json("/api/setup", json!({ "ceremonyId": "made-up", "credential": credential })))
+        .oneshot(post_json(
+            "/api/setup",
+            json!({ "ceremonyId": "made-up", "credential": credential }),
+        ))
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);

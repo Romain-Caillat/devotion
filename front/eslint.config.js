@@ -41,6 +41,12 @@ export default defineConfig([
       // them to avoid setState-in-effect would obscure the intent.
       // Revisit once React's own guidance stabilizes.
       'react-hooks/set-state-in-effect': 'off',
+      // A leading underscore marks a binding kept on purpose (an
+      // ignored loop value, a prop accepted for API compatibility).
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', destructuredArrayIgnorePattern: '^_' },
+      ],
     },
   },
   {

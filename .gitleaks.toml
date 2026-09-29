@@ -1,0 +1,12 @@
+# Secret scanning (CI `quality` job). Default gitleaks rules, minus the
+# generic-api-key false positives on editor strings that look like keys.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Keyboard shortcuts and i18n keys, not secrets"
+regexTarget = "secret"
+regexes = [
+  '''^(mod|ctrl|shift|alt|meta)\+''',
+  '''^slash\.items\.''',
+]

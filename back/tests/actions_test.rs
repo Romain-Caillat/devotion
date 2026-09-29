@@ -37,8 +37,13 @@ async fn run(pool: &PgPool, who: &CallerIdentity, host: Uuid, body: Value) -> (S
         .unwrap();
     let res = app(pool, who).oneshot(req).await.unwrap();
     let status = res.status();
-    let bytes = axum::body::to_bytes(res.into_body(), common::MAX_TEST_BODY).await.unwrap();
-    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    let bytes = axum::body::to_bytes(res.into_body(), common::MAX_TEST_BODY)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
 }
 
 fn program(steps: Value) -> Value {
@@ -55,7 +60,12 @@ fn program(steps: Value) -> Value {
 }
 
 async fn person(pool: &PgPool, name: &str) -> Uuid {
-    let id = common::create_user(pool, &format!("actions-{}@example.test", Uuid::new_v4()), false).await;
+    let id = common::create_user(
+        pool,
+        &format!("actions-{}@example.test", Uuid::new_v4()),
+        false,
+    )
+    .await;
     sqlx::query("UPDATE users SET name = $2 WHERE id = $1")
         .bind(id)
         .bind(name)
@@ -87,19 +97,36 @@ struct Fixture {
 async fn fixture(pool: &PgPool) -> Fixture {
     let owner = person(pool, "Romain").await;
     let graph = PermissionGraph::empty();
-    let home = block_service::create_page(pool, owner, &graph).await.unwrap().id;
+    let home = block_service::create_page(pool, owner, &graph)
+        .await
+        .unwrap()
+        .id;
     let meetings = collection_service::create_database(pool, owner, &graph, None)
         .await
         .unwrap()
         .id;
     for (name, ty) in [("Date", "date"), ("Status", "text")] {
         collection_service::add_property(
-            pool, meetings, name, ty, vec![], vec![], vec![], vec![], None, None, None,
+            pool,
+            meetings,
+            name,
+            ty,
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            None,
+            None,
+            None,
         )
         .await
         .unwrap();
     }
-    Fixture { owner, home, meetings }
+    Fixture {
+        owner,
+        home,
+        meetings,
+    }
 }
 
 async fn block(pool: &PgPool, id: Uuid) -> Value {
@@ -112,11 +139,13 @@ async fn block(pool: &PgPool, id: Uuid) -> Value {
 }
 
 async fn entries_of(pool: &PgPool, database: Uuid) -> i64 {
-    sqlx::query_scalar("SELECT COUNT(*) FROM blocks WHERE parent_id = $1 AND type = 'page' AND alive")
-        .bind(database)
-        .fetch_one(pool)
-        .await
-        .unwrap()
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM blocks WHERE parent_id = $1 AND type = 'page' AND alive",
+    )
+    .bind(database)
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 async fn last_audit(pool: &PgPool, host: Uuid) -> (String, Value) {
@@ -138,7 +167,9 @@ fn agenda() -> Value {
 
 #[tokio::test]
 async fn new_meeting_creates_the_entry_fills_it_and_opens_it() {
-    let Some(pool) = connect_pool("actions").await else { return };
+    let Some(pool) = connect_pool("actions").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let (status, body) = run(
         &pool,
@@ -155,7 +186,11 @@ async fn new_meeting_creates_the_entry_fills_it_and_opens_it() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let data = &body["data"];
     assert_eq!(data["outcome"], "done", "{body}");
-    let entry: Uuid = data["steps"][0]["blockId"].as_str().unwrap().parse().unwrap();
+    let entry: Uuid = data["steps"][0]["blockId"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     assert_eq!(data["open"], json!({ "kind": "page", "pageId": entry }));
 
     let stored = block(&pool, entry).await;
@@ -165,8 +200,15 @@ async fn new_meeting_creates_the_entry_fills_it_and_opens_it() {
     assert_eq!(props["values"]["Date"], "2026-09-27T00:00:00Z");
     assert_eq!(props["values"]["Status"], "Planned");
     let content = props["content"].as_array().unwrap();
-    assert_eq!(content.len(), 2, "the blank first line is replaced: {content:?}");
-    assert_eq!(content[0]["children"][0]["text"], "Agenda 27 September 2026");
+    assert_eq!(
+        content.len(),
+        2,
+        "the blank first line is replaced: {content:?}"
+    );
+    assert_eq!(
+        content[0]["children"][0]["text"],
+        "Agenda 27 September 2026"
+    );
     assert_eq!(content[1]["children"][0]["text"], "Taken by Romain");
     assert!(content[0].get("id").is_none(), "copied nodes are new nodes");
 
@@ -178,7 +220,9 @@ async fn new_meeting_creates_the_entry_fills_it_and_opens_it() {
 
 #[tokio::test]
 async fn insert_here_hands_the_nodes_to_the_editor_and_leaves_the_body_alone() {
-    let Some(pool) = connect_pool("actions").await else { return };
+    let Some(pool) = connect_pool("actions").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let before = block(&pool, f.home).await["properties"]["content"].clone();
     let (status, body) = run(
@@ -198,10 +242,15 @@ async fn insert_here_hands_the_nodes_to_the_editor_and_leaves_the_body_alone() {
 
 #[tokio::test]
 async fn a_template_page_is_copied_under_the_chosen_page_with_a_new_title() {
-    let Some(pool) = connect_pool("actions").await else { return };
+    let Some(pool) = connect_pool("actions").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let graph = PermissionGraph::empty();
-    let template = block_service::create_page(&pool, f.owner, &graph).await.unwrap().id;
+    let template = block_service::create_page(&pool, f.owner, &graph)
+        .await
+        .unwrap()
+        .id;
     block_service::update_block_properties(
         &pool,
         template,
@@ -222,7 +271,11 @@ async fn a_template_page_is_copied_under_the_chosen_page_with_a_new_title() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["outcome"], "done", "{body}");
-    let copy: Uuid = body["data"]["steps"][0]["blockId"].as_str().unwrap().parse().unwrap();
+    let copy: Uuid = body["data"]["steps"][0]["blockId"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     let (parent, props): (Option<Uuid>, Value) =
         sqlx::query_as("SELECT parent_id, properties FROM blocks WHERE id = $1")
             .bind(copy)
@@ -231,16 +284,26 @@ async fn a_template_page_is_copied_under_the_chosen_page_with_a_new_title() {
             .unwrap();
     assert_eq!(parent, Some(f.home));
     assert_eq!(props["title"], "Review 27 September 2026");
-    assert_eq!(props["content"][0]["children"][0]["text"], "Agenda {date}", "a copy keeps its text");
+    assert_eq!(
+        props["content"][0]["children"][0]["text"], "Agenda {date}",
+        "a copy keeps its text"
+    );
 }
 
 #[tokio::test]
 async fn a_template_holding_a_database_is_refused_with_its_own_reason() {
-    let Some(pool) = connect_pool("actions").await else { return };
+    let Some(pool) = connect_pool("actions").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let graph = PermissionGraph::empty();
-    let template = block_service::create_page(&pool, f.owner, &graph).await.unwrap().id;
-    collection_service::create_database(&pool, f.owner, &graph, Some(template)).await.unwrap();
+    let template = block_service::create_page(&pool, f.owner, &graph)
+        .await
+        .unwrap()
+        .id;
+    collection_service::create_database(&pool, f.owner, &graph, Some(template))
+        .await
+        .unwrap();
     let (_, body) = run(
         &pool,
         &user_identity(f.owner),
@@ -254,7 +317,9 @@ async fn a_template_holding_a_database_is_refused_with_its_own_reason() {
 
 #[tokio::test]
 async fn a_button_in_an_entry_sets_that_entrys_property_and_not_a_plain_pages() {
-    let Some(pool) = connect_pool("actions").await else { return };
+    let Some(pool) = connect_pool("actions").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let graph = PermissionGraph::build_from_db(&pool).await.unwrap();
     let entry = collection_service::create_entry(
@@ -285,7 +350,9 @@ async fn a_button_in_an_entry_sets_that_entrys_property_and_not_a_plain_pages() 
 
 #[tokio::test]
 async fn a_refused_step_stops_the_run_and_what_ran_stays_done() {
-    let Some(pool) = connect_pool("actions").await else { return };
+    let Some(pool) = connect_pool("actions").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let guest = person(&pool, "Alex").await;
     share(&pool, f.home, "editor", guest).await;
@@ -305,13 +372,21 @@ async fn a_refused_step_stops_the_run_and_what_ran_stays_done() {
     let data = &body["data"];
     assert_eq!(data["outcome"], "failed");
     assert_eq!(data["failedStep"], 2);
-    let statuses: Vec<&str> = data["steps"].as_array().unwrap().iter().map(|s| s["status"].as_str().unwrap()).collect();
+    let statuses: Vec<&str> = data["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["status"].as_str().unwrap())
+        .collect();
     assert_eq!(statuses, ["done", "failed", "skipped"]);
     assert_eq!(data["steps"][1]["code"], "INSUFFICIENT_ROLE");
     assert!(data.get("open").is_none(), "a failed run opens nothing");
     assert_eq!(entries_of(&pool, f.meetings).await, 0);
     let content = block(&pool, f.home).await["properties"]["content"].clone();
-    assert_eq!(content[0]["children"][0]["text"], "Agenda 27 September 2026", "step 1 stays done");
+    assert_eq!(
+        content[0]["children"][0]["text"], "Agenda 27 September 2026",
+        "step 1 stays done"
+    );
 
     let (event, details) = last_audit(&pool, f.home).await;
     assert_eq!(event, "action_run");
@@ -322,7 +397,9 @@ async fn a_refused_step_stops_the_run_and_what_ran_stays_done() {
 
 #[tokio::test]
 async fn a_deleted_database_and_an_unreadable_one_fail_the_same_way() {
-    let Some(pool) = connect_pool("actions").await else { return };
+    let Some(pool) = connect_pool("actions").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let create = program(json!([{ "type": "createEntry", "id": "a", "databaseId": f.meetings }]));
 
@@ -330,7 +407,9 @@ async fn a_deleted_database_and_an_unreadable_one_fail_the_same_way() {
     share(&pool, f.home, "viewer", stranger).await;
     let (_, unreadable) = run(&pool, &user_identity(stranger), f.home, create.clone()).await;
 
-    block_service::delete_block(&pool, f.meetings).await.unwrap();
+    block_service::delete_block(&pool, f.meetings)
+        .await
+        .unwrap();
     let (_, deleted) = run(&pool, &user_identity(f.owner), f.home, create).await;
 
     assert_eq!(unreadable["data"]["steps"][0]["code"], "NOT_FOUND");
@@ -339,7 +418,9 @@ async fn a_deleted_database_and_an_unreadable_one_fail_the_same_way() {
 
 #[tokio::test]
 async fn a_host_the_clicker_cannot_read_is_not_found() {
-    let Some(pool) = connect_pool("actions").await else { return };
+    let Some(pool) = connect_pool("actions").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let stranger = person(&pool, "Sam").await;
     let (status, _) = run(
@@ -354,7 +435,9 @@ async fn a_host_the_clicker_cannot_read_is_not_found() {
 
 #[tokio::test]
 async fn an_address_opens_only_over_http() {
-    let Some(pool) = connect_pool("actions").await else { return };
+    let Some(pool) = connect_pool("actions").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let who = user_identity(f.owner);
     let (status, body) = run(
@@ -365,7 +448,10 @@ async fn an_address_opens_only_over_http() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["open"], json!({ "kind": "url", "url": "https://example.test/x" }));
+    assert_eq!(
+        body["data"]["open"],
+        json!({ "kind": "url", "url": "https://example.test/x" })
+    );
 
     let (status, _) = run(
         &pool,
@@ -380,7 +466,10 @@ async fn an_address_opens_only_over_http() {
 /// A template page owned by `owner`, holding `content`.
 async fn template_page(pool: &PgPool, owner: Uuid, content: Value) -> Uuid {
     let graph = PermissionGraph::empty();
-    let template = block_service::create_page(pool, owner, &graph).await.unwrap().id;
+    let template = block_service::create_page(pool, owner, &graph)
+        .await
+        .unwrap()
+        .id;
     block_service::update_block_properties(
         pool,
         template,
@@ -394,7 +483,9 @@ async fn template_page(pool: &PgPool, owner: Uuid, content: Value) -> Uuid {
 
 #[tokio::test]
 async fn a_template_page_fills_the_new_entry_with_its_current_body() {
-    let Some(pool) = connect_pool("actions").await else { return };
+    let Some(pool) = connect_pool("actions").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let mut body = agenda().as_array().unwrap().clone();
     body.push(json!({ "type": "linked_view", "linkedViewId": "v", "children": [{ "text": "" }] }));
@@ -405,8 +496,13 @@ async fn a_template_page_fills_the_new_entry_with_its_current_body() {
     docs.join(&pool, template).await.unwrap();
     docs.leave(template).await;
     let mut edited = body.clone();
-    edited.insert(0, json!({ "type": "p", "children": [{ "text": "Room {me}" }] }));
-    docs.write_body(&pool, template, None, &edited, f.owner).await.unwrap();
+    edited.insert(
+        0,
+        json!({ "type": "p", "children": [{ "text": "Room {me}" }] }),
+    );
+    docs.write_body(&pool, template, None, &edited, f.owner)
+        .await
+        .unwrap();
 
     let (status, body) = run(
         &pool,
@@ -420,11 +516,28 @@ async fn a_template_page_fills_the_new_entry_with_its_current_body() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["outcome"], "done", "{body}");
-    let entry: Uuid = body["data"]["steps"][0]["blockId"].as_str().unwrap().parse().unwrap();
-    let content = block(&pool, entry).await["properties"]["content"].as_array().unwrap().clone();
-    let texts: Vec<&str> = content.iter().map(|n| n["children"][0]["text"].as_str().unwrap()).collect();
-    assert_eq!(texts, ["Room Romain", "Agenda 27 September 2026", "Taken by Romain"], "{content:?}");
-    assert!(content.iter().all(|n| n.get("id").is_none()), "copied nodes are new nodes");
+    let entry: Uuid = body["data"]["steps"][0]["blockId"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let content = block(&pool, entry).await["properties"]["content"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let texts: Vec<&str> = content
+        .iter()
+        .map(|n| n["children"][0]["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        texts,
+        ["Room Romain", "Agenda 27 September 2026", "Taken by Romain"],
+        "{content:?}"
+    );
+    assert!(
+        content.iter().all(|n| n.get("id").is_none()),
+        "copied nodes are new nodes"
+    );
     // The template itself keeps its variables.
     let kept = block(&pool, template).await["properties"]["content"].clone();
     assert_eq!(kept[1]["children"][0]["text"], "Agenda {date}");
@@ -432,7 +545,9 @@ async fn a_template_page_fills_the_new_entry_with_its_current_body() {
 
 #[tokio::test]
 async fn a_template_inserted_here_goes_back_to_the_editor() {
-    let Some(pool) = connect_pool("actions").await else { return };
+    let Some(pool) = connect_pool("actions").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let template = template_page(&pool, f.owner, agenda()).await;
     let before = block(&pool, f.home).await["properties"]["content"].clone();
@@ -446,13 +561,18 @@ async fn a_template_inserted_here_goes_back_to_the_editor() {
     )
     .await;
     let insert = &body["data"]["steps"][0]["insert"];
-    assert_eq!(insert[0]["children"][0]["text"], "Agenda 27 September 2026", "{body}");
+    assert_eq!(
+        insert[0]["children"][0]["text"], "Agenda 27 September 2026",
+        "{body}"
+    );
     assert_eq!(block(&pool, f.home).await["properties"]["content"], before);
 }
 
 #[tokio::test]
 async fn an_unreadable_or_deleted_template_fails_as_not_found_and_writes_nothing() {
-    let Some(pool) = connect_pool("actions").await else { return };
+    let Some(pool) = connect_pool("actions").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let guest = person(&pool, "Alex").await;
     share(&pool, f.home, "editor", guest).await;
@@ -470,14 +590,19 @@ async fn an_unreadable_or_deleted_template_fails_as_not_found_and_writes_nothing
 
     block_service::delete_block(&pool, private).await.unwrap();
     let (_, deleted) = run(&pool, &user_identity(f.owner), f.home, insert(private)).await;
-    assert_eq!(deleted["data"]["steps"][0]["code"], "NOT_FOUND", "{deleted}");
+    assert_eq!(
+        deleted["data"]["steps"][0]["code"], "NOT_FOUND",
+        "{deleted}"
+    );
 
     assert_eq!(block(&pool, f.home).await["properties"]["content"], before);
 }
 
 #[tokio::test]
 async fn a_readable_template_still_needs_the_right_to_edit_the_target() {
-    let Some(pool) = connect_pool("actions").await else { return };
+    let Some(pool) = connect_pool("actions").await else {
+        return;
+    };
     let f = fixture(&pool).await;
     let guest = person(&pool, "Alex").await;
     let template = template_page(&pool, f.owner, agenda()).await;
@@ -493,6 +618,9 @@ async fn a_readable_template_still_needs_the_right_to_edit_the_target() {
         ])),
     )
     .await;
-    assert_eq!(body["data"]["steps"][0]["code"], "INSUFFICIENT_ROLE", "{body}");
+    assert_eq!(
+        body["data"]["steps"][0]["code"], "INSUFFICIENT_ROLE",
+        "{body}"
+    );
     assert_eq!(block(&pool, f.home).await["properties"]["content"], before);
 }

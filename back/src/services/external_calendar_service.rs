@@ -74,9 +74,11 @@ impl ExternalCalendarConfig {
     /// - `DEVOTION_EXTERNAL_CALENDARS_REFRESH_MINUTES` — default 30,
     ///   at least 5.
     pub fn from_env() -> Self {
-        let mut cfg = Self::default();
-        cfg.allow_private =
-            std::env::var("DEVOTION_EXTERNAL_CALENDARS_ALLOW_PRIVATE").as_deref() == Ok("true");
+        let mut cfg = Self {
+            allow_private: std::env::var("DEVOTION_EXTERNAL_CALENDARS_ALLOW_PRIVATE").as_deref()
+                == Ok("true"),
+            ..Self::default()
+        };
         if let Some(minutes) = std::env::var("DEVOTION_EXTERNAL_CALENDARS_REFRESH_MINUTES")
             .ok()
             .and_then(|v| v.trim().parse::<u64>().ok())
@@ -166,10 +168,16 @@ pub struct ExternalEvents {
 pub fn normalize_url(raw: &str) -> Result<url::Url, AppError> {
     let raw = raw.trim();
     if raw.is_empty() {
-        return Err(AppError::refused("CALENDAR_ADDRESS_EMPTY", "Calendar address cannot be empty"));
+        return Err(AppError::refused(
+            "CALENDAR_ADDRESS_EMPTY",
+            "Calendar address cannot be empty",
+        ));
     }
     if raw.len() > MAX_URL_LEN {
-        return Err(AppError::refused("CALENDAR_ADDRESS_TOO_LONG", "Calendar address is too long"));
+        return Err(AppError::refused(
+            "CALENDAR_ADDRESS_TOO_LONG",
+            "Calendar address is too long",
+        ));
     }
     let lower = raw.to_ascii_lowercase();
     let rewritten = if lower.starts_with("webcal://") {
@@ -180,7 +188,12 @@ pub fn normalize_url(raw: &str) -> Result<url::Url, AppError> {
         raw.to_string()
     };
     // The parser's message may quote the input: keep it out.
-    let invalid = || AppError::refused("CALENDAR_ADDRESS_INVALID", "This is not a valid calendar address");
+    let invalid = || {
+        AppError::refused(
+            "CALENDAR_ADDRESS_INVALID",
+            "This is not a valid calendar address",
+        )
+    };
     let url = url::Url::parse(&rewritten).map_err(|_| invalid())?;
     if url.scheme() != "https" && url.scheme() != "http" {
         return Err(AppError::refused(
@@ -203,7 +216,10 @@ pub fn normalize_url(raw: &str) -> Result<url::Url, AppError> {
 fn clean_name(name: &str) -> Result<String, AppError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(AppError::refused("CALENDAR_NAME_EMPTY", "Calendar name cannot be empty"));
+        return Err(AppError::refused(
+            "CALENDAR_NAME_EMPTY",
+            "Calendar name cannot be empty",
+        ));
     }
     if name.chars().count() > MAX_NAME_CHARS {
         return Err(AppError::refused(
@@ -268,7 +284,9 @@ async fn fetch_occurrences(
     url: &url::Url,
     cfg: &ExternalCalendarConfig,
 ) -> Result<Vec<ics_feed::Occurrence>, SyncError> {
-    let body = outbound_http::fetch_public(url, &cfg.limits()).await.map_err(SyncError::Fetch)?;
+    let body = outbound_http::fetch_public(url, &cfg.limits())
+        .await
+        .map_err(SyncError::Fetch)?;
     let now = Utc::now();
     let (from, to) = (
         now - chrono::Duration::days(WINDOW_PAST_DAYS),
@@ -280,13 +298,22 @@ async fn fetch_occurrences(
         if !ics_feed::looks_like_calendar(&text) {
             return Err(SyncError::NotACalendar);
         }
-        Ok(ics_feed::expand(&ics_feed::parse_events(&text), from, to, MAX_OCCURRENCES))
+        Ok(ics_feed::expand(
+            &ics_feed::parse_events(&text),
+            from,
+            to,
+            MAX_OCCURRENCES,
+        ))
     })
     .await
     .unwrap_or(Err(SyncError::NotACalendar))
 }
 
-async fn store(pool: &PgPool, id: Uuid, occurrences: &[ics_feed::Occurrence]) -> Result<bool, AppError> {
+async fn store(
+    pool: &PgPool,
+    id: Uuid,
+    occurrences: &[ics_feed::Occurrence],
+) -> Result<bool, AppError> {
     let rows: Vec<NewEvent<'_>> = occurrences
         .iter()
         .map(|o| NewEvent {
@@ -335,7 +362,11 @@ pub async fn create(
 }
 
 pub async fn list(pool: &PgPool, user_id: Uuid) -> Result<Vec<ExternalCalendar>, AppError> {
-    Ok(db::list_for_user(pool, user_id).await?.into_iter().map(Into::into).collect())
+    Ok(db::list_for_user(pool, user_id)
+        .await?
+        .into_iter()
+        .map(Into::into)
+        .collect())
 }
 
 /// Another user's calendar and an unknown id both answer 404.
@@ -366,8 +397,14 @@ pub async fn refresh(
 }
 
 /// Fetch one calendar and store the result (events, or the error).
-pub async fn sync_one(pool: &PgPool, cfg: &ExternalCalendarConfig, id: Uuid) -> Result<(), AppError> {
-    let Some(raw) = db::url_of(pool, id).await? else { return Ok(()) };
+pub async fn sync_one(
+    pool: &PgPool,
+    cfg: &ExternalCalendarConfig,
+    id: Uuid,
+) -> Result<(), AppError> {
+    let Some(raw) = db::url_of(pool, id).await? else {
+        return Ok(());
+    };
     let outcome = match normalize_url(&raw) {
         Ok(url) => fetch_occurrences(&url, cfg).await,
         Err(_) => Err(SyncError::NotACalendar),
@@ -378,7 +415,14 @@ pub async fn sync_one(pool: &PgPool, cfg: &ExternalCalendarConfig, id: Uuid) -> 
         }
         Err(e) => {
             tracing::warn!(calendar_id = %id, "external calendar fetch failed: {e}");
-            db::mark_failed(pool, id, &e.to_string(), e.code(), &Value::Object(e.params())).await?;
+            db::mark_failed(
+                pool,
+                id,
+                &e.to_string(),
+                e.code(),
+                &Value::Object(e.params()),
+            )
+            .await?;
         }
     }
     Ok(())
@@ -392,7 +436,9 @@ pub async fn events(
     to: DateTime<Utc>,
 ) -> Result<ExternalEvents, AppError> {
     if to <= from {
-        return Err(AppError::ValidationError("'to' must be after 'from'".into()));
+        return Err(AppError::ValidationError(
+            "'to' must be after 'from'".into(),
+        ));
     }
     if to - from > chrono::Duration::days(MAX_READ_DAYS) {
         return Err(AppError::refused(
@@ -404,9 +450,13 @@ pub async fn events(
     let calendars = db::list_for_user(pool, user_id)
         .await?
         .into_iter()
-        .map(|c| ExternalCalendarRef { id: c.id, name: c.name })
+        .map(|c| ExternalCalendarRef {
+            id: c.id,
+            name: c.name,
+        })
         .collect();
-    let mut rows = db::list_events_for_user(pool, user_id, from, to, MAX_EVENTS_PER_READ + 1).await?;
+    let mut rows =
+        db::list_events_for_user(pool, user_id, from, to, MAX_EVENTS_PER_READ + 1).await?;
     let truncated = rows.len() as i64 > MAX_EVENTS_PER_READ;
     rows.truncate(MAX_EVENTS_PER_READ as usize);
     Ok(ExternalEvents {
@@ -437,7 +487,8 @@ pub fn spawn_scheduler(pool: PgPool, cfg: ExternalCalendarConfig) {
         loop {
             tick.tick().await;
             let before = Utc::now()
-                - chrono::Duration::from_std(cfg.refresh_every).unwrap_or(chrono::Duration::minutes(30));
+                - chrono::Duration::from_std(cfg.refresh_every)
+                    .unwrap_or(chrono::Duration::minutes(30));
             let due = match db::list_due(&pool, before, SYNC_BATCH).await {
                 Ok(due) => due,
                 Err(e) => {
@@ -461,14 +512,24 @@ mod tests {
     #[test]
     fn webcal_becomes_https_and_bad_addresses_are_refused() {
         assert_eq!(
-            normalize_url(" webcal://p01-caldav.icloud.com/published/2/abc ").unwrap().as_str(),
+            normalize_url(" webcal://p01-caldav.icloud.com/published/2/abc ")
+                .unwrap()
+                .as_str(),
             "https://p01-caldav.icloud.com/published/2/abc"
         );
         assert_eq!(
-            normalize_url("WEBCALS://example.com/a.ics").unwrap().as_str(),
+            normalize_url("WEBCALS://example.com/a.ics")
+                .unwrap()
+                .as_str(),
             "https://example.com/a.ics"
         );
-        for bad in ["", "calendar.ics", "ftp://example.com/a.ics", "https://u:p@example.com/a.ics", "javascript:alert(1)"] {
+        for bad in [
+            "",
+            "calendar.ics",
+            "ftp://example.com/a.ics",
+            "https://u:p@example.com/a.ics",
+            "javascript:alert(1)",
+        ] {
             assert!(normalize_url(bad).is_err(), "{bad}");
         }
     }
@@ -476,7 +537,9 @@ mod tests {
     #[test]
     fn a_refused_address_is_not_echoed_back() {
         let secret = "https://exa mple.com/private-secret-token";
-        let AppError::Refused(r) = normalize_url(secret).unwrap_err() else { panic!() };
+        let AppError::Refused(r) = normalize_url(secret).unwrap_err() else {
+            panic!()
+        };
         assert!(!r.message.contains("secret") && !format!("{:?}", r.params).contains("secret"));
     }
 }

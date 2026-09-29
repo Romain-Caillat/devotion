@@ -24,7 +24,13 @@ use rusqlite::{params, Connection, OptionalExtension};
 /// The logical stores of a vault (front `STORE_NAMES`), plus
 /// `accounts` for the unencrypted last-account record.
 pub const STORES: &[&str] = &[
-    "blocks", "queries", "live_docs", "outbox", "kept", "meta", "accounts",
+    "blocks",
+    "queries",
+    "live_docs",
+    "outbox",
+    "kept",
+    "meta",
+    "accounts",
 ];
 
 /// A secret kept outside the vault files (the OS credential store).
@@ -167,7 +173,8 @@ impl VaultStore {
     pub fn list(&self, name: &str, store: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
         check(name, Some(store))?;
         self.with_conn(name, false, |c| {
-            let mut stmt = c.prepare("SELECT id, value FROM records WHERE store = ?1 ORDER BY id")?;
+            let mut stmt =
+                c.prepare("SELECT id, value FROM records WHERE store = ?1 ORDER BY id")?;
             let rows = stmt.query_map(params![store], |row| Ok((row.get(0)?, row.get(1)?)))?;
             rows.collect()
         })
@@ -369,7 +376,10 @@ mod tests {
         v.put(USER, "blocks", "b2", b"sealed-2").unwrap();
         v.put(USER, "blocks", "b1", b"sealed-1-bis").unwrap();
         v.put(USER, "outbox", "1", b"op").unwrap();
-        assert_eq!(v.get(USER, "blocks", "b1").unwrap().as_deref(), Some(&b"sealed-1-bis"[..]));
+        assert_eq!(
+            v.get(USER, "blocks", "b1").unwrap().as_deref(),
+            Some(&b"sealed-1-bis"[..])
+        );
         assert_eq!(v.get(USER, "blocks", "nope").unwrap(), None);
         let listed = v.list(USER, "blocks").unwrap();
         assert_eq!(listed.len(), 2);
@@ -385,7 +395,8 @@ mod tests {
         for s in ["blocks", "queries", "meta", "outbox", "kept", "live_docs"] {
             v.put(USER, s, "x", b"v").unwrap();
         }
-        v.clear(USER, &["blocks".into(), "queries".into(), "meta".into()]).unwrap();
+        v.clear(USER, &["blocks".into(), "queries".into(), "meta".into()])
+            .unwrap();
         for s in ["blocks", "queries", "meta"] {
             assert!(v.list(USER, s).unwrap().is_empty(), "{s} cleared");
         }
@@ -406,7 +417,10 @@ mod tests {
             v.cache_key(USER).unwrap()
         };
         let v = VaultStore::new(path, Box::new(secrets));
-        assert_eq!(v.get(USER, "outbox", "1").unwrap().as_deref(), Some(&b"op"[..]));
+        assert_eq!(
+            v.get(USER, "outbox", "1").unwrap().as_deref(),
+            Some(&b"op"[..])
+        );
         assert_eq!(v.cache_key(USER).unwrap(), key);
     }
 
@@ -426,7 +440,11 @@ mod tests {
         let key = v.cache_key(USER).unwrap();
         assert_eq!(key.len(), 32);
         assert_eq!(v.cache_key(USER).unwrap(), key, "stable");
-        assert!(secrets.0.lock().unwrap().contains_key(&format!("cache-key/{USER}")));
+        assert!(secrets
+            .0
+            .lock()
+            .unwrap()
+            .contains_key(&format!("cache-key/{USER}")));
         v.put(USER, "blocks", "b", b"x").unwrap();
         // The key never lands in the vault directory.
         let needle = {
@@ -446,12 +464,20 @@ mod tests {
         v.put(USER, "outbox", "1", b"op").unwrap();
         let key = v.cache_key(USER).unwrap();
         v.forget(USER).unwrap();
-        assert!(!dir.path().join("vaults").join(format!("{USER}.sqlite")).exists());
+        assert!(!dir
+            .path()
+            .join("vaults")
+            .join(format!("{USER}.sqlite"))
+            .exists());
         assert!(secrets.0.lock().unwrap().is_empty());
         // A write still queued when it was forgotten does not bring it back.
         assert!(v.put(USER, "outbox", "2", b"late").is_err());
         assert!(v.get(USER, "outbox", "1").is_err());
-        assert!(!dir.path().join("vaults").join(format!("{USER}.sqlite")).exists());
+        assert!(!dir
+            .path()
+            .join("vaults")
+            .join(format!("{USER}.sqlite"))
+            .exists());
         // Opened again, it starts empty under a new key.
         v.open(USER).unwrap();
         assert_eq!(v.get(USER, "outbox", "1").unwrap(), None);

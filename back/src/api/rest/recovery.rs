@@ -49,7 +49,14 @@ pub async fn options(
 ) -> Result<Response, AppError> {
     // Per address: a link names no account until it is checked.
     let ticket = throttle.begin(Surface::Recovery, None)?;
-    match recovery_service::begin(&auth_state.pool, &auth_state.hmac_key, &passkeys, &body.token).await {
+    match recovery_service::begin(
+        &auth_state.pool,
+        &auth_state.hmac_key,
+        &passkeys,
+        &body.token,
+    )
+    .await
+    {
         Ok(start) => {
             ticket.succeeded();
             Ok(ok(start).into_response())
@@ -68,8 +75,11 @@ pub async fn complete(
     headers: HeaderMap,
     Json(body): Json<RecoverBody>,
 ) -> Result<Response, AppError> {
-    let device_name =
-        describe_user_agent(headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()));
+    let device_name = describe_user_agent(
+        headers
+            .get(header::USER_AGENT)
+            .and_then(|v| v.to_str().ok()),
+    );
     let login = recovery_service::finish(
         &auth_state.pool,
         &auth_state.hmac_key,

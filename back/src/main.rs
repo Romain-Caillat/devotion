@@ -27,8 +27,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let config = config::Config::from_env()?;
-    let backup_config =
-        services::backup_service::BackupConfig::from_env(&config.database_url, config.token_hmac_key.clone());
+    let backup_config = services::backup_service::BackupConfig::from_env(
+        &config.database_url,
+        config.token_hmac_key.clone(),
+    );
 
     // One-shot maintenance commands; without one, the server starts.
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -214,9 +216,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // access/sign-in-without-password — passkey sign-in and new-device
         // requests (public), the account's passkeys and the approvals
         // (private; hidden from restricted devices by `device_route`).
-        .route("/api/auth/passkey/options", post(api::rest::passkeys::sign_in_options))
+        .route(
+            "/api/auth/passkey/options",
+            post(api::rest::passkeys::sign_in_options),
+        )
         .route("/api/auth/passkey", post(api::rest::passkeys::sign_in))
-        .route("/api/auth/device-requests", post(api::rest::device_requests::create))
+        .route(
+            "/api/auth/device-requests",
+            post(api::rest::device_requests::create),
+        )
         .route(
             "/api/auth/device-requests/collect",
             post(api::rest::device_requests::collect),
@@ -236,8 +244,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/passkeys",
             get(api::rest::passkeys::list).post(api::rest::passkeys::register),
         )
-        .route("/api/passkeys/options", post(api::rest::passkeys::registration_options))
-        .route("/api/passkeys/step-up", post(api::rest::passkeys::step_up_options))
+        .route(
+            "/api/passkeys/options",
+            post(api::rest::passkeys::registration_options),
+        )
+        .route(
+            "/api/passkeys/step-up",
+            post(api::rest::passkeys::step_up_options),
+        )
         .route(
             "/api/passkeys/{id}",
             axum::routing::patch(api::rest::passkeys::rename).delete(api::rest::passkeys::remove),
@@ -245,8 +259,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // access/enforce-encryption-tiers — the account's wrapped level
         // keys (ciphertext only; user only, hidden from restricted
         // devices by `device_route`).
-        .route("/api/keys", get(api::rest::keys::list).post(api::rest::keys::add))
-        .route("/api/keys/{id}", axum::routing::delete(api::rest::keys::remove))
+        .route(
+            "/api/keys",
+            get(api::rest::keys::list).post(api::rest::keys::add),
+        )
+        .route(
+            "/api/keys/{id}",
+            axum::routing::delete(api::rest::keys::remove),
+        )
         // access/manage-household — joining with an invitation (public:
         // the code, then the poll secret, is the grant) and the
         // household's members and invitations (private; hidden from
@@ -258,15 +278,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route(
             "/api/auth/join",
-            post(api::rest::household::join)
-                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
+            post(api::rest::household::join).layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
         )
         .route(
             "/api/auth/join/collect",
             post(api::rest::household::collect)
                 .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
         )
-        .route("/api/household/members", get(api::rest::household::list_members))
+        .route(
+            "/api/household/members",
+            get(api::rest::household::list_members),
+        )
         .route(
             "/api/household/members/{user_id}",
             axum::routing::delete(api::rest::household::remove_member),
@@ -289,7 +311,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/household/invitations/{id}/deny",
             post(api::rest::household::deny),
         )
-        .route("/api/devices/requests", get(api::rest::device_requests::list))
+        .route(
+            "/api/devices/requests",
+            get(api::rest::device_requests::list),
+        )
         .route(
             "/api/devices/requests/{id}/approve",
             post(api::rest::device_requests::approve),
@@ -307,8 +332,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route(
             "/api/setup/options",
-            post(api::rest::setup::options)
-                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+            post(api::rest::setup::options).layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
         )
         .route("/api/health", get(api::rest::health::health))
         .route("/api/ready", get(api::rest::health::ready))
@@ -348,7 +372,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/debug-reports",
             post(api::rest::debug_reports::create)
                 .get(api::rest::debug_reports::list)
-                .layer(axum::extract::DefaultBodyLimit::max(api::rest::debug_reports::BODY_LIMIT)),
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    api::rest::debug_reports::BODY_LIMIT,
+                )),
         )
         // platform/export-data — zip of everything the caller owns.
         .route("/api/export", get(api::rest::export::export_all))
@@ -359,13 +385,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // the upload is streamed to disk under its own cap.
         .route(
             "/api/import/preview",
-            post(api::rest::import::preview)
-                .layer(axum::extract::DefaultBodyLimit::max(api::rest::import::BODY_LIMIT)),
+            post(api::rest::import::preview).layer(axum::extract::DefaultBodyLimit::max(
+                api::rest::import::BODY_LIMIT,
+            )),
         )
         .route(
             "/api/import",
-            post(api::rest::import::run)
-                .layer(axum::extract::DefaultBodyLimit::max(api::rest::import::BODY_LIMIT)),
+            post(api::rest::import::run).layer(axum::extract::DefaultBodyLimit::max(
+                api::rest::import::BODY_LIMIT,
+            )),
         )
         .route("/api/graphql", {
             // Only expose the GraphiQL playground in debug builds. Release
@@ -429,10 +457,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         // editor/restore-page-history — a page's versions (read-only;
         // restoring goes through the ordinary PATCH).
-        .route(
-            "/api/blocks/{id}/history",
-            get(api::rest::history::list),
-        )
+        .route("/api/blocks/{id}/history", get(api::rest::history::list))
         .route(
             "/api/blocks/{id}/history/{revision_id}",
             get(api::rest::history::get),
@@ -572,8 +597,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // the clicker's rights. Content is capped at 256 KiB by the model.
         .route(
             "/api/blocks/{id}/actions/run",
-            post(api::rest::actions::run)
-                .layer(axum::extract::DefaultBodyLimit::max(512 * 1024)),
+            post(api::rest::actions::run).layer(axum::extract::DefaultBodyLimit::max(512 * 1024)),
         )
         .route(
             // Keep this limit aligned with MAX_SIZE in file_service::store_file
@@ -586,16 +610,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // access/sign-file-urls — bytes only at a signed address; the
         // addresses are handed out per block, to its readers.
         .route("/api/files/{id}", get(api::rest::files::get_file))
-        .route("/api/blocks/{id}/file-urls", get(api::rest::files::block_file_urls))
+        .route(
+            "/api/blocks/{id}/file-urls",
+            get(api::rest::files::block_file_urls),
+        )
         .route("/api/unfurl", get(api::rest::unfurl::unfurl_url))
         // Story 4.3 — permission grant / revoke / list endpoints.
         // Every handler takes `Access` (identity + permission graph),
         // so service calls can mirror SQL writes into the in-memory
         // graph.
-        .route(
-            "/api/permissions",
-            post(api::rest::permissions::grant),
-        )
+        .route("/api/permissions", post(api::rest::permissions::grant))
         .route(
             "/api/permissions/{tuple_id}",
             axum::routing::delete(api::rest::permissions::revoke),
@@ -625,10 +649,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/users", get(api::rest::permissions::list_users))
         // Story 4.4 — guest sharing-link endpoints. Strict-auth +
         // user-only (a guest can't mint/manage links).
-        .route(
-            "/api/share-tokens",
-            post(api::rest::share_tokens::create),
-        )
+        .route("/api/share-tokens", post(api::rest::share_tokens::create))
         .route(
             "/api/share-tokens/by-object/{object_id}",
             get(api::rest::share_tokens::list_by_object),
@@ -648,8 +669,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/devices/me", get(api::rest::devices::me))
         .route(
             "/api/devices/{id}",
-            axum::routing::patch(api::rest::devices::rename)
-                .delete(api::rest::devices::revoke),
+            axum::routing::patch(api::rest::devices::rename).delete(api::rest::devices::revoke),
         )
         .route(
             "/api/devices/{id}/pairing",
@@ -704,8 +724,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::Extension(passkey_state))
         .layer(axum::Extension(backup_config))
         .layer(axum::Extension(external_calendar_config))
-        .layer(axum::Extension(services::debug_report_service::DebugReportsConfig::from_env()))
-        .layer(axum::Extension(services::semantic_index_service::RebuildTracker::new()))
+        .layer(axum::Extension(
+            services::debug_report_service::DebugReportsConfig::from_env(),
+        ))
+        .layer(axum::Extension(
+            services::semantic_index_service::RebuildTracker::new(),
+        ))
         // Story 4.2 — `Arc<PermissionGraph>` extension. Handlers read it
         // through the `Access` extractor (a missing graph is a wiring
         // bug → 500) and forward it into the service layer so the
@@ -742,16 +766,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 async fn cli_backup(
     cfg: &services::backup_service::BackupConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = PgPoolOptions::new().max_connections(1).connect(&cfg.database_url).await?;
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&cfg.database_url)
+        .await?;
     let outcome = services::backup_service::run_backup(&pool, cfg).await?;
-    println!("Backup written: {} ({} bytes)", outcome.archive.display(), outcome.size_bytes);
+    println!(
+        "Backup written: {} ({} bytes)",
+        outcome.archive.display(),
+        outcome.size_bytes
+    );
     Ok(())
 }
 
 /// `devotion-server reindex` — rebuild the semantic index from the
 /// blocks. Safe while the server runs: the index is never emptied.
 async fn cli_reindex(database_url: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = PgPoolOptions::new().max_connections(2).connect(database_url).await?;
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(database_url)
+        .await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
     let mut last = -1i64;
     let report = services::semantic_index_service::rebuild(&pool, |p| {
@@ -775,7 +809,10 @@ async fn cli_reindex(database_url: &str) -> Result<(), Box<dyn std::error::Error
 /// platform/report-ui-feedback. Prints the reports sent from the debug
 /// picker as a JSON array, newest first, for an agent to read
 /// (`docs/debug-reports.md`). `<when>`: RFC 3339, a date, or `12h` / `7d`.
-async fn cli_debug_reports(database_url: &str, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+async fn cli_debug_reports(
+    database_url: &str,
+    args: &[String],
+) -> Result<(), Box<dyn std::error::Error>> {
     const USAGE: &str = "usage: devotion-server debug-reports [--since <rfc3339|YYYY-MM-DD|30m|12h|7d>] [--limit <n>]";
     let mut since = None;
     let mut limit = None;
@@ -791,18 +828,27 @@ async fn cli_debug_reports(database_url: &str, args: &[String]) -> Result<(), Bo
             }
             "--limit" => {
                 let v = it.next().ok_or(USAGE)?;
-                limit = Some(v.parse::<i64>().map_err(|_| format!("cannot read --limit '{v}'. {USAGE}"))?);
+                limit = Some(
+                    v.parse::<i64>()
+                        .map_err(|_| format!("cannot read --limit '{v}'. {USAGE}"))?,
+                );
             }
             _ => return Err(USAGE.into()),
         }
     }
     // Read-only: no migration. The running server has applied them; a
     // listing is no reason to change the schema.
-    let pool = PgPoolOptions::new().max_connections(1).connect(database_url).await?;
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(database_url)
+        .await?;
     let reports = services::debug_report_service::list(&pool, since, limit)
         .await
         .map_err(|e| format!("{e:?}"))?;
-    println!("{}", serde_json::to_string_pretty(&services::debug_report_service::to_json(&reports))?);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&services::debug_report_service::to_json(&reports))?
+    );
     Ok(())
 }
 
@@ -810,7 +856,10 @@ async fn cli_debug_reports(database_url: &str, args: &[String]) -> Result<(), Bo
 /// Prints a single-use, 15-minute link that lets the browser opening it
 /// register a new passkey for that account (and signs it in). The last
 /// way back in when every passkey and trusted device is lost; journaled.
-async fn cli_recover(config: &config::Config, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+async fn cli_recover(
+    config: &config::Config,
+    args: &[String],
+) -> Result<(), Box<dyn std::error::Error>> {
     let email = match args {
         [email] if !email.starts_with("--") => email,
         _ => return Err("usage: devotion-server recover <email>".into()),
@@ -828,7 +877,10 @@ async fn cli_recover(config: &config::Config, args: &[String]) -> Result<(), Box
         .into_iter()
         .next()
         .unwrap_or_else(|| config.resolve_frontend_origin());
-    let pool = PgPoolOptions::new().max_connections(1).connect(&config.database_url).await?;
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&config.database_url)
+        .await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
     let link = services::recovery_service::issue(&pool, &hmac_key, email, &origin)
         .await
@@ -869,8 +921,15 @@ async fn cli_restore(
         .as_deref()
         .ok_or("set DEVOTION_BACKUP_PASSPHRASE to the passphrase the backup was made with")?;
     let report =
-        services::backup_service::restore(cfg, std::path::Path::new(archive), passphrase, force).await?;
-    services::audit_service::record_restore(&cfg.database_url, report.created_at, report.file_count, force).await;
+        services::backup_service::restore(cfg, std::path::Path::new(archive), passphrase, force)
+            .await?;
+    services::audit_service::record_restore(
+        &cfg.database_url,
+        report.created_at,
+        report.file_count,
+        force,
+    )
+    .await;
     println!(
         "Restored the backup of {} ({} uploaded files). Start the server to use it.",
         report.created_at, report.file_count

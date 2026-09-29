@@ -87,7 +87,10 @@ async fn readable_collections(pool: &PgPool, viewer: &Viewer) -> Result<Vec<Uuid
 
 pub fn validate(q: &SemanticQuery) -> Result<(), AppError> {
     if q.tags.is_empty() {
-        return Err(AppError::refused("VALIDATION_ERROR_TAG_REQUIRED", "At least one semantic tag is required"));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TAG_REQUIRED",
+            "At least one semantic tag is required",
+        ));
     }
     if q.conditions.len() > MAX_CONDITIONS {
         return Err(AppError::refused(
@@ -233,7 +236,10 @@ pub async fn query_across_databases(
             .into_iter()
             .filter_map(|id| {
                 let title = titles.get(&id)?;
-                Some(DatabaseRef { id, title: title.clone().unwrap_or_default() })
+                Some(DatabaseRef {
+                    id,
+                    title: title.clone().unwrap_or_default(),
+                })
             })
             .collect(),
         truncated,
@@ -276,7 +282,10 @@ fn is_indexed(p: &devotion_shared::models::property::Property) -> bool {
             | PropertyType::MultiSelect
             | PropertyType::Boolean
     ) && !p.decorators.iter().any(|d| {
-        matches!(d, Decorator::ZeroKnowledge | Decorator::EncryptedServer | Decorator::EncryptedRest)
+        matches!(
+            d,
+            Decorator::ZeroKnowledge | Decorator::EncryptedServer | Decorator::EncryptedRest
+        )
     })
 }
 
@@ -288,14 +297,19 @@ pub async fn list_sources(
     tags: &[SemanticTag],
 ) -> Result<Vec<QuerySource>, AppError> {
     if tags.is_empty() {
-        return Err(AppError::refused("VALIDATION_ERROR_TAG_REQUIRED", "At least one semantic tag is required"));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TAG_REQUIRED",
+            "At least one semantic tag is required",
+        ));
     }
     let readable = readable_collections(pool, viewer).await?;
     let mut out = Vec::new();
     for (id, properties) in db::alive_collection_properties(pool, &readable).await? {
         // A malformed schema is that database's problem, not the
         // whole list's: skip it.
-        let Ok(schema) = collection_service::parse_schema(&properties) else { continue };
+        let Ok(schema) = collection_service::parse_schema(&properties) else {
+            continue;
+        };
         let props: Vec<SourceProperty> = schema
             .into_iter()
             .filter(|p| is_indexed(p) && p.semantic_tags.iter().any(|t| tags.contains(t)))
@@ -486,7 +500,10 @@ where
                     break;
                 }
                 attempt += 1;
-                tokio::time::sleep(std::time::Duration::from_millis(20 * u64::from(attempt.min(10)))).await;
+                tokio::time::sleep(std::time::Duration::from_millis(
+                    20 * u64::from(attempt.min(10)),
+                ))
+                .await;
                 pending = db::refresh_entries(pool, collection, &pending).await?;
             }
             done += batch.len();
@@ -502,7 +519,10 @@ where
         )));
     }
     on_progress(1.0).await;
-    Ok(RebuildReport { entries: done, removed })
+    Ok(RebuildReport {
+        entries: done,
+        removed,
+    })
 }
 
 /// The stored rows of these entries (tests and diagnostics).

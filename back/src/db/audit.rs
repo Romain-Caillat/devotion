@@ -66,7 +66,11 @@ pub struct AuditFilter {
 }
 
 /// Newest first, at most `limit` rows.
-pub async fn list(pool: &PgPool, filter: &AuditFilter, limit: i64) -> Result<Vec<AuditRow>, AppError> {
+pub async fn list(
+    pool: &PgPool,
+    filter: &AuditFilter,
+    limit: i64,
+) -> Result<Vec<AuditRow>, AppError> {
     let rows = sqlx::query_as::<_, AuditRow>(
         r#"
         SELECT id, occurred_at, event, actor_type, actor_id, actor_label, object_id, details

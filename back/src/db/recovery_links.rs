@@ -16,7 +16,10 @@ pub(crate) async fn replace_for_user(
     token_hash: &str,
     expires_at: DateTime<Utc>,
 ) -> Result<Uuid, AppError> {
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
     sqlx::query("DELETE FROM recovery_links WHERE user_id = $1 AND used_at IS NULL")
         .bind(user_id)
         .execute(&mut *tx)
@@ -31,7 +34,9 @@ pub(crate) async fn replace_for_user(
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| AppError::internal("insert recovery link", e))?;
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
     Ok(id)
 }
 

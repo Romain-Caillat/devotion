@@ -65,7 +65,10 @@ pub async fn list_by_user(pool: &PgPool, user_id: Uuid) -> Result<Vec<WrappedKey
 }
 
 /// Serialise every key change of one user (the users row lock).
-pub async fn lock_user_in_tx(tx: &mut Transaction<'_, Postgres>, user_id: Uuid) -> Result<bool, AppError> {
+pub async fn lock_user_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+) -> Result<bool, AppError> {
     let row: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM users WHERE id = $1 FOR UPDATE")
         .bind(user_id)
         .fetch_optional(&mut **tx)

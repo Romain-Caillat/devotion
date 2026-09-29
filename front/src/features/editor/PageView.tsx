@@ -268,7 +268,9 @@ export function PageView({
   // `id` already points at it but `title` still belongs to this one.
   const pageId = page?.id
   const currentPageIdRef = useRef(pageId)
-  currentPageIdRef.current = pageId
+  useEffect(() => {
+    currentPageIdRef.current = pageId
+  }, [pageId])
   useEffect(() => {
     if (readOnly || !pageId) return
     const currentTitle = title
@@ -436,7 +438,7 @@ export function PageView({
       )
     }
     setPagePicker(null)
-  }, [pagePicker, id])
+  }, [pagePicker, id, t])
 
   // Listen for page navigation from page_link blocks
   useEffect(() => {

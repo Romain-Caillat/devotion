@@ -186,10 +186,7 @@ mod tests {
     #[test]
     fn block_type_dashboard_default_properties_seed() {
         let props = BlockType::Dashboard.default_properties();
-        assert_eq!(
-            props,
-            serde_json::json!({ "title": "", "layout": [] })
-        );
+        assert_eq!(props, serde_json::json!({ "title": "", "layout": [] }));
         // Layout MUST be an empty array (not null, not absent) so the
         // round-trip shape stays stable from creation; future stories
         // append entries without touching the seed shape.

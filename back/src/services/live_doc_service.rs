@@ -45,9 +45,9 @@
 //! refresh token expired); a token renewal does not end it.
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::mem::ManuallyDrop;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
@@ -109,7 +109,12 @@ impl Peer {
     /// access token outlives the token (15 minutes): its sign-in is
     /// followed instead, by `still_allowed`.
     async fn may_write(&self, page_id: Uuid) -> bool {
-        if self.session.is_none() && self.caller.expires_at.is_some_and(|at| at <= chrono::Utc::now()) {
+        if self.session.is_none()
+            && self
+                .caller
+                .expires_at
+                .is_some_and(|at| at <= chrono::Utc::now())
+        {
             return false;
         }
         permission_service::ensure_role(&self.graph, &self.caller, page_id, Relation::Editor)
@@ -150,7 +155,10 @@ struct Slot {
 
 impl LiveDocs {
     pub fn new(config: LiveConfig) -> Self {
-        Self { rooms: DashMap::new(), config }
+        Self {
+            rooms: DashMap::new(),
+            config,
+        }
     }
 
     /// The server's registry.
@@ -171,7 +179,10 @@ impl LiveDocs {
         // cannot drop the room between lookup and increment.
         let slot = {
             let entry = self.rooms.entry(page_id).or_insert_with(|| {
-                Arc::new(Slot { peers: AtomicUsize::new(0), room: tokio::sync::OnceCell::new() })
+                Arc::new(Slot {
+                    peers: AtomicUsize::new(0),
+                    room: tokio::sync::OnceCell::new(),
+                })
             });
             entry.peers.fetch_add(1, Ordering::SeqCst);
             entry.clone()
@@ -207,8 +218,9 @@ impl LiveDocs {
             return;
         }
         let Some(room) = slot.room.get() else {
-            self.rooms
-                .remove_if(&page_id, |_, s| Arc::ptr_eq(s, &slot) && s.peers.load(Ordering::SeqCst) == 0);
+            self.rooms.remove_if(&page_id, |_, s| {
+                Arc::ptr_eq(s, &slot) && s.peers.load(Ordering::SeqCst) == 0
+            });
             return;
         };
         let _saving = room.save_lock.lock().await;
@@ -359,7 +371,9 @@ struct Origin {
 
 /// Decode an update, treating a panic in the decoder as garbage.
 fn decode(bytes: &[u8]) -> Option<Update> {
-    catch_unwind(|| Update::decode_v1(bytes).ok()).ok().flatten()
+    catch_unwind(|| Update::decode_v1(bytes).ok())
+        .ok()
+        .flatten()
 }
 
 /// Apply `update` to `doc`; false when yrs panicked. The transaction is
@@ -377,9 +391,12 @@ fn try_apply(doc: &Doc, update: Update) -> bool {
 
 /// A document holding exactly what `doc` holds (the shadow).
 fn copy_of(doc: &Doc) -> Result<Doc, AppError> {
-    let state = doc.transact().encode_state_as_update_v1(&StateVector::default());
+    let state = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
     let copy = convert::new_doc(None);
-    let update = decode(&state).ok_or_else(|| AppError::internal("live document copy", "unreadable state"))?;
+    let update = decode(&state)
+        .ok_or_else(|| AppError::internal("live document copy", "unreadable state"))?;
     if !try_apply(&copy, update) {
         return Err(AppError::internal("live document copy", "state refused"));
     }
@@ -439,7 +456,10 @@ impl Room {
             let update = decode(bytes)
                 .ok_or_else(|| AppError::internal("stored live document update", "unreadable"))?;
             if !try_apply(&doc, update) {
-                return Err(AppError::internal("stored live document update", "refused by yrs"));
+                return Err(AppError::internal(
+                    "stored live document update",
+                    "refused by yrs",
+                ));
             }
         }
         let shadow = copy_of(&doc)?;
@@ -489,7 +509,10 @@ impl Room {
             }
         }
         let msg = Message::Sync(SyncMessage::Update(update.clone())).encode_v1();
-        let _ = self.out.send(Outgoing { from: origin.peer, msg: Arc::new(msg) });
+        let _ = self.out.send(Outgoing {
+            from: origin.peer,
+            msg: Arc::new(msg),
+        });
         {
             let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
             pending.updates.push(update);
@@ -527,7 +550,9 @@ impl Room {
     /// the bytes are not an update, or one yrs cannot take: then nothing
     /// changed.
     fn apply(&self, peer: u64, author: Option<Uuid>, update: &[u8]) -> bool {
-        let (Some(trial), Some(update)) = (decode(update), decode(update)) else { return false };
+        let (Some(trial), Some(update)) = (decode(update), decode(update)) else {
+            return false;
+        };
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         {
             let mut shadow = self.shadow.lock().unwrap_or_else(PoisonError::into_inner);
@@ -537,12 +562,18 @@ impl Room {
                 // the transaction left behind: start it again.
                 match copy_of(state.doc()) {
                     Ok(copy) => *shadow = copy,
-                    Err(e) => tracing::error!(page_id = %self.page_id, "shadow rebuild failed: {e:?}"),
+                    Err(e) => {
+                        tracing::error!(page_id = %self.page_id, "shadow rebuild failed: {e:?}")
+                    }
                 }
                 return false;
             }
         }
-        *self.origin.lock().unwrap_or_else(PoisonError::into_inner) = Origin { peer, author, shadowed: true };
+        *self.origin.lock().unwrap_or_else(PoisonError::into_inner) = Origin {
+            peer,
+            author,
+            shadowed: true,
+        };
         let applied = try_apply(state.doc(), update);
         *self.origin.lock().unwrap_or_else(PoisonError::into_inner) = Origin::default();
         if !applied {
@@ -559,7 +590,11 @@ impl Room {
     /// `base` to `nodes` (see the module doc).
     fn patch_body(&self, author: Uuid, base: Option<&[Json]>, nodes: &[Json]) {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        *self.origin.lock().unwrap_or_else(PoisonError::into_inner) = Origin { peer: SERVER_ORIGIN, author: Some(author), shadowed: false };
+        *self.origin.lock().unwrap_or_else(PoisonError::into_inner) = Origin {
+            peer: SERVER_ORIGIN,
+            author: Some(author),
+            shadowed: false,
+        };
         {
             let mut txn = state.doc().transact_mut();
             match base {
@@ -579,7 +614,11 @@ impl Room {
     }
 
     fn pending_is_empty(&self) -> bool {
-        self.pending.lock().unwrap_or_else(PoisonError::into_inner).updates.is_empty()
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .updates
+            .is_empty()
     }
 
     fn is_closed(&self) -> bool {
@@ -606,7 +645,11 @@ impl Room {
             }
             let txn = state.doc().transact();
             let body = convert::read_body(&txn, &self.root);
-            let saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            let saved = self
+                .saved
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
             let changes = txn.encode_state_as_update_v1(&saved);
             let full = txn.encode_state_as_update_v1(&StateVector::default());
             let now = txn.state_vector();
@@ -671,8 +714,13 @@ async fn send<Si: Sink<Vec<u8>> + Unpin>(sink: &mut Si, msg: Vec<u8>) -> bool {
 }
 
 /// One connection, until it closes, is revoked or the page is deleted.
-async fn run_peer<Si, St, E>(room: &Arc<Room>, peer: &Peer, sink: &mut Si, stream: &mut St, config: &LiveConfig)
-where
+async fn run_peer<Si, St, E>(
+    room: &Arc<Room>,
+    peer: &Peer,
+    sink: &mut Si,
+    stream: &mut St,
+    config: &LiveConfig,
+) where
     Si: Sink<Vec<u8>> + Unpin,
     St: Stream<Item = Result<Vec<u8>, E>> + Unpin,
 {
@@ -789,7 +837,10 @@ fn remove_awareness(room: &Room, from: u64, clients: &HashSet<u64>) {
         state.remove_state(*client);
     }
     if let Ok(update) = state.update_with_clients(clients.iter().copied()) {
-        let _ = room.out.send(Outgoing { from, msg: Arc::new(Message::Awareness(update).encode_v1()) });
+        let _ = room.out.send(Outgoing {
+            from,
+            msg: Arc::new(Message::Awareness(update).encode_v1()),
+        });
     }
 }
 
@@ -801,7 +852,13 @@ fn _assert_send(pool: PgPool, peer: Peer) {
     is_send(LiveDocs::global().push_update(&pool, Uuid::nil(), &[], Uuid::nil()));
     is_send(LiveDocs::global().write_body(&pool, Uuid::nil(), None, &[], Uuid::nil()));
     let stream = futures_util::stream::empty::<Result<Vec<u8>, std::io::Error>>();
-    is_send(LiveDocs::global().serve(&pool, Uuid::nil(), peer, futures_util::sink::drain(), stream));
+    is_send(LiveDocs::global().serve(
+        &pool,
+        Uuid::nil(),
+        peer,
+        futures_util::sink::drain(),
+        stream,
+    ));
 }
 
 #[cfg(test)]

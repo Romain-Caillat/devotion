@@ -51,7 +51,9 @@ fn key_of(row: &BlockRow) -> ChangeKey {
 async fn collection(pool: &PgPool, collection_id: Uuid) -> Result<BlockRow, AppError> {
     let block = blocks::get_block(pool, collection_id).await?;
     if block.block_type != BlockType::Collection {
-        return Err(AppError::NotFound(format!("Collection {collection_id} not found")));
+        return Err(AppError::NotFound(format!(
+            "Collection {collection_id} not found"
+        )));
     }
     Ok(block)
 }
@@ -92,13 +94,18 @@ pub async fn changed_since(
             .await?;
     // Computed columns on the entries only (views carry no values and
     // must not receive any), then back in change order.
-    let (mut entries, views): (Vec<BlockRow>, Vec<BlockRow>) =
-        rows.drain(..).partition(|r| r.block_type == BlockType::Page);
+    let (mut entries, views): (Vec<BlockRow>, Vec<BlockRow>) = rows
+        .drain(..)
+        .partition(|r| r.block_type == BlockType::Page);
     compute_service::compute_entries(pool, viewer, &schema, &mut entries).await?;
     let mut blocks = entries;
     blocks.extend(views);
     blocks.sort_by_key(key_of);
-    Ok(Changes { blocks, next, resume_from: resume_point(after, last, now) })
+    Ok(Changes {
+        blocks,
+        next,
+        resume_from: resume_point(after, last, now),
+    })
 }
 
 /// Ids of the database's alive entries (the reconcile pass drops every
@@ -122,12 +129,18 @@ mod tests {
         let id = Uuid::from_u128(5);
         let safe = (now - RESUME_OVERLAP, Uuid::nil());
         // A row older than the overlap: resume right after it.
-        assert_eq!(resume_point(Some((at(10), id)), Some((at(100), id)), now), Some((at(100), id)));
+        assert_eq!(
+            resume_point(Some((at(10), id)), Some((at(100), id)), now),
+            Some((at(100), id))
+        );
         // A row within the last minute: resume at now - overlap.
         assert_eq!(resume_point(None, Some((at(9_990), id)), now), Some(safe));
         // An empty page keeps an old cursor, and pulls back a recent one
         // (a `nextCursor` of the previous page).
-        assert_eq!(resume_point(Some((at(50), id)), None, now), Some((at(50), id)));
+        assert_eq!(
+            resume_point(Some((at(50), id)), None, now),
+            Some((at(50), id))
+        );
         assert_eq!(resume_point(Some((at(9_995), id)), None, now), Some(safe));
         assert_eq!(resume_point(None, None, now), None);
     }

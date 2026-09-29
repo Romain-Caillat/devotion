@@ -17,9 +17,15 @@ use common::connect_pool;
 fn routes() -> Router<PgPool> {
     use devotion_back::api::rest::{blocks, collections};
     Router::new()
-        .route("/api/blocks/collections", post(collections::create_database))
+        .route(
+            "/api/blocks/collections",
+            post(collections::create_database),
+        )
         .route("/api/blocks/{id}", get(blocks::get_block))
-        .route("/api/blocks/{id}/properties", post(collections::add_property))
+        .route(
+            "/api/blocks/{id}/properties",
+            post(collections::add_property),
+        )
         .route(
             "/api/blocks/{id}/view-config",
             axum::routing::patch(collections::update_view_config),
@@ -37,8 +43,14 @@ fn routes() -> Router<PgPool> {
             "/api/blocks/{id}/view-name",
             axum::routing::patch(collections::rename_view),
         )
-        .route("/api/blocks/{id}/view-duplicate", post(collections::duplicate_view))
-        .route("/api/blocks/{id}/view", axum::routing::delete(collections::delete_view))
+        .route(
+            "/api/blocks/{id}/view-duplicate",
+            post(collections::duplicate_view),
+        )
+        .route(
+            "/api/blocks/{id}/view",
+            axum::routing::delete(collections::delete_view),
+        )
 }
 
 /// Router whose permission graph is rebuilt from the database on every
@@ -142,7 +154,11 @@ async fn two_tables_keep_their_own_name_and_filters_and_the_open_one_comes_back(
     for (view, value) in [(week, 10), (big, 1000)] {
         let (status, body) = send(
             &app,
-            json_request("PATCH", &format!("/api/blocks/{view}/view-config"), Some(amount_filter(value))),
+            json_request(
+                "PATCH",
+                &format!("/api/blocks/{view}/view-config"),
+                Some(amount_filter(value)),
+            ),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -159,8 +175,15 @@ async fn two_tables_keep_their_own_name_and_filters_and_the_open_one_comes_back(
     assert_eq!(status, StatusCode::OK);
 
     // "Coming back": re-read everything from the server.
-    let (_, collection) = send(&app, json_request("GET", &format!("/api/blocks/{db}"), None)).await;
-    assert_eq!(collection["data"]["properties"]["activeViewId"], big.to_string());
+    let (_, collection) = send(
+        &app,
+        json_request("GET", &format!("/api/blocks/{db}"), None),
+    )
+    .await;
+    assert_eq!(
+        collection["data"]["properties"]["activeViewId"],
+        big.to_string()
+    );
 
     let views = list_views(&pool, db).await;
     let names: Vec<&str> = views
@@ -224,7 +247,12 @@ async fn reorder_requires_exactly_the_views_of_this_database() {
             Some(serde_json::json!({ "viewIds": ids })),
         )
     };
-    for bad in [vec![b], vec![b, a, a], vec![b, foreign], vec![b, a, foreign]] {
+    for bad in [
+        vec![b],
+        vec![b, a, a],
+        vec![b, foreign],
+        vec![b, a, foreign],
+    ] {
         let (status, _) = send(&app, reorder(bad.clone())).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{bad:?} must be refused");
     }
@@ -233,7 +261,11 @@ async fn reorder_requires_exactly_the_views_of_this_database() {
     let order: Vec<Uuid> = list_views(&pool, db).await.iter().map(|v| v.id).collect();
     assert_eq!(order, [b, a]);
     // The other database was not touched.
-    let other: Vec<Uuid> = list_views(&pool, other_db).await.iter().map(|v| v.id).collect();
+    let other: Vec<Uuid> = list_views(&pool, other_db)
+        .await
+        .iter()
+        .map(|v| v.id)
+        .collect();
     assert_eq!(other, [foreign]);
 }
 
@@ -269,7 +301,11 @@ async fn duplicate_copies_the_settings_right_after_the_original() {
     let last = create_view(&app, db, "calendar", "Agenda").await;
     send(
         &app,
-        json_request("PATCH", &format!("/api/blocks/{first}/view-config"), Some(amount_filter(50))),
+        json_request(
+            "PATCH",
+            &format!("/api/blocks/{first}/view-config"),
+            Some(amount_filter(50)),
+        ),
     )
     .await;
 
@@ -285,7 +321,10 @@ async fn duplicate_copies_the_settings_right_after_the_original() {
     let order: Vec<Uuid> = views.iter().map(|v| v.id).collect();
     assert_eq!(order, [first, copy, last]);
     assert_eq!(views[1].properties["name"], "Spends (copie)");
-    assert_eq!(views[1].properties["filters"], views[0].properties["filters"]);
+    assert_eq!(
+        views[1].properties["filters"],
+        views[0].properties["filters"]
+    );
 }
 
 #[tokio::test]
@@ -307,15 +346,35 @@ async fn deleting_keeps_at_least_one_view_and_forgets_a_deleted_open_view() {
     )
     .await;
 
-    let (status, _) = send(&app, json_request("DELETE", &format!("/api/blocks/{gone}/view"), None)).await;
+    let (status, _) = send(
+        &app,
+        json_request("DELETE", &format!("/api/blocks/{gone}/view"), None),
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (_, collection) = send(&app, json_request("GET", &format!("/api/blocks/{db}"), None)).await;
-    assert!(collection["data"]["properties"].get("activeViewId").is_none());
+    let (_, collection) = send(
+        &app,
+        json_request("GET", &format!("/api/blocks/{db}"), None),
+    )
+    .await;
+    assert!(
+        collection["data"]["properties"]
+            .get("activeViewId")
+            .is_none()
+    );
     // Schema survived the cleanup.
     assert!(collection["data"]["properties"]["schema"].is_array());
 
-    let (status, _) = send(&app, json_request("DELETE", &format!("/api/blocks/{keep}/view"), None)).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "the last view cannot be deleted");
+    let (status, _) = send(
+        &app,
+        json_request("DELETE", &format!("/api/blocks/{keep}/view"), None),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "the last view cannot be deleted"
+    );
     let ids: Vec<Uuid> = list_views(&pool, db).await.iter().map(|v| v.id).collect();
     assert_eq!(ids, [keep]);
 }
@@ -343,8 +402,14 @@ async fn hidden_columns_are_canonicalised_and_never_block_a_save() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["properties"]["hiddenProperties"], serde_json::json!(["Amount"]));
-    assert_eq!(body["data"]["properties"]["name"], "Lean", "name survives a config write");
+    assert_eq!(
+        body["data"]["properties"]["hiddenProperties"],
+        serde_json::json!(["Amount"])
+    );
+    assert_eq!(
+        body["data"]["properties"]["name"], "Lean",
+        "name survives a config write"
+    );
 }
 
 #[tokio::test]
@@ -389,7 +454,11 @@ async fn a_stranger_cannot_see_or_touch_the_views() {
     for req in attempts {
         let uri = req.uri().to_string();
         let (status, _) = send(&app, as_stranger(req)).await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "{uri} must 404 for a stranger");
+        assert_eq!(
+            status,
+            StatusCode::NOT_FOUND,
+            "{uri} must 404 for a stranger"
+        );
     }
     let names: Vec<String> = list_views(&pool, db)
         .await
@@ -426,7 +495,11 @@ async fn new_views_are_editable_through_a_long_lived_permission_graph() {
     let created = create_view(&app, db, "table", "Created").await;
     let (_, body) = send(
         &app,
-        json_request("POST", &format!("/api/blocks/{created}/view-duplicate"), None),
+        json_request(
+            "POST",
+            &format!("/api/blocks/{created}/view-duplicate"),
+            None,
+        ),
     )
     .await;
     let copy = id_of(&body);
@@ -434,7 +507,11 @@ async fn new_views_are_editable_through_a_long_lived_permission_graph() {
     for view in [default, created, copy] {
         let (status, body) = send(
             &app,
-            json_request("PATCH", &format!("/api/blocks/{view}/view-config"), Some(amount_filter(1))),
+            json_request(
+                "PATCH",
+                &format!("/api/blocks/{view}/view-config"),
+                Some(amount_filter(1)),
+            ),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "view {view}: {body}");
@@ -464,8 +541,14 @@ async fn migration_013_names_existing_views_and_keeps_their_settings() {
     // Kanban created first: the old fixed tab order (table first) must
     // win over creation order.
     for (id, props) in [
-        (kanban, serde_json::json!({ "viewType": "kanban", "groupBy": "Status" })),
-        (table, serde_json::json!({ "viewType": "table", "sorts": [{ "property": "Amount", "direction": "desc" }] })),
+        (
+            kanban,
+            serde_json::json!({ "viewType": "kanban", "groupBy": "Status" }),
+        ),
+        (
+            table,
+            serde_json::json!({ "viewType": "table", "sorts": [{ "property": "Amount", "direction": "desc" }] }),
+        ),
     ] {
         sqlx::query(
             "INSERT INTO blocks (id, type, parent_id, properties, encryption_tier) \
@@ -491,7 +574,11 @@ async fn migration_013_names_existing_views_and_keeps_their_settings() {
             "WHERE c.type = 'collection'\n",
             &format!("WHERE c.type = 'collection' AND c.id = '{collection}'\n"),
         );
-    assert_eq!(scoped.matches(&collection.to_string()).count(), 2, "fixture scoping must apply");
+    assert_eq!(
+        scoped.matches(&collection.to_string()).count(),
+        2,
+        "fixture scoping must apply"
+    );
     sqlx::raw_sql(&scoped).execute(&pool).await.unwrap();
 
     let views = list_views(&pool, collection).await;
@@ -503,7 +590,9 @@ async fn migration_013_names_existing_views_and_keeps_their_settings() {
     assert_eq!(views[1].properties["groupBy"], "Status");
     assert_eq!(views[0].properties["sorts"][0]["direction"], "desc");
 
-    let row = devotion_back::db::blocks::get_block(&pool, collection).await.unwrap();
+    let row = devotion_back::db::blocks::get_block(&pool, collection)
+        .await
+        .unwrap();
     assert_eq!(row.properties["activeViewId"], kanban.to_string());
     assert!(row.properties.get("activeViewType").is_none());
 }

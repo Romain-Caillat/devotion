@@ -419,9 +419,7 @@ impl Filter {
         // against the property's declared type. Reuses the Story 2.3
         // entry-value canonicalizer so filter values and stored values
         // apply the exact same coercion rules.
-        property_type
-            .validate_value(value)
-            .map(|_| ())
+        property_type.validate_value(value).map(|_| ())
     }
 }
 
@@ -601,7 +599,16 @@ mod tests {
         let cases: &[(PropertyType, &[FilterOperator], &[FilterOperator])] = &[
             (
                 Text,
-                &[Equals, NotEquals, Contains, NotContains, StartsWith, EndsWith, IsEmpty, IsNotEmpty],
+                &[
+                    Equals,
+                    NotEquals,
+                    Contains,
+                    NotContains,
+                    StartsWith,
+                    EndsWith,
+                    IsEmpty,
+                    IsNotEmpty,
+                ],
                 &[Gt, Gte, Lt, Lte, Before, After, ContainsAny, ContainsAll],
             ),
             (
@@ -611,7 +618,9 @@ mod tests {
             ),
             (
                 Date,
-                &[Equals, NotEquals, Before, After, OnOrBefore, OnOrAfter, IsEmpty, IsNotEmpty],
+                &[
+                    Equals, NotEquals, Before, After, OnOrBefore, OnOrAfter, IsEmpty, IsNotEmpty,
+                ],
                 &[Contains, Gt, ContainsAny],
             ),
             (
@@ -639,8 +648,16 @@ mod tests {
                 &[Equals, NotEquals, IsEmpty, IsNotEmpty],
                 &[Contains, Gt, ContainsAny],
             ),
-            (Formula, &[Equals, Contains, Gt, IsEmpty], &[ContainsAny, Before]),
-            (Rollup, &[Equals, Contains, Gt, IsEmpty], &[ContainsAny, Before]),
+            (
+                Formula,
+                &[Equals, Contains, Gt, IsEmpty],
+                &[ContainsAny, Before],
+            ),
+            (
+                Rollup,
+                &[Equals, Contains, Gt, IsEmpty],
+                &[ContainsAny, Before],
+            ),
             (ApiEmbed, &[], &[Equals, Contains, Gt]),
         ];
 
@@ -702,7 +719,9 @@ mod tests {
             operator: FilterOperator::IsEmpty,
             value: Some(json!("should-not-be-here")),
         };
-        let err = filter.validate_value_against(PropertyType::Text).unwrap_err();
+        let err = filter
+            .validate_value_against(PropertyType::Text)
+            .unwrap_err();
         assert!(err.contains("takes no value"));
     }
 

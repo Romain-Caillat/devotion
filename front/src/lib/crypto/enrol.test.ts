@@ -10,7 +10,7 @@ import type { KeyCopy, NewKeyCopy, StepUpProof } from '../api'
 import { b64url, fromB64url } from './bytes'
 import { isCryptoError } from './errors'
 import { UnlockSession } from './session'
-import { generateRecoveryWords, type Kdf } from './recovery'
+import { generateRecoveryWords, type Kdf, wordsAreValid } from './recovery'
 
 const server = vi.hoisted(() => ({ copies: [] as KeyCopy[], passkeys: [] as string[], seq: 0 }))
 const apiMock = vi.hoisted(() => ({
@@ -212,8 +212,13 @@ describe('recovery card and a new device', () => {
     touches = [phone]
     await createRecoveryCard(words, { kdf: LIGHT, session: browser() })
     get.mockClear()
+    // A changed word the checksum catches (a few in 256 slip through).
     const typo = [...words]
-    typo[5] = typo[5] === 'abandon' ? 'ability' : 'abandon'
+    for (const w of ['abandon', 'ability', 'zoo', 'zone', 'zero']) {
+      if (w === words[5]) continue
+      typo[5] = w
+      if (!wordsAreValid(typo)) break
+    }
     expect(await codeOf(grantPasskey({ kind: 'card', words: typo }, 'platform', browser()))).toBe('INVALID_RECOVERY_WORDS')
     expect(get).not.toHaveBeenCalled()
   })

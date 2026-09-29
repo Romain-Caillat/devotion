@@ -17,15 +17,27 @@ use common::connect_pool;
 fn routes() -> Router<PgPool> {
     use devotion_back::api::rest::{blocks, collections, linked_views};
     Router::new()
-        .route("/api/blocks/collections", post(collections::create_database))
+        .route(
+            "/api/blocks/collections",
+            post(collections::create_database),
+        )
         .route("/api/blocks/{id}", get(blocks::get_block))
         .route(
             "/api/blocks/{id}/properties",
             post(collections::add_property).delete(collections::delete_property),
         )
-        .route("/api/blocks/{id}/view-config", patch(collections::update_view_config))
-        .route("/api/blocks/{id}/view-duplicate", post(collections::duplicate_view))
-        .route("/api/blocks/{id}/linked-view-config", patch(linked_views::update_config))
+        .route(
+            "/api/blocks/{id}/view-config",
+            patch(collections::update_view_config),
+        )
+        .route(
+            "/api/blocks/{id}/view-duplicate",
+            post(collections::duplicate_view),
+        )
+        .route(
+            "/api/blocks/{id}/linked-view-config",
+            patch(linked_views::update_config),
+        )
 }
 
 fn app(pool: PgPool) -> Router {
@@ -71,18 +83,27 @@ async fn database(app: &Router) -> Fixture {
         json!({ "name": "Status", "type": "select",
                 "options": [{ "id": todo, "name": "Todo" }, { "id": done, "name": "Done" }] }),
     ] {
-        let (status, body) =
-            send(app, request("POST", &format!("/api/blocks/{db}/properties"), Some(prop))).await;
+        let (status, body) = send(
+            app,
+            request("POST", &format!("/api/blocks/{db}/properties"), Some(prop)),
+        )
+        .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
     }
     Fixture { db, todo, done }
 }
 
 async fn entry(pool: &PgPool, db: Uuid, values: Value) -> Uuid {
-    blocks::create_block(pool, "page", Some(db), json!({ "title": "E", "values": values }), 0)
-        .await
-        .unwrap()
-        .id
+    blocks::create_block(
+        pool,
+        "page",
+        Some(db),
+        json!({ "title": "E", "values": values }),
+        0,
+    )
+    .await
+    .unwrap()
+    .id
 }
 
 async fn props(pool: &PgPool, id: Uuid) -> Value {
@@ -155,7 +176,9 @@ async fn deleting_a_column_removes_it_everywhere_it_was_named() {
     .await
     .unwrap()
     .id;
-    blocks::soft_delete_block(&pool, trashed_view).await.unwrap();
+    blocks::soft_delete_block(&pool, trashed_view)
+        .await
+        .unwrap();
     let page = blocks::create_block(&pool, "page", None, json!({ "title": "Host" }), 0)
         .await
         .unwrap()
@@ -174,13 +197,23 @@ async fn deleting_a_column_removes_it_everywhere_it_was_named() {
 
     let (status, body) = send(
         &app,
-        request("DELETE", &format!("/api/blocks/{}/properties", f.db), Some(json!({ "name": "AMOUNT" }))),
+        request(
+            "DELETE",
+            &format!("/api/blocks/{}/properties", f.db),
+            Some(json!({ "name": "AMOUNT" })),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(schema_names(&body["data"]["properties"]), ["Title", "Status"]);
+    assert_eq!(
+        schema_names(&body["data"]["properties"]),
+        ["Title", "Status"]
+    );
 
-    assert_eq!(props(&pool, alive).await["values"], json!({ "Status": "Todo" }));
+    assert_eq!(
+        props(&pool, alive).await["values"],
+        json!({ "Status": "Todo" })
+    );
     assert_eq!(props(&pool, trashed).await["values"], json!({}));
     let (rev,): (Value,) =
         sqlx::query_as("SELECT properties FROM block_revisions WHERE block_id = $1")
@@ -191,8 +224,14 @@ async fn deleting_a_column_removes_it_everywhere_it_was_named() {
     assert_eq!(rev["values"], json!({ "Status": "Done" }));
 
     let v = props(&pool, view).await;
-    assert_eq!(v["filters"], json!([{ "property": "Ghost", "operator": "equals", "value": "x" }]));
-    assert_eq!(v["sorts"], json!([{ "property": "Status", "direction": "desc" }]));
+    assert_eq!(
+        v["filters"],
+        json!([{ "property": "Ghost", "operator": "equals", "value": "x" }])
+    );
+    assert_eq!(
+        v["sorts"],
+        json!([{ "property": "Status", "direction": "desc" }])
+    );
     assert!(v.get("groupBy").is_none());
     assert_eq!(v["hiddenProperties"], json!(["Status"]));
     assert_eq!(v["name"], "Mine");
@@ -204,8 +243,11 @@ async fn deleting_a_column_removes_it_everywhere_it_was_named() {
     // A new column of the same name starts empty.
     let (status, _) = send(
         &app,
-        request("POST", &format!("/api/blocks/{}/properties", f.db),
-                Some(json!({ "name": "Amount", "type": "number" }))),
+        request(
+            "POST",
+            &format!("/api/blocks/{}/properties", f.db),
+            Some(json!({ "name": "Amount", "type": "number" })),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
@@ -225,7 +267,11 @@ async fn deleting_a_column_removes_it_everywhere_it_was_named() {
     .id;
     let (status, _) = send(
         &app,
-        request("DELETE", &format!("/api/blocks/{}/properties", f.db), Some(json!({ "name": "Status" }))),
+        request(
+            "DELETE",
+            &format!("/api/blocks/{}/properties", f.db),
+            Some(json!({ "name": "Status" })),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -243,16 +289,28 @@ async fn the_title_cannot_be_deleted_and_strangers_see_nothing() {
     let f = database(&app).await;
     let uri = format!("/api/blocks/{}/properties", f.db);
 
-    let (status, _) = send(&app, request("DELETE", &uri, Some(json!({ "name": "title" })))).await;
+    let (status, _) = send(
+        &app,
+        request("DELETE", &uri, Some(json!({ "name": "title" }))),
+    )
+    .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (status, _) = send(&app, request("DELETE", &uri, Some(json!({ "name": "Ghost" })))).await;
+    let (status, _) = send(
+        &app,
+        request("DELETE", &uri, Some(json!({ "name": "Ghost" }))),
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     let mut req = request("DELETE", &uri, Some(json!({ "name": "Amount" })));
-    req.extensions_mut().insert(common::user_identity(Uuid::new_v4()));
+    req.extensions_mut()
+        .insert(common::user_identity(Uuid::new_v4()));
     let (status, _) = send(&app, req).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(schema_names(&props(&pool, f.db).await), ["Title", "Amount", "Status"]);
+    assert_eq!(
+        schema_names(&props(&pool, f.db).await),
+        ["Title", "Amount", "Status"]
+    );
 }
 
 #[tokio::test]
@@ -277,11 +335,15 @@ async fn hidden_kanban_columns_are_kept_cleaned_and_cleared() {
     let stranger_id = Uuid::new_v4();
     let (status, body) = send(
         &app,
-        request("PATCH", &uri, Some(json!({
-            "viewType": "kanban", "groupBy": "Status",
-            // Duplicate and an id that is no option: dropped.
-            "hiddenOptions": [f.done, f.done, stranger_id]
-        }))),
+        request(
+            "PATCH",
+            &uri,
+            Some(json!({
+                "viewType": "kanban", "groupBy": "Status",
+                // Duplicate and an id that is no option: dropped.
+                "hiddenOptions": [f.done, f.done, stranger_id]
+            })),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -290,22 +352,36 @@ async fn hidden_kanban_columns_are_kept_cleaned_and_cleared() {
     // Switching the grouped column keeps the choice for later.
     let (_, body) = send(
         &app,
-        request("PATCH", &uri, Some(json!({ "viewType": "kanban", "hiddenOptions": [f.done] }))),
+        request(
+            "PATCH",
+            &uri,
+            Some(json!({ "viewType": "kanban", "hiddenOptions": [f.done] })),
+        ),
     )
     .await;
     assert_eq!(body["data"]["properties"]["hiddenOptions"], json!([f.done]));
 
     // A duplicate keeps it.
-    let (status, body) =
-        send(&app, request("POST", &format!("/api/blocks/{view}/view-duplicate"), None)).await;
+    let (status, body) = send(
+        &app,
+        request("POST", &format!("/api/blocks/{view}/view-duplicate"), None),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(body["data"]["properties"]["hiddenOptions"], json!([f.done]));
 
     // Showing the last hidden column clears the key.
     let (_, body) = send(
         &app,
-        request("PATCH", &uri, Some(json!({ "viewType": "kanban", "groupBy": "Status", "hiddenOptions": [] }))),
+        request(
+            "PATCH",
+            &uri,
+            Some(json!({ "viewType": "kanban", "groupBy": "Status", "hiddenOptions": [] })),
+        ),
     )
     .await;
-    assert!(body["data"]["properties"].get("hiddenOptions").is_none(), "{body}");
+    assert!(
+        body["data"]["properties"].get("hiddenOptions").is_none(),
+        "{body}"
+    );
 }

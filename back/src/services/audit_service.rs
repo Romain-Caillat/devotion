@@ -25,8 +25,8 @@ use uuid::Uuid;
 
 use crate::db::audit::{self, AuditFilter, AuditRow};
 use crate::error::AppError;
-use crate::services::pagination::{Page, Pagination, page_of};
 use crate::services::auth::{CallerIdentity, SubjectType};
+use crate::services::pagination::{Page, Pagination, page_of};
 
 /// What happened. Wire strings are stable: they are stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,7 +188,14 @@ impl AuditEvent {
     }
 }
 
-pub const CATEGORIES: [&str; 6] = ["sign_in", "permissions", "sharing", "data", "system", "devices"];
+pub const CATEGORIES: [&str; 6] = [
+    "sign_in",
+    "permissions",
+    "sharing",
+    "data",
+    "system",
+    "devices",
+];
 
 /// Who did it.
 #[derive(Debug, Clone)]
@@ -204,7 +211,11 @@ const MAX_LABEL_CHARS: usize = 254;
 impl Actor {
     /// A signed-in user; the label is their current email.
     pub fn user(id: Uuid) -> Self {
-        Self { kind: "user", id: Some(id), label: None }
+        Self {
+            kind: "user",
+            id: Some(id),
+            label: None,
+        }
     }
 
     /// Whoever holds the caller identity: a user, a device, or a guest
@@ -215,21 +226,37 @@ impl Actor {
             SubjectType::Device => "device",
             SubjectType::Guest => "guest",
         };
-        Self { kind, id: Some(caller.subject_id), label: None }
+        Self {
+            kind,
+            id: Some(caller.subject_id),
+            label: None,
+        }
     }
 
     /// A restricted device acting with its own token.
     pub fn device(device_id: Uuid) -> Self {
-        Self { kind: "device", id: Some(device_id), label: None }
+        Self {
+            kind: "device",
+            id: Some(device_id),
+            label: None,
+        }
     }
 
     pub fn guest(share_token_id: Uuid) -> Self {
-        Self { kind: "guest", id: Some(share_token_id), label: None }
+        Self {
+            kind: "guest",
+            id: Some(share_token_id),
+            label: None,
+        }
     }
 
     /// The server itself, or an operator at the command line.
     pub fn system() -> Self {
-        Self { kind: "system", id: None, label: None }
+        Self {
+            kind: "system",
+            id: None,
+            label: None,
+        }
     }
 
     /// Someone who failed to sign in, known only by what they typed.
@@ -242,7 +269,10 @@ impl Actor {
             && !typed.chars().any(char::is_whitespace)
             && typed.matches('@').count() == 1
             && typed.split('@').all(|part| !part.is_empty())
-            && typed.rsplit('@').next().is_some_and(|domain| domain.contains('.'));
+            && typed
+                .rsplit('@')
+                .next()
+                .is_some_and(|domain| domain.contains('.'));
         Self {
             kind: "anonymous",
             id: None,
@@ -339,7 +369,9 @@ pub async fn list(pool: &PgPool, q: &ListQuery) -> Result<Page<AuditEntry>, AppE
     let mut events: Option<Vec<String>> = None;
     if let Some(cat) = q.category.as_deref() {
         if !CATEGORIES.contains(&cat) {
-            return Err(AppError::ValidationError(format!("Unknown audit category '{cat}'")));
+            return Err(AppError::ValidationError(format!(
+                "Unknown audit category '{cat}'"
+            )));
         }
         events = Some(
             AuditEvent::ALL
@@ -351,7 +383,9 @@ pub async fn list(pool: &PgPool, q: &ListQuery) -> Result<Page<AuditEntry>, AppE
     }
     if let Some(ev) = q.event.as_deref() {
         let Some(parsed) = AuditEvent::from_wire_str(ev) else {
-            return Err(AppError::ValidationError(format!("Unknown audit event '{ev}'")));
+            return Err(AppError::ValidationError(format!(
+                "Unknown audit event '{ev}'"
+            )));
         };
         let wire = parsed.as_wire_str().to_string();
         events = Some(match events {
@@ -403,7 +437,11 @@ impl AuditConfig {
     /// `DEVOTION_AUDIT_RETENTION_DAYS`: days an event is kept. Unset or
     /// `0` keeps everything; values under 90 are raised to 90.
     pub fn from_env() -> Self {
-        Self::parse(std::env::var("DEVOTION_AUDIT_RETENTION_DAYS").ok().as_deref())
+        Self::parse(
+            std::env::var("DEVOTION_AUDIT_RETENTION_DAYS")
+                .ok()
+                .as_deref(),
+        )
     }
 
     pub fn parse(raw: Option<&str>) -> Self {
@@ -427,7 +465,9 @@ impl AuditConfig {
                 }
             },
         };
-        Self { retention_days: days }
+        Self {
+            retention_days: days,
+        }
     }
 }
 

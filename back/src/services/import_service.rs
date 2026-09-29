@@ -261,7 +261,9 @@ struct Dir {
 
 fn ext(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
-    name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default()
+    name.rsplit_once('.')
+        .map(|(_, e)| e.to_lowercase())
+        .unwrap_or_default()
 }
 
 fn file_name(path: &str) -> &str {
@@ -293,7 +295,12 @@ fn title_of(name: &str) -> String {
 }
 
 fn normalize_title(t: &str) -> String {
-    let t: String = t.trim().chars().filter(|c| !c.is_control()).take(MAX_TITLE_CHARS).collect();
+    let t: String = t
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_TITLE_CHARS)
+        .collect();
     t.trim().to_string()
 }
 
@@ -312,7 +319,10 @@ fn percent_decode(s: &str) -> String {
     while i < bytes.len() {
         if bytes[i] == b'%'
             && i + 2 < bytes.len()
-            && let Ok(b) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("zz"), 16)
+            && let Ok(b) = u8::from_str_radix(
+                std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("zz"),
+                16,
+            )
         {
             out.push(b);
             i += 3;
@@ -335,7 +345,11 @@ enum Href {
 fn classify_href(base: &str, href: &str) -> Href {
     let href = href.trim();
     let lower = href.to_lowercase();
-    if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:") || lower.starts_with("tel:") {
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("mailto:")
+        || lower.starts_with("tel:")
+    {
         return Href::External(href.to_string());
     }
     if href.contains("://") || lower.starts_with("javascript:") || lower.starts_with("data:") {
@@ -346,7 +360,11 @@ fn classify_href(base: &str, href: &str) -> Href {
         return Href::Nothing;
     }
     let decoded = percent_decode(target);
-    let mut parts: Vec<&str> = if decoded.starts_with('/') { Vec::new() } else { base.split('/').filter(|p| !p.is_empty()).collect() };
+    let mut parts: Vec<&str> = if decoded.starts_with('/') {
+        Vec::new()
+    } else {
+        base.split('/').filter(|p| !p.is_empty()).collect()
+    };
     for c in decoded.split('/') {
         match c {
             "" | "." => {}
@@ -363,7 +381,12 @@ fn classify_href(base: &str, href: &str) -> Href {
 
 impl Plan {
     fn problem(&mut self, path: impl Into<String>, r: Refusal) {
-        self.problems.push(Problem { path: path.into(), code: r.code, params: r.params, message: r.message });
+        self.problems.push(Problem {
+            path: path.into(),
+            code: r.code,
+            params: r.params,
+            message: r.message,
+        });
     }
 
     fn push_doc(&mut self, doc: Doc) -> usize {
@@ -396,7 +419,11 @@ impl Plan {
                 _ => None,
             })
             .collect();
-        if parts.iter().all(Option::is_some) { parts.into_iter().flatten().collect() } else { Vec::new() }
+        if parts.iter().all(Option::is_some) {
+            parts.into_iter().flatten().collect()
+        } else {
+            Vec::new()
+        }
     }
 }
 
@@ -407,7 +434,11 @@ pub fn build_plan(src: &mut Source, options: &ImportOptions) -> Result<Plan, App
             Format::Markdown => "markdown",
             Format::Csv => "csv",
             Format::Zip => {
-                if src.files.iter().any(|f| notion_id(stem(&f.path)).is_some()) { "notion" } else { "archive" }
+                if src.files.iter().any(|f| notion_id(stem(&f.path)).is_some()) {
+                    "notion"
+                } else {
+                    "archive"
+                }
             }
         },
         docs: Vec::new(),
@@ -425,7 +456,10 @@ pub fn build_plan(src: &mut Source, options: &ImportOptions) -> Result<Plan, App
     for i in 0..src.files.len() {
         let path = src.files[i].path.clone();
         let e = ext(&path);
-        let is_text = e == "md" || e == "markdown" || e == "csv" || (src.format == Format::Markdown && e == "txt");
+        let is_text = e == "md"
+            || e == "markdown"
+            || e == "csv"
+            || (src.format == Format::Markdown && e == "txt");
         if !is_text {
             plan.by_path.insert(path, Resolved::File(i));
             continue;
@@ -439,7 +473,11 @@ pub fn build_plan(src: &mut Source, options: &ImportOptions) -> Result<Plan, App
             ));
         }
         match read {
-            None => plan.problem(&path, Refusal::new("IMPORT_FILE_TOO_LARGE", "Larger than 10 MB: not imported").with("maxMb", 10)),
+            None => plan.problem(
+                &path,
+                Refusal::new("IMPORT_FILE_TOO_LARGE", "Larger than 10 MB: not imported")
+                    .with("maxMb", 10),
+            ),
             Some(bytes) if e == "csv" => match import_table::parse_csv(&bytes) {
                 Ok(t) => {
                     if t.truncated > 0 {
@@ -447,7 +485,11 @@ pub fn build_plan(src: &mut Source, options: &ImportOptions) -> Result<Plan, App
                             &path,
                             Refusal::new(
                                 "IMPORT_ROWS_TRUNCATED",
-                                format!("Only the first {} rows were read; {} more were left out", import_table::MAX_ROWS, t.truncated),
+                                format!(
+                                    "Only the first {} rows were read; {} more were left out",
+                                    import_table::MAX_ROWS,
+                                    t.truncated
+                                ),
                             )
                             .with("max", import_table::MAX_ROWS)
                             .with("count", t.truncated),
@@ -456,7 +498,13 @@ pub fn build_plan(src: &mut Source, options: &ImportOptions) -> Result<Plan, App
                     csvs.insert(i, t);
                 }
                 // The CSV codes say "not imported" themselves.
-                Err(e) => plan.problem(&path, Refusal { message: format!("Not imported: {}", e.message), ..e }),
+                Err(e) => plan.problem(
+                    &path,
+                    Refusal {
+                        message: format!("Not imported: {}", e.message),
+                        ..e
+                    },
+                ),
             },
             Some(bytes) => {
                 let text = String::from_utf8_lossy(&bytes);
@@ -484,7 +532,11 @@ pub fn build_plan(src: &mut Source, options: &ImportOptions) -> Result<Plan, App
         root = only;
     }
 
-    let mut ctx = Walk { csvs, options, single };
+    let mut ctx = Walk {
+        csvs,
+        options,
+        single,
+    };
     walk(&mut plan, &mut ctx, root, None);
 
     // Loose files: those nothing links to.
@@ -547,7 +599,9 @@ struct Walk<'a> {
 
 fn page_title(plan: &Plan, md: usize) -> Option<String> {
     let text = plan.texts.get(&md)?;
-    import_markdown::split_title(text).0.map(|t| normalize_title(&t))
+    import_markdown::split_title(text)
+        .0
+        .map(|t| normalize_title(&t))
 }
 
 /// Take the folder paired with a page or database file: same name, or
@@ -561,7 +615,12 @@ fn take_folder(dir: &mut Dir, file_stem: &str) -> Option<(String, Dir)> {
 
 fn take_folder_by_title(dir: &mut Dir, file_stem: &str) -> Option<(String, Dir)> {
     let title = title_of(file_stem);
-    let matches: Vec<String> = dir.dirs.keys().filter(|k| title_of(k) == title).cloned().collect();
+    let matches: Vec<String> = dir
+        .dirs
+        .keys()
+        .filter(|k| title_of(k) == title)
+        .cloned()
+        .collect();
     if let [only] = matches.as_slice() {
         let d = dir.dirs.remove(only).expect("listed");
         return Some((only.clone(), d));
@@ -587,7 +646,11 @@ fn walk(plan: &mut Plan, ctx: &mut Walk, mut dir: Dir, parent: Option<usize>) {
     // `X_all.csv` (every row). Keep the full one.
     let all_stems: HashSet<String> = tables
         .iter()
-        .filter_map(|&f| stem(&plan.file_paths[f]).strip_suffix("_all").map(str::to_string))
+        .filter_map(|&f| {
+            stem(&plan.file_paths[f])
+                .strip_suffix("_all")
+                .map(str::to_string)
+        })
         .collect();
     let mut alias: HashMap<String, usize> = HashMap::new();
     tables.retain(|&f| {
@@ -603,9 +666,14 @@ fn walk(plan: &mut Plan, ctx: &mut Walk, mut dir: Dir, parent: Option<usize>) {
     // Pair folders by exact name first, then by title among the folders
     // left: a page must never take the folder of a database that merely
     // shares its title.
-    let pages: Vec<usize> = pages.into_iter().filter(|f| plan.texts.contains_key(f)).collect();
-    let mut stems: Vec<(usize, String)> =
-        pages.iter().map(|&f| (f, stem(&plan.file_paths[f]).to_string())).collect();
+    let pages: Vec<usize> = pages
+        .into_iter()
+        .filter(|f| plan.texts.contains_key(f))
+        .collect();
+    let mut stems: Vec<(usize, String)> = pages
+        .iter()
+        .map(|&f| (f, stem(&plan.file_paths[f]).to_string()))
+        .collect();
     stems.extend(tables.iter().map(|&f| {
         let st = stem(&plan.file_paths[f]);
         (f, st.strip_suffix("_all").unwrap_or(st).to_string())
@@ -628,7 +696,11 @@ fn walk(plan: &mut Plan, ctx: &mut Walk, mut dir: Dir, parent: Option<usize>) {
         let path = plan.file_paths[f].clone();
         let st = stem(&path).to_string();
         let title = page_title(plan, f).unwrap_or_else(|| title_of(&st));
-        let key = if ctx.single { format!("file:{}", file_name(&path)) } else { key_for(&path, &st) };
+        let key = if ctx.single {
+            format!("file:{}", file_name(&path))
+        } else {
+            key_for(&path, &st)
+        };
         let id = plan.push_doc(Doc {
             kind: Kind::Page,
             key,
@@ -648,9 +720,14 @@ fn walk(plan: &mut Plan, ctx: &mut Walk, mut dir: Dir, parent: Option<usize>) {
     }
 
     for f in tables {
-        let Some(table) = ctx.csvs.remove(&f) else { continue };
+        let Some(table) = ctx.csvs.remove(&f) else {
+            continue;
+        };
         let path = plan.file_paths[f].clone();
-        let st = stem(&path).strip_suffix("_all").unwrap_or(stem(&path)).to_string();
+        let st = stem(&path)
+            .strip_suffix("_all")
+            .unwrap_or(stem(&path))
+            .to_string();
         // A single table is keyed by its name and its columns: another
         // file that happens to share the name is another database.
         let key = if ctx.single {
@@ -661,7 +738,9 @@ fn walk(plan: &mut Plan, ctx: &mut Walk, mut dir: Dir, parent: Option<usize>) {
         };
         let db = add_database(plan, ctx, &key, &st, &path, table, parent);
         plan.by_path.insert(path.clone(), Resolved::Doc(db));
-        let plain = format!("{}/{st}.csv", parent_dir(&path)).trim_start_matches('/').to_string();
+        let plain = format!("{}/{st}.csv", parent_dir(&path))
+            .trim_start_matches('/')
+            .to_string();
         plan.by_path.insert(plain, Resolved::Doc(db));
         if let Some(folder) = folders.remove(&f) {
             walk_database_folder(plan, ctx, folder, db, parent);
@@ -669,7 +748,9 @@ fn walk(plan: &mut Plan, ctx: &mut Walk, mut dir: Dir, parent: Option<usize>) {
     }
     for (path, _) in alias {
         let st = stem(&path).to_string();
-        let full = format!("{}/{st}_all.csv", parent_dir(&path)).trim_start_matches('/').to_string();
+        let full = format!("{}/{st}_all.csv", parent_dir(&path))
+            .trim_start_matches('/')
+            .to_string();
         if let Some(r) = plan.by_path.get(&full).copied() {
             plan.by_path.insert(path, r);
         }
@@ -705,7 +786,10 @@ fn walk(plan: &mut Plan, ctx: &mut Walk, mut dir: Dir, parent: Option<usize>) {
                 // Linked from a page elsewhere, it is still imported there.
                 plan.problem(
                     path,
-                    Refusal::new("IMPORT_NOT_IN_A_PAGE", "Not inside any page: imported only where a page links to it"),
+                    Refusal::new(
+                        "IMPORT_NOT_IN_A_PAGE",
+                        "Not inside any page: imported only where a page links to it",
+                    ),
                 );
             }
         }
@@ -723,7 +807,10 @@ fn add_database(
 ) -> usize {
     let opts = ctx.options.databases.get(key);
     let width = table.headers.len();
-    let title_column = opts.and_then(|o| o.title_column).filter(|c| *c < width).unwrap_or(0);
+    let title_column = opts
+        .and_then(|o| o.title_column)
+        .filter(|c| *c < width)
+        .unwrap_or(0);
     let dir = parent_dir(path).to_string();
     // Inference needs the file index to recognise file cells.
     let mut inferred = Vec::with_capacity(width);
@@ -737,14 +824,24 @@ fn add_database(
     if let Some(o) = opts {
         for c in &o.columns {
             if c.index < width {
-                chosen[c.index] = if c.column_type == "skip" { None } else { ColumnType::from_wire(&c.column_type).or(chosen[c.index]) };
+                chosen[c.index] = if c.column_type == "skip" {
+                    None
+                } else {
+                    ColumnType::from_wire(&c.column_type).or(chosen[c.index])
+                };
             }
         }
     }
     chosen[title_column] = Some(ColumnType::Text);
     let rows = table.rows.len();
     let t = plan.tables.len();
-    plan.tables.push(TablePlan { table, dir, title_column, chosen, inferred });
+    plan.tables.push(TablePlan {
+        table,
+        dir,
+        title_column,
+        chosen,
+        inferred,
+    });
     let db = plan.push_doc(Doc {
         kind: Kind::Database,
         key: key.to_string(),
@@ -787,10 +884,20 @@ fn plan_file_cell(plan: &Plan, dir: &str, raw: &str) -> Vec<usize> {
 
 /// A database's folder: the entries' bodies (`Row <id>.md`, matched to
 /// rows by title), their sub-pages, and attachments of file columns.
-fn walk_database_folder(plan: &mut Plan, ctx: &mut Walk, mut dir: Dir, db: usize, db_parent: Option<usize>) {
+fn walk_database_folder(
+    plan: &mut Plan,
+    ctx: &mut Walk,
+    mut dir: Dir,
+    db: usize,
+    db_parent: Option<usize>,
+) {
     let files = std::mem::take(&mut dir.files);
     let entries: Vec<usize> = plan.docs[db].children.clone();
-    let mut unclaimed: Vec<usize> = entries.iter().copied().filter(|&e| plan.docs[e].md.is_none()).collect();
+    let mut unclaimed: Vec<usize> = entries
+        .iter()
+        .copied()
+        .filter(|&e| plan.docs[e].md.is_none())
+        .collect();
     let mut others = Vec::new();
     for f in files {
         let path = plan.file_paths[f].clone();
@@ -803,7 +910,9 @@ fn walk_database_folder(plan: &mut Plan, ctx: &mut Walk, mut dir: Dir, db: usize
         }
         let st = stem(&path).to_string();
         let title = page_title(plan, f).unwrap_or_else(|| title_of(&st));
-        let found = unclaimed.iter().position(|&e| plan.docs[e].title.to_lowercase() == title.to_lowercase());
+        let found = unclaimed
+            .iter()
+            .position(|&e| plan.docs[e].title.to_lowercase() == title.to_lowercase());
         let entry = match found {
             Some(pos) => {
                 let e = unclaimed.remove(pos);
@@ -849,7 +958,9 @@ fn walk_database_folder(plan: &mut Plan, ctx: &mut Walk, mut dir: Dir, db: usize
 /// a folder is only a page when it holds pages.
 fn walk_files_only(plan: &mut Plan, ctx: &mut Walk, dir: Dir, parent: Option<usize>) {
     fn has_pages(plan: &Plan, d: &Dir) -> bool {
-        d.files.iter().any(|&f| matches!(ext(&plan.file_paths[f]).as_str(), "md" | "markdown" | "csv"))
+        d.files
+            .iter()
+            .any(|&f| matches!(ext(&plan.file_paths[f]).as_str(), "md" | "markdown" | "csv"))
             || d.dirs.values().any(|c| has_pages(plan, c))
     }
     if has_pages(plan, &dir) {
@@ -880,9 +991,18 @@ struct Known {
     trashed: HashSet<String>,
 }
 
-async fn known(pool: &PgPool, graph: &PermissionGraph, user_id: Uuid, keys: Vec<String>) -> Result<Known, AppError> {
+async fn known(
+    pool: &PgPool,
+    graph: &PermissionGraph,
+    user_id: Uuid,
+    keys: Vec<String>,
+) -> Result<Known, AppError> {
     let found = imports::find(pool, user_id, &keys).await?;
-    let block_ids: Vec<Uuid> = found.values().filter(|(k, _)| k == "block").map(|(_, id)| *id).collect();
+    let block_ids: Vec<Uuid> = found
+        .values()
+        .filter(|(k, _)| k == "block")
+        .map(|(_, id)| *id)
+        .collect();
     let states = imports::block_states(pool, &block_ids).await?;
     let mut live = HashMap::new();
     let mut trashed = HashSet::new();
@@ -912,7 +1032,11 @@ pub async fn preview(
 ) -> Result<ImportPreview, AppError> {
     let keys: Vec<String> = plan.docs.iter().map(|d| d.key.clone()).collect();
     let known = known(pool, graph, user_id, keys).await?;
-    let already_imported = plan.docs.iter().filter(|d| known.live.contains_key(&d.key)).count();
+    let already_imported = plan
+        .docs
+        .iter()
+        .filter(|d| known.live.contains_key(&d.key))
+        .count();
 
     let mut budget = MAX_TREE_NODES;
     fn node(plan: &Plan, i: usize, budget: &mut usize) -> Option<TreeNode> {
@@ -921,7 +1045,11 @@ pub async fn preview(
         }
         *budget -= 1;
         let d = &plan.docs[i];
-        let rows = d.children.iter().filter(|&&c| plan.docs[c].kind == Kind::Entry).count();
+        let rows = d
+            .children
+            .iter()
+            .filter(|&&c| plan.docs[c].kind == Kind::Entry)
+            .count();
         let children = d
             .children
             .iter()
@@ -930,12 +1058,20 @@ pub async fn preview(
             .collect();
         Some(TreeNode {
             title: d.title.clone(),
-            kind: if d.kind == Kind::Database { "database" } else { "page" },
+            kind: if d.kind == Kind::Database {
+                "database"
+            } else {
+                "page"
+            },
             rows,
             children,
         })
     }
-    let tree: Vec<TreeNode> = plan.roots.iter().filter_map(|&r| node(plan, r, &mut budget)).collect();
+    let tree: Vec<TreeNode> = plan
+        .roots
+        .iter()
+        .filter_map(|&r| node(plan, r, &mut budget))
+        .collect();
 
     let databases = plan
         .docs
@@ -958,7 +1094,9 @@ pub async fn preview(
                         index: i,
                         name: h.clone(),
                         inferred_type: t.inferred[i],
-                        column_type: t.chosen[i].map(|c| c.wire().to_string()).unwrap_or_else(|| "skip".into()),
+                        column_type: t.chosen[i]
+                            .map(|c| c.wire().to_string())
+                            .unwrap_or_else(|| "skip".into()),
                         samples: t
                             .table
                             .rows
@@ -980,7 +1118,11 @@ pub async fn preview(
         format: plan.format,
         pages: plan.docs.iter().filter(|d| d.kind == Kind::Page).count(),
         entries: plan.docs.iter().filter(|d| d.kind == Kind::Entry).count(),
-        files: plan.by_path.values().filter(|r| matches!(r, Resolved::File(_))).count(),
+        files: plan
+            .by_path
+            .values()
+            .filter(|r| matches!(r, Resolved::File(_)))
+            .count(),
         already_imported,
         tree,
         tree_truncated: budget == 0,
@@ -1058,7 +1200,9 @@ fn mime_for(path: &str) -> &'static str {
 /// A name `store_file` accepts: the last path component, no leading
 /// dot, at most 255 bytes.
 fn upload_name(path: &str) -> String {
-    let name = file_name(path).trim_start_matches('.').replace(['/', '\\'], "_");
+    let name = file_name(path)
+        .trim_start_matches('.')
+        .replace(['/', '\\'], "_");
     let mut out = String::new();
     for c in name.chars() {
         if out.len() + c.len_utf8() > 255 {
@@ -1086,7 +1230,11 @@ fn column_names(headers: &[String], include: &[usize]) -> Vec<(usize, String, Op
             .collect::<String>()
             .trim()
             .to_string();
-        let base = if base.is_empty() { format!("Column {}", i + 1) } else { base };
+        let base = if base.is_empty() {
+            format!("Column {}", i + 1)
+        } else {
+            base
+        };
         let mut name = base.clone();
         let mut n = 2;
         while taken.contains(&name.to_lowercase()) {
@@ -1109,7 +1257,12 @@ fn column_type_of(p: &Property) -> Option<ColumnType> {
 impl Runner<'_> {
     fn problem(&mut self, path: impl Into<String>, r: Refusal) {
         if self.problems.len() < MAX_PROBLEMS {
-            self.problems.push(Problem { path: path.into(), code: r.code, params: r.params, message: r.message });
+            self.problems.push(Problem {
+                path: path.into(),
+                code: r.code,
+                params: r.params,
+                message: r.message,
+            });
         } else {
             self.more_problems += 1;
         }
@@ -1135,35 +1288,64 @@ impl Runner<'_> {
         Ok(out)
     }
 
-    async fn upload_uncached(&mut self, file: usize, path: &str) -> Result<Option<Uploaded>, AppError> {
+    async fn upload_uncached(
+        &mut self,
+        file: usize,
+        path: &str,
+    ) -> Result<Option<Uploaded>, AppError> {
         if self.uploads_stopped {
-            self.problem(path, Refusal::new("IMPORT_FILE_DISK_FULL", "Not imported: the server ran out of disk space"));
+            self.problem(
+                path,
+                Refusal::new(
+                    "IMPORT_FILE_DISK_FULL",
+                    "Not imported: the server ran out of disk space",
+                ),
+            );
             return Ok(None);
         }
         let Some(bytes) = self.read(file, import_source::MAX_ATTACHMENT_BYTES).await? else {
-            self.problem(path, Refusal::new("IMPORT_FILE_TOO_LARGE", "Larger than 50 MB: not imported").with("maxMb", 50));
+            self.problem(
+                path,
+                Refusal::new("IMPORT_FILE_TOO_LARGE", "Larger than 50 MB: not imported")
+                    .with("maxMb", 50),
+            );
             return Ok(None);
         };
         if bytes.is_empty() {
-            self.problem(path, Refusal::new("IMPORT_FILE_EMPTY", "Empty file: not imported"));
+            self.problem(
+                path,
+                Refusal::new("IMPORT_FILE_EMPTY", "Empty file: not imported"),
+            );
             return Ok(None);
         }
         let key = format!("sha256:{}", hex(&Sha256::digest(&bytes)));
-        if let Some((kind, id)) = imports::find(self.pool, self.user_id, std::slice::from_ref(&key)).await?.remove(&key)
+        if let Some((kind, id)) = imports::find(self.pool, self.user_id, std::slice::from_ref(&key))
+            .await?
+            .remove(&key)
             && kind == "file"
             && let Ok(row) = files::get_file(self.pool, id).await
         {
-            return Ok(Some(Uploaded { id, name: row.filename, image: row.mime_type.starts_with("image/") }));
+            return Ok(Some(Uploaded {
+                id,
+                name: row.filename,
+                image: row.mime_type.starts_with("image/"),
+            }));
         }
         let name = upload_name(path);
         match file_service::store_file(self.pool, &name, mime_for(path), &bytes).await {
             Ok(row) => {
                 imports::upsert(self.pool, self.user_id, &key, "file", row.id).await?;
                 self.counts.files += 1;
-                Ok(Some(Uploaded { id: row.id, name: row.filename, image: row.mime_type.starts_with("image/") }))
+                Ok(Some(Uploaded {
+                    id: row.id,
+                    name: row.filename,
+                    image: row.mime_type.starts_with("image/"),
+                }))
             }
             Err(e) => {
-                let Some(r) = e.as_refusal() else { return Err(e) };
+                let Some(r) = e.as_refusal() else {
+                    return Err(e);
+                };
                 if r.code == file_service::DISK_FULL {
                     self.uploads_stopped = true;
                 }
@@ -1220,13 +1402,17 @@ impl Runner<'_> {
             let created = match doc.kind {
                 Kind::Page => self.create_page(i, parent_id).await,
                 Kind::Database => self.create_database(i, parent_id).await,
-                Kind::Entry => self.create_entry(i, parent_id.expect("an entry has a database")).await,
+                Kind::Entry => {
+                    self.create_entry(i, parent_id.expect("an entry has a database"))
+                        .await
+                }
             };
             match created {
                 Ok(id) => {
                     self.ids[i] = Some(id);
                     self.created[i] = true;
-                    imports::upsert(self.pool, self.user_id, &self.plan.docs[i].key, "block", id).await?;
+                    imports::upsert(self.pool, self.user_id, &self.plan.docs[i].key, "block", id)
+                        .await?;
                     if let (Some(pid), true) = (parent_id, self.plan.docs[i].kind != Kind::Entry) {
                         let sort = *position.get(&i).unwrap_or(&0) as f64;
                         blocks::move_block(self.pool, id, Some(pid), sort).await?;
@@ -1252,14 +1438,22 @@ impl Runner<'_> {
     }
 
     async fn set_title(&self, id: Uuid, title: &str) -> Result<(), AppError> {
-        block_service::update_block_properties(self.pool, id, json!({ "title": title }), self.user_id).await?;
+        block_service::update_block_properties(
+            self.pool,
+            id,
+            json!({ "title": title }),
+            self.user_id,
+        )
+        .await?;
         Ok(())
     }
 
     async fn create_page(&mut self, i: usize, parent: Option<Uuid>) -> Result<Uuid, AppError> {
         let block = match parent {
             None => block_service::create_page(self.pool, self.user_id, self.graph).await?,
-            Some(p) => block_service::create_child_page(self.pool, p, self.user_id, self.graph).await?,
+            Some(p) => {
+                block_service::create_child_page(self.pool, p, self.user_id, self.graph).await?
+            }
         };
         self.set_title(block.id, &self.plan.docs[i].title).await?;
         self.counts.pages += 1;
@@ -1269,12 +1463,15 @@ impl Runner<'_> {
     async fn create_database(&mut self, i: usize, parent: Option<Uuid>) -> Result<Uuid, AppError> {
         let doc = &self.plan.docs[i];
         let t = &self.plan.tables[doc.table.expect("database has a table")];
-        let block = collection_service::create_database(self.pool, self.user_id, self.graph, parent).await?;
+        let block =
+            collection_service::create_database(self.pool, self.user_id, self.graph, parent)
+                .await?;
         self.set_title(block.id, &doc.title).await?;
         self.counts.databases += 1;
 
-        let include: Vec<usize> =
-            (0..t.table.headers.len()).filter(|&c| c != t.title_column && t.chosen[c].is_some()).collect();
+        let include: Vec<usize> = (0..t.table.headers.len())
+            .filter(|&c| c != t.title_column && t.chosen[c].is_some())
+            .collect();
         let named = column_names(&t.table.headers, &include);
         let path = doc.path.clone();
         for (n, (col, name, renamed)) in named.into_iter().enumerate() {
@@ -1301,7 +1498,17 @@ impl Runner<'_> {
                 Vec::new()
             };
             let added = collection_service::add_property(
-                self.pool, block.id, &name, ty.wire(), vec![], vec![], vec![], options, None, None, None,
+                self.pool,
+                block.id,
+                &name,
+                ty.wire(),
+                vec![],
+                vec![],
+                vec![],
+                options,
+                None,
+                None,
+                None,
             )
             .await;
             match added {
@@ -1311,7 +1518,10 @@ impl Runner<'_> {
                             &path,
                             Refusal::new(
                                 "IMPORT_COLUMN_RENAMED",
-                                format!("Column '{}' renamed '{new_name}'", t.table.headers[col].trim()),
+                                format!(
+                                    "Column '{}' renamed '{new_name}'",
+                                    t.table.headers[col].trim()
+                                ),
                             )
                             .with("column", t.table.headers[col].trim())
                             .with("name", new_name),
@@ -1322,7 +1532,10 @@ impl Runner<'_> {
                     let r = e.as_refusal().ok_or(e)?;
                     let column = t.table.headers[col].trim().to_string();
                     let what = format!("Column '{column}' not imported");
-                    self.problem(&path, because("IMPORT_COLUMN_NOT_IMPORTED", &what, &r).with("column", column));
+                    self.problem(
+                        &path,
+                        because("IMPORT_COLUMN_NOT_IMPORTED", &what, &r).with("column", column),
+                    );
                 }
             }
         }
@@ -1344,10 +1557,13 @@ impl Runner<'_> {
                 self.schemas.insert(db_id, schema);
             }
             let schema = self.schemas[&db_id].clone();
-            let include: Vec<usize> =
-                (0..t.table.headers.len()).filter(|&c| c != t.title_column && t.chosen[c].is_some()).collect();
+            let include: Vec<usize> = (0..t.table.headers.len())
+                .filter(|&c| c != t.title_column && t.chosen[c].is_some())
+                .collect();
             for (col, name, _) in column_names(&t.table.headers, &include) {
-                let prop = schema.iter().find(|p| p.name.to_lowercase() == name.to_lowercase());
+                let prop = schema
+                    .iter()
+                    .find(|p| p.name.to_lowercase() == name.to_lowercase());
                 let Some((prop, ty)) = prop.and_then(|p| column_type_of(p).map(|t| (p, t))) else {
                     // A database imported before, whose columns differ
                     // from the file's now: say what is left out, once.
@@ -1379,7 +1595,10 @@ impl Runner<'_> {
                                     &path,
                                     Refusal::new(
                                         "IMPORT_CELL_FILE_NOT_FOUND",
-                                        format!("Column '{name}': file '{}' not found in the archive", raw.trim()),
+                                        format!(
+                                            "Column '{name}': file '{}' not found in the archive",
+                                            raw.trim()
+                                        ),
                                     )
                                     .with("column", name.as_str())
                                     .with("file", raw.trim()),
@@ -1398,7 +1617,9 @@ impl Runner<'_> {
                                         .with("count", rest.len() + 1),
                                     );
                                 }
-                                self.upload(*first).await?.map(|(id, _, _)| json!(id.to_string()))
+                                self.upload(*first)
+                                    .await?
+                                    .map(|(id, _, _)| json!(id.to_string()))
                             }
                         }
                     }
@@ -1406,8 +1627,12 @@ impl Runner<'_> {
                     match import_table::convert(ty, &raw) {
                         Ok(v) => v,
                         Err(r) => {
-                            let message = format!("Column '{name}': {}; cell left empty", r.message);
-                            self.problem(&path, Refusal { message, ..r }.with("column", name.as_str()));
+                            let message =
+                                format!("Column '{name}': {}; cell left empty", r.message);
+                            self.problem(
+                                &path,
+                                Refusal { message, ..r }.with("column", name.as_str()),
+                            );
                             None
                         }
                     }
@@ -1416,9 +1641,12 @@ impl Runner<'_> {
                 // Checked one cell at a time: one bad cell must not cost
                 // the whole row.
                 match prop.property_type.validate_value(&value) {
-                    Ok(_) if prop.property_type == PropertyType::Select
-                        && !prop.options.is_empty()
-                        && !prop.options.iter().any(|o| value.as_str().is_some_and(|s| o.canonical_name_equals(s))) =>
+                    Ok(_)
+                        if prop.property_type == PropertyType::Select
+                            && !prop.options.is_empty()
+                            && !prop.options.iter().any(|o| {
+                                value.as_str().is_some_and(|s| o.canonical_name_equals(s))
+                            }) =>
                     {
                         self.problem(
                             &path,
@@ -1435,13 +1663,18 @@ impl Runner<'_> {
                     }
                     Err(msg) => self.problem(
                         &path,
-                        Refusal::new("IMPORT_CELL_INVALID", format!("Column '{name}': {msg}; cell left empty"))
-                            .with("column", name.as_str()),
+                        Refusal::new(
+                            "IMPORT_CELL_INVALID",
+                            format!("Column '{name}': {msg}; cell left empty"),
+                        )
+                        .with("column", name.as_str()),
                     ),
                 }
             }
         }
-        let entry = collection_service::create_entry(self.pool, db_id, Some(title), values, self.graph).await?;
+        let entry =
+            collection_service::create_entry(self.pool, db_id, Some(title), values, self.graph)
+                .await?;
         self.counts.entries += 1;
         Ok(entry.id)
     }
@@ -1460,13 +1693,26 @@ impl Runner<'_> {
                     let headers: Vec<String> = doc
                         .parent
                         .and_then(|p| plan.docs[p].table)
-                        .map(|t| plan.tables[t].table.headers.iter().map(|h| h.to_lowercase()).collect())
+                        .map(|t| {
+                            plan.tables[t]
+                                .table
+                                .headers
+                                .iter()
+                                .map(|h| h.to_lowercase())
+                                .collect()
+                        })
                         .unwrap_or_default();
-                    import_markdown::split_property_lines(rest, |k| headers.contains(&k.to_lowercase())).1
+                    import_markdown::split_property_lines(rest, |k| {
+                        headers.contains(&k.to_lowercase())
+                    })
+                    .1
                 } else {
                     rest
                 };
-                Some((parent_dir(&plan.file_paths[md]).to_string(), rest.to_string()))
+                Some((
+                    parent_dir(&plan.file_paths[md]).to_string(),
+                    rest.to_string(),
+                ))
             }
             None => None,
         };
@@ -1483,11 +1729,16 @@ impl Runner<'_> {
                     Href::Nothing => None,
                     Href::Path(p) => match plan.by_path.get(&p).copied() {
                         Some(Resolved::Doc(d)) => self.ids[d].map(|id| {
-                            if plan.docs[d].kind == Kind::Database { Target::Database(id) } else { Target::Page(id) }
+                            if plan.docs[d].kind == Kind::Database {
+                                Target::Database(id)
+                            } else {
+                                Target::Page(id)
+                            }
                         }),
-                        Some(Resolved::File(f)) => {
-                            self.upload(f).await?.map(|(id, name, image)| Target::File { id, name, image })
-                        }
+                        Some(Resolved::File(f)) => self
+                            .upload(f)
+                            .await?
+                            .map(|(id, name, image)| Target::File { id, name, image }),
                         None => {
                             unresolved += 1;
                             None
@@ -1530,12 +1781,22 @@ impl Runner<'_> {
         if nodes.is_empty() {
             return Ok(());
         }
-        match block_service::update_block_properties(self.pool, id, json!({ "content": nodes }), self.user_id).await {
+        match block_service::update_block_properties(
+            self.pool,
+            id,
+            json!({ "content": nodes }),
+            self.user_id,
+        )
+        .await
+        {
             Ok(_) => Ok(()),
             Err(e) => {
                 let r = e.as_refusal().ok_or(e)?;
                 let path = doc.path.clone();
-                self.problem(path, because("IMPORT_BODY_NOT_IMPORTED", "Page body not imported", &r));
+                self.problem(
+                    path,
+                    because("IMPORT_BODY_NOT_IMPORTED", "Page body not imported", &r),
+                );
                 Ok(())
             }
         }
@@ -1618,10 +1879,16 @@ mod tests {
 
     #[test]
     fn notion_names_lose_their_id_and_key_on_it() {
-        assert_eq!(title_of("Groceries 0123456789abcdef0123456789abcdef"), "Groceries");
+        assert_eq!(
+            title_of("Groceries 0123456789abcdef0123456789abcdef"),
+            "Groceries"
+        );
         assert_eq!(title_of("Plain name"), "Plain name");
         assert_eq!(
-            key_for("x/Groceries 0123456789ABCDEF0123456789abcdef.md", "Groceries 0123456789ABCDEF0123456789abcdef"),
+            key_for(
+                "x/Groceries 0123456789ABCDEF0123456789abcdef.md",
+                "Groceries 0123456789ABCDEF0123456789abcdef"
+            ),
             "notion:0123456789abcdef0123456789abcdef"
         );
     }
@@ -1636,9 +1903,18 @@ mod tests {
             Href::Path(p) => assert_eq!(p, "Home/img.png"),
             _ => panic!(),
         }
-        assert!(matches!(classify_href("", "../../etc/passwd"), Href::Nothing));
-        assert!(matches!(classify_href("", "javascript:alert(1)"), Href::Nothing));
-        assert!(matches!(classify_href("", "https://example.com"), Href::External(_)));
+        assert!(matches!(
+            classify_href("", "../../etc/passwd"),
+            Href::Nothing
+        ));
+        assert!(matches!(
+            classify_href("", "javascript:alert(1)"),
+            Href::Nothing
+        ));
+        assert!(matches!(
+            classify_href("", "https://example.com"),
+            Href::External(_)
+        ));
     }
 
     fn plan_of(entries: &[(&str, &[u8])]) -> Plan {
@@ -1647,7 +1923,8 @@ mod tests {
         {
             let mut w = zip::ZipWriter::new(&mut buf);
             for (name, bytes) in entries {
-                w.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                w.start_file(*name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
                 w.write_all(bytes).unwrap();
             }
             w.finish().unwrap();
@@ -1660,12 +1937,19 @@ mod tests {
     }
 
     fn titled(plan: &Plan, title: &str) -> usize {
-        plan.docs.iter().position(|d| d.title == title).unwrap_or_else(|| panic!("no {title}"))
+        plan.docs
+            .iter()
+            .position(|d| d.title == title)
+            .unwrap_or_else(|| panic!("no {title}"))
     }
 
     #[test]
     fn a_page_never_takes_the_folder_of_a_database_sharing_its_title() {
-        let (p, d, r) = ("11111111111111111111111111111111", "22222222222222222222222222222222", "33333333333333333333333333333333");
+        let (p, d, r) = (
+            "11111111111111111111111111111111",
+            "22222222222222222222222222222222",
+            "33333333333333333333333333333333",
+        );
         let page = format!("Tasks {p}.md");
         let csv = format!("Tasks {d}.csv");
         let row = format!("Tasks {d}/Milk {r}.md");
@@ -1688,12 +1972,19 @@ mod tests {
         let plan = plan_of(&[(&a, b"# A\n"), (&b, b"# B\n")]);
         let keys: HashSet<&str> = plan.docs.iter().map(|d| d.key.as_str()).collect();
         assert_eq!(keys.len(), 2);
-        assert!(plan.problems.iter().any(|p| p.code == "IMPORT_SHARED_IDENTIFIER"));
+        assert!(
+            plan.problems
+                .iter()
+                .any(|p| p.code == "IMPORT_SHARED_IDENTIFIER")
+        );
     }
 
     #[test]
     fn column_names_avoid_the_title_column_and_each_other() {
-        let headers: Vec<String> = ["Name", "Title", "Tag", "tag", ""].iter().map(|s| s.to_string()).collect();
+        let headers: Vec<String> = ["Name", "Title", "Tag", "tag", ""]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         let named = column_names(&headers, &[1, 2, 3, 4]);
         let names: Vec<&str> = named.iter().map(|(_, n, _)| n.as_str()).collect();
         assert_eq!(names, vec!["Title (2)", "Tag", "tag (2)", "Column 5"]);

@@ -12,7 +12,8 @@ use crate::vault::VaultStore;
 type Res<T> = Result<T, String>;
 
 fn decode(value: &str) -> Res<Vec<u8>> {
-    B64.decode(value.as_bytes()).map_err(|_| "value is not base64".to_string())
+    B64.decode(value.as_bytes())
+        .map_err(|_| "value is not base64".to_string())
 }
 
 #[tauri::command]

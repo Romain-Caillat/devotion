@@ -52,3 +52,8 @@ chrono-tz = "0.10"
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 webauthn-authenticator-rs = { version = "0.5", features = ["softpasskey"] }
+
+[lints.clippy]
+# sqlx row tuples (`query_as::<_, (Uuid, String, ...)>`) are the idiom
+# here; a type alias per query would only move the tuple elsewhere.
+type_complexity = "allow"

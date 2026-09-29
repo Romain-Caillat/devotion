@@ -721,8 +721,14 @@ describe('App on a phone-sized viewport', () => {
     expect(tabs[0]).toHaveTextContent('Home')
     expect(tabs[0]).toHaveAttribute('aria-current', 'page')
     // Tapping Home with the drawer open closes it and goes home.
-    fireEvent.click(screen.getByRole('button', { name: 'Pages' }))
-    expect(aside()).not.toHaveAttribute('inert')
+    // `<Navigate>` updates window.location before the router re-renders
+    // with it: a tap in between opens the drawer on `/`, which the
+    // redirect then closes. Tap again until it opens on the dashboard.
+    const pages = screen.getByRole('button', { name: 'Pages' })
+    await waitFor(() => {
+      if (aside().hasAttribute('inert')) fireEvent.click(pages)
+      expect(aside()).not.toHaveAttribute('inert')
+    })
     fireEvent.click(tabs[0])
     expect(navigateSpy).toHaveBeenCalledWith('/dashboard/d-home')
     expect(aside()).toHaveAttribute('inert')

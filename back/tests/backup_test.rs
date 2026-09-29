@@ -23,9 +23,14 @@ fn sibling_url(base: &str, db: &str) -> String {
 async fn fresh_database(url: &str) -> PgPool {
     use sqlx::migrate::MigrateDatabase;
     let _ = sqlx::Postgres::drop_database(url).await;
-    sqlx::Postgres::create_database(url).await.expect("create scratch db");
+    sqlx::Postgres::create_database(url)
+        .await
+        .expect("create scratch db");
     let pool = PgPool::connect(url).await.expect("connect scratch db");
-    sqlx::migrate!("./migrations").run(&pool).await.expect("migrate scratch db");
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .expect("migrate scratch db");
     pool
 }
 
@@ -42,7 +47,9 @@ async fn backup_restores_pages_files_and_permissions_on_a_blank_install() {
         return;
     };
     let pg_bin_dir = std::env::var("DEVOTION_PG_BIN_DIR").ok().map(PathBuf::from);
-    let pg_dump = pg_bin_dir.as_ref().map_or(PathBuf::from("pg_dump"), |d| d.join("pg_dump"));
+    let pg_dump = pg_bin_dir
+        .as_ref()
+        .map_or(PathBuf::from("pg_dump"), |d| d.join("pg_dump"));
     if Command::new(&pg_dump).arg("--version").output().is_err() {
         eprintln!("⚠ pg_dump not found — SKIPPING backup tests");
         return;
@@ -86,7 +93,9 @@ async fn backup_restores_pages_files_and_permissions_on_a_blank_install() {
         pg_bin_dir: pg_bin_dir.clone(),
         token_hmac_key: Some("c291cmNlLWtleQ==".into()),
     };
-    let outcome = backup_service::run_backup(&src, &src_cfg).await.expect("backup succeeds");
+    let outcome = backup_service::run_backup(&src, &src_cfg)
+        .await
+        .expect("backup succeeds");
     assert!(outcome.archive.exists());
     let status = backup_service::read_status(&backups);
     assert!(status.last_success_at.is_some() && status.last_error.is_none());
@@ -111,14 +120,26 @@ async fn backup_restores_pages_files_and_permissions_on_a_blank_install() {
         ..src_cfg.clone()
     };
 
-    let wrong = backup_service::restore(&dst_cfg, &outcome.archive, "wrong passphrase", false).await;
-    assert!(wrong.is_err(), "a wrong passphrase must not restore anything");
+    let wrong =
+        backup_service::restore(&dst_cfg, &outcome.archive, "wrong passphrase", false).await;
+    assert!(
+        wrong.is_err(),
+        "a wrong passphrase must not restore anything"
+    );
 
-    let report = backup_service::restore(&dst_cfg, &outcome.archive, "correct horse battery staple", false)
-        .await
-        .expect("restore onto a blank install succeeds");
+    let report = backup_service::restore(
+        &dst_cfg,
+        &outcome.archive,
+        "correct horse battery staple",
+        false,
+    )
+    .await
+    .expect("restore onto a blank install succeeds");
     assert_eq!(report.file_count, 1);
-    assert_eq!(report.hmac_key_to_install.as_deref(), Some("c291cmNlLWtleQ=="));
+    assert_eq!(
+        report.hmac_key_to_install.as_deref(),
+        Some("c291cmNlLWtleQ==")
+    );
 
     let dst = PgPool::connect(&dst_url).await.unwrap();
     let title: String = sqlx::query_scalar("SELECT properties->>'title' FROM blocks WHERE id = $1")
@@ -137,12 +158,25 @@ async fn backup_restores_pages_files_and_permissions_on_a_blank_install() {
         .fetch_all(&dst)
         .await
         .unwrap();
-    assert_eq!(emails, vec!["owner@test.local"], "the backup replaces the bootstrap user");
-    assert_eq!(std::fs::read(dst_uploads.join("scan.pdf")).unwrap(), b"%PDF-1.7 receipt");
+    assert_eq!(
+        emails,
+        vec!["owner@test.local"],
+        "the backup replaces the bootstrap user"
+    );
+    assert_eq!(
+        std::fs::read(dst_uploads.join("scan.pdf")).unwrap(),
+        b"%PDF-1.7 receipt"
+    );
 
     // A second restore onto the now-populated install needs --force.
     dst.close().await;
-    let refused = backup_service::restore(&dst_cfg, &outcome.archive, "correct horse battery staple", false).await;
+    let refused = backup_service::restore(
+        &dst_cfg,
+        &outcome.archive,
+        "correct horse battery staple",
+        false,
+    )
+    .await;
     assert!(refused.unwrap_err().contains("--force"));
 
     for dir in [src_uploads, backups, dst_uploads] {
@@ -169,6 +203,9 @@ async fn a_failed_backup_records_a_code_the_screen_can_translate() {
     };
     assert!(backup_service::run_backup(&pool, &cfg).await.is_err());
     let status = backup_service::read_status(&dir);
-    assert_eq!(status.last_error_code.as_deref(), Some("BACKUP_NOT_CONFIGURED"));
+    assert_eq!(
+        status.last_error_code.as_deref(),
+        Some("BACKUP_NOT_CONFIGURED")
+    );
     assert!(status.last_error.is_some(), "the operator's detail stays");
 }

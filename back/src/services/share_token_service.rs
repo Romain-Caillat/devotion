@@ -191,7 +191,10 @@ pub async fn validate(
         }
         Ok(false) => {}
         Err(e) => {
-            tracing::warn!("share_token_service: touch_last_used failed for {}: {e:?}", row.id);
+            tracing::warn!(
+                "share_token_service: touch_last_used failed for {}: {e:?}",
+                row.id
+            );
         }
     }
     tracing::info!(
@@ -250,7 +253,9 @@ pub async fn revoke(
         return Err(AppError::NotFound("Share link not found".into()));
     };
     if caller_role < Relation::Admin {
-        return Err(AppError::Forbidden("INSUFFICIENT_ROLE_TO_REVOKE_SHARE".into()));
+        return Err(AppError::Forbidden(
+            "INSUFFICIENT_ROLE_TO_REVOKE_SHARE".into(),
+        ));
     }
     let affected = db::share_tokens::revoke_by_id(pool, token_id).await?;
     if affected > 0 {

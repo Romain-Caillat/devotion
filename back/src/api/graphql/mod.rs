@@ -15,9 +15,7 @@ use crate::db::blocks;
 use crate::error::{ErrorDetails, classify_validation};
 use crate::events::BlockChangeEvent;
 use crate::services::auth::{CallerIdentity, SubjectType};
-use crate::services::permission_service::{
-    self, PermissionGraph, PermissionRow, Relation,
-};
+use crate::services::permission_service::{self, PermissionGraph, PermissionRow, Relation};
 
 pub type DevotionSchema = Schema<QueryRoot, EmptyMutation, SubscriptionRoot>;
 
@@ -49,9 +47,7 @@ pub fn build_schema(
 fn require_caller<'a>(ctx: &'a Context<'_>) -> async_graphql::Result<&'a CallerIdentity> {
     ctx.data::<CallerIdentity>().map_err(|_| {
         async_graphql::Error::new("Authentication required.").extend_with(
-            |_, e: &mut async_graphql::ErrorExtensionValues| {
-                e.set("code", "INVALID_ACCESS_TOKEN")
-            },
+            |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "INVALID_ACCESS_TOKEN"),
         )
     })
 }
@@ -75,9 +71,14 @@ async fn read_gate_single(ctx: &Context<'_>, block_id: Uuid) -> async_graphql::R
     let pool = ctx.data::<PgPool>()?;
     // databases/embed-linked-views — a linked view also takes reading
     // its source; checked first so both denials are the same 404.
-    crate::services::linked_view_service::ensure_readable_id(pool, graph.as_ref(), caller, block_id)
-        .await
-        .map_err(app_error_to_gql)?;
+    crate::services::linked_view_service::ensure_readable_id(
+        pool,
+        graph.as_ref(),
+        caller,
+        block_id,
+    )
+    .await
+    .map_err(app_error_to_gql)?;
     permission_service::ensure_can_read(graph.as_ref(), caller, block_id)
         .await
         .map_err(app_error_to_gql)
@@ -99,7 +100,9 @@ async fn retain_readable_linked_views(
 }
 
 /// compute-columns — the caller as a reader of computed columns.
-fn viewer_from_ctx(ctx: &Context<'_>) -> async_graphql::Result<crate::services::compute_service::Viewer> {
+fn viewer_from_ctx(
+    ctx: &Context<'_>,
+) -> async_graphql::Result<crate::services::compute_service::Viewer> {
     let caller = require_caller(ctx)?.clone();
     let graph = permission_graph_from_ctx(ctx)?.clone();
     Ok(crate::services::compute_service::Viewer::new(graph, caller))
@@ -116,7 +119,9 @@ async fn read_filter_blocks(
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
         if let Ok(uuid) = r.id.parse::<Uuid>()
-            && permission_service::ensure_can_read(graph.as_ref(), caller, uuid).await.is_ok()
+            && permission_service::ensure_can_read(graph.as_ref(), caller, uuid)
+                .await
+                .is_ok()
         {
             out.push(r);
         }
@@ -194,7 +199,10 @@ impl ChangeCursorInput {
         let at = chrono::DateTime::parse_from_rfc3339(&self.updated_at)
             .map_err(|_| async_graphql::Error::new("Invalid cursor"))?
             .with_timezone(&chrono::Utc);
-        let id = self.id.parse::<Uuid>().map_err(|_| async_graphql::Error::new("Invalid cursor"))?;
+        let id = self
+            .id
+            .parse::<Uuid>()
+            .map_err(|_| async_graphql::Error::new("Invalid cursor"))?;
         Ok((at, id))
     }
 }
@@ -208,7 +216,10 @@ pub struct ChangeCursor {
 
 impl From<crate::services::offline_service::ChangeKey> for ChangeCursor {
     fn from((at, id): crate::services::offline_service::ChangeKey) -> Self {
-        Self { updated_at: at.to_rfc3339(), id: ID(id.to_string()) }
+        Self {
+            updated_at: at.to_rfc3339(),
+            id: ID(id.to_string()),
+        }
     }
 }
 
@@ -343,7 +354,11 @@ impl QueryRoot {
     /// platform/work-offline — the ids of a database's alive entries, for
     /// the reconcile pass (a local entry not listed was deleted or is no
     /// longer readable). Same read gate as `collectionEntries`.
-    async fn entry_ids(&self, ctx: &Context<'_>, collection_id: ID) -> async_graphql::Result<Vec<ID>> {
+    async fn entry_ids(
+        &self,
+        ctx: &Context<'_>,
+        collection_id: ID,
+    ) -> async_graphql::Result<Vec<ID>> {
         let pool = ctx.data::<PgPool>()?;
         let uuid = collection_id
             .parse::<Uuid>()
@@ -497,7 +512,11 @@ impl QueryRoot {
     /// shows. NOT_FOUND unless the caller can read the page AND the
     /// source (alive), exactly like a block that never existed. Entries
     /// come from `collectionEntries(source.id, …)` as for any view.
-    async fn linked_view(&self, ctx: &Context<'_>, id: ID) -> async_graphql::Result<LinkedViewObject> {
+    async fn linked_view(
+        &self,
+        ctx: &Context<'_>,
+        id: ID,
+    ) -> async_graphql::Result<LinkedViewObject> {
         let pool = ctx.data::<PgPool>()?;
         let uuid = id
             .parse::<Uuid>()
@@ -505,14 +524,10 @@ impl QueryRoot {
         read_gate_single(ctx, uuid).await?;
         let caller = require_caller(ctx)?;
         let graph = permission_graph_from_ctx(ctx)?;
-        let (view, source) = crate::services::linked_view_service::load_readable(
-            pool,
-            graph.as_ref(),
-            caller,
-            uuid,
-        )
-        .await
-        .map_err(app_error_to_gql)?;
+        let (view, source) =
+            crate::services::linked_view_service::load_readable(pool, graph.as_ref(), caller, uuid)
+                .await
+                .map_err(app_error_to_gql)?;
         Ok(LinkedViewObject {
             view: view.into(),
             source: source.into(),
@@ -570,9 +585,11 @@ impl QueryRoot {
     ) -> async_graphql::Result<ShareTokenContextObject> {
         let caller = require_caller(ctx)?;
         if caller.subject_type != SubjectType::Guest {
-            return Err(async_graphql::Error::new("Not a guest session").extend_with(
-                |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "NOT_FOUND"),
-            ));
+            return Err(
+                async_graphql::Error::new("Not a guest session").extend_with(
+                    |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "NOT_FOUND"),
+                ),
+            );
         }
         let pool = ctx.data::<PgPool>()?;
         let row = crate::db::share_tokens::find_by_id(pool, caller.subject_id)
@@ -639,7 +656,14 @@ impl QueryRoot {
         // databases/embed-linked-views — no role on a linked view the
         // caller cannot see (its source unreadable or in the trash).
         let pool = ctx.data::<PgPool>()?;
-        match crate::services::linked_view_service::ensure_readable_id(pool, graph.as_ref(), caller, uuid).await {
+        match crate::services::linked_view_service::ensure_readable_id(
+            pool,
+            graph.as_ref(),
+            caller,
+            uuid,
+        )
+        .await
+        {
             Ok(()) => {}
             Err(crate::error::AppError::NotFound(_)) => return Ok("none".to_string()),
             Err(e) => return Err(app_error_to_gql(e)),
@@ -899,7 +923,9 @@ impl SubscriptionRoot {
                 // stream ends at the first event after the revoke.
                 if caller.subject_type == SubjectType::Device {
                     let active = match caller.device_id {
-                        Some(id) => crate::db::devices::is_active(&pool, id).await.unwrap_or(false),
+                        Some(id) => crate::db::devices::is_active(&pool, id)
+                            .await
+                            .unwrap_or(false),
                         None => false,
                     };
                     if !active {
@@ -982,7 +1008,11 @@ fn app_error_to_gql(err: crate::error::AppError) -> async_graphql::Error {
             |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "NOT_FOUND"),
         ),
         crate::error::AppError::ValidationError(msg) => {
-            let ErrorDetails { code, orphan_property, params } = classify_validation(&msg);
+            let ErrorDetails {
+                code,
+                orphan_property,
+                params,
+            } = classify_validation(&msg);
             async_graphql::Error::new(msg).extend_with(
                 move |_, e: &mut async_graphql::ErrorExtensionValues| {
                     e.set("code", code);
@@ -1004,24 +1034,19 @@ fn app_error_to_gql(err: crate::error::AppError) -> async_graphql::Error {
                 |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", "INTERNAL_ERROR"),
             )
         }
-        crate::error::AppError::Unauthorized(code) => {
-            async_graphql::Error::new("Authentication required.").extend_with(
-                move |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", code),
-            )
-        }
-        crate::error::AppError::Forbidden(code) => {
-            async_graphql::Error::new("Insufficient role.").extend_with(
-                move |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", code),
-            )
-        }
-        crate::error::AppError::TooManyRequests { retry_after_secs } => {
-            async_graphql::Error::new("Too many attempts. Try again later.").extend_with(
-                move |_, e: &mut async_graphql::ErrorExtensionValues| {
-                    e.set("code", "TOO_MANY_ATTEMPTS");
-                    e.set("retryAfterSeconds", retry_after_secs);
-                },
-            )
-        }
+        crate::error::AppError::Unauthorized(code) => async_graphql::Error::new(
+            "Authentication required.",
+        )
+        .extend_with(move |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", code)),
+        crate::error::AppError::Forbidden(code) => async_graphql::Error::new("Insufficient role.")
+            .extend_with(move |_, e: &mut async_graphql::ErrorExtensionValues| e.set("code", code)),
+        crate::error::AppError::TooManyRequests { retry_after_secs } => async_graphql::Error::new(
+            "Too many attempts. Try again later.",
+        )
+        .extend_with(move |_, e: &mut async_graphql::ErrorExtensionValues| {
+            e.set("code", "TOO_MANY_ATTEMPTS");
+            e.set("retryAfterSeconds", retry_after_secs);
+        }),
     }
 }
 
@@ -1038,4 +1063,3 @@ fn set_params(
         e.set("params", v);
     }
 }
-

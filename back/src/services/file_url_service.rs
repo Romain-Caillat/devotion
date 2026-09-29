@@ -49,12 +49,16 @@ fn mac(key: &[u8], file_id: Uuid, exp: i64) -> HmacSha256 {
 
 /// Signature for `file_id` valid until the unix time `exp`.
 pub fn sign(key: &[u8], file_id: Uuid, exp: i64) -> String {
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(mac(key, file_id, exp).finalize().into_bytes())
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(mac(key, file_id, exp).finalize().into_bytes())
 }
 
 /// The signed address of `file_id`, valid until `exp`.
 pub fn signed_url(key: &[u8], file_id: Uuid, exp: i64) -> String {
-    format!("/api/files/{file_id}?exp={exp}&sig={}", sign(key, file_id, exp))
+    format!(
+        "/api/files/{file_id}?exp={exp}&sig={}",
+        sign(key, file_id, exp)
+    )
 }
 
 /// Expiry for an address signed now.
@@ -92,10 +96,15 @@ pub fn parse_query(query: Option<&str>) -> Option<(i64, String)> {
 /// True for a request to `/api/files/{id}` whose signature is valid.
 /// Used by the auth middleware: such a request needs no identity.
 pub fn is_validly_signed(key: &[u8], path: &str, query: Option<&str>) -> bool {
-    let Some(id) = path.strip_prefix("/api/files/").and_then(|s| Uuid::parse_str(s).ok()) else {
+    let Some(id) = path
+        .strip_prefix("/api/files/")
+        .and_then(|s| Uuid::parse_str(s).ok())
+    else {
         return false;
     };
-    let Some((exp, sig)) = parse_query(query) else { return false };
+    let Some((exp, sig)) = parse_query(query) else {
+        return false;
+    };
     verify(key, id, exp, &sig, chrono::Utc::now().timestamp())
 }
 
@@ -141,7 +150,10 @@ pub async fn signed_urls_for_block(
     };
     let exp = expiry_from_now();
     Ok(SignedUrls {
-        urls: existing.into_iter().map(|id| (id, signed_url(key, id, exp))).collect(),
+        urls: existing
+            .into_iter()
+            .map(|id| (id, signed_url(key, id, exp)))
+            .collect(),
         expires_at: expires_at(exp),
     })
 }
@@ -171,7 +183,13 @@ mod tests {
         let sig = sign(KEY, a, 2_000);
         assert!(!verify(KEY, b, 2_000, &sig, 1_000), "other file");
         assert!(!verify(KEY, a, 2_001, &sig, 1_000), "pushed expiry");
-        assert!(!verify(b"another-key-another-key-another!", a, 2_000, &sig, 1_000));
+        assert!(!verify(
+            b"another-key-another-key-another!",
+            a,
+            2_000,
+            &sig,
+            1_000
+        ));
         assert!(!verify(KEY, a, 2_000, "not base64 !", 1_000));
     }
 

@@ -37,7 +37,7 @@ export function TrashView({ onRestored }: TrashViewProps) {
       .then(setItems)
       .catch((e) => toast.error(apiErrorText(e, t('view.loadFailed'), 'trash'), { duration: Infinity }))
       .finally(() => setLoading(false))
-  }, [])
+  }, [t])
 
   useEffect(() => {
     refresh()
@@ -54,7 +54,7 @@ export function TrashView({ onRestored }: TrashViewProps) {
         toast.error(apiErrorText(e, t('restoreFailed'), 'trash'), { duration: Infinity })
       }
     },
-    [onRestored],
+    [onRestored, t],
   )
 
   const confirmDelete = useCallback(async () => {
@@ -68,7 +68,7 @@ export function TrashView({ onRestored }: TrashViewProps) {
     } catch (e) {
       toast.error(apiErrorText(e, t('deleteFailed'), 'trash'), { duration: Infinity })
     }
-  }, [pendingDelete])
+  }, [pendingDelete, t])
 
   return (
     <div className="flex-1 overflow-y-auto px-4 py-8 max-md:pb-24 md:px-24 md:py-12">

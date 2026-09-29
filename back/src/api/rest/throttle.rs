@@ -21,12 +21,16 @@ pub struct Throttle {
 }
 
 impl Throttle {
-    pub fn from_request_bits(extensions: &Extensions, headers: &HeaderMap) -> Result<Self, AppError> {
-        let throttle = extensions
-            .get::<SignInThrottle>()
-            .cloned()
-            .ok_or_else(|| AppError::internal("sign-in throttle missing", "extension not mounted"))?;
-        let peer = extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
+    pub fn from_request_bits(
+        extensions: &Extensions,
+        headers: &HeaderMap,
+    ) -> Result<Self, AppError> {
+        let throttle = extensions.get::<SignInThrottle>().cloned().ok_or_else(|| {
+            AppError::internal("sign-in throttle missing", "extension not mounted")
+        })?;
+        let peer = extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|c| c.0.ip());
         let address = throttle.client_address(peer, headers);
         Ok(Self { throttle, address })
     }

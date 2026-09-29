@@ -47,7 +47,11 @@ pub(crate) async fn lock_users_in_tx(tx: &mut Tx<'_>) -> Result<(), AppError> {
 }
 
 /// Whether an account or an open invitation already uses this email.
-pub(crate) async fn email_taken_in_tx(tx: &mut Tx<'_>, email: &str, except_invitation: Option<Uuid>) -> Result<bool, AppError> {
+pub(crate) async fn email_taken_in_tx(
+    tx: &mut Tx<'_>,
+    email: &str,
+    except_invitation: Option<Uuid>,
+) -> Result<bool, AppError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM users WHERE LOWER(email) = LOWER($1))
              OR EXISTS (SELECT 1 FROM household_invitations
@@ -99,7 +103,10 @@ pub(crate) async fn list_open(pool: &PgPool) -> Result<Vec<InvitationRow>, AppEr
 }
 
 /// An invitation still waiting for its person, by its code.
-pub(crate) async fn find_by_live_code(pool: &PgPool, code_hash: &str) -> Result<Option<InvitationRow>, AppError> {
+pub(crate) async fn find_by_live_code(
+    pool: &PgPool,
+    code_hash: &str,
+) -> Result<Option<InvitationRow>, AppError> {
     sqlx::query_as::<_, InvitationRow>(&format!(
         "SELECT {COLUMNS} FROM household_invitations
          WHERE code_hash = $1 AND status = 'invited' AND code_expires_at > now()"
@@ -110,7 +117,10 @@ pub(crate) async fn find_by_live_code(pool: &PgPool, code_hash: &str) -> Result<
     .map_err(|e| internal("find invitation by code", e))
 }
 
-pub(crate) async fn lock_in_tx(tx: &mut Tx<'_>, id: Uuid) -> Result<Option<InvitationRow>, AppError> {
+pub(crate) async fn lock_in_tx(
+    tx: &mut Tx<'_>,
+    id: Uuid,
+) -> Result<Option<InvitationRow>, AppError> {
     sqlx::query_as::<_, InvitationRow>(&format!(
         "SELECT {COLUMNS} FROM household_invitations WHERE id = $1 FOR UPDATE"
     ))
@@ -120,7 +130,10 @@ pub(crate) async fn lock_in_tx(tx: &mut Tx<'_>, id: Uuid) -> Result<Option<Invit
     .map_err(|e| internal("lock invitation", e))
 }
 
-pub(crate) async fn lock_by_secret_in_tx(tx: &mut Tx<'_>, secret_hash: &str) -> Result<Option<InvitationRow>, AppError> {
+pub(crate) async fn lock_by_secret_in_tx(
+    tx: &mut Tx<'_>,
+    secret_hash: &str,
+) -> Result<Option<InvitationRow>, AppError> {
     sqlx::query_as::<_, InvitationRow>(&format!(
         "SELECT {COLUMNS} FROM household_invitations WHERE secret_hash = $1 FOR UPDATE"
     ))
@@ -172,7 +185,11 @@ pub(crate) async fn record_number_miss_in_tx(tx: &mut Tx<'_>, id: Uuid) -> Resul
     .map_err(|e| internal("record number miss", e))
 }
 
-pub(crate) async fn set_status_in_tx(tx: &mut Tx<'_>, id: Uuid, status: &str) -> Result<(), AppError> {
+pub(crate) async fn set_status_in_tx(
+    tx: &mut Tx<'_>,
+    id: Uuid,
+    status: &str,
+) -> Result<(), AppError> {
     sqlx::query("UPDATE household_invitations SET status = $2, decided_at = now() WHERE id = $1")
         .bind(id)
         .bind(status)
@@ -182,7 +199,11 @@ pub(crate) async fn set_status_in_tx(tx: &mut Tx<'_>, id: Uuid, status: &str) ->
         .map_err(|e| internal("close invitation", e))
 }
 
-pub(crate) async fn mark_approved_in_tx(tx: &mut Tx<'_>, id: Uuid, collect_expires_at: DateTime<Utc>) -> Result<(), AppError> {
+pub(crate) async fn mark_approved_in_tx(
+    tx: &mut Tx<'_>,
+    id: Uuid,
+    collect_expires_at: DateTime<Utc>,
+) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE household_invitations
          SET status = 'approved', decided_at = now(), collect_expires_at = $2
@@ -205,7 +226,12 @@ pub(crate) async fn mark_collected_in_tx(tx: &mut Tx<'_>, id: Uuid) -> Result<()
         .map_err(|e| internal("collect invitation", e))
 }
 
-pub(crate) async fn insert_user_in_tx(tx: &mut Tx<'_>, id: Uuid, email: &str, name: &str) -> Result<(), AppError> {
+pub(crate) async fn insert_user_in_tx(
+    tx: &mut Tx<'_>,
+    id: Uuid,
+    email: &str,
+    name: &str,
+) -> Result<(), AppError> {
     sqlx::query("INSERT INTO users (id, email, name, is_admin) VALUES ($1, $2, $3, false)")
         .bind(id)
         .bind(email)
@@ -226,7 +252,11 @@ pub(crate) async fn user_exists_in_tx(tx: &mut Tx<'_>, id: Uuid) -> Result<bool,
 
 /// Find-or-create a group by name and add a member to it, inside `tx`.
 /// Returns the group id.
-pub(crate) async fn add_to_group_in_tx(tx: &mut Tx<'_>, group_name: &str, user_id: Uuid) -> Result<Uuid, AppError> {
+pub(crate) async fn add_to_group_in_tx(
+    tx: &mut Tx<'_>,
+    group_name: &str,
+    user_id: Uuid,
+) -> Result<Uuid, AppError> {
     sqlx::query("INSERT INTO groups (name) VALUES ($1) ON CONFLICT (name) DO NOTHING")
         .bind(group_name)
         .execute(&mut **tx)
@@ -237,12 +267,14 @@ pub(crate) async fn add_to_group_in_tx(tx: &mut Tx<'_>, group_name: &str, user_i
         .fetch_one(&mut **tx)
         .await
         .map_err(|e| internal("find group", e))?;
-    sqlx::query("INSERT INTO group_members (group_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
-        .bind(group_id)
-        .bind(user_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(|e| internal("add group member", e))?;
+    sqlx::query(
+        "INSERT INTO group_members (group_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(group_id)
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| internal("add group member", e))?;
     Ok(group_id)
 }
 
@@ -266,7 +298,10 @@ pub(crate) async fn list_members(pool: &PgPool) -> Result<Vec<MemberRow>, AppErr
     .map_err(|e| internal("list members", e))
 }
 
-pub(crate) async fn lock_member_in_tx(tx: &mut Tx<'_>, id: Uuid) -> Result<Option<MemberRow>, AppError> {
+pub(crate) async fn lock_member_in_tx(
+    tx: &mut Tx<'_>,
+    id: Uuid,
+) -> Result<Option<MemberRow>, AppError> {
     sqlx::query_as::<_, MemberRow>(
         "SELECT id, name, email, is_admin, created_at FROM users WHERE id = $1 FOR UPDATE",
     )
@@ -359,25 +394,35 @@ pub(crate) async fn delete_subject_tuples_in_tx(
     subject_type: &str,
     member: Uuid,
 ) -> Result<Vec<Uuid>, AppError> {
-    sqlx::query_scalar("DELETE FROM permissions WHERE subject_type = $1 AND subject_id = $2 RETURNING id")
-        .bind(subject_type)
-        .bind(member)
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(|e| internal("delete member tuples", e))
+    sqlx::query_scalar(
+        "DELETE FROM permissions WHERE subject_type = $1 AND subject_id = $2 RETURNING id",
+    )
+    .bind(subject_type)
+    .bind(member)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|e| internal("delete member tuples", e))
 }
 
 /// Revoke every live share link `member` created. Returns how many.
-pub(crate) async fn revoke_share_tokens_of_in_tx(tx: &mut Tx<'_>, member: Uuid) -> Result<u64, AppError> {
-    sqlx::query("UPDATE share_tokens SET revoked_at = now() WHERE created_by = $1 AND revoked_at IS NULL")
-        .bind(member)
-        .execute(&mut **tx)
-        .await
-        .map(|r| r.rows_affected())
-        .map_err(|e| internal("revoke member share links", e))
+pub(crate) async fn revoke_share_tokens_of_in_tx(
+    tx: &mut Tx<'_>,
+    member: Uuid,
+) -> Result<u64, AppError> {
+    sqlx::query(
+        "UPDATE share_tokens SET revoked_at = now() WHERE created_by = $1 AND revoked_at IS NULL",
+    )
+    .bind(member)
+    .execute(&mut **tx)
+    .await
+    .map(|r| r.rows_affected())
+    .map_err(|e| internal("revoke member share links", e))
 }
 
-pub(crate) async fn group_ids_of_in_tx(tx: &mut Tx<'_>, member: Uuid) -> Result<Vec<Uuid>, AppError> {
+pub(crate) async fn group_ids_of_in_tx(
+    tx: &mut Tx<'_>,
+    member: Uuid,
+) -> Result<Vec<Uuid>, AppError> {
     sqlx::query_scalar("SELECT group_id FROM group_members WHERE user_id = $1")
         .bind(member)
         .fetch_all(&mut **tx)
@@ -394,7 +439,10 @@ pub(crate) struct CredentialCounts {
     pub app_passwords: i64,
 }
 
-pub(crate) async fn credential_counts_in_tx(tx: &mut Tx<'_>, member: Uuid) -> Result<CredentialCounts, AppError> {
+pub(crate) async fn credential_counts_in_tx(
+    tx: &mut Tx<'_>,
+    member: Uuid,
+) -> Result<CredentialCounts, AppError> {
     sqlx::query_as::<_, CredentialCounts>(
         "SELECT
            (SELECT COUNT(*) FROM sessions WHERE user_id = $1 AND revoked_at IS NULL AND refresh_expires_at > now()) AS sessions,

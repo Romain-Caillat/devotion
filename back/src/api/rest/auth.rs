@@ -24,16 +24,9 @@ use crate::services::auth::{self, AuthState, UserPublic};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, default)]
+#[derive(Default)]
 pub struct RefreshBody {
     pub refresh_token: Option<String>,
-}
-
-impl Default for RefreshBody {
-    fn default() -> Self {
-        Self {
-            refresh_token: None,
-        }
-    }
 }
 
 #[derive(Debug, Serialize)]
@@ -99,10 +92,10 @@ fn parse_refresh_token_from_cookie(headers: &HeaderMap) -> Option<String> {
     let cookie = headers.get(header::COOKIE)?.to_str().ok()?;
     for part in cookie.split(';') {
         let part = part.trim();
-        if let Some(value) = part.strip_prefix(&format!("{REFRESH_COOKIE_NAME}=")) {
-            if !value.is_empty() {
-                return Some(value.to_string());
-            }
+        if let Some(value) = part.strip_prefix(&format!("{REFRESH_COOKIE_NAME}="))
+            && !value.is_empty()
+        {
+            return Some(value.to_string());
         }
     }
     None
@@ -173,7 +166,10 @@ pub async fn set_language(
     let user_id = access.user_id()?;
     let Json(body) = body.map_err(|e| AppError::ValidationError(e.body_text()))?;
     auth::set_language(&auth_state.pool, user_id, &body.language).await?;
-    Ok(crate::api::rest::response::ok(serde_json::json!({ "language": body.language })).into_response())
+    Ok(
+        crate::api::rest::response::ok(serde_json::json!({ "language": body.language }))
+            .into_response(),
+    )
 }
 
 // -------------------------- POST /api/auth/logout --------------------------

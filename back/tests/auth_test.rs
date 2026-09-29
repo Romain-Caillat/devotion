@@ -44,12 +44,15 @@ async fn signed_in_user(pool: &PgPool) -> (Uuid, String, String) {
 fn auth_router(pool: PgPool) -> Router {
     let state = make_auth_state(pool.clone());
     Router::new()
-        .route("/api/auth/refresh", post(devotion_back::api::rest::auth::refresh))
-        .route("/api/auth/logout", post(devotion_back::api::rest::auth::logout))
         .route(
-            "/api/whoami",
-            get(whoami_handler),
+            "/api/auth/refresh",
+            post(devotion_back::api::rest::auth::refresh),
         )
+        .route(
+            "/api/auth/logout",
+            post(devotion_back::api::rest::auth::logout),
+        )
+        .route("/api/whoami", get(whoami_handler))
         .layer(axum::middleware::from_fn(
             devotion_back::middleware::auth::caller_identity_middleware,
         ))
@@ -130,7 +133,6 @@ async fn refresh_with_valid_body_token_rotates_and_revokes_old() {
     let (_id, _access, refresh_token) = signed_in_user(&pool).await;
     let app = auth_router(pool.clone());
 
-
     // Refresh using body channel.
     let body = serde_json::json!({ "refresh_token": refresh_token }).to_string();
     let req = Request::builder()
@@ -192,7 +194,10 @@ async fn concurrent_refreshes_with_one_token_both_succeed() {
     };
     let (_id, _access, refresh_token) = signed_in_user(&pool).await;
     let app = auth_router(pool.clone());
-    let (a, b) = tokio::join!(refresh_call(&app, &refresh_token), refresh_call(&app, &refresh_token));
+    let (a, b) = tokio::join!(
+        refresh_call(&app, &refresh_token),
+        refresh_call(&app, &refresh_token)
+    );
     assert_eq!(a.0, StatusCode::OK);
     assert_eq!(b.0, StatusCode::OK);
     // Whichever answered last holds the live head: its token renews.
@@ -213,7 +218,11 @@ async fn rotated_token_within_grace_window_renews() {
     let (s, r1) = refresh_call(&app, &t0).await;
     assert_eq!(s, StatusCode::OK);
     let (s, r2) = refresh_call(&app, &t0).await;
-    assert_eq!(s, StatusCode::OK, "a token rotated a moment ago still renews");
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "a token rotated a moment ago still renews"
+    );
     let t2 = r2["refresh_token"].as_str().unwrap();
     assert_ne!(t2, r1["refresh_token"].as_str().unwrap());
     let (s, _) = refresh_call(&app, t2).await;
@@ -336,7 +345,6 @@ async fn logout_revokes_session_and_returns_204() {
     let (_id, access_token, _refresh) = signed_in_user(&pool).await;
     let app = auth_router(pool.clone());
 
-
     // Logout.
     let req = Request::builder()
         .uri("/api/auth/logout")
@@ -401,7 +409,6 @@ async fn middleware_with_valid_bearer_injects_user_caller() {
     let (user_id, access_token, _refresh) = signed_in_user(&pool).await;
     let app = auth_router(pool.clone());
 
-
     // Use it.
     let req = Request::builder()
         .uri("/api/whoami")
@@ -461,7 +468,6 @@ async fn middleware_rejects_revoked_session_with_401() {
     let (user_id, access_token, _refresh) = signed_in_user(&pool).await;
     let app = auth_router(pool.clone());
 
-
     // Verify the token works first.
     let req = Request::builder()
         .uri("/api/whoami")
@@ -503,7 +509,6 @@ async fn middleware_rejects_expired_access_token_with_401() {
     let (user_id, access_token, _refresh) = signed_in_user(&pool).await;
     let app = auth_router(pool.clone());
 
-
     // Force-expire the access_token_at on the session row. Scoped to
     // this test's user: tests run in parallel on one database.
     sqlx::query("UPDATE sessions SET access_expires_at = now() - interval '1 minute' WHERE user_id = $1 AND revoked_at IS NULL")
@@ -530,8 +535,14 @@ fn language_router(pool: PgPool) -> Router {
     use devotion_back::services::permission_service::{PermissionGraph, PermissionGraphExt};
     let state = make_auth_state(pool.clone());
     Router::new()
-        .route("/api/auth/refresh", post(devotion_back::api::rest::auth::refresh))
-        .route("/api/me/language", axum::routing::put(devotion_back::api::rest::auth::set_language))
+        .route(
+            "/api/auth/refresh",
+            post(devotion_back::api::rest::auth::refresh),
+        )
+        .route(
+            "/api/me/language",
+            axum::routing::put(devotion_back::api::rest::auth::set_language),
+        )
         .layer(axum::middleware::from_fn(
             devotion_back::middleware::auth::caller_identity_middleware,
         ))
@@ -546,7 +557,11 @@ fn language_router(pool: PgPool) -> Router {
         .with_state(pool)
 }
 
-async fn put_language(app: &Router, access: Option<&str>, language: &str) -> (StatusCode, serde_json::Value) {
+async fn put_language(
+    app: &Router,
+    access: Option<&str>,
+    language: &str,
+) -> (StatusCode, serde_json::Value) {
     let mut req = Request::builder()
         .uri("/api/me/language")
         .method("PUT")
@@ -555,7 +570,11 @@ async fn put_language(app: &Router, access: Option<&str>, language: &str) -> (St
         req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
     }
     let body = serde_json::json!({ "language": language }).to_string();
-    let res = app.clone().oneshot(req.body(Body::from(body)).unwrap()).await.unwrap();
+    let res = app
+        .clone()
+        .oneshot(req.body(Body::from(body)).unwrap())
+        .await
+        .unwrap();
     let status = res.status();
     (status, read_json(res).await)
 }
@@ -578,7 +597,10 @@ async fn the_chosen_language_comes_back_with_every_session() {
     let (status, _) = put_language(&app, Some(&access_now), "en").await;
     assert_eq!(status, StatusCode::OK);
     let (_, json) = refresh_call(&app, &refresh_now).await;
-    assert_eq!(json["user"]["language"], "en", "a new session carries the choice");
+    assert_eq!(
+        json["user"]["language"], "en",
+        "a new session carries the choice"
+    );
 
     // An unknown language is refused with a code, and changes nothing.
     let access_now = json["access_token"].as_str().unwrap().to_string();

@@ -119,7 +119,9 @@ fn segment_for(collection_id: Uuid, property: &str) -> String {
 pub fn parse_segment(segment: &str) -> Option<(Uuid, String)> {
     let (id, encoded) = segment.split_once('.')?;
     let id = Uuid::parse_str(id).ok()?;
-    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(encoded).ok()?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(encoded)
+        .ok()?;
     Some((id, String::from_utf8(bytes).ok()?))
 }
 
@@ -133,7 +135,11 @@ pub fn calendars_of(collection: &BlockRow, language: Language) -> Vec<Calendar> 
         .into_iter()
         .map(|property| Calendar {
             segment: segment_for(collection.id, &property),
-            display_name: if several { format!("{title} · {property}") } else { title.clone() },
+            display_name: if several {
+                format!("{title} · {property}")
+            } else {
+                title.clone()
+            },
             language,
             collection: collection.clone(),
             property,
@@ -159,7 +165,9 @@ pub async fn calendar_by_segment(
     if collection.block_type != devotion_shared::models::block::BlockType::Collection {
         return Ok(None);
     }
-    Ok(calendars_of(&collection, language).into_iter().find(|c| c.property == property))
+    Ok(calendars_of(&collection, language)
+        .into_iter()
+        .find(|c| c.property == property))
 }
 
 /// The database's entries (alive pages under it). The caller filters
@@ -177,7 +185,9 @@ fn parse_date_cell(value: &serde_json::Value) -> Option<EventStart> {
         }
         return Some(EventStart::At(t.with_nanosecond(0).unwrap_or(t)));
     }
-    NaiveDate::parse_from_str(s, "%Y-%m-%d").ok().map(EventStart::AllDay)
+    NaiveDate::parse_from_str(s, "%Y-%m-%d")
+        .ok()
+        .map(EventStart::AllDay)
 }
 
 /// The event an entry yields in this calendar, or `None` when its Date
@@ -202,22 +212,39 @@ pub fn event_of(calendar: &Calendar, entry: &BlockRow) -> Option<Event> {
         format!("DTSTAMP:{}", ical_utc(entry.updated_at)),
         format!("CREATED:{}", ical_utc(entry.created_at)),
         format!("LAST-MODIFIED:{}", ical_utc(entry.updated_at)),
-        format!("SUMMARY:{}", escape_text(&title_of(entry, wording::untitled(calendar.language, Untitled::Page)))),
+        format!(
+            "SUMMARY:{}",
+            escape_text(&title_of(
+                entry,
+                wording::untitled(calendar.language, Untitled::Page)
+            ))
+        ),
     ];
     match start {
         EventStart::AllDay(d) => {
             lines.push(format!("DTSTART;VALUE=DATE:{}", ical_date(d)));
-            lines.push(format!("DTEND;VALUE=DATE:{}", ical_date(d + Duration::days(1))));
+            lines.push(format!(
+                "DTEND;VALUE=DATE:{}",
+                ical_date(d + Duration::days(1))
+            ));
         }
         EventStart::At(t) => {
             lines.push(format!("DTSTART:{}", ical_utc(t)));
-            lines.push(format!("DTEND:{}", ical_utc(t + Duration::minutes(TIMED_EVENT_MINUTES))));
+            lines.push(format!(
+                "DTEND:{}",
+                ical_utc(t + Duration::minutes(TIMED_EVENT_MINUTES))
+            ));
         }
     }
     lines.push("END:VEVENT".to_string());
     lines.push("END:VCALENDAR".to_string());
     let ics = lines.iter().map(|l| fold_line(l)).collect::<String>();
-    Some(Event { entry_id: entry.id, etag: format!("\"{}\"", entry.version), start, ics })
+    Some(Event {
+        entry_id: entry.id,
+        etag: format!("\"{}\"", entry.version),
+        start,
+        ics,
+    })
 }
 
 /// Changes whenever the calendar's content (for this reader) changes:
@@ -233,7 +260,13 @@ pub fn ctag(calendar: &Calendar, visible_entries: &[BlockRow]) -> String {
         hasher.update(version.to_le_bytes());
     }
     let digest = hasher.finalize();
-    format!("\"{}\"", digest[..16].iter().map(|b| format!("{b:02x}")).collect::<String>())
+    format!(
+        "\"{}\"",
+        digest[..16]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    )
 }
 
 /// A whole calendar as one iCalendar document (GET on the calendar URL,
@@ -249,7 +282,10 @@ pub fn feed(calendar: &Calendar, events: &[Event]) -> String {
         out.push_str(l);
         out.push_str("\r\n");
     }
-    out.push_str(&fold_line(&format!("X-WR-CALNAME:{}", escape_text(&calendar.display_name))));
+    out.push_str(&fold_line(&format!(
+        "X-WR-CALNAME:{}",
+        escape_text(&calendar.display_name)
+    )));
     for e in events {
         // Each event's document minus its VCALENDAR wrapper.
         let body = e
@@ -268,7 +304,9 @@ pub fn feed(calendar: &Calendar, events: &[Event]) -> String {
 
 /// `20260501T143000Z` (a CalDAV time-range bound).
 pub fn parse_ical_utc(s: &str) -> Option<DateTime<Utc>> {
-    chrono::NaiveDateTime::parse_from_str(s.trim(), "%Y%m%dT%H%M%SZ").ok().map(|t| t.and_utc())
+    chrono::NaiveDateTime::parse_from_str(s.trim(), "%Y%m%dT%H%M%SZ")
+        .ok()
+        .map(|t| t.and_utc())
 }
 
 fn ical_utc(t: DateTime<Utc>) -> String {
@@ -323,7 +361,9 @@ mod tests {
     fn midnight_utc_is_an_all_day_event() {
         assert_eq!(
             parse_date_cell(&serde_json::json!("2026-05-01T00:00:00Z")),
-            Some(EventStart::AllDay(NaiveDate::from_ymd_opt(2026, 5, 1).unwrap()))
+            Some(EventStart::AllDay(
+                NaiveDate::from_ymd_opt(2026, 5, 1).unwrap()
+            ))
         );
         assert!(matches!(
             parse_date_cell(&serde_json::json!("2026-05-01T14:30:00Z")),
@@ -353,7 +393,10 @@ mod tests {
     fn segment_round_trips_any_property_name() {
         let id = Uuid::new_v4();
         let seg = segment_for(id, "Due date / échéance");
-        assert_eq!(parse_segment(&seg), Some((id, "Due date / échéance".to_string())));
+        assert_eq!(
+            parse_segment(&seg),
+            Some((id, "Due date / échéance".to_string()))
+        );
         assert_eq!(parse_segment("nope"), None);
     }
 

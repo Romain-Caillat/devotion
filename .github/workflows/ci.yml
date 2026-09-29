@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   # Cancel older runs on the same ref — the most recent push is the only
@@ -14,19 +15,20 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Every integration test in back/tests is its own binary; with full
+  # debuginfo, 38 of them fill the runner's disk and the linker dies
+  # with a bus error. Panics still report file:line without it.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 # Production deploys every commit on main without waiting for this
-# workflow (docs/continuous-deployment.md). The `quality` job is
-# informative (continue-on-error) until its baseline is clean.
+# workflow (docs/continuous-deployment.md).
 jobs:
-  quality:
-    name: Quality (non-blocking)
+  rust-lint:
+    name: Rust lint (fmt, clippy, unused deps)
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - uses: actions/checkout@v5
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -36,13 +38,10 @@ jobs:
       - name: Cache cargo registry and build
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: |
-            back
-            shared
+          shared-key: clippy
 
       - name: cargo fmt
-        working-directory: back
-        run: cargo fmt --check
+        run: cargo fmt --all --check
 
       - if: ${{ !cancelled() }}
         name: cargo clippy
@@ -52,28 +51,6 @@ jobs:
       - if: ${{ !cancelled() }}
         name: cargo-machete (unused deps)
         uses: bnjbvr/cargo-machete@main
-
-      - if: ${{ !cancelled() }}
-        name: Install Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - if: ${{ !cancelled() }}
-        name: Lint (eslint)
-        working-directory: front
-        run: bun install --frozen-lockfile && bun run lint
-
-      - if: ${{ !cancelled() }}
-        name: Dead code (knip)
-        working-directory: front
-        run: bunx knip --no-exit-code
-
-      - if: ${{ !cancelled() }}
-        name: Scan for secrets
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   backend:
     name: Backend (build + tests)
@@ -89,7 +66,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U devotion -d devotion_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -97,9 +74,25 @@ jobs:
     env:
       DATABASE_URL: postgres://devotion:devotion@localhost:5432/devotion_test
       TEST_DATABASE_URL: postgres://devotion:devotion@localhost:5432/devotion_test
+      # The runner's own pg_dump (16) refuses the 17 server.
+      DEVOTION_PG_BIN_DIR: /usr/lib/postgresql/17/bin
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      # The backup tests shell out to pg_dump, which refuses a newer
+      # server: match the service's major version.
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-17
+          "$DEVOTION_PG_BIN_DIR/pg_dump" --version
+
+      - uses: actions/checkout@v5
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -107,34 +100,68 @@ jobs:
       - name: Cache cargo registry and build
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: |
-            back
-            shared
+          shared-key: test
 
       - name: cargo test
         working-directory: back
         run: cargo test --all-targets
 
+      - if: ${{ always() }}
+        name: Disk usage
+        run: df -h /
+
   frontend:
-    name: Frontend (build + tests)
+    name: Frontend (lint, build, tests)
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.3.11
 
       - name: Install dependencies
         working-directory: front
         run: bun install --frozen-lockfile
 
-      - name: Type check + build
+      - name: Lint (eslint)
+        working-directory: front
+        run: bun run lint
+
+      - if: ${{ !cancelled() }}
+        name: Type check + build
         working-directory: front
         run: bun run build
 
-      - name: Unit tests
+      - if: ${{ !cancelled() }}
+        name: Unit tests
         working-directory: front
         run: bun run test
+
+      # Informative only: the unused-exports baseline is not clean yet.
+      - if: ${{ !cancelled() }}
+        name: Dead code (knip, non-blocking)
+        working-directory: front
+        run: bunx knip --no-exit-code
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.28.0
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # The CLI is free; only gitleaks-action needs a license for orgs.
+      - name: Install gitleaks
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar xz -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Scan history
+        run: gitleaks git --redact --verbose .

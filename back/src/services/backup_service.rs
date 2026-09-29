@@ -21,8 +21,8 @@ use std::time::Duration;
 use age::secrecy::SecretString;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 /// Bumped when the archive layout changes; restore refuses newer formats.
@@ -135,7 +135,9 @@ fn write_status(backup_dir: &Path, status: &BackupStatus) -> io::Result<()> {
 }
 
 fn dir_size(path: &Path) -> u64 {
-    let Ok(entries) = fs::read_dir(path) else { return 0 };
+    let Ok(entries) = fs::read_dir(path) else {
+        return 0;
+    };
     entries
         .flatten()
         .map(|e| match e.metadata() {
@@ -155,9 +157,9 @@ pub fn list_archives(dir: &Path) -> Vec<PathBuf> {
                 .flatten()
                 .map(|e| e.path())
                 .filter(|p| {
-                    p.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.starts_with(ARCHIVE_PREFIX) && n.ends_with(ARCHIVE_SUFFIX))
+                    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                        n.starts_with(ARCHIVE_PREFIX) && n.ends_with(ARCHIVE_SUFFIX)
+                    })
                 })
                 .collect()
         })
@@ -169,8 +171,12 @@ pub fn list_archives(dir: &Path) -> Vec<PathBuf> {
 /// Run one backup and record its outcome in `status.json`, success or
 /// failure, so the UI can tell when backups stop working.
 pub async fn run_backup(pool: &PgPool, cfg: &BackupConfig) -> Result<BackupOutcome, String> {
-    fs::create_dir_all(&cfg.backup_dir)
-        .map_err(|e| format!("cannot create backup directory {}: {e}", cfg.backup_dir.display()))?;
+    fs::create_dir_all(&cfg.backup_dir).map_err(|e| {
+        format!(
+            "cannot create backup directory {}: {e}",
+            cfg.backup_dir.display()
+        )
+    })?;
     let mut status = read_status(&cfg.backup_dir);
     status.last_attempt_at = Some(Utc::now());
     let result = backup_inner(pool, cfg).await;
@@ -211,8 +217,16 @@ struct Failure {
 impl From<String> for Failure {
     /// Any step's own error: the dump, or writing the archive.
     fn from(message: String) -> Self {
-        let code = if message.contains("pg_dump") { "BACKUP_DUMP_FAILED" } else { "BACKUP_WRITE_FAILED" };
-        Failure { code, message, params: Map::new() }
+        let code = if message.contains("pg_dump") {
+            "BACKUP_DUMP_FAILED"
+        } else {
+            "BACKUP_WRITE_FAILED"
+        };
+        Failure {
+            code,
+            message,
+            params: Map::new(),
+        }
     }
 }
 
@@ -231,8 +245,12 @@ async fn backup_inner(pool: &PgPool, cfg: &BackupConfig) -> Result<BackupOutcome
         .map_err(|e| format!("cannot read database size: {e}"))?;
     let estimate = db_size.max(0) as u64 + dir_size(&cfg.storage_root);
     let needed = estimate * 2 + SPACE_MARGIN_BYTES;
-    let available = fs4::available_space(&cfg.backup_dir)
-        .map_err(|e| format!("cannot read free space on {}: {e}", cfg.backup_dir.display()))?;
+    let available = fs4::available_space(&cfg.backup_dir).map_err(|e| {
+        format!(
+            "cannot read free space on {}: {e}",
+            cfg.backup_dir.display()
+        )
+    })?;
     if available < needed {
         let mut params = Map::new();
         params.insert("neededMb".into(), Value::from(needed / 1_000_000));
@@ -250,9 +268,11 @@ async fn backup_inner(pool: &PgPool, cfg: &BackupConfig) -> Result<BackupOutcome
     }
 
     let cfg = cfg.clone();
-    Ok(tokio::task::spawn_blocking(move || write_archive(&cfg, passphrase))
-        .await
-        .map_err(|e| format!("backup task panicked: {e}"))??)
+    Ok(
+        tokio::task::spawn_blocking(move || write_archive(&cfg, passphrase))
+            .await
+            .map_err(|e| format!("backup task panicked: {e}"))??,
+    )
 }
 
 fn write_archive(cfg: &BackupConfig, passphrase: String) -> Result<BackupOutcome, String> {
@@ -276,7 +296,9 @@ fn write_archive(cfg: &BackupConfig, passphrase: String) -> Result<BackupOutcome
         }
 
         let file_count = if cfg.storage_root.is_dir() {
-            fs::read_dir(&cfg.storage_root).map(|d| d.flatten().count() as u64).unwrap_or(0)
+            fs::read_dir(&cfg.storage_root)
+                .map(|d| d.flatten().count() as u64)
+                .unwrap_or(0)
         } else {
             0
         };
@@ -288,7 +310,9 @@ fn write_archive(cfg: &BackupConfig, passphrase: String) -> Result<BackupOutcome
             hmac_key_fingerprint: cfg.token_hmac_key.as_deref().map(fingerprint),
         };
 
-        let final_path = cfg.backup_dir.join(format!("{ARCHIVE_PREFIX}{stamp}{ARCHIVE_SUFFIX}"));
+        let final_path = cfg
+            .backup_dir
+            .join(format!("{ARCHIVE_PREFIX}{stamp}{ARCHIVE_SUFFIX}"));
         let partial = final_path.with_extension("age.partial");
         let file = File::create(&partial).map_err(|e| format!("cannot create archive: {e}"))?;
         let encryptor = age::Encryptor::with_user_passphrase(SecretString::from(passphrase));
@@ -318,22 +342,33 @@ fn write_archive(cfg: &BackupConfig, passphrase: String) -> Result<BackupOutcome
                 tar.append_dir_all("uploads", &cfg.storage_root)
                     .map_err(|e| format!("cannot add uploads to archive: {e}"))?;
             }
-            tar.finish().map_err(|e| format!("cannot finish archive: {e}"))?;
+            tar.finish()
+                .map_err(|e| format!("cannot finish archive: {e}"))?;
         }
-        let writer = encrypted.finish().map_err(|e| format!("cannot finish encryption: {e}"))?;
+        let writer = encrypted
+            .finish()
+            .map_err(|e| format!("cannot finish encryption: {e}"))?;
         let file = writer
             .into_inner()
             .map_err(|e| format!("cannot flush archive: {e}"))?;
-        file.sync_all().map_err(|e| format!("cannot sync archive: {e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("cannot sync archive: {e}"))?;
         drop(file);
         fs::rename(&partial, &final_path).map_err(|e| format!("cannot finalise archive: {e}"))?;
         let size_bytes = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
-        Ok(BackupOutcome { archive: final_path, size_bytes })
+        Ok(BackupOutcome {
+            archive: final_path,
+            size_bytes,
+        })
     })();
     let _ = fs::remove_dir_all(&staging);
     if result.is_err() {
         // Leave no half-written archive behind.
-        for entry in fs::read_dir(&cfg.backup_dir).into_iter().flatten().flatten() {
+        for entry in fs::read_dir(&cfg.backup_dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
             if entry.path().extension().is_some_and(|e| e == "partial") {
                 let _ = fs::remove_file(entry.path());
             }
@@ -439,7 +474,11 @@ pub async fn restore(
     let staging = std::env::temp_dir().join(format!("devotion-restore-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&staging).map_err(|e| format!("cannot create staging dir: {e}"))?;
     let result = async {
-        let (archive, dest, pass) = (archive.to_path_buf(), staging.clone(), passphrase.to_string());
+        let (archive, dest, pass) = (
+            archive.to_path_buf(),
+            staging.clone(),
+            passphrase.to_string(),
+        );
         let manifest = tokio::task::spawn_blocking(move || unpack(&archive, &dest, &pass))
             .await
             .map_err(|e| format!("unpack task panicked: {e}"))??;
@@ -455,7 +494,12 @@ pub async fn restore(
         pool.close().await;
 
         let output = Command::new(cfg.pg_tool("pg_restore"))
-            .args(["--no-owner", "--no-privileges", "--exit-on-error", "--dbname"])
+            .args([
+                "--no-owner",
+                "--no-privileges",
+                "--exit-on-error",
+                "--dbname",
+            ])
             .arg(&cfg.database_url)
             .arg(staging.join("db.dump"))
             .output()
@@ -468,13 +512,15 @@ pub async fn restore(
         }
 
         if has_uploads {
-            let aside = cfg
-                .storage_root
-                .with_file_name(format!("uploads.pre-restore-{}", Utc::now().format("%Y%m%d-%H%M%S")));
+            let aside = cfg.storage_root.with_file_name(format!(
+                "uploads.pre-restore-{}",
+                Utc::now().format("%Y%m%d-%H%M%S")
+            ));
             fs::rename(&cfg.storage_root, &aside)
                 .map_err(|e| format!("cannot move existing uploads aside: {e}"))?;
         }
-        fs::create_dir_all(&cfg.storage_root).map_err(|e| format!("cannot create upload dir: {e}"))?;
+        fs::create_dir_all(&cfg.storage_root)
+            .map_err(|e| format!("cannot create upload dir: {e}"))?;
         let restored_uploads = staging.join("uploads");
         if restored_uploads.is_dir() {
             copy_dir(&restored_uploads, &cfg.storage_root)
@@ -499,7 +545,8 @@ pub async fn restore(
 }
 
 fn unpack(archive: &Path, dest: &Path, passphrase: &str) -> Result<Manifest, String> {
-    let file = File::open(archive).map_err(|e| format!("cannot open {}: {e}", archive.display()))?;
+    let file =
+        File::open(archive).map_err(|e| format!("cannot open {}: {e}", archive.display()))?;
     let decryptor = age::Decryptor::new(BufReader::new(file))
         .map_err(|e| format!("not a Devotion backup: {e}"))?;
     let identity = age::scrypt::Identity::new(SecretString::from(passphrase.to_string()));
@@ -553,7 +600,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("devotion-prune-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         for stamp in ["20260101-000000", "20260102-000000", "20260103-000000"] {
-            fs::write(dir.join(format!("{ARCHIVE_PREFIX}{stamp}{ARCHIVE_SUFFIX}")), b"x").unwrap();
+            fs::write(
+                dir.join(format!("{ARCHIVE_PREFIX}{stamp}{ARCHIVE_SUFFIX}")),
+                b"x",
+            )
+            .unwrap();
         }
         fs::write(dir.join("unrelated.txt"), b"x").unwrap();
         prune(&dir, 2);
@@ -561,7 +612,13 @@ mod tests {
             .iter()
             .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(left, vec!["devotion-20260102-000000.tar.age", "devotion-20260103-000000.tar.age"]);
+        assert_eq!(
+            left,
+            vec![
+                "devotion-20260102-000000.tar.age",
+                "devotion-20260103-000000.tar.age"
+            ]
+        );
         assert!(dir.join("unrelated.txt").exists());
         fs::remove_dir_all(dir).unwrap();
     }
@@ -570,10 +627,15 @@ mod tests {
     fn due_when_never_run_or_older_than_the_interval() {
         let cfg = BackupConfig::from_env("postgres://unused", None);
         assert!(is_due(&cfg, &BackupStatus::default()));
-        let fresh = BackupStatus { last_success_at: Some(Utc::now()), ..Default::default() };
+        let fresh = BackupStatus {
+            last_success_at: Some(Utc::now()),
+            ..Default::default()
+        };
         assert!(!is_due(&cfg, &fresh));
         let stale = BackupStatus {
-            last_success_at: Some(Utc::now() - chrono::Duration::hours(cfg.interval_hours as i64 + 1)),
+            last_success_at: Some(
+                Utc::now() - chrono::Duration::hours(cfg.interval_hours as i64 + 1),
+            ),
             ..Default::default()
         };
         assert!(is_due(&cfg, &stale));

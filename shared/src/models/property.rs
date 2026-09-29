@@ -68,10 +68,7 @@ impl PropertyType {
     /// - `ApiEmbed`: unreachable in practice because `is_enabled()`
     ///   blocks it at property creation, but we still return an explicit
     ///   error so a malformed schema can't sneak past.
-    pub fn validate_value(
-        &self,
-        value: &serde_json::Value,
-    ) -> Result<serde_json::Value, String> {
+    pub fn validate_value(&self, value: &serde_json::Value) -> Result<serde_json::Value, String> {
         match self {
             PropertyType::Text => {
                 let s = value
@@ -395,7 +392,10 @@ impl PropertyType {
     /// drives the product (links, filters, options) and stays ordinary; a
     /// file is protected as a file (`files.encryption`), not as a value.
     pub fn is_protectable(&self) -> bool {
-        matches!(self, PropertyType::Text | PropertyType::Number | PropertyType::Date)
+        matches!(
+            self,
+            PropertyType::Text | PropertyType::Number | PropertyType::Date
+        )
     }
 }
 
@@ -605,7 +605,10 @@ mod tests {
             protection: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
-        assert_eq!(json, serde_json::json!({ "name": "Amount", "type": "number" }));
+        assert_eq!(
+            json,
+            serde_json::json!({ "name": "Amount", "type": "number" })
+        );
     }
 
     #[test]
@@ -912,9 +915,21 @@ mod tests {
 
     #[test]
     fn validate_value_text_rejects_non_string() {
-        assert!(PropertyType::Text.validate_value(&serde_json::json!(42)).is_err());
-        assert!(PropertyType::Text.validate_value(&serde_json::json!(null)).is_err());
-        assert!(PropertyType::Text.validate_value(&serde_json::json!([])).is_err());
+        assert!(
+            PropertyType::Text
+                .validate_value(&serde_json::json!(42))
+                .is_err()
+        );
+        assert!(
+            PropertyType::Text
+                .validate_value(&serde_json::json!(null))
+                .is_err()
+        );
+        assert!(
+            PropertyType::Text
+                .validate_value(&serde_json::json!([]))
+                .is_err()
+        );
     }
 
     #[test]
@@ -981,8 +996,16 @@ mod tests {
 
     #[test]
     fn validate_value_number_rejects_non_number() {
-        assert!(PropertyType::Number.validate_value(&serde_json::json!("42")).is_err());
-        assert!(PropertyType::Number.validate_value(&serde_json::json!(true)).is_err());
+        assert!(
+            PropertyType::Number
+                .validate_value(&serde_json::json!("42"))
+                .is_err()
+        );
+        assert!(
+            PropertyType::Number
+                .validate_value(&serde_json::json!(true))
+                .is_err()
+        );
     }
 
     #[test]
@@ -1040,8 +1063,16 @@ mod tests {
 
     #[test]
     fn validate_value_boolean_rejects_non_boolean() {
-        assert!(PropertyType::Boolean.validate_value(&serde_json::json!("true")).is_err());
-        assert!(PropertyType::Boolean.validate_value(&serde_json::json!(1)).is_err());
+        assert!(
+            PropertyType::Boolean
+                .validate_value(&serde_json::json!("true"))
+                .is_err()
+        );
+        assert!(
+            PropertyType::Boolean
+                .validate_value(&serde_json::json!(1))
+                .is_err()
+        );
     }
 
     #[test]
@@ -1052,9 +1083,21 @@ mod tests {
                 .unwrap(),
             serde_json::json!("pending")
         );
-        assert!(PropertyType::Select.validate_value(&serde_json::json!("")).is_err());
-        assert!(PropertyType::Select.validate_value(&serde_json::json!("   ")).is_err());
-        assert!(PropertyType::Select.validate_value(&serde_json::json!(42)).is_err());
+        assert!(
+            PropertyType::Select
+                .validate_value(&serde_json::json!(""))
+                .is_err()
+        );
+        assert!(
+            PropertyType::Select
+                .validate_value(&serde_json::json!("   "))
+                .is_err()
+        );
+        assert!(
+            PropertyType::Select
+                .validate_value(&serde_json::json!(42))
+                .is_err()
+        );
     }
 
     #[test]
@@ -1064,10 +1107,7 @@ mod tests {
             .unwrap();
         // Trim + drop-empty + dedup-by-first. "red" appears twice →
         // the second occurrence is dropped. Empty string is dropped.
-        assert_eq!(
-            out,
-            serde_json::json!(["red", "blue", "green"])
-        );
+        assert_eq!(out, serde_json::json!(["red", "blue", "green"]));
     }
 
     #[test]
@@ -1127,7 +1167,11 @@ mod tests {
     #[test]
     fn computed_types_refuse_every_client_value() {
         for t in [PropertyType::Formula, PropertyType::Rollup] {
-            for v in [serde_json::json!(1), serde_json::json!("x"), serde_json::json!(true)] {
+            for v in [
+                serde_json::json!(1),
+                serde_json::json!("x"),
+                serde_json::json!(true),
+            ] {
                 assert!(t.validate_value(&v).is_err(), "{t:?} accepted {v}");
             }
         }
@@ -1159,7 +1203,10 @@ mod tests {
             protection: None,
         };
         let json = serde_json::to_value(&prop).unwrap();
-        assert_eq!(json, serde_json::json!({ "name": "Status", "type": "select" }));
+        assert_eq!(
+            json,
+            serde_json::json!({ "name": "Status", "type": "select" })
+        );
     }
 
     #[test]
