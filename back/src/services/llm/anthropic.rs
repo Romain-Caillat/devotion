@@ -91,7 +91,10 @@ pub fn request_body(model: &str, req: &ChatRequest) -> Value {
                 for c in tool_calls {
                     blocks.push(json!({ "type": "tool_use", "id": c.id, "name": c.name, "input": c.arguments }));
                 }
-                push("assistant", blocks);
+                // The API refuses an empty content list.
+                if !blocks.is_empty() {
+                    push("assistant", blocks);
+                }
             }
             ChatMessage::ToolResult { call_id, content } => push(
                 "user",
