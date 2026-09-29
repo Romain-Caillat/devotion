@@ -127,7 +127,7 @@ export function moveStep<T>(steps: T[], from: number, to: number): T[] {
 export function isOpenableUrl(raw: string): boolean {
   const lower = raw.trim().toLowerCase()
   const rest = lower.startsWith('https://') ? lower.slice(8) : lower.startsWith('http://') ? lower.slice(7) : null
-  return rest !== null && rest.length > 0 && !rest.startsWith('/') && !/[\u0000-\u001f]/.test(raw)
+  return rest !== null && rest.length > 0 && !rest.startsWith('/') && ![...raw].some((c) => c.charCodeAt(0) < 0x20)
 }
 
 /** Why a step cannot be saved yet, or null. Mirrors the server's rules

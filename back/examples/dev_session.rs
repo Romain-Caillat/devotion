@@ -15,10 +15,15 @@ use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let email = std::env::args().nth(1).ok_or("usage: dev_session <email>")?;
+    let email = std::env::args()
+        .nth(1)
+        .ok_or("usage: dev_session <email>")?;
     let config = Config::from_env()?;
     let key = auth::configured_hmac_key(&config)?;
-    let pool = PgPoolOptions::new().max_connections(1).connect(&config.database_url).await?;
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&config.database_url)
+        .await?;
     let user_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
         .bind(&email)
         .fetch_one(&pool)

@@ -153,23 +153,38 @@ fn view(r: WrappedKeyRow) -> CopyView {
 }
 
 pub async fn list(pool: &PgPool, user_id: Uuid) -> Result<Vec<CopyView>, AppError> {
-    Ok(db::list_by_user(pool, user_id).await?.into_iter().map(view).collect())
+    Ok(db::list_by_user(pool, user_id)
+        .await?
+        .into_iter()
+        .map(view)
+        .collect())
 }
 
 fn b64url(s: &str, bytes: std::ops::RangeInclusive<usize>, what: &str) -> Result<(), AppError> {
     let ok = !s.is_empty()
-        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         && bytes.contains(&(s.len() * 3 / 4));
-    if ok { Ok(()) } else { Err(AppError::ValidationError(format!("{what} must be base64url of the expected size"))) }
+    if ok {
+        Ok(())
+    } else {
+        Err(AppError::ValidationError(format!(
+            "{what} must be base64url of the expected size"
+        )))
+    }
 }
 
 /// Shape checks that need no database.
 fn validate_shape(c: &NewCopy) -> Result<(), AppError> {
     if c.alg != WRAP_ALG {
-        return Err(AppError::ValidationError(format!("alg must be '{WRAP_ALG}'")));
+        return Err(AppError::ValidationError(format!(
+            "alg must be '{WRAP_ALG}'"
+        )));
     }
     if c.key_version < 1 {
-        return Err(AppError::ValidationError("keyVersion must be at least 1".into()));
+        return Err(AppError::ValidationError(
+            "keyVersion must be at least 1".into(),
+        ));
     }
     b64url(&c.key_id, 16..=16, "keyId")?;
     b64url(&c.salt, 16..=64, "salt")?;
@@ -192,8 +207,17 @@ fn validate_shape(c: &NewCopy) -> Result<(), AppError> {
             }
             // Floors, not tuning: below these the card's KDF is no speed
             // bump at all.
-            if kdf.alg != "argon2id" || kdf.m < 19 * 1024 || kdf.t < 2 || kdf.p < 1 || kdf.m > 1024 * 1024 || kdf.t > 64 || kdf.p > 16 {
-                return Err(AppError::ValidationError("kdf must be argon2id with m >= 19456 KiB and t >= 2".into()));
+            if kdf.alg != "argon2id"
+                || kdf.m < 19 * 1024
+                || kdf.t < 2
+                || kdf.p < 1
+                || kdf.m > 1024 * 1024
+                || kdf.t > 64
+                || kdf.p > 16
+            {
+                return Err(AppError::ValidationError(
+                    "kdf must be argon2id with m >= 19456 KiB and t >= 2".into(),
+                ));
             }
         }
     }
@@ -204,18 +228,24 @@ fn validate_shape(c: &NewCopy) -> Result<(), AppError> {
 /// level, each with its own salt.
 fn validate_batch(copies: &[NewCopy]) -> Result<(), AppError> {
     if copies.is_empty() || copies.len() > MAX_BATCH {
-        return Err(AppError::ValidationError(format!("copies must hold 1 to {MAX_BATCH} copies")));
+        return Err(AppError::ValidationError(format!(
+            "copies must hold 1 to {MAX_BATCH} copies"
+        )));
     }
     for c in copies {
         validate_shape(c)?;
     }
     for (i, c) in copies.iter().enumerate() {
         if copies[..i].iter().any(|o| o.level == c.level) {
-            return Err(AppError::ValidationError("at most one copy per level in a batch".into()));
+            return Err(AppError::ValidationError(
+                "at most one copy per level in a batch".into(),
+            ));
         }
         // One PRF output must never derive both levels' wrapping keys.
         if copies[..i].iter().any(|o| o.salt == c.salt) {
-            return Err(AppError::ValidationError("each copy needs its own salt".into()));
+            return Err(AppError::ValidationError(
+                "each copy needs its own salt".into(),
+            ));
         }
     }
     Ok(())
@@ -234,16 +264,32 @@ pub async fn add(
 ) -> Result<Vec<CopyView>, AppError> {
     validate_batch(&batch.copies)?;
     let NewCopies { copies, step_up } = batch;
-    let signer = passkey_service::verify_step_up(pool, passkeys, user_id, StepUpPurpose::ManageKeys, step_up).await?;
+    let signer = passkey_service::verify_step_up(
+        pool,
+        passkeys,
+        user_id,
+        StepUpPurpose::ManageKeys,
+        step_up,
+    )
+    .await?;
 
     let mut tx = pool.begin().await?;
     if !db::lock_user_in_tx(&mut tx, user_id).await? {
         return Err(AppError::NotFound("User not found".into()));
     }
     let existing = db::list_by_user_in_tx(&mut tx, user_id).await?;
-    let adds_card = copies.iter().any(|c| matches!(c.wrapper, Wrapper::Recovery { .. }));
-    let old_cards: Vec<Uuid> =
-        if adds_card { existing.iter().filter(|r| r.wrapper == "recovery").map(|r| r.id).collect() } else { Vec::new() };
+    let adds_card = copies
+        .iter()
+        .any(|c| matches!(c.wrapper, Wrapper::Recovery { .. }));
+    let old_cards: Vec<Uuid> = if adds_card {
+        existing
+            .iter()
+            .filter(|r| r.wrapper == "recovery")
+            .map(|r| r.id)
+            .collect()
+    } else {
+        Vec::new()
+    };
     if existing.len() - old_cards.len() + copies.len() > MAX_COPIES {
         return Err(AppError::Forbidden("KEY_COPIES_LIMIT".into()));
     }
@@ -265,14 +311,28 @@ pub async fn add(
     }
     let mut ids = Vec::with_capacity(copies.len());
     for c in copies {
-        let NewCopy { level, key_version, key_id, wrapper, alg, salt, iv, ct } = c;
+        let NewCopy {
+            level,
+            key_version,
+            key_id,
+            wrapper,
+            alg,
+            salt,
+            iv,
+            ct,
+        } = c;
         let (wrapper_wire, passkey_id, authenticator, kdf) = match wrapper {
-            Wrapper::Passkey { authenticator } => ("passkey", Some(signer), Some(authenticator.wire()), None),
+            Wrapper::Passkey { authenticator } => {
+                ("passkey", Some(signer), Some(authenticator.wire()), None)
+            }
             Wrapper::Recovery { kdf } => (
                 "recovery",
                 None,
                 None,
-                Some(serde_json::to_value(kdf).map_err(|e| AppError::internal("serialize kdf", e))?),
+                Some(
+                    serde_json::to_value(kdf)
+                        .map_err(|e| AppError::internal("serialize kdf", e))?,
+                ),
             ),
         };
         let id = db::insert_in_tx(
@@ -298,7 +358,11 @@ pub async fn add(
     }
     tx.commit().await?;
     let all = list(pool, user_id).await?;
-    Ok(ids.iter().filter_map(|id| all.iter().find(|c| c.id == *id)).cloned().collect())
+    Ok(ids
+        .iter()
+        .filter_map(|id| all.iter().find(|c| c.id == *id))
+        .cloned()
+        .collect())
 }
 
 /// Remove one of the caller's copies. Someone else's id is a 404, like a
@@ -313,7 +377,8 @@ pub async fn remove(
 ) -> Result<(), AppError> {
     // Checked before the gesture is spent, and again under the lock.
     check_removable(&db::list_by_user(pool, user_id).await?, id)?;
-    passkey_service::verify_step_up(pool, passkeys, user_id, StepUpPurpose::ManageKeys, step_up).await?;
+    passkey_service::verify_step_up(pool, passkeys, user_id, StepUpPurpose::ManageKeys, step_up)
+        .await?;
     let mut tx = pool.begin().await?;
     if !db::lock_user_in_tx(&mut tx, user_id).await? {
         return Err(AppError::NotFound("User not found".into()));
@@ -331,7 +396,11 @@ fn check_removable(rows: &[WrappedKeyRow], id: Uuid) -> Result<(), AppError> {
         .iter()
         .find(|r| r.id == id)
         .ok_or_else(|| AppError::NotFound(format!("Key copy {id} not found")))?;
-    let newest = rows.iter().filter(|r| r.level == target.level).map(|r| r.key_version).max();
+    let newest = rows
+        .iter()
+        .filter(|r| r.level == target.level)
+        .map(|r| r.key_version)
+        .max();
     if Some(target.key_version) != newest {
         return Ok(());
     }
@@ -368,7 +437,10 @@ pub async fn ensure_copies_survive_in_tx(
 ) -> Result<(), AppError> {
     let after = db::list_by_user_in_tx(tx, user_id).await?;
     for (level, version) in newest_versions(before) {
-        if !after.iter().any(|r| r.level == level && r.key_version == version) {
+        if !after
+            .iter()
+            .any(|r| r.level == level && r.key_version == version)
+        {
             return Err(AppError::Forbidden("LAST_KEY_COPY".into()));
         }
     }

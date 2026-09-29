@@ -24,7 +24,9 @@ use crate::error::AppError;
 use crate::middleware::auth::DEVICE_COOKIE;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::AuthState;
-use crate::services::device_service::{self, DeviceKind, DeviceView, NewDevice, Paired, Registered};
+use crate::services::device_service::{
+    self, DeviceKind, DeviceView, NewDevice, Paired, Registered,
+};
 use crate::services::throttle_service::{self, Surface};
 
 /// Ten years: a wall display must not ask for anything, ever. Revoking
@@ -162,8 +164,7 @@ pub async fn renew_pairing(
     access: Access,
 ) -> Result<Response, AppError> {
     let owner = access.user_id()?;
-    let registered =
-        device_service::renew_pairing(&pool, &auth_state.hmac_key, owner, id).await?;
+    let registered = device_service::renew_pairing(&pool, &auth_state.hmac_key, owner, id).await?;
     Ok(ok(registered_output(&origin, registered)).into_response())
 }
 
@@ -201,17 +202,18 @@ pub async fn pair(
     let secure = is_https_request(&headers);
     // access/rate-limit-sign-in — per address: the code names no account.
     let ticket = throttle.begin(Surface::Pairing, None)?;
-    let paired = match device_service::pair(&auth_state.pool, &auth_state.hmac_key, &body.code).await {
-        Ok(paired) => {
-            ticket.succeeded();
-            paired
-        }
-        Err(AppError::Unauthorized(code)) => {
-            throttle_service::record_lockouts(&auth_state.pool, ticket.failed()).await;
-            return Err(AppError::Unauthorized(code));
-        }
-        Err(other) => return Err(other),
-    };
+    let paired =
+        match device_service::pair(&auth_state.pool, &auth_state.hmac_key, &body.code).await {
+            Ok(paired) => {
+                ticket.succeeded();
+                paired
+            }
+            Err(AppError::Unauthorized(code)) => {
+                throttle_service::record_lockouts(&auth_state.pool, ticket.failed()).await;
+                return Err(AppError::Unauthorized(code));
+            }
+            Err(other) => return Err(other),
+        };
     let (cookie, output) = paired_output(&auth_state.pool, paired, secure, "link").await;
     Ok((StatusCode::OK, [(header::SET_COOKIE, cookie)], Json(output)).into_response())
 }
@@ -247,7 +249,11 @@ pub(crate) async fn paired_output(
                 },
             )
         }
-        Paired::Restricted { device_id, name, raw_token } => {
+        Paired::Restricted {
+            device_id,
+            name,
+            raw_token,
+        } => {
             audit_service::record(
                 pool,
                 AuditEvent::DevicePaired,

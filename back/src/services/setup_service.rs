@@ -182,8 +182,13 @@ pub async fn create_owner_with_passkey(
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| AppError::internal("insert owner", e))?;
-    passkey_service::insert_passkey_in_tx(&mut tx, verified.user_id, &verified.passkey, device_name)
-        .await?;
+    passkey_service::insert_passkey_in_tx(
+        &mut tx,
+        verified.user_id,
+        &verified.passkey,
+        device_name,
+    )
+    .await?;
     // This first browser is a trusted device of the owner.
     let device = ValidDevice {
         name: device_name.to_string(),
@@ -195,7 +200,10 @@ pub async fn create_owner_with_passkey(
     let (_, paired) =
         device_service::create_paired_in_tx(&mut tx, hmac_key, verified.user_id, &device).await?;
     let Paired::Trusted(login) = paired else {
-        return Err(AppError::internal("setup", "trusted device without a session"));
+        return Err(AppError::internal(
+            "setup",
+            "trusted device without a session",
+        ));
     };
     tx.commit()
         .await

@@ -42,7 +42,10 @@ pub fn send_error(e: reqwest::Error) -> LlmError {
     if e.is_timeout() {
         LlmError::new(LlmErrorCode::Timeout, "provider did not answer in time")
     } else {
-        LlmError::new(LlmErrorCode::Unreachable, format!("provider unreachable: {e}"))
+        LlmError::new(
+            LlmErrorCode::Unreachable,
+            format!("provider unreachable: {e}"),
+        )
     }
 }
 
@@ -50,13 +53,22 @@ pub fn send_error(e: reqwest::Error) -> LlmError {
 /// kept (it may echo the prompt).
 pub fn status_error(status: reqwest::StatusCode) -> LlmError {
     match status.as_u16() {
-        401 | 403 => LlmError::new(LlmErrorCode::AuthFailed, format!("provider refused the key ({status})")),
-        _ => LlmError::new(LlmErrorCode::ProviderError, format!("provider answered {status}")),
+        401 | 403 => LlmError::new(
+            LlmErrorCode::AuthFailed,
+            format!("provider refused the key ({status})"),
+        ),
+        _ => LlmError::new(
+            LlmErrorCode::ProviderError,
+            format!("provider answered {status}"),
+        ),
     }
 }
 
 pub fn unreadable(what: &str) -> LlmError {
-    LlmError::new(LlmErrorCode::ProviderError, format!("unreadable provider stream: {what}"))
+    LlmError::new(
+        LlmErrorCode::ProviderError,
+        format!("unreadable provider stream: {what}"),
+    )
 }
 
 /// One provider's reading of its SSE events.
@@ -82,7 +94,13 @@ where
         pending: VecDeque<Result<ChatEvent, LlmError>>,
         finished: bool,
     }
-    let state = State { bytes: Box::pin(bytes), decoder: SseDecoder::default(), parser, pending: VecDeque::new(), finished: false };
+    let state = State {
+        bytes: Box::pin(bytes),
+        decoder: SseDecoder::default(),
+        parser,
+        pending: VecDeque::new(),
+        finished: false,
+    };
     let stream = futures_util::stream::unfold(state, |mut st| async move {
         loop {
             if let Some(item) = st.pending.pop_front() {
@@ -146,7 +164,10 @@ impl From<reqwest::Error> for LlmError {
 }
 
 /// Send `req` and hand back the streamed body as events.
-pub async fn send_streaming<P: WireParser>(req: reqwest::RequestBuilder, parser: P) -> Result<EventStream, LlmError> {
+pub async fn send_streaming<P: WireParser>(
+    req: reqwest::RequestBuilder,
+    parser: P,
+) -> Result<EventStream, LlmError> {
     let resp = req.send().await.map_err(send_error)?;
     if !resp.status().is_success() {
         return Err(status_error(resp.status()));
@@ -156,6 +177,14 @@ pub async fn send_streaming<P: WireParser>(req: reqwest::RequestBuilder, parser:
 
 /// A probe: the request must answer 2xx in time.
 pub async fn probe(req: reqwest::RequestBuilder) -> Result<(), LlmError> {
-    let resp = req.timeout(PROBE_TIMEOUT).send().await.map_err(send_error)?;
-    if resp.status().is_success() { Ok(()) } else { Err(status_error(resp.status())) }
+    let resp = req
+        .timeout(PROBE_TIMEOUT)
+        .send()
+        .await
+        .map_err(send_error)?;
+    if resp.status().is_success() {
+        Ok(())
+    } else {
+        Err(status_error(resp.status()))
+    }
 }

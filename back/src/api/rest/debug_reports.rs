@@ -49,5 +49,7 @@ pub async fn list(
     // the query string holds.
     audit_service::ensure_admin(&pool, user_id).await?;
     let Query(p) = params.map_err(|e| AppError::ValidationError(e.body_text()))?;
-    Ok(ok(debug_report_service::list(&pool, p.since, p.limit).await?))
+    Ok(ok(
+        debug_report_service::list(&pool, p.since, p.limit).await?
+    ))
 }

@@ -95,7 +95,9 @@ pub struct NewProvider {
 
 impl std::fmt::Debug for NewProvider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("NewProvider").field("name", &self.name).finish_non_exhaustive()
+        f.debug_struct("NewProvider")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
     }
 }
 
@@ -113,7 +115,9 @@ pub struct ProviderPatch {
 
 impl std::fmt::Debug for ProviderPatch {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ProviderPatch").field("name", &self.name).finish_non_exhaustive()
+        f.debug_struct("ProviderPatch")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
     }
 }
 
@@ -188,7 +192,10 @@ fn stored_models(row: &ProviderRow) -> Vec<ModelSpec> {
 }
 
 fn effective_egress(row: &ProviderRow, model: &ModelSpec) -> String {
-    model.egress.clone().unwrap_or_else(|| egress::derive(&row.base_url, &row.name))
+    model
+        .egress
+        .clone()
+        .unwrap_or_else(|| egress::derive(&row.base_url, &row.name))
 }
 
 pub(super) fn resolved(row: &ProviderRow, model: &ModelSpec) -> ResolvedModel {
@@ -229,8 +236,11 @@ fn view(row: &ProviderRow) -> ProviderView {
 fn check_name(name: &str) -> Result<String, AppError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
-        return Err(AppError::refused("VALIDATION_ERROR_LLM_PROVIDER_NAME", "provider name must be 1-80 characters")
-            .with("max", MAX_NAME_CHARS));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_LLM_PROVIDER_NAME",
+            "provider name must be 1-80 characters",
+        )
+        .with("max", MAX_NAME_CHARS));
     }
     Ok(name.to_string())
 }
@@ -241,7 +251,12 @@ fn check_kind(kind: &str) -> Result<ProviderKind, AppError> {
 }
 
 fn check_url(raw: &str) -> Result<String, AppError> {
-    let bad = || AppError::refused("VALIDATION_ERROR_LLM_PROVIDER_URL", "provider address must be an http(s) URL");
+    let bad = || {
+        AppError::refused(
+            "VALIDATION_ERROR_LLM_PROVIDER_URL",
+            "provider address must be an http(s) URL",
+        )
+    };
     let raw = raw.trim();
     if raw.is_empty() || raw.len() > MAX_URL_CHARS {
         return Err(bad());
@@ -261,14 +276,25 @@ fn check_url(raw: &str) -> Result<String, AppError> {
 
 fn check_key(key: &str) -> Result<String, AppError> {
     let key = key.trim();
-    if key.is_empty() || key.chars().count() > MAX_KEY_CHARS || key.chars().any(|c| c.is_control() || c == ' ') {
-        return Err(AppError::refused("VALIDATION_ERROR_LLM_PROVIDER_KEY", "API key is empty or malformed"));
+    if key.is_empty()
+        || key.chars().count() > MAX_KEY_CHARS
+        || key.chars().any(|c| c.is_control() || c == ' ')
+    {
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_LLM_PROVIDER_KEY",
+            "API key is empty or malformed",
+        ));
     }
     Ok(key.to_string())
 }
 
 fn check_models(models: Vec<ModelSpec>) -> Result<Vec<ModelSpec>, AppError> {
-    let bad = |why: &str| AppError::refused("VALIDATION_ERROR_LLM_PROVIDER_MODELS", format!("models: {why}"));
+    let bad = |why: &str| {
+        AppError::refused(
+            "VALIDATION_ERROR_LLM_PROVIDER_MODELS",
+            format!("models: {why}"),
+        )
+    };
     if models.len() > MAX_MODELS {
         return Err(bad("too many").with("max", MAX_MODELS));
     }
@@ -281,12 +307,24 @@ fn check_models(models: Vec<ModelSpec>) -> Result<Vec<ModelSpec>, AppError> {
         if out.iter().any(|o| o.id == id) {
             return Err(bad("duplicate id").with("model", id));
         }
-        let label = m.label.map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
-        if label.as_ref().is_some_and(|l| l.chars().count() > MAX_LABEL_CHARS) {
+        let label = m
+            .label
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty());
+        if label
+            .as_ref()
+            .is_some_and(|l| l.chars().count() > MAX_LABEL_CHARS)
+        {
             return Err(bad("label too long"));
         }
-        let egress = m.egress.map(|e| e.trim().to_string()).filter(|e| !e.is_empty());
-        if egress.as_ref().is_some_and(|e| e.chars().count() > MAX_NAME_CHARS) {
+        let egress = m
+            .egress
+            .map(|e| e.trim().to_string())
+            .filter(|e| !e.is_empty());
+        if egress
+            .as_ref()
+            .is_some_and(|e| e.chars().count() > MAX_NAME_CHARS)
+        {
             return Err(bad("egress label too long"));
         }
         let mut capabilities = Vec::new();
@@ -298,7 +336,12 @@ fn check_models(models: Vec<ModelSpec>) -> Result<Vec<ModelSpec>, AppError> {
         if capabilities.is_empty() {
             capabilities.push(Capability::Text);
         }
-        out.push(ModelSpec { id, label, capabilities, egress });
+        out.push(ModelSpec {
+            id,
+            label,
+            capabilities,
+            egress,
+        });
     }
     Ok(out)
 }
@@ -310,7 +353,11 @@ fn last4(key: &str) -> Option<String> {
     (chars.len() >= MIN_KEY_CHARS_FOR_HINT).then(|| chars[chars.len() - 4..].iter().collect())
 }
 
-fn seal(secret: Option<&SecretKey>, id: Uuid, key: &str) -> Result<(String, Option<String>), AppError> {
+fn seal(
+    secret: Option<&SecretKey>,
+    id: Uuid,
+    key: &str,
+) -> Result<(String, Option<String>), AppError> {
     let secret = secret.ok_or_else(|| {
         AppError::refused(
             "LLM_SERVER_SECRET_MISSING",
@@ -336,11 +383,17 @@ pub async fn create_provider(
     let base_url = check_url(&input.base_url)?;
     let models = check_models(input.models)?;
     let id = Uuid::new_v4();
-    let key = match input.api_key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+    let key = match input
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+    {
         Some(k) => Some(seal(secret, id, &check_key(k)?)?),
         None => None,
     };
-    let models = serde_json::to_value(&models).map_err(|e| AppError::internal("serialize models", e))?;
+    let models =
+        serde_json::to_value(&models).map_err(|e| AppError::internal("serialize models", e))?;
     let row = db::llm::insert(
         pool,
         db::llm::ProviderWrite {
@@ -377,11 +430,15 @@ pub async fn update_provider(
         None => current.base_url.clone(),
     };
     let models: Value = match patch.models {
-        Some(m) => serde_json::to_value(check_models(m)?).map_err(|e| AppError::internal("serialize models", e))?,
+        Some(m) => serde_json::to_value(check_models(m)?)
+            .map_err(|e| AppError::internal("serialize models", e))?,
         None => current.models.clone(),
     };
     let (sealed, hint) = match patch.api_key {
-        None => (current.api_key_sealed.clone(), current.api_key_last4.clone()),
+        None => (
+            current.api_key_sealed.clone(),
+            current.api_key_last4.clone(),
+        ),
         Some(None) => (None, None),
         Some(Some(k)) => {
             let (s, l) = seal(secret, id, &check_key(&k)?)?;
@@ -406,17 +463,31 @@ pub async fn update_provider(
 }
 
 pub async fn delete_provider(pool: &PgPool, id: Uuid) -> Result<(), AppError> {
-    if db::llm::delete(pool, id).await? { Ok(()) } else { Err(not_found()) }
+    if db::llm::delete(pool, id).await? {
+        Ok(())
+    } else {
+        Err(not_found())
+    }
 }
 
 /// Call the provider's models list with its stored key.
-pub async fn test_provider(pool: &PgPool, engine: &LlmEngine, id: Uuid) -> Result<TestOutcome, AppError> {
+pub async fn test_provider(
+    pool: &PgPool,
+    engine: &LlmEngine,
+    id: Uuid,
+) -> Result<TestOutcome, AppError> {
     let row = db::llm::get(pool, id).await?.ok_or_else(not_found)?;
     Ok(match engine.probe(&row).await {
-        Ok(()) => TestOutcome { ok: true, code: None },
+        Ok(()) => TestOutcome {
+            ok: true,
+            code: None,
+        },
         Err(e) => {
             tracing::info!(provider = %id, code = e.wire_code(), detail = %e.detail, "provider test failed");
-            TestOutcome { ok: false, code: Some(e.wire_code()) }
+            TestOutcome {
+                ok: false,
+                code: Some(e.wire_code()),
+            }
         }
     })
 }
@@ -453,8 +524,12 @@ pub(super) async fn resolve(
     else {
         return Ok(None);
     };
-    let Some(row) = db::llm::get(pool, choice.provider_id).await? else { return Ok(None) };
-    let model = stored_models(&row).into_iter().find(|m| m.id == choice.model_id);
+    let Some(row) = db::llm::get(pool, choice.provider_id).await? else {
+        return Ok(None);
+    };
+    let model = stored_models(&row)
+        .into_iter()
+        .find(|m| m.id == choice.model_id);
     Ok(model.map(|m| (row, m)))
 }
 
@@ -463,7 +538,10 @@ pub async fn my_models(pool: &PgPool, user_id: Uuid) -> Result<MyModels, AppErro
     for purpose in Purpose::ALL {
         let r = resolve(pool, user_id, purpose)
             .await?
-            .map(|(row, m)| ModelRef { provider_id: row.id, model_id: m.id });
+            .map(|(row, m)| ModelRef {
+                provider_id: row.id,
+                model_id: m.id,
+            });
         match purpose {
             Purpose::Questions => out.questions_model = r,
             Purpose::Documents => out.documents_model = r,
@@ -472,8 +550,15 @@ pub async fn my_models(pool: &PgPool, user_id: Uuid) -> Result<MyModels, AppErro
     Ok(out)
 }
 
-pub async fn set_my_models(pool: &PgPool, user_id: Uuid, patch: MyModelsPatch) -> Result<MyModels, AppError> {
-    let changes = [(Purpose::Questions, patch.questions_model), (Purpose::Documents, patch.documents_model)];
+pub async fn set_my_models(
+    pool: &PgPool,
+    user_id: Uuid,
+    patch: MyModelsPatch,
+) -> Result<MyModels, AppError> {
+    let changes = [
+        (Purpose::Questions, patch.questions_model),
+        (Purpose::Documents, patch.documents_model),
+    ];
     // Check every choice before writing any.
     for (_, change) in &changes {
         if let Some(Some(r)) = change {
@@ -482,7 +567,10 @@ pub async fn set_my_models(pool: &PgPool, user_id: Uuid, patch: MyModelsPatch) -
                 None => false,
             };
             if !known {
-                return Err(AppError::refused("VALIDATION_ERROR_LLM_MODEL_UNKNOWN", "no such model"));
+                return Err(AppError::refused(
+                    "VALIDATION_ERROR_LLM_MODEL_UNKNOWN",
+                    "no such model",
+                ));
             }
         }
     }
@@ -491,7 +579,14 @@ pub async fn set_my_models(pool: &PgPool, user_id: Uuid, patch: MyModelsPatch) -
             None => {}
             Some(None) => db::llm::clear_choice(pool, user_id, purpose.as_wire_str()).await?,
             Some(Some(r)) => {
-                db::llm::set_choice(pool, user_id, purpose.as_wire_str(), r.provider_id, &r.model_id).await?
+                db::llm::set_choice(
+                    pool,
+                    user_id,
+                    purpose.as_wire_str(),
+                    r.provider_id,
+                    &r.model_id,
+                )
+                .await?
             }
         }
     }

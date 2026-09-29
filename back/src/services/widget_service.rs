@@ -43,7 +43,7 @@ use crate::services::block_service::validate_geometry_fields;
 use crate::services::collection_service;
 use devotion_shared::models::block::BlockType;
 use devotion_shared::models::property::PropertyType;
-use devotion_shared::models::widget::{default_config_for, WidgetLayoutEntry, WidgetType};
+use devotion_shared::models::widget::{WidgetLayoutEntry, WidgetType, default_config_for};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -204,11 +204,14 @@ fn validate_config(
         WidgetType::Text => {
             // Exact key set: { markdown }.
             ensure_keys(obj, &["markdown"], "Widget config text shape")?;
-            let md = obj.get("markdown").and_then(|v| v.as_str()).ok_or_else(|| {
-                AppError::ValidationError(
-                    "Widget config text shape: 'markdown' must be a string".into(),
-                )
-            })?;
+            let md = obj
+                .get("markdown")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| {
+                    AppError::ValidationError(
+                        "Widget config text shape: 'markdown' must be a string".into(),
+                    )
+                })?;
             if md.chars().count() > MAX_TEXT_MARKDOWN_CHARS {
                 return Err(AppError::ValidationError(format!(
                     "Widget config text shape: 'markdown' exceeds {MAX_TEXT_MARKDOWN_CHARS} characters"
@@ -232,7 +235,11 @@ fn validate_config(
             Ok(())
         }
         WidgetType::Metrics => {
-            ensure_keys(obj, &["aggregate", "property"], "Widget config metrics shape")?;
+            ensure_keys(
+                obj,
+                &["aggregate", "property"],
+                "Widget config metrics shape",
+            )?;
             let aggregate = obj
                 .get("aggregate")
                 .and_then(|v| v.as_str())
@@ -420,7 +427,11 @@ pub(crate) fn check_question_config(
             .get("question")
             .and_then(|v| v.as_str())
             .is_some_and(|q| !q.trim().is_empty() && q.chars().count() <= MAX_QUESTION_CHARS);
-    if ok { Ok(()) } else { Err(question_config_error()) }
+    if ok {
+        Ok(())
+    } else {
+        Err(question_config_error())
+    }
 }
 
 /// Story 3.2 + 3.3 — append a fresh widget to the dashboard's layout.
@@ -487,11 +498,14 @@ pub async fn patch_widget(
     let mut tx = pool.begin().await?;
     let block = blocks::lock_block_in_tx(&mut tx, dashboard_id, BlockType::Dashboard).await?;
     let mut layout = read_layout(&block);
-    let position = layout.iter().position(|e| e.id == widget_id).ok_or_else(|| {
-        AppError::ValidationError(format!(
-            "Widget {widget_id} not found in dashboard {dashboard_id}"
-        ))
-    })?;
+    let position = layout
+        .iter()
+        .position(|e| e.id == widget_id)
+        .ok_or_else(|| {
+            AppError::ValidationError(format!(
+                "Widget {widget_id} not found in dashboard {dashboard_id}"
+            ))
+        })?;
 
     if data_source_id.is_none() && config.is_none() {
         // Both fields absent → no-op, but the locked-tx still validated
@@ -604,13 +618,12 @@ pub async fn patch_layout(
     // WIDGET_NOT_FOUND aborts the transaction (the `?` propagates and
     // the implicit drop rolls the tx back).
     for p in &patches {
-        let entry = layout
-            .iter_mut()
-            .find(|e| e.id == p.id)
-            .ok_or_else(|| AppError::ValidationError(format!(
+        let entry = layout.iter_mut().find(|e| e.id == p.id).ok_or_else(|| {
+            AppError::ValidationError(format!(
                 "Widget {} not found in dashboard {dashboard_id}",
                 p.id
-            )))?;
+            ))
+        })?;
         entry.x = p.x;
         entry.y = p.y;
         entry.w = p.w;
@@ -739,14 +752,7 @@ mod tests {
         if let Some(obj) = props.as_object_mut() {
             obj.insert("schema".into(), schema);
         }
-        db_blocks::create_block(
-            pool,
-            "collection",
-            None,
-            props,
-            DEFAULT_ENCRYPTION_TIER,
-        )
-        .await
+        db_blocks::create_block(pool, "collection", None, props, DEFAULT_ENCRYPTION_TIER).await
     }
 
     #[tokio::test]
@@ -922,7 +928,9 @@ mod tests {
             eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
-        let coll = insert_collection_with_schema(&pool, serde_json::json!([])).await.unwrap();
+        let coll = insert_collection_with_schema(&pool, serde_json::json!([]))
+            .await
+            .unwrap();
         let cfg = serde_json::json!({ "aggregate": "count", "property": "Foo" });
         let err = validate_new_widget(&pool, WidgetType::Metrics, Some(coll.id), &cfg)
             .await
@@ -943,7 +951,9 @@ mod tests {
             eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
-        let coll = insert_collection_with_schema(&pool, serde_json::json!([])).await.unwrap();
+        let coll = insert_collection_with_schema(&pool, serde_json::json!([]))
+            .await
+            .unwrap();
         let cfg = serde_json::json!({ "aggregate": "sum", "property": null });
         let err = validate_new_widget(&pool, WidgetType::Metrics, Some(coll.id), &cfg)
             .await
@@ -965,7 +975,9 @@ mod tests {
             return;
         };
         // Schema with no Number column called "Amount".
-        let coll = insert_collection_with_schema(&pool, serde_json::json!([])).await.unwrap();
+        let coll = insert_collection_with_schema(&pool, serde_json::json!([]))
+            .await
+            .unwrap();
         let cfg = serde_json::json!({ "aggregate": "sum", "property": "Amount" });
         let err = validate_new_widget(&pool, WidgetType::Metrics, Some(coll.id), &cfg)
             .await
@@ -1015,7 +1027,9 @@ mod tests {
             eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
-        let coll = insert_collection_with_schema(&pool, serde_json::json!([])).await.unwrap();
+        let coll = insert_collection_with_schema(&pool, serde_json::json!([]))
+            .await
+            .unwrap();
         let cfg = serde_json::json!({ "dateProperty": "Due" });
         let err = validate_new_widget(&pool, WidgetType::Calendar, Some(coll.id), &cfg)
             .await
@@ -1066,7 +1080,9 @@ mod tests {
             eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
-        let coll = insert_collection_with_schema(&pool, serde_json::json!([])).await.unwrap();
+        let coll = insert_collection_with_schema(&pool, serde_json::json!([]))
+            .await
+            .unwrap();
         let cfg = serde_json::json!({ "pageSize": 50 });
         let err = validate_new_widget(&pool, WidgetType::List, Some(coll.id), &cfg)
             .await
@@ -1087,7 +1103,9 @@ mod tests {
             eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
-        let coll = insert_collection_with_schema(&pool, serde_json::json!([])).await.unwrap();
+        let coll = insert_collection_with_schema(&pool, serde_json::json!([]))
+            .await
+            .unwrap();
         let cfg = serde_json::json!({ "aggregate": "count", "property": null });
         validate_new_widget(&pool, WidgetType::Metrics, Some(coll.id), &cfg)
             .await
@@ -1118,7 +1136,9 @@ mod tests {
         )
         .await
         .unwrap();
-        let coll_b = insert_collection_with_schema(&pool, serde_json::json!([])).await.unwrap();
+        let coll_b = insert_collection_with_schema(&pool, serde_json::json!([]))
+            .await
+            .unwrap();
         let dashboard = db_blocks::create_block(
             &pool,
             "dashboard",
@@ -1129,9 +1149,15 @@ mod tests {
         .await
         .unwrap();
         let cfg = serde_json::json!({ "aggregate": "sum", "property": "Amount" });
-        let after_add = add_widget(&pool, dashboard.id, WidgetType::Metrics, Some(coll_a.id), Some(cfg))
-            .await
-            .unwrap();
+        let after_add = add_widget(
+            &pool,
+            dashboard.id,
+            WidgetType::Metrics,
+            Some(coll_a.id),
+            Some(cfg),
+        )
+        .await
+        .unwrap();
         let entry_id = after_add.properties["layout"][0]["id"]
             .as_str()
             .and_then(|s| s.parse::<Uuid>().ok())
@@ -1187,7 +1213,13 @@ mod tests {
         let after_patch = patch_layout(
             &pool,
             dashboard_id,
-            vec![PatchedGeometry { id: widget_id, x: 4, y: 2, w: 2, h: 2 }],
+            vec![PatchedGeometry {
+                id: widget_id,
+                x: 4,
+                y: 2,
+                w: 2,
+                h: 2,
+            }],
         )
         .await
         .unwrap();
@@ -1212,7 +1244,13 @@ mod tests {
         let after_patch = patch_layout(
             &pool,
             dashboard_id,
-            vec![PatchedGeometry { id: widget_id, x: 0, y: 0, w: 4, h: 4 }],
+            vec![PatchedGeometry {
+                id: widget_id,
+                x: 0,
+                y: 0,
+                w: 4,
+                h: 4,
+            }],
         )
         .await
         .unwrap();
@@ -1233,7 +1271,13 @@ mod tests {
         let err = patch_layout(
             &pool,
             dashboard_id,
-            vec![PatchedGeometry { id: stranger, x: 0, y: 0, w: 1, h: 1 }],
+            vec![PatchedGeometry {
+                id: stranger,
+                x: 0,
+                y: 0,
+                w: 1,
+                h: 1,
+            }],
         )
         .await
         .unwrap_err();
@@ -1257,7 +1301,13 @@ mod tests {
         let err = patch_layout(
             &pool,
             dashboard_id,
-            vec![PatchedGeometry { id: widget_id, x: 0, y: 0, w: 5, h: 2 }],
+            vec![PatchedGeometry {
+                id: widget_id,
+                x: 0,
+                y: 0,
+                w: 5,
+                h: 2,
+            }],
         )
         .await
         .unwrap_err();
@@ -1282,8 +1332,20 @@ mod tests {
             &pool,
             dashboard_id,
             vec![
-                PatchedGeometry { id: widget_id, x: 0, y: 0, w: 1, h: 1 },
-                PatchedGeometry { id: widget_id, x: 1, y: 1, w: 2, h: 2 },
+                PatchedGeometry {
+                    id: widget_id,
+                    x: 0,
+                    y: 0,
+                    w: 1,
+                    h: 1,
+                },
+                PatchedGeometry {
+                    id: widget_id,
+                    x: 1,
+                    y: 1,
+                    w: 2,
+                    h: 2,
+                },
             ],
         )
         .await
@@ -1305,12 +1367,13 @@ mod tests {
             return;
         };
         let (dashboard_id, widget_id) = add_text_widget(&pool).await;
-        let after_patch = patch_layout(&pool, dashboard_id, vec![])
-            .await
-            .unwrap();
+        let after_patch = patch_layout(&pool, dashboard_id, vec![]).await.unwrap();
         // Layout entry round-trips unchanged.
         let entry = &after_patch.properties["layout"][0];
-        assert_eq!(entry["id"].as_str().and_then(|s| s.parse::<Uuid>().ok()), Some(widget_id));
+        assert_eq!(
+            entry["id"].as_str().and_then(|s| s.parse::<Uuid>().ok()),
+            Some(widget_id)
+        );
         assert_eq!(entry["type"].as_str(), Some("text"));
         // Version still bumped (strip+merge runs unconditionally).
         let _ = db_blocks::soft_delete_block(&pool, dashboard_id).await;
@@ -1324,7 +1387,9 @@ mod tests {
             eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
-        let coll = insert_collection_with_schema(&pool, serde_json::json!([])).await.unwrap();
+        let coll = insert_collection_with_schema(&pool, serde_json::json!([]))
+            .await
+            .unwrap();
         let dashboard = db_blocks::create_block(
             &pool,
             "dashboard",
@@ -1344,14 +1409,22 @@ mod tests {
         let after_patch = patch_layout(
             &pool,
             dashboard.id,
-            vec![PatchedGeometry { id: widget_id, x: 6, y: 3, w: 2, h: 2 }],
+            vec![PatchedGeometry {
+                id: widget_id,
+                x: 6,
+                y: 3,
+                w: 2,
+                h: 2,
+            }],
         )
         .await
         .unwrap();
         let entry = &after_patch.properties["layout"][0];
         assert_eq!(entry["type"].as_str(), Some("list"));
         assert_eq!(
-            entry["dataSourceId"].as_str().and_then(|s| s.parse::<Uuid>().ok()),
+            entry["dataSourceId"]
+                .as_str()
+                .and_then(|s| s.parse::<Uuid>().ok()),
             Some(coll.id)
         );
         assert_eq!(entry["config"], serde_json::json!({}));
@@ -1371,11 +1444,21 @@ mod tests {
         let after = patch_layout(
             &pool,
             dashboard_id,
-            vec![PatchedGeometry { id: widget_id, x: 1, y: 1, w: 2, h: 2 }],
+            vec![PatchedGeometry {
+                id: widget_id,
+                x: 1,
+                y: 1,
+                w: 2,
+                h: 2,
+            }],
         )
         .await
         .unwrap();
-        assert_eq!(after.version, before.version + 1, "expected exactly one version bump");
+        assert_eq!(
+            after.version,
+            before.version + 1,
+            "expected exactly one version bump"
+        );
         let _ = db_blocks::soft_delete_block(&pool, dashboard_id).await;
     }
 }

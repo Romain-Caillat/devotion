@@ -16,13 +16,22 @@ use crate::services::outbound_http::is_public_ip;
 pub const LOCAL: &str = "local";
 
 /// Host suffixes that only resolve inside a home network or a mesh.
-const LOCAL_SUFFIXES: [&str; 7] =
-    [".localhost", ".local", ".lan", ".internal", ".home.arpa", ".netbird.cloud", ".netbird.selfhosted"];
+const LOCAL_SUFFIXES: [&str; 7] = [
+    ".localhost",
+    ".local",
+    ".lan",
+    ".internal",
+    ".home.arpa",
+    ".netbird.cloud",
+    ".netbird.selfhosted",
+];
 
 /// True when `base_url` points at this machine, the home network or
 /// the NetBird mesh (100.64.0.0/10).
 pub fn is_local(base_url: &str) -> bool {
-    let Ok(url) = url::Url::parse(base_url) else { return false };
+    let Ok(url) = url::Url::parse(base_url) else {
+        return false;
+    };
     let Some(host) = url.host() else { return false };
     match host {
         url::Host::Ipv4(ip) => !is_public_ip(&IpAddr::V4(ip)),
@@ -38,7 +47,11 @@ pub fn is_local(base_url: &str) -> bool {
 
 /// The label a model gets when the owner did not choose one.
 pub fn derive(base_url: &str, provider_name: &str) -> String {
-    if is_local(base_url) { LOCAL.to_string() } else { provider_name.to_string() }
+    if is_local(base_url) {
+        LOCAL.to_string()
+    } else {
+        provider_name.to_string()
+    }
 }
 
 #[cfg(test)]

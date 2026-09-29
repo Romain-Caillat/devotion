@@ -24,10 +24,22 @@ use common::{TEST_USER_ID, connect_pool, read_json};
 
 fn app(pool: PgPool) -> Router {
     let router = Router::new()
-        .route("/api/blocks/pages/tree", get(devotion_back::api::rest::blocks::list_page_tree))
-        .route("/api/blocks/pages/search", get(devotion_back::api::rest::blocks::search_pages))
-        .route("/api/blocks/trash", get(devotion_back::api::rest::blocks::list_trashed_pages))
-        .route("/api/blocks/{id}", get(devotion_back::api::rest::blocks::get_block))
+        .route(
+            "/api/blocks/pages/tree",
+            get(devotion_back::api::rest::blocks::list_page_tree),
+        )
+        .route(
+            "/api/blocks/pages/search",
+            get(devotion_back::api::rest::blocks::search_pages),
+        )
+        .route(
+            "/api/blocks/trash",
+            get(devotion_back::api::rest::blocks::list_trashed_pages),
+        )
+        .route(
+            "/api/blocks/{id}",
+            get(devotion_back::api::rest::blocks::get_block),
+        )
         .route(
             "/api/blocks/{id}/properties",
             post(devotion_back::api::rest::collections::add_property),
@@ -38,7 +50,9 @@ fn app(pool: PgPool) -> Router {
         )
         .route(
             "/api/blocks/{id}/property-calculation",
-            axum::routing::patch(devotion_back::api::rest::collections::update_property_calculation),
+            axum::routing::patch(
+                devotion_back::api::rest::collections::update_property_calculation,
+            ),
         )
         .with_state(pool.clone());
     common::as_test_user(router, pool)
@@ -67,13 +81,11 @@ async fn gql(pool: &PgPool, who: &CallerIdentity, query: &str) -> async_graphql:
 }
 
 async fn insert_user(pool: &PgPool) -> Uuid {
-    let (id,): (Uuid,) = sqlx::query_as(
-        "INSERT INTO users (email) VALUES ($1) RETURNING id",
-    )
-    .bind(format!("visibility-{}@example.test", Uuid::new_v4()))
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let (id,): (Uuid,) = sqlx::query_as("INSERT INTO users (email) VALUES ($1) RETURNING id")
+        .bind(format!("visibility-{}@example.test", Uuid::new_v4()))
+        .fetch_one(pool)
+        .await
+        .unwrap();
     id
 }
 
@@ -127,15 +139,29 @@ async fn fixture(pool: &PgPool, relation: &str) -> Fixture {
     let tasks = new_database(pool).await;
     let secrets = new_database(pool).await;
     collection_service::add_property(
-        pool, tasks, "Link", "relation", vec![], vec![], vec![], vec![], Some(secrets), None, None,
+        pool,
+        tasks,
+        "Link",
+        "relation",
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        Some(secrets),
+        None,
+        None,
     )
     .await
     .unwrap();
     let marker = format!("vis{}", &Uuid::new_v4().simple().to_string()[..10]);
     let secret = new_entry(pool, secrets, &format!("{marker} secret"), json!({})).await;
-    let linked_task =
-        new_entry(pool, tasks, &format!("{marker} linked"), json!({ "Link": secret.to_string() }))
-            .await;
+    let linked_task = new_entry(
+        pool,
+        tasks,
+        &format!("{marker} linked"),
+        json!({ "Link": secret.to_string() }),
+    )
+    .await;
     let plain_task = new_entry(pool, tasks, &format!("{marker} plain"), json!({})).await;
     share(pool, tasks, relation, other).await;
     Fixture {
@@ -150,21 +176,33 @@ async fn fixture(pool: &PgPool, relation: &str) -> Fixture {
 }
 
 fn values_of(block: &Value) -> Value {
-    block["properties"].get("values").cloned().unwrap_or(Value::Null)
+    block["properties"]
+        .get("values")
+        .cloned()
+        .unwrap_or(Value::Null)
 }
 
 #[tokio::test]
 async fn relation_to_an_unreadable_entry_reads_as_an_empty_cell() {
-    let Some(pool) = connect_pool("visibility").await else { return };
+    let Some(pool) = connect_pool("visibility").await else {
+        return;
+    };
     let f = fixture(&pool, "viewer").await;
 
-    let (status, body) = get_json(as_user(&pool, &f.guest), &format!("/api/blocks/{}", f.linked_task)).await;
+    let (status, body) = get_json(
+        as_user(&pool, &f.guest),
+        &format!("/api/blocks/{}", f.linked_task),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert!(
         values_of(&body["data"]).get("Link").is_none(),
         "the link is absent, not greyed: {body}"
     );
-    assert!(!body.to_string().contains(&f.secret.to_string()), "the hidden id never leaves the server");
+    assert!(
+        !body.to_string().contains(&f.secret.to_string()),
+        "the hidden id never leaves the server"
+    );
 
     // The owner still sees it.
     let (_, own) = get_json(app(pool.clone()), &format!("/api/blocks/{}", f.linked_task)).await;
@@ -173,20 +211,30 @@ async fn relation_to_an_unreadable_entry_reads_as_an_empty_cell() {
 
 #[tokio::test]
 async fn sidebar_tree_never_lists_or_points_at_hidden_objects() {
-    let Some(pool) = connect_pool("visibility").await else { return };
+    let Some(pool) = connect_pool("visibility").await else {
+        return;
+    };
     let f = fixture(&pool, "viewer").await;
 
     let (_, body) = get_json(as_user(&pool, &f.guest), "/api/blocks/pages/tree").await;
     let text = body.to_string();
     assert!(text.contains(&f.tasks.to_string()));
     assert!(text.contains(&f.linked_task.to_string()));
-    assert!(!text.contains(&f.secrets.to_string()), "hidden database absent");
-    assert!(!text.contains(&f.secret.to_string()), "hidden entry absent, even as a link target");
+    assert!(
+        !text.contains(&f.secrets.to_string()),
+        "hidden database absent"
+    );
+    assert!(
+        !text.contains(&f.secret.to_string()),
+        "hidden entry absent, even as a link target"
+    );
 }
 
 #[tokio::test]
 async fn filters_treat_a_hidden_link_as_empty() {
-    let Some(pool) = connect_pool("visibility").await else { return };
+    let Some(pool) = connect_pool("visibility").await else {
+        return;
+    };
     let f = fixture(&pool, "viewer").await;
     let ids = |res: &async_graphql::Response| -> Vec<String> {
         assert!(res.errors.is_empty(), "errors: {:?}", res.errors);
@@ -207,7 +255,10 @@ async fn filters_treat_a_hidden_link_as_empty() {
 
     // "Link is not empty" must not single out the task whose link is hidden.
     let not_empty = gql(&pool, &f.guest, &query("IS_NOT_EMPTY", "")).await;
-    assert!(ids(&not_empty).is_empty(), "no entry has a link the reader can see");
+    assert!(
+        ids(&not_empty).is_empty(),
+        "no entry has a link the reader can see"
+    );
     let owner = common::test_user();
     let owner_not_empty = gql(&pool, &owner, &query("IS_NOT_EMPTY", "")).await;
     assert_eq!(ids(&owner_not_empty), vec![f.linked_task.to_string()]);
@@ -221,14 +272,25 @@ async fn filters_treat_a_hidden_link_as_empty() {
     assert_eq!(got, want);
 
     // Knowing the hidden id does not help either.
-    let probe = gql(&pool, &f.guest, &query("EQUALS", &format!(", value: \"{}\"", f.secret))).await;
-    assert!(ids(&probe).is_empty(), "equals on a hidden id matches nothing");
+    let probe = gql(
+        &pool,
+        &f.guest,
+        &query("EQUALS", &format!(", value: \"{}\"", f.secret)),
+    )
+    .await;
+    assert!(
+        ids(&probe).is_empty(),
+        "equals on a hidden id matches nothing"
+    );
 
     // The unfiltered list carries no link either.
     let all = gql(
         &pool,
         &f.guest,
-        &format!("query {{ collectionEntries(collectionId: \"{}\") {{ id properties }} }}", f.tasks),
+        &format!(
+            "query {{ collectionEntries(collectionId: \"{}\") {{ id properties }} }}",
+            f.tasks
+        ),
     )
     .await;
     let text = all.data.into_json().unwrap().to_string();
@@ -237,23 +299,34 @@ async fn filters_treat_a_hidden_link_as_empty() {
 
 #[tokio::test]
 async fn resolving_a_hidden_id_answers_like_a_missing_one() {
-    let Some(pool) = connect_pool("visibility").await else { return };
+    let Some(pool) = connect_pool("visibility").await else {
+        return;
+    };
     let f = fixture(&pool, "viewer").await;
     let random = Uuid::new_v4();
 
     let res = gql(
         &pool,
         &f.guest,
-        &format!("query {{ blocksByIds(ids: [\"{}\", \"{random}\", \"{}\"]) {{ id }} }}", f.secret, f.plain_task),
+        &format!(
+            "query {{ blocksByIds(ids: [\"{}\", \"{random}\", \"{}\"]) {{ id }} }}",
+            f.secret, f.plain_task
+        ),
     )
     .await;
     assert!(res.errors.is_empty(), "errors: {:?}", res.errors);
     let data = res.data.into_json().unwrap();
-    assert_eq!(data["blocksByIds"], json!([{ "id": f.plain_task.to_string() }]));
+    assert_eq!(
+        data["blocksByIds"],
+        json!([{ "id": f.plain_task.to_string() }])
+    );
 
     // Direct reads: same status, same body.
-    let (hidden_status, hidden_body) =
-        get_json(as_user(&pool, &f.guest), &format!("/api/blocks/{}", f.secret)).await;
+    let (hidden_status, hidden_body) = get_json(
+        as_user(&pool, &f.guest),
+        &format!("/api/blocks/{}", f.secret),
+    )
+    .await;
     let (random_status, random_body) =
         get_json(as_user(&pool, &f.guest), &format!("/api/blocks/{random}")).await;
     assert_eq!(hidden_status, StatusCode::NOT_FOUND);
@@ -268,14 +341,24 @@ async fn resolving_a_hidden_id_answers_like_a_missing_one() {
     assert_eq!(hidden.errors.len(), 1);
     assert_eq!(hidden.errors[0].message, missing.errors[0].message);
     assert_eq!(
-        hidden.errors[0].extensions.as_ref().and_then(|e| e.get("code")).cloned(),
-        missing.errors[0].extensions.as_ref().and_then(|e| e.get("code")).cloned(),
+        hidden.errors[0]
+            .extensions
+            .as_ref()
+            .and_then(|e| e.get("code"))
+            .cloned(),
+        missing.errors[0]
+            .extensions
+            .as_ref()
+            .and_then(|e| e.get("code"))
+            .cloned(),
     );
 }
 
 #[tokio::test]
 async fn search_never_returns_hidden_pages_and_they_do_not_crowd_results_out() {
-    let Some(pool) = connect_pool("visibility").await else { return };
+    let Some(pool) = connect_pool("visibility").await else {
+        return;
+    };
     let f = fixture(&pool, "viewer").await;
     // More hidden matches than one result page holds.
     for i in 0..(block_service::SEARCH_RESULT_LIMIT + 5) {
@@ -292,8 +375,11 @@ async fn search_never_returns_hidden_pages_and_they_do_not_crowd_results_out() {
         .unwrap();
     }
 
-    let (status, body) =
-        get_json(as_user(&pool, &f.guest), &format!("/api/blocks/pages/search?q={}", f.marker)).await;
+    let (status, body) = get_json(
+        as_user(&pool, &f.guest),
+        &format!("/api/blocks/pages/search?q={}", f.marker),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let mut ids: Vec<String> = body["data"]
         .as_array()
@@ -304,17 +390,29 @@ async fn search_never_returns_hidden_pages_and_they_do_not_crowd_results_out() {
     ids.sort();
     let mut want = vec![f.linked_task.to_string(), f.plain_task.to_string()];
     want.sort();
-    assert_eq!(ids, want, "only the shared tasks, never the secret or the private pages");
+    assert_eq!(
+        ids, want,
+        "only the shared tasks, never the secret or the private pages"
+    );
     assert!(!body.to_string().contains(&f.secret.to_string()));
 
     // The owner's page is capped, not unbounded.
-    let (_, own) = get_json(app(pool.clone()), &format!("/api/blocks/pages/search?q={}", f.marker)).await;
-    assert_eq!(own["data"].as_array().unwrap().len(), block_service::SEARCH_RESULT_LIMIT);
+    let (_, own) = get_json(
+        app(pool.clone()),
+        &format!("/api/blocks/pages/search?q={}", f.marker),
+    )
+    .await;
+    assert_eq!(
+        own["data"].as_array().unwrap().len(),
+        block_service::SEARCH_RESULT_LIMIT
+    );
 }
 
 #[tokio::test]
 async fn a_relation_cannot_target_a_hidden_database() {
-    let Some(pool) = connect_pool("visibility").await else { return };
+    let Some(pool) = connect_pool("visibility").await else {
+        return;
+    };
     let f = fixture(&pool, "editor").await;
     let add = |target: Uuid| {
         let router = as_user(&pool, &f.guest);
@@ -343,7 +441,10 @@ async fn a_relation_cannot_target_a_hidden_database() {
     let hidden = add(secrets).await;
     let missing = add(random).await;
     assert_eq!(hidden.0, StatusCode::BAD_REQUEST);
-    assert_eq!(hidden.1["error"]["code"], "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND");
+    assert_eq!(
+        hidden.1["error"]["code"],
+        "VALIDATION_ERROR_RELATION_TARGET_NOT_FOUND"
+    );
     // Same answer, modulo the id the caller sent.
     let normalise = |body: &Value, id: Uuid| body.to_string().replace(&id.to_string(), "<id>");
     assert_eq!(hidden.0, missing.0);
@@ -356,10 +457,22 @@ async fn a_relation_cannot_target_a_hidden_database() {
 
 #[tokio::test]
 async fn editing_another_cell_keeps_the_hidden_link() {
-    let Some(pool) = connect_pool("visibility").await else { return };
+    let Some(pool) = connect_pool("visibility").await else {
+        return;
+    };
     let f = fixture(&pool, "editor").await;
     collection_service::add_property(
-        &pool, f.tasks, "Note", "text", vec![], vec![], vec![], vec![], None, None, None,
+        &pool,
+        f.tasks,
+        "Note",
+        "text",
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        None,
+        None,
+        None,
     )
     .await
     .unwrap();
@@ -370,14 +483,20 @@ async fn editing_another_cell_keeps_the_hidden_link() {
                 .method("PATCH")
                 .uri(format!("/api/blocks/{}/values", f.linked_task))
                 .header("content-type", "application/json")
-                .body(Body::from(json!({ "values": { "Note": "hello" } }).to_string()))
+                .body(Body::from(
+                    json!({ "values": { "Note": "hello" } }).to_string(),
+                ))
                 .unwrap(),
         )
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     let body = read_json(res).await;
-    assert_eq!(values_of(&body["data"]), json!({ "Note": "hello" }), "the echo hides the link");
+    assert_eq!(
+        values_of(&body["data"]),
+        json!({ "Note": "hello" }),
+        "the echo hides the link"
+    );
 
     // The owner's link survives the second user's edit.
     let (_, own) = get_json(app(pool.clone()), &format!("/api/blocks/{}", f.linked_task)).await;
@@ -396,18 +515,34 @@ async fn computed_columns_never_count_or_reveal_a_hidden_link() {
     use devotion_shared::models::property::{Aggregate, RollupConfig};
     use devotion_shared::models::view::{Filter, FilterOperator, ViewConfig};
 
-    let Some(pool) = connect_pool("visibility").await else { return };
+    let Some(pool) = connect_pool("visibility").await else {
+        return;
+    };
     let f = fixture(&pool, "viewer").await;
 
     // Tasks: a formula over the Link, and a "values" total on it.
     collection_service::add_property(
-        &pool, f.tasks, "Linked", "formula", vec![], vec![], vec![], vec![], None,
-        Some(r#"if_else(empty(prop("Link")), "no", "yes")"#.into()), None,
+        &pool,
+        f.tasks,
+        "Linked",
+        "formula",
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        None,
+        Some(r#"if_else(empty(prop("Link")), "no", "yes")"#.into()),
+        None,
     )
     .await
     .unwrap();
     collection_service::update_property_calculation(
-        &pool, f.tasks, "Link", None, None, Some(Some(Aggregate::CountValues)),
+        &pool,
+        f.tasks,
+        "Link",
+        None,
+        None,
+        Some(Some(Aggregate::CountValues)),
     )
     .await
     .unwrap();
@@ -417,8 +552,17 @@ async fn computed_columns_never_count_or_reveal_a_hidden_link() {
     let projects = new_database(&pool).await;
     share(&pool, projects, "viewer", f.guest.subject_id).await;
     collection_service::add_property(
-        &pool, f.tasks, "Project", "relation", vec![], vec![], vec![], vec![], Some(projects),
-        None, None,
+        &pool,
+        f.tasks,
+        "Project",
+        "relation",
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        Some(projects),
+        None,
+        None,
     )
     .await
     .unwrap();
@@ -427,14 +571,26 @@ async fn computed_columns_never_count_or_reveal_a_hidden_link() {
         collection_service::update_entry_values(
             &pool,
             task,
-            json!({ "Project": project.to_string() }).as_object().cloned().unwrap(),
+            json!({ "Project": project.to_string() })
+                .as_object()
+                .cloned()
+                .unwrap(),
             uuid::Uuid::new_v4(),
         )
         .await
         .unwrap();
     }
     collection_service::add_property(
-        &pool, projects, "Linked tasks", "rollup", vec![], vec![], vec![], vec![], None, None,
+        &pool,
+        projects,
+        "Linked tasks",
+        "rollup",
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        None,
+        None,
         Some(RollupConfig {
             source_collection_id: f.tasks,
             relation_property: "Project".into(),
@@ -468,59 +624,109 @@ async fn computed_columns_never_count_or_reveal_a_hidden_link() {
     };
 
     // Owner: the link exists and is counted everywhere.
-    let own = view_service::list_filtered_entries(&pool, &owner, f.tasks, &all).await.unwrap();
+    let own = view_service::list_filtered_entries(&pool, &owner, f.tasks, &all)
+        .await
+        .unwrap();
     assert_eq!(cell(&own, f.linked_task, "Linked"), json!("yes"));
-    let own_filtered =
-        view_service::list_filtered_entries(&pool, &owner, f.tasks, &linked_only).await.unwrap();
+    let own_filtered = view_service::list_filtered_entries(&pool, &owner, f.tasks, &linked_only)
+        .await
+        .unwrap();
     assert_eq!(own_filtered.len(), 1);
-    let own_totals = view_service::collection_totals(&pool, &owner, f.tasks, vec![]).await.unwrap();
+    let own_totals = view_service::collection_totals(&pool, &owner, f.tasks, vec![])
+        .await
+        .unwrap();
     assert_eq!(own_totals["Link"], json!(1));
-    let own_projects =
-        view_service::list_filtered_entries(&pool, &owner, projects, &all).await.unwrap();
+    let own_projects = view_service::list_filtered_entries(&pool, &owner, projects, &all)
+        .await
+        .unwrap();
     assert_eq!(cell(&own_projects, project, "Linked tasks"), json!(1));
 
     // Second user: as if the link had never been set.
-    let theirs = view_service::list_filtered_entries(&pool, &other, f.tasks, &all).await.unwrap();
-    assert_eq!(cell(&theirs, f.linked_task, "Linked"), json!("no"), "formula reads the stripped cell");
+    let theirs = view_service::list_filtered_entries(&pool, &other, f.tasks, &all)
+        .await
+        .unwrap();
+    assert_eq!(
+        cell(&theirs, f.linked_task, "Linked"),
+        json!("no"),
+        "formula reads the stripped cell"
+    );
     assert_eq!(cell(&theirs, f.linked_task, "Link"), Value::Null);
-    let theirs_filtered =
-        view_service::list_filtered_entries(&pool, &other, f.tasks, &linked_only).await.unwrap();
-    assert!(theirs_filtered.is_empty(), "an in-memory filter cannot find the hidden link");
-    let their_totals = view_service::collection_totals(&pool, &other, f.tasks, vec![]).await.unwrap();
-    assert_eq!(their_totals["Link"], json!(0), "the footer does not count the hidden link");
-    let their_projects =
-        view_service::list_filtered_entries(&pool, &other, projects, &all).await.unwrap();
+    let theirs_filtered = view_service::list_filtered_entries(&pool, &other, f.tasks, &linked_only)
+        .await
+        .unwrap();
+    assert!(
+        theirs_filtered.is_empty(),
+        "an in-memory filter cannot find the hidden link"
+    );
+    let their_totals = view_service::collection_totals(&pool, &other, f.tasks, vec![])
+        .await
+        .unwrap();
+    assert_eq!(
+        their_totals["Link"],
+        json!(0),
+        "the footer does not count the hidden link"
+    );
+    let their_projects = view_service::list_filtered_entries(&pool, &other, projects, &all)
+        .await
+        .unwrap();
     assert_eq!(
         cell(&their_projects, project, "Linked tasks"),
         json!(0),
         "a rollup does not count links the reader cannot follow"
     );
     let text = format!("{theirs:?}{theirs_filtered:?}{their_totals:?}{their_projects:?}");
-    assert!(!text.contains(&f.secret.to_string()), "the hidden id never leaves the server");
+    assert!(
+        !text.contains(&f.secret.to_string()),
+        "the hidden id never leaves the server"
+    );
 
     // The single-entry REST read agrees with the list.
-    let (_, body) =
-        get_json(as_user(&pool, &f.guest), &format!("/api/blocks/{}", f.linked_task)).await;
+    let (_, body) = get_json(
+        as_user(&pool, &f.guest),
+        &format!("/api/blocks/{}", f.linked_task),
+    )
+    .await;
     assert_eq!(values_of(&body["data"])["Linked"], "no");
 
     // A rollup over the private database: nothing counted, and the
     // shared database's schema does not name the private one.
     collection_service::add_property(
-        &pool, f.secrets, "Task", "relation", vec![], vec![], vec![], vec![], Some(f.tasks),
-        None, None,
+        &pool,
+        f.secrets,
+        "Task",
+        "relation",
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        Some(f.tasks),
+        None,
+        None,
     )
     .await
     .unwrap();
     collection_service::update_entry_values(
         &pool,
         f.secret,
-        json!({ "Task": f.linked_task.to_string() }).as_object().cloned().unwrap(),
+        json!({ "Task": f.linked_task.to_string() })
+            .as_object()
+            .cloned()
+            .unwrap(),
         uuid::Uuid::new_v4(),
     )
     .await
     .unwrap();
     collection_service::add_property(
-        &pool, f.tasks, "Secrets", "rollup", vec![], vec![], vec![], vec![], None, None,
+        &pool,
+        f.tasks,
+        "Secrets",
+        "rollup",
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        None,
+        None,
         Some(RollupConfig {
             source_collection_id: f.secrets,
             relation_property: "Task".into(),
@@ -533,11 +739,19 @@ async fn computed_columns_never_count_or_reveal_a_hidden_link() {
     let graph = std::sync::Arc::new(PermissionGraph::build_from_db(&pool).await.unwrap());
     let owner = Viewer::new(graph.clone(), common::test_user());
     let other = Viewer::new(graph, f.guest.clone());
-    let own = view_service::list_filtered_entries(&pool, &owner, f.tasks, &all).await.unwrap();
+    let own = view_service::list_filtered_entries(&pool, &owner, f.tasks, &all)
+        .await
+        .unwrap();
     assert_eq!(cell(&own, f.linked_task, "Secrets"), json!(1));
-    let theirs = view_service::list_filtered_entries(&pool, &other, f.tasks, &all).await.unwrap();
+    let theirs = view_service::list_filtered_entries(&pool, &other, f.tasks, &all)
+        .await
+        .unwrap();
     assert_eq!(cell(&theirs, f.linked_task, "Secrets"), json!(0));
-    let (_, db) = get_json(as_user(&pool, &f.guest), &format!("/api/blocks/{}", f.tasks)).await;
+    let (_, db) = get_json(
+        as_user(&pool, &f.guest),
+        &format!("/api/blocks/{}", f.tasks),
+    )
+    .await;
     assert!(db["data"]["properties"]["schema"].is_array(), "{db}");
     assert!(
         !db.to_string().contains(&f.secrets.to_string()),
@@ -551,13 +765,24 @@ async fn computed_columns_never_count_or_reveal_a_hidden_link() {
 /// read and never list one among the incoming relations.
 #[tokio::test]
 async fn compute_column_routes_are_gated_by_access() {
-    let Some(pool) = connect_pool("visibility").await else { return };
+    let Some(pool) = connect_pool("visibility").await else {
+        return;
+    };
     let f = fixture(&pool, "viewer").await;
     // Secrets links back to Tasks: an incoming relation the reader of
     // Tasks must not learn about.
     collection_service::add_property(
-        &pool, f.secrets, "Task", "relation", vec![], vec![], vec![], vec![], Some(f.tasks),
-        None, None,
+        &pool,
+        f.secrets,
+        "Task",
+        "relation",
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        Some(f.tasks),
+        None,
+        None,
     )
     .await
     .unwrap();
@@ -571,41 +796,71 @@ async fn compute_column_routes_are_gated_by_access() {
             .method("PATCH")
             .uri(format!("/api/blocks/{}/property-calculation", f.tasks))
             .header("content-type", "application/json")
-            .body(Body::from(json!({ "name": "Link", "total": "count_values" }).to_string()))
+            .body(Body::from(
+                json!({ "name": "Link", "total": "count_values" }).to_string(),
+            ))
             .unwrap();
         async move { router.oneshot(req).await.unwrap().status() }
     };
     let stranger = common::user_identity(Uuid::new_v4());
     assert_eq!(calc(Some(&stranger)).await, StatusCode::NOT_FOUND);
-    assert_eq!(calc(Some(&f.guest)).await, StatusCode::FORBIDDEN, "a reader cannot change a total");
+    assert_eq!(
+        calc(Some(&f.guest)).await,
+        StatusCode::FORBIDDEN,
+        "a reader cannot change a total"
+    );
     assert_eq!(calc(None).await, StatusCode::OK, "the owner can");
 
     let code = |res: &async_graphql::Response| format!("{:?}", res.errors);
     for field in ["collectionTotals", "incomingRelations"] {
         let q = |id: Uuid| {
-            let sel = if field == "collectionTotals" { "" } else { " { id }" };
+            let sel = if field == "collectionTotals" {
+                ""
+            } else {
+                " { id }"
+            };
             format!("query {{ {field}(collectionId: \"{id}\"){sel} }}")
         };
         let hidden = gql(&pool, &f.guest, &q(f.secrets)).await;
-        assert!(code(&hidden).contains("NOT_FOUND"), "{field} on a hidden database: {:?}", hidden.errors);
+        assert!(
+            code(&hidden).contains("NOT_FOUND"),
+            "{field} on a hidden database: {:?}",
+            hidden.errors
+        );
         let by_stranger = gql(&pool, &stranger, &q(f.tasks)).await;
-        assert!(code(&by_stranger).contains("NOT_FOUND"), "{field} for a stranger: {:?}", by_stranger.errors);
+        assert!(
+            code(&by_stranger).contains("NOT_FOUND"),
+            "{field} for a stranger: {:?}",
+            by_stranger.errors
+        );
     }
     let incoming = gql(
         &pool,
         &f.guest,
-        &format!("query {{ incomingRelations(collectionId: \"{}\") {{ id properties }} }}", f.tasks),
+        &format!(
+            "query {{ incomingRelations(collectionId: \"{}\") {{ id properties }} }}",
+            f.tasks
+        ),
     )
     .await;
     assert!(incoming.errors.is_empty(), "{:?}", incoming.errors);
     let text = incoming.data.into_json().unwrap().to_string();
-    assert!(!text.contains(&f.secrets.to_string()), "a hidden database is not a rollup source: {text}");
+    assert!(
+        !text.contains(&f.secrets.to_string()),
+        "a hidden database is not a rollup source: {text}"
+    );
     let totals = gql(
         &pool,
         &f.guest,
-        &format!("query {{ collectionTotals(collectionId: \"{}\") }}", f.tasks),
+        &format!(
+            "query {{ collectionTotals(collectionId: \"{}\") }}",
+            f.tasks
+        ),
     )
     .await;
     assert!(totals.errors.is_empty(), "{:?}", totals.errors);
-    assert_eq!(totals.data.into_json().unwrap()["collectionTotals"]["Link"], json!(0));
+    assert_eq!(
+        totals.data.into_json().unwrap()["collectionTotals"]["Link"],
+        json!(0)
+    );
 }

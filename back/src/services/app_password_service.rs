@@ -36,7 +36,12 @@ pub struct AppPassword {
 
 impl From<db::app_passwords::AppPasswordRow> for AppPassword {
     fn from(r: db::app_passwords::AppPasswordRow) -> Self {
-        Self { id: r.id, name: r.name, created_at: r.created_at, last_used_at: r.last_used_at }
+        Self {
+            id: r.id,
+            name: r.name,
+            created_at: r.created_at,
+            last_used_at: r.last_used_at,
+        }
     }
 }
 
@@ -57,7 +62,10 @@ pub async fn create(
 ) -> Result<CreatedAppPassword, AppError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(AppError::refused("VALIDATION_ERROR_NAME_EMPTY", "App password name cannot be empty"));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_EMPTY",
+            "App password name cannot be empty",
+        ));
     }
     if name.chars().count() > MAX_NAME_CHARS {
         return Err(AppError::refused(
@@ -66,7 +74,11 @@ pub async fn create(
         )
         .with("max", MAX_NAME_CHARS));
     }
-    if db::app_passwords::list_active_for_user(pool, user_id).await?.len() >= MAX_ACTIVE_PER_USER {
+    if db::app_passwords::list_active_for_user(pool, user_id)
+        .await?
+        .len()
+        >= MAX_ACTIVE_PER_USER
+    {
         return Err(AppError::refused(
             "VALIDATION_ERROR_TOO_MANY_APP_PASSWORDS",
             format!("At most {MAX_ACTIVE_PER_USER} app passwords; revoke one first"),
@@ -74,8 +86,12 @@ pub async fn create(
         .with("max", MAX_ACTIVE_PER_USER));
     }
     let password = random_token();
-    let row = db::app_passwords::insert(pool, user_id, name, &hmac_token(hmac_key, &password)).await?;
-    Ok(CreatedAppPassword { app_password: row.into(), password })
+    let row =
+        db::app_passwords::insert(pool, user_id, name, &hmac_token(hmac_key, &password)).await?;
+    Ok(CreatedAppPassword {
+        app_password: row.into(),
+        password,
+    })
 }
 
 pub async fn list(pool: &PgPool, user_id: Uuid) -> Result<Vec<AppPassword>, AppError> {
@@ -147,7 +163,9 @@ fn parse_basic(header_value: &str) -> Option<(String, String)> {
     if !scheme.eq_ignore_ascii_case("basic") {
         return None;
     }
-    let decoded = base64::engine::general_purpose::STANDARD.decode(encoded.trim()).ok()?;
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(encoded.trim())
+        .ok()?;
     let decoded = String::from_utf8(decoded).ok()?;
     let (user, password) = decoded.split_once(':')?;
     Some((user.to_string(), password.to_string()))

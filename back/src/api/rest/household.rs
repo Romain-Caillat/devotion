@@ -65,7 +65,14 @@ pub async fn join_options(
 ) -> Result<Response, AppError> {
     // Per address: a code names no account until it is checked.
     let ticket = throttle.begin(Surface::Invitation, None)?;
-    match household_service::begin_join(&auth_state.pool, &auth_state.hmac_key, &passkeys, &body.code).await {
+    match household_service::begin_join(
+        &auth_state.pool,
+        &auth_state.hmac_key,
+        &passkeys,
+        &body.code,
+    )
+    .await
+    {
         Ok(start) => {
             ticket.succeeded();
             Ok(ok(start).into_response())
@@ -92,7 +99,11 @@ pub async fn join(
     headers: HeaderMap,
     Json(body): Json<JoinBody>,
 ) -> Result<Response, AppError> {
-    let description = describe_user_agent(headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()));
+    let description = describe_user_agent(
+        headers
+            .get(header::USER_AGENT)
+            .and_then(|v| v.to_str().ok()),
+    );
     let (requested, invitation) = household_service::finish_join(
         &auth_state.pool,
         &auth_state.hmac_key,
@@ -136,8 +147,13 @@ pub async fn collect(
         Collected::Pending => Ok(ok(json!({ "status": "pending" })).into_response()),
         Collected::Closed => Ok(ok(json!({ "status": "closed" })).into_response()),
         Collected::Approved { paired } => {
-            let (cookie, output) =
-                paired_output(&auth_state.pool, paired, is_https_request(&headers), "household_join").await;
+            let (cookie, output) = paired_output(
+                &auth_state.pool,
+                paired,
+                is_https_request(&headers),
+                "household_join",
+            )
+            .await;
             Ok((
                 StatusCode::OK,
                 [(header::SET_COOKIE, cookie)],
@@ -151,7 +167,10 @@ pub async fn collect(
 // ------------------------------------------------------------ members
 
 // GET /api/household/members
-pub async fn list_members(State(pool): State<PgPool>, access: Access) -> Result<Response, AppError> {
+pub async fn list_members(
+    State(pool): State<PgPool>,
+    access: Access,
+) -> Result<Response, AppError> {
     access.user_id()?;
     Ok(ok(household_service::list_members(&pool).await?).into_response())
 }
@@ -163,7 +182,8 @@ pub async fn remove_member(
     access: Access,
 ) -> Result<Response, AppError> {
     access.user_id()?;
-    let removed = household_service::remove(&pool, access.graph.as_ref(), &access.caller, user_id).await?;
+    let removed =
+        household_service::remove(&pool, access.graph.as_ref(), &access.caller, user_id).await?;
     audit_service::record(
         &pool,
         AuditEvent::MemberRemoved,
@@ -178,7 +198,10 @@ pub async fn remove_member(
 // ------------------------------------------------------------ invitations
 
 // GET /api/household/invitations
-pub async fn list_invitations(State(pool): State<PgPool>, access: Access) -> Result<Response, AppError> {
+pub async fn list_invitations(
+    State(pool): State<PgPool>,
+    access: Access,
+) -> Result<Response, AppError> {
     access.user_id()?;
     Ok(ok(household_service::list_invitations(&pool, &access.caller).await?).into_response())
 }
@@ -207,8 +230,14 @@ pub async fn invite(
     Json(body): Json<InviteBody>,
 ) -> Result<Response, AppError> {
     access.user_id()?;
-    let invited =
-        household_service::invite(&pool, &auth_state.hmac_key, &access.caller, &body.name, &body.email).await?;
+    let invited = household_service::invite(
+        &pool,
+        &auth_state.hmac_key,
+        &access.caller,
+        &body.name,
+        &body.email,
+    )
+    .await?;
     audit_service::record(
         &pool,
         AuditEvent::MemberInvited,
@@ -221,11 +250,24 @@ pub async fn invite(
         }),
     )
     .await;
-    let join_url = format!("{}/join?code={}", origin.0.trim_end_matches('/'), invited.code);
-    Ok(created(InvitedOutput { invitation: invited.invitation, join_url }).into_response())
+    let join_url = format!(
+        "{}/join?code={}",
+        origin.0.trim_end_matches('/'),
+        invited.code
+    );
+    Ok(created(InvitedOutput {
+        invitation: invited.invitation,
+        join_url,
+    })
+    .into_response())
 }
 
-async fn record_invitation(pool: &PgPool, access: &Access, event: AuditEvent, inv: &InvitationView) {
+async fn record_invitation(
+    pool: &PgPool,
+    access: &Access,
+    event: AuditEvent,
+    inv: &InvitationView,
+) {
     audit_service::record(
         pool,
         event,
@@ -263,8 +305,15 @@ pub async fn approve(
     Json(body): Json<ApproveBody>,
 ) -> Result<Response, AppError> {
     access.user_id()?;
-    let member =
-        household_service::approve(&pool, access.graph.as_ref(), &passkeys, &access.caller, id, body.step_up).await?;
+    let member = household_service::approve(
+        &pool,
+        access.graph.as_ref(),
+        &passkeys,
+        &access.caller,
+        id,
+        body.step_up,
+    )
+    .await?;
     audit_service::record(
         &pool,
         AuditEvent::MemberApproved,

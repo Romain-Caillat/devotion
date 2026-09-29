@@ -80,7 +80,11 @@ pub(crate) async fn find_active_by_hash(
 /// the link was never used, or not for `idle_secs`. The previous value
 /// is read under the row lock, so concurrent first requests of one
 /// visit report it once.
-pub(crate) async fn touch_last_used(pool: &PgPool, id: Uuid, idle_secs: i64) -> Result<bool, AppError> {
+pub(crate) async fn touch_last_used(
+    pool: &PgPool,
+    id: Uuid,
+    idle_secs: i64,
+) -> Result<bool, AppError> {
     let row: Option<(bool,)> = sqlx::query_as(
         r#"
         WITH prev AS (SELECT last_used_at FROM share_tokens WHERE id = $1 FOR UPDATE)
@@ -122,10 +126,7 @@ pub(crate) async fn list_by_object(
 /// Find a single share token by id (revoked or not) — used by
 /// `revoke` to validate the token exists + resolve its `object_id`
 /// for the caller's role check.
-pub(crate) async fn find_by_id(
-    pool: &PgPool,
-    id: Uuid,
-) -> Result<Option<ShareTokenRow>, AppError> {
+pub(crate) async fn find_by_id(pool: &PgPool, id: Uuid) -> Result<Option<ShareTokenRow>, AppError> {
     let row: Option<ShareTokenRow> = sqlx::query_as::<_, RowTuple>(
         "SELECT id, object_id, scoped_blocks, expires_at, last_used_at, created_at \
          FROM share_tokens WHERE id = $1",
@@ -141,12 +142,13 @@ pub(crate) async fn find_by_id(
 /// Revoke a token by id. Returns the affected-row count (0 when the
 /// token was already revoked — the idempotent-revoke discriminator).
 pub(crate) async fn revoke_by_id(pool: &PgPool, id: Uuid) -> Result<u64, AppError> {
-    let result =
-        sqlx::query("UPDATE share_tokens SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL")
-            .bind(id)
-            .execute(pool)
-            .await
-            .map_err(|e| AppError::InternalError(format!("revoke_by_id share_tokens: {e}")))?;
+    let result = sqlx::query(
+        "UPDATE share_tokens SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .map_err(|e| AppError::InternalError(format!("revoke_by_id share_tokens: {e}")))?;
     Ok(result.rows_affected())
 }
 
@@ -157,13 +159,12 @@ pub(crate) async fn delete_by_object_or_scope(
     pool: &PgPool,
     object_id: Uuid,
 ) -> Result<u64, AppError> {
-    let result = sqlx::query(
-        "DELETE FROM share_tokens WHERE object_id = $1 OR $1 = ANY(scoped_blocks)",
-    )
-    .bind(object_id)
-    .execute(pool)
-    .await
-    .map_err(|e| AppError::InternalError(format!("delete_by_object_or_scope: {e}")))?;
+    let result =
+        sqlx::query("DELETE FROM share_tokens WHERE object_id = $1 OR $1 = ANY(scoped_blocks)")
+            .bind(object_id)
+            .execute(pool)
+            .await
+            .map_err(|e| AppError::InternalError(format!("delete_by_object_or_scope: {e}")))?;
     Ok(result.rows_affected())
 }
 

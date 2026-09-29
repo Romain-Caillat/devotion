@@ -32,7 +32,12 @@ async fn setup_pool() -> Option<PgPool> {
 }
 
 async fn fresh_user(pool: &PgPool) -> Uuid {
-    create_user(pool, &format!("share-test-{}@example.test", Uuid::new_v4()), false).await
+    create_user(
+        pool,
+        &format!("share-test-{}@example.test", Uuid::new_v4()),
+        false,
+    )
+    .await
 }
 
 async fn insert_block(pool: &PgPool, kind: &str, parent_id: Option<Uuid>) -> Uuid {
@@ -79,7 +84,9 @@ async fn graph_with_role(
 
 #[tokio::test]
 async fn mint_as_owner_succeeds_returns_raw_token_once() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Owner).await;
@@ -92,7 +99,9 @@ async fn mint_as_owner_succeeds_returns_raw_token_once() {
 
 #[tokio::test]
 async fn mint_as_admin_succeeds() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Admin).await;
@@ -102,19 +111,25 @@ async fn mint_as_admin_succeeds() {
 
 #[tokio::test]
 async fn mint_as_editor_returns_403_insufficient_role_to_share() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Editor).await;
     let err = share_token_service::mint(&pool, TEST_KEY, &graph, user, block, vec![], 3600)
         .await
         .unwrap_err();
-    assert!(matches!(err, devotion_back::error::AppError::Forbidden(ref c) if c == "INSUFFICIENT_ROLE_TO_SHARE"));
+    assert!(
+        matches!(err, devotion_back::error::AppError::Forbidden(ref c) if c == "INSUFFICIENT_ROLE_TO_SHARE")
+    );
 }
 
 #[tokio::test]
 async fn mint_caller_no_view_returns_404() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     // Graph knows the block but the user has NO tuple.
@@ -128,7 +143,9 @@ async fn mint_caller_no_view_returns_404() {
 
 #[tokio::test]
 async fn mint_scope_escaping_anchor_returns_400() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let anchor = insert_block(&pool, "page", None).await;
     let unrelated = insert_block(&pool, "page", None).await;
@@ -137,12 +154,16 @@ async fn mint_scope_escaping_anchor_returns_400() {
         share_token_service::mint(&pool, TEST_KEY, &graph, user, anchor, vec![unrelated], 3600)
             .await
             .unwrap_err();
-    assert!(matches!(err, devotion_back::error::AppError::ValidationError(ref m) if m.starts_with("Share scope escapes anchor")));
+    assert!(
+        matches!(err, devotion_back::error::AppError::ValidationError(ref m) if m.starts_with("Share scope escapes anchor"))
+    );
 }
 
 #[tokio::test]
 async fn mint_scope_descendant_of_anchor_succeeds() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let anchor = insert_block(&pool, "collection", None).await;
     let child = insert_block(&pool, "page", Some(anchor)).await;
@@ -155,7 +176,9 @@ async fn mint_scope_descendant_of_anchor_succeeds() {
 
 #[tokio::test]
 async fn mint_empty_scope_defaults_to_anchor() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Owner).await;
@@ -173,52 +196,59 @@ async fn mint_empty_scope_defaults_to_anchor() {
 
 #[tokio::test]
 async fn mint_ttl_below_min_returns_400() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Owner).await;
     let err = share_token_service::mint(&pool, TEST_KEY, &graph, user, block, vec![], 60)
         .await
         .unwrap_err();
-    assert!(matches!(err, devotion_back::error::AppError::ValidationError(ref m) if m.starts_with("Share TTL out of range")));
+    assert!(
+        matches!(err, devotion_back::error::AppError::ValidationError(ref m) if m.starts_with("Share TTL out of range"))
+    );
 }
 
 #[tokio::test]
 async fn mint_ttl_above_max_returns_400() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Owner).await;
-    let err =
-        share_token_service::mint(&pool, TEST_KEY, &graph, user, block, vec![], 99_999_999)
-            .await
-            .unwrap_err();
-    assert!(matches!(err, devotion_back::error::AppError::ValidationError(ref m) if m.starts_with("Share TTL out of range")));
+    let err = share_token_service::mint(&pool, TEST_KEY, &graph, user, block, vec![], 99_999_999)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, devotion_back::error::AppError::ValidationError(ref m) if m.starts_with("Share TTL out of range"))
+    );
 }
 
 #[tokio::test]
 async fn mint_persists_only_hash_not_raw_token() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Owner).await;
     let out = share_token_service::mint(&pool, TEST_KEY, &graph, user, block, vec![], 3600)
         .await
         .expect("mint");
-    let (hash,): (String,) =
-        sqlx::query_as("SELECT token_hash FROM share_tokens WHERE id = $1")
-            .bind(out.id)
-            .fetch_one(&pool)
-            .await
-            .expect("select token_hash");
+    let (hash,): (String,) = sqlx::query_as("SELECT token_hash FROM share_tokens WHERE id = $1")
+        .bind(out.id)
+        .fetch_one(&pool)
+        .await
+        .expect("select token_hash");
     assert_ne!(hash, out.raw_token, "hash must differ from the raw token");
     // No row anywhere holds the raw token verbatim.
-    let (n,): (i64,) =
-        sqlx::query_as("SELECT COUNT(*) FROM share_tokens WHERE token_hash = $1")
-            .bind(&out.raw_token)
-            .fetch_one(&pool)
-            .await
-            .expect("count");
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM share_tokens WHERE token_hash = $1")
+        .bind(&out.raw_token)
+        .fetch_one(&pool)
+        .await
+        .expect("count");
     assert_eq!(n, 0, "raw token must never appear in token_hash column");
 }
 
@@ -228,7 +258,9 @@ async fn mint_persists_only_hash_not_raw_token() {
 
 #[tokio::test]
 async fn validate_valid_token_returns_guest_context() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Owner).await;
@@ -245,7 +277,9 @@ async fn validate_valid_token_returns_guest_context() {
 
 #[tokio::test]
 async fn validate_unknown_token_returns_none() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let ctx = share_token_service::validate(&pool, TEST_KEY, "totally-not-a-real-token")
         .await
         .expect("validate");
@@ -254,7 +288,9 @@ async fn validate_unknown_token_returns_none() {
 
 #[tokio::test]
 async fn validate_expired_token_returns_none() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Owner).await;
@@ -275,7 +311,9 @@ async fn validate_expired_token_returns_none() {
 
 #[tokio::test]
 async fn validate_revoked_token_returns_none() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Owner).await;
@@ -293,7 +331,9 @@ async fn validate_revoked_token_returns_none() {
 
 #[tokio::test]
 async fn validate_touches_last_used_at() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Owner).await;
@@ -316,7 +356,9 @@ async fn validate_touches_last_used_at() {
 
 #[tokio::test]
 async fn list_by_object_as_admin_returns_active_links() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Owner).await;
@@ -332,7 +374,9 @@ async fn list_by_object_as_admin_returns_active_links() {
 
 #[tokio::test]
 async fn list_by_object_excludes_revoked() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Owner).await;
@@ -350,31 +394,43 @@ async fn list_by_object_excludes_revoked() {
 
 #[tokio::test]
 async fn list_by_object_as_editor_returns_403() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Editor).await;
     let err = share_token_service::list_by_object(&pool, &graph, user, block)
         .await
         .unwrap_err();
-    assert!(matches!(err, devotion_back::error::AppError::Forbidden(ref c) if c == "INSUFFICIENT_ROLE_TO_SHARE"));
+    assert!(
+        matches!(err, devotion_back::error::AppError::Forbidden(ref c) if c == "INSUFFICIENT_ROLE_TO_SHARE")
+    );
 }
 
 #[tokio::test]
 async fn revoke_as_admin_succeeds() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Admin).await;
     let out = share_token_service::mint(&pool, TEST_KEY, &graph, user, block, vec![], 3600)
         .await
         .expect("mint");
-    assert!(share_token_service::revoke(&pool, &graph, user, out.id).await.is_ok());
+    assert!(
+        share_token_service::revoke(&pool, &graph, user, out.id)
+            .await
+            .is_ok()
+    );
 }
 
 #[tokio::test]
 async fn revoke_unknown_token_returns_404() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Owner).await;
@@ -386,33 +442,47 @@ async fn revoke_unknown_token_returns_404() {
 
 #[tokio::test]
 async fn revoke_already_revoked_is_idempotent() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Owner).await;
     let out = share_token_service::mint(&pool, TEST_KEY, &graph, user, block, vec![], 3600)
         .await
         .expect("mint");
-    share_token_service::revoke(&pool, &graph, user, out.id).await.expect("first revoke");
+    share_token_service::revoke(&pool, &graph, user, out.id)
+        .await
+        .expect("first revoke");
     // Second revoke is still Ok (idempotent).
-    assert!(share_token_service::revoke(&pool, &graph, user, out.id).await.is_ok());
+    assert!(
+        share_token_service::revoke(&pool, &graph, user, out.id)
+            .await
+            .is_ok()
+    );
 }
 
 #[tokio::test]
 async fn revoke_as_editor_returns_403() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let owner = fresh_user(&pool).await;
     let editor = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, owner, Relation::Owner).await;
-    graph.add_tuple(block, user_tuple(Relation::Editor, editor)).await;
+    graph
+        .add_tuple(block, user_tuple(Relation::Editor, editor))
+        .await;
     let out = share_token_service::mint(&pool, TEST_KEY, &graph, owner, block, vec![], 3600)
         .await
         .expect("mint");
     let err = share_token_service::revoke(&pool, &graph, editor, out.id)
         .await
         .unwrap_err();
-    assert!(matches!(err, devotion_back::error::AppError::Forbidden(ref c) if c == "INSUFFICIENT_ROLE_TO_REVOKE_SHARE"));
+    assert!(
+        matches!(err, devotion_back::error::AppError::Forbidden(ref c) if c == "INSUFFICIENT_ROLE_TO_REVOKE_SHARE")
+    );
 }
 
 // =====================================================================
@@ -486,7 +556,11 @@ async fn ensure_can_read_guest_in_scope_ok() {
     let block = Uuid::new_v4();
     g.add_block(block, None).await;
     let guest = guest_identity(Uuid::new_v4(), vec![block], 3600);
-    assert!(permission_service::ensure_can_read(&g, &guest, block).await.is_ok());
+    assert!(
+        permission_service::ensure_can_read(&g, &guest, block)
+            .await
+            .is_ok()
+    );
 }
 
 #[tokio::test]
@@ -534,7 +608,9 @@ async fn ensure_can_write_guest_always_404() {
 
 #[tokio::test]
 async fn caller_identity_for_valid_share_token_is_guest() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = graph_with_role(block, None, user, Relation::Owner).await;
@@ -552,16 +628,16 @@ async fn caller_identity_for_valid_share_token_is_guest() {
 
 #[tokio::test]
 async fn caller_identity_for_unknown_share_token_is_none() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let identity = auth::caller_identity_for_share_token(&pool, TEST_KEY, "nope")
         .await
         .expect("resolve");
     assert!(identity.is_none());
 }
 
-async fn whoami(
-    caller: Option<axum::Extension<CallerIdentity>>,
-) -> axum::Json<serde_json::Value> {
+async fn whoami(caller: Option<axum::Extension<CallerIdentity>>) -> axum::Json<serde_json::Value> {
     match caller {
         Some(axum::Extension(c)) => axum::Json(serde_json::json!({
             "subject_id": c.subject_id,
@@ -597,7 +673,9 @@ async fn mint_for_router(pool: &PgPool) -> (Uuid, String) {
 
 #[tokio::test]
 async fn middleware_valid_share_token_query_param_injects_guest_identity() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let (_id, raw) = mint_for_router(&pool).await;
     let app = guest_router(pool);
     let res = app
@@ -616,7 +694,9 @@ async fn middleware_valid_share_token_query_param_injects_guest_identity() {
 
 #[tokio::test]
 async fn middleware_valid_share_token_header_injects_guest_identity() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let (_id, raw) = mint_for_router(&pool).await;
     let app = guest_router(pool);
     let res = app
@@ -636,7 +716,9 @@ async fn middleware_valid_share_token_header_injects_guest_identity() {
 
 #[tokio::test]
 async fn middleware_invalid_share_token_returns_401() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let app = guest_router(pool);
     let res = app
         .oneshot(
@@ -652,10 +734,17 @@ async fn middleware_invalid_share_token_returns_401() {
 
 #[tokio::test]
 async fn middleware_no_token_is_refused() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let app = guest_router(pool);
     let res = app
-        .oneshot(Request::builder().uri("/api/whoami").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/api/whoami")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
@@ -663,7 +752,9 @@ async fn middleware_no_token_is_refused() {
 
 #[tokio::test]
 async fn middleware_bearer_user_takes_precedence_over_share_token() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     // Real user + session → access token.
     let uid = fresh_user(&pool).await;
     let login = session(&pool, TEST_KEY, uid).await;
@@ -674,7 +765,10 @@ async fn middleware_bearer_user_takes_precedence_over_share_token() {
         .oneshot(
             Request::builder()
                 .uri(format!("/api/whoami?st={raw}"))
-                .header(header::AUTHORIZATION, format!("Bearer {}", login.access_token))
+                .header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", login.access_token),
+                )
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -682,21 +776,29 @@ async fn middleware_bearer_user_takes_precedence_over_share_token() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     let json = read_json(res).await;
-    assert_eq!(json["subject_type"], "User", "Bearer user wins over share token");
+    assert_eq!(
+        json["subject_type"], "User",
+        "Bearer user wins over share token"
+    );
 }
 
 // =====================================================================
 // AC6 — GraphQL guest gating
 // =====================================================================
 
-fn build_test_schema(pool: PgPool, graph: std::sync::Arc<PermissionGraph>) -> devotion_back::api::graphql::DevotionSchema {
+fn build_test_schema(
+    pool: PgPool,
+    graph: std::sync::Arc<PermissionGraph>,
+) -> devotion_back::api::graphql::DevotionSchema {
     let (event_sender, _rx) = tokio::sync::broadcast::channel(16);
     devotion_back::api::graphql::build_schema(pool, event_sender, graph)
 }
 
 #[tokio::test]
 async fn gql_share_token_context_returns_anchor_for_guest() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let user = fresh_user(&pool).await;
     let block = insert_block(&pool, "page", None).await;
     let graph = std::sync::Arc::new(graph_with_role(block, None, user, Relation::Owner).await);
@@ -708,8 +810,10 @@ async fn gql_share_token_context_returns_anchor_for_guest() {
         .expect("resolve")
         .expect("some");
     let schema = build_test_schema(pool, graph);
-    let req = async_graphql::Request::new("query { shareTokenContext { objectId blockType scopedBlocks } }")
-        .data(guest);
+    let req = async_graphql::Request::new(
+        "query { shareTokenContext { objectId blockType scopedBlocks } }",
+    )
+    .data(guest);
     let res = schema.execute(req).await;
     assert!(res.errors.is_empty(), "errors: {:?}", res.errors);
     let data = res.data.into_json().unwrap();
@@ -719,7 +823,9 @@ async fn gql_share_token_context_returns_anchor_for_guest() {
 
 #[tokio::test]
 async fn gql_share_token_context_non_guest_errors() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let graph = std::sync::Arc::new(PermissionGraph::empty());
     let schema = build_test_schema(pool, graph);
     // No caller in the context → require_caller errors.
@@ -730,14 +836,17 @@ async fn gql_share_token_context_non_guest_errors() {
 
 #[tokio::test]
 async fn gql_block_guest_in_scope_returns_block() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let block = insert_block(&pool, "page", None).await;
     let graph = std::sync::Arc::new(PermissionGraph::empty());
     graph.add_block(block, None).await;
     let guest = guest_identity(Uuid::new_v4(), vec![block], 3600);
     let schema = build_test_schema(pool, graph);
-    let req = async_graphql::Request::new(format!("query {{ block(id: \"{block}\") {{ id type }} }}"))
-        .data(guest);
+    let req =
+        async_graphql::Request::new(format!("query {{ block(id: \"{block}\") {{ id type }} }}"))
+            .data(guest);
     let res = schema.execute(req).await;
     assert!(res.errors.is_empty(), "errors: {:?}", res.errors);
     let data = res.data.into_json().unwrap();
@@ -746,7 +855,9 @@ async fn gql_block_guest_in_scope_returns_block() {
 
 #[tokio::test]
 async fn gql_block_guest_out_of_scope_returns_not_found() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let in_scope = insert_block(&pool, "page", None).await;
     let out_scope = insert_block(&pool, "page", None).await;
     let graph = std::sync::Arc::new(PermissionGraph::empty());
@@ -758,12 +869,17 @@ async fn gql_block_guest_out_of_scope_returns_not_found() {
         async_graphql::Request::new(format!("query {{ block(id: \"{out_scope}\") {{ id }} }}"))
             .data(guest);
     let res = schema.execute(req).await;
-    assert!(!res.errors.is_empty(), "out-of-scope block must 404 for guest");
+    assert!(
+        !res.errors.is_empty(),
+        "out-of-scope block must 404 for guest"
+    );
 }
 
 #[tokio::test]
 async fn gql_blocks_by_ids_guest_filters_out_of_scope() {
-    let Some(pool) = setup_pool().await else { return };
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
     let in_scope = insert_block(&pool, "page", None).await;
     let out_scope = insert_block(&pool, "page", None).await;
     let graph = std::sync::Arc::new(PermissionGraph::empty());

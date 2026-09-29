@@ -6,9 +6,9 @@
 //! token. Object-level rules (role on the block, group management)
 //! live in `permission_service`.
 
+use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::Json;
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -19,7 +19,7 @@ use crate::error::AppError;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::CallerIdentity;
 use crate::services::permission_service::{
-    self, PermissionRow, PermissionSubjectType, Relation, HOUSEHOLD_GROUP_NAME,
+    self, HOUSEHOLD_GROUP_NAME, PermissionRow, PermissionSubjectType, Relation,
 };
 
 use super::access::Access;
@@ -53,9 +53,10 @@ pub async fn grant(
     let relation = Relation::from_wire_str(&body.relation).ok_or_else(|| {
         AppError::ValidationError(format!("Invalid relation '{}'", body.relation))
     })?;
-    let subject_type = PermissionSubjectType::from_wire_str(&body.subject_type).ok_or_else(|| {
-        AppError::ValidationError(format!("Invalid subjectType '{}'", body.subject_type))
-    })?;
+    let subject_type =
+        PermissionSubjectType::from_wire_str(&body.subject_type).ok_or_else(|| {
+            AppError::ValidationError(format!("Invalid subjectType '{}'", body.subject_type))
+        })?;
 
     crate::services::linked_view_service::refuse_as_share_target(&pool, body.object_id).await?;
     let tuple_id = permission_service::grant(
@@ -82,8 +83,7 @@ pub async fn revoke(
     Path(tuple_id): Path<Uuid>,
 ) -> Result<Response, AppError> {
     let caller_id = access.user_id()?;
-    let _outcome =
-        permission_service::revoke(&pool, &access.graph, caller_id, tuple_id).await?;
+    let _outcome = permission_service::revoke(&pool, &access.graph, caller_id, tuple_id).await?;
     Ok((StatusCode::NO_CONTENT, ()).into_response())
 }
 
@@ -99,8 +99,7 @@ pub async fn list_by_object(
     let caller_id = access.user_id()?;
     crate::services::linked_view_service::refuse_as_share_target(&pool, object_id).await?;
     let rows: Vec<PermissionRow> =
-        permission_service::list_by_object(&pool, &access.graph, caller_id, object_id)
-            .await?;
+        permission_service::list_by_object(&pool, &access.graph, caller_id, object_id).await?;
     Ok(ok(rows).into_response())
 }
 
@@ -149,9 +148,12 @@ pub async fn list_household_members(
     access: Access,
 ) -> Result<Response, AppError> {
     let caller_id = access.user_id()?;
-    let group_id =
-        permission_service::get_or_create_household_group(&pool, &access.graph, HOUSEHOLD_GROUP_NAME)
-            .await?;
+    let group_id = permission_service::get_or_create_household_group(
+        &pool,
+        &access.graph,
+        HOUSEHOLD_GROUP_NAME,
+    )
+    .await?;
     let rows = permission_service::list_household_members(&pool, caller_id, group_id).await?;
     let out: Vec<MemberRow> = rows
         .into_iter()
@@ -177,11 +179,23 @@ pub async fn add_member(
     Json(body): Json<AddMemberBody>,
 ) -> Result<Response, AppError> {
     let caller_id = access.user_id()?;
-    let inserted =
-        permission_service::add_household_member(&pool, &access.graph, caller_id, group_id, body.user_id)
-            .await?;
+    let inserted = permission_service::add_household_member(
+        &pool,
+        &access.graph,
+        caller_id,
+        group_id,
+        body.user_id,
+    )
+    .await?;
     if inserted {
-        record_membership(&pool, &access.caller, AuditEvent::GroupMemberAdded, group_id, body.user_id).await;
+        record_membership(
+            &pool,
+            &access.caller,
+            AuditEvent::GroupMemberAdded,
+            group_id,
+            body.user_id,
+        )
+        .await;
     }
     Ok((
         StatusCode::CREATED,
@@ -200,13 +214,25 @@ pub async fn remove_member(
     Path((group_id, user_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Response, AppError> {
     let caller_id = access.user_id()?;
-    let removed =
-        permission_service::remove_household_member(&pool, &access.graph, caller_id, group_id, user_id)
-            .await?;
+    let removed = permission_service::remove_household_member(
+        &pool,
+        &access.graph,
+        caller_id,
+        group_id,
+        user_id,
+    )
+    .await?;
     if !removed {
         return Err(AppError::NotFound("Group membership not found".into()));
     }
-    record_membership(&pool, &access.caller, AuditEvent::GroupMemberRemoved, group_id, user_id).await;
+    record_membership(
+        &pool,
+        &access.caller,
+        AuditEvent::GroupMemberRemoved,
+        group_id,
+        user_id,
+    )
+    .await;
     Ok((StatusCode::NO_CONTENT, ()).into_response())
 }
 
@@ -219,8 +245,14 @@ async fn record_membership(
     group_id: Uuid,
     user_id: Uuid,
 ) {
-    let member = crate::db::permissions::find_user_email_by_id(pool, user_id).await.ok().flatten();
-    let group = crate::db::permissions::find_group_name_by_id(pool, group_id).await.ok().flatten();
+    let member = crate::db::permissions::find_user_email_by_id(pool, user_id)
+        .await
+        .ok()
+        .flatten();
+    let group = crate::db::permissions::find_group_name_by_id(pool, group_id)
+        .await
+        .ok()
+        .flatten();
     audit_service::record(
         pool,
         event,
@@ -242,10 +274,7 @@ struct UserRow {
     email: String,
 }
 
-pub async fn list_users(
-    State(pool): State<PgPool>,
-    access: Access,
-) -> Result<Response, AppError> {
+pub async fn list_users(State(pool): State<PgPool>, access: Access) -> Result<Response, AppError> {
     access.user_id()?;
     let rows = crate::db::permissions::list_users(&pool).await?;
     let out: Vec<UserRow> = rows

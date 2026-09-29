@@ -74,11 +74,22 @@ pub async fn receive(
             .bytes()
             .await
             .map_err(|e| AppError::bad_request_hidden("Failed to read upload body", e))?;
-        let got = document_service::receive(&pool, &engine, &access.graph, &access.caller, &filename, &bytes).await?;
+        let got = document_service::receive(
+            &pool,
+            &engine,
+            &access.graph,
+            &access.caller,
+            &filename,
+            &bytes,
+        )
+        .await?;
         let exp = file_url_service::expiry_from_now();
         return Ok(created(ReceivedBody {
             capture_id: got.capture_id,
-            file: ReceivedFile { signed_url: file_url_service::signed_url(&auth.hmac_key, got.file.id, exp), row: got.file },
+            file: ReceivedFile {
+                signed_url: file_url_service::signed_url(&auth.hmac_key, got.file.id, exp),
+                row: got.file,
+            },
             model: got.model,
         }));
     }
@@ -93,12 +104,19 @@ pub async fn read(
 ) -> Result<impl IntoResponse, AppError> {
     access.user_id()?;
     // The client going away drops this future and the model call with it.
-    let mut outcome =
-        document_service::read(&pool, &engine, &access.graph, &access.caller, capture_id, CancellationToken::new())
-            .await?;
+    let mut outcome = document_service::read(
+        &pool,
+        &engine,
+        &access.graph,
+        &access.caller,
+        capture_id,
+        CancellationToken::new(),
+    )
+    .await?;
     if let Some(entry) = outcome.entry.take() {
         let entry = access.hide_one(&pool, entry).await?;
-        outcome.entry = Some(compute_service::with_computed_values(&pool, &access.viewer(), entry).await?);
+        outcome.entry =
+            Some(compute_service::with_computed_values(&pool, &access.viewer(), entry).await?);
     }
     Ok(ok(outcome))
 }
@@ -145,5 +163,9 @@ pub async fn confirm(
     .await?;
     let entry = access.hide_one(&pool, entry).await?;
     let entry = compute_service::with_computed_values(&pool, &access.viewer(), entry).await?;
-    Ok(if fresh { created(entry).into_response() } else { ok(entry).into_response() })
+    Ok(if fresh {
+        created(entry).into_response()
+    } else {
+        ok(entry).into_response()
+    })
 }

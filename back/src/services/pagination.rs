@@ -86,8 +86,15 @@ pub fn page_of<T, K: Serialize>(mut rows: Vec<T>, limit: i64, key_of: impl Fn(&T
     let limit = limit.max(0) as usize;
     let more = rows.len() > limit;
     rows.truncate(limit);
-    let next_cursor = if more { rows.last().map(|r| encode_cursor(&key_of(r))) } else { None };
-    Page { items: rows, next_cursor }
+    let next_cursor = if more {
+        rows.last().map(|r| encode_cursor(&key_of(r)))
+    } else {
+        None
+    };
+    Page {
+        items: rows,
+        next_cursor,
+    }
 }
 
 /// Fill one page of rows the caller may read, when readability is only
@@ -147,7 +154,13 @@ mod tests {
     fn float_bits_survive_the_cursor_exactly() {
         // Neighbouring floats, and the non-finite ones JSON cannot carry
         // as numbers: the tree cursor keeps the bit pattern.
-        for x in [1.4999999999999998_f64, 0.1 + 0.2, f64::NAN, f64::INFINITY, -0.0] {
+        for x in [
+            1.4999999999999998_f64,
+            0.1 + 0.2,
+            f64::NAN,
+            f64::INFINITY,
+            -0.0,
+        ] {
             for bits in [x.to_bits(), x.to_bits().wrapping_add(1)] {
                 let key = (false, bits, uuid::Uuid::from_u128(1));
                 let back: (bool, u64, uuid::Uuid) = decode_cursor(&encode_cursor(&key)).unwrap();
@@ -160,7 +173,10 @@ mod tests {
     fn limit_outside_bounds_is_refused() {
         assert!(Pagination::<i64>::parse(None, Some(0)).is_err());
         assert!(Pagination::<i64>::parse(None, Some(MAX_LIMIT + 1)).is_err());
-        assert_eq!(Pagination::<i64>::parse(None, None).unwrap().limit, DEFAULT_LIMIT);
+        assert_eq!(
+            Pagination::<i64>::parse(None, None).unwrap().limit,
+            DEFAULT_LIMIT
+        );
     }
 
     #[tokio::test]
@@ -172,11 +188,21 @@ mod tests {
             Ok::<_, AppError>((start + 1..=20).take(n as usize).collect::<Vec<i64>>())
         };
         let keep = |rows: Vec<i64>| async move {
-            rows.into_iter().filter(|r| r % 5 == 0).collect::<Vec<i64>>()
+            rows.into_iter()
+                .filter(|r| r % 5 == 0)
+                .collect::<Vec<i64>>()
         };
-        let first = fill_visible(&Pagination { after: None, limit: 2 }, fetch, keep, |r| *r)
-            .await
-            .unwrap();
+        let first = fill_visible(
+            &Pagination {
+                after: None,
+                limit: 2,
+            },
+            fetch,
+            keep,
+            |r| *r,
+        )
+        .await
+        .unwrap();
         assert_eq!(first.items, vec![5, 10]);
         let cursor = first.next_cursor.expect("a next page");
         let second = fill_visible(

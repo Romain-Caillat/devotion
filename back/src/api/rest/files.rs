@@ -92,7 +92,9 @@ pub async fn block_file_urls(
     access.linked_view_gate(&pool, block_id).await?;
     access.read(block_id).await?;
     let with_encrypted = protected_value::caller_holds_keys(&access.caller);
-    let urls = file_url_service::signed_urls_for_block(&pool, &auth.hmac_key, block_id, with_encrypted).await?;
+    let urls =
+        file_url_service::signed_urls_for_block(&pool, &auth.hmac_key, block_id, with_encrypted)
+            .await?;
     Ok(ok(urls))
 }
 
@@ -139,7 +141,10 @@ pub async fn get_file(
             (header::X_FRAME_OPTIONS, "DENY".to_string()),
             // The address itself expires: never cache past it, never in
             // a shared cache.
-            (header::CACHE_CONTROL, format!("private, max-age={}", (exp - now).max(0))),
+            (
+                header::CACHE_CONTROL,
+                format!("private, max-age={}", (exp - now).max(0)),
+            ),
         ],
         bytes,
     ))
@@ -176,4 +181,3 @@ fn percent_encode_for_header(name: &str) -> String {
     }
     out
 }
-

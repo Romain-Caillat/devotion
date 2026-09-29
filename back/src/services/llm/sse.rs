@@ -55,7 +55,10 @@ impl SseDecoder {
     fn line(&mut self, line: &str, out: &mut Vec<SseEvent>) {
         if line.is_empty() {
             if !self.data.is_empty() {
-                out.push(SseEvent { event: self.event.take(), data: self.data.join("\n") });
+                out.push(SseEvent {
+                    event: self.event.take(),
+                    data: self.data.join("\n"),
+                });
                 self.data.clear();
             }
             self.event = None;
@@ -87,7 +90,19 @@ mod tests {
         // "é" split between two chunks.
         assert!(d.feed(b":\"\xc3").unwrap().is_empty());
         let out = d.feed(b"\xa9\"}\r\n\r\n: comment\ndata: x\n").unwrap();
-        assert_eq!(out, vec![SseEvent { event: Some("ping".into()), data: "{\"a\":\"é\"}".into() }]);
-        assert_eq!(d.finish(), vec![SseEvent { event: None, data: "x".into() }]);
+        assert_eq!(
+            out,
+            vec![SseEvent {
+                event: Some("ping".into()),
+                data: "{\"a\":\"é\"}".into()
+            }]
+        );
+        assert_eq!(
+            d.finish(),
+            vec![SseEvent {
+                event: None,
+                data: "x".into()
+            }]
+        );
     }
 }

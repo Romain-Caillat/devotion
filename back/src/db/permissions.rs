@@ -71,11 +71,10 @@ pub(crate) async fn list_all_tuples(pool: &PgPool) -> Result<Vec<TupleRow>, AppE
 
 /// Read every (group_id, user_id) pair. Used by the graph builder.
 pub async fn list_group_memberships(pool: &PgPool) -> Result<Vec<(Uuid, Uuid)>, AppError> {
-    let rows: Vec<(Uuid, Uuid)> =
-        sqlx::query_as("SELECT group_id, user_id FROM group_members")
-            .fetch_all(pool)
-            .await
-            .map_err(|e| AppError::InternalError(format!("list_group_memberships: {e}")))?;
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as("SELECT group_id, user_id FROM group_members")
+        .fetch_all(pool)
+        .await
+        .map_err(|e| AppError::InternalError(format!("list_group_memberships: {e}")))?;
     Ok(rows)
 }
 
@@ -202,7 +201,9 @@ pub(crate) async fn list_tuples_by_grantor_and_objects_in_tx(
     .bind(&subtree_vec)
     .fetch_all(&mut **tx)
     .await
-    .map_err(|e| AppError::InternalError(format!("list_tuples_by_grantor_and_objects_in_tx: {e}")))?;
+    .map_err(|e| {
+        AppError::InternalError(format!("list_tuples_by_grantor_and_objects_in_tx: {e}"))
+    })?;
     Ok(rows
         .into_iter()
         .map(
@@ -333,7 +334,9 @@ pub(crate) async fn find_or_create_group_by_name(
         .bind(name)
         .fetch_one(pool)
         .await
-        .map_err(|e| AppError::InternalError(format!("find_or_create_group_by_name reselect: {e}")))?;
+        .map_err(|e| {
+            AppError::InternalError(format!("find_or_create_group_by_name reselect: {e}"))
+        })?;
     Ok(id)
 }
 
@@ -379,13 +382,12 @@ pub(crate) async fn delete_group_member(
     group_id: Uuid,
     user_id: Uuid,
 ) -> Result<bool, AppError> {
-    let result =
-        sqlx::query("DELETE FROM group_members WHERE group_id = $1 AND user_id = $2")
-            .bind(group_id)
-            .bind(user_id)
-            .execute(pool)
-            .await
-            .map_err(|e| AppError::InternalError(format!("delete_group_member: {e}")))?;
+    let result = sqlx::query("DELETE FROM group_members WHERE group_id = $1 AND user_id = $2")
+        .bind(group_id)
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .map_err(|e| AppError::InternalError(format!("delete_group_member: {e}")))?;
     Ok(result.rows_affected() > 0)
 }
 

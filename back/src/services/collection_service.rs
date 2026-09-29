@@ -1,11 +1,11 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
 use crate::services::history_service;
-use crate::services::protected_value;
 use crate::services::permission_service::{self, PermissionGraph};
+use crate::services::protected_value;
+use crate::services::{block_service, compute_service};
 use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
-use crate::services::{block_service, compute_service};
 use devotion_shared::models::property::{
     Aggregate, BehavioralTag, Decorator, Property, PropertyType, RollupConfig, SelectOption,
     SemanticTag,
@@ -119,7 +119,8 @@ pub async fn create_database(
 /// `add_property` calls on the same collection serialize naturally — the
 /// second blocks until the first commits, then runs its validation against
 /// the post-update schema.
-#[allow(clippy::too_many_arguments)] // 2.2 tags + 2.5 options + 2.10 target_collection_id grew the signature; refactor into AddPropertyInput would be churn
+#[allow(clippy::too_many_arguments)]
+// 2.2 tags + 2.5 options + 2.10 target_collection_id grew the signature; refactor into AddPropertyInput would be churn
 #[allow(dead_code)] // the HTTP route calls `add_property_as`; tests and internal callers use this
 pub async fn add_property(
     pool: &PgPool,
@@ -196,10 +197,12 @@ pub async fn add_property_as(
     // amount, a place) is tagged for cross-database search when its
     // creator set no tag (`semantic_index_service::auto_tags`).
     if new_property.semantic_tags.is_empty() {
-        new_property.semantic_tags = crate::services::semantic_index_service::auto_tags(&new_property);
+        new_property.semantic_tags =
+            crate::services::semantic_index_service::auto_tags(&new_property);
     }
     if let Some(cfg) = new_property.rollup.take() {
-        new_property.rollup = Some(compute_service::validate_rollup(pool, collection_id, cfg).await?);
+        new_property.rollup =
+            Some(compute_service::validate_rollup(pool, collection_id, cfg).await?);
     }
 
     // Story 2.10: verify the Relation target exists (and is an alive
@@ -598,8 +601,7 @@ pub async fn delete_property(
     blocks::set_schema_in_tx(&mut tx, collection_id, &new_schema).await?;
     blocks::remove_value_key_of_children_in_tx(&mut tx, collection_id, &removed.name).await?;
     history_service::remove_column_in_tx(&mut tx, collection_id, &removed.name).await?;
-    crate::services::view_service::forget_property_in_tx(&mut tx, collection_id, &removed)
-        .await?;
+    crate::services::view_service::forget_property_in_tx(&mut tx, collection_id, &removed).await?;
 
     tx.commit().await?;
     blocks::get_block(pool, collection_id).await
@@ -617,9 +619,7 @@ pub async fn delete_property(
 ///
 /// Returns the trimmed, normalized option list on success; accumulated
 /// error string on failure.
-fn validate_option_list(
-    new_options: &[SelectOption],
-) -> Result<Vec<SelectOption>, AppError> {
+fn validate_option_list(new_options: &[SelectOption]) -> Result<Vec<SelectOption>, AppError> {
     if new_options.len() > MAX_SELECT_OPTIONS {
         return Err(AppError::refused(
             "VALIDATION_ERROR_TOO_MANY_OPTIONS",
@@ -658,10 +658,7 @@ fn validate_option_list(
         }
         let lower = trimmed.to_lowercase();
         if !seen_names.insert(lower) {
-            errors.push(format!(
-                "Option #{}: duplicate name '{trimmed}'",
-                idx + 1
-            ));
+            errors.push(format!("Option #{}: duplicate name '{trimmed}'", idx + 1));
             continue;
         }
         if !seen_ids.insert(opt.id) {
@@ -712,7 +709,15 @@ pub async fn create_entry(
     raw_values: serde_json::Map<String, serde_json::Value>,
     permission_graph: &crate::services::permission_service::PermissionGraph,
 ) -> Result<BlockRow, AppError> {
-    create_entry_with(pool, collection_id, title, raw_values, serde_json::Map::new(), permission_graph).await
+    create_entry_with(
+        pool,
+        collection_id,
+        title,
+        raw_values,
+        serde_json::Map::new(),
+        permission_graph,
+    )
+    .await
 }
 
 /// `create_entry` from a view (databases/embed-linked-views): the new
@@ -748,7 +753,16 @@ pub async fn create_entry_in_view(
         .filter(|(k, _)| !explicit.contains(&k.to_lowercase()))
         .collect();
     merged.extend(raw_values);
-    create_entry_as(pool, collection_id, title, merged, serde_json::Map::new(), ident, permission_graph).await
+    create_entry_as(
+        pool,
+        collection_id,
+        title,
+        merged,
+        serde_json::Map::new(),
+        ident,
+        permission_graph,
+    )
+    .await
 }
 
 /// `create_entry` plus service-owned top-level properties written in the
@@ -765,9 +779,17 @@ pub async fn create_entry_with(
     permission_graph: &crate::services::permission_service::PermissionGraph,
 ) -> Result<BlockRow, AppError> {
     let ident = blocks::NewBlockIdentity::default();
-    create_entry_as(pool, collection_id, title, raw_values, extra, ident, permission_graph)
-        .await
-        .map(|(row, _)| row)
+    create_entry_as(
+        pool,
+        collection_id,
+        title,
+        raw_values,
+        extra,
+        ident,
+        permission_graph,
+    )
+    .await
+    .map(|(row, _)| row)
 }
 
 /// platform/work-offline — when `ident.id` is already taken: the entry
@@ -848,7 +870,8 @@ pub async fn create_entry_as(
     // the schema under a share lock (the raise locks the collection row
     // for update), in the insert's own transaction.
     let mut tx = pool.begin().await?;
-    let locked_schema = parse_schema(&blocks::properties_for_share_in_tx(&mut tx, collection_id).await?)?;
+    let locked_schema =
+        parse_schema(&blocks::properties_for_share_in_tx(&mut tx, collection_id).await?)?;
     if let Some(values) = properties.get("values").and_then(|v| v.as_object()) {
         ensure_no_clear_value_in_protected(&locked_schema, values)?;
     }
@@ -873,7 +896,9 @@ pub async fn create_entry_as(
     // graph so `can_access(user, entry, _)` walks find the parent
     // collection's tuples. No explicit owner tuple needed — entries
     // inherit from the collection by design.
-    permission_graph.add_block(entry.id, Some(collection_id)).await;
+    permission_graph
+        .add_block(entry.id, Some(collection_id))
+        .await;
     Ok((entry, true))
 }
 
@@ -929,7 +954,9 @@ pub fn same_value(a: &serde_json::Value, b: &serde_json::Value) -> bool {
             x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_value(p, q))
         }
         (Value::Object(x), Value::Object(y)) => {
-            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same_value(v, w)))
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|w| same_value(v, w)))
         }
         _ => a == b,
     }
@@ -952,9 +979,10 @@ fn base_matches(base: &serde_json::Value, current: &serde_json::Value) -> bool {
 fn string_set(v: Option<&serde_json::Value>) -> Option<Vec<String>> {
     match v {
         None | Some(serde_json::Value::Null) => Some(Vec::new()),
-        Some(serde_json::Value::Array(items)) => {
-            items.iter().map(|i| i.as_str().map(str::to_string)).collect()
-        }
+        Some(serde_json::Value::Array(items)) => items
+            .iter()
+            .map(|i| i.as_str().map(str::to_string))
+            .collect(),
         _ => None,
     }
 }
@@ -972,7 +1000,10 @@ fn merge_set_edit(
     let current = string_set(current)?;
     let new = string_set(Some(new))?;
     let removed: HashSet<&String> = base.iter().filter(|b| !new.contains(b)).collect();
-    let mut out: Vec<String> = current.into_iter().filter(|c| !removed.contains(c)).collect();
+    let mut out: Vec<String> = current
+        .into_iter()
+        .filter(|c| !removed.contains(c))
+        .collect();
     for n in new {
         if !base.contains(&n) && !out.contains(&n) {
             out.push(n);
@@ -997,7 +1028,9 @@ fn canonical_base(
     for (key, value) in base {
         let lower = key.to_lowercase();
         let Some(prop) = schema.iter().find(|p| p.name.to_lowercase() == lower) else {
-            return Err(AppError::ValidationError(format!("Unknown property '{key}'")));
+            return Err(AppError::ValidationError(format!(
+                "Unknown property '{key}'"
+            )));
         };
         if !written.contains_key(&prop.name) {
             return Err(AppError::ValidationError(format!(
@@ -1102,7 +1135,10 @@ pub async fn update_entry_values_from(
                 None => {
                     let current = current.cloned().unwrap_or(serde_json::Value::Null);
                     if !base_matches(b, &current) && !same_value(&value, &current) {
-                        superseded.push(Superseded { cell: key.clone(), server_value: current });
+                        superseded.push(Superseded {
+                            cell: key.clone(),
+                            server_value: current,
+                        });
                     }
                 }
             }
@@ -1149,7 +1185,9 @@ pub async fn set_offline_policy(
     use devotion_shared::models::offline::OfflinePolicy;
     let collection = blocks::get_block(pool, collection_id).await?;
     if collection.block_type != BlockType::Collection {
-        return Err(AppError::NotFound(format!("Collection {collection_id} not found")));
+        return Err(AppError::NotFound(format!(
+            "Collection {collection_id} not found"
+        )));
     }
     let policy = OfflinePolicy::from_json(policy).ok_or_else(|| {
         AppError::ValidationError("offline must be one of 'always', 'visited', 'never'".into())
@@ -1176,9 +1214,17 @@ pub async fn set_document_auto_create(
 ) -> Result<BlockRow, AppError> {
     let collection = blocks::get_block(pool, collection_id).await?;
     if collection.block_type != BlockType::Collection {
-        return Err(AppError::NotFound(format!("Collection {collection_id} not found")));
+        return Err(AppError::NotFound(format!(
+            "Collection {collection_id} not found"
+        )));
     }
-    blocks::set_top_level_property(pool, collection_id, "documentAutoCreate", serde_json::Value::Bool(enabled)).await
+    blocks::set_top_level_property(
+        pool,
+        collection_id,
+        "documentAutoCreate",
+        serde_json::Value::Bool(enabled),
+    )
+    .await
 }
 
 /// compute-columns — every alive collection holding a Relation column
@@ -1280,9 +1326,7 @@ pub(crate) fn validate_and_canonicalize_values(
 
         // Title is a first-class page field, never a values entry.
         if lower == "title" {
-            errors.push(
-                "Title is edited via the page title, not the values map".to_string(),
-            );
+            errors.push("Title is edited via the page title, not the values map".to_string());
             continue;
         }
 
@@ -1351,11 +1395,8 @@ pub(crate) fn validate_and_canonicalize_values(
                             );
                         }
                         None => {
-                            let valid: Vec<String> = prop
-                                .options
-                                .iter()
-                                .map(|o| o.name.clone())
-                                .collect();
+                            let valid: Vec<String> =
+                                prop.options.iter().map(|o| o.name.clone()).collect();
                             errors.push(format!(
                                 "Invalid value for '{canonical_name}': '{s}' is not a valid \
                                  option; expected one of: {}",
@@ -1558,13 +1599,122 @@ async fn verify_relation_target(
     }
 }
 
+/// access/enforce-encryption-tiers — the check of
+/// `validate_and_canonicalize_values`, repeated against a schema read
+/// inside the write's transaction.
+fn ensure_no_clear_value_in_protected(
+    schema: &[Property],
+    values: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), AppError> {
+    for (key, value) in values {
+        if value.is_null() || protected_value::is_envelope(value) {
+            continue;
+        }
+        if schema
+            .iter()
+            .any(|p| &p.name == key && p.protection.is_some())
+        {
+            return Err(AppError::ValidationError(format!(
+                "Invalid value for '{key}': this column is protected, send an encrypted value"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// access/enforce-encryption-tiers — set a column's protection level
+/// (`None` = ordinary).
+///
+/// Raising a column to `secret` / `yubikey` is the last step of
+/// protecting it, after the client has re-written every value as an
+/// envelope of that level:
+/// - an alive entry still holding a clear value (or an envelope of the
+///   other level) refuses the raise, `CLEAR_VALUES_REMAIN`: the server
+///   cannot encrypt it, and must not keep it;
+/// - a trashed entry cannot be written by the client, so its clear value
+///   is erased (the cell reads empty if restored);
+/// - every clear value of that column is erased from the history of
+///   every entry.
+///
+/// Backups taken before keep the clear values until they expire.
+///
+/// Lowering to ordinary changes nothing stored: the envelopes stay
+/// (readable by the client, opaque to the server) until re-written.
+pub async fn set_property_protection(
+    pool: &PgPool,
+    collection_id: Uuid,
+    property_name: &str,
+    level: Option<devotion_shared::models::property::ProtectionLevel>,
+) -> Result<BlockRow, AppError> {
+    let mut tx = pool.begin().await?;
+    let collection =
+        blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
+    let mut schema = parse_schema(&collection.properties)?;
+    let lower = property_name.to_lowercase();
+    let idx = schema
+        .iter()
+        .position(|p| p.name.to_lowercase() == lower)
+        .ok_or_else(|| AppError::NotFound(format!("Property '{property_name}' not found")))?;
+    if level.is_some() && !schema[idx].property_type.is_protectable() {
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_PROTECT_TYPE",
+            "Only text, number and date columns can be protected",
+        ));
+    }
+    if schema[idx].protection == level {
+        return Ok(collection);
+    }
+    let name = schema[idx].name.clone();
+    if let Some(level) = level {
+        let children = blocks::lock_child_pages_in_tx(&mut tx, collection_id).await?;
+        let mut trashed_clear = Vec::new();
+        for child in &children {
+            let Some(v) = child.properties.get("values").and_then(|v| v.get(&name)) else {
+                continue;
+            };
+            if v.is_null() || protected_value::level_of(v) == Some(level) {
+                continue;
+            }
+            if child.alive {
+                return Err(AppError::Forbidden("CLEAR_VALUES_REMAIN".into()));
+            }
+            trashed_clear.push(child.id);
+        }
+        if !trashed_clear.is_empty() {
+            blocks::remove_value_key_in_tx(&mut tx, &trashed_clear, &name).await?;
+        }
+        let ids: Vec<Uuid> = children.iter().map(|c| c.id).collect();
+        crate::db::revisions::erase_clear_values_in_tx(&mut tx, &ids, &name).await?;
+    }
+    schema[idx].protection = level;
+    let schema_json = serde_json::to_value(&schema)
+        .map_err(|e| AppError::internal("Failed to serialize collection schema", e))?;
+    let updated = blocks::merge_block_properties_in_tx(
+        &mut tx,
+        collection_id,
+        serde_json::json!({ "schema": schema_json }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(updated)
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn validate(name: &str, property_type: &str) -> Result<Property, AppError> {
-        validate_new_property(name, property_type, vec![], vec![], vec![], vec![], None, None, None)
+        validate_new_property(
+            name,
+            property_type,
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            None,
+            None,
+            None,
+        )
     }
 
     fn validate_with_target(
@@ -1572,7 +1722,17 @@ mod tests {
         property_type: &str,
         target: Option<Uuid>,
     ) -> Result<Property, AppError> {
-        validate_new_property(name, property_type, vec![], vec![], vec![], vec![], target, None, None)
+        validate_new_property(
+            name,
+            property_type,
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            target,
+            None,
+            None,
+        )
     }
 
     #[test]
@@ -1606,17 +1766,23 @@ mod tests {
     #[test]
     fn validate_rejects_nul_bytes() {
         let err = validate("Foo\0Bar", "text").unwrap_err();
-        assert!(matches!(err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_NAME_CONTROL_CHARS"));
+        assert!(
+            matches!(err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_NAME_CONTROL_CHARS")
+        );
     }
 
     #[test]
     fn validate_rejects_ascii_control_chars() {
         // Carriage return should be rejected.
         let err = validate("Foo\rBar", "text").unwrap_err();
-        assert!(matches!(err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_NAME_CONTROL_CHARS"));
+        assert!(
+            matches!(err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_NAME_CONTROL_CHARS")
+        );
         // Bell character.
         let err = validate("Foo\x07Bar", "text").unwrap_err();
-        assert!(matches!(err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_NAME_CONTROL_CHARS"));
+        assert!(
+            matches!(err, AppError::Refused(r) if r.code == "VALIDATION_ERROR_NAME_CONTROL_CHARS")
+        );
     }
 
     #[test]
@@ -1641,7 +1807,17 @@ mod tests {
         assert!(validate("F", "formula").is_err());
         assert!(validate("R", "rollup").is_err());
         let with_formula = |t: &str| {
-            validate_new_property("X", t, vec![], vec![], vec![], vec![], None, Some("1 + 1".into()), None)
+            validate_new_property(
+                "X",
+                t,
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+                None,
+                Some("1 + 1".into()),
+                None,
+            )
         };
         assert!(with_formula("formula").is_ok());
         assert!(with_formula("number").is_err());
@@ -1695,7 +1871,9 @@ mod tests {
             vec![Decorator::EncryptedRest],
             vec![BehavioralTag::Indexed],
             vec![],
-            None, None, None,
+            None,
+            None,
+            None,
         )
         .unwrap();
         assert_eq!(prop.semantic_tags, vec![SemanticTag::IsDeadline]);
@@ -1715,7 +1893,9 @@ mod tests {
                 SelectOption::new("To do", None),
                 SelectOption::new("Done", None),
             ],
-            None, None, None,
+            None,
+            None,
+            None,
         )
         .unwrap();
         assert_eq!(prop.options.len(), 2);
@@ -1732,7 +1912,9 @@ mod tests {
             vec![],
             vec![],
             vec![SelectOption::new("X", None)],
-            None, None, None,
+            None,
+            None,
+            None,
         )
         .unwrap_err();
         let AppError::ValidationError(msg) = err else {
@@ -1760,7 +1942,9 @@ mod tests {
             ],
             vec![BehavioralTag::Required, BehavioralTag::Required],
             vec![],
-            None, None, None,
+            None,
+            None,
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -1788,15 +1972,20 @@ mod tests {
     #[test]
     fn validate_new_property_rejects_target_on_non_relation() {
         let target = Uuid::new_v4();
-        for t in ["text", "number", "date", "boolean", "select", "multi-select", "file"] {
+        for t in [
+            "text",
+            "number",
+            "date",
+            "boolean",
+            "select",
+            "multi-select",
+            "file",
+        ] {
             let err = validate_with_target("X", t, Some(target)).unwrap_err();
             let AppError::ValidationError(msg) = err else {
                 panic!("expected ValidationError for type {t}");
             };
-            assert!(
-                msg.contains("'relation'"),
-                "msg for type {t} = {msg}"
-            );
+            assert!(msg.contains("'relation'"), "msg for type {t} = {msg}");
         }
     }
 
@@ -1824,7 +2013,9 @@ mod tests {
             vec![],
             vec![],
             vec![],
-            Some(target), None, None,
+            Some(target),
+            None,
+            None,
         )
         .unwrap();
         assert_eq!(prop.semantic_tags, vec![SemanticTag::IsPerson]);
@@ -1841,7 +2032,9 @@ mod tests {
             vec![],
             vec![],
             vec![SelectOption::new("Bogus", None)],
-            Some(Uuid::new_v4()), None, None,
+            Some(Uuid::new_v4()),
+            None,
+            None,
         )
         .unwrap_err();
         let AppError::ValidationError(msg) = err else {
@@ -2490,95 +2683,4 @@ mod tests {
         assert_eq!(normalize_title(Some("Rent".to_string())), "Rent");
         assert_eq!(normalize_title(Some("  Rent  ".to_string())), "Rent");
     }
-}
-
-/// access/enforce-encryption-tiers — the check of
-/// `validate_and_canonicalize_values`, repeated against a schema read
-/// inside the write's transaction.
-fn ensure_no_clear_value_in_protected(
-    schema: &[Property],
-    values: &serde_json::Map<String, serde_json::Value>,
-) -> Result<(), AppError> {
-    for (key, value) in values {
-        if value.is_null() || protected_value::is_envelope(value) {
-            continue;
-        }
-        if schema.iter().any(|p| &p.name == key && p.protection.is_some()) {
-            return Err(AppError::ValidationError(format!(
-                "Invalid value for '{key}': this column is protected, send an encrypted value"
-            )));
-        }
-    }
-    Ok(())
-}
-
-/// access/enforce-encryption-tiers — set a column's protection level
-/// (`None` = ordinary).
-///
-/// Raising a column to `secret` / `yubikey` is the last step of
-/// protecting it, after the client has re-written every value as an
-/// envelope of that level:
-/// - an alive entry still holding a clear value (or an envelope of the
-///   other level) refuses the raise, `CLEAR_VALUES_REMAIN`: the server
-///   cannot encrypt it, and must not keep it;
-/// - a trashed entry cannot be written by the client, so its clear value
-///   is erased (the cell reads empty if restored);
-/// - every clear value of that column is erased from the history of
-///   every entry.
-///
-/// Backups taken before keep the clear values until they expire.
-///
-/// Lowering to ordinary changes nothing stored: the envelopes stay
-/// (readable by the client, opaque to the server) until re-written.
-pub async fn set_property_protection(
-    pool: &PgPool,
-    collection_id: Uuid,
-    property_name: &str,
-    level: Option<devotion_shared::models::property::ProtectionLevel>,
-) -> Result<BlockRow, AppError> {
-    let mut tx = pool.begin().await?;
-    let collection = blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
-    let mut schema = parse_schema(&collection.properties)?;
-    let lower = property_name.to_lowercase();
-    let idx = schema
-        .iter()
-        .position(|p| p.name.to_lowercase() == lower)
-        .ok_or_else(|| AppError::NotFound(format!("Property '{property_name}' not found")))?;
-    if level.is_some() && !schema[idx].property_type.is_protectable() {
-        return Err(AppError::refused(
-            "VALIDATION_ERROR_PROTECT_TYPE",
-            "Only text, number and date columns can be protected",
-        ));
-    }
-    if schema[idx].protection == level {
-        return Ok(collection);
-    }
-    let name = schema[idx].name.clone();
-    if let Some(level) = level {
-        let children = blocks::lock_child_pages_in_tx(&mut tx, collection_id).await?;
-        let mut trashed_clear = Vec::new();
-        for child in &children {
-            let Some(v) = child.properties.get("values").and_then(|v| v.get(&name)) else { continue };
-            if v.is_null() || protected_value::level_of(v) == Some(level) {
-                continue;
-            }
-            if child.alive {
-                return Err(AppError::Forbidden("CLEAR_VALUES_REMAIN".into()));
-            }
-            trashed_clear.push(child.id);
-        }
-        if !trashed_clear.is_empty() {
-            blocks::remove_value_key_in_tx(&mut tx, &trashed_clear, &name).await?;
-        }
-        let ids: Vec<Uuid> = children.iter().map(|c| c.id).collect();
-        crate::db::revisions::erase_clear_values_in_tx(&mut tx, &ids, &name).await?;
-    }
-    schema[idx].protection = level;
-    let schema_json = serde_json::to_value(&schema)
-        .map_err(|e| AppError::internal("Failed to serialize collection schema", e))?;
-    let updated =
-        blocks::merge_block_properties_in_tx(&mut tx, collection_id, serde_json::json!({ "schema": schema_json }))
-            .await?;
-    tx.commit().await?;
-    Ok(updated)
 }

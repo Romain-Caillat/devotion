@@ -71,8 +71,17 @@ const AMOUNT_STEMS: &[&str] = &[
     "loyer", "solde", "budget", "paiement", "depense", "recette", "frais", "euro",
 ];
 const AMOUNT_EXACT: &[&str] = &["ht", "ttc", "eur"];
-const PLACE_STEMS: &[&str] =
-    &["lieu", "adresse", "address", "location", "localisation", "ville", "city", "endroit", "emplacement"];
+const PLACE_STEMS: &[&str] = &[
+    "lieu",
+    "adresse",
+    "address",
+    "location",
+    "localisation",
+    "ville",
+    "city",
+    "endroit",
+    "emplacement",
+];
 const PLACE_EXACT: &[&str] = &["place"];
 
 fn unaccent(c: char) -> char {
@@ -114,7 +123,10 @@ pub fn auto_tags(p: &devotion_shared::models::property::Property) -> Vec<Semanti
     if !p.semantic_tags.is_empty()
         || p.protection.is_some()
         || p.decorators.iter().any(|d| {
-            matches!(d, Decorator::ZeroKnowledge | Decorator::EncryptedServer | Decorator::EncryptedRest)
+            matches!(
+                d,
+                Decorator::ZeroKnowledge | Decorator::EncryptedServer | Decorator::EncryptedRest
+            )
         })
     {
         return Vec::new();
@@ -166,7 +178,10 @@ pub async fn readable_collections(pool: &PgPool, viewer: &Viewer) -> Result<Vec<
 
 pub fn validate(q: &SemanticQuery) -> Result<(), AppError> {
     if q.tags.is_empty() {
-        return Err(AppError::refused("VALIDATION_ERROR_TAG_REQUIRED", "At least one semantic tag is required"));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TAG_REQUIRED",
+            "At least one semantic tag is required",
+        ));
     }
     if q.conditions.len() > MAX_CONDITIONS {
         return Err(AppError::refused(
@@ -312,7 +327,10 @@ pub async fn query_across_databases(
             .into_iter()
             .filter_map(|id| {
                 let title = titles.get(&id)?;
-                Some(DatabaseRef { id, title: title.clone().unwrap_or_default() })
+                Some(DatabaseRef {
+                    id,
+                    title: title.clone().unwrap_or_default(),
+                })
             })
             .collect(),
         truncated,
@@ -334,9 +352,14 @@ pub async fn answer(
     let mut result = query_across_databases(pool, viewer, q).await?;
     let mut kept = Vec::with_capacity(result.matches.len());
     for m in result.matches {
-        if permission_service::ensure_role(&viewer.graph, &viewer.caller, m.entry_id, Relation::Viewer)
-            .await
-            .is_ok()
+        if permission_service::ensure_role(
+            &viewer.graph,
+            &viewer.caller,
+            m.entry_id,
+            Relation::Viewer,
+        )
+        .await
+        .is_ok()
         {
             kept.push(m);
         }
@@ -380,7 +403,10 @@ fn is_indexed(p: &devotion_shared::models::property::Property) -> bool {
             | PropertyType::MultiSelect
             | PropertyType::Boolean
     ) && !p.decorators.iter().any(|d| {
-        matches!(d, Decorator::ZeroKnowledge | Decorator::EncryptedServer | Decorator::EncryptedRest)
+        matches!(
+            d,
+            Decorator::ZeroKnowledge | Decorator::EncryptedServer | Decorator::EncryptedRest
+        )
     })
 }
 
@@ -392,14 +418,19 @@ pub async fn list_sources(
     tags: &[SemanticTag],
 ) -> Result<Vec<QuerySource>, AppError> {
     if tags.is_empty() {
-        return Err(AppError::refused("VALIDATION_ERROR_TAG_REQUIRED", "At least one semantic tag is required"));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TAG_REQUIRED",
+            "At least one semantic tag is required",
+        ));
     }
     let readable = readable_collections(pool, viewer).await?;
     let mut out = Vec::new();
     for (id, properties) in db::alive_collection_properties(pool, &readable).await? {
         // A malformed schema is that database's problem, not the
         // whole list's: skip it.
-        let Ok(schema) = collection_service::parse_schema(&properties) else { continue };
+        let Ok(schema) = collection_service::parse_schema(&properties) else {
+            continue;
+        };
         let props: Vec<SourceProperty> = schema
             .into_iter()
             .filter(|p| is_indexed(p) && p.semantic_tags.iter().any(|t| tags.contains(t)))
@@ -590,7 +621,10 @@ where
                     break;
                 }
                 attempt += 1;
-                tokio::time::sleep(std::time::Duration::from_millis(20 * u64::from(attempt.min(10)))).await;
+                tokio::time::sleep(std::time::Duration::from_millis(
+                    20 * u64::from(attempt.min(10)),
+                ))
+                .await;
                 pending = db::refresh_entries(pool, collection, &pending).await?;
             }
             done += batch.len();
@@ -606,7 +640,10 @@ where
         )));
     }
     on_progress(1.0).await;
-    Ok(RebuildReport { entries: done, removed })
+    Ok(RebuildReport {
+        entries: done,
+        removed,
+    })
 }
 
 /// The stored rows of these entries (tests and diagnostics).

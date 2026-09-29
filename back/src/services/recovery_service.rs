@@ -58,13 +58,20 @@ pub async fn issue(
             .fetch_optional(pool)
             .await
             .map_err(|e| AppError::internal("user lookup", e))?;
-    let (user_id, email) =
-        row.ok_or_else(|| AppError::NotFound(format!("No account with the email '{}'.", email.trim())))?;
+    let (user_id, email) = row.ok_or_else(|| {
+        AppError::NotFound(format!("No account with the email '{}'.", email.trim()))
+    })?;
     let token = random_token();
     let expires_at = Utc::now() + Duration::minutes(LINK_TTL_MINUTES);
-    db::recovery_links::replace_for_user(pool, user_id, &hmac_token(hmac_key, &token), expires_at).await?;
+    db::recovery_links::replace_for_user(pool, user_id, &hmac_token(hmac_key, &token), expires_at)
+        .await?;
     let url = format!("{}/recover?token={token}", origin.trim_end_matches('/'));
-    Ok(IssuedLink { user_id, email, url, expires_at })
+    Ok(IssuedLink {
+        user_id,
+        email,
+        url,
+        expires_at,
+    })
 }
 
 /// What the recovery screen shows, with the passkey challenge.
@@ -92,10 +99,12 @@ pub async fn begin(
     if token.is_empty() {
         return Err(invalid_link());
     }
-    let (link_id, user_id, email) = db::recovery_links::find_live(pool, &hmac_token(hmac_key, token))
-        .await?
-        .ok_or_else(invalid_link)?;
-    let challenge = passkey_service::begin_recovery(pool, passkeys, user_id, &email, link_id).await?;
+    let (link_id, user_id, email) =
+        db::recovery_links::find_live(pool, &hmac_token(hmac_key, token))
+            .await?
+            .ok_or_else(invalid_link)?;
+    let challenge =
+        passkey_service::begin_recovery(pool, passkeys, user_id, &email, link_id).await?;
     Ok(RecoveryStart { email, challenge })
 }
 
@@ -110,8 +119,12 @@ pub async fn finish(
     credential: &RegisterPublicKeyCredential,
     device_name: &str,
 ) -> Result<LoginOutput, AppError> {
-    let (user_id, link_id, passkey) = passkey_service::finish_recovery(passkeys, ceremony_id, credential)?;
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin recovery tx", e))?;
+    let (user_id, link_id, passkey) =
+        passkey_service::finish_recovery(passkeys, ceremony_id, credential)?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin recovery tx", e))?;
     if !db::recovery_links::take_in_tx(&mut tx, link_id, user_id).await? {
         return Err(invalid_link());
     }
@@ -123,10 +136,16 @@ pub async fn finish(
         allowed_dashboards: Vec::new(),
         allowed_actions: Vec::new(),
     };
-    let (_, paired) = device_service::create_paired_in_tx(&mut tx, hmac_key, user_id, &device).await?;
+    let (_, paired) =
+        device_service::create_paired_in_tx(&mut tx, hmac_key, user_id, &device).await?;
     let Paired::Trusted(login) = paired else {
-        return Err(AppError::internal("recovery", "trusted device without a session"));
+        return Err(AppError::internal(
+            "recovery",
+            "trusted device without a session",
+        ));
     };
-    tx.commit().await.map_err(|e| AppError::internal("commit recovery tx", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit recovery tx", e))?;
     Ok(login)
 }

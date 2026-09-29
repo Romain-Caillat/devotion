@@ -30,8 +30,7 @@ use crate::db;
 use crate::db::devices::DeviceRow;
 use crate::error::AppError;
 use crate::services::auth::{
-    self, CallerIdentity, DeviceLevel, LoginOutput, SubjectType, hmac_token,
-    random_token,
+    self, CallerIdentity, DeviceLevel, LoginOutput, SubjectType, hmac_token, random_token,
 };
 use crate::services::permission_service::{self, PermissionGraph, Relation};
 use devotion_shared::models::block::BlockType;
@@ -133,7 +132,9 @@ pub struct Registered {
 fn clean_name(name: &str) -> Result<String, AppError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(AppError::ValidationError("Device name must not be empty".into()));
+        return Err(AppError::ValidationError(
+            "Device name must not be empty".into(),
+        ));
     }
     if name.chars().count() > MAX_NAME_CHARS {
         return Err(AppError::refused(
@@ -173,7 +174,9 @@ async fn check_allowlist(
         match rows.iter().find(|r| r.id == *id) {
             None => return Err(AppError::NotFound("Block not found".into())),
             Some(r) if r.block_type != expected => {
-                return Err(AppError::ValidationError(format!("Block {id} is not a {noun}")));
+                return Err(AppError::ValidationError(format!(
+                    "Block {id} is not a {noun}"
+                )));
             }
             Some(_) => {}
         }
@@ -209,7 +212,9 @@ pub async fn validate_new_device(
     let mut actions: Vec<String> = Vec::new();
     for a in input.allowed_actions {
         if !WRITE_ACTIONS.contains(&a.as_str()) {
-            return Err(AppError::ValidationError(format!("Unknown device action '{a}'")));
+            return Err(AppError::ValidationError(format!(
+                "Unknown device action '{a}'"
+            )));
         }
         if !actions.contains(&a) {
             actions.push(a);
@@ -243,9 +248,24 @@ pub async fn validate_new_device(
                     "Write actions apply to databases: allow at least one database",
                 ));
             }
-            check_allowlist(pool, graph, owner, &databases, BlockType::Collection, "database").await?;
-            check_allowlist(pool, graph, owner, &dashboards, BlockType::Dashboard, "dashboard")
-                .await?;
+            check_allowlist(
+                pool,
+                graph,
+                owner,
+                &databases,
+                BlockType::Collection,
+                "database",
+            )
+            .await?;
+            check_allowlist(
+                pool,
+                graph,
+                owner,
+                &dashboards,
+                BlockType::Dashboard,
+                "dashboard",
+            )
+            .await?;
         }
     }
     Ok(ValidDevice {
@@ -279,7 +299,10 @@ pub async fn register(
         expires_at,
     )
     .await?;
-    Ok(Registered { device: view(row), raw_code })
+    Ok(Registered {
+        device: view(row),
+        raw_code,
+    })
 }
 
 pub async fn list(pool: &PgPool, owner_id: Uuid) -> Result<Vec<DeviceView>, AppError> {
@@ -289,7 +312,11 @@ pub async fn list(pool: &PgPool, owner_id: Uuid) -> Result<Vec<DeviceView>, AppE
         .filter(|r| {
             let known = r.device_level == LEVEL_TRUSTED || r.device_level == LEVEL_RESTRICTED;
             if !known {
-                tracing::warn!("device {} has unknown level '{}'; skipped", r.id, r.device_level);
+                tracing::warn!(
+                    "device {} has unknown level '{}'; skipped",
+                    r.id,
+                    r.device_level
+                );
             }
             known
         })
@@ -335,26 +362,42 @@ pub async fn renew_pairing(
         .await?
         .ok_or_else(|| AppError::NotFound("Device not found".into()))?;
     if row.paired_at.is_some() {
-        return Err(AppError::refused("VALIDATION_ERROR_DEVICE_ALREADY_PAIRED", "This device is already paired"));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_DEVICE_ALREADY_PAIRED",
+            "This device is already paired",
+        ));
     }
     let raw_code = random_token();
     let expires_at = Utc::now() + Duration::minutes(PAIRING_TTL_MINUTES);
-    if !db::devices::reset_pairing_code(pool, id, owner_id, &hmac_token(hmac_key, &raw_code), expires_at)
-        .await?
+    if !db::devices::reset_pairing_code(
+        pool,
+        id,
+        owner_id,
+        &hmac_token(hmac_key, &raw_code),
+        expires_at,
+    )
+    .await?
     {
         return Err(AppError::NotFound("Device not found".into()));
     }
     let row = db::devices::find_active_owned(pool, id, owner_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Device not found".into()))?;
-    Ok(Registered { device: view(row), raw_code })
+    Ok(Registered {
+        device: view(row),
+        raw_code,
+    })
 }
 
 pub enum Paired {
     /// A user session for the owner, tagged with the device.
     Trusted(LoginOutput),
     /// The permanent token of a restricted device (returned once).
-    Restricted { device_id: Uuid, name: String, raw_token: String },
+    Restricted {
+        device_id: Uuid,
+        name: String,
+        raw_token: String,
+    },
 }
 
 /// The credential of a device that just paired: a session of its owner
@@ -382,8 +425,13 @@ async fn issue_credential_in_tx(
         }
         LEVEL_RESTRICTED => {
             let raw_token = random_token();
-            db::devices::set_token_hash_in_tx(tx, row.id, &hmac_token(hmac_key, &raw_token)).await?;
-            Paired::Restricted { device_id: row.id, name: row.name.clone(), raw_token }
+            db::devices::set_token_hash_in_tx(tx, row.id, &hmac_token(hmac_key, &raw_token))
+                .await?;
+            Paired::Restricted {
+                device_id: row.id,
+                name: row.name.clone(),
+                raw_token,
+            }
         }
         _ => return Ok(None),
     }))
@@ -429,7 +477,9 @@ pub async fn pair(pool: &PgPool, hmac_key: &[u8], raw_code: &str) -> Result<Pair
     let row = db::devices::take_pairing_code_in_tx(&mut tx, &hmac_token(hmac_key, raw_code))
         .await?
         .ok_or_else(invalid)?;
-    let paired = issue_credential_in_tx(&mut tx, hmac_key, &row).await?.ok_or_else(invalid)?;
+    let paired = issue_credential_in_tx(&mut tx, hmac_key, &row)
+        .await?
+        .ok_or_else(invalid)?;
     tx.commit()
         .await
         .map_err(|e| AppError::InternalError(format!("commit tx: {e}")))?;
@@ -457,7 +507,8 @@ pub async fn identity_for_device_token(
     if raw_token.is_empty() {
         return Ok(None);
     }
-    let Some(row) = db::devices::find_active_by_token_hash(pool, &hmac_token(hmac_key, raw_token)).await?
+    let Some(row) =
+        db::devices::find_active_by_token_hash(pool, &hmac_token(hmac_key, raw_token)).await?
     else {
         return Ok(None);
     };
@@ -465,7 +516,11 @@ pub async fn identity_for_device_token(
         return Ok(None);
     }
     let mut readable = Vec::new();
-    for id in row.allowed_databases.iter().chain(row.allowed_dashboards.iter()) {
+    for id in row
+        .allowed_databases
+        .iter()
+        .chain(row.allowed_dashboards.iter())
+    {
         if graph.can_access(row.owner_id, *id, Relation::Viewer).await {
             readable.push(*id);
         }
@@ -524,10 +579,15 @@ pub async fn describe_self(
         return Err(not_found());
     }
     let id = caller.device_id.ok_or_else(not_found)?;
-    let row = db::devices::find_active(pool, id).await?.ok_or_else(not_found)?;
+    let row = db::devices::find_active(pool, id)
+        .await?
+        .ok_or_else(not_found)?;
     let mut ids = Vec::new();
     for d in &row.allowed_dashboards {
-        if permission_service::ensure_can_read(graph, caller, *d).await.is_ok() {
+        if permission_service::ensure_can_read(graph, caller, *d)
+            .await
+            .is_ok()
+        {
             ids.push(*d);
         }
     }
@@ -547,7 +607,10 @@ pub async fn describe_self(
         .collect();
     let mut databases = Vec::new();
     for d in &row.allowed_databases {
-        if permission_service::ensure_can_read(graph, caller, *d).await.is_ok() {
+        if permission_service::ensure_can_read(graph, caller, *d)
+            .await
+            .is_ok()
+        {
             databases.push(*d);
         }
     }

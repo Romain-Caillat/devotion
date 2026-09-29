@@ -30,7 +30,12 @@ pub struct ExampleRow {
     pub values: Value,
 }
 
-pub async fn create_capture(pool: &PgPool, user_id: Uuid, file_id: Uuid, mime_type: &str) -> Result<CaptureRow, AppError> {
+pub async fn create_capture(
+    pool: &PgPool,
+    user_id: Uuid,
+    file_id: Uuid,
+    mime_type: &str,
+) -> Result<CaptureRow, AppError> {
     Ok(sqlx::query_as::<_, CaptureRow>(
         "INSERT INTO document_captures (user_id, file_id, mime_type) VALUES ($1, $2, $3) RETURNING *",
     )
@@ -42,12 +47,18 @@ pub async fn create_capture(pool: &PgPool, user_id: Uuid, file_id: Uuid, mime_ty
 }
 
 /// The capture `id` if it belongs to `user_id`.
-pub async fn get_capture_of(pool: &PgPool, id: Uuid, user_id: Uuid) -> Result<Option<CaptureRow>, AppError> {
-    Ok(sqlx::query_as::<_, CaptureRow>("SELECT * FROM document_captures WHERE id = $1 AND user_id = $2")
-        .bind(id)
-        .bind(user_id)
-        .fetch_optional(pool)
-        .await?)
+pub async fn get_capture_of(
+    pool: &PgPool,
+    id: Uuid,
+    user_id: Uuid,
+) -> Result<Option<CaptureRow>, AppError> {
+    Ok(sqlx::query_as::<_, CaptureRow>(
+        "SELECT * FROM document_captures WHERE id = $1 AND user_id = $2",
+    )
+    .bind(id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?)
 }
 
 pub async fn set_capture_summary(pool: &PgPool, id: Uuid, summary: &str) -> Result<(), AppError> {
@@ -105,7 +116,11 @@ pub async fn push_example(
 }
 
 /// The person's examples for these databases, newest first.
-pub async fn list_examples(pool: &PgPool, user_id: Uuid, collection_ids: &[Uuid]) -> Result<Vec<ExampleRow>, AppError> {
+pub async fn list_examples(
+    pool: &PgPool,
+    user_id: Uuid,
+    collection_ids: &[Uuid],
+) -> Result<Vec<ExampleRow>, AppError> {
     Ok(sqlx::query_as::<_, ExampleRow>(
         "SELECT collection_id, summary, title, \"values\" FROM document_examples \
          WHERE user_id = $1 AND collection_id = ANY($2) ORDER BY created_at DESC, id DESC",

@@ -26,8 +26,8 @@ use uuid::Uuid;
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
 use crate::services::auth::CallerIdentity;
-use crate::services::permission_service::{self, PermissionGraph};
 use crate::services::collection_service;
+use crate::services::permission_service::{self, PermissionGraph};
 use crate::services::protected_value;
 
 /// Memoised read checks for one request.
@@ -39,14 +39,20 @@ struct Readable<'a> {
 
 impl<'a> Readable<'a> {
     fn new(graph: &'a PermissionGraph, caller: &'a CallerIdentity) -> Self {
-        Self { graph, caller, seen: HashMap::new() }
+        Self {
+            graph,
+            caller,
+            seen: HashMap::new(),
+        }
     }
 
     async fn check(&mut self, id: Uuid) -> bool {
         if let Some(&ok) = self.seen.get(&id) {
             return ok;
         }
-        let ok = permission_service::ensure_can_read(self.graph, self.caller, id).await.is_ok();
+        let ok = permission_service::ensure_can_read(self.graph, self.caller, id)
+            .await
+            .is_ok();
         self.seen.insert(id, ok);
         ok
     }
@@ -115,7 +121,8 @@ pub async fn hide_unreadable_relations(
     }
 
     let mut relations_by_collection: HashMap<Uuid, Vec<String>> = HashMap::new();
-    for (id, block_type, properties) in blocks::list_block_properties_by_ids(pool, &parents).await? {
+    for (id, block_type, properties) in blocks::list_block_properties_by_ids(pool, &parents).await?
+    {
         if block_type != BlockType::Collection.to_string() {
             continue;
         }
@@ -135,7 +142,10 @@ pub async fn hide_unreadable_relations(
         let Some(names) = row.parent_id.and_then(|p| relations_by_collection.get(&p)) else {
             continue;
         };
-        let Some(values) = row.properties.get_mut("values").and_then(|v| v.as_object_mut())
+        let Some(values) = row
+            .properties
+            .get_mut("values")
+            .and_then(|v| v.as_object_mut())
         else {
             continue;
         };
@@ -166,7 +176,9 @@ async fn hide_schema_targets(readable: &mut Readable<'_>, properties: &mut serde
         return;
     };
     for property in schema.iter_mut() {
-        let Some(obj) = property.as_object_mut() else { continue };
+        let Some(obj) = property.as_object_mut() else {
+            continue;
+        };
         let hidden = match obj.get("targetCollectionId") {
             Some(target) => !readable.value_visible(target).await,
             None => false,
@@ -198,8 +210,12 @@ pub async fn hide_unreadable_relations_one(
     row: BlockRow,
 ) -> Result<BlockRow, AppError> {
     let mut rows = hide_unreadable_relations(pool, graph, caller, vec![row]).await?;
-    rows.pop()
-        .ok_or_else(|| AppError::internal("visibility filter lost a row", "hide_unreadable_relations_one"))
+    rows.pop().ok_or_else(|| {
+        AppError::internal(
+            "visibility filter lost a row",
+            "hide_unreadable_relations_one",
+        )
+    })
 }
 
 fn has_values(properties: &serde_json::Value) -> bool {
@@ -223,7 +239,10 @@ pub(crate) async fn hidden_relation_targets(
     let relations = relation_names(&collection.properties)?;
     let referenced = |name: &str| {
         let lower = name.to_lowercase();
-        relations.iter().find(|r| r.to_lowercase() == lower).cloned()
+        relations
+            .iter()
+            .find(|r| r.to_lowercase() == lower)
+            .cloned()
     };
     let keys: Vec<String> = config
         .filters

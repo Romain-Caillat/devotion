@@ -27,7 +27,9 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
-use super::types::{ChatEvent, ChatRequest, EventStream, LlmError, LlmErrorCode, StopReason, ToolCall};
+use super::types::{
+    ChatEvent, ChatRequest, EventStream, LlmError, LlmErrorCode, StopReason, ToolCall,
+};
 use super::{ChatProvider, Connector, ProviderConfig, ProviderKind};
 
 #[derive(Debug, Clone)]
@@ -48,7 +50,11 @@ impl FakeStep {
     }
 
     pub fn tool_call(id: &str, name: &str, arguments: Value) -> Self {
-        FakeStep::ToolCall(ToolCall { id: id.into(), name: name.into(), arguments })
+        FakeStep::ToolCall(ToolCall {
+            id: id.into(),
+            name: name.into(),
+            arguments,
+        })
     }
 }
 
@@ -102,7 +108,10 @@ impl FakeProvider {
 
 impl Connector for FakeProvider {
     fn connect(&self, config: ProviderConfig) -> Arc<dyn ChatProvider> {
-        Arc::new(Bound { fake: self.clone(), config })
+        Arc::new(Bound {
+            fake: self.clone(),
+            config,
+        })
     }
 }
 
@@ -112,7 +121,11 @@ struct Bound {
 }
 
 impl ChatProvider for Bound {
-    fn stream(&self, model: &str, req: &ChatRequest) -> BoxFuture<'static, Result<EventStream, LlmError>> {
+    fn stream(
+        &self,
+        model: &str,
+        req: &ChatRequest,
+    ) -> BoxFuture<'static, Result<EventStream, LlmError>> {
         let script = {
             let mut inner = self.fake.inner.lock().unwrap();
             inner.calls.push(FakeCall {
@@ -122,7 +135,10 @@ impl ChatProvider for Bound {
                 model: model.to_string(),
                 request: req.clone(),
             });
-            inner.scripts.pop_front().unwrap_or_else(|| vec![FakeStep::text("ok")])
+            inner
+                .scripts
+                .pop_front()
+                .unwrap_or_else(|| vec![FakeStep::text("ok")])
         };
         Box::pin(async move {
             let stream = futures_util::stream::unfold(
@@ -134,7 +150,9 @@ impl ChatProvider for Bound {
                     loop {
                         match steps.pop_front() {
                             Some(FakeStep::Delay(d)) => tokio::time::sleep(d).await,
-                            Some(FakeStep::Text(t)) => return Some((Ok(ChatEvent::Text(t)), (steps, called, false))),
+                            Some(FakeStep::Text(t)) => {
+                                return Some((Ok(ChatEvent::Text(t)), (steps, called, false)));
+                            }
                             Some(FakeStep::ToolCall(c)) => {
                                 return Some((Ok(ChatEvent::ToolCall(c)), (steps, true, false)));
                             }
@@ -142,10 +160,17 @@ impl ChatProvider for Bound {
                                 return Some((Ok(ChatEvent::Done { stop }), (steps, called, true)));
                             }
                             Some(FakeStep::Fail(code)) => {
-                                return Some((Err(LlmError::new(code, "scripted failure")), (steps, called, true)));
+                                return Some((
+                                    Err(LlmError::new(code, "scripted failure")),
+                                    (steps, called, true),
+                                ));
                             }
                             None => {
-                                let stop = if called { StopReason::ToolUse } else { StopReason::EndTurn };
+                                let stop = if called {
+                                    StopReason::ToolUse
+                                } else {
+                                    StopReason::EndTurn
+                                };
                                 return Some((Ok(ChatEvent::Done { stop }), (steps, called, true)));
                             }
                         }
@@ -162,6 +187,8 @@ impl ChatProvider for Bound {
             inner.probed.push(self.config.clone());
             inner.probes.pop_front().unwrap_or(Ok(()))
         };
-        Box::pin(async move { outcome.map_err(|code| LlmError::new(code, "scripted probe failure")) })
+        Box::pin(
+            async move { outcome.map_err(|code| LlmError::new(code, "scripted probe failure")) },
+        )
     }
 }

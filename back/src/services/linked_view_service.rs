@@ -83,7 +83,9 @@ pub async fn ensure_readable(
         return Ok(());
     }
     let source_id = source_id_of(row).ok_or_else(not_found)?;
-    readable_source(pool, graph, caller, source_id).await.map(|_| ())
+    readable_source(pool, graph, caller, source_id)
+        .await
+        .map(|_| ())
 }
 
 /// [`ensure_readable`] for a handler that only has an id: one
@@ -99,7 +101,9 @@ pub async fn ensure_readable_id(
         return Ok(());
     };
     let source_id = Uuid::parse_str(&raw).map_err(|_| not_found())?;
-    readable_source(pool, graph, caller, source_id).await.map(|_| ())
+    readable_source(pool, graph, caller, source_id)
+        .await
+        .map(|_| ())
 }
 
 /// A linked view is not something one shares: it rides on its page's
@@ -173,7 +177,13 @@ async fn host_page(pool: &PgPool, page_id: Uuid) -> Result<BlockRow, AppError> {
 /// (MEMORY, "Encryption levels"); this only keeps a linked view from
 /// being recorded weaker than what it shows.
 fn tier_for(page: &BlockRow, source: &BlockRow) -> i16 {
-    let known = |t: i16| if t > 0 { t } else { devotion_shared::DEFAULT_ENCRYPTION_TIER };
+    let known = |t: i16| {
+        if t > 0 {
+            t
+        } else {
+            devotion_shared::DEFAULT_ENCRYPTION_TIER
+        }
+    };
     known(page.encryption_tier).min(known(source.encryption_tier))
 }
 
@@ -306,10 +316,7 @@ pub async fn filters_for_new_entry(
 /// `block_service::permanent_delete_block` once its own delete has
 /// committed; it drops the returned ids' tuples, share tokens and graph
 /// edges with its own.
-pub async fn sweep_for_purged(
-    pool: &PgPool,
-    deleted_ids: &[Uuid],
-) -> Result<Vec<Uuid>, AppError> {
+pub async fn sweep_for_purged(pool: &PgPool, deleted_ids: &[Uuid]) -> Result<Vec<Uuid>, AppError> {
     let sources: Vec<String> = deleted_ids.iter().map(Uuid::to_string).collect();
     let gone = blocks::delete_of_type_with_property_in(pool, WIRE, SOURCE_KEY, &sources).await?;
     Ok(gone)
@@ -337,7 +344,10 @@ pub async fn sources_of_hosted(
 /// through `map` (page duplication: the copy's nodes point at the
 /// copy's linked views). Nodes whose id is not in the map are left
 /// alone. Walks the whole tree (columns, toggles).
-pub fn rewrite_marker_ids(content: &mut serde_json::Value, map: &std::collections::HashMap<Uuid, Uuid>) {
+pub fn rewrite_marker_ids(
+    content: &mut serde_json::Value,
+    map: &std::collections::HashMap<Uuid, Uuid>,
+) {
     let mut stack = vec![content];
     while let Some(node) = stack.pop() {
         match node {

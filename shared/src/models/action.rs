@@ -160,7 +160,10 @@ impl ActionProgram {
     /// message naming the step (1-based) at fault.
     pub fn validate(&self) -> Result<(), String> {
         if self.version != ACTION_PROGRAM_VERSION {
-            return Err(format!("Unsupported action program version {}", self.version));
+            return Err(format!(
+                "Unsupported action program version {}",
+                self.version
+            ));
         }
         if self.steps.is_empty() {
             return Err("An action button needs at least one step".into());
@@ -180,28 +183,41 @@ impl ActionProgram {
                 return Err(format!("Step {n}: duplicate id"));
             }
             let target = match step {
-                ActionStep::InsertContent { target, content, .. } => {
+                ActionStep::InsertContent {
+                    target, content, ..
+                } => {
                     if matches!(target, Target::Url { .. }) {
-                        return Err(format!("Step {n}: content cannot be inserted into an address"));
+                        return Err(format!(
+                            "Step {n}: content cannot be inserted into an address"
+                        ));
                     }
                     content_bytes += serde_json::to_vec(content).map(|v| v.len()).unwrap_or(0);
                     Some(target)
                 }
                 ActionStep::InsertTemplate { target, .. } => {
                     if matches!(target, Target::Url { .. }) {
-                        return Err(format!("Step {n}: content cannot be inserted into an address"));
+                        return Err(format!(
+                            "Step {n}: content cannot be inserted into an address"
+                        ));
                     }
                     Some(target)
                 }
                 ActionStep::CreateEntry { title, .. } | ActionStep::DuplicatePage { title, .. } => {
-                    if title.as_ref().is_some_and(|t| t.chars().count() > MAX_TEXT_CHARS) {
+                    if title
+                        .as_ref()
+                        .is_some_and(|t| t.chars().count() > MAX_TEXT_CHARS)
+                    {
                         return Err(format!("Step {n}: title too long"));
                     }
                     None
                 }
-                ActionStep::SetProperty { target, property, .. } => {
+                ActionStep::SetProperty {
+                    target, property, ..
+                } => {
                     if !matches!(target, Target::Here | Target::Previous) {
-                        return Err(format!("Step {n}: a property is set on this entry or on the previous result"));
+                        return Err(format!(
+                            "Step {n}: a property is set on this entry or on the previous result"
+                        ));
                     }
                     if property.trim().is_empty() || property.chars().count() > MAX_TEXT_CHARS {
                         return Err(format!("Step {n}: invalid property name"));
@@ -212,7 +228,9 @@ impl ActionProgram {
                     if let Target::Url { url } = target
                         && !is_openable_url(url)
                     {
-                        return Err(format!("Step {n}: only http and https addresses can be opened"));
+                        return Err(format!(
+                            "Step {n}: only http and https addresses can be opened"
+                        ));
                     }
                     Some(target)
                 }
@@ -251,23 +269,35 @@ mod tests {
 
     #[test]
     fn unknown_types_and_fields_are_refused() {
-        assert!(parse(json!({ "version": 1, "steps": [{ "type": "sendEmail", "id": "a" }] })).is_err());
-        assert!(parse(json!({ "version": 1, "steps": [
-            { "type": "open", "id": "a", "target": { "kind": "here" }, "extra": 1 }
-        ]})).is_err());
+        assert!(
+            parse(json!({ "version": 1, "steps": [{ "type": "sendEmail", "id": "a" }] })).is_err()
+        );
+        assert!(
+            parse(json!({ "version": 1, "steps": [
+                { "type": "open", "id": "a", "target": { "kind": "here" }, "extra": 1 }
+            ]}))
+            .is_err()
+        );
     }
 
     #[test]
     fn the_first_step_cannot_use_a_previous_result() {
         let program = parse(json!({ "version": 1, "steps": [
             { "type": "open", "id": "a", "target": { "kind": "previous" } }
-        ]})).unwrap();
+        ]}))
+        .unwrap();
         assert!(program.validate().unwrap_err().contains("Step 1"));
     }
 
     #[test]
     fn only_web_addresses_open() {
-        for bad in ["javascript:alert(1)", "data:text/html,x", "https://", "//evil.test", "ftp://x.test"] {
+        for bad in [
+            "javascript:alert(1)",
+            "data:text/html,x",
+            "https://",
+            "//evil.test",
+            "ftp://x.test",
+        ] {
             assert!(!is_openable_url(bad), "{bad}");
         }
         assert!(is_openable_url("https://example.test/a?b"));
@@ -279,7 +309,8 @@ mod tests {
         let program = parse(json!({ "version": 1, "steps": [
             { "type": "insertTemplate", "id": "a", "templateId": Uuid::nil(),
               "target": { "kind": "url", "url": "https://x.test" } }
-        ]})).unwrap();
+        ]}))
+        .unwrap();
         assert!(program.validate().is_err());
     }
 

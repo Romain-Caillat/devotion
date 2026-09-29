@@ -54,7 +54,8 @@ pub async fn create_database(
         access.linked_view_gate(&pool, parent).await?;
         access.write(parent).await?;
     }
-    let block = collection_service::create_database(&pool, created_by, &access.graph, parent_id).await?;
+    let block =
+        collection_service::create_database(&pool, created_by, &access.graph, parent_id).await?;
     Ok(created(block))
 }
 
@@ -282,7 +283,9 @@ pub async fn add_property(
     // A rollup reads another database: the caller must be able to read
     // it, and an unreadable one is as absent as a missing one (404).
     if let Some(cfg) = &body.rollup {
-        access.linked_view_gate(&pool, cfg.source_collection_id).await?;
+        access
+            .linked_view_gate(&pool, cfg.source_collection_id)
+            .await?;
         access.read(cfg.source_collection_id).await?;
     }
     let (semantic_tags, decorators, behavioral_tags) =
@@ -329,7 +332,9 @@ pub async fn update_property_calculation(
     access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
     if let Some(cfg) = &body.rollup {
-        access.linked_view_gate(&pool, cfg.source_collection_id).await?;
+        access
+            .linked_view_gate(&pool, cfg.source_collection_id)
+            .await?;
         access.read(cfg.source_collection_id).await?;
     }
     let block = collection_service::update_property_calculation(
@@ -455,7 +460,8 @@ pub async fn set_property_protection(
     let Json(body) = body.map_err(rejection_to_app_error)?;
     access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
-    let block = collection_service::set_property_protection(&pool, id, &body.name, body.level).await?;
+    let block =
+        collection_service::set_property_protection(&pool, id, &body.name, body.level).await?;
     Ok(ok(access.hide_one(&pool, block).await?))
 }
 
@@ -499,7 +505,8 @@ pub async fn set_document_auto_create(
     let Json(body) = body.map_err(rejection_to_app_error)?;
     access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
-    let block = collection_service::set_document_auto_create(&pool, id, body.document_auto_create).await?;
+    let block =
+        collection_service::set_document_auto_create(&pool, id, body.document_auto_create).await?;
     Ok(ok(access.hide_one(&pool, block).await?))
 }
 
@@ -576,7 +583,9 @@ pub async fn create_entry(
         created_by: Some(access.caller.subject_id),
     };
     // A replay answers before the view is resolved: it may be gone since.
-    if let Some(existing) = collection_service::find_replayed_entry(&pool, collection_id, ident).await? {
+    if let Some(existing) =
+        collection_service::find_replayed_entry(&pool, collection_id, ident).await?
+    {
         let block = access.hide_one(&pool, existing).await?;
         let block = compute_service::with_computed_values(&pool, &access.viewer(), block).await?;
         return Ok(ok(block).into_response());
@@ -606,7 +615,11 @@ pub async fn create_entry(
     .await?;
     let block = access.hide_one(&pool, block).await?;
     let block = compute_service::with_computed_values(&pool, &access.viewer(), block).await?;
-    Ok(if fresh { created(block).into_response() } else { ok(block).into_response() })
+    Ok(if fresh {
+        created(block).into_response()
+    } else {
+        ok(block).into_response()
+    })
 }
 
 /// `PATCH /api/blocks/{id}/values`
@@ -638,7 +651,9 @@ pub async fn update_entry_values(
     let superseded = visible_superseded(&pool, &access, &block, superseded).await?;
     let block = access.hide_one(&pool, block).await?;
     let block = compute_service::with_computed_values(&pool, &access.viewer(), block).await?;
-    Ok(axum::Json(serde_json::json!({ "data": block, "superseded": superseded })))
+    Ok(axum::Json(
+        serde_json::json!({ "data": block, "superseded": superseded }),
+    ))
 }
 
 /// platform/work-offline — the overwritten server values as this caller
@@ -671,7 +686,10 @@ async fn visible_superseded(
                 return Some(s);
             }
             let v = seen.and_then(|m| m.get(&s.cell))?.clone();
-            Some(collection_service::Superseded { cell: s.cell, server_value: v })
+            Some(collection_service::Superseded {
+                cell: s.cell,
+                server_value: v,
+            })
         })
         .collect())
 }
@@ -868,7 +886,6 @@ pub async fn update_active_view(
     let Json(body) = body.map_err(rejection_to_app_error)?;
     access.linked_view_gate(&pool, collection_id).await?;
     access.write(collection_id).await?;
-    let block =
-        view_service::set_active_view(&pool, collection_id, body.active_view_id).await?;
+    let block = view_service::set_active_view(&pool, collection_id, body.active_view_id).await?;
     Ok(ok(access.hide_one(&pool, block).await?))
 }

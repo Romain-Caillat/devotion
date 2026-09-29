@@ -40,7 +40,9 @@ use crate::error::AppError;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::CallerIdentity;
 use crate::services::llm::redact;
-use crate::services::llm::types::{ChatEvent, ChatMessage, ChatRequest, ContentPart, LlmError, LlmErrorCode, ToolSpec};
+use crate::services::llm::types::{
+    ChatEvent, ChatMessage, ChatRequest, ContentPart, LlmError, LlmErrorCode, ToolSpec,
+};
 use crate::services::llm::{LlmEngine, Purpose, ResolvedModel, providers::Capability};
 use crate::services::permission_service::{self, PermissionGraph, Relation};
 use crate::services::{block_service, collection_service, file_service};
@@ -83,7 +85,10 @@ pub fn classify(bytes: &[u8]) -> Result<(Kind, String), AppError> {
     match detected.as_deref() {
         Some("application/pdf") => Ok((Kind::Pdf, "application/pdf".into())),
         Some(m) if VISION_TYPES.contains(&m) => Ok((Kind::Image, m.to_string())),
-        _ => Err(AppError::refused(TYPE_UNSUPPORTED, "only JPEG, PNG, WebP, GIF images and PDF files can be read")),
+        _ => Err(AppError::refused(
+            TYPE_UNSUPPORTED,
+            "only JPEG, PNG, WebP, GIF images and PDF files can be read",
+        )),
     }
 }
 
@@ -99,13 +104,24 @@ pub async fn pdf_text(bytes: Vec<u8>) -> Result<String, AppError> {
         Ok(Ok(text)) => text,
         Ok(Err(e)) => {
             tracing::info!(error = %e, "PDF text extraction refused");
-            return Err(AppError::refused(PDF_UNREADABLE, "the PDF could not be read"));
+            return Err(AppError::refused(
+                PDF_UNREADABLE,
+                "the PDF could not be read",
+            ));
         }
-        Err(_) => return Err(AppError::refused(PDF_UNREADABLE, "the PDF could not be read")),
+        Err(_) => {
+            return Err(AppError::refused(
+                PDF_UNREADABLE,
+                "the PDF could not be read",
+            ));
+        }
     };
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.is_empty() {
-        return Err(AppError::refused(PDF_NO_TEXT, "the PDF has no text (a scan?); send a photo instead"));
+        return Err(AppError::refused(
+            PDF_NO_TEXT,
+            "the PDF has no text (a scan?); send a photo instead",
+        ));
     }
     Ok(text.chars().take(MAX_PDF_TEXT_CHARS).collect())
 }
@@ -171,7 +187,10 @@ fn offered(row: &BlockRow) -> Option<OfferedDatabase> {
 }
 
 fn auto_create_of(row: &BlockRow) -> bool {
-    row.properties.get("documentAutoCreate").and_then(Value::as_bool).unwrap_or(false)
+    row.properties
+        .get("documentAutoCreate")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
 }
 
 /// Every alive database the caller may **write** (a reader cannot file a
@@ -181,10 +200,13 @@ pub async fn writable_databases(
     graph: &PermissionGraph,
     caller: &CallerIdentity,
 ) -> Result<Vec<OfferedDatabase>, AppError> {
-    let rows = blocks::list_blocks_with_properties_containing(pool, "collection", json!({})).await?;
+    let rows =
+        blocks::list_blocks_with_properties_containing(pool, "collection", json!({})).await?;
     let mut out = Vec::new();
     for row in rows {
-        if permission_service::ensure_role(graph, caller, row.id, Relation::Editor).await.is_ok()
+        if permission_service::ensure_role(graph, caller, row.id, Relation::Editor)
+            .await
+            .is_ok()
             && let Some(db) = offered(&row)
         {
             out.push(db);
@@ -258,10 +280,15 @@ pub fn describe_databases(dbs: &[OfferedDatabase], examples: &[ExampleRow]) -> S
             .collect();
         out.push_str(&json!({ "id": db.id, "name": db.name, "columns": columns }).to_string());
         out.push('\n');
-        let mine: Vec<&ExampleRow> =
-            examples.iter().filter(|e| e.collection_id == db.id).take(EXAMPLES_IN_PROMPT).collect();
+        let mine: Vec<&ExampleRow> = examples
+            .iter()
+            .filter(|e| e.collection_id == db.id)
+            .take(EXAMPLES_IN_PROMPT)
+            .collect();
         if !mine.is_empty() {
-            out.push_str("  Documents this person filed here before, with the values they confirmed:\n");
+            out.push_str(
+                "  Documents this person filed here before, with the values they confirmed:\n",
+            );
             for e in mine {
                 out.push_str(&format!(
                     "  - {} → {}\n",
@@ -279,14 +306,23 @@ pub enum DocumentInput {
     PdfText(String),
 }
 
-pub fn build_request(dbs: &[OfferedDatabase], examples: &[ExampleRow], doc: DocumentInput) -> ChatRequest {
+pub fn build_request(
+    dbs: &[OfferedDatabase],
+    examples: &[ExampleRow],
+    doc: DocumentInput,
+) -> ChatRequest {
     let content = match doc {
         DocumentInput::Image { media_type, data } => vec![
             ContentPart::text("Here is the document (a photo or scan)."),
-            ContentPart::Image { media_type, data: base64::engine::general_purpose::STANDARD.encode(data) },
+            ContentPart::Image {
+                media_type,
+                data: base64::engine::general_purpose::STANDARD.encode(data),
+            },
         ],
         DocumentInput::PdfText(text) => {
-            vec![ContentPart::text(format!("Here is the text of the document (a PDF):\n\n{text}"))]
+            vec![ContentPart::text(format!(
+                "Here is the text of the document (a PDF):\n\n{text}"
+            ))]
         }
     };
     ChatRequest {
@@ -300,13 +336,18 @@ pub fn build_request(dbs: &[OfferedDatabase], examples: &[ExampleRow], doc: Docu
 
 /// The proposal in a model's answer: the tool call's arguments, or a
 /// JSON object in the text for a model that answered in prose.
-pub fn proposal_from_answer(text: &str, calls: &[crate::services::llm::types::ToolCall]) -> Option<Value> {
+pub fn proposal_from_answer(
+    text: &str,
+    calls: &[crate::services::llm::types::ToolCall],
+) -> Option<Value> {
     if let Some(call) = calls.iter().find(|c| c.name == TOOL) {
         return Some(call.arguments.clone()).filter(|v| v.is_object() && v.get("_raw").is_none());
     }
     let start = text.find('{')?;
     let end = text.rfind('}')?;
-    serde_json::from_str::<Value>(text.get(start..=end)?).ok().filter(Value::is_object)
+    serde_json::from_str::<Value>(text.get(start..=end)?)
+        .ok()
+        .filter(Value::is_object)
 }
 
 // -------------------------------------------------------- validation
@@ -319,7 +360,11 @@ pub enum Confidence {
 }
 
 fn confidence_of(v: Option<&Value>) -> Confidence {
-    if v.and_then(Value::as_str) == Some("sure") { Confidence::Sure } else { Confidence::Unsure }
+    if v.and_then(Value::as_str) == Some("sure") {
+        Confidence::Sure
+    } else {
+        Confidence::Unsure
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -351,7 +396,12 @@ impl Proposal {
 }
 
 fn capped(v: Option<&Value>, max: usize) -> String {
-    v.and_then(Value::as_str).unwrap_or("").trim().chars().take(max).collect()
+    v.and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(max)
+        .collect()
 }
 
 /// `"1 234,56 €"`, `"12.50"`, `42` → a number.
@@ -360,7 +410,10 @@ fn coerce_number(v: &Value) -> Option<Value> {
         return Some(v.clone());
     }
     let s = v.as_str()?;
-    let mut t: String = s.chars().filter(|c| c.is_ascii_digit() || matches!(c, ',' | '.' | '-')).collect();
+    let mut t: String = s
+        .chars()
+        .filter(|c| c.is_ascii_digit() || matches!(c, ',' | '.' | '-'))
+        .collect();
     if t.contains(',') && t.contains('.') {
         // The separator that comes first groups thousands.
         let first = if t.find(',') < t.find('.') { ',' } else { '.' };
@@ -380,7 +433,10 @@ fn coerce_date(v: &Value) -> Option<Value> {
     let day = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
         .or_else(|_| chrono::NaiveDate::parse_from_str(s, "%d/%m/%Y"))
         .ok()?;
-    Some(Value::String(format!("{}T00:00:00Z", day.format("%Y-%m-%d"))))
+    Some(Value::String(format!(
+        "{}T00:00:00Z",
+        day.format("%Y-%m-%d")
+    )))
 }
 
 fn coerce_bool(v: &Value) -> Option<Value> {
@@ -414,29 +470,47 @@ fn coerce(col: &OfferedColumn, v: &Value) -> Option<(Value, bool)> {
         PropertyType::Boolean => coerce_bool(v)?,
         PropertyType::Select => {
             let s = v.as_str()?;
-            if col.options.is_empty() { Value::String(s.to_string()) } else { Value::String(option_named(col, s)?.clone()) }
+            if col.options.is_empty() {
+                Value::String(s.to_string())
+            } else {
+                Value::String(option_named(col, s)?.clone())
+            }
         }
         PropertyType::MultiSelect => {
             let items: Vec<String> = match v {
-                Value::Array(a) => a.iter().filter_map(|i| i.as_str().map(str::to_string)).collect(),
+                Value::Array(a) => a
+                    .iter()
+                    .filter_map(|i| i.as_str().map(str::to_string))
+                    .collect(),
                 Value::String(s) => s.split(',').map(str::to_string).collect(),
                 _ => return None,
             };
             if col.options.is_empty() {
                 Value::Array(items.into_iter().map(Value::String).collect())
             } else {
-                let kept: Vec<Value> =
-                    items.iter().filter_map(|i| option_named(col, i)).map(|o| Value::String(o.clone())).collect();
+                let kept: Vec<Value> = items
+                    .iter()
+                    .filter_map(|i| option_named(col, i))
+                    .map(|o| Value::String(o.clone()))
+                    .collect();
                 let whole = kept.len() == items.len();
                 if kept.is_empty() {
                     return None;
                 }
-                return col.kind.validate_value(&Value::Array(kept)).ok().map(|v| (v, whole));
+                return col
+                    .kind
+                    .validate_value(&Value::Array(kept))
+                    .ok()
+                    .map(|v| (v, whole));
             }
         }
         _ => return None,
     };
-    col.kind.validate_value(&fitted).ok().filter(|v| !matches!(v, Value::String(s) if s.is_empty())).map(|v| (v, true))
+    col.kind
+        .validate_value(&fitted)
+        .ok()
+        .filter(|v| !matches!(v, Value::String(s) if s.is_empty()))
+        .map(|v| (v, true))
 }
 
 /// The model's proposal checked against the databases offered: unknown
@@ -445,30 +519,54 @@ fn coerce(col: &OfferedColumn, v: &Value) -> Option<(Value, bool)> {
 /// `unsure`. An unknown database falls back to the first one, `unsure`.
 /// `dbs` must not be empty.
 pub fn validate_proposal(raw: &Value, dbs: &[OfferedDatabase]) -> Proposal {
-    let asked = raw.get("databaseId").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s.trim()).ok());
+    let asked = raw
+        .get("databaseId")
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s.trim()).ok());
     let (db, db_confidence) = match asked.and_then(|id| dbs.iter().find(|d| d.id == id)) {
         Some(db) => (db, confidence_of(raw.get("databaseConfidence"))),
         None => (&dbs[0], Confidence::Unsure),
     };
     let title = capped(raw.get("title"), block_service::MAX_TITLE_CHARS);
-    let title_confidence =
-        if title.is_empty() { Confidence::Unsure } else { confidence_of(raw.get("titleConfidence")) };
+    let title_confidence = if title.is_empty() {
+        Confidence::Unsure
+    } else {
+        confidence_of(raw.get("titleConfidence"))
+    };
 
     let mut values = Map::new();
     let mut confidence = BTreeMap::new();
-    for field in raw.get("fields").and_then(Value::as_array).into_iter().flatten() {
-        let Some(name) = field.get("column").and_then(Value::as_str) else { continue };
-        let Some(col) = db.columns.iter().find(|c| c.name.to_lowercase() == name.trim().to_lowercase()) else {
+    for field in raw
+        .get("fields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(name) = field.get("column").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(col) = db
+            .columns
+            .iter()
+            .find(|c| c.name.to_lowercase() == name.trim().to_lowercase())
+        else {
             continue;
         };
         if values.contains_key(&col.name) {
             continue;
         }
         let said = confidence_of(field.get("confidence"));
-        match field.get("value").filter(|v| !v.is_null()).and_then(|v| coerce(col, v)) {
+        match field
+            .get("value")
+            .filter(|v| !v.is_null())
+            .and_then(|v| coerce(col, v))
+        {
             Some((v, whole)) => {
                 values.insert(col.name.clone(), v);
-                confidence.insert(col.name.clone(), if whole { said } else { Confidence::Unsure });
+                confidence.insert(
+                    col.name.clone(),
+                    if whole { said } else { Confidence::Unsure },
+                );
             }
             None => {
                 if field.get("value").is_some_and(|v| !v.is_null()) {
@@ -513,13 +611,18 @@ pub async fn receive(
 ) -> Result<Received, AppError> {
     let user_id = caller.subject_id;
     if bytes.len() > MAX_DOCUMENT_BYTES {
-        return Err(AppError::refused(TOO_LARGE, "document too large").with("maxMb", MAX_DOCUMENT_BYTES / (1024 * 1024)));
+        return Err(AppError::refused(TOO_LARGE, "document too large")
+            .with("maxMb", MAX_DOCUMENT_BYTES / (1024 * 1024)));
     }
     let session = engine.open(pool, user_id, Purpose::Documents).await?;
     let (kind, mime) = classify(bytes)?;
     match kind {
         Kind::Image if !session.model.capabilities.contains(&Capability::Vision) => {
-            return Err(LlmError::new(LlmErrorCode::VisionUnsupported, "documents model does not read images").into());
+            return Err(LlmError::new(
+                LlmErrorCode::VisionUnsupported,
+                "documents model does not read images",
+            )
+            .into());
         }
         Kind::Image => {}
         Kind::Pdf => {
@@ -527,14 +630,25 @@ pub async fn receive(
         }
     }
     if writable_databases(pool, graph, caller).await?.is_empty() {
-        return Err(AppError::refused(NO_DATABASE, "no database to file the document in"));
+        return Err(AppError::refused(
+            NO_DATABASE,
+            "no database to file the document in",
+        ));
     }
     let file = file_service::store_file(pool, filename, &mime, bytes).await?;
     let capture = store::create_capture(pool, user_id, file.id, &mime).await?;
-    Ok(Received { capture_id: capture.id, file, model: session.model })
+    Ok(Received {
+        capture_id: capture.id,
+        file,
+        model: session.model,
+    })
 }
 
-async fn capture_of(pool: &PgPool, capture_id: Uuid, user_id: Uuid) -> Result<CaptureRow, AppError> {
+async fn capture_of(
+    pool: &PgPool,
+    capture_id: Uuid,
+    user_id: Uuid,
+) -> Result<CaptureRow, AppError> {
     store::get_capture_of(pool, capture_id, user_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("Document {capture_id} not found")))
@@ -567,15 +681,23 @@ pub async fn read(
     let session = engine.open(pool, user_id, Purpose::Documents).await?;
     let dbs = writable_databases(pool, graph, caller).await?;
     if dbs.is_empty() {
-        return Err(AppError::refused(NO_DATABASE, "no database to file the document in"));
+        return Err(AppError::refused(
+            NO_DATABASE,
+            "no database to file the document in",
+        ));
     }
     let ids: Vec<Uuid> = dbs.iter().map(|d| d.id).collect();
     let examples = store::list_examples(pool, user_id, &ids).await?;
     let doc = match classify(&bytes)?.0 {
-        Kind::Image => DocumentInput::Image { media_type: capture.mime_type.clone(), data: bytes },
+        Kind::Image => DocumentInput::Image {
+            media_type: capture.mime_type.clone(),
+            data: bytes,
+        },
         Kind::Pdf => DocumentInput::PdfText(pdf_text(bytes).await?),
     };
-    let mut events = session.stream(build_request(&dbs, &examples, doc), cancel).await?;
+    let mut events = session
+        .stream(build_request(&dbs, &examples, doc), cancel)
+        .await?;
     let (mut text, mut calls) = (String::new(), Vec::new());
     while let Some(event) = events.next().await {
         match event? {
@@ -584,16 +706,30 @@ pub async fn read(
             ChatEvent::Done { .. } => break,
         }
     }
-    let raw = proposal_from_answer(&text, &calls)
-        .ok_or_else(|| AppError::refused(ANSWER_UNREADABLE, "the model's answer holds no proposal"))?;
+    let raw = proposal_from_answer(&text, &calls).ok_or_else(|| {
+        AppError::refused(ANSWER_UNREADABLE, "the model's answer holds no proposal")
+    })?;
     let proposal = validate_proposal(&raw, &dbs);
     store::set_capture_summary(pool, capture.id, &proposal.summary).await?;
 
     let chosen = dbs.iter().find(|d| d.id == proposal.database_id);
     let mut entry = None;
     if chosen.is_some_and(|d| d.auto_create) && proposal.all_sure() {
-        let ident = NewBlockIdentity { id: None, created_by: Some(user_id) };
-        let (row, _) = file_entry(pool, graph, &capture, &file, proposal.database_id, Some(proposal.title.clone()), proposal.values.clone(), ident).await?;
+        let ident = NewBlockIdentity {
+            id: None,
+            created_by: Some(user_id),
+        };
+        let (row, _) = file_entry(
+            pool,
+            graph,
+            &capture,
+            &file,
+            proposal.database_id,
+            Some(proposal.title.clone()),
+            proposal.values.clone(),
+            ident,
+        )
+        .await?;
         store::set_capture_entry(pool, capture.id, row.id).await?;
         entry = Some(row);
     }
@@ -605,7 +741,12 @@ pub async fn read(
         json!({ "captureId": capture.id, "mimeType": capture.mime_type, "autoCreated": entry.is_some() }),
     )
     .await;
-    Ok(ReadOutcome { proposal, databases: dbs, model: session.model, entry })
+    Ok(ReadOutcome {
+        proposal,
+        databases: dbs,
+        model: session.model,
+        entry,
+    })
 }
 
 /// The page-body node that shows the original file.
@@ -631,8 +772,12 @@ async fn file_entry(
 ) -> Result<(BlockRow, bool), AppError> {
     debug_assert_eq!(capture.file_id, file.id);
     let mut extra = Map::new();
-    extra.insert("content".into(), json!([attachment_node(file), { "type": "p", "children": [{ "text": "" }] }]));
-    collection_service::create_entry_as(pool, collection_id, title, values, extra, ident, graph).await
+    extra.insert(
+        "content".into(),
+        json!([attachment_node(file), { "type": "p", "children": [{ "text": "" }] }]),
+    );
+    collection_service::create_entry_as(pool, collection_id, title, values, extra, ident, graph)
+        .await
 }
 
 /// Step 3. The person's (possibly corrected) entry. The caller checked
@@ -654,15 +799,37 @@ pub async fn confirm(
         return Ok((blocks::get_block(pool, existing).await?, false));
     }
     let file = file_service::get_file_metadata(pool, capture.file_id).await?;
-    let ident = NewBlockIdentity { id: entry_id, created_by: Some(user_id) };
-    let (entry, fresh) = file_entry(pool, graph, &capture, &file, collection_id, title, values, ident).await?;
+    let ident = NewBlockIdentity {
+        id: entry_id,
+        created_by: Some(user_id),
+    };
+    let (entry, fresh) = file_entry(
+        pool,
+        graph,
+        &capture,
+        &file,
+        collection_id,
+        title,
+        values,
+        ident,
+    )
+    .await?;
     if fresh {
         store::set_capture_entry(pool, capture.id, entry.id).await?;
         let kept = redact::prompt_properties(&entry.properties);
         let title = kept.get("title").and_then(Value::as_str).unwrap_or("");
         let values = kept.get("values").cloned().unwrap_or_else(|| json!({}));
         if !capture.summary.is_empty() {
-            store::push_example(pool, user_id, collection_id, &capture.summary, title, &values, EXAMPLES_KEPT).await?;
+            store::push_example(
+                pool,
+                user_id,
+                collection_id,
+                &capture.summary,
+                title,
+                &values,
+                EXAMPLES_KEPT,
+            )
+            .await?;
         }
     }
     Ok((entry, fresh))
@@ -673,11 +840,20 @@ mod tests {
     use super::*;
 
     fn db(columns: Vec<OfferedColumn>) -> OfferedDatabase {
-        OfferedDatabase { id: Uuid::new_v4(), name: "Factures".into(), columns, auto_create: false }
+        OfferedDatabase {
+            id: Uuid::new_v4(),
+            name: "Factures".into(),
+            columns,
+            auto_create: false,
+        }
     }
 
     fn col(name: &str, kind: PropertyType, options: &[&str]) -> OfferedColumn {
-        OfferedColumn { name: name.into(), kind, options: options.iter().map(|s| s.to_string()).collect() }
+        OfferedColumn {
+            name: name.into(),
+            kind,
+            options: options.iter().map(|s| s.to_string()).collect(),
+        }
     }
 
     fn invoices() -> OfferedDatabase {
@@ -745,7 +921,11 @@ mod tests {
 
     #[test]
     fn a_multi_select_keeps_known_options_and_asks_when_one_was_dropped() {
-        let dbs = vec![db(vec![col("Tags", PropertyType::MultiSelect, &["Maison", "Voiture"])])];
+        let dbs = vec![db(vec![col(
+            "Tags",
+            PropertyType::MultiSelect,
+            &["Maison", "Voiture"],
+        )])];
         let raw = json!({ "databaseId": dbs[0].id.to_string(), "databaseConfidence": "sure",
                           "title": "x", "titleConfidence": "sure",
                           "fields": [{ "column": "Tags", "value": ["maison", "Vacances"], "confidence": "sure" }] });
@@ -756,7 +936,10 @@ mod tests {
 
     #[test]
     fn a_prose_answer_still_yields_its_json() {
-        let got = proposal_from_answer("Sure! {\"databaseId\": \"x\", \"fields\": []} Hope it helps", &[]);
+        let got = proposal_from_answer(
+            "Sure! {\"databaseId\": \"x\", \"fields\": []} Hope it helps",
+            &[],
+        );
         assert_eq!(got.unwrap()["databaseId"], "x");
         assert!(proposal_from_answer("no idea", &[]).is_none());
     }
@@ -771,7 +954,10 @@ mod tests {
             { "name": "Scan", "type": "file" }
         ]))
         .unwrap();
-        let names: Vec<String> = offered_columns(&schema).into_iter().map(|c| c.name).collect();
+        let names: Vec<String> = offered_columns(&schema)
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
         assert_eq!(names, vec!["Montant"]);
     }
 
@@ -792,12 +978,18 @@ mod tests {
             out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
         }
         let xref = out.len();
-        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+        out.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+        );
         for off in offsets {
             out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
         }
         out.extend_from_slice(
-            format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).as_bytes(),
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
         );
         out
     }

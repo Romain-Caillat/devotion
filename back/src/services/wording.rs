@@ -23,7 +23,9 @@ pub enum Language {
 /// The account's interface language; French, the household's, when the
 /// account never chose or cannot be read.
 pub async fn account_language(pool: &PgPool, user_id: Uuid) -> Language {
-    let Ok(mut conn) = pool.acquire().await else { return Language::Fr };
+    let Ok(mut conn) = pool.acquire().await else {
+        return Language::Fr;
+    };
     match auth::user_public(&mut conn, user_id).await {
         Ok(Some(user)) if user.language.as_deref() == Some("en") => Language::En,
         _ => Language::Fr,
@@ -107,9 +109,18 @@ mod tests {
 
     #[test]
     fn an_untitled_page_copy_is_named_in_the_copier_language() {
-        assert_eq!(page_copy_title(Language::Fr, None, 512), "Sans titre (copie)");
-        assert_eq!(page_copy_title(Language::En, Some("  "), 512), "Untitled (Copy)");
-        assert_eq!(page_copy_title(Language::Fr, Some("Budget"), 512), "Budget (copie)");
+        assert_eq!(
+            page_copy_title(Language::Fr, None, 512),
+            "Sans titre (copie)"
+        );
+        assert_eq!(
+            page_copy_title(Language::En, Some("  "), 512),
+            "Untitled (Copy)"
+        );
+        assert_eq!(
+            page_copy_title(Language::Fr, Some("Budget"), 512),
+            "Budget (copie)"
+        );
     }
 
     #[test]

@@ -70,7 +70,12 @@ pub async fn list(
             .map(|(id, _, props)| {
                 // Empty for an untitled page: the interface says "Untitled"
                 // in the reader's language.
-                let title = props.get("title").and_then(|t| t.as_str()).unwrap_or("").trim().to_string();
+                let title = props
+                    .get("title")
+                    .and_then(|t| t.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
                 (id, title)
             })
             .collect();

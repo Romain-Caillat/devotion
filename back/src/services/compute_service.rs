@@ -109,7 +109,11 @@ struct CellError {
 
 impl CellError {
     fn new(code: &str, message: impl Into<String>) -> Self {
-        CellError { code: code.to_string(), message: message.into(), params: Default::default() }
+        CellError {
+            code: code.to_string(),
+            message: message.into(),
+            params: Default::default(),
+        }
     }
 
     fn with(mut self, key: &str, value: impl Into<Value>) -> Self {
@@ -120,7 +124,10 @@ impl CellError {
 
 impl From<CellError> for Box<EvalAltResult> {
     fn from(e: CellError) -> Self {
-        Box::new(EvalAltResult::ErrorRuntime(Dynamic::from(e), rhai::Position::NONE))
+        Box::new(EvalAltResult::ErrorRuntime(
+            Dynamic::from(e),
+            rhai::Position::NONE,
+        ))
     }
 }
 
@@ -151,7 +158,10 @@ fn num(d: &Dynamic) -> RhaiResult<f64> {
     if let Some(i) = d.clone().try_cast::<i64>() {
         return Ok(i as f64);
     }
-    err(CellError::new("COMPUTE_EXPECTED_NUMBER", format!("expected a number, got {}", d.type_name())))
+    err(CellError::new(
+        "COMPUTE_EXPECTED_NUMBER",
+        format!("expected a number, got {}", d.type_name()),
+    ))
 }
 
 fn date_arg(d: &Dynamic) -> RhaiResult<DateTime<Utc>> {
@@ -165,7 +175,10 @@ fn date_arg(d: &Dynamic) -> RhaiResult<DateTime<Utc>> {
                 .into()
         });
     }
-    err(CellError::new("COMPUTE_EXPECTED_DATE", format!("expected a date, got {}", d.type_name())))
+    err(CellError::new(
+        "COMPUTE_EXPECTED_DATE",
+        format!("expected a date, got {}", d.type_name()),
+    ))
 }
 
 fn parse_date(s: &str) -> Option<DateTime<Utc>> {
@@ -227,10 +240,20 @@ fn unit_duration(n: f64, unit: &str, from: DateTime<Utc>) -> RhaiResult<DateTime
         "days" | "day" => add(Duration::try_days(whole)),
         "weeks" | "week" => add(Duration::try_weeks(whole)),
         "months" | "month" | "years" | "year" => {
-            let months = if unit.starts_with('y') { whole.checked_mul(12) } else { Some(whole) };
-            let Some(months) = months else { return err(date_out_of_range()) };
+            let months = if unit.starts_with('y') {
+                whole.checked_mul(12)
+            } else {
+                Some(whole)
+            };
+            let Some(months) = months else {
+                return err(date_out_of_range());
+            };
             let m = Months::new(months.unsigned_abs().min(u32::MAX as u64) as u32);
-            if months >= 0 { from.checked_add_months(m) } else { from.checked_sub_months(m) }
+            if months >= 0 {
+                from.checked_add_months(m)
+            } else {
+                from.checked_sub_months(m)
+            }
         }
         other => return err(unknown_unit(other)),
     };
@@ -253,7 +276,11 @@ fn between(a: DateTime<Utc>, b: DateTime<Utc>, unit: &str) -> RhaiResult<f64> {
             } else if months < 0 && (a.day(), a.time()) > (b.day(), b.time()) {
                 months += 1;
             }
-            if unit.starts_with('y') { (months / 12) as f64 } else { months as f64 }
+            if unit.starts_with('y') {
+                (months / 12) as f64
+            } else {
+                months as f64
+            }
         }
         other => return err(unknown_unit(other)),
     };
@@ -285,8 +312,12 @@ fn build_engine() -> Engine {
     e.register_fn(">=", |a: FDate, b: FDate| a >= b);
     e.register_fn("-", |a: FDate, b: FDate| between(a.0, b.0, "days"));
     // Text + date / date + text concatenate like any other value.
-    e.register_fn("+", |a: ImmutableString, b: FDate| format!("{a}{}", iso(b.0)));
-    e.register_fn("+", |a: FDate, b: ImmutableString| format!("{}{b}", iso(a.0)));
+    e.register_fn("+", |a: ImmutableString, b: FDate| {
+        format!("{a}{}", iso(b.0))
+    });
+    e.register_fn("+", |a: FDate, b: ImmutableString| {
+        format!("{}{b}", iso(a.0))
+    });
 
     e.register_fn("prop", |name: &str| -> RhaiResult<Dynamic> {
         ROW.with(|row| {
@@ -306,21 +337,36 @@ fn build_engine() -> Engine {
     });
 
     // Conditions.
-    e.register_fn("if_else", |c: bool, a: Dynamic, b: Dynamic| if c { a } else { b });
+    e.register_fn(
+        "if_else",
+        |c: bool, a: Dynamic, b: Dynamic| if c { a } else { b },
+    );
     e.register_fn("empty", |d: Dynamic| is_empty_dynamic(&d));
 
     // Numbers — every column number is a float, so mixed int/float args
     // are coerced here rather than surfacing "function not found".
-    e.register_fn("abs", |a: Dynamic| -> RhaiResult<f64> { Ok(num(&a)?.abs()) });
-    e.register_fn("floor", |a: Dynamic| -> RhaiResult<f64> { Ok(num(&a)?.floor()) });
-    e.register_fn("ceil", |a: Dynamic| -> RhaiResult<f64> { Ok(num(&a)?.ceil()) });
-    e.register_fn("round", |a: Dynamic| -> RhaiResult<f64> { Ok(num(&a)?.round()) });
+    e.register_fn("abs", |a: Dynamic| -> RhaiResult<f64> {
+        Ok(num(&a)?.abs())
+    });
+    e.register_fn("floor", |a: Dynamic| -> RhaiResult<f64> {
+        Ok(num(&a)?.floor())
+    });
+    e.register_fn("ceil", |a: Dynamic| -> RhaiResult<f64> {
+        Ok(num(&a)?.ceil())
+    });
+    e.register_fn("round", |a: Dynamic| -> RhaiResult<f64> {
+        Ok(num(&a)?.round())
+    });
     e.register_fn("round", |a: Dynamic, digits: i64| -> RhaiResult<f64> {
         let p = 10f64.powi(digits.clamp(0, 10) as i32);
         Ok((num(&a)? * p).round() / p)
     });
-    e.register_fn("min", |a: Dynamic, b: Dynamic| -> RhaiResult<f64> { Ok(num(&a)?.min(num(&b)?)) });
-    e.register_fn("max", |a: Dynamic, b: Dynamic| -> RhaiResult<f64> { Ok(num(&a)?.max(num(&b)?)) });
+    e.register_fn("min", |a: Dynamic, b: Dynamic| -> RhaiResult<f64> {
+        Ok(num(&a)?.min(num(&b)?))
+    });
+    e.register_fn("max", |a: Dynamic, b: Dynamic| -> RhaiResult<f64> {
+        Ok(num(&a)?.max(num(&b)?))
+    });
     e.register_fn("number", |a: Dynamic| -> RhaiResult<Dynamic> {
         if a.is_unit() {
             return Ok(Dynamic::UNIT);
@@ -334,7 +380,10 @@ fn build_engine() -> Engine {
         let s = to_text(&a);
         match s.trim().replace(',', ".").parse::<f64>() {
             Ok(n) if n.is_finite() => Ok(Dynamic::from_float(n)),
-            _ => err(CellError::new("COMPUTE_NOT_A_NUMBER", format!("'{s}' is not a number")).with("value", s.clone())),
+            _ => err(
+                CellError::new("COMPUTE_NOT_A_NUMBER", format!("'{s}' is not a number"))
+                    .with("value", s.clone()),
+            ),
         }
     });
 
@@ -358,18 +407,21 @@ fn build_engine() -> Engine {
     });
     // Native functions are outside Rhai's size caps: compute the output
     // size first so a crafted formula cannot allocate megabytes per row.
-    e.register_fn("replace_all", |a: Dynamic, from: &str, to: &str| -> RhaiResult<String> {
-        let s = to_text(&a);
-        if from.is_empty() {
-            return Ok(s);
-        }
-        let hits = s.matches(from).count();
-        let size = s.len() - hits * from.len() + hits * to.len();
-        if size > MAX_TEXT_BYTES {
-            return err(text_too_long());
-        }
-        Ok(s.replace(from, to))
-    });
+    e.register_fn(
+        "replace_all",
+        |a: Dynamic, from: &str, to: &str| -> RhaiResult<String> {
+            let s = to_text(&a);
+            if from.is_empty() {
+                return Ok(s);
+            }
+            let hits = s.matches(from).count();
+            let size = s.len() - hits * from.len() + hits * to.len();
+            if size > MAX_TEXT_BYTES {
+                return err(text_too_long());
+            }
+            Ok(s.replace(from, to))
+        },
+    );
     e.register_fn("join", |a: Array, sep: &str| -> RhaiResult<String> {
         let parts: Vec<String> = a.iter().map(to_text).collect();
         let size = parts.iter().map(String::len).sum::<usize>()
@@ -383,35 +435,63 @@ fn build_engine() -> Engine {
     // Dates.
     e.register_fn("now", || FDate(Utc::now()));
     e.register_fn("today", || {
-        let d = Utc::now().date_naive().and_hms_opt(0, 0, 0).expect("midnight");
+        let d = Utc::now()
+            .date_naive()
+            .and_hms_opt(0, 0, 0)
+            .expect("midnight");
         FDate(Utc.from_utc_datetime(&d))
     });
-    e.register_fn("date", |a: Dynamic| -> RhaiResult<FDate> { Ok(FDate(date_arg(&a)?)) });
-    e.register_fn("date_add", |d: Dynamic, n: Dynamic, unit: &str| -> RhaiResult<FDate> {
-        Ok(FDate(unit_duration(num(&n)?, unit, date_arg(&d)?)?))
+    e.register_fn("date", |a: Dynamic| -> RhaiResult<FDate> {
+        Ok(FDate(date_arg(&a)?))
     });
-    e.register_fn("date_subtract", |d: Dynamic, n: Dynamic, unit: &str| -> RhaiResult<FDate> {
-        Ok(FDate(unit_duration(-num(&n)?, unit, date_arg(&d)?)?))
+    e.register_fn(
+        "date_add",
+        |d: Dynamic, n: Dynamic, unit: &str| -> RhaiResult<FDate> {
+            Ok(FDate(unit_duration(num(&n)?, unit, date_arg(&d)?)?))
+        },
+    );
+    e.register_fn(
+        "date_subtract",
+        |d: Dynamic, n: Dynamic, unit: &str| -> RhaiResult<FDate> {
+            Ok(FDate(unit_duration(-num(&n)?, unit, date_arg(&d)?)?))
+        },
+    );
+    e.register_fn(
+        "date_between",
+        |a: Dynamic, b: Dynamic, unit: &str| -> RhaiResult<f64> {
+            between(date_arg(&a)?, date_arg(&b)?, unit)
+        },
+    );
+    e.register_fn("year", |d: Dynamic| -> RhaiResult<i64> {
+        Ok(date_arg(&d)?.year() as i64)
     });
-    e.register_fn("date_between", |a: Dynamic, b: Dynamic, unit: &str| -> RhaiResult<f64> {
-        between(date_arg(&a)?, date_arg(&b)?, unit)
+    e.register_fn("month", |d: Dynamic| -> RhaiResult<i64> {
+        Ok(date_arg(&d)?.month() as i64)
     });
-    e.register_fn("year", |d: Dynamic| -> RhaiResult<i64> { Ok(date_arg(&d)?.year() as i64) });
-    e.register_fn("month", |d: Dynamic| -> RhaiResult<i64> { Ok(date_arg(&d)?.month() as i64) });
-    e.register_fn("day", |d: Dynamic| -> RhaiResult<i64> { Ok(date_arg(&d)?.day() as i64) });
+    e.register_fn("day", |d: Dynamic| -> RhaiResult<i64> {
+        Ok(date_arg(&d)?.day() as i64)
+    });
     e.register_fn("weekday", |d: Dynamic| -> RhaiResult<i64> {
         Ok(date_arg(&d)?.weekday().number_from_monday() as i64)
     });
-    e.register_fn("format_date", |d: Dynamic, fmt: &str| -> RhaiResult<String> {
-        use chrono::format::{Item, StrftimeItems};
-        let items: Vec<Item> = StrftimeItems::new(fmt).collect();
-        // chrono panics when Display meets an invalid specifier; refuse it first.
-        if items.iter().any(|i| matches!(i, Item::Error)) || fmt.len() > 100 {
-            return err(CellError::new("COMPUTE_INVALID_DATE_FORMAT", format!("invalid date format '{fmt}'"))
+    e.register_fn(
+        "format_date",
+        |d: Dynamic, fmt: &str| -> RhaiResult<String> {
+            use chrono::format::{Item, StrftimeItems};
+            let items: Vec<Item> = StrftimeItems::new(fmt).collect();
+            // chrono panics when Display meets an invalid specifier; refuse it first.
+            if items.iter().any(|i| matches!(i, Item::Error)) || fmt.len() > 100 {
+                return err(CellError::new(
+                    "COMPUTE_INVALID_DATE_FORMAT",
+                    format!("invalid date format '{fmt}'"),
+                )
                 .with("format", fmt));
-        }
-        Ok(date_arg(&d)?.format_with_items(items.into_iter()).to_string())
-    });
+            }
+            Ok(date_arg(&d)?
+                .format_with_items(items.into_iter())
+                .to_string())
+        },
+    );
     e
 }
 
@@ -444,9 +524,7 @@ fn eval_formula(ast: &AST, row: HashMap<String, Dynamic>) -> Result<Dynamic, Cel
     }
     ROW.with(|r| *r.borrow_mut() = Some(row));
     let _reset = Reset;
-    ENGINE
-        .eval_ast::<Dynamic>(ast)
-        .map_err(|e| clean_error(&e))
+    ENGINE.eval_ast::<Dynamic>(ast).map_err(|e| clean_error(&e))
 }
 
 fn clean_error(e: &EvalAltResult) -> CellError {
@@ -464,9 +542,10 @@ fn clean_error(e: &EvalAltResult) -> CellError {
             Some(c) => c,
             None => CellError::new("COMPUTE_EVAL_FAILED", v.to_string()),
         },
-        EvalAltResult::ErrorTooManyOperations(_) => {
-            CellError::new("COMPUTE_TOO_LONG_TO_EVALUATE", "formula is too long to evaluate")
-        }
+        EvalAltResult::ErrorTooManyOperations(_) => CellError::new(
+            "COMPUTE_TOO_LONG_TO_EVALUATE",
+            "formula is too long to evaluate",
+        ),
         EvalAltResult::ErrorDataTooLarge(..) => text_too_long(),
         EvalAltResult::ErrorArithmetic(..) => CellError::new("COMPUTE_ARITHMETIC", plain(e)),
         other => CellError::new("COMPUTE_EVAL_FAILED", plain(other)),
@@ -505,14 +584,19 @@ fn dynamic_to_json(d: Dynamic) -> Result<Value, CellError> {
             .collect::<Result<Vec<_>, _>>()
             .map(Value::Array);
     }
-    Err(CellError::new("COMPUTE_UNSUPPORTED_RESULT", format!("unsupported result ({})", d.type_name())))
+    Err(CellError::new(
+        "COMPUTE_UNSUPPORTED_RESULT",
+        format!("unsupported result ({})", d.type_name()),
+    ))
 }
 
 fn number_value(f: f64) -> Value {
     if f.fract() == 0.0 && f.abs() < 9.0e15 {
         Value::from(f as i64)
     } else {
-        serde_json::Number::from_f64(f).map(Value::Number).unwrap_or(Value::Null)
+        serde_json::Number::from_f64(f)
+            .map(Value::Number)
+            .unwrap_or(Value::Null)
     }
 }
 
@@ -558,9 +642,17 @@ fn error_of(v: &Value) -> Option<CellError> {
     let o = v.as_object()?;
     let message = o.get("error")?.as_str()?;
     Some(CellError {
-        code: o.get("code").and_then(Value::as_str).unwrap_or("COMPUTE_EVAL_FAILED").to_string(),
+        code: o
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or("COMPUTE_EVAL_FAILED")
+            .to_string(),
         message: message.to_string(),
-        params: o.get("params").and_then(Value::as_object).cloned().unwrap_or_default(),
+        params: o
+            .get("params")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default(),
     })
 }
 
@@ -581,10 +673,17 @@ fn find<'a>(schema: &'a [Property], name: &str) -> Option<&'a Property> {
 /// that does not exist, to itself, or through a chain that comes back
 /// to itself. Messages never use the `Unknown property '…'` needle,
 /// which `error::classify_validation` reserves for stale view filters.
-pub fn validate_formula(schema: &[Property], own_name: &str, src: &str) -> Result<String, AppError> {
+pub fn validate_formula(
+    schema: &[Property],
+    own_name: &str,
+    src: &str,
+) -> Result<String, AppError> {
     let src = src.trim();
     if src.is_empty() {
-        return Err(AppError::refused("VALIDATION_ERROR_FORMULA_EMPTY", "Formula cannot be empty"));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_FORMULA_EMPTY",
+            "Formula cannot be empty",
+        ));
     }
     if src.chars().count() > MAX_FORMULA_LEN {
         return Err(AppError::refused(
@@ -596,7 +695,10 @@ pub fn validate_formula(schema: &[Property], own_name: &str, src: &str) -> Resul
     // Rhai's own wording of the syntax error cannot be translated: the
     // code alone reaches the screen, the detail goes to the logs.
     compile(src).map_err(|e| {
-        AppError::refused("VALIDATION_ERROR_FORMULA_SYNTAX", format!("Formula is invalid: {e}"))
+        AppError::refused(
+            "VALIDATION_ERROR_FORMULA_SYNTAX",
+            format!("Formula is invalid: {e}"),
+        )
     })?;
 
     let own_lower = own_name.to_lowercase();
@@ -691,7 +793,10 @@ pub async fn validate_rollup(
     let not_found = || {
         AppError::refused(
             "VALIDATION_ERROR_ROLLUP_SOURCE",
-            format!("Rollup source database {} not found", cfg.source_collection_id),
+            format!(
+                "Rollup source database {} not found",
+                cfg.source_collection_id
+            ),
         )
     };
     let source = match blocks::get_block(pool, cfg.source_collection_id).await {
@@ -766,12 +871,20 @@ struct Plan {
 
 impl Plan {
     fn new(schema: &[Property]) -> Self {
-        let mut plan = Plan { local: vec![], rollups: vec![], late: vec![], broken: vec![] };
+        let mut plan = Plan {
+            local: vec![],
+            rollups: vec![],
+            late: vec![],
+            broken: vec![],
+        };
         let formulas: Vec<&Property> = schema
             .iter()
             .filter(|p| p.property_type == PropertyType::Formula)
             .collect();
-        for p in schema.iter().filter(|p| p.property_type == PropertyType::Rollup) {
+        for p in schema
+            .iter()
+            .filter(|p| p.property_type == PropertyType::Rollup)
+        {
             match &p.rollup {
                 Some(cfg) => plan.rollups.push((p.name.clone(), cfg.clone())),
                 None => plan.broken.push((
@@ -782,8 +895,10 @@ impl Plan {
         }
 
         // Kahn's algorithm over formula → formula edges.
-        let lower_of: HashMap<String, &Property> =
-            formulas.iter().map(|p| (p.name.to_lowercase(), *p)).collect();
+        let lower_of: HashMap<String, &Property> = formulas
+            .iter()
+            .map(|p| (p.name.to_lowercase(), *p))
+            .collect();
         let mut remaining: Vec<&Property> = formulas.clone();
         let mut done: HashSet<String> = HashSet::new();
         let mut ordered: Vec<&Property> = Vec::new();
@@ -834,7 +949,10 @@ impl Plan {
     }
 
     fn is_empty(&self) -> bool {
-        self.local.is_empty() && self.rollups.is_empty() && self.late.is_empty() && self.broken.is_empty()
+        self.local.is_empty()
+            && self.rollups.is_empty()
+            && self.late.is_empty()
+            && self.broken.is_empty()
     }
 }
 
@@ -968,13 +1086,9 @@ async fn rollup_values(
         Err(e) => return Err(e),
     };
     let ids: Vec<String> = entries.iter().map(|e| e.id.to_string()).collect();
-    let rows = blocks::list_children_pages_with_value_in(
-        pool,
-        source.id,
-        &cfg.relation_property,
-        &ids,
-    )
-    .await?;
+    let rows =
+        blocks::list_children_pages_with_value_in(pool, source.id, &cfg.relation_property, &ids)
+            .await?;
     let mut visible = Vec::with_capacity(rows.len());
     for row in rows {
         if viewer.can_read(row.id).await {
@@ -1062,7 +1176,9 @@ pub async fn with_computed_values(
     if block.block_type != BlockType::Page {
         return Ok(block);
     }
-    let Some(parent_id) = block.parent_id else { return Ok(block) };
+    let Some(parent_id) = block.parent_id else {
+        return Ok(block);
+    };
     let parent = match blocks::get_block(pool, parent_id).await {
         Ok(p) if p.block_type == BlockType::Collection => p,
         Ok(_) | Err(AppError::NotFound(_)) => return Ok(block),
@@ -1125,20 +1241,32 @@ pub fn aggregate<'a>(values: impl Iterator<Item = Option<&'a Value>>, f: Aggrega
         Aggregate::CountEmpty => {
             Value::from(values.iter().filter(|v| is_empty_value(**v)).count() as i64)
         }
-        Aggregate::CountChecked => {
-            Value::from(values.iter().filter(|v| **v == Some(&Value::Bool(true))).count() as i64)
-        }
-        Aggregate::CountUnchecked => {
-            Value::from(values.iter().filter(|v| **v != Some(&Value::Bool(true))).count() as i64)
-        }
+        Aggregate::CountChecked => Value::from(
+            values
+                .iter()
+                .filter(|v| **v == Some(&Value::Bool(true)))
+                .count() as i64,
+        ),
+        Aggregate::CountUnchecked => Value::from(
+            values
+                .iter()
+                .filter(|v| **v != Some(&Value::Bool(true)))
+                .count() as i64,
+        ),
         Aggregate::Sum | Aggregate::Average => {
-            let nums: Vec<Decimal> = values.iter().filter_map(|v| v.and_then(decimal_of)).collect();
+            let nums: Vec<Decimal> = values
+                .iter()
+                .filter_map(|v| v.and_then(decimal_of))
+                .collect();
             let mut sum = Decimal::ZERO;
             for n in &nums {
                 match sum.checked_add(*n) {
                     Some(s) => sum = s,
                     None => {
-                        return error_value(CellError::new("COMPUTE_TOTAL_TOO_LARGE", "total is too large"));
+                        return error_value(CellError::new(
+                            "COMPUTE_TOTAL_TOO_LARGE",
+                            "total is too large",
+                        ));
                     }
                 }
             }
@@ -1150,19 +1278,34 @@ pub fn aggregate<'a>(values: impl Iterator<Item = Option<&'a Value>>, f: Aggrega
             }
             match sum.checked_div(Decimal::from(nums.len() as i64)) {
                 Some(avg) => decimal_value(avg.round_dp(10)),
-                None => error_value(CellError::new("COMPUTE_AVERAGE_TOO_LARGE", "average is too large")),
+                None => error_value(CellError::new(
+                    "COMPUTE_AVERAGE_TOO_LARGE",
+                    "average is too large",
+                )),
             }
         }
         Aggregate::Min | Aggregate::Max => {
-            let present: Vec<&Value> = values.iter().filter_map(|v| *v).filter(|v| !is_empty_value(Some(v))).collect();
+            let present: Vec<&Value> = values
+                .iter()
+                .filter_map(|v| *v)
+                .filter(|v| !is_empty_value(Some(v)))
+                .collect();
             let pick_max = f == Aggregate::Max;
-            let nums: Vec<(Decimal, &Value)> =
-                present.iter().filter_map(|v| decimal_of(v).map(|d| (d, *v))).collect();
+            let nums: Vec<(Decimal, &Value)> = present
+                .iter()
+                .filter_map(|v| decimal_of(v).map(|d| (d, *v)))
+                .collect();
             if !nums.is_empty() {
                 let best = nums
                     .iter()
                     .copied()
-                    .reduce(|a, b| if (b.0 > a.0) == pick_max && b.0 != a.0 { b } else { a })
+                    .reduce(|a, b| {
+                        if (b.0 > a.0) == pick_max && b.0 != a.0 {
+                            b
+                        } else {
+                            a
+                        }
+                    })
                     .expect("non-empty");
                 return best.1.clone();
             }
@@ -1173,7 +1316,13 @@ pub fn aggregate<'a>(values: impl Iterator<Item = Option<&'a Value>>, f: Aggrega
             dates
                 .iter()
                 .copied()
-                .reduce(|a, b| if (b.0 > a.0) == pick_max && b.0 != a.0 { b } else { a })
+                .reduce(|a, b| {
+                    if (b.0 > a.0) == pick_max && b.0 != a.0 {
+                        b
+                    } else {
+                        a
+                    }
+                })
                 .map(|(_, v)| v.clone())
                 .unwrap_or(Value::Null)
         }
@@ -1207,10 +1356,15 @@ fn compare_present(a: &Value, b: &Value) -> std::cmp::Ordering {
     if let (Value::Bool(x), Value::Bool(y)) = (a, b) {
         return x.cmp(y);
     }
-    if let (Some(x), Some(y)) = (a.as_str().and_then(parse_date), b.as_str().and_then(parse_date)) {
+    if let (Some(x), Some(y)) = (
+        a.as_str().and_then(parse_date),
+        b.as_str().and_then(parse_date),
+    ) {
         return x.cmp(&y);
     }
-    value_text(a).to_lowercase().cmp(&value_text(b).to_lowercase())
+    value_text(a)
+        .to_lowercase()
+        .cmp(&value_text(b).to_lowercase())
 }
 
 /// In-memory filter for a computed column. Mirrors the SQL semantics
@@ -1226,7 +1380,9 @@ pub fn matches_filter(v: Option<&Value>, op: FilterOperator, operand: Option<&Va
     }
     let Some(operand) = operand else { return false };
     let equal = || -> bool {
-        let Some(v) = v.filter(|_| !empty) else { return false };
+        let Some(v) = v.filter(|_| !empty) else {
+            return false;
+        };
         if let (Some(x), Some(y)) = (v.as_f64(), operand_number(operand)) {
             return x == y;
         }
@@ -1236,8 +1392,12 @@ pub fn matches_filter(v: Option<&Value>, op: FilterOperator, operand: Option<&Va
         value_text(v).to_lowercase() == value_text(operand).to_lowercase()
     };
     let contains = || -> bool {
-        let Some(v) = v.filter(|_| !empty) else { return false };
-        value_text(v).to_lowercase().contains(&value_text(operand).to_lowercase())
+        let Some(v) = v.filter(|_| !empty) else {
+            return false;
+        };
+        value_text(v)
+            .to_lowercase()
+            .contains(&value_text(operand).to_lowercase())
     };
     let cmp = || -> Option<std::cmp::Ordering> {
         let v = v.filter(|_| !empty)?;
@@ -1292,7 +1452,11 @@ pub fn sort_entries(
                 (false, true) => std::cmp::Ordering::Less,
                 (false, false) => {
                     let o = compare_present(va.expect("present"), vb.expect("present"));
-                    if *dir == SortDirection::Desc { o.reverse() } else { o }
+                    if *dir == SortDirection::Desc {
+                        o.reverse()
+                    } else {
+                        o
+                    }
                 }
             };
             if ord != std::cmp::Ordering::Equal {
@@ -1368,9 +1532,21 @@ mod tests {
         let schema = vec![
             prop("Title", PropertyType::Text, None),
             prop("Code", PropertyType::Text, None),
-            prop("Parsed", PropertyType::Formula, Some(r#"number(prop("Code"))"#)),
-            prop("Uses parsed", PropertyType::Formula, Some(r#"prop("Parsed") + 1"#)),
-            prop("Later", PropertyType::Formula, Some(r#"date_add(now(), 1, "fortnights")"#)),
+            prop(
+                "Parsed",
+                PropertyType::Formula,
+                Some(r#"number(prop("Code"))"#),
+            ),
+            prop(
+                "Uses parsed",
+                PropertyType::Formula,
+                Some(r#"prop("Parsed") + 1"#),
+            ),
+            prop(
+                "Later",
+                PropertyType::Formula,
+                Some(r#"date_add(now(), 1, "fortnights")"#),
+            ),
         ];
         let mut e = entry(json!({ "Code": "abc" }));
         run_local(&schema, &mut e);
@@ -1391,7 +1567,11 @@ mod tests {
         let schema = vec![
             prop("Title", PropertyType::Text, None),
             prop("Total", PropertyType::Formula, Some(r#"prop("Net") * 1.2"#)),
-            prop("Net", PropertyType::Formula, Some(r#"prop("Price") * prop("Qty")"#)),
+            prop(
+                "Net",
+                PropertyType::Formula,
+                Some(r#"prop("Price") * prop("Qty")"#),
+            ),
             prop("Price", PropertyType::Number, None),
             prop("Qty", PropertyType::Number, None),
         ];
@@ -1407,11 +1587,31 @@ mod tests {
             prop("Title", PropertyType::Text, None),
             prop("Done", PropertyType::Boolean, None),
             prop("Due", PropertyType::Date, None),
-            prop("Open", PropertyType::Formula, Some(r#"if prop("Done") { 0 } else { 1 }"#)),
-            prop("Open2", PropertyType::Formula, Some(r#"if_else(prop("Done"), 0, 1)"#)),
-            prop("Label", PropertyType::Formula, Some(r#"upper(prop("Title")) + " #" + 3"#)),
-            prop("Left", PropertyType::Formula, Some(r#"date_between(prop("Due"), date("2026-01-01"), "days")"#)),
-            prop("Next", PropertyType::Formula, Some(r#"date_add(prop("Due"), 1, "months")"#)),
+            prop(
+                "Open",
+                PropertyType::Formula,
+                Some(r#"if prop("Done") { 0 } else { 1 }"#),
+            ),
+            prop(
+                "Open2",
+                PropertyType::Formula,
+                Some(r#"if_else(prop("Done"), 0, 1)"#),
+            ),
+            prop(
+                "Label",
+                PropertyType::Formula,
+                Some(r#"upper(prop("Title")) + " #" + 3"#),
+            ),
+            prop(
+                "Left",
+                PropertyType::Formula,
+                Some(r#"date_between(prop("Due"), date("2026-01-01"), "days")"#),
+            ),
+            prop(
+                "Next",
+                PropertyType::Formula,
+                Some(r#"date_add(prop("Due"), 1, "months")"#),
+            ),
         ];
         let mut e = entry(json!({ "Done": false, "Due": "2026-01-11T00:00:00Z" }));
         run_local(&schema, &mut e);
@@ -1428,7 +1628,11 @@ mod tests {
             prop("Title", PropertyType::Text, None),
             prop("Qty", PropertyType::Number, None),
             prop("Bad", PropertyType::Formula, Some(r#"prop("Qty") / 0"#)),
-            prop("Uses bad", PropertyType::Formula, Some(r#"prop("Bad") + 1"#)),
+            prop(
+                "Uses bad",
+                PropertyType::Formula,
+                Some(r#"prop("Bad") + 1"#),
+            ),
         ];
         let mut e = entry(json!({ "Qty": 1 }));
         run_local(&schema, &mut e);
@@ -1454,8 +1658,16 @@ mod tests {
     fn out_of_range_date_arithmetic_is_an_error_not_a_panic() {
         let schema = vec![
             prop("Title", PropertyType::Text, None),
-            prop("Far", PropertyType::Formula, Some(r#"date_add(today(), 1e300, "days")"#)),
-            prop("Far2", PropertyType::Formula, Some(r#"date_add(today(), 1e18, "weeks")"#)),
+            prop(
+                "Far",
+                PropertyType::Formula,
+                Some(r#"date_add(today(), 1e300, "days")"#),
+            ),
+            prop(
+                "Far2",
+                PropertyType::Formula,
+                Some(r#"date_add(today(), 1e18, "weeks")"#),
+            ),
         ];
         let mut e = entry(json!({}));
         run_local(&schema, &mut e);
@@ -1489,8 +1701,16 @@ mod tests {
             prop("Title", PropertyType::Text, None),
             prop("A", PropertyType::Text, None),
             prop("B", PropertyType::Text, None),
-            prop("Blow", PropertyType::Formula, Some(r#"replace_all(prop("A"), "a", prop("B"))"#)),
-            prop("Join", PropertyType::Formula, Some(r#"join([prop("A"), prop("A")], prop("B"))"#)),
+            prop(
+                "Blow",
+                PropertyType::Formula,
+                Some(r#"replace_all(prop("A"), "a", prop("B"))"#),
+            ),
+            prop(
+                "Join",
+                PropertyType::Formula,
+                Some(r#"join([prop("A"), prop("A")], prop("B"))"#),
+            ),
         ];
         let big = "a".repeat(10_000);
         let mut e = entry(json!({ "A": big, "B": big }));
@@ -1554,7 +1774,10 @@ mod tests {
         let out = aggregate(vals.iter().map(Some), Aggregate::Average);
         assert_eq!(out, json!(0.15));
         assert_eq!(aggregate(std::iter::empty(), Aggregate::Sum), json!(0));
-        assert_eq!(aggregate(std::iter::empty(), Aggregate::Average), Value::Null);
+        assert_eq!(
+            aggregate(std::iter::empty(), Aggregate::Average),
+            Value::Null
+        );
     }
 
     #[test]
@@ -1578,13 +1801,37 @@ mod tests {
     #[test]
     fn filters_compare_numbers_numerically_and_keep_empties_on_negations() {
         let ten = json!(10);
-        assert!(matches_filter(Some(&ten), FilterOperator::Gt, Some(&json!(9))));
-        assert!(!matches_filter(Some(&ten), FilterOperator::Gt, Some(&json!(10))));
-        assert!(matches_filter(Some(&ten), FilterOperator::Equals, Some(&json!("10"))));
-        assert!(matches_filter(None, FilterOperator::NotEquals, Some(&json!(1))));
+        assert!(matches_filter(
+            Some(&ten),
+            FilterOperator::Gt,
+            Some(&json!(9))
+        ));
+        assert!(!matches_filter(
+            Some(&ten),
+            FilterOperator::Gt,
+            Some(&json!(10))
+        ));
+        assert!(matches_filter(
+            Some(&ten),
+            FilterOperator::Equals,
+            Some(&json!("10"))
+        ));
+        assert!(matches_filter(
+            None,
+            FilterOperator::NotEquals,
+            Some(&json!(1))
+        ));
         assert!(!matches_filter(None, FilterOperator::Lt, Some(&json!(1))));
-        assert!(matches_filter(Some(&json!("Hello")), FilterOperator::Contains, Some(&json!("ell"))));
-        assert!(!matches_filter(None, FilterOperator::NotContains, Some(&json!("a"))));
+        assert!(matches_filter(
+            Some(&json!("Hello")),
+            FilterOperator::Contains,
+            Some(&json!("ell"))
+        ));
+        assert!(!matches_filter(
+            None,
+            FilterOperator::NotContains,
+            Some(&json!("a"))
+        ));
         assert!(matches_filter(
             Some(&error_value(CellError::new("COMPUTE_EVAL_FAILED", "x"))),
             FilterOperator::IsEmpty,
@@ -1594,9 +1841,21 @@ mod tests {
 
     #[test]
     fn sorting_puts_empties_last_in_both_directions() {
-        let schema = vec![prop("Title", PropertyType::Text, None), prop("N", PropertyType::Formula, None)];
-        let mut rows = vec![entry(json!({ "N": 2 })), entry(json!({})), entry(json!({ "N": 10 }))];
-        let sorts = |d| vec![Sort { property: "n".into(), direction: d }];
+        let schema = vec![
+            prop("Title", PropertyType::Text, None),
+            prop("N", PropertyType::Formula, None),
+        ];
+        let mut rows = vec![
+            entry(json!({ "N": 2 })),
+            entry(json!({})),
+            entry(json!({ "N": 10 })),
+        ];
+        let sorts = |d| {
+            vec![Sort {
+                property: "n".into(),
+                direction: d,
+            }]
+        };
         sort_entries(&schema, &mut rows, None, &sorts(SortDirection::Asc));
         let got: Vec<_> = rows.iter().map(|r| cell(r, "N").cloned()).collect();
         assert_eq!(got, vec![Some(json!(2)), Some(json!(10)), None]);

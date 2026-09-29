@@ -41,7 +41,9 @@ use crate::services::llm::types::{ToolCall, ToolSpec};
 use crate::services::permission_service::{self, Relation};
 use crate::services::protected_value;
 use crate::services::semantic_index_service::{self, SemanticQuery};
-use crate::services::{block_service, collection_service, linked_view_service, view_service, visibility_service};
+use crate::services::{
+    block_service, collection_service, linked_view_service, view_service, visibility_service,
+};
 
 /// Most matches one search returns to the model.
 pub const MAX_MATCHES: usize = 30;
@@ -165,11 +167,15 @@ fn safe_title(raw: Option<&Value>) -> String {
                 && let Ok(v) = serde_json::from_str::<Value>(s)
                 && (protected_value::is_envelope(&v) || v.get("redacted").is_some())
             {
-                return redact::prompt_value(&v).and_then(|p| p.as_str().map(str::to_string)).unwrap_or_default();
+                return redact::prompt_value(&v)
+                    .and_then(|p| p.as_str().map(str::to_string))
+                    .unwrap_or_default();
             }
             s.clone()
         }
-        Some(v) => redact::prompt_value(v).and_then(|p| p.as_str().map(str::to_string)).unwrap_or_default(),
+        Some(v) => redact::prompt_value(v)
+            .and_then(|p| p.as_str().map(str::to_string))
+            .unwrap_or_default(),
         None => String::new(),
     }
 }
@@ -192,7 +198,9 @@ fn shorten(v: Value) -> Value {
     match v {
         Value::String(s) => Value::String(truncate_chars(&s, MAX_VALUE_CHARS)),
         Value::Array(items) => Value::Array(items.into_iter().map(shorten).collect()),
-        Value::Object(obj) => Value::Object(obj.into_iter().map(|(k, v)| (k, shorten(v))).collect()),
+        Value::Object(obj) => {
+            Value::Object(obj.into_iter().map(|(k, v)| (k, shorten(v))).collect())
+        }
         other => other,
     }
 }
@@ -208,7 +216,8 @@ fn finish(v: Value) -> String {
 }
 
 fn parse_id(v: Option<&Value>) -> Option<Uuid> {
-    v.and_then(Value::as_str).and_then(|s| Uuid::parse_str(s.trim()).ok())
+    v.and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s.trim()).ok())
 }
 
 /// `YYYY-MM-DD` or RFC 3339. A bare day as an upper bound covers the
@@ -216,17 +225,28 @@ fn parse_id(v: Option<&Value>) -> Option<Uuid> {
 fn parse_date(s: &str, upper: bool) -> Option<(CmpOp, DateTime<Utc>)> {
     let s = s.trim();
     if let Ok(d) = DateTime::parse_from_rfc3339(s) {
-        return Some((if upper { CmpOp::Lte } else { CmpOp::Gte }, d.with_timezone(&Utc)));
+        return Some((
+            if upper { CmpOp::Lte } else { CmpOp::Gte },
+            d.with_timezone(&Utc),
+        ));
     }
     let day = NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()?;
     let start = day.and_hms_opt(0, 0, 0)?.and_utc();
-    Some(if upper { (CmpOp::Lt, start + Duration::days(1)) } else { (CmpOp::Gte, start) })
+    Some(if upper {
+        (CmpOp::Lt, start + Duration::days(1))
+    } else {
+        (CmpOp::Gte, start)
+    })
 }
 
 fn number_bound(v: &Value) -> Option<String> {
     match v {
         Value::Number(n) => Some(n.to_string()),
-        Value::String(s) => s.trim().parse::<rust_decimal::Decimal>().ok().map(|d| d.to_string()),
+        Value::String(s) => s
+            .trim()
+            .parse::<rust_decimal::Decimal>()
+            .ok()
+            .map(|d| d.to_string()),
         _ => None,
     }
 }
@@ -272,7 +292,11 @@ struct ReadEntriesArgs {
 
 impl<'a> Tools<'a> {
     pub fn new(pool: &'a PgPool, viewer: &'a Viewer) -> Self {
-        Self { pool, viewer, seen: HashMap::new() }
+        Self {
+            pool,
+            viewer,
+            seen: HashMap::new(),
+        }
     }
 
     /// Run one call. Never fails: every problem is a result the model
@@ -288,10 +312,12 @@ impl<'a> Tools<'a> {
                 Some(text) => self.search_titles(text).await,
                 None => Ok(invalid("text is required")),
             },
-            "read_entries" => match serde_json::from_value::<ReadEntriesArgs>(call.arguments.clone()) {
-                Ok(a) => self.read_entries(a).await,
-                Err(e) => Ok(invalid(e)),
-            },
+            "read_entries" => {
+                match serde_json::from_value::<ReadEntriesArgs>(call.arguments.clone()) {
+                    Ok(a) => self.read_entries(a).await,
+                    Err(e) => Ok(invalid(e)),
+                }
+            }
             "read_block" => match parse_id(call.arguments.get("id")) {
                 Some(id) => self.read_block(id).await,
                 None => Ok(NOT_FOUND.to_string()),
@@ -305,15 +331,23 @@ impl<'a> Tools<'a> {
     }
 
     async fn can_read(&self, id: Uuid) -> bool {
-        permission_service::ensure_role(&self.viewer.graph, &self.viewer.caller, id, Relation::Viewer)
-            .await
-            .is_ok()
+        permission_service::ensure_role(
+            &self.viewer.graph,
+            &self.viewer.caller,
+            id,
+            Relation::Viewer,
+        )
+        .await
+        .is_ok()
     }
 
     fn remember(&mut self, id: Uuid, title: &str, kind: &'static str, database_id: Option<Uuid>) {
-        self.seen
-            .entry(id)
-            .or_insert_with(|| Citation { id, title: title.to_string(), kind, database_id });
+        self.seen.entry(id).or_insert_with(|| Citation {
+            id,
+            title: title.to_string(),
+            kind,
+            database_id,
+        });
     }
 
     fn describe_database(&mut self, id: Uuid, properties: &Value) -> Value {
@@ -331,7 +365,8 @@ impl<'a> Tools<'a> {
                             c.insert("tags".into(), json!(p.semantic_tags));
                         }
                         if !p.options.is_empty() {
-                            let labels: Vec<&str> = p.options.iter().map(|o| o.name.as_str()).collect();
+                            let labels: Vec<&str> =
+                                p.options.iter().map(|o| o.name.as_str()).collect();
                             c.insert("options".into(), json!(labels));
                         }
                         if p.protection.is_some() {
@@ -355,7 +390,9 @@ impl<'a> Tools<'a> {
             .take(MAX_DATABASES)
             .map(|(id, props)| self.describe_database(*id, props))
             .collect();
-        Ok(finish(json!({ "databases": databases, "truncated": total > MAX_DATABASES })))
+        Ok(finish(
+            json!({ "databases": databases, "truncated": total > MAX_DATABASES }),
+        ))
     }
 
     async fn search(&mut self, a: SearchArgs) -> Result<String, AppError> {
@@ -388,13 +425,22 @@ impl<'a> Tools<'a> {
             };
             conditions.push(Condition::Number(op, n));
         }
-        if let Some(text) = a.contains.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        if let Some(text) = a
+            .contains
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
             if !text_kind {
                 return Ok(invalid("contains applies to kind=place, person or status"));
             }
             conditions.push(Condition::Text(TextOp::Contains, truncate_chars(text, 200)));
         }
-        let q = SemanticQuery { tags, conditions, limit: MAX_MATCHES as i64 };
+        let q = SemanticQuery {
+            tags,
+            conditions,
+            limit: MAX_MATCHES as i64,
+        };
         let result = match semantic_index_service::answer(self.pool, self.viewer, &q).await {
             Ok(r) => r,
             Err(e) if e.as_refusal().is_some() || matches!(e, AppError::ValidationError(_)) => {
@@ -417,7 +463,11 @@ impl<'a> Tools<'a> {
                 .value_date
                 .map(|d| json!(d.to_rfc3339()))
                 .or_else(|| m.value_number.clone().map(Value::String))
-                .or_else(|| m.value_text.as_deref().map(|t| json!(truncate_chars(t, MAX_VALUE_CHARS))))
+                .or_else(|| {
+                    m.value_text
+                        .as_deref()
+                        .map(|t| json!(truncate_chars(t, MAX_VALUE_CHARS)))
+                })
                 .unwrap_or(Value::Null);
             matches.push(json!({
                 "entryId": m.entry_id,
@@ -429,7 +479,9 @@ impl<'a> Tools<'a> {
                 "value": value,
             }));
         }
-        Ok(finish(json!({ "matches": matches, "truncated": result.truncated })))
+        Ok(finish(
+            json!({ "matches": matches, "truncated": result.truncated }),
+        ))
     }
 
     async fn search_titles(&mut self, text: &str) -> Result<String, AppError> {
@@ -448,12 +500,13 @@ impl<'a> Tools<'a> {
             }
         }
         let parents: Vec<Uuid> = hits.iter().filter_map(|r| r.parent_id).collect();
-        let collections: std::collections::HashSet<Uuid> = blocks::list_block_properties_by_ids(self.pool, &parents)
-            .await?
-            .into_iter()
-            .filter(|(_, ty, _)| *ty == BlockType::Collection.to_string())
-            .map(|(id, _, _)| id)
-            .collect();
+        let collections: std::collections::HashSet<Uuid> =
+            blocks::list_block_properties_by_ids(self.pool, &parents)
+                .await?
+                .into_iter()
+                .filter(|(_, ty, _)| *ty == BlockType::Collection.to_string())
+                .map(|(id, _, _)| id)
+                .collect();
         let mut results = Vec::new();
         for row in &hits {
             let title = title_of(row);
@@ -472,7 +525,11 @@ impl<'a> Tools<'a> {
     /// An entry's values for a prompt: redacted, long texts cut, the
     /// `dav` key and anything that is not a value left out.
     fn entry_values(row: &BlockRow) -> Value {
-        let values = row.properties.get("values").cloned().unwrap_or_else(|| json!({}));
+        let values = row
+            .properties
+            .get("values")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
         shorten(redact::prompt_properties(&values))
     }
 
@@ -491,19 +548,27 @@ impl<'a> Tools<'a> {
         if a.filters.len() > semantic_index_service::MAX_CONDITIONS || a.sorts.len() > 4 {
             return Ok(invalid("too many filters or sorts"));
         }
-        let config = ViewConfig { filters: a.filters, sorts: a.sorts, ..ViewConfig::default() };
-        let rows = match view_service::list_filtered_entries(self.pool, self.viewer, id, &config).await {
-            Ok(rows) => rows,
-            Err(AppError::NotFound(_)) => return Ok(NOT_FOUND.to_string()),
-            Err(e @ (AppError::ValidationError(_) | AppError::Refused(_))) => {
-                let detail = match &e {
-                    AppError::ValidationError(m) => m.clone(),
-                    other => other.as_refusal().map(|r| r.code.to_string()).unwrap_or_default(),
-                };
-                return Ok(invalid(detail));
-            }
-            Err(e) => return Err(e),
+        let config = ViewConfig {
+            filters: a.filters,
+            sorts: a.sorts,
+            ..ViewConfig::default()
         };
+        let rows =
+            match view_service::list_filtered_entries(self.pool, self.viewer, id, &config).await {
+                Ok(rows) => rows,
+                Err(AppError::NotFound(_)) => return Ok(NOT_FOUND.to_string()),
+                Err(e @ (AppError::ValidationError(_) | AppError::Refused(_))) => {
+                    let detail = match &e {
+                        AppError::ValidationError(m) => m.clone(),
+                        other => other
+                            .as_refusal()
+                            .map(|r| r.code.to_string())
+                            .unwrap_or_default(),
+                    };
+                    return Ok(invalid(detail));
+                }
+                Err(e) => return Err(e),
+            };
         let database = self.describe_database(id, &collection.properties);
         let limit = a.limit.unwrap_or(MAX_ENTRIES).clamp(1, MAX_ENTRIES);
         let total = rows.len();
@@ -511,7 +576,8 @@ impl<'a> Tools<'a> {
         for row in rows.iter().take(limit) {
             let title = title_of(row);
             self.remember(row.id, &title, "entry", Some(id));
-            entries.push(json!({ "id": row.id, "title": title, "values": Self::entry_values(row) }));
+            entries
+                .push(json!({ "id": row.id, "title": title, "values": Self::entry_values(row) }));
         }
         Ok(finish(json!({
             "database": { "id": id, "title": database["title"], "columns": database["columns"] },
@@ -522,7 +588,8 @@ impl<'a> Tools<'a> {
     }
 
     fn body_text(row: &BlockRow) -> Option<String> {
-        let content = redact::prompt_properties(&json!({ "content": row.properties.get("content")? }));
+        let content =
+            redact::prompt_properties(&json!({ "content": row.properties.get("content")? }));
         let text = export_markdown::to_markdown(&content["content"], &NoLinks);
         let text = text.trim();
         (!text.is_empty()).then(|| truncate_chars(text, MAX_BODY_CHARS))
@@ -531,9 +598,14 @@ impl<'a> Tools<'a> {
     async fn read_block(&mut self, id: Uuid) -> Result<String, AppError> {
         // Same order as the REST block routes: the linked-view gate
         // before the role, so an unreadable linked view is not found.
-        if linked_view_service::ensure_readable_id(self.pool, &self.viewer.graph, &self.viewer.caller, id)
-            .await
-            .is_err()
+        if linked_view_service::ensure_readable_id(
+            self.pool,
+            &self.viewer.graph,
+            &self.viewer.caller,
+            id,
+        )
+        .await
+        .is_err()
             || !self.can_read(id).await
         {
             return Ok(NOT_FOUND.to_string());
@@ -546,7 +618,9 @@ impl<'a> Tools<'a> {
         match row.block_type {
             BlockType::Collection => {
                 let d = self.describe_database(id, &row.properties);
-                Ok(finish(json!({ "kind": "database", "id": id, "title": d["title"], "columns": d["columns"] })))
+                Ok(finish(
+                    json!({ "kind": "database", "id": id, "title": d["title"], "columns": d["columns"] }),
+                ))
             }
             BlockType::Page => {
                 let parent = match row.parent_id {
@@ -567,7 +641,9 @@ impl<'a> Tools<'a> {
                 let body = Self::body_text(&row);
                 match parent {
                     Some(db) => {
-                        let row = compute_service::with_computed_values(self.pool, self.viewer, row).await?;
+                        let row =
+                            compute_service::with_computed_values(self.pool, self.viewer, row)
+                                .await?;
                         let database = safe_title(db.properties.get("title"));
                         self.remember(id, &title, "entry", Some(db.id));
                         self.remember(db.id, &database, "database", None);
@@ -582,7 +658,9 @@ impl<'a> Tools<'a> {
                     }
                     None => {
                         self.remember(id, &title, "page", None);
-                        Ok(finish(json!({ "kind": "page", "id": id, "title": title, "text": body })))
+                        Ok(finish(
+                            json!({ "kind": "page", "id": id, "title": title, "text": body }),
+                        ))
                     }
                 }
             }

@@ -32,14 +32,13 @@ async fn setup() -> Option<(PgPool, PermissionGraphExt)> {
 }
 
 async fn fresh_user(pool: &PgPool, admin: bool) -> Uuid {
-    let (id,): (Uuid,) = sqlx::query_as(
-        "INSERT INTO users (email, is_admin) VALUES ($1, $2) RETURNING id",
-    )
-    .bind(format!("group-{}@example.test", Uuid::new_v4()))
-    .bind(admin)
-    .fetch_one(pool)
-    .await
-    .expect("insert user");
+    let (id,): (Uuid,) =
+        sqlx::query_as("INSERT INTO users (email, is_admin) VALUES ($1, $2) RETURNING id")
+            .bind(format!("group-{}@example.test", Uuid::new_v4()))
+            .bind(admin)
+            .fetch_one(pool)
+            .await
+            .expect("insert user");
     id
 }
 
@@ -72,7 +71,11 @@ async fn is_member(pool: &PgPool, group: Uuid, user: Uuid) -> bool {
 }
 
 async fn cleanup(pool: &PgPool, group: Uuid) {
-    sqlx::query("DELETE FROM groups WHERE id = $1").bind(group).execute(pool).await.unwrap();
+    sqlx::query("DELETE FROM groups WHERE id = $1")
+        .bind(group)
+        .execute(pool)
+        .await
+        .unwrap();
 }
 
 fn guest() -> CallerIdentity {
@@ -92,9 +95,15 @@ fn guest() -> CallerIdentity {
 fn app(pool: &PgPool, graph: &PermissionGraphExt, caller: CallerIdentity) -> Router {
     use devotion_back::api::rest::permissions as p;
     Router::new()
-        .route("/api/groups/household/members", get(p::list_household_members))
+        .route(
+            "/api/groups/household/members",
+            get(p::list_household_members),
+        )
         .route("/api/groups/{group_id}/members", post(p::add_member))
-        .route("/api/groups/{group_id}/members/{user_id}", delete(p::remove_member))
+        .route(
+            "/api/groups/{group_id}/members/{user_id}",
+            delete(p::remove_member),
+        )
         .route("/api/users", get(p::list_users))
         .with_state(pool.clone())
         .layer(axum::Extension(caller))
@@ -117,24 +126,59 @@ async fn call(
         }
         None => Body::empty(),
     };
-    let res = app(pool, graph, caller).oneshot(req.body(body).unwrap()).await.unwrap();
+    let res = app(pool, graph, caller)
+        .oneshot(req.body(body).unwrap())
+        .await
+        .unwrap();
     let status = res.status();
-    let bytes = axum::body::to_bytes(res.into_body(), common::MAX_TEST_BODY).await.unwrap();
+    let bytes = axum::body::to_bytes(res.into_body(), common::MAX_TEST_BODY)
+        .await
+        .unwrap();
     let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     (status, json)
 }
 
-async fn add(pool: &PgPool, graph: &PermissionGraphExt, caller: CallerIdentity, group: Uuid, user: Uuid) -> (StatusCode, Value) {
-    call(pool, graph, caller, "POST", format!("/api/groups/{group}/members"), Some(json!({ "userId": user }))).await
+async fn add(
+    pool: &PgPool,
+    graph: &PermissionGraphExt,
+    caller: CallerIdentity,
+    group: Uuid,
+    user: Uuid,
+) -> (StatusCode, Value) {
+    call(
+        pool,
+        graph,
+        caller,
+        "POST",
+        format!("/api/groups/{group}/members"),
+        Some(json!({ "userId": user })),
+    )
+    .await
 }
 
-async fn remove(pool: &PgPool, graph: &PermissionGraphExt, caller: CallerIdentity, group: Uuid, user: Uuid) -> (StatusCode, Value) {
-    call(pool, graph, caller, "DELETE", format!("/api/groups/{group}/members/{user}"), None).await
+async fn remove(
+    pool: &PgPool,
+    graph: &PermissionGraphExt,
+    caller: CallerIdentity,
+    group: Uuid,
+    user: Uuid,
+) -> (StatusCode, Value) {
+    call(
+        pool,
+        graph,
+        caller,
+        "DELETE",
+        format!("/api/groups/{group}/members/{user}"),
+        None,
+    )
+    .await
 }
 
 #[tokio::test]
 async fn a_stranger_cannot_add_themselves_to_a_group() {
-    let Some((pool, graph)) = setup().await else { return };
+    let Some((pool, graph)) = setup().await else {
+        return;
+    };
     let member = fresh_user(&pool, false).await;
     let stranger = fresh_user(&pool, false).await;
     let group = fresh_group(&pool).await;
@@ -142,26 +186,40 @@ async fn a_stranger_cannot_add_themselves_to_a_group() {
 
     let (status, _) = add(&pool, &graph, user_identity(stranger), group, stranger).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    assert!(!is_member(&pool, group, stranger).await, "the stranger must not have joined");
+    assert!(
+        !is_member(&pool, group, stranger).await,
+        "the stranger must not have joined"
+    );
     cleanup(&pool, group).await;
 }
 
 #[tokio::test]
 async fn a_stranger_probing_an_unknown_user_sees_the_same_404() {
-    let Some((pool, graph)) = setup().await else { return };
+    let Some((pool, graph)) = setup().await else {
+        return;
+    };
     let stranger = fresh_user(&pool, false).await;
     let group = fresh_group(&pool).await;
 
     // The gate runs before the body is validated: no 400 "User not
     // found" that would tell a stranger the group exists.
-    let (status, _) = add(&pool, &graph, user_identity(stranger), group, Uuid::new_v4()).await;
+    let (status, _) = add(
+        &pool,
+        &graph,
+        user_identity(stranger),
+        group,
+        Uuid::new_v4(),
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     cleanup(&pool, group).await;
 }
 
 #[tokio::test]
 async fn a_stranger_cannot_remove_a_member() {
-    let Some((pool, graph)) = setup().await else { return };
+    let Some((pool, graph)) = setup().await else {
+        return;
+    };
     let member = fresh_user(&pool, false).await;
     let stranger = fresh_user(&pool, false).await;
     let group = fresh_group(&pool).await;
@@ -169,13 +227,18 @@ async fn a_stranger_cannot_remove_a_member() {
 
     let (status, _) = remove(&pool, &graph, user_identity(stranger), group, member).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    assert!(is_member(&pool, group, member).await, "the member must still belong");
+    assert!(
+        is_member(&pool, group, member).await,
+        "the member must still belong"
+    );
     cleanup(&pool, group).await;
 }
 
 #[tokio::test]
 async fn a_member_who_is_not_an_administrator_gets_403() {
-    let Some((pool, graph)) = setup().await else { return };
+    let Some((pool, graph)) = setup().await else {
+        return;
+    };
     let member = fresh_user(&pool, false).await;
     let other = fresh_user(&pool, false).await;
     let outsider = fresh_user(&pool, false).await;
@@ -185,7 +248,10 @@ async fn a_member_who_is_not_an_administrator_gets_403() {
 
     let (status, body) = add(&pool, &graph, user_identity(member), group, outsider).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(body["error"]["code"], "INSUFFICIENT_ROLE_TO_MANAGE_GROUP", "body: {body}");
+    assert_eq!(
+        body["error"]["code"], "INSUFFICIENT_ROLE_TO_MANAGE_GROUP",
+        "body: {body}"
+    );
     assert!(!is_member(&pool, group, outsider).await);
 
     let (status, _) = remove(&pool, &graph, user_identity(member), group, other).await;
@@ -196,7 +262,9 @@ async fn a_member_who_is_not_an_administrator_gets_403() {
 
 #[tokio::test]
 async fn an_administrator_adds_and_removes_members() {
-    let Some((pool, graph)) = setup().await else { return };
+    let Some((pool, graph)) = setup().await else {
+        return;
+    };
     let admin = fresh_user(&pool, true).await;
     let newcomer = fresh_user(&pool, false).await;
     let group = fresh_group(&pool).await;
@@ -213,7 +281,9 @@ async fn an_administrator_adds_and_removes_members() {
 
 #[tokio::test]
 async fn a_share_link_guest_can_neither_add_members_nor_list_users() {
-    let Some((pool, graph)) = setup().await else { return };
+    let Some((pool, graph)) = setup().await else {
+        return;
+    };
     let target = fresh_user(&pool, false).await;
     let group = fresh_group(&pool).await;
 
@@ -223,21 +293,40 @@ async fn a_share_link_guest_can_neither_add_members_nor_list_users() {
 
     let (status, body) = call(&pool, &graph, guest(), "GET", "/api/users".into(), None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert!(body.get("data").is_none(), "no email may leak to a guest: {body}");
+    assert!(
+        body.get("data").is_none(),
+        "no email may leak to a guest: {body}"
+    );
     cleanup(&pool, group).await;
 }
 
 #[tokio::test]
 async fn a_stranger_cannot_read_the_household_roster() {
-    let Some((pool, graph)) = setup().await else { return };
+    let Some((pool, graph)) = setup().await else {
+        return;
+    };
     let stranger = fresh_user(&pool, false).await;
     let admin = fresh_user(&pool, true).await;
 
-    let (status, _) =
-        call(&pool, &graph, user_identity(stranger), "GET", "/api/groups/household/members".into(), None).await;
+    let (status, _) = call(
+        &pool,
+        &graph,
+        user_identity(stranger),
+        "GET",
+        "/api/groups/household/members".into(),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    let (status, body) =
-        call(&pool, &graph, user_identity(admin), "GET", "/api/groups/household/members".into(), None).await;
+    let (status, body) = call(
+        &pool,
+        &graph,
+        user_identity(admin),
+        "GET",
+        "/api/groups/household/members".into(),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "body: {body}");
 }

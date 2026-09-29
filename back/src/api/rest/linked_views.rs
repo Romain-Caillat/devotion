@@ -41,10 +41,13 @@ pub async fn create(
     access.linked_view_gate(&pool, page_id).await?;
     access.write(page_id).await?;
     let Json(body) = body.map_err(bad_body)?;
-    access.linked_view_gate(&pool, body.source_collection_id).await?;
+    access
+        .linked_view_gate(&pool, body.source_collection_id)
+        .await?;
     access.read(body.source_collection_id).await?;
     let view =
-        linked_view_service::create(&pool, &access.graph, page_id, body.source_collection_id).await?;
+        linked_view_service::create(&pool, &access.graph, page_id, body.source_collection_id)
+            .await?;
     Ok(created(view))
 }
 

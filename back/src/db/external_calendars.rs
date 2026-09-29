@@ -83,7 +83,10 @@ pub(crate) async fn insert(
     .map_err(db_err("insert external calendar"))
 }
 
-pub(crate) async fn list_for_user(pool: &PgPool, user_id: Uuid) -> Result<Vec<CalendarRow>, AppError> {
+pub(crate) async fn list_for_user(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<CalendarRow>, AppError> {
     sqlx::query_as::<_, CalendarRow>(&format!(
         "SELECT {CALENDAR_COLUMNS} FROM external_calendars WHERE user_id = $1
          ORDER BY created_at, id"
@@ -119,7 +122,11 @@ pub(crate) async fn url_of(pool: &PgPool, id: Uuid) -> Result<Option<String>, Ap
     Ok(row.map(|(u,)| u))
 }
 
-pub(crate) async fn delete_for_user(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<bool, AppError> {
+pub(crate) async fn delete_for_user(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<bool, AppError> {
     let result = sqlx::query("DELETE FROM external_calendars WHERE id = $1 AND user_id = $2")
         .bind(id)
         .bind(user_id)
@@ -218,13 +225,13 @@ pub(crate) async fn mark_failed(
          SET last_attempt_at = now(), last_error = $2, last_error_code = $3, last_error_params = $4
          WHERE id = $1",
     )
-        .bind(id)
-        .bind(error)
-        .bind(code)
-        .bind(params)
-        .execute(pool)
-        .await
-        .map_err(db_err("mark external calendar failed"))?;
+    .bind(id)
+    .bind(error)
+    .bind(code)
+    .bind(params)
+    .execute(pool)
+    .await
+    .map_err(db_err("mark external calendar failed"))?;
     Ok(())
 }
 

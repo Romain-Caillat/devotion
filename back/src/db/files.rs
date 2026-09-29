@@ -54,12 +54,16 @@ pub async fn get_file(pool: &PgPool, id: Uuid) -> Result<FileRow, AppError> {
 
 /// The subset of `ids` that exist as uploads; without `with_encrypted`,
 /// only the ordinary (not client-encrypted) ones.
-pub async fn existing_ids(pool: &PgPool, ids: &[Uuid], with_encrypted: bool) -> Result<Vec<Uuid>, AppError> {
+pub async fn existing_ids(
+    pool: &PgPool,
+    ids: &[Uuid],
+    with_encrypted: bool,
+) -> Result<Vec<Uuid>, AppError> {
     let rows: Vec<(Uuid,)> =
         sqlx::query_as("SELECT id FROM files WHERE id = ANY($1) AND ($2 OR encryption IS NULL)")
-        .bind(ids)
-        .bind(with_encrypted)
-        .fetch_all(pool)
-        .await?;
+            .bind(ids)
+            .bind(with_encrypted)
+            .fetch_all(pool)
+            .await?;
     Ok(rows.into_iter().map(|(id,)| id).collect())
 }

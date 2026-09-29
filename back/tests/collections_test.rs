@@ -151,9 +151,13 @@ async fn create_database_with_parent_id_nests_under_page() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let page = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
-        .await
-        .unwrap();
+    let page = devotion_back::services::block_service::create_page(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+    )
+    .await
+    .unwrap();
     let app = app(pool);
 
     let response = app
@@ -208,10 +212,14 @@ async fn create_database_with_non_page_parent_returns_404() {
     // A collection is a valid block but not a `page`; it must be
     // rejected as a parent the same way a missing id is (404-on-deny,
     // never a 403 that would leak the block's existence/type).
-    let other_collection =
-        devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-            .await
-            .unwrap();
+    let other_collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
 
     let response = app
@@ -236,9 +244,14 @@ async fn add_property_round_trip_preserves_order() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
 
     let app = app(pool);
 
@@ -294,7 +307,10 @@ async fn add_property_round_trip_preserves_order() {
         "tag-free property must not serialize semanticTags key"
     );
     // intelligence/answer-questions: a date column tags itself.
-    assert_eq!(schema[2]["semanticTags"], serde_json::json!(["is-deadline"]));
+    assert_eq!(
+        schema[2]["semanticTags"],
+        serde_json::json!(["is-deadline"])
+    );
 }
 
 /// Regression test for AC5-1: the reload path that the frontend uses
@@ -314,9 +330,14 @@ async fn graphql_block_query_returns_collection_schema() {
     };
 
     // Seed: collection with two properties (Title default + Amount).
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     devotion_back::services::collection_service::add_property(
         &pool,
         collection.id,
@@ -326,7 +347,9 @@ async fn graphql_block_query_returns_collection_schema() {
         vec![],
         vec![],
         vec![],
-            None, None, None,
+        None,
+        None,
+        None,
     )
     .await
     .unwrap();
@@ -357,8 +380,7 @@ async fn graphql_block_query_returns_collection_schema() {
         collection.id
     );
 
-    let request = async_graphql::Request::new(query)
-        .data(common::test_user());
+    let request = async_graphql::Request::new(query).data(common::test_user());
     let response = schema.execute(request).await;
     assert!(
         response.errors.is_empty(),
@@ -384,9 +406,14 @@ async fn add_property_rejects_case_insensitive_duplicate() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
 
     let app = app(pool);
 
@@ -402,7 +429,10 @@ async fn add_property_rejects_case_insensitive_duplicate() {
 
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let json = read_json(response).await;
-    assert_eq!(json["error"]["code"], "VALIDATION_ERROR_PROPERTY_NAME_TAKEN");
+    assert_eq!(
+        json["error"]["code"],
+        "VALIDATION_ERROR_PROPERTY_NAME_TAKEN"
+    );
 }
 
 #[tokio::test]
@@ -410,13 +440,22 @@ async fn add_property_rejects_empty_name() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
 
     let app = app(pool);
     let response = app
-        .oneshot(add_property_request(&collection.id.to_string(), "   ", "text"))
+        .oneshot(add_property_request(
+            &collection.id.to_string(),
+            "   ",
+            "text",
+        ))
         .await
         .unwrap();
 
@@ -430,9 +469,14 @@ async fn add_property_rejects_unknown_type() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
 
     let app = app(pool);
     let response = app
@@ -454,9 +498,14 @@ async fn add_property_rejects_disabled_type() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
 
     let app = app(pool);
     for disabled in ["api-embed"] {
@@ -491,9 +540,13 @@ async fn add_property_returns_404_on_page_block() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let page = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
-        .await
-        .unwrap();
+    let page = devotion_back::services::block_service::create_page(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+    )
+    .await
+    .unwrap();
 
     let app = app(pool);
     let response = app
@@ -527,9 +580,14 @@ async fn add_property_rejects_nul_bytes_in_name() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
     let response = app
         .oneshot(add_property_request(
@@ -549,9 +607,14 @@ async fn add_property_rejects_unicode_case_insensitive_duplicate() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
 
     // Add "Título" first.
@@ -599,9 +662,14 @@ async fn add_property_rejects_when_schema_full() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
 
     // Default schema starts with `Title`, so we can add 99 more before the cap.
     // Use the service directly to skip the HTTP overhead — this is a scale
@@ -616,7 +684,9 @@ async fn add_property_rejects_when_schema_full() {
             vec![],
             vec![],
             vec![],
-        None, None, None,
+            None,
+            None,
+            None,
         )
         .await
         .unwrap();
@@ -647,9 +717,14 @@ async fn add_property_concurrent_calls_serialize_via_for_update_lock() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let collection_id = collection.id;
 
     // Fire ten concurrent add_property calls. Without `SELECT ... FOR
@@ -670,7 +745,9 @@ async fn add_property_concurrent_calls_serialize_via_for_update_lock() {
                 vec![],
                 vec![],
                 vec![],
-            None, None, None,
+                None,
+                None,
+                None,
             )
             .await
         }));
@@ -710,9 +787,14 @@ async fn add_property_with_malformed_body_is_rejected() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
 
     // Missing `type` — the rejection handler wraps it into VALIDATION_ERROR.
@@ -741,9 +823,14 @@ async fn schema_cannot_be_patched_through_generic_block_endpoint() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let result = devotion_back::services::block_service::update_block_properties(
         &pool,
         collection.id,
@@ -766,9 +853,14 @@ async fn create_property_with_semantic_tag_persists() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
 
     // POST with a semantic tag.
@@ -809,7 +901,10 @@ async fn create_property_with_semantic_tag_persists() {
     assert_eq!(response.status(), StatusCode::OK);
     let json = read_json(response).await;
     let schema = json["data"]["properties"]["schema"].as_array().unwrap();
-    assert_eq!(schema[1]["semanticTags"], serde_json::json!(["is-deadline"]));
+    assert_eq!(
+        schema[1]["semanticTags"],
+        serde_json::json!(["is-deadline"])
+    );
 }
 
 #[tokio::test]
@@ -817,9 +912,14 @@ async fn update_property_tags_round_trip() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     // Seed Due Date (no tags yet).
     devotion_back::services::collection_service::add_property(
         &pool,
@@ -830,7 +930,9 @@ async fn update_property_tags_round_trip() {
         vec![],
         vec![],
         vec![],
-            None, None, None,
+        None,
+        None,
+        None,
     )
     .await
     .unwrap();
@@ -873,10 +975,7 @@ async fn update_property_tags_round_trip() {
         schema[1]["semanticTags"],
         serde_json::json!(["is-deadline"])
     );
-    assert_eq!(
-        schema[1]["behavioralTags"],
-        serde_json::json!(["indexed"])
-    );
+    assert_eq!(schema[1]["behavioralTags"], serde_json::json!(["indexed"]));
 
     // GET to confirm persistence.
     let response = app
@@ -902,9 +1001,14 @@ async fn update_property_tags_replaces_not_merges() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     // Seed Due Date with two semantic tags.
     devotion_back::services::collection_service::add_property(
         &pool,
@@ -918,7 +1022,9 @@ async fn update_property_tags_replaces_not_merges() {
         vec![],
         vec![],
         vec![],
-        None, None, None,
+        None,
+        None,
+        None,
     )
     .await
     .unwrap();
@@ -951,9 +1057,14 @@ async fn update_property_tags_not_found() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
 
     let app = app(pool);
     let response = app
@@ -983,9 +1094,14 @@ async fn update_property_tags_preserves_name_and_type() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     devotion_back::services::collection_service::add_property(
         &pool,
         collection.id,
@@ -995,7 +1111,9 @@ async fn update_property_tags_preserves_name_and_type() {
         vec![],
         vec![],
         vec![],
-            None, None, None,
+        None,
+        None,
+        None,
     )
     .await
     .unwrap();
@@ -1019,10 +1137,7 @@ async fn update_property_tags_preserves_name_and_type() {
     let schema = json["data"]["properties"]["schema"].as_array().unwrap();
     assert_eq!(schema[1]["name"], "Amount", "name unchanged");
     assert_eq!(schema[1]["type"], "number", "type preserved by PATCH");
-    assert_eq!(
-        schema[1]["semanticTags"],
-        serde_json::json!(["is-amount"])
-    );
+    assert_eq!(schema[1]["semanticTags"], serde_json::json!(["is-amount"]));
 
     // Sneaking a `type` field into the PATCH body is now rejected by
     // deny_unknown_fields.
@@ -1047,9 +1162,14 @@ async fn create_property_rejects_unknown_semantic_tag() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
 
     for (field, value) in [
@@ -1089,9 +1209,14 @@ async fn update_property_rejects_unknown_tag() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
 
     let response = app
@@ -1120,9 +1245,14 @@ async fn create_property_deduplicates_tags() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
 
     let response = app
@@ -1156,9 +1286,14 @@ async fn create_property_backward_compat_no_tags() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
 
     let response = app
@@ -1195,9 +1330,14 @@ async fn update_property_tags_returns_404_on_soft_deleted_collection() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     // Soft-delete the collection via the block service.
     devotion_back::services::block_service::delete_block(&pool, collection.id)
         .await
@@ -1226,9 +1366,14 @@ async fn add_property_rejects_null_tag_field() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
 
     let response = app
@@ -1252,9 +1397,14 @@ async fn update_property_tags_rejects_unknown_field() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
 
     let response = app
@@ -1313,9 +1463,14 @@ fn patch_property_options(id: &str, body: serde_json::Value) -> Request<Body> {
 /// Provision a collection with Title (default) + Amount (number) +
 /// Due Date (date) + Paid (boolean). Returns the collection id.
 async fn setup_collection_with_schema(pool: &PgPool) -> uuid::Uuid {
-    let collection = devotion_back::services::collection_service::create_database(pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     for (name, ptype) in [
         ("Amount", "number"),
         ("Due Date", "date"),
@@ -1330,7 +1485,9 @@ async fn setup_collection_with_schema(pool: &PgPool) -> uuid::Uuid {
             vec![],
             vec![],
             vec![],
-            None, None, None,
+            None,
+            None,
+            None,
         )
         .await
         .unwrap();
@@ -1437,10 +1594,7 @@ async fn create_entry_rejects_unknown_property() {
     // the frontend can recover without locale-specific regex matching.
     assert_eq!(json["error"]["code"], "VALIDATION_ERROR_ORPHAN_PROPERTY");
     assert!(
-        json["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("Ghost"),
+        json["error"]["message"].as_str().unwrap().contains("Ghost"),
         "error must mention the unknown property name"
     );
 }
@@ -1729,9 +1883,13 @@ async fn update_entry_values_rejects_target_is_non_entry_page() {
     let app = app(pool.clone());
 
     // Regular page (no parent → not an entry).
-    let page = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
-        .await
-        .unwrap();
+    let page = devotion_back::services::block_service::create_page(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+    )
+    .await
+    .unwrap();
 
     let response = app
         .oneshot(patch_entry_values(
@@ -1786,15 +1944,9 @@ async fn list_entries_returns_direct_children_only() {
     // Create a nested page under the first entry — must NOT leak into the list.
     let first_entry_id = entry_ids[0];
     let nested_props = serde_json::json!({ "title": "Nested" });
-    devotion_back::db::blocks::create_block(
-        &pool,
-        "page",
-        Some(first_entry_id),
-        nested_props,
-        4,
-    )
-    .await
-    .unwrap();
+    devotion_back::db::blocks::create_block(&pool, "page", Some(first_entry_id), nested_props, 4)
+        .await
+        .unwrap();
 
     let entries = devotion_back::services::view_service::list_filtered_entries(
         &pool,
@@ -1867,9 +2019,14 @@ fn patch_view_config(id: &str, body: serde_json::Value) -> Request<Body> {
 /// Provision a collection with a richer schema: Title, Amount (Number),
 /// Due (Date), Paid (Boolean), Status (Select), Tags (MultiSelect).
 async fn setup_rich_collection(pool: &PgPool) -> uuid::Uuid {
-    let collection = devotion_back::services::collection_service::create_database(pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     for (name, ptype) in [
         ("Amount", "number"),
         ("Due", "date"),
@@ -1886,7 +2043,9 @@ async fn setup_rich_collection(pool: &PgPool) -> uuid::Uuid {
             vec![],
             vec![],
             vec![],
-            None, None, None,
+            None,
+            None,
+            None,
         )
         .await
         .unwrap();
@@ -1920,16 +2079,12 @@ async fn default_view_lazy_creates_one_per_collection() {
     };
     let collection_id = setup_rich_collection(&pool).await;
 
-    let view1 = default_view(&pool, collection_id)
-    .await
-    .unwrap();
+    let view1 = default_view(&pool, collection_id).await.unwrap();
     assert_eq!(view1.block_type.to_string(), "collection-view");
     assert_eq!(view1.parent_id, Some(collection_id));
 
     // Second call returns the SAME view.
-    let view2 = default_view(&pool, collection_id)
-    .await
-    .unwrap();
+    let view2 = default_view(&pool, collection_id).await.unwrap();
     assert_eq!(view1.id, view2.id);
 }
 
@@ -1945,9 +2100,7 @@ async fn default_view_concurrent_creates_only_once() {
     for _ in 0..5 {
         let p = pool.clone();
         handles.push(tokio::spawn(async move {
-            default_view(&p, collection_id)
-                .await
-                .unwrap()
+            default_view(&p, collection_id).await.unwrap()
         }));
     }
     let mut ids = std::collections::HashSet::new();
@@ -1966,13 +2119,14 @@ async fn default_view_rejects_non_collection_parent() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let page = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
-        .await
-        .unwrap();
-    let err = default_view(&pool, page.id)
+    let page = devotion_back::services::block_service::create_page(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+    )
     .await
-    .err()
     .unwrap();
+    let err = default_view(&pool, page.id).await.err().unwrap();
     let msg = format!("{err:?}");
     assert!(msg.contains("NotFound"), "{msg}");
 }
@@ -1983,9 +2137,7 @@ async fn update_view_config_persists_filters() {
         return;
     };
     let collection_id = setup_rich_collection(&pool).await;
-    let view = default_view(&pool, collection_id)
-    .await
-    .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
 
     let app = app(pool);
     let response = app
@@ -2016,9 +2168,7 @@ async fn update_view_config_rejects_orphan_property() {
         return;
     };
     let collection_id = setup_rich_collection(&pool).await;
-    let view = default_view(&pool, collection_id)
-    .await
-    .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
 
     let app = app(pool);
     let response = app
@@ -2044,9 +2194,7 @@ async fn update_view_config_rejects_incompatible_operator() {
         return;
     };
     let collection_id = setup_rich_collection(&pool).await;
-    let view = default_view(&pool, collection_id)
-    .await
-    .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
 
     let app = app(pool);
     let response = app
@@ -2073,9 +2221,7 @@ async fn update_view_config_rejects_groupby_on_non_select() {
         return;
     };
     let collection_id = setup_rich_collection(&pool).await;
-    let view = default_view(&pool, collection_id)
-    .await
-    .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
 
     let app = app(pool);
     let response = app
@@ -2098,9 +2244,7 @@ async fn update_view_config_accumulates_errors() {
         return;
     };
     let collection_id = setup_rich_collection(&pool).await;
-    let view = default_view(&pool, collection_id)
-    .await
-    .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
 
     let app = app(pool);
     let response = app
@@ -2132,9 +2276,7 @@ async fn update_view_config_empty_clears_prior_state() {
         return;
     };
     let collection_id = setup_rich_collection(&pool).await;
-    let view = default_view(&pool, collection_id)
-    .await
-    .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
 
     let app = app(pool);
     // First — populate.
@@ -2168,9 +2310,18 @@ async fn update_view_config_empty_clears_prior_state() {
     assert_eq!(response.status(), StatusCode::OK);
     let json = read_json(response).await;
     let props = &json["data"]["properties"];
-    assert!(props.get("filters").is_none(), "filters must be absent: {props}");
-    assert!(props.get("sorts").is_none(), "sorts must be absent: {props}");
-    assert!(props.get("groupBy").is_none(), "groupBy must be absent: {props}");
+    assert!(
+        props.get("filters").is_none(),
+        "filters must be absent: {props}"
+    );
+    assert!(
+        props.get("sorts").is_none(),
+        "sorts must be absent: {props}"
+    );
+    assert!(
+        props.get("groupBy").is_none(),
+        "groupBy must be absent: {props}"
+    );
     // viewType is preserved because the client sent it explicitly.
     assert_eq!(props["viewType"], "table");
 }
@@ -2181,8 +2332,20 @@ async fn filtered_entries_text_operators() {
         return;
     };
     let collection_id = setup_rich_collection(&pool).await;
-    seed_entry(&pool, collection_id, "paid1", serde_json::json!({ "Status": "paid" })).await;
-    seed_entry(&pool, collection_id, "paid2", serde_json::json!({ "Status": "paid" })).await;
+    seed_entry(
+        &pool,
+        collection_id,
+        "paid1",
+        serde_json::json!({ "Status": "paid" }),
+    )
+    .await;
+    seed_entry(
+        &pool,
+        collection_id,
+        "paid2",
+        serde_json::json!({ "Status": "paid" }),
+    )
+    .await;
     seed_entry(
         &pool,
         collection_id,
@@ -2764,9 +2927,13 @@ async fn update_view_config_rejects_page_id() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let page = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
-        .await
-        .unwrap();
+    let page = devotion_back::services::block_service::create_page(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+    )
+    .await
+    .unwrap();
     let app = app(pool);
     let response = app
         .oneshot(patch_view_config(
@@ -2784,9 +2951,7 @@ async fn update_view_config_rejects_unknown_body_field() {
         return;
     };
     let collection_id = setup_rich_collection(&pool).await;
-    let view = default_view(&pool, collection_id)
-    .await
-    .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
 
     let app = app(pool);
     let response = app
@@ -2861,7 +3026,11 @@ async fn perf_filter_10k_entries() {
     .unwrap();
     let elapsed = start.elapsed();
 
-    assert_eq!(rows.len(), 5000, "filter gt 5000 over 10K entries → 5000 rows");
+    assert_eq!(
+        rows.len(),
+        5000,
+        "filter gt 5000 over 10K entries → 5000 rows"
+    );
     assert!(
         elapsed.as_millis() < 1000,
         "10K filter must run in < 1s (NFR3). Took {}ms",
@@ -2893,9 +3062,14 @@ async fn perf_filter_10k_entries() {
 // ============================================================
 
 async fn setup_collection_with_select(pool: &PgPool) -> uuid::Uuid {
-    let collection = devotion_back::services::collection_service::create_database(pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     devotion_back::services::collection_service::add_property(
         pool,
         collection.id,
@@ -2905,7 +3079,9 @@ async fn setup_collection_with_select(pool: &PgPool) -> uuid::Uuid {
         vec![],
         vec![],
         vec![],
-            None, None, None,
+        None,
+        None,
+        None,
     )
     .await
     .unwrap();
@@ -2915,9 +3091,14 @@ async fn setup_collection_with_select(pool: &PgPool) -> uuid::Uuid {
 /// Story 2.6 — collection with a single Date property "Due", used by
 /// the Calendar viewType integration tests.
 async fn setup_collection_with_date(pool: &PgPool) -> uuid::Uuid {
-    let collection = devotion_back::services::collection_service::create_database(pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     devotion_back::services::collection_service::add_property(
         pool,
         collection.id,
@@ -2927,7 +3108,9 @@ async fn setup_collection_with_date(pool: &PgPool) -> uuid::Uuid {
         vec![],
         vec![],
         vec![],
-            None, None, None,
+        None,
+        None,
+        None,
     )
     .await
     .unwrap();
@@ -3123,8 +3306,7 @@ async fn create_entry_canonicalizes_select_value_to_option_casing() {
     assert_eq!(response.status(), StatusCode::CREATED);
     let json = read_json(response).await;
     assert_eq!(
-        json["data"]["properties"]["values"]["Status"],
-        "In progress",
+        json["data"]["properties"]["values"]["Status"], "In progress",
         "Select value should be canonicalized to the option's declared casing"
     );
 }
@@ -3162,7 +3344,10 @@ async fn create_entry_rejects_unknown_select_value() {
     let json = read_json(response).await;
     let msg = json["error"]["message"].as_str().unwrap();
     assert!(msg.contains("Pending"), "msg = {msg}");
-    assert!(msg.contains("Open") && msg.contains("Done"), "msg must list valid options: {msg}");
+    assert!(
+        msg.contains("Open") && msg.contains("Done"),
+        "msg must list valid options: {msg}"
+    );
 }
 
 #[tokio::test]
@@ -3171,10 +3356,7 @@ async fn update_view_config_sets_kanban_view_type() {
         return;
     };
     let collection_id = setup_collection_with_select(&pool).await;
-    let view =
-        default_view(&pool, collection_id)
-            .await
-            .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
     let app = app(pool);
 
     let response = app
@@ -3201,10 +3383,7 @@ async fn update_view_config_rejects_unknown_view_type() {
         return;
     };
     let collection_id = setup_collection_with_select(&pool).await;
-    let view =
-        default_view(&pool, collection_id)
-            .await
-            .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
     let app = app(pool);
 
     // Story 2.8 — Timeline now ships, so the historical placeholder
@@ -3231,10 +3410,7 @@ async fn update_view_config_sets_calendar_view_type() {
         return;
     };
     let collection_id = setup_collection_with_date(&pool).await;
-    let view =
-        default_view(&pool, collection_id)
-            .await
-            .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
     let app = app(pool);
 
     let response = app
@@ -3264,10 +3440,7 @@ async fn update_view_config_calendar_rejects_select_group_by() {
     // pointing Calendar's groupBy at it must fail because Calendar
     // requires a Date property.
     let collection_id = setup_collection_with_select(&pool).await;
-    let view =
-        default_view(&pool, collection_id)
-            .await
-            .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
     let app = app(pool);
 
     let response = app
@@ -3301,10 +3474,7 @@ async fn update_view_config_sets_gallery_view_type() {
     // into per-option sections). On a collection with a Status
     // (Select) column the PATCH must round-trip cleanly.
     let collection_id = setup_collection_with_select(&pool).await;
-    let view =
-        default_view(&pool, collection_id)
-            .await
-            .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
     let app = app(pool);
 
     let response = app
@@ -3333,10 +3503,7 @@ async fn update_view_config_gallery_with_no_group_by_passes() {
     // Gallery has no required axis property — the ungrouped case
     // is the common one and must succeed.
     let collection_id = setup_collection_with_select(&pool).await;
-    let view =
-        default_view(&pool, collection_id)
-            .await
-            .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
     let app = app(pool);
 
     let response = app
@@ -3364,10 +3531,7 @@ async fn update_view_config_gallery_rejects_date_group_by() {
     // Gallery rejects Date-typed groupBy (the Calendar carve-out is
     // the only Date-typed exception).
     let collection_id = setup_collection_with_date(&pool).await;
-    let view =
-        default_view(&pool, collection_id)
-            .await
-            .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
     let app = app(pool);
 
     let response = app
@@ -3401,10 +3565,7 @@ async fn update_view_config_sets_timeline_view_type() {
     // Timeline mirrors Calendar: groupBy is the Date axis selector.
     // PATCH must round-trip cleanly when the property is Date-typed.
     let collection_id = setup_collection_with_date(&pool).await;
-    let view =
-        default_view(&pool, collection_id)
-            .await
-            .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
     let app = app(pool);
 
     let response = app
@@ -3433,10 +3594,7 @@ async fn update_view_config_timeline_with_no_group_by_passes() {
     // Validation accepts Timeline + groupBy null — the frontend
     // surfaces the empty-state UI when no Date axis is resolved.
     let collection_id = setup_collection_with_date(&pool).await;
-    let view =
-        default_view(&pool, collection_id)
-            .await
-            .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
     let app = app(pool);
 
     let response = app
@@ -3464,10 +3622,7 @@ async fn update_view_config_timeline_rejects_select_group_by() {
     // Timeline requires a Date-typed groupBy; pointing it at a Select
     // property must 400, mirroring Calendar's rule.
     let collection_id = setup_collection_with_select(&pool).await;
-    let view =
-        default_view(&pool, collection_id)
-            .await
-            .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
     let app = app(pool);
 
     let response = app
@@ -3494,14 +3649,19 @@ async fn default_collection_view_properties_use_camelcase_view_type() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
-    let view =
-        default_view(&pool, collection.id)
-            .await
-            .unwrap();
-    assert_eq!(view.properties.get("viewType"), Some(&serde_json::json!("table")));
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
+    let view = default_view(&pool, collection.id).await.unwrap();
+    assert_eq!(
+        view.properties.get("viewType"),
+        Some(&serde_json::json!("table"))
+    );
     assert!(
         view.properties.get("view_type").is_none(),
         "legacy snake_case key must not be present on newly-created views"
@@ -3517,9 +3677,14 @@ async fn add_select_property_with_options_roundtrips() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
     let id_a = uuid::Uuid::new_v4();
     let id_b = uuid::Uuid::new_v4();
@@ -3554,9 +3719,14 @@ async fn add_property_rejects_options_on_non_select_type() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let collection = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let collection = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
     let response = app
         .oneshot(post_property_with_body(
@@ -3633,10 +3803,19 @@ async fn update_property_options_requires_collection_lock() {
     let collection = devotion_back::db::blocks::get_block(&pool, collection_id)
         .await
         .unwrap();
-    let schema = collection.properties.get("schema").unwrap().as_array().unwrap();
+    let schema = collection
+        .properties
+        .get("schema")
+        .unwrap()
+        .as_array()
+        .unwrap();
     let status = schema.iter().find(|p| p["name"] == "Status").unwrap();
     let opts = status["options"].as_array().unwrap();
-    assert_eq!(opts.len(), 1, "exactly one PATCH wins under serialized lock");
+    assert_eq!(
+        opts.len(),
+        1,
+        "exactly one PATCH wins under serialized lock"
+    );
     assert!(
         opts[0]["id"] == serde_json::json!(id_a) || opts[0]["id"] == serde_json::json!(id_b),
         "winner's option id must be one of the two contenders"
@@ -3722,10 +3901,12 @@ async fn update_property_options_rejects_oversized_list() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let json = read_json(response).await;
-    assert!(json["error"]["message"]
-        .as_str()
-        .unwrap()
-        .contains("Too many"));
+    assert!(
+        json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Too many")
+    );
 }
 
 #[tokio::test]
@@ -3896,10 +4077,7 @@ async fn update_view_config_viewtype_empty_clears_to_table() {
         return;
     };
     let collection_id = setup_collection_with_select(&pool).await;
-    let view =
-        default_view(&pool, collection_id)
-            .await
-            .unwrap();
+    let view = default_view(&pool, collection_id).await.unwrap();
     let app = app(pool.clone());
 
     // Seed a non-default config: kanban + groupBy.
@@ -3990,7 +4168,9 @@ async fn migration_rewrites_snake_case_view_type() {
     .await
     .unwrap();
 
-    let row = devotion_back::db::blocks::get_block(&pool, id).await.unwrap();
+    let row = devotion_back::db::blocks::get_block(&pool, id)
+        .await
+        .unwrap();
     let props = row.properties.as_object().unwrap();
     assert_eq!(props.get("viewType"), Some(&serde_json::json!("table")));
     assert!(
@@ -4004,10 +4184,7 @@ async fn migration_rewrites_snake_case_view_type() {
 /// emission fails fast instead of hanging the suite. Requires migration
 /// 006 to be present (the `parentId` / `collectionId` keys are added by
 /// the replaced trigger function).
-async fn capture_block_change_payload<F, Fut>(
-    pool: &sqlx::PgPool,
-    write_fn: F,
-) -> serde_json::Value
+async fn capture_block_change_payload<F, Fut>(pool: &sqlx::PgPool, write_fn: F) -> serde_json::Value
 where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = ()>,
@@ -4137,8 +4314,7 @@ async fn block_change_event_carries_collection_id_for_collection_view() {
         || event_block_type != Some("collection-view".to_string())
     {
         assert!(
-            payload.get("parentId").is_some()
-                && payload.get("collectionId").is_some(),
+            payload.get("parentId").is_some() && payload.get("collectionId").is_some(),
             "post-migration payload must carry parentId / collectionId (got {payload})"
         );
         return;
@@ -4159,11 +4335,7 @@ async fn block_change_event_carries_collection_id_for_collection_view() {
 
 /// Build a POST `/api/blocks/{id}/properties` request with the Story 2.10
 /// `targetCollectionId` field included on the wire.
-fn post_relation_property(
-    collection_id: &str,
-    name: &str,
-    target: &str,
-) -> Request<Body> {
+fn post_relation_property(collection_id: &str, name: &str, target: &str) -> Request<Body> {
     Request::builder()
         .method("POST")
         .uri(format!("/api/blocks/{collection_id}/properties"))
@@ -4186,12 +4358,22 @@ async fn create_relation_property_round_trip() {
     };
     // Source collection (where we'll add the Relation property) + target
     // collection (the Person CRM database the relation points at).
-    let source = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
-    let target = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let source = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
+    let target = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
 
     let response = app
@@ -4231,9 +4413,14 @@ async fn relation_target_must_be_alive_collection() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let source = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let source = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool.clone());
 
     // Case 1: random uuid → target not found.
@@ -4256,9 +4443,13 @@ async fn relation_target_must_be_alive_collection() {
 
     // Case 2: target is a page (wrong type) → SAME error code (Gap #13:
     // never tell the client a wrong-type from a non-existent block).
-    let page = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
-        .await
-        .unwrap();
+    let page = devotion_back::services::block_service::create_page(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+    )
+    .await
+    .unwrap();
     let response = app
         .oneshot(post_relation_property(
             &source.id.to_string(),
@@ -4280,9 +4471,14 @@ async fn relation_property_rejects_when_target_field_omitted() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let source = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let source = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
 
     // type=relation but NO targetCollectionId on the wire.
@@ -4296,7 +4492,10 @@ async fn relation_property_rejects_when_target_field_omitted() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let json = read_json(response).await;
-    assert_eq!(json["error"]["code"], "VALIDATION_ERROR_RELATION_TARGET_REQUIRED");
+    assert_eq!(
+        json["error"]["code"],
+        "VALIDATION_ERROR_RELATION_TARGET_REQUIRED"
+    );
     assert!(
         json["error"]["message"]
             .as_str()
@@ -4312,12 +4511,22 @@ async fn relation_target_field_rejected_on_non_relation_type() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let source = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
-    let target = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let source = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
+    let target = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     let app = app(pool);
 
     // type=number AND targetCollectionId set → rejected.
@@ -4350,9 +4559,14 @@ async fn search_collection_entries_returns_top_50_by_updated_at_desc() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let target = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let target = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
     // Insert 60 entries so the LIMIT 50 cap is exercised.
     for i in 0..60 {
         let title = format!("Person {i:03}");
@@ -4367,11 +4581,9 @@ async fn search_collection_entries_returns_top_50_by_updated_at_desc() {
         .unwrap();
     }
 
-    let rows = devotion_back::db::blocks::search_collection_entries(
-        &pool, target.id, "", 50, None,
-    )
-    .await
-    .unwrap();
+    let rows = devotion_back::db::blocks::search_collection_entries(&pool, target.id, "", 50, None)
+        .await
+        .unwrap();
     assert_eq!(
         rows.len(),
         50,
@@ -4402,9 +4614,14 @@ async fn search_collection_entries_escapes_like_metacharacters() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let target = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let target = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
 
     // Fixture: two entries — one with literal `100%`, one without.
     let _ = devotion_back::services::collection_service::create_entry(
@@ -4428,11 +4645,10 @@ async fn search_collection_entries_escapes_like_metacharacters() {
 
     // Searching for `100%` MUST match the literal `100%` row only — NOT
     // every row (which is what would happen if `%` weren't escaped).
-    let rows = devotion_back::db::blocks::search_collection_entries(
-        &pool, target.id, "100%", 50, None,
-    )
-    .await
-    .unwrap();
+    let rows =
+        devotion_back::db::blocks::search_collection_entries(&pool, target.id, "100%", 50, None)
+            .await
+            .unwrap();
     assert_eq!(
         rows.len(),
         1,
@@ -4454,9 +4670,14 @@ async fn search_collection_entries_excludes_self_id() {
     let Some(pool) = setup_pool().await else {
         return;
     };
-    let target = devotion_back::services::collection_service::create_database(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty(), None)
-        .await
-        .unwrap();
+    let target = devotion_back::services::collection_service::create_database(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+        None,
+    )
+    .await
+    .unwrap();
 
     let me = devotion_back::services::collection_service::create_entry(
         &pool,
@@ -4477,15 +4698,10 @@ async fn search_collection_entries_excludes_self_id() {
     .await
     .unwrap();
 
-    let rows = devotion_back::db::blocks::search_collection_entries(
-        &pool,
-        target.id,
-        "",
-        50,
-        Some(me.id),
-    )
-    .await
-    .unwrap();
+    let rows =
+        devotion_back::db::blocks::search_collection_entries(&pool, target.id, "", 50, Some(me.id))
+            .await
+            .unwrap();
     assert!(
         rows.iter().all(|r| r.id != me.id),
         "self-relation guard must drop the excluded id"
@@ -4498,29 +4714,37 @@ async fn blocks_by_ids_returns_alive_only() {
         return;
     };
     // Create three pages, soft-delete one.
-    let p1 = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
-        .await
-        .unwrap();
-    let p2 = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
-        .await
-        .unwrap();
-    let p3 = devotion_back::services::block_service::create_page(&pool, common::TEST_USER_ID, &devotion_back::services::permission_service::PermissionGraph::empty())
-        .await
-        .unwrap();
+    let p1 = devotion_back::services::block_service::create_page(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+    )
+    .await
+    .unwrap();
+    let p2 = devotion_back::services::block_service::create_page(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+    )
+    .await
+    .unwrap();
+    let p3 = devotion_back::services::block_service::create_page(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+    )
+    .await
+    .unwrap();
     devotion_back::services::block_service::delete_block(&pool, p2.id)
         .await
         .unwrap();
 
     // Mix in a never-existed id.
     let bogus = uuid::Uuid::new_v4();
-    let rows = devotion_back::db::blocks::list_blocks_by_ids(
-        &pool,
-        &[p1.id, p2.id, p3.id, bogus],
-    )
-    .await
-    .unwrap();
-    let returned: std::collections::HashSet<uuid::Uuid> =
-        rows.iter().map(|r| r.id).collect();
+    let rows = devotion_back::db::blocks::list_blocks_by_ids(&pool, &[p1.id, p2.id, p3.id, bogus])
+        .await
+        .unwrap();
+    let returned: std::collections::HashSet<uuid::Uuid> = rows.iter().map(|r| r.id).collect();
     assert!(returned.contains(&p1.id));
     assert!(!returned.contains(&p2.id), "soft-deleted id must drop");
     assert!(returned.contains(&p3.id));

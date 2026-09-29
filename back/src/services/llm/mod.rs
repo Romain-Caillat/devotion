@@ -98,7 +98,11 @@ impl std::fmt::Debug for ProviderConfig {
 pub trait ChatProvider: Send + Sync {
     /// Start a streamed completion. The future resolves once the
     /// provider accepted the request; the stream carries the answer.
-    fn stream(&self, model: &str, req: &ChatRequest) -> BoxFuture<'static, Result<EventStream, LlmError>>;
+    fn stream(
+        &self,
+        model: &str,
+        req: &ChatRequest,
+    ) -> BoxFuture<'static, Result<EventStream, LlmError>>;
     /// A cheap call that proves the address and key work (the models list).
     fn probe(&self) -> BoxFuture<'static, Result<(), LlmError>>;
 }
@@ -115,17 +119,23 @@ pub struct HttpConnector {
 
 impl Default for HttpConnector {
     fn default() -> Self {
-        Self { client: http::client() }
+        Self {
+            client: http::client(),
+        }
     }
 }
 
 impl Connector for HttpConnector {
     fn connect(&self, config: ProviderConfig) -> Arc<dyn ChatProvider> {
         match config.kind {
-            ProviderKind::OpenaiCompatible => {
-                Arc::new(openai::OpenAiCompatible { client: self.client.clone(), config })
-            }
-            ProviderKind::Anthropic => Arc::new(anthropic::Anthropic { client: self.client.clone(), config }),
+            ProviderKind::OpenaiCompatible => Arc::new(openai::OpenAiCompatible {
+                client: self.client.clone(),
+                config,
+            }),
+            ProviderKind::Anthropic => Arc::new(anthropic::Anthropic {
+                client: self.client.clone(),
+                config,
+            }),
         }
     }
 }
@@ -199,11 +209,19 @@ impl LlmEngine {
     /// `hmac_key`: the *configured* `DEVOTION_TOKEN_HMAC_KEY`
     /// (`auth::configured_hmac_key`), never the per-process fallback.
     pub fn new(connector: Arc<dyn Connector>, hmac_key: Option<&[u8]>, limits: Limits) -> Self {
-        Self { connector, secret: hmac_key.map(SecretKey::derive), limits }
+        Self {
+            connector,
+            secret: hmac_key.map(SecretKey::derive),
+            limits,
+        }
     }
 
     pub fn http(hmac_key: Option<&[u8]>) -> Self {
-        Self::new(Arc::new(HttpConnector::default()), hmac_key, Limits::default())
+        Self::new(
+            Arc::new(HttpConnector::default()),
+            hmac_key,
+            Limits::default(),
+        )
     }
 
     #[cfg(feature = "fake-llm")]
@@ -222,7 +240,10 @@ impl LlmEngine {
         self.secret.as_ref()
     }
 
-    fn connect(&self, row: &crate::db::llm::ProviderRow) -> Result<Arc<dyn ChatProvider>, LlmError> {
+    fn connect(
+        &self,
+        row: &crate::db::llm::ProviderRow,
+    ) -> Result<Arc<dyn ChatProvider>, LlmError> {
         let kind = ProviderKind::from_wire_str(&row.kind)
             .ok_or_else(|| LlmError::new(LlmErrorCode::NotConfigured, "unknown provider kind"))?;
         let api_key = match &row.api_key_sealed {
@@ -231,15 +252,26 @@ impl LlmEngine {
                 self.secret
                     .as_ref()
                     .and_then(|s| s.open(row.id.as_bytes(), sealed))
-                    .ok_or_else(|| LlmError::new(LlmErrorCode::KeyUnreadable, "provider key cannot be opened"))?,
+                    .ok_or_else(|| {
+                        LlmError::new(LlmErrorCode::KeyUnreadable, "provider key cannot be opened")
+                    })?,
             ),
         };
-        Ok(self.connector.connect(ProviderConfig { kind, base_url: row.base_url.clone(), api_key }))
+        Ok(self.connector.connect(ProviderConfig {
+            kind,
+            base_url: row.base_url.clone(),
+            api_key,
+        }))
     }
 
     /// The person's model for `purpose`, ready to call.
     /// `LLM_NOT_CONFIGURED` when they chose none (or it is gone).
-    pub async fn open(&self, pool: &PgPool, user_id: Uuid, purpose: Purpose) -> Result<ModelSession, AppError> {
+    pub async fn open(
+        &self,
+        pool: &PgPool,
+        user_id: Uuid,
+        purpose: Purpose,
+    ) -> Result<ModelSession, AppError> {
         let Some((row, model)) = providers::resolve(pool, user_id, purpose).await? else {
             return Err(LlmError::new(LlmErrorCode::NotConfigured, "no model chosen").into());
         };
@@ -276,9 +308,21 @@ impl ModelSession {
     /// `Done` or one error: `LLM_TIMEOUT` past the limits,
     /// `LLM_CANCELLED` once `cancel` fires (dropping the stream also
     /// stops the upstream request).
-    pub async fn stream(&self, req: ChatRequest, cancel: CancellationToken) -> Result<EventStream, LlmError> {
-        if req.has_images() && !self.model.capabilities.contains(&providers::Capability::Vision) {
-            return Err(LlmError::new(LlmErrorCode::VisionUnsupported, "model does not read images"));
+    pub async fn stream(
+        &self,
+        req: ChatRequest,
+        cancel: CancellationToken,
+    ) -> Result<EventStream, LlmError> {
+        if req.has_images()
+            && !self
+                .model
+                .capabilities
+                .contains(&providers::Capability::Vision)
+        {
+            return Err(LlmError::new(
+                LlmErrorCode::VisionUnsupported,
+                "model does not read images",
+            ));
         }
         audit_service::record(
             &self.pool,
@@ -315,20 +359,33 @@ fn timed_out() -> LlmError {
 }
 
 /// Timeouts and cancellation around a provider stream.
-fn guard(inner: EventStream, limits: Limits, deadline: tokio::time::Instant, cancel: CancellationToken) -> EventStream {
+fn guard(
+    inner: EventStream,
+    limits: Limits,
+    deadline: tokio::time::Instant,
+    cancel: CancellationToken,
+) -> EventStream {
     struct St {
         inner: EventStream,
         first: bool,
         ended: bool,
     }
-    let st = St { inner, first: true, ended: false };
+    let st = St {
+        inner,
+        first: true,
+        ended: false,
+    };
     let stream = futures_util::stream::unfold(st, move |mut st| {
         let cancel = cancel.clone();
         async move {
             if st.ended {
                 return None;
             }
-            let wait = if st.first { limits.first_event } else { limits.idle };
+            let wait = if st.first {
+                limits.first_event
+            } else {
+                limits.idle
+            };
             let until = deadline.min(tokio::time::Instant::now() + wait);
             let item = tokio::select! {
                 _ = cancel.cancelled() => Err(cancelled()),

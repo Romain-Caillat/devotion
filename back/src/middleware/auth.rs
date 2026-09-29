@@ -43,7 +43,8 @@ pub async fn caller_identity_middleware(
             .ok_or_else(|| AppError::Unauthorized("INVALID_ACCESS_TOKEN".into()))?;
         req.extensions_mut().insert(identity);
         // For connections that outlive the request (live editing).
-        req.extensions_mut().insert(auth::AccessSession::of(&state.hmac_key, &token));
+        req.extensions_mut()
+            .insert(auth::AccessSession::of(&state.hmac_key, &token));
         return Ok(next.run(req).await);
     }
 
@@ -78,7 +79,9 @@ pub async fn caller_identity_middleware(
             .extensions()
             .get::<PermissionGraphExt>()
             .cloned()
-            .ok_or_else(|| AppError::internal("permission graph missing", "extension not mounted"))?;
+            .ok_or_else(|| {
+                AppError::internal("permission graph missing", "extension not mounted")
+            })?;
         let identity =
             device_service::identity_for_device_token(&state.pool, &state.hmac_key, &graph, &raw)
                 .await?
@@ -138,9 +141,13 @@ pub fn device_route(method: &axum::http::Method, path: &str) -> DeviceRoute {
                 let segments: Vec<&str> = rest.split('/').collect();
                 match *method {
                     Method::GET => {
-                        let hidden = rest == "trash"
-                            || segments.get(1).is_some_and(|s| *s == "history");
-                        if hidden { DeviceRoute::Hidden } else { DeviceRoute::Read }
+                        let hidden =
+                            rest == "trash" || segments.get(1).is_some_and(|s| *s == "history");
+                        if hidden {
+                            DeviceRoute::Hidden
+                        } else {
+                            DeviceRoute::Read
+                        }
                     }
                     Method::POST if segments.len() == 2 && segments[1] == "entries" => {
                         DeviceRoute::Action(device_service::ACTION_CREATE_ENTRY)
@@ -287,7 +294,9 @@ fn extract_access_token(req: &Request) -> Result<Option<String>, AppError> {
     if !(path.starts_with("/api/collab/") || path == "/api/graphql/ws") {
         return Ok(None);
     }
-    let Some(query) = req.uri().query() else { return Ok(None) };
+    let Some(query) = req.uri().query() else {
+        return Ok(None);
+    };
     for pair in query.split('&') {
         if let Some(v) = pair.strip_prefix("access_token=") {
             if v.is_empty() {

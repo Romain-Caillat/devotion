@@ -161,11 +161,18 @@ struct Entry {
 
 impl Entry {
     fn fresh(now: Instant) -> Self {
-        Self { failures: 0, locked_until: None, last: now, reported: false }
+        Self {
+            failures: 0,
+            locked_until: None,
+            last: now,
+            reported: false,
+        }
     }
 
     fn remaining(&self, now: Instant) -> Option<Duration> {
-        self.locked_until.and_then(|t| t.checked_duration_since(now)).filter(|d| !d.is_zero())
+        self.locked_until
+            .and_then(|t| t.checked_duration_since(now))
+            .filter(|d| !d.is_zero())
     }
 
     fn is_stale(&self, now: Instant, policy: &Policy) -> bool {
@@ -190,7 +197,9 @@ impl Locked {
 
 impl From<Locked> for AppError {
     fn from(l: Locked) -> Self {
-        AppError::TooManyRequests { retry_after_secs: l.retry_after_secs() }
+        AppError::TooManyRequests {
+            retry_after_secs: l.retry_after_secs(),
+        }
     }
 }
 
@@ -223,17 +232,28 @@ impl Cidr {
         let net: IpAddr = addr.parse().ok()?;
         let max = if net.is_ipv4() { 32 } else { 128 };
         let prefix = prefix.unwrap_or(max);
-        (prefix <= max).then_some(Self { net: canonical(net), prefix })
+        (prefix <= max).then_some(Self {
+            net: canonical(net),
+            prefix,
+        })
     }
 
     fn contains(&self, ip: IpAddr) -> bool {
         match (self.net, canonical(ip)) {
             (IpAddr::V4(n), IpAddr::V4(a)) => {
-                let mask = if self.prefix == 0 { 0 } else { u32::MAX << (32 - self.prefix) };
+                let mask = if self.prefix == 0 {
+                    0
+                } else {
+                    u32::MAX << (32 - self.prefix)
+                };
                 u32::from(n) & mask == u32::from(a) & mask
             }
             (IpAddr::V6(n), IpAddr::V6(a)) => {
-                let mask = if self.prefix == 0 { 0 } else { u128::MAX << (128 - self.prefix) };
+                let mask = if self.prefix == 0 {
+                    0
+                } else {
+                    u128::MAX << (128 - self.prefix)
+                };
                 u128::from(n) & mask == u128::from(a) & mask
             }
             _ => false,
@@ -315,7 +335,12 @@ impl SignInThrottle {
     }
 
     fn new(trusted_proxies: Vec<Cidr>) -> Self {
-        Self::build(trusted_proxies, ACCOUNT_POLICY, ADDRESS_POLICY, Arc::new(Instant::now))
+        Self::build(
+            trusted_proxies,
+            ACCOUNT_POLICY,
+            ADDRESS_POLICY,
+            Arc::new(Instant::now),
+        )
     }
 
     /// `DEVOTION_TRUSTED_PROXIES`: comma-separated addresses or CIDR
@@ -328,10 +353,18 @@ impl SignInThrottle {
 
     pub fn with_trusted_proxies(raw: Option<&str>) -> Self {
         let mut trusted = Vec::new();
-        for part in raw.unwrap_or("").split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        for part in raw
+            .unwrap_or("")
+            .split(',')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
             match Cidr::parse(part) {
                 Some(c) => trusted.push(c),
-                None => tracing::warn!(value = part, "DEVOTION_TRUSTED_PROXIES: ignoring an entry that is not an address or CIDR block"),
+                None => tracing::warn!(
+                    value = part,
+                    "DEVOTION_TRUSTED_PROXIES: ignoring an entry that is not an address or CIDR block"
+                ),
             }
         }
         Self::new(trusted)
@@ -364,8 +397,7 @@ impl SignInThrottle {
             .filter_map(|v| v.to_str().ok())
             .flat_map(|v| v.split(','))
             .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .next_back()
+            .rfind(|s| !s.is_empty())
             .and_then(|s| s.parse::<IpAddr>().ok())
             .map(canonical);
         Some(forwarded.unwrap_or(peer))
@@ -376,19 +408,36 @@ impl SignInThrottle {
         // Bounded: an email is at most 254 characters, and the key must
         // not store whatever a client chose to send.
         let account = account
-            .map(|a| a.trim().chars().take(MAX_ACCOUNT_CHARS).collect::<String>().to_lowercase())
+            .map(|a| {
+                a.trim()
+                    .chars()
+                    .take(MAX_ACCOUNT_CHARS)
+                    .collect::<String>()
+                    .to_lowercase()
+            })
             .filter(|a| !a.is_empty());
         if let Some(a) = account {
-            keys.push(Key { surface, subject: Subject::Account(a) });
+            keys.push(Key {
+                surface,
+                subject: Subject::Account(a),
+            });
         }
         if let Some(ip) = address {
-            keys.push(Key { surface, subject: Subject::Address(bucket(ip)) });
+            keys.push(Key {
+                surface,
+                subject: Subject::Address(bucket(ip)),
+            });
         }
         keys
     }
 
     /// Refuse if any key is locked (the longest remaining delay wins).
-    fn refusal(&self, entries: &mut HashMap<Key, Entry>, keys: &[Key], now: Instant) -> Option<Locked> {
+    fn refusal(
+        &self,
+        entries: &mut HashMap<Key, Entry>,
+        keys: &[Key],
+        now: Instant,
+    ) -> Option<Locked> {
         keys.iter()
             .filter_map(|k| {
                 let entry = entries.get(k)?;
@@ -414,7 +463,9 @@ impl SignInThrottle {
                 return None;
             }
         }
-        let entry = entries.entry(key.clone()).or_insert_with(|| Entry::fresh(now));
+        let entry = entries
+            .entry(key.clone())
+            .or_insert_with(|| Entry::fresh(now));
         if entry.is_stale(now, policy) {
             *entry = Entry::fresh(now);
         }
@@ -422,7 +473,12 @@ impl SignInThrottle {
     }
 
     /// Count one failure; returns the lock it armed, if any.
-    fn bump(inner: &Inner, entries: &mut HashMap<Key, Entry>, key: &Key, now: Instant) -> Option<(Instant, u32, Duration)> {
+    fn bump(
+        inner: &Inner,
+        entries: &mut HashMap<Key, Entry>,
+        key: &Key,
+        now: Instant,
+    ) -> Option<(Instant, u32, Duration)> {
         let policy = *inner.policy(key);
         let entry = Self::entry(inner, entries, key, now)?;
         entry.failures = entry.failures.saturating_add(1);
@@ -472,7 +528,12 @@ impl SignInThrottle {
     }
 
     /// CalDAV: refuse only if already locked; nothing is reserved.
-    pub fn check(&self, surface: Surface, account: Option<&str>, address: Option<IpAddr>) -> Result<(), Locked> {
+    pub fn check(
+        &self,
+        surface: Surface,
+        account: Option<&str>,
+        address: Option<IpAddr>,
+    ) -> Result<(), Locked> {
         let keys = Self::keys(surface, account, address);
         let now = self.inner.now();
         let mut entries = self.inner.entries.lock().expect("throttle lock");
@@ -483,16 +544,22 @@ impl SignInThrottle {
     }
 
     /// CalDAV: count a failure after the fact.
-    pub fn record_failure(&self, surface: Surface, account: Option<&str>, address: Option<IpAddr>) -> Vec<Lockout> {
+    pub fn record_failure(
+        &self,
+        surface: Surface,
+        account: Option<&str>,
+        address: Option<IpAddr>,
+    ) -> Vec<Lockout> {
         let keys = Self::keys(surface, account, address);
         let now = self.inner.now();
         let mut entries = self.inner.entries.lock().expect("throttle lock");
         let mut out = Vec::new();
         for key in keys {
-            if let Some((_, failures, d)) = Self::bump(&self.inner, &mut entries, &key, now) {
-                if let Some(l) = Self::report(&mut entries, &key, surface, account, address, failures, d) {
-                    out.push(l);
-                }
+            if let Some((_, failures, d)) = Self::bump(&self.inner, &mut entries, &key, now)
+                && let Some(l) =
+                    Self::report(&mut entries, &key, surface, account, address, failures, d)
+            {
+                out.push(l);
             }
         }
         out
@@ -569,8 +636,8 @@ impl Ticket {
         let mut entries = self.throttle.inner.entries.lock().expect("throttle lock");
         let mut out = Vec::new();
         for (key, armed) in &self.reserved {
-            if let Some((_, failures, d)) = armed {
-                if let Some(l) = SignInThrottle::report(
+            if let Some((_, failures, d)) = armed
+                && let Some(l) = SignInThrottle::report(
                     &mut entries,
                     key,
                     self.surface,
@@ -578,21 +645,25 @@ impl Ticket {
                     self.address,
                     *failures,
                     *d,
-                ) {
-                    out.push(l);
-                }
+                )
+            {
+                out.push(l);
             }
         }
         out
     }
 
-    fn give_back(entries: &mut HashMap<Key, Entry>, key: &Key, armed: Option<(Instant, u32, Duration)>) {
+    fn give_back(
+        entries: &mut HashMap<Key, Entry>,
+        key: &Key,
+        armed: Option<(Instant, u32, Duration)>,
+    ) {
         if let Some(entry) = entries.get_mut(key) {
             entry.failures = entry.failures.saturating_sub(1);
-            if let Some((until, _, _)) = armed {
-                if entry.locked_until == Some(until) {
-                    entry.locked_until = None;
-                }
+            if let Some((until, _, _)) = armed
+                && entry.locked_until == Some(until)
+            {
+                entry.locked_until = None;
             }
         }
     }
@@ -682,34 +753,74 @@ mod tests {
         let a = ip("203.0.113.9");
         let mut reports = 0;
         for _ in 0..3 {
-            reports += t.begin(Surface::DeviceRequest, Some("Me@x.org"), a).unwrap().failed().len();
+            reports += t
+                .begin(Surface::DeviceRequest, Some("Me@x.org"), a)
+                .unwrap()
+                .failed()
+                .len();
         }
         assert_eq!(reports, 1, "the lockout is journaled when it starts");
         // Same account, other case and another address: still locked.
-        let locked = t.begin(Surface::DeviceRequest, Some(" me@X.org"), ip("198.51.100.1")).err().unwrap();
+        let locked = t
+            .begin(
+                Surface::DeviceRequest,
+                Some(" me@X.org"),
+                ip("198.51.100.1"),
+            )
+            .err()
+            .unwrap();
         assert_eq!(locked.retry_after_secs(), 30);
         // Another door is not locked by this one.
         assert!(t.begin(Surface::AppPassword, Some("me@x.org"), a).is_ok());
 
         advance(&clock, Duration::from_secs(31));
-        let more = t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed();
-        assert!(more.is_empty(), "an escalation in the same episode is not journaled again");
-        assert_eq!(t.begin(Surface::DeviceRequest, Some("me@x.org"), a).err().unwrap().retry_after_secs(), 60);
+        let more = t
+            .begin(Surface::DeviceRequest, Some("me@x.org"), a)
+            .unwrap()
+            .failed();
+        assert!(
+            more.is_empty(),
+            "an escalation in the same episode is not journaled again"
+        );
+        assert_eq!(
+            t.begin(Surface::DeviceRequest, Some("me@x.org"), a)
+                .err()
+                .unwrap()
+                .retry_after_secs(),
+            60
+        );
     }
 
     #[test]
     fn a_correct_secret_is_refused_while_locked_and_success_resets_the_account() {
         let (t, clock) = throttle(2, 100);
         let a = ip("203.0.113.9");
-        t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed();
+        t.begin(Surface::DeviceRequest, Some("me@x.org"), a)
+            .unwrap()
+            .failed();
         // The attempt that reaches the budget arms the lock, but a right
         // password on it still clears everything.
-        t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().succeeded();
-        assert!(t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed().is_empty());
-        t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed();
-        assert!(t.begin(Surface::DeviceRequest, Some("me@x.org"), a).is_err());
+        t.begin(Surface::DeviceRequest, Some("me@x.org"), a)
+            .unwrap()
+            .succeeded();
+        assert!(
+            t.begin(Surface::DeviceRequest, Some("me@x.org"), a)
+                .unwrap()
+                .failed()
+                .is_empty()
+        );
+        t.begin(Surface::DeviceRequest, Some("me@x.org"), a)
+            .unwrap()
+            .failed();
+        assert!(
+            t.begin(Surface::DeviceRequest, Some("me@x.org"), a)
+                .is_err()
+        );
         advance(&clock, Duration::from_secs(29));
-        assert!(t.begin(Surface::DeviceRequest, Some("me@x.org"), a).is_err());
+        assert!(
+            t.begin(Surface::DeviceRequest, Some("me@x.org"), a)
+                .is_err()
+        );
     }
 
     #[test]
@@ -725,8 +836,16 @@ mod tests {
     #[test]
     fn reservation_refuses_a_parallel_burst() {
         let (t, _clock) = throttle(5, 100);
-        let held: Vec<_> = (0..5).map(|_| t.begin(Surface::DeviceRequest, Some("me@x.org"), None).unwrap()).collect();
-        assert!(t.begin(Surface::DeviceRequest, Some("me@x.org"), None).is_err());
+        let held: Vec<_> = (0..5)
+            .map(|_| {
+                t.begin(Surface::DeviceRequest, Some("me@x.org"), None)
+                    .unwrap()
+            })
+            .collect();
+        assert!(
+            t.begin(Surface::DeviceRequest, Some("me@x.org"), None)
+                .is_err()
+        );
         drop(held);
     }
 
@@ -735,21 +854,45 @@ mod tests {
         let (t, _clock) = throttle(100, 3);
         for i in 0..3 {
             let addr = ip(&format!("2001:db8:1:2::{i}"));
-            t.begin(Surface::DeviceRequest, Some(&format!("u{i}@x.org")), addr).unwrap().failed();
+            t.begin(Surface::DeviceRequest, Some(&format!("u{i}@x.org")), addr)
+                .unwrap()
+                .failed();
         }
-        assert!(t.begin(Surface::DeviceRequest, Some("fresh@x.org"), ip("2001:db8:1:2:ffff::1")).is_err());
-        assert!(t.begin(Surface::DeviceRequest, Some("fresh@x.org"), ip("2001:db8:1:3::1")).is_ok());
+        assert!(
+            t.begin(
+                Surface::DeviceRequest,
+                Some("fresh@x.org"),
+                ip("2001:db8:1:2:ffff::1")
+            )
+            .is_err()
+        );
+        assert!(
+            t.begin(
+                Surface::DeviceRequest,
+                Some("fresh@x.org"),
+                ip("2001:db8:1:3::1")
+            )
+            .is_ok()
+        );
     }
 
     #[test]
     fn idle_keys_are_forgotten() {
         let (t, clock) = throttle(3, 100);
         let a = ip("203.0.113.9");
-        t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed();
-        t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed();
+        t.begin(Surface::DeviceRequest, Some("me@x.org"), a)
+            .unwrap()
+            .failed();
+        t.begin(Surface::DeviceRequest, Some("me@x.org"), a)
+            .unwrap()
+            .failed();
         advance(&clock, Duration::from_secs(31 * 60));
-        t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed();
-        t.begin(Surface::DeviceRequest, Some("me@x.org"), a).unwrap().failed();
+        t.begin(Surface::DeviceRequest, Some("me@x.org"), a)
+            .unwrap()
+            .failed();
+        t.begin(Surface::DeviceRequest, Some("me@x.org"), a)
+            .unwrap()
+            .failed();
         assert!(t.begin(Surface::DeviceRequest, Some("me@x.org"), a).is_ok());
     }
 
@@ -758,8 +901,15 @@ mod tests {
         let (t, _clock) = throttle(2, 100);
         let a = ip("203.0.113.9");
         assert!(t.check(Surface::AppPassword, Some("me@x.org"), a).is_ok());
-        assert!(t.record_failure(Surface::AppPassword, Some("me@x.org"), a).is_empty());
-        assert_eq!(t.record_failure(Surface::AppPassword, Some("me@x.org"), a).len(), 1);
+        assert!(
+            t.record_failure(Surface::AppPassword, Some("me@x.org"), a)
+                .is_empty()
+        );
+        assert_eq!(
+            t.record_failure(Surface::AppPassword, Some("me@x.org"), a)
+                .len(),
+            1
+        );
         assert!(t.check(Surface::AppPassword, Some("me@x.org"), a).is_err());
         assert!(t.check(Surface::DeviceRequest, Some("me@x.org"), a).is_ok());
     }
@@ -768,20 +918,45 @@ mod tests {
     fn forwarded_for_is_read_only_from_a_trusted_peer() {
         let (t, _clock) = throttle(5, 20);
         let mut h = HeaderMap::new();
-        h.append("x-forwarded-for", HeaderValue::from_static("6.6.6.6, 203.0.113.9"));
+        h.append(
+            "x-forwarded-for",
+            HeaderValue::from_static("6.6.6.6, 203.0.113.9"),
+        );
         assert_eq!(t.client_address(ip("198.51.100.7"), &h), ip("198.51.100.7"));
         assert_eq!(t.client_address(ip("172.18.0.3"), &h), ip("203.0.113.9"));
-        assert_eq!(t.client_address(ip("::ffff:172.18.0.3"), &h), ip("203.0.113.9"));
-        assert_eq!(t.client_address(ip("172.18.0.3"), &HeaderMap::new()), ip("172.18.0.3"));
+        assert_eq!(
+            t.client_address(ip("::ffff:172.18.0.3"), &h),
+            ip("203.0.113.9")
+        );
+        assert_eq!(
+            t.client_address(ip("172.18.0.3"), &HeaderMap::new()),
+            ip("172.18.0.3")
+        );
         assert_eq!(t.client_address(None, &h), None);
     }
 
     #[test]
     fn trusted_proxy_entries_parse() {
-        assert!(Cidr::parse("10.0.0.0/8").unwrap().contains("10.9.8.7".parse().unwrap()));
-        assert!(!Cidr::parse("10.0.0.0/8").unwrap().contains("11.0.0.1".parse().unwrap()));
-        assert!(Cidr::parse("fd00::/8").unwrap().contains("fd12::1".parse().unwrap()));
-        assert!(Cidr::parse("127.0.0.1").unwrap().contains("127.0.0.1".parse().unwrap()));
+        assert!(
+            Cidr::parse("10.0.0.0/8")
+                .unwrap()
+                .contains("10.9.8.7".parse().unwrap())
+        );
+        assert!(
+            !Cidr::parse("10.0.0.0/8")
+                .unwrap()
+                .contains("11.0.0.1".parse().unwrap())
+        );
+        assert!(
+            Cidr::parse("fd00::/8")
+                .unwrap()
+                .contains("fd12::1".parse().unwrap())
+        );
+        assert!(
+            Cidr::parse("127.0.0.1")
+                .unwrap()
+                .contains("127.0.0.1".parse().unwrap())
+        );
         assert!(Cidr::parse("10.0.0.0/33").is_none());
         assert!(Cidr::parse("server").is_none());
     }

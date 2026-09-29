@@ -47,7 +47,10 @@ pub fn level_of(value: &Value) -> Option<ProtectionLevel> {
     if !is_envelope(value) {
         return None;
     }
-    value.get("level").and_then(Value::as_str).and_then(ProtectionLevel::from_wire_str)
+    value
+        .get("level")
+        .and_then(Value::as_str)
+        .and_then(ProtectionLevel::from_wire_str)
 }
 
 /// What a reader that cannot decrypt may use of a stored value: the
@@ -62,11 +65,15 @@ pub fn cleartext(value: &Value) -> Option<&Value> {
 }
 
 fn is_redacted(value: &Value) -> bool {
-    value.as_object().is_some_and(|o| o.get("redacted") == Some(&Value::Bool(true)))
+    value
+        .as_object()
+        .is_some_and(|o| o.get("redacted") == Some(&Value::Bool(true)))
 }
 
 fn b64url_len_ok(s: &str) -> bool {
-    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 fn decoded_len(s: &str) -> usize {
@@ -77,7 +84,9 @@ fn decoded_len(s: &str) -> usize {
 /// canonical (its preview canonicalised like a clear value of that type).
 /// Unknown keys are refused: a stray field could carry clear text.
 pub fn validate(value: &Value, ptype: PropertyType) -> Result<Value, String> {
-    let obj = value.as_object().ok_or("a protected value must be an object")?;
+    let obj = value
+        .as_object()
+        .ok_or("a protected value must be an object")?;
     const KEYS: [&str; 7] = ["v", "level", "alg", "kv", "iv", "ct", "preview"];
     if let Some(k) = obj.keys().find(|k| !KEYS.contains(&k.as_str())) {
         return Err(format!("unknown key '{k}' in a protected value"));
@@ -96,7 +105,10 @@ pub fn validate(value: &Value, ptype: PropertyType) -> Result<Value, String> {
     if obj.get("alg").and_then(Value::as_str) != Some(ALG) {
         return Err(format!("protected value alg must be '{ALG}'"));
     }
-    let kv = obj.get("kv").and_then(Value::as_i64).filter(|k| *k >= 1 && *k <= i64::from(i32::MAX));
+    let kv = obj
+        .get("kv")
+        .and_then(Value::as_i64)
+        .filter(|k| *k >= 1 && *k <= i64::from(i32::MAX));
     let kv = kv.ok_or("protected value kv must be a positive key version")?;
     let iv = obj.get("iv").and_then(Value::as_str).unwrap_or("");
     if !b64url_len_ok(iv) || iv.len() != 16 || decoded_len(iv) != IV_BYTES {
@@ -116,8 +128,13 @@ pub fn validate(value: &Value, ptype: PropertyType) -> Result<Value, String> {
     match obj.get("preview") {
         None | Some(Value::Null) => {}
         Some(p) => {
-            let canonical = ptype.validate_value(p).map_err(|e| format!("preview: {e}"))?;
-            if canonical.as_str().is_some_and(|s| s.chars().count() > MAX_PREVIEW_CHARS) {
+            let canonical = ptype
+                .validate_value(p)
+                .map_err(|e| format!("preview: {e}"))?;
+            if canonical
+                .as_str()
+                .is_some_and(|s| s.chars().count() > MAX_PREVIEW_CHARS)
+            {
                 return Err(format!("preview exceeds {MAX_PREVIEW_CHARS} characters"));
             }
             if canonical.as_str() != Some("") {
@@ -157,7 +174,13 @@ pub fn caller_holds_keys(caller: &CallerIdentity) -> bool {
 /// `{v, level, preview?, redacted: true}` — no `alg`, `iv`, `ct`.
 pub fn redact(value: &Value) -> Value {
     let mut out = Map::new();
-    out.insert("v".into(), value.get("v").cloned().unwrap_or(Value::from(ENVELOPE_VERSION)));
+    out.insert(
+        "v".into(),
+        value
+            .get("v")
+            .cloned()
+            .unwrap_or(Value::from(ENVELOPE_VERSION)),
+    );
     if let Some(level) = value.get("level") {
         out.insert("level".into(), level.clone());
     }
@@ -206,7 +229,14 @@ mod tests {
 
     #[test]
     fn bad_headers_are_refused() {
-        for (k, v) in [("level", json!("vault")), ("alg", json!("none")), ("v", json!(2)), ("kv", json!(0)), ("iv", json!("short")), ("ct", json!("not base64!"))] {
+        for (k, v) in [
+            ("level", json!("vault")),
+            ("alg", json!("none")),
+            ("v", json!(2)),
+            ("kv", json!(0)),
+            ("iv", json!("short")),
+            ("ct", json!("not base64!")),
+        ] {
             let mut e = env();
             e[k] = v;
             assert!(validate(&e, PropertyType::Text).is_err(), "{k}");
@@ -217,7 +247,10 @@ mod tests {
     fn the_preview_is_typed_like_the_column() {
         let mut e = env();
         e["preview"] = json!("2031-05-01T00:00:00+02:00");
-        assert_eq!(validate(&e, PropertyType::Date).unwrap()["preview"], "2031-04-30T22:00:00Z");
+        assert_eq!(
+            validate(&e, PropertyType::Date).unwrap()["preview"],
+            "2031-04-30T22:00:00Z"
+        );
         e["preview"] = json!("next year");
         assert!(validate(&e, PropertyType::Date).is_err());
         e["preview"] = json!("x".repeat(MAX_PREVIEW_CHARS + 1));
@@ -232,7 +265,8 @@ mod tests {
 
     #[test]
     fn redaction_drops_the_ciphertext_and_keeps_the_preview() {
-        let mut props = json!({ "title": "Passport", "values": { "Number": env(), "Country": "FR" } });
+        let mut props =
+            json!({ "title": "Passport", "values": { "Number": env(), "Country": "FR" } });
         redact_values(&mut props);
         let cell = &props["values"]["Number"];
         assert!(cell.get("ct").is_none() && cell.get("iv").is_none());

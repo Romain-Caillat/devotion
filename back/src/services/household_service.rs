@@ -52,7 +52,9 @@ use crate::db;
 use crate::db::household::InvitationRow;
 use crate::error::AppError;
 use crate::services::auth::{CallerIdentity, email_regex, hmac_token, random_token};
-use crate::services::device_request_service::{self, MATCH_NUMBER_RANGE, NUMBER_ATTEMPTS, NumberCheck};
+use crate::services::device_request_service::{
+    self, MATCH_NUMBER_RANGE, NUMBER_ATTEMPTS, NumberCheck,
+};
 use crate::services::device_service::{self, DeviceKind, Paired, ValidDevice};
 use crate::services::passkey_service::{self, Challenge, PasskeyState, StepUpProof, StepUpPurpose};
 use crate::services::permission_service::{
@@ -78,7 +80,9 @@ const STATUS_REVOKED: &str = "revoked";
 async fn admin(pool: &PgPool, caller: &CallerIdentity) -> Result<Uuid, AppError> {
     let user_id = device_request_service::approver(caller)?;
     if !db::audit::is_admin(pool, user_id).await? {
-        return Err(AppError::Forbidden("INSUFFICIENT_ROLE_TO_MANAGE_HOUSEHOLD".into()));
+        return Err(AppError::Forbidden(
+            "INSUFFICIENT_ROLE_TO_MANAGE_HOUSEHOLD".into(),
+        ));
     }
     Ok(user_id)
 }
@@ -148,7 +152,13 @@ pub async fn list_members(pool: &PgPool) -> Result<Vec<MemberView>, AppError> {
     Ok(db::household::list_members(pool)
         .await?
         .into_iter()
-        .map(|m| MemberView { id: m.id, name: m.name, email: m.email, is_admin: m.is_admin, joined_at: m.created_at })
+        .map(|m| MemberView {
+            id: m.id,
+            name: m.name,
+            email: m.email,
+            is_admin: m.is_admin,
+            joined_at: m.created_at,
+        })
         .collect())
 }
 
@@ -164,7 +174,10 @@ pub struct Invited {
 fn clean_name(name: &str) -> Result<String, AppError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(AppError::refused("VALIDATION_ERROR_NAME_EMPTY", "Enter the person's name."));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_NAME_EMPTY",
+            "Enter the person's name.",
+        ));
     }
     if name.chars().count() > MAX_NAME_CHARS {
         return Err(AppError::refused(
@@ -187,10 +200,16 @@ pub async fn invite(
     let name = clean_name(name)?;
     let email = email.trim();
     if !email_regex().is_match(email) {
-        return Err(AppError::refused("VALIDATION_ERROR_EMAIL_INVALID", "Enter a valid email address."));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_EMAIL_INVALID",
+            "Enter a valid email address.",
+        ));
     }
     let code = random_token();
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
     db::household::lock_users_in_tx(&mut tx).await?;
     if db::household::email_taken_in_tx(&mut tx, email, None).await? {
         return Err(AppError::refused(
@@ -208,13 +227,25 @@ pub async fn invite(
         Utc::now() + Duration::days(CODE_TTL_DAYS),
     )
     .await?;
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
-    Ok(Invited { invitation: invitation_view(row), code })
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
+    Ok(Invited {
+        invitation: invitation_view(row),
+        code,
+    })
 }
 
-pub async fn list_invitations(pool: &PgPool, caller: &CallerIdentity) -> Result<Vec<InvitationView>, AppError> {
+pub async fn list_invitations(
+    pool: &PgPool,
+    caller: &CallerIdentity,
+) -> Result<Vec<InvitationView>, AppError> {
     admin(pool, caller).await?;
-    Ok(db::household::list_open(pool).await?.into_iter().map(invitation_view).collect())
+    Ok(db::household::list_open(pool)
+        .await?
+        .into_iter()
+        .map(invitation_view)
+        .collect())
 }
 
 fn invitation_not_found() -> AppError {
@@ -222,15 +253,26 @@ fn invitation_not_found() -> AppError {
 }
 
 /// Withdraw an open invitation (used or not). Returns it, for the journal.
-pub async fn revoke(pool: &PgPool, caller: &CallerIdentity, id: Uuid) -> Result<InvitationView, AppError> {
+pub async fn revoke(
+    pool: &PgPool,
+    caller: &CallerIdentity,
+    id: Uuid,
+) -> Result<InvitationView, AppError> {
     admin(pool, caller).await?;
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
-    let row = db::household::lock_in_tx(&mut tx, id).await?.ok_or_else(invitation_not_found)?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
+    let row = db::household::lock_in_tx(&mut tx, id)
+        .await?
+        .ok_or_else(invitation_not_found)?;
     if row.status != STATUS_INVITED && row.status != STATUS_REQUESTED {
         return Err(invitation_not_found());
     }
     db::household::set_status_in_tx(&mut tx, id, STATUS_REVOKED).await?;
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
     Ok(invitation_view(row))
 }
 
@@ -270,7 +312,11 @@ pub async fn begin_join(
         .await?
         .ok_or_else(invalid_invitation)?;
     let challenge = passkey_service::begin_join(passkeys, row.id, row.user_id, &row.email)?;
-    Ok(JoinStart { name: row.name, email: row.email, challenge })
+    Ok(JoinStart {
+        name: row.name,
+        email: row.email,
+        challenge,
+    })
 }
 
 /// What the joining device gets once its passkey is registered.
@@ -294,13 +340,20 @@ pub async fn finish_join(
     credential: &RegisterPublicKeyCredential,
     description: &str,
 ) -> Result<(JoinRequested, InvitationView), AppError> {
-    let (invitation_id, user_id, passkey) = passkey_service::finish_join(passkeys, ceremony_id, credential)?;
-    let json = serde_json::to_value(&passkey).map_err(|e| AppError::internal("serialize passkey", e))?;
+    let (invitation_id, user_id, passkey) =
+        passkey_service::finish_join(passkeys, ceremony_id, credential)?;
+    let json =
+        serde_json::to_value(&passkey).map_err(|e| AppError::internal("serialize passkey", e))?;
     let secret = random_token();
     let match_number: i16 = rand::thread_rng().gen_range(MATCH_NUMBER_RANGE);
     let expires_at = Utc::now() + Duration::hours(REQUEST_TTL_HOURS);
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
-    let row = db::household::lock_in_tx(&mut tx, invitation_id).await?.ok_or_else(invalid_invitation)?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
+    let row = db::household::lock_in_tx(&mut tx, invitation_id)
+        .await?
+        .ok_or_else(invalid_invitation)?;
     if row.user_id != user_id
         || !db::household::record_request_in_tx(
             &mut tx,
@@ -315,8 +368,17 @@ pub async fn finish_join(
     {
         return Err(invalid_invitation());
     }
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
-    Ok((JoinRequested { secret, match_number, expires_at }, invitation_view(row)))
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
+    Ok((
+        JoinRequested {
+            secret,
+            match_number,
+            expires_at,
+        },
+        invitation_view(row),
+    ))
 }
 
 // ------------------------------------------------------------ deciding
@@ -328,7 +390,9 @@ async fn lock_requested(
     id: Uuid,
 ) -> Result<InvitationRow, AppError> {
     let not_found = || AppError::NotFound("Join request not found".into());
-    let row = db::household::lock_in_tx(tx, id).await?.ok_or_else(not_found)?;
+    let row = db::household::lock_in_tx(tx, id)
+        .await?
+        .ok_or_else(not_found)?;
     if row.status != STATUS_REQUESTED || row.request_expires_at.is_none_or(|t| t <= Utc::now()) {
         return Err(not_found());
     }
@@ -345,7 +409,10 @@ pub async fn check_number(
     typed: i32,
 ) -> Result<NumberCheck, AppError> {
     admin(pool, caller).await?;
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
     let row = lock_requested(&mut tx, id).await?;
     if row.match_number.map(i32::from) == Some(typed) {
         return Ok(NumberCheck::Match);
@@ -355,7 +422,9 @@ pub async fn check_number(
     if closed {
         db::household::set_status_in_tx(&mut tx, id, STATUS_WRONG_NUMBER).await?;
     }
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
     Ok(NumberCheck::Miss { closed })
 }
 
@@ -373,39 +442,80 @@ pub async fn approve(
 ) -> Result<MemberView, AppError> {
     let admin_id = admin(pool, caller).await?;
     {
-        let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|e| AppError::internal("begin tx", e))?;
         lock_requested(&mut tx, id).await?;
     }
-    passkey_service::verify_step_up(pool, passkeys, admin_id, StepUpPurpose::ApproveMember(id), step_up).await?;
+    passkey_service::verify_step_up(
+        pool,
+        passkeys,
+        admin_id,
+        StepUpPurpose::ApproveMember(id),
+        step_up,
+    )
+    .await?;
 
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
     let row = lock_requested(&mut tx, id).await?;
     let passkey: Passkey = row
         .passkey
         .clone()
         .and_then(|v| serde_json::from_value(v).ok())
-        .ok_or_else(|| AppError::internal("approve member", "stored join passkey does not parse"))?;
+        .ok_or_else(|| {
+            AppError::internal("approve member", "stored join passkey does not parse")
+        })?;
     db::household::lock_users_in_tx(&mut tx).await?;
     if db::household::email_taken_in_tx(&mut tx, &row.email, Some(row.id)).await? {
-        return Err(AppError::refused("VALIDATION_ERROR_EMAIL_TAKEN", "This email is already a member."));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_EMAIL_TAKEN",
+            "This email is already a member.",
+        ));
     }
     db::household::insert_user_in_tx(&mut tx, row.user_id, &row.email, &row.name).await?;
     let passkey_name = row.description.clone().unwrap_or_else(|| "Passkey".into());
     passkey_service::insert_passkey_in_tx(&mut tx, row.user_id, &passkey, &passkey_name).await?;
-    let group_id = db::household::add_to_group_in_tx(&mut tx, HOUSEHOLD_GROUP_NAME, row.user_id).await?;
-    db::household::mark_approved_in_tx(&mut tx, id, Utc::now() + Duration::minutes(COLLECT_WINDOW_MINUTES)).await?;
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    let group_id =
+        db::household::add_to_group_in_tx(&mut tx, HOUSEHOLD_GROUP_NAME, row.user_id).await?;
+    db::household::mark_approved_in_tx(
+        &mut tx,
+        id,
+        Utc::now() + Duration::minutes(COLLECT_WINDOW_MINUTES),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
     graph.add_group_member(group_id, row.user_id).await;
-    Ok(MemberView { id: row.user_id, name: Some(row.name), email: row.email, is_admin: false, joined_at: Utc::now() })
+    Ok(MemberView {
+        id: row.user_id,
+        name: Some(row.name),
+        email: row.email,
+        is_admin: false,
+        joined_at: Utc::now(),
+    })
 }
 
 /// Step 3 (no). Returns the invitation, for the journal.
-pub async fn deny(pool: &PgPool, caller: &CallerIdentity, id: Uuid) -> Result<InvitationView, AppError> {
+pub async fn deny(
+    pool: &PgPool,
+    caller: &CallerIdentity,
+    id: Uuid,
+) -> Result<InvitationView, AppError> {
     admin(pool, caller).await?;
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
     let row = lock_requested(&mut tx, id).await?;
     db::household::set_status_in_tx(&mut tx, id, STATUS_DENIED).await?;
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
     Ok(invitation_view(row))
 }
 
@@ -413,7 +523,9 @@ pub enum Collected {
     Pending,
     /// Denied, revoked, expired, already collected, or no such request.
     Closed,
-    Approved { paired: Paired },
+    Approved {
+        paired: Paired,
+    },
 }
 
 /// The joining device's poll. Approved: this device becomes a trusted
@@ -423,13 +535,20 @@ pub async fn collect(pool: &PgPool, hmac_key: &[u8], secret: &str) -> Result<Col
     if secret.is_empty() {
         return Ok(Collected::Closed);
     }
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
-    let Some(row) = db::household::lock_by_secret_in_tx(&mut tx, &hmac_token(hmac_key, secret)).await? else {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
+    let Some(row) =
+        db::household::lock_by_secret_in_tx(&mut tx, &hmac_token(hmac_key, secret)).await?
+    else {
         return Ok(Collected::Closed);
     };
     let now = Utc::now();
     match row.status.as_str() {
-        STATUS_REQUESTED if row.request_expires_at.is_some_and(|t| t > now) => return Ok(Collected::Pending),
+        STATUS_REQUESTED if row.request_expires_at.is_some_and(|t| t > now) => {
+            return Ok(Collected::Pending);
+        }
         STATUS_APPROVED if row.collect_expires_at.is_some_and(|t| t > now) => {}
         _ => return Ok(Collected::Closed),
     }
@@ -438,15 +557,21 @@ pub async fn collect(pool: &PgPool, hmac_key: &[u8], secret: &str) -> Result<Col
         return Ok(Collected::Closed);
     }
     let device = ValidDevice {
-        name: row.description.clone().unwrap_or_else(|| "Unknown device".into()),
+        name: row
+            .description
+            .clone()
+            .unwrap_or_else(|| "Unknown device".into()),
         kind: DeviceKind::Trusted,
         allowed_databases: Vec::new(),
         allowed_dashboards: Vec::new(),
         allowed_actions: Vec::new(),
     };
-    let (_, paired) = device_service::create_paired_in_tx(&mut tx, hmac_key, row.user_id, &device).await?;
+    let (_, paired) =
+        device_service::create_paired_in_tx(&mut tx, hmac_key, row.user_id, &device).await?;
     db::household::mark_collected_in_tx(&mut tx, row.id).await?;
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
     Ok(Collected::Approved { paired })
 }
 
@@ -481,12 +606,20 @@ pub async fn remove(
     let user = PermissionSubjectType::User.as_wire_str();
     let owner = Relation::Owner.as_wire_str();
 
-    let mut tx = pool.begin().await.map_err(|e| AppError::internal("begin tx", e))?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
     db::household::lock_users_in_tx(&mut tx).await?;
     // Checked again under the lock: two administrators removing each
     // other at once must not both succeed and leave none.
-    if !db::household::lock_member_in_tx(&mut tx, admin_id).await?.is_some_and(|a| a.is_admin) {
-        return Err(AppError::Forbidden("INSUFFICIENT_ROLE_TO_MANAGE_HOUSEHOLD".into()));
+    if !db::household::lock_member_in_tx(&mut tx, admin_id)
+        .await?
+        .is_some_and(|a| a.is_admin)
+    {
+        return Err(AppError::Forbidden(
+            "INSUFFICIENT_ROLE_TO_MANAGE_HOUSEHOLD".into(),
+        ));
     }
     let row = db::household::lock_member_in_tx(&mut tx, member)
         .await?
@@ -494,27 +627,37 @@ pub async fn remove(
     let counts = db::household::credential_counts_in_tx(&mut tx, member).await?;
     let groups = db::household::group_ids_of_in_tx(&mut tx, member).await?;
     let owned = db::household::count_owned_in_tx(&mut tx, user, owner, member).await?;
-    let inherited = db::household::copy_tuples_to_in_tx(&mut tx, user, owner, member, admin_id).await?;
+    let inherited =
+        db::household::copy_tuples_to_in_tx(&mut tx, user, owner, member, admin_id).await?;
     let regranted = db::household::reassign_grantor_in_tx(&mut tx, user, member, admin_id).await?;
     let deleted = db::household::delete_subject_tuples_in_tx(&mut tx, user, member).await?;
     let links = db::household::revoke_share_tokens_of_in_tx(&mut tx, member).await?;
     db::household::delete_user_in_tx(&mut tx, member).await?;
-    tx.commit().await.map_err(|e| AppError::internal("commit tx", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
 
     // In-memory mirror, after the commit.
     for id in deleted {
         graph.remove_tuple_by_id(id).await;
     }
     for t in inherited.into_iter().chain(regranted) {
-        let (Some(relation), Some(subject_type)) =
-            (Relation::from_wire_str(&t.relation), PermissionSubjectType::from_wire_str(&t.subject_type))
-        else {
+        let (Some(relation), Some(subject_type)) = (
+            Relation::from_wire_str(&t.relation),
+            PermissionSubjectType::from_wire_str(&t.subject_type),
+        ) else {
             continue;
         };
         graph
             .add_tuple(
                 t.object_id,
-                PermissionTuple { id: t.id, relation, subject_type, subject_id: t.subject_id, granted_by: t.granted_by },
+                PermissionTuple {
+                    id: t.id,
+                    relation,
+                    subject_type,
+                    subject_id: t.subject_id,
+                    granted_by: t.granted_by,
+                },
             )
             .await;
     }

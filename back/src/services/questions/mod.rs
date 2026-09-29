@@ -73,8 +73,11 @@ impl Question {
     pub fn validate(&self) -> Result<(), AppError> {
         let q = self.question.trim();
         if q.is_empty() || q.chars().count() > MAX_QUESTION_CHARS {
-            return Err(AppError::refused("VALIDATION_ERROR_QUESTION_LENGTH", "question must be 1-2000 characters")
-                .with("max", MAX_QUESTION_CHARS));
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_QUESTION_LENGTH",
+                "question must be 1-2000 characters",
+            )
+            .with("max", MAX_QUESTION_CHARS));
         }
         Ok(())
     }
@@ -86,12 +89,18 @@ impl Question {
 #[derive(Debug, Clone)]
 pub enum Event {
     Token(String),
-    Step { tool: String },
+    Step {
+        tool: String,
+    },
     Citation(Citation),
     /// `end_turn`, `max_tokens`, `other`, or `round_cap` when the model
     /// still wanted tools after the last round.
-    Done { stop: String },
-    Error { code: &'static str },
+    Done {
+        stop: String,
+    },
+    Error {
+        code: &'static str,
+    },
 }
 
 fn system_prompt() -> String {
@@ -119,7 +128,10 @@ fn history_messages(q: &Question) -> Vec<ChatMessage> {
             let text: String = t.text.trim().chars().take(MAX_TURN_CHARS).collect();
             match t.role {
                 Role::User => ChatMessage::user_text(text),
-                Role::Assistant => ChatMessage::Assistant { text, tool_calls: vec![] },
+                Role::Assistant => ChatMessage::Assistant {
+                    text,
+                    tool_calls: vec![],
+                },
             }
         })
         .collect();
@@ -157,7 +169,12 @@ fn stop_str(stop: StopReason) -> &'static str {
 /// Answer `q` for `viewer` with `session` (the person's questions
 /// model, already opened: refusals happen before any stream). Dropping
 /// the returned stream stops the loop.
-pub fn ask(pool: PgPool, viewer: Viewer, session: ModelSession, q: Question) -> impl Stream<Item = Event> + Send + 'static {
+pub fn ask(
+    pool: PgPool,
+    viewer: Viewer,
+    session: ModelSession,
+    q: Question,
+) -> impl Stream<Item = Event> + Send + 'static {
     let (tx, rx) = mpsc::channel::<Event>(64);
     let cancel = CancellationToken::new();
     let guard = cancel.clone().drop_guard();
@@ -182,10 +199,19 @@ async fn run(
     tx: mpsc::Sender<Event>,
     cancel: CancellationToken,
 ) {
-    let mut tally = Tally { rounds: 0, tool_calls: 0, citations: 0 };
+    let mut tally = Tally {
+        rounds: 0,
+        tool_calls: 0,
+        citations: 0,
+    };
     let outcome = tool_loop(&pool, &viewer, &session, &q, &tx, &cancel, &mut tally).await;
     let (last, outcome_str) = match outcome {
-        Ok(stop) => (Event::Done { stop: stop.to_string() }, stop.to_string()),
+        Ok(stop) => (
+            Event::Done {
+                stop: stop.to_string(),
+            },
+            stop.to_string(),
+        ),
         Err(code) => (Event::Error { code }, code.to_string()),
     };
     let _ = tx.send(last).await;
@@ -234,7 +260,10 @@ async fn tool_loop(
             temperature: Some(0.2),
         };
         tally.rounds += 1;
-        let mut events = session.stream(req, cancel.clone()).await.map_err(|e| e.wire_code())?;
+        let mut events = session
+            .stream(req, cancel.clone())
+            .await
+            .map_err(|e| e.wire_code())?;
         let mut text = String::new();
         let mut calls = Vec::new();
         let mut round_stop = StopReason::EndTurn;
@@ -264,22 +293,34 @@ async fn tool_loop(
             break;
         }
         calls.truncate(MAX_CALLS_PER_ROUND);
-        messages.push(ChatMessage::Assistant { text, tool_calls: calls.clone() });
+        messages.push(ChatMessage::Assistant {
+            text,
+            tool_calls: calls.clone(),
+        });
         for call in &calls {
             if cancel.is_cancelled() {
                 return Err(GONE);
             }
             tally.tool_calls += 1;
-            tx.send(Event::Step { tool: call.name.clone() }).await.map_err(|_| GONE)?;
+            tx.send(Event::Step {
+                tool: call.name.clone(),
+            })
+            .await
+            .map_err(|_| GONE)?;
             let content = tools.run(call).await;
-            messages.push(ChatMessage::ToolResult { call_id: call.id.clone(), content });
+            messages.push(ChatMessage::ToolResult {
+                call_id: call.id.clone(),
+                content,
+            });
         }
     }
 
     for id in cited_ids(&answer) {
         if let Some(c) = tools.seen.get(&id) {
             tally.citations += 1;
-            tx.send(Event::Citation(c.clone())).await.map_err(|_| GONE)?;
+            tx.send(Event::Citation(c.clone()))
+                .await
+                .map_err(|_| GONE)?;
         }
     }
     Ok(stop)
@@ -295,7 +336,14 @@ mod tests {
         let q = Question {
             question: "Et ensuite ?".into(),
             history: (0..MAX_HISTORY_TURNS + 4)
-                .map(|i| Turn { role: if i % 2 == 0 { Role::User } else { Role::Assistant }, text: long.clone() })
+                .map(|i| Turn {
+                    role: if i % 2 == 0 {
+                        Role::User
+                    } else {
+                        Role::Assistant
+                    },
+                    text: long.clone(),
+                })
                 .collect(),
         };
         assert!(q.validate().is_ok());
@@ -312,7 +360,10 @@ mod tests {
             };
             assert_eq!(text.chars().count(), MAX_TURN_CHARS);
         }
-        assert_eq!(messages.last(), Some(&ChatMessage::user_text("Et ensuite ?")));
+        assert_eq!(
+            messages.last(),
+            Some(&ChatMessage::user_text("Et ensuite ?"))
+        );
     }
 
     #[test]

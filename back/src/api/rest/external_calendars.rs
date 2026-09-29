@@ -33,7 +33,9 @@ pub struct CreateBody {
 // Not `Debug`: the address is a secret.
 impl std::fmt::Debug for CreateBody {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CreateBody").field("name", &self.name).finish_non_exhaustive()
+        f.debug_struct("CreateBody")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
     }
 }
 
@@ -48,7 +50,8 @@ pub async fn create(
     let Json(body) = body.map_err(|_| {
         AppError::ValidationError("Expected a JSON body with a name and an address".into())
     })?;
-    let calendar = external_calendar_service::create(&pool, &cfg, user_id, &body.name, &body.url).await?;
+    let calendar =
+        external_calendar_service::create(&pool, &cfg, user_id, &body.name, &body.url).await?;
     Ok(created(calendar).into_response())
 }
 

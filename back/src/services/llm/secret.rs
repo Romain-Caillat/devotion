@@ -37,7 +37,8 @@ impl SecretKey {
     pub fn derive(hmac_key: &[u8]) -> Self {
         let hk = Hkdf::<Sha256>::new(None, hmac_key);
         let mut out = [0u8; 32];
-        hk.expand(INFO, &mut out).expect("32 bytes is a valid HKDF-SHA256 length");
+        hk.expand(INFO, &mut out)
+            .expect("32 bytes is a valid HKDF-SHA256 length");
         SecretKey(out)
     }
 
@@ -46,7 +47,13 @@ impl SecretKey {
         let mut nonce = [0u8; 12];
         rand::thread_rng().fill_bytes(&mut nonce);
         let ct = cipher
-            .encrypt(Nonce::from_slice(&nonce), Payload { msg: plaintext.as_bytes(), aad })
+            .encrypt(
+                Nonce::from_slice(&nonce),
+                Payload {
+                    msg: plaintext.as_bytes(),
+                    aad,
+                },
+            )
             .expect("AES-GCM encryption does not fail on in-memory input");
         format!("{VERSION}.{}.{}", B64.encode(nonce), B64.encode(ct))
     }
@@ -64,7 +71,9 @@ impl SecretKey {
             return None;
         }
         let cipher = Aes256Gcm::new_from_slice(&self.0).ok()?;
-        let clear = cipher.decrypt(Nonce::from_slice(&nonce), Payload { msg: &ct, aad }).ok()?;
+        let clear = cipher
+            .decrypt(Nonce::from_slice(&nonce), Payload { msg: &ct, aad })
+            .ok()?;
         String::from_utf8(clear).ok()
     }
 }
@@ -78,7 +87,10 @@ mod tests {
         let key = SecretKey::derive(&[7u8; 32]);
         let sealed = key.seal(b"row-1", "sk-live-abcdef");
         assert!(!sealed.contains("sk-live"));
-        assert_eq!(key.open(b"row-1", &sealed).as_deref(), Some("sk-live-abcdef"));
+        assert_eq!(
+            key.open(b"row-1", &sealed).as_deref(),
+            Some("sk-live-abcdef")
+        );
         assert_eq!(key.open(b"row-2", &sealed), None);
         assert_eq!(SecretKey::derive(&[8u8; 32]).open(b"row-1", &sealed), None);
         // Two seals of one key differ (fresh nonce).

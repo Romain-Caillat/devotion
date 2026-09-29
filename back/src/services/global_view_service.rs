@@ -73,7 +73,10 @@ pub fn parse_tags<'a>(tags: impl Iterator<Item = &'a str>) -> Result<Vec<Semanti
         .map(|t| t.parse::<SemanticTag>().map_err(AppError::ValidationError))
         .collect::<Result<Vec<_>, _>>()?;
     if tags.is_empty() {
-        return Err(AppError::refused("VALIDATION_ERROR_TAG_REQUIRED", "At least one semantic tag is required"));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_TAG_REQUIRED",
+            "At least one semantic tag is required",
+        ));
     }
     Ok(tags)
 }
@@ -92,7 +95,10 @@ fn parse_cmp(op: &str) -> Option<CmpOp> {
 
 fn parse_condition(c: &ConditionSpec) -> Result<Condition, AppError> {
     let bad_op = || {
-        AppError::ValidationError(format!("Invalid operator '{}' for a {} condition", c.op, c.kind))
+        AppError::ValidationError(format!(
+            "Invalid operator '{}' for a {} condition",
+            c.op, c.kind
+        ))
     };
     match c.kind.as_str() {
         "date" => {
@@ -103,7 +109,10 @@ fn parse_condition(c: &ConditionSpec) -> Result<Condition, AppError> {
             Ok(Condition::Date(op, v))
         }
         // The decimal itself is checked by `semantic_index_service::validate`.
-        "number" => Ok(Condition::Number(parse_cmp(&c.op).ok_or_else(bad_op)?, c.value.clone())),
+        "number" => Ok(Condition::Number(
+            parse_cmp(&c.op).ok_or_else(bad_op)?,
+            c.value.clone(),
+        )),
         "text" => {
             let op = match c.op.as_str() {
                 "eq" => TextOp::Eq,
@@ -126,7 +135,11 @@ impl QuerySpec {
     pub fn to_query(&self) -> Result<SemanticQuery, AppError> {
         let q = SemanticQuery {
             tags: parse_tags(self.tags.iter().map(String::as_str))?,
-            conditions: self.conditions.iter().map(parse_condition).collect::<Result<Vec<_>, _>>()?,
+            conditions: self
+                .conditions
+                .iter()
+                .map(parse_condition)
+                .collect::<Result<Vec<_>, _>>()?,
             limit: self.limit.unwrap_or(MAX_QUERY_LIMIT),
         };
         semantic_index_service::validate(&q)?;
@@ -168,8 +181,14 @@ pub async fn create_view(
     if let Some(spec) = spec {
         properties["query"] = spec_value(spec)?;
     }
-    let block =
-        blocks::create_block(pool, "global-view", None, properties, DEFAULT_ENCRYPTION_TIER).await?;
+    let block = blocks::create_block(
+        pool,
+        "global-view",
+        None,
+        properties,
+        DEFAULT_ENCRYPTION_TIER,
+    )
+    .await?;
     // Same posture as every other kind: a tuple failure leaves an
     // ownerless block, recoverable by the orphan backfill.
     if let Err(e) =
@@ -201,7 +220,11 @@ pub async fn set_query(pool: &PgPool, id: Uuid, spec: &QuerySpec) -> Result<Bloc
 /// The query stored on a view, re-validated: a row written before a
 /// rule tightened fails loudly instead of running half-understood.
 pub fn stored_query(view: &BlockRow) -> Result<SemanticQuery, AppError> {
-    let raw = view.properties.get("query").cloned().unwrap_or(serde_json::Value::Null);
+    let raw = view
+        .properties
+        .get("query")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
     let spec: QuerySpec = serde_json::from_value(raw)
         .map_err(|e| AppError::ValidationError(format!("Invalid saved query: {e}")))?;
     spec.to_query()

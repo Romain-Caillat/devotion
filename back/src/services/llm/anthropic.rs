@@ -42,7 +42,11 @@ impl Anthropic {
 }
 
 impl ChatProvider for Anthropic {
-    fn stream(&self, model: &str, req: &ChatRequest) -> BoxFuture<'static, Result<EventStream, LlmError>> {
+    fn stream(
+        &self,
+        model: &str,
+        req: &ChatRequest,
+    ) -> BoxFuture<'static, Result<EventStream, LlmError>> {
         let body = request_body(model, req);
         let rb = self.authed(self.client.post(self.url("/v1/messages")).json(&body));
         Box::pin(http::send_streaming(rb, StreamState::default()))
@@ -152,8 +156,13 @@ impl WireParser for StreamState {
         if self.done {
             return Ok(vec![]);
         }
-        let v: Value = serde_json::from_str(&event.data).map_err(|_| http::unreadable("event is not JSON"))?;
-        let kind = v.get("type").and_then(Value::as_str).or(event.event.as_deref()).unwrap_or("");
+        let v: Value =
+            serde_json::from_str(&event.data).map_err(|_| http::unreadable("event is not JSON"))?;
+        let kind = v
+            .get("type")
+            .and_then(Value::as_str)
+            .or(event.event.as_deref())
+            .unwrap_or("");
         let index = v.get("index").and_then(Value::as_u64).unwrap_or(0);
         match kind {
             "content_block_start" => {
@@ -180,11 +189,16 @@ impl WireParser for StreamState {
                 match delta["type"].as_str() {
                     Some("text_delta") => {
                         let text = delta["text"].as_str().unwrap_or_default();
-                        Ok(if text.is_empty() { vec![] } else { vec![ChatEvent::Text(text.to_string())] })
+                        Ok(if text.is_empty() {
+                            vec![]
+                        } else {
+                            vec![ChatEvent::Text(text.to_string())]
+                        })
                     }
                     Some("input_json_delta") => {
                         if let Some(tool) = self.tools.get_mut(&index) {
-                            tool.json.push_str(delta["partial_json"].as_str().unwrap_or_default());
+                            tool.json
+                                .push_str(delta["partial_json"].as_str().unwrap_or_default());
                         }
                         Ok(vec![])
                     }
@@ -200,7 +214,11 @@ impl WireParser for StreamState {
                     } else {
                         serde_json::from_str(&t.json).unwrap_or_else(|_| json!({ "_raw": t.json }))
                     };
-                    vec![ChatEvent::ToolCall(ToolCall { id: t.id, name: t.name, arguments })]
+                    vec![ChatEvent::ToolCall(ToolCall {
+                        id: t.id,
+                        name: t.name,
+                        arguments,
+                    })]
                 })
                 .unwrap_or_default()),
             "message_delta" => {
@@ -211,7 +229,9 @@ impl WireParser for StreamState {
             }
             "message_stop" => {
                 self.done = true;
-                Ok(vec![ChatEvent::Done { stop: self.stop.unwrap_or(StopReason::EndTurn) }])
+                Ok(vec![ChatEvent::Done {
+                    stop: self.stop.unwrap_or(StopReason::EndTurn),
+                }])
             }
             "error" => Err(http::unreadable("provider sent an error in the stream")),
             _ => Ok(vec![]),
@@ -219,7 +239,11 @@ impl WireParser for StreamState {
     }
 
     fn on_end(&mut self) -> Result<Vec<ChatEvent>, LlmError> {
-        if self.done { Ok(vec![]) } else { Err(http::unreadable("stream ended early")) }
+        if self.done {
+            Ok(vec![])
+        } else {
+            Err(http::unreadable("stream ended early"))
+        }
     }
 }
 
@@ -248,8 +272,10 @@ mod tests {
             Ok::<_, LlmError>(axum::body::Bytes::from(a.to_string())),
             Ok(axum::body::Bytes::from(b.to_string())),
         ]);
-        let out: Vec<ChatEvent> =
-            http::parse_stream(bytes, StreamState::default()).map(Result::unwrap).collect().await;
+        let out: Vec<ChatEvent> = http::parse_stream(bytes, StreamState::default())
+            .map(Result::unwrap)
+            .collect()
+            .await;
         assert_eq!(
             out,
             vec![
@@ -259,7 +285,9 @@ mod tests {
                     name: "search".into(),
                     arguments: json!({ "q": "factures" })
                 }),
-                ChatEvent::Done { stop: StopReason::ToolUse },
+                ChatEvent::Done {
+                    stop: StopReason::ToolUse
+                },
             ]
         );
     }
@@ -272,11 +300,21 @@ mod tests {
                 ChatMessage::user_text("q"),
                 ChatMessage::Assistant {
                     text: "".into(),
-                    tool_calls: vec![ToolCall { id: "t1".into(), name: "search".into(), arguments: json!({"q":"x"}) }],
+                    tool_calls: vec![ToolCall {
+                        id: "t1".into(),
+                        name: "search".into(),
+                        arguments: json!({"q":"x"}),
+                    }],
                 },
-                ChatMessage::ToolResult { call_id: "t1".into(), content: "[]".into() },
+                ChatMessage::ToolResult {
+                    call_id: "t1".into(),
+                    content: "[]".into(),
+                },
                 ChatMessage::User {
-                    content: vec![ContentPart::Image { media_type: "image/jpeg".into(), data: "QUJD".into() }],
+                    content: vec![ContentPart::Image {
+                        media_type: "image/jpeg".into(),
+                        data: "QUJD".into(),
+                    }],
                 },
             ],
             ..Default::default()
@@ -286,7 +324,10 @@ mod tests {
         assert_eq!(body["max_tokens"], DEFAULT_MAX_TOKENS);
         let msgs = body["messages"].as_array().unwrap();
         assert_eq!(msgs.len(), 3);
-        assert_eq!(msgs[1]["content"][0], json!({ "type": "tool_use", "id": "t1", "name": "search", "input": {"q":"x"} }));
+        assert_eq!(
+            msgs[1]["content"][0],
+            json!({ "type": "tool_use", "id": "t1", "name": "search", "input": {"q":"x"} })
+        );
         assert_eq!(msgs[2]["content"][0]["type"], "tool_result");
         assert_eq!(msgs[2]["content"][1]["source"]["media_type"], "image/jpeg");
     }

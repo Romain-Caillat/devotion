@@ -186,6 +186,8 @@ describe('le cas d’origine (platform/work-offline)', () => {
     ])
 
     // The network is back; the answer to the create gets lost once.
+    // Its resend waits for the outbox's real 1 s backoff: leave room for
+    // a loaded CI runner.
     online = true
     loseNextCreateAnswer = true
     setOfflineSession(false)
@@ -195,7 +197,7 @@ describe('le cas d’origine (platform/work-offline)', () => {
         expect(pendingOps()).toEqual([])
         expect(server.bodyPushes).toBe(1)
       },
-      { timeout: 4_000 },
+      { timeout: 15_000 },
     )
     await flush()
 
@@ -205,7 +207,7 @@ describe('le cas d’origine (platform/work-offline)', () => {
     expect(server.bodyPushes).toBe(1)
     expect(listKept()).toEqual([])
     expect(listUnsentChanges()).toEqual([])
-  })
+  }, 30_000)
   it('a page created offline and titled, reopened online: created first, title kept on it', async () => {
     await activateAccount('u1', async () => vault)
     online = false

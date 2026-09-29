@@ -26,11 +26,11 @@
 //! (calendars, PROPPATCH, MKCOL…) answers 403 on anything the caller can
 //! read, 404 otherwise.
 
+use axum::Extension;
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::Extension;
 use chrono::{DateTime, Utc};
 use quick_xml::events::Event as XmlEvent;
 use quick_xml::name::{Namespace, ResolveResult};
@@ -46,9 +46,9 @@ use crate::services::app_password_service;
 use crate::services::auth::AuthState;
 use crate::services::caldav_service::{self, Calendar, Event};
 use crate::services::carddav_service::{self, AddressBook, Card, VcardVersion};
-use crate::services::wording;
 use crate::services::permission_service::PermissionGraphExt;
 use crate::services::throttle_service::{self, Surface};
+use crate::services::wording;
 
 /// Request bodies are small XML documents; a multiget of a few hundred
 /// hrefs stays far below this.
@@ -123,7 +123,10 @@ async fn handle(
 
     // The credential-less first request is how clients learn they must
     // sign in: it is not an attempt and is never counted.
-    let Some(auth_header) = req.headers().get(header::AUTHORIZATION).and_then(|h| h.to_str().ok())
+    let Some(auth_header) = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
     else {
         return Ok(unauthorized());
     };
@@ -132,22 +135,37 @@ async fn handle(
     // authenticated requests that a reservation would refuse.
     let throttle = Throttle::from_request_bits(req.extensions(), req.headers())?;
     let username = app_password_service::basic_username(auth_header);
-    if let Err(locked) = throttle.throttle.check(Surface::AppPassword, username.as_deref(), throttle.address) {
+    if let Err(locked) =
+        throttle
+            .throttle
+            .check(Surface::AppPassword, username.as_deref(), throttle.address)
+    {
         return Ok(too_many(locked.retry_after_secs()));
     }
     let Some((caller, email)) =
         app_password_service::identity_for_basic(&pool, &auth_state.hmac_key, auth_header).await?
     else {
-        let lockouts =
-            throttle.throttle.record_failure(Surface::AppPassword, username.as_deref(), throttle.address);
+        let lockouts = throttle.throttle.record_failure(
+            Surface::AppPassword,
+            username.as_deref(),
+            throttle.address,
+        );
         throttle_service::record_lockouts(&pool, lockouts).await;
         return Ok(unauthorized());
     };
-    throttle.throttle.record_success(Surface::AppPassword, username.as_deref());
+    throttle
+        .throttle
+        .record_success(Surface::AppPassword, username.as_deref());
     let user_id = caller.subject_id;
     let access = Access { caller, graph };
     let language = wording::account_language(&pool, user_id).await;
-    let ctx = Ctx { pool: &pool, access: &access, user_id, email, language };
+    let ctx = Ctx {
+        pool: &pool,
+        access: &access,
+        user_id,
+        email,
+        language,
+    };
 
     let path = req.uri().path().to_string();
     let depth = depth_of(&req);
@@ -155,7 +173,11 @@ async fn handle(
         return Err(AppError::NotFound("Not found".into()));
     };
     let conditions = Conditions::of(req.headers());
-    let limit = if method == Method::PUT { MAX_VCARD_BODY } else { MAX_DAV_BODY };
+    let limit = if method == Method::PUT {
+        MAX_VCARD_BODY
+    } else {
+        MAX_DAV_BODY
+    };
     let body = axum::body::to_bytes(req.into_body(), limit)
         .await
         .map_err(|_| AppError::ValidationError("Request body too large".into()))?;
@@ -202,7 +224,12 @@ struct Conditions {
 
 impl Conditions {
     fn of(headers: &axum::http::HeaderMap) -> Self {
-        let get = |h: header::HeaderName| headers.get(h).and_then(|v| v.to_str().ok()).map(str::to_string);
+        let get = |h: header::HeaderName| {
+            headers
+                .get(h)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string)
+        };
         Self {
             if_match: get(header::IF_MATCH),
             if_none_match: get(header::IF_NONE_MATCH),
@@ -213,7 +240,11 @@ impl Conditions {
     /// `true` when the preconditions allow writing over `current` (the
     /// resource's ETag, `None` when it does not exist yet).
     fn allow(&self, current: Option<&str>) -> bool {
-        let matches = |list: &str| list.split(',').map(str::trim).any(|t| t == "*" || Some(t) == current);
+        let matches = |list: &str| {
+            list.split(',')
+                .map(str::trim)
+                .any(|t| t == "*" || Some(t) == current)
+        };
         if let Some(im) = &self.if_match
             && (current.is_none() || !matches(im))
         {
@@ -230,7 +261,9 @@ impl Conditions {
 
     fn vcard_version(&self) -> VcardVersion {
         match &self.accept {
-            Some(a) if a.contains("version=4.0") || a.contains("version=\"4.0\"") => VcardVersion::V4,
+            Some(a) if a.contains("version=4.0") || a.contains("version=\"4.0\"") => {
+                VcardVersion::V4
+            }
             _ => VcardVersion::V3,
         }
     }
@@ -256,7 +289,9 @@ fn parse_path(path: &str, user_id: Uuid) -> Option<Resource> {
         }
         ["addressbooks", u] if is_me(u) => Some(Resource::CardHome),
         ["addressbooks", u, book] if is_me(u) => Some(Resource::AddressBook(book.to_string())),
-        ["addressbooks", u, book, name] if is_me(u) => Some(Resource::Card(book.to_string(), name.to_string())),
+        ["addressbooks", u, book, name] if is_me(u) => {
+            Some(Resource::Card(book.to_string(), name.to_string()))
+        }
         _ => None,
     }
 }
@@ -265,7 +300,10 @@ fn parse_path(path: &str, user_id: Uuid) -> Option<Resource> {
 fn href_path(href: &str) -> &str {
     let href = href.trim();
     if let Some(after_scheme) = href.split_once("://").map(|(_, r)| r) {
-        return after_scheme.find('/').map(|i| &after_scheme[i..]).unwrap_or("/");
+        return after_scheme
+            .find('/')
+            .map(|i| &after_scheme[i..])
+            .unwrap_or("/");
     }
     href
 }
@@ -290,21 +328,32 @@ impl Ctx<'_> {
         format!("/dav/calendars/{}/{}/", self.user_id, segment)
     }
     fn event_href(&self, segment: &str, entry_id: Uuid) -> String {
-        format!("/dav/calendars/{}/{}/{}.ics", self.user_id, segment, entry_id)
+        format!(
+            "/dav/calendars/{}/{}/{}.ics",
+            self.user_id, segment, entry_id
+        )
     }
 
     /// Every calendar the caller may read.
     async fn calendars(&self) -> Result<Vec<Calendar>, AppError> {
         let collections = caldav_service::candidate_collections(self.pool).await?;
         let readable = self.access.visible(collections, |c| c.id).await;
-        Ok(readable.iter().flat_map(|c| caldav_service::calendars_of(c, self.language)).collect())
+        Ok(readable
+            .iter()
+            .flat_map(|c| caldav_service::calendars_of(c, self.language))
+            .collect())
     }
 
     /// The calendar named by `segment`, if the caller may read it.
     async fn calendar(&self, segment: &str) -> Result<Calendar, AppError> {
         let not_found = || AppError::NotFound("Calendar not found".into());
-        let cal = caldav_service::calendar_by_segment(self.pool, segment, self.language).await?.ok_or_else(not_found)?;
-        self.access.read(cal.collection.id).await.map_err(|_| not_found())?;
+        let cal = caldav_service::calendar_by_segment(self.pool, segment, self.language)
+            .await?
+            .ok_or_else(not_found)?;
+        self.access
+            .read(cal.collection.id)
+            .await
+            .map_err(|_| not_found())?;
         Ok(cal)
     }
 
@@ -317,7 +366,13 @@ impl Ctx<'_> {
     async fn events(&self, cal: &Calendar) -> Result<(Vec<Event>, String), AppError> {
         let entries = self.visible_entries(cal).await?;
         let ctag = caldav_service::ctag(cal, &entries);
-        Ok((entries.iter().filter_map(|e| caldav_service::event_of(cal, e)).collect(), ctag))
+        Ok((
+            entries
+                .iter()
+                .filter_map(|e| caldav_service::event_of(cal, e))
+                .collect(),
+            ctag,
+        ))
     }
 
     /// One event, if its calendar and entry are readable and the entry
@@ -342,8 +397,12 @@ impl Ctx<'_> {
 
     async fn ensure_exists_for_write(&self, resource: &Resource) -> Result<(), AppError> {
         match resource {
-            Resource::Calendar(seg) | Resource::Event(seg, _) => self.calendar(seg).await.map(|_| ()),
-            Resource::AddressBook(seg) | Resource::Card(seg, _) => self.address_book(seg).await.map(|_| ()),
+            Resource::Calendar(seg) | Resource::Event(seg, _) => {
+                self.calendar(seg).await.map(|_| ())
+            }
+            Resource::AddressBook(seg) | Resource::Card(seg, _) => {
+                self.address_book(seg).await.map(|_| ())
+            }
             _ => Ok(()),
         }
     }
@@ -362,14 +421,22 @@ impl Ctx<'_> {
     async fn address_books(&self) -> Result<Vec<AddressBook>, AppError> {
         let collections = carddav_service::candidate_collections(self.pool).await?;
         let readable = self.access.visible(collections, |c| c.id).await;
-        Ok(readable.iter().filter_map(|c| carddav_service::address_book_of(c, self.language)).collect())
+        Ok(readable
+            .iter()
+            .filter_map(|c| carddav_service::address_book_of(c, self.language))
+            .collect())
     }
 
     /// The address book named by `segment`, if the caller may read it.
     async fn address_book(&self, segment: &str) -> Result<AddressBook, AppError> {
         let not_found = || AppError::NotFound("Address book not found".into());
-        let book = carddav_service::address_book_by_segment(self.pool, segment, self.language).await?.ok_or_else(not_found)?;
-        self.access.read(book.collection.id).await.map_err(|_| not_found())?;
+        let book = carddav_service::address_book_by_segment(self.pool, segment, self.language)
+            .await?
+            .ok_or_else(not_found)?;
+        self.access
+            .read(book.collection.id)
+            .await
+            .map_err(|_| not_found())?;
         Ok(book)
     }
 
@@ -399,7 +466,10 @@ struct PropName {
 
 impl PropName {
     fn new(ns: &str, local: &str) -> Self {
-        Self { ns: ns.to_string(), local: local.to_string() }
+        Self {
+            ns: ns.to_string(),
+            local: local.to_string(),
+        }
     }
     fn is(&self, ns: &str, local: &str) -> bool {
         self.ns == ns && self.local == local
@@ -432,9 +502,17 @@ impl Node<'_> {
         let d = |l| PropName::new(NS_DAV, l);
         let c = |l| PropName::new(NS_CALDAV, l);
         let a = |l| PropName::new(NS_CARDDAV, l);
-        let mut props = vec![d("resourcetype"), d("current-user-principal"), d("current-user-privilege-set")];
+        let mut props = vec![
+            d("resourcetype"),
+            d("current-user-principal"),
+            d("current-user-privilege-set"),
+        ];
         match self {
-            Node::Root => props.extend([d("displayname"), c("calendar-home-set"), a("addressbook-home-set")]),
+            Node::Root => props.extend([
+                d("displayname"),
+                c("calendar-home-set"),
+                a("addressbook-home-set"),
+            ]),
             Node::Principal => props.extend([
                 d("displayname"),
                 d("principal-URL"),
@@ -451,7 +529,9 @@ impl Node<'_> {
                 a("max-resource-size"),
                 PropName::new(NS_CS, "getctag"),
             ]),
-            Node::Card(..) => props.extend([d("getetag"), d("getcontenttype"), d("getcontentlength")]),
+            Node::Card(..) => {
+                props.extend([d("getetag"), d("getcontenttype"), d("getcontentlength")])
+            }
             Node::Home => props.extend([d("displayname"), d("owner")]),
             Node::Calendar(..) => props.extend([
                 d("displayname"),
@@ -460,7 +540,9 @@ impl Node<'_> {
                 c("supported-calendar-component-set"),
                 PropName::new(NS_CS, "getctag"),
             ]),
-            Node::Event(_) => props.extend([d("getetag"), d("getcontenttype"), d("getcontentlength")]),
+            Node::Event(_) => {
+                props.extend([d("getetag"), d("getcontenttype"), d("getcontentlength")])
+            }
         }
         props
     }
@@ -473,8 +555,7 @@ fn prop_value(ctx: &Ctx<'_>, node: &Node<'_>, prop: &PropName) -> Option<String>
     let dav = prop.ns == NS_DAV;
     let caldav = prop.ns == NS_CALDAV;
     let carddav = prop.ns == NS_CARDDAV;
-    const READ_ONLY: &str =
-        "<d:privilege><d:read/></d:privilege><d:privilege><d:read-current-user-privilege-set/></d:privilege>";
+    const READ_ONLY: &str = "<d:privilege><d:read/></d:privilege><d:privilege><d:read-current-user-privilege-set/></d:privilege>";
     match (node, prop.local.as_str()) {
         // calendar-server/serve-carddav — address books and contacts.
         (Node::AddressBook(..), "resourcetype") if dav => Some("<d:collection/><card:addressbook/>".into()),
@@ -619,44 +700,84 @@ fn multistatus(responses: &[String]) -> Response {
 // Methods
 // ---------------------------------------------------------------------
 
-async fn propfind(ctx: &Ctx<'_>, resource: &Resource, depth: u8, body: &[u8]) -> Result<Response, AppError> {
+async fn propfind(
+    ctx: &Ctx<'_>,
+    resource: &Resource,
+    depth: u8,
+    body: &[u8],
+) -> Result<Response, AppError> {
     let parsed = parse_body(body)?;
     let request = parsed.props.clone();
     let mut out = Vec::new();
     match resource {
         Resource::Root => out.push(response_for(ctx, "/dav/", &Node::Root, &request)),
-        Resource::Principal => out.push(response_for(ctx, &ctx.principal_href(), &Node::Principal, &request)),
+        Resource::Principal => out.push(response_for(
+            ctx,
+            &ctx.principal_href(),
+            &Node::Principal,
+            &request,
+        )),
         Resource::Home => {
             out.push(response_for(ctx, &ctx.home_href(), &Node::Home, &request));
             if depth > 0 {
                 for cal in ctx.calendars().await? {
                     let (_, ctag) = ctx.events(&cal).await?;
                     let node = Node::Calendar(&cal, &ctag);
-                    out.push(response_for(ctx, &ctx.calendar_href(&cal.segment), &node, &request));
+                    out.push(response_for(
+                        ctx,
+                        &ctx.calendar_href(&cal.segment),
+                        &node,
+                        &request,
+                    ));
                 }
             }
         }
         Resource::Calendar(seg) => {
             let cal = ctx.calendar(seg).await?;
             let (events, ctag) = ctx.events(&cal).await?;
-            out.push(response_for(ctx, &ctx.calendar_href(&cal.segment), &Node::Calendar(&cal, &ctag), &request));
+            out.push(response_for(
+                ctx,
+                &ctx.calendar_href(&cal.segment),
+                &Node::Calendar(&cal, &ctag),
+                &request,
+            ));
             if depth > 0 {
                 for e in &events {
-                    out.push(response_for(ctx, &ctx.event_href(&cal.segment, e.entry_id), &Node::Event(e), &request));
+                    out.push(response_for(
+                        ctx,
+                        &ctx.event_href(&cal.segment, e.entry_id),
+                        &Node::Event(e),
+                        &request,
+                    ));
                 }
             }
         }
         Resource::Event(seg, id) => {
             let (cal, e) = ctx.event(seg, *id).await?;
-            out.push(response_for(ctx, &ctx.event_href(&cal.segment, e.entry_id), &Node::Event(&e), &request));
+            out.push(response_for(
+                ctx,
+                &ctx.event_href(&cal.segment, e.entry_id),
+                &Node::Event(&e),
+                &request,
+            ));
         }
         Resource::CardHome => {
-            out.push(response_for(ctx, &ctx.card_home_href(), &Node::CardHome, &request));
+            out.push(response_for(
+                ctx,
+                &ctx.card_home_href(),
+                &Node::CardHome,
+                &request,
+            ));
             if depth > 0 {
                 for book in ctx.address_books().await? {
                     let (_, ctag) = ctx.book_entries(&book).await?;
                     let node = Node::AddressBook(&book, &ctag, ctx.can_write(&book).await);
-                    out.push(response_for(ctx, &ctx.address_book_href(&book.segment), &node, &request));
+                    out.push(response_for(
+                        ctx,
+                        &ctx.address_book_href(&book.segment),
+                        &node,
+                        &request,
+                    ));
                 }
             }
         }
@@ -665,12 +786,22 @@ async fn propfind(ctx: &Ctx<'_>, resource: &Resource, depth: u8, body: &[u8]) ->
             let writable = ctx.can_write(&book).await;
             let (entries, ctag) = ctx.book_entries(&book).await?;
             let node = Node::AddressBook(&book, &ctag, writable);
-            out.push(response_for(ctx, &ctx.address_book_href(&book.segment), &node, &request));
+            out.push(response_for(
+                ctx,
+                &ctx.address_book_href(&book.segment),
+                &node,
+                &request,
+            ));
             if depth > 0 {
                 for e in &entries {
                     let card = carddav_service::card_of(&book, e, parsed.vcard_version);
                     let href = ctx.card_href(&book.segment, &card.name);
-                    out.push(response_for(ctx, &href, &Node::Card(&card, writable), &request));
+                    out.push(response_for(
+                        ctx,
+                        &href,
+                        &Node::Card(&card, writable),
+                        &request,
+                    ));
                 }
             }
         }
@@ -681,7 +812,12 @@ async fn propfind(ctx: &Ctx<'_>, resource: &Resource, depth: u8, body: &[u8]) ->
                 .ok_or_else(|| AppError::NotFound("Contact not found".into()))?;
             let card = carddav_service::card_of(&book, entry, parsed.vcard_version);
             let node = Node::Card(&card, ctx.can_write(&book).await);
-            out.push(response_for(ctx, &ctx.card_href(&book.segment, &card.name), &node, &request));
+            out.push(response_for(
+                ctx,
+                &ctx.card_href(&book.segment, &card.name),
+                &node,
+                &request,
+            ));
         }
     }
     Ok(multistatus(&out))
@@ -723,9 +859,12 @@ async fn report(ctx: &Ctx<'_>, resource: &Resource, body: &[u8]) -> Result<Respo
                 _ => None,
             };
             out.push(match found {
-                Some((cal, e)) => {
-                    response_for(ctx, &ctx.event_href(&cal.segment, e.entry_id), &Node::Event(&e), &request)
-                }
+                Some((cal, e)) => response_for(
+                    ctx,
+                    &ctx.event_href(&cal.segment, e.entry_id),
+                    &Node::Event(&e),
+                    &request,
+                ),
                 None => not_found_response(href),
             });
         }
@@ -742,7 +881,14 @@ async fn report(ctx: &Ctx<'_>, resource: &Resource, body: &[u8]) -> Result<Respo
         let out: Vec<String> = events
             .iter()
             .filter(|e| e.start.overlaps(from, to))
-            .map(|e| response_for(ctx, &ctx.event_href(&cal.segment, e.entry_id), &Node::Event(e), &request))
+            .map(|e| {
+                response_for(
+                    ctx,
+                    &ctx.event_href(&cal.segment, e.entry_id),
+                    &Node::Event(e),
+                    &request,
+                )
+            })
             .collect();
         return Ok(multistatus(&out));
     }
@@ -752,7 +898,11 @@ async fn report(ctx: &Ctx<'_>, resource: &Resource, body: &[u8]) -> Result<Respo
     Ok(dav_error(StatusCode::FORBIDDEN, "<d:supported-report/>"))
 }
 
-async fn get(ctx: &Ctx<'_>, resource: &Resource, conditions: &Conditions) -> Result<Response, AppError> {
+async fn get(
+    ctx: &Ctx<'_>,
+    resource: &Resource,
+    conditions: &Conditions,
+) -> Result<Response, AppError> {
     if let Resource::AddressBook(seg) | Resource::Card(seg, _) = resource {
         let book = ctx.address_book(seg).await?;
         let (entries, ctag) = ctx.book_entries(&book).await?;
@@ -765,7 +915,13 @@ async fn get(ctx: &Ctx<'_>, resource: &Resource, conditions: &Conditions) -> Res
                 (card.vcard, card.etag)
             }
             // The whole book as one .vcf, importable anywhere.
-            _ => (entries.iter().map(|e| carddav_service::card_of(&book, e, version).vcard).collect(), ctag),
+            _ => (
+                entries
+                    .iter()
+                    .map(|e| carddav_service::card_of(&book, e, version).vcard)
+                    .collect(),
+                ctag,
+            ),
         };
         let mut resp = Response::builder()
             .status(StatusCode::OK)
@@ -820,8 +976,10 @@ async fn card_report(
             ctx.address_book(seg).await?;
         }
         // One book (and its entries) loaded once, however many hrefs.
-        let mut loaded: std::collections::HashMap<String, Option<(AddressBook, Vec<BlockRow>, bool)>> =
-            std::collections::HashMap::new();
+        let mut loaded: std::collections::HashMap<
+            String,
+            Option<(AddressBook, Vec<BlockRow>, bool)>,
+        > = std::collections::HashMap::new();
         let mut out = Vec::new();
         for href in &parsed.hrefs {
             let Some(Resource::Card(seg, name)) = parse_path(href_path(href), ctx.user_id) else {
@@ -840,13 +998,22 @@ async fn card_report(
                 };
                 loaded.insert(seg.clone(), book);
             }
-            let found = loaded.get(&seg).and_then(Option::as_ref).and_then(|(book, entries, writable)| {
-                carddav_service::find_card(entries, &name).map(|e| (book, e, *writable))
-            });
+            let found =
+                loaded
+                    .get(&seg)
+                    .and_then(Option::as_ref)
+                    .and_then(|(book, entries, writable)| {
+                        carddav_service::find_card(entries, &name).map(|e| (book, e, *writable))
+                    });
             out.push(match found {
                 Some((book, entry, writable)) => {
                     let card = carddav_service::card_of(book, entry, version);
-                    response_for(ctx, &ctx.card_href(&book.segment, &card.name), &Node::Card(&card, writable), request)
+                    response_for(
+                        ctx,
+                        &ctx.card_href(&book.segment, &card.name),
+                        &Node::Card(&card, writable),
+                        request,
+                    )
                 }
                 None => not_found_response(href),
             });
@@ -867,7 +1034,12 @@ async fn card_report(
         .iter()
         .map(|e| {
             let card = carddav_service::card_of(&book, e, version);
-            response_for(ctx, &ctx.card_href(&book.segment, &card.name), &Node::Card(&card, writable), request)
+            response_for(
+                ctx,
+                &ctx.card_href(&book.segment, &card.name),
+                &Node::Card(&card, writable),
+                request,
+            )
         })
         .collect();
     Ok(multistatus(&out))
@@ -914,7 +1086,12 @@ async fn put_card(
         .and_then(carddav_service::parse_vcard);
     let card = match parsed {
         Ok(c) => c,
-        Err(_) => return Ok(dav_error(StatusCode::FORBIDDEN, "<card:valid-address-data/>")),
+        Err(_) => {
+            return Ok(dav_error(
+                StatusCode::FORBIDDEN,
+                "<card:valid-address-data/>",
+            ));
+        }
     };
     match existing {
         Some(entry) => {
@@ -929,7 +1106,12 @@ async fn put_card(
 }
 
 /// DELETE a contact: the entry goes to the trash.
-async fn delete_card(ctx: &Ctx<'_>, seg: &str, name: &str, conditions: &Conditions) -> Result<Response, AppError> {
+async fn delete_card(
+    ctx: &Ctx<'_>,
+    seg: &str,
+    name: &str,
+    conditions: &Conditions,
+) -> Result<Response, AppError> {
     let book = ctx.address_book(seg).await?;
     let (entries, _) = ctx.book_entries(&book).await?;
     let entry = carddav_service::find_card(&entries, name)
@@ -949,7 +1131,12 @@ async fn delete_card(ctx: &Ctx<'_>, seg: &str, name: &str, conditions: &Conditio
 // ---------------------------------------------------------------------
 
 fn depth_of(req: &Request) -> u8 {
-    match req.headers().get("depth").and_then(|v| v.to_str().ok()).map(str::trim) {
+    match req
+        .headers()
+        .get("depth")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+    {
         Some("0") => 0,
         // "1", "infinity" and absent: one level is all this tree has
         // below any collection that lists children.
@@ -1032,7 +1219,9 @@ fn parse_body(body: &[u8]) -> Result<Parsed, AppError> {
                                 AppError::ValidationError("Malformed XML body".into())
                             })?;
                             match key.as_ref() {
-                                b"start" => out.time_range.0 = caldav_service::parse_ical_utc(&value),
+                                b"start" => {
+                                    out.time_range.0 = caldav_service::parse_ical_utc(&value)
+                                }
                                 b"end" => out.time_range.1 = caldav_service::parse_ical_utc(&value),
                                 _ => {}
                             }
@@ -1058,7 +1247,11 @@ fn parse_body(body: &[u8]) -> Result<Parsed, AppError> {
                 }
                 XmlEvent::Text(t) => {
                     if let Some(h) = current_href.as_mut() {
-                        h.push_str(&t.decode().map_err(|_| AppError::ValidationError("Malformed XML body".into()))?);
+                        h.push_str(
+                            &t.decode().map_err(|_| {
+                                AppError::ValidationError("Malformed XML body".into())
+                            })?,
+                        );
                     }
                 }
                 XmlEvent::GeneralRef(r) => {
@@ -1086,7 +1279,11 @@ fn parse_body(body: &[u8]) -> Result<Parsed, AppError> {
             }
         }
     }
-    let props = if saw_prop { PropRequest::Props(props) } else { out.props.unwrap_or(PropRequest::AllProp) };
+    let props = if saw_prop {
+        PropRequest::Props(props)
+    } else {
+        out.props.unwrap_or(PropRequest::AllProp)
+    };
     Ok(Parsed {
         root: out.root,
         props,
@@ -1103,7 +1300,10 @@ fn parse_body(body: &[u8]) -> Result<Parsed, AppError> {
 fn unauthorized() -> Response {
     Response::builder()
         .status(StatusCode::UNAUTHORIZED)
-        .header(header::WWW_AUTHENTICATE, "Basic realm=\"Devotion\", charset=\"UTF-8\"")
+        .header(
+            header::WWW_AUTHENTICATE,
+            "Basic realm=\"Devotion\", charset=\"UTF-8\"",
+        )
         .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
         .body(Body::from(
             "Sign in with your account email and an app password created in Devotion.\n",
@@ -1121,7 +1321,10 @@ fn too_many(retry_after_secs: u64) -> Response {
 }
 
 fn status_only(status: StatusCode) -> Response {
-    Response::builder().status(status).body(Body::empty()).expect("static response")
+    Response::builder()
+        .status(status)
+        .body(Body::empty())
+        .expect("static response")
 }
 
 fn dav_error(status: StatusCode, condition: &str) -> Response {
@@ -1160,7 +1363,10 @@ mod tests {
         let other = Uuid::new_v4();
         assert_eq!(parse_path("/dav", me), Some(Resource::Root));
         assert_eq!(parse_path("/dav/", me), Some(Resource::Root));
-        assert_eq!(parse_path(&format!("/dav/principals/{me}/"), me), Some(Resource::Principal));
+        assert_eq!(
+            parse_path(&format!("/dav/principals/{me}/"), me),
+            Some(Resource::Principal)
+        );
         assert_eq!(parse_path(&format!("/dav/calendars/{other}/"), me), None);
         assert_eq!(parse_path("/davx", me), None);
         let id = Uuid::new_v4();
@@ -1168,7 +1374,10 @@ mod tests {
             parse_path(&format!("/dav/calendars/{me}/seg/{id}.ics"), me),
             Some(Resource::Event("seg".into(), id))
         );
-        assert_eq!(parse_path(&format!("/dav/calendars/{me}/seg/{id}"), me), None);
+        assert_eq!(
+            parse_path(&format!("/dav/calendars/{me}/seg/{id}"), me),
+            None
+        );
     }
 
     #[test]
@@ -1202,7 +1411,10 @@ mod tests {
               <d:href>/dav/a.ics</d:href><d:href>/dav/b&amp;c.ics</d:href>
             </c:calendar-multiget>"#;
         let p = parse_body(body).unwrap();
-        assert_eq!(p.hrefs, vec!["/dav/a.ics".to_string(), "/dav/b&c.ics".to_string()]);
+        assert_eq!(
+            p.hrefs,
+            vec!["/dav/a.ics".to_string(), "/dav/b&c.ics".to_string()]
+        );
 
         let q = br#"<C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
               <D:prop><D:getetag/></D:prop>

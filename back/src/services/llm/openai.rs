@@ -31,14 +31,25 @@ impl OpenAiCompatible {
 }
 
 impl ChatProvider for OpenAiCompatible {
-    fn stream(&self, model: &str, req: &ChatRequest) -> BoxFuture<'static, Result<EventStream, LlmError>> {
+    fn stream(
+        &self,
+        model: &str,
+        req: &ChatRequest,
+    ) -> BoxFuture<'static, Result<EventStream, LlmError>> {
         let body = request_body(model, req);
-        let rb = self.authed(self.client.post(http::join(&self.config.base_url, "/chat/completions")).json(&body));
+        let rb = self.authed(
+            self.client
+                .post(http::join(&self.config.base_url, "/chat/completions"))
+                .json(&body),
+        );
         Box::pin(http::send_streaming(rb, StreamState::default()))
     }
 
     fn probe(&self) -> BoxFuture<'static, Result<(), LlmError>> {
-        let rb = self.authed(self.client.get(http::join(&self.config.base_url, "/models")));
+        let rb = self.authed(
+            self.client
+                .get(http::join(&self.config.base_url, "/models")),
+        );
         Box::pin(http::probe(rb))
     }
 }
@@ -145,9 +156,14 @@ impl StreamState {
                 let arguments = if c.arguments.trim().is_empty() {
                     json!({})
                 } else {
-                    serde_json::from_str(&c.arguments).unwrap_or_else(|_| json!({ "_raw": c.arguments }))
+                    serde_json::from_str(&c.arguments)
+                        .unwrap_or_else(|_| json!({ "_raw": c.arguments }))
                 };
-                ChatEvent::ToolCall(ToolCall { id: c.id, name: c.name, arguments })
+                ChatEvent::ToolCall(ToolCall {
+                    id: c.id,
+                    name: c.name,
+                    arguments,
+                })
             })
             .collect()
     }
@@ -179,19 +195,30 @@ impl WireParser for StreamState {
         if data == "[DONE]" {
             return Ok(self.finish());
         }
-        let v: Value = serde_json::from_str(data).map_err(|_| http::unreadable("chunk is not JSON"))?;
+        let v: Value =
+            serde_json::from_str(data).map_err(|_| http::unreadable("chunk is not JSON"))?;
         if v.get("error").is_some() {
             return Err(http::unreadable("provider sent an error in the stream"));
         }
         let mut out = Vec::new();
-        for choice in v.get("choices").and_then(Value::as_array).into_iter().flatten() {
+        for choice in v
+            .get("choices")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             let delta = choice.get("delta").unwrap_or(&Value::Null);
             if let Some(text) = delta.get("content").and_then(Value::as_str)
                 && !text.is_empty()
             {
                 out.push(ChatEvent::Text(text.to_string()));
             }
-            for call in delta.get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
+            for call in delta
+                .get("tool_calls")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
                 let index = call.get("index").and_then(Value::as_u64).unwrap_or(0);
                 let entry = self.calls.entry(index).or_default();
                 if let Some(id) = call.get("id").and_then(Value::as_str) {
@@ -219,7 +246,11 @@ impl WireParser for StreamState {
         }
         // Some servers close without `[DONE]` once they sent a finish
         // reason; without either, the answer was cut.
-        if self.stop.is_some() { Ok(self.finish()) } else { Err(http::unreadable("stream ended early")) }
+        if self.stop.is_some() {
+            Ok(self.finish())
+        } else {
+            Err(http::unreadable("stream ended early"))
+        }
     }
 }
 
@@ -231,9 +262,13 @@ mod tests {
 
     async fn run(chunks: Vec<&'static str>) -> Vec<Result<ChatEvent, LlmError>> {
         let bytes = futures_util::stream::iter(
-            chunks.into_iter().map(|c| Ok::<_, LlmError>(axum::body::Bytes::from_static(c.as_bytes()))),
+            chunks
+                .into_iter()
+                .map(|c| Ok::<_, LlmError>(axum::body::Bytes::from_static(c.as_bytes()))),
         );
-        http::parse_stream(bytes, StreamState::default()).collect().await
+        http::parse_stream(bytes, StreamState::default())
+            .collect()
+            .await
     }
 
     #[tokio::test]
@@ -256,16 +291,24 @@ mod tests {
                     name: "search".into(),
                     arguments: json!({ "q": "factures" })
                 }),
-                ChatEvent::Done { stop: StopReason::ToolUse },
+                ChatEvent::Done {
+                    stop: StopReason::ToolUse
+                },
             ]
         );
     }
 
     #[tokio::test]
     async fn a_cut_stream_is_an_error_not_a_short_answer() {
-        let out = run(vec!["data: {\"choices\":[{\"delta\":{\"content\":\"Je \"}}]}\n\n"]).await;
+        let out = run(vec![
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Je \"}}]}\n\n",
+        ])
+        .await;
         assert_eq!(out.len(), 2);
-        assert_eq!(out[1].as_ref().unwrap_err().code, super::super::types::LlmErrorCode::ProviderError);
+        assert_eq!(
+            out[1].as_ref().unwrap_err().code,
+            super::super::types::LlmErrorCode::ProviderError
+        );
     }
 
     #[test]
@@ -276,24 +319,50 @@ mod tests {
                 ChatMessage::User {
                     content: vec![
                         ContentPart::text("lis"),
-                        ContentPart::Image { media_type: "image/png".into(), data: "QUJD".into() },
+                        ContentPart::Image {
+                            media_type: "image/png".into(),
+                            data: "QUJD".into(),
+                        },
                     ],
                 },
                 ChatMessage::Assistant {
                     text: String::new(),
-                    tool_calls: vec![ToolCall { id: "c1".into(), name: "search".into(), arguments: json!({"q":"x"}) }],
+                    tool_calls: vec![ToolCall {
+                        id: "c1".into(),
+                        name: "search".into(),
+                        arguments: json!({"q":"x"}),
+                    }],
                 },
-                ChatMessage::ToolResult { call_id: "c1".into(), content: "[]".into() },
+                ChatMessage::ToolResult {
+                    call_id: "c1".into(),
+                    content: "[]".into(),
+                },
             ],
-            tools: vec![ToolSpec { name: "search".into(), description: "d".into(), parameters: json!({"type":"object"}) }],
+            tools: vec![ToolSpec {
+                name: "search".into(),
+                description: "d".into(),
+                parameters: json!({"type":"object"}),
+            }],
             max_tokens: Some(100),
             temperature: None,
         };
         let body = request_body("m", &req);
-        assert_eq!(body["messages"][0], json!({ "role": "system", "content": "sys" }));
-        assert_eq!(body["messages"][1]["content"][1]["image_url"]["url"], "data:image/png;base64,QUJD");
-        assert_eq!(body["messages"][2]["tool_calls"][0]["function"]["arguments"], "{\"q\":\"x\"}");
-        assert_eq!(body["messages"][3], json!({ "role": "tool", "tool_call_id": "c1", "content": "[]" }));
+        assert_eq!(
+            body["messages"][0],
+            json!({ "role": "system", "content": "sys" })
+        );
+        assert_eq!(
+            body["messages"][1]["content"][1]["image_url"]["url"],
+            "data:image/png;base64,QUJD"
+        );
+        assert_eq!(
+            body["messages"][2]["tool_calls"][0]["function"]["arguments"],
+            "{\"q\":\"x\"}"
+        );
+        assert_eq!(
+            body["messages"][3],
+            json!({ "role": "tool", "tool_call_id": "c1", "content": "[]" })
+        );
         assert_eq!(body["tools"][0]["function"]["name"], "search");
         assert_eq!(body["max_tokens"], 100);
     }

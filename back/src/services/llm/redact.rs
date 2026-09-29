@@ -41,7 +41,9 @@ pub fn prompt_properties(properties: &Value) -> Value {
 }
 
 fn is_redacted(value: &Value) -> bool {
-    value.as_object().is_some_and(|o| o.get("redacted") == Some(&Value::Bool(true)))
+    value
+        .as_object()
+        .is_some_and(|o| o.get("redacted") == Some(&Value::Bool(true)))
 }
 
 fn clean(value: &Value) -> Value {
@@ -97,14 +99,20 @@ mod tests {
         });
         let out = prompt_properties(&props);
         let text = out.to_string();
-        assert!(!text.contains(CT) && !text.contains("\"ct\"") && !text.contains("\"iv\""), "{text}");
+        assert!(
+            !text.contains(CT) && !text.contains("\"ct\"") && !text.contains("\"iv\""),
+            "{text}"
+        );
         assert_eq!(out["values"]["Numéro"], "…4521");
         assert!(out["values"].get("Code").is_none());
         assert_eq!(out["values"]["Banque"], "Crédit Agricole");
         assert_eq!(out["values"]["Montant"], 12.5);
         assert_eq!(out["values"]["Déjà masqué"], "…99");
         assert_eq!(out["values"]["Liste"], json!(["a", "b"]));
-        assert_eq!(out["content"][0], json!({ "type": "file", "name": "scan.pdf" }));
+        assert_eq!(
+            out["content"][0],
+            json!({ "type": "file", "name": "scan.pdf" })
+        );
         assert_eq!(prompt_value(&envelope(None)), None);
     }
 }

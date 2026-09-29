@@ -215,10 +215,7 @@ mod tests {
         // Adding a single entry round-trips through serde without any
         // structural drift.
         let mut props = serde_json::json!({ "title": "Untitled dashboard", "layout": [] });
-        let entry = WidgetLayoutEntry::default_for(
-            WidgetType::List,
-            Some(Uuid::new_v4()),
-        );
+        let entry = WidgetLayoutEntry::default_for(WidgetType::List, Some(Uuid::new_v4()));
         props["layout"]
             .as_array_mut()
             .unwrap()

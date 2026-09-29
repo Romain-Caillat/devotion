@@ -55,7 +55,9 @@ pub async fn status(
     Extension(passkeys): Extension<PasskeyState>,
 ) -> Result<impl IntoResponse, AppError> {
     let needs_setup = setup_service::needs_setup(&auth_state.pool).await?;
-    Ok(response::ok(json!({ "needs_setup": needs_setup, "passkeys": passkeys.is_enabled() })))
+    Ok(response::ok(
+        json!({ "needs_setup": needs_setup, "passkeys": passkeys.is_enabled() }),
+    ))
 }
 
 pub async fn options(
@@ -99,8 +101,11 @@ pub async fn complete(
     headers: HeaderMap,
     Json(body): Json<SetupBody>,
 ) -> Result<Response, AppError> {
-    let device_name =
-        describe_user_agent(headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()));
+    let device_name = describe_user_agent(
+        headers
+            .get(header::USER_AGENT)
+            .and_then(|v| v.to_str().ok()),
+    );
     let login = setup_service::create_owner_with_passkey(
         &auth_state.pool,
         &auth_state.hmac_key,

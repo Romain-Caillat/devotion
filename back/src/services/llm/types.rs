@@ -28,17 +28,27 @@ impl ContentPart {
 #[derive(Debug, Clone, PartialEq)]
 #[allow(dead_code)] // tool turns: built by the questions lot
 pub enum ChatMessage {
-    User { content: Vec<ContentPart> },
+    User {
+        content: Vec<ContentPart>,
+    },
     /// What the model said, including the tools it asked to call. Send
     /// it back as is before the matching `ToolResult`s.
-    Assistant { text: String, tool_calls: Vec<ToolCall> },
+    Assistant {
+        text: String,
+        tool_calls: Vec<ToolCall>,
+    },
     /// The answer to one tool call, by its id.
-    ToolResult { call_id: String, content: String },
+    ToolResult {
+        call_id: String,
+        content: String,
+    },
 }
 
 impl ChatMessage {
     pub fn user_text(text: impl Into<String>) -> Self {
-        ChatMessage::User { content: vec![ContentPart::text(text)] }
+        ChatMessage::User {
+            content: vec![ContentPart::text(text)],
+        }
     }
 }
 
@@ -71,9 +81,9 @@ pub struct ChatRequest {
 impl ChatRequest {
     pub fn has_images(&self) -> bool {
         self.messages.iter().any(|m| match m {
-            ChatMessage::User { content } => {
-                content.iter().any(|p| matches!(p, ContentPart::Image { .. }))
-            }
+            ChatMessage::User { content } => content
+                .iter()
+                .any(|p| matches!(p, ContentPart::Image { .. })),
             _ => false,
         })
     }
@@ -142,7 +152,10 @@ impl LlmErrorCode {
 
 impl LlmError {
     pub fn new(code: LlmErrorCode, detail: impl Into<String>) -> Self {
-        Self { code, detail: detail.into() }
+        Self {
+            code,
+            detail: detail.into(),
+        }
     }
 
     pub fn wire_code(&self) -> &'static str {

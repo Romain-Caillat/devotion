@@ -238,7 +238,9 @@ pub async fn list(
             updated_at: r.updated_at,
         })
         .collect();
-    Ok(page_of(rows, page.limit, |r: &RevisionSummary| (r.created_at, r.id)))
+    Ok(page_of(rows, page.limit, |r: &RevisionSummary| {
+        (r.created_at, r.id)
+    }))
 }
 
 pub async fn get(
@@ -291,7 +293,11 @@ impl HistoryConfig {
 
 /// Drop versions superseded more than `retention_days` before `now`.
 /// Each page's current version always stays.
-pub async fn purge(pool: &PgPool, cfg: &HistoryConfig, now: DateTime<Utc>) -> Result<u64, AppError> {
+pub async fn purge(
+    pool: &PgPool,
+    cfg: &HistoryConfig,
+    now: DateTime<Utc>,
+) -> Result<u64, AppError> {
     let Some(days) = cfg.retention_days else {
         return Ok(0);
     };

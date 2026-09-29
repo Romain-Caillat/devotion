@@ -44,10 +44,14 @@ pub const BODY_LIMIT: usize = 64 * 1024;
 pub const MAX_TRY_PROMPT_CHARS: usize = 2000;
 
 fn body<T>(b: Result<axum::Json<T>, JsonRejection>) -> Result<T, AppError> {
-    b.map(|axum::Json(v)| v).map_err(|e| AppError::ValidationError(e.body_text()))
+    b.map(|axum::Json(v)| v)
+        .map_err(|e| AppError::ValidationError(e.body_text()))
 }
 
-pub async fn list_providers(State(pool): State<PgPool>, access: Access) -> Result<impl IntoResponse, AppError> {
+pub async fn list_providers(
+    State(pool): State<PgPool>,
+    access: Access,
+) -> Result<impl IntoResponse, AppError> {
     providers::ensure_owner(&pool, access.user_id()?).await?;
     Ok(ok(providers::list_providers(&pool).await?))
 }
@@ -59,7 +63,9 @@ pub async fn create_provider(
     b: Result<axum::Json<NewProvider>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     providers::ensure_owner(&pool, access.user_id()?).await?;
-    Ok(created(providers::create_provider(&pool, engine.secret(), body(b)?).await?))
+    Ok(created(
+        providers::create_provider(&pool, engine.secret(), body(b)?).await?,
+    ))
 }
 
 pub async fn update_provider(
@@ -70,7 +76,13 @@ pub async fn update_provider(
     b: Result<axum::Json<ProviderPatch>, JsonRejection>,
 ) -> Result<impl IntoResponse, AppError> {
     providers::ensure_owner(&pool, access.user_id()?).await?;
-    Ok(ok(providers::update_provider(&pool, engine.secret(), id, body(b)?).await?))
+    Ok(ok(providers::update_provider(
+        &pool,
+        engine.secret(),
+        id,
+        body(b)?,
+    )
+    .await?))
 }
 
 pub async fn delete_provider(
@@ -93,12 +105,18 @@ pub async fn test_provider(
     Ok(ok(providers::test_provider(&pool, &engine, id).await?))
 }
 
-pub async fn available_models(State(pool): State<PgPool>, access: Access) -> Result<impl IntoResponse, AppError> {
+pub async fn available_models(
+    State(pool): State<PgPool>,
+    access: Access,
+) -> Result<impl IntoResponse, AppError> {
     access.user_id()?;
     Ok(ok(providers::available_models(&pool).await?))
 }
 
-pub async fn my_models(State(pool): State<PgPool>, access: Access) -> Result<impl IntoResponse, AppError> {
+pub async fn my_models(
+    State(pool): State<PgPool>,
+    access: Access,
+) -> Result<impl IntoResponse, AppError> {
     let user_id = access.user_id()?;
     Ok(ok(providers::my_models(&pool, user_id).await?))
 }
@@ -133,11 +151,18 @@ pub async fn try_model(
         .ok_or_else(|| AppError::ValidationError(format!("unknown purpose '{}'", b.purpose)))?;
     let prompt = b.prompt.trim();
     if prompt.is_empty() || prompt.chars().count() > MAX_TRY_PROMPT_CHARS {
-        return Err(AppError::refused("VALIDATION_ERROR_LLM_PROMPT", "prompt must be 1-2000 characters")
-            .with("max", MAX_TRY_PROMPT_CHARS));
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_LLM_PROMPT",
+            "prompt must be 1-2000 characters",
+        )
+        .with("max", MAX_TRY_PROMPT_CHARS));
     }
     let session = engine.open(&pool, user_id, purpose).await?;
-    let req = ChatRequest { messages: vec![ChatMessage::user_text(prompt)], max_tokens: Some(512), ..Default::default() };
+    let req = ChatRequest {
+        messages: vec![ChatMessage::user_text(prompt)],
+        max_tokens: Some(512),
+        ..Default::default()
+    };
     // The client going away drops the response stream, which drops the
     // upstream request with it; the token covers explicit stops.
     let events = session.stream(req, CancellationToken::new()).await?;
@@ -151,11 +176,17 @@ pub fn frame(event: &str, data: Value) -> Event {
 
 /// A model's answer in the shared framing (see the module doc). Later
 /// lots add their own frames (`frame`) around the same stream.
-pub fn chat_frames(model: ResolvedModel, events: EventStream) -> impl Stream<Item = Event> + Send + 'static {
+pub fn chat_frames(
+    model: ResolvedModel,
+    events: EventStream,
+) -> impl Stream<Item = Event> + Send + 'static {
     let head = frame("model", serde_json::to_value(&model).unwrap_or(Value::Null));
     futures_util::stream::once(async move { head }).chain(events.map(|item| match item {
         Ok(ChatEvent::Text(text)) => frame("token", json!({ "text": text })),
-        Ok(ChatEvent::ToolCall(c)) => frame("tool_call", json!({ "id": c.id, "name": c.name, "arguments": c.arguments })),
+        Ok(ChatEvent::ToolCall(c)) => frame(
+            "tool_call",
+            json!({ "id": c.id, "name": c.name, "arguments": c.arguments }),
+        ),
         Ok(ChatEvent::Done { stop }) => frame("done", json!({ "stop": stop })),
         Err(e) => {
             tracing::warn!(code = e.wire_code(), detail = %e.detail, "model stream failed");

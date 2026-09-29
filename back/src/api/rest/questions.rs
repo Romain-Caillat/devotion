@@ -40,7 +40,10 @@ pub async fn ask(
     let axum::Json(q) = body.map_err(|e| AppError::ValidationError(e.body_text()))?;
     q.validate()?;
     let session = engine.open(&pool, user_id, Purpose::Questions).await?;
-    let head = frame("model", serde_json::to_value(&session.model).unwrap_or_default());
+    let head = frame(
+        "model",
+        serde_json::to_value(&session.model).unwrap_or_default(),
+    );
     let events = questions::ask(pool, access.viewer(), session, q).map(|e| {
         Ok::<_, std::convert::Infallible>(match e {
             Event::Token(text) => frame("token", json!({ "text": text })),

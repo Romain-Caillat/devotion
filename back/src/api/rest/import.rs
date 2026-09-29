@@ -70,9 +70,13 @@ async fn receive(mut multipart: Multipart) -> Result<Upload, AppError> {
                         import_source::ensure_room(&tmp_dir, ROOM_CHECK_EVERY)?;
                         next_check += ROOM_CHECK_EVERY;
                     }
-                    out.write_all(&chunk).await.map_err(|e| AppError::internal("import: staging the upload", e))?;
+                    out.write_all(&chunk)
+                        .await
+                        .map_err(|e| AppError::internal("import: staging the upload", e))?;
                 }
-                out.flush().await.map_err(|e| AppError::internal("import: staging the upload", e))?;
+                out.flush()
+                    .await
+                    .map_err(|e| AppError::internal("import: staging the upload", e))?;
                 if written == 0 {
                     return Err(AppError::refused("IMPORT_FILE_EMPTY", "Empty file"));
                 }
@@ -84,16 +88,25 @@ async fn receive(mut multipart: Multipart) -> Result<Upload, AppError> {
                     .await
                     .map_err(|e| AppError::bad_request_hidden("Failed to read upload body", e))?;
                 if bytes.len() > MAX_OPTIONS_BYTES {
-                    return Err(AppError::refused("VALIDATION_ERROR_IMPORT_OPTIONS_TOO_LARGE", "Import options are too large"));
+                    return Err(AppError::refused(
+                        "VALIDATION_ERROR_IMPORT_OPTIONS_TOO_LARGE",
+                        "Import options are too large",
+                    ));
                 }
-                options = serde_json::from_slice(&bytes)
-                    .map_err(|e| AppError::ValidationError(format!("Invalid import options: {e}")))?;
+                options = serde_json::from_slice(&bytes).map_err(|e| {
+                    AppError::ValidationError(format!("Invalid import options: {e}"))
+                })?;
             }
             _ => {}
         }
     }
-    let (staged, file_name) = staged.ok_or_else(|| AppError::ValidationError("No file field in upload".into()))?;
-    Ok(Upload { staged, file_name, options })
+    let (staged, file_name) =
+        staged.ok_or_else(|| AppError::ValidationError("No file field in upload".into()))?;
+    Ok(Upload {
+        staged,
+        file_name,
+        options,
+    })
 }
 
 /// What an import would create. Nothing is written.
@@ -105,8 +118,13 @@ pub async fn preview(
     // Users only: a share link or a device never imports.
     let user_id = access.user_id()?;
     let upload = receive(multipart).await?;
-    let (_source, plan) =
-        import_service::open(&upload.staged, upload.file_name, &std::env::temp_dir(), upload.options).await?;
+    let (_source, plan) = import_service::open(
+        &upload.staged,
+        upload.file_name,
+        &std::env::temp_dir(),
+        upload.options,
+    )
+    .await?;
     let preview = import_service::preview(&pool, &access.graph, user_id, &plan).await?;
     Ok(ok(preview))
 }
@@ -119,8 +137,13 @@ pub async fn run(
 ) -> Result<impl IntoResponse, AppError> {
     let user_id = access.user_id()?;
     let upload = receive(multipart).await?;
-    let (source, plan) =
-        import_service::open(&upload.staged, upload.file_name, &std::env::temp_dir(), upload.options).await?;
+    let (source, plan) = import_service::open(
+        &upload.staged,
+        upload.file_name,
+        &std::env::temp_dir(),
+        upload.options,
+    )
+    .await?;
     let report = import_service::run(&pool, &access.graph, user_id, source, &plan).await?;
     Ok(ok(report))
 }
