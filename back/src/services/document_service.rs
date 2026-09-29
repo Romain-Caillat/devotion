@@ -339,11 +339,13 @@ pub struct Proposal {
 }
 
 impl Proposal {
-    /// Nothing for the person to check: database, title and every field.
+    /// Nothing for the person to check: database, title and every field
+    /// (and at least one field: a title alone says little of a document).
     pub fn all_sure(&self) -> bool {
         self.database_confidence == Confidence::Sure
             && self.title_confidence == Confidence::Sure
             && !self.title.is_empty()
+            && !self.values.is_empty()
             && self.confidence.values().all(|c| *c == Confidence::Sure)
     }
 }

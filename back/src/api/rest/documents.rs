@@ -10,7 +10,8 @@
 //!   documents alone and everything was sure.
 //! - `POST /api/documents/{id}/confirm` `{databaseId, title?, values, id?}`
 //!   → 201 (200 on a replay) with the entry. 404 when the capture is not
-//!   the caller's or the database is not one they may write.
+//!   the caller's or the database is not one they may write (read-only
+//!   included: it was never offered).
 
 use axum::Extension;
 use axum::extract::rejection::JsonRejection;
@@ -124,8 +125,13 @@ pub async fn confirm(
 ) -> Result<impl IntoResponse, AppError> {
     let user_id = access.user_id()?;
     let axum::Json(body) = body.map_err(|e| AppError::ValidationError(e.body_text()))?;
+    // A database the person may not write was never offered: from here
+    // it does not exist (404, not the 403 a readable one gives elsewhere).
     access.linked_view_gate(&pool, body.database_id).await?;
-    access.write(body.database_id).await?;
+    access
+        .write(body.database_id)
+        .await
+        .map_err(|_| AppError::NotFound(format!("Collection {} not found", body.database_id)))?;
     let (entry, fresh) = document_service::confirm(
         &pool,
         &access.graph,

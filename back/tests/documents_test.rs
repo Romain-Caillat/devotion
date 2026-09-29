@@ -335,11 +335,11 @@ async fn a_database_the_person_cannot_write_is_never_offered_nor_filed_into() {
     assert_eq!(read["data"]["proposal"]["databaseId"], mine.to_string());
     assert_eq!(read["data"]["proposal"]["databaseConfidence"], "unsure");
 
-    // Like any entry create: unseen is 404, seen but read-only is 403.
-    for (db, refused) in [(private, StatusCode::NOT_FOUND), (read_only, StatusCode::FORBIDDEN)] {
+    // Never offered, so not found: unseen and read-only alike.
+    for db in [private, read_only] {
         let body = json!({ "databaseId": db, "title": "x", "values": {} });
         let (status, _) = call(&app, Method::POST, &format!("/api/documents/{capture}/confirm"), &me.token, Some(body)).await;
-        assert_eq!(status, refused);
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
     // Someone else's document cannot be read nor filed, even into their own database.
     let (status, _) = call(&app, Method::POST, &format!("/api/documents/{capture}/read"), &other.token, None).await;
