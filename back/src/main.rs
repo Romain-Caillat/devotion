@@ -388,6 +388,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .put(api::rest::llm::set_my_models)
                 .layer(axum::extract::DefaultBodyLimit::max(api::rest::llm::BODY_LIMIT)),
         )
+        // intelligence/answer-questions — a question to Devotion, as SSE.
+        .route(
+            "/api/questions",
+            post(api::rest::questions::ask)
+                .layer(axum::extract::DefaultBodyLimit::max(api::rest::questions::BODY_LIMIT)),
+        )
         // platform/export-data — zip of everything the caller owns.
         .route("/api/export", get(api::rest::export::export_all))
         // access/build-audit-log — read-only, administrators only.

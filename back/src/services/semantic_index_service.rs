@@ -151,7 +151,7 @@ pub struct SemanticQuery {
 /// their own, so "readable collection" is exactly "readable entry".
 /// A grant made on a single entry is not honoured here: the query
 /// under-returns, it never over-returns.
-async fn readable_collections(pool: &PgPool, viewer: &Viewer) -> Result<Vec<Uuid>, AppError> {
+pub async fn readable_collections(pool: &PgPool, viewer: &Viewer) -> Result<Vec<Uuid>, AppError> {
     let mut readable = Vec::new();
     for id in db::list_alive_collection_ids(pool).await? {
         if permission_service::ensure_role(&viewer.graph, &viewer.caller, id, Relation::Viewer)

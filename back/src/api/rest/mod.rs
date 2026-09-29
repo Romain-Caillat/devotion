@@ -25,6 +25,7 @@ pub mod passkeys;
 pub mod permissions;
 pub mod recovery;
 pub mod response;
+pub mod questions;
 pub mod semantic_index;
 pub mod setup;
 pub mod share_tokens;
