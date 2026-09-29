@@ -2,25 +2,11 @@ import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
-import { execSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { buildInfo, currentCommit } from './build-plugins/buildInfo'
+import { componentNames } from './build-plugins/componentNames'
+import { existsSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { serviceWorkerSource } from './src/sw/appShellWorker'
-
-// platform/report-ui-feedback — debug reports name the build they came
-// from. Vite exposes VITE_* variables of the environment it starts in.
-try {
-  process.env.VITE_APP_COMMIT ??= execSync('git rev-parse --short HEAD', {
-    stdio: ['ignore', 'pipe', 'ignore'],
-  })
-    .toString()
-    .trim()
-} catch {
-  // Not a git checkout (e.g. a source tarball): no commit in reports.
-}
-process.env.VITE_APP_VERSION ??= JSON.parse(
-  readFileSync(path.resolve(__dirname, 'package.json'), 'utf8'),
-).version
 
 /**
  * platform/work-offline — emits `sw.js`, the app shell service worker
@@ -49,7 +35,7 @@ function appShellServiceWorker(): Plugin {
         .update(html && html.type === 'asset' ? String(html.source) : '')
         .digest('hex')
         .slice(0, 12)
-      const version = [process.env.VITE_APP_COMMIT, digest].filter(Boolean).join('-')
+      const version = [currentCommit(__dirname)?.slice(0, 7), digest].filter(Boolean).join('-')
       const precache = ['/', ...files.map((f) => `/${f}`)]
       this.emitFile({
         type: 'asset',
@@ -61,7 +47,9 @@ function appShellServiceWorker(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), appShellServiceWorker()],
+  // platform/report-ui-feedback — debug reports name the build they come
+  // from and the components under the pointer (build-plugins/).
+  plugins: [react(), tailwindcss(), buildInfo(__dirname), componentNames(), appShellServiceWorker()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

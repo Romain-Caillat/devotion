@@ -25,7 +25,8 @@
     "dashboards": "Tableaux de bord",
     "views": "Vues",
     "pages": "Pages",
-    "newView": "Nouvelle vue"
+    "newView": "Nouvelle vue",
+    "newViewHint": "Une liste qui rassemble des dates, montants ou lieux de toutes vos bases"
   },
   "item": {
     "addFavorite": "Ajouter aux favoris",

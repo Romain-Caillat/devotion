@@ -16,8 +16,14 @@ use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Logs go to stderr: stdout belongs to the one-shot commands below,
+    // whose output is meant to be piped (`debug-reports | jq`). Colours
+    // only on a terminal, never in `docker logs` or a pipe.
+    use std::io::IsTerminal;
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::stderr().is_terminal())
         .init();
 
     let config = config::Config::from_env()?;
@@ -790,8 +796,9 @@ async fn cli_debug_reports(database_url: &str, args: &[String]) -> Result<(), Bo
             _ => return Err(USAGE.into()),
         }
     }
+    // Read-only: no migration. The running server has applied them; a
+    // listing is no reason to change the schema.
     let pool = PgPoolOptions::new().max_connections(1).connect(database_url).await?;
-    sqlx::migrate!("./migrations").run(&pool).await?;
     let reports = services::debug_report_service::list(&pool, since, limit)
         .await
         .map_err(|e| format!("{e:?}"))?;

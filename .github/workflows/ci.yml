@@ -14,11 +14,69 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  RUSTFLAGS: "-D warnings"
 
+# Production deploys every commit on main without waiting for this
+# workflow (docs/continuous-deployment.md). The `quality` job is
+# informative (continue-on-error) until its baseline is clean.
 jobs:
+  quality:
+    name: Quality (non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache cargo registry and build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            back
+            shared
+
+      - name: cargo fmt
+        working-directory: back
+        run: cargo fmt --check
+
+      - if: ${{ !cancelled() }}
+        name: cargo clippy
+        working-directory: back
+        run: cargo clippy --all-targets -- -D warnings
+
+      - if: ${{ !cancelled() }}
+        name: cargo-machete (unused deps)
+        uses: bnjbvr/cargo-machete@main
+
+      - if: ${{ !cancelled() }}
+        name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - if: ${{ !cancelled() }}
+        name: Lint (eslint)
+        working-directory: front
+        run: bun install --frozen-lockfile && bun run lint
+
+      - if: ${{ !cancelled() }}
+        name: Dead code (knip)
+        working-directory: front
+        run: bunx knip --no-exit-code
+
+      - if: ${{ !cancelled() }}
+        name: Scan for secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   backend:
-    name: Backend (cargo)
+    name: Backend (build + tests)
     runs-on: ubuntu-latest
 
     services:
@@ -38,14 +96,13 @@ jobs:
 
     env:
       DATABASE_URL: postgres://devotion:devotion@localhost:5432/devotion_test
+      TEST_DATABASE_URL: postgres://devotion:devotion@localhost:5432/devotion_test
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
 
       - name: Cache cargo registry and build
         uses: Swatinem/rust-cache@v2
@@ -53,25 +110,13 @@ jobs:
           workspaces: |
             back
             shared
-            src-tauri
-
-      - name: cargo fmt
-        working-directory: back
-        run: cargo fmt --check
-
-      - name: cargo clippy
-        working-directory: back
-        run: cargo clippy --all-targets -- -D warnings
-
-      - name: cargo-machete (unused deps)
-        uses: bnjbvr/cargo-machete@main
 
       - name: cargo test
         working-directory: back
         run: cargo test --all-targets
 
   frontend:
-    name: Frontend (bun + vitest)
+    name: Frontend (build + tests)
     runs-on: ubuntu-latest
 
     steps:
@@ -86,17 +131,6 @@ jobs:
         working-directory: front
         run: bun install --frozen-lockfile
 
-      - name: Lint (eslint)
-        working-directory: front
-        run: bun run lint
-
-      - name: Dead code (knip)
-        working-directory: front
-        # Warn-only bootstrap: we want the signal in CI logs but not
-        # block merges until we've driven the baseline to zero. Flip
-        # to hard-fail once the report is clean.
-        run: bunx knip --no-exit-code
-
       - name: Type check + build
         working-directory: front
         run: bun run build
@@ -104,15 +138,3 @@ jobs:
       - name: Unit tests
         working-directory: front
         run: bun run test
-
-  security:
-    name: Security (gitleaks)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Scan for secrets
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

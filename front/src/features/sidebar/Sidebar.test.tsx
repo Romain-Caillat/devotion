@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { Sidebar } from './Sidebar'
+import { SECTION_BODY_CLASS } from './sidebarIndent'
 import type { Block } from '@/lib/types'
 
 function makeBlock(overrides: Partial<Block> & { id: string; type: Block['type'] }): Block {
@@ -380,5 +381,33 @@ describe('Sidebar (global-query/save-global-views)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create new' }))
     fireEvent.click(screen.getByRole('menuitem', { name: /create new view/i }))
     expect(onCreateView).toHaveBeenCalledTimes(1)
+  })
+
+  it('says on hover what the Views "+" creates', () => {
+    renderSidebar({ onCreateView: vi.fn() })
+    expect(screen.getByRole('button', { name: 'New view' })).toHaveAttribute(
+      'title',
+      'A list that gathers dates, amounts or places from all your databases',
+    )
+  })
+})
+
+// Debug feedback — "VS Code-like indentation": every section body sits
+// one step in behind the same guide, so entries read as children of
+// their header whatever the section.
+describe('Sidebar indentation', () => {
+  it('nests dashboards, views and pages in the same indented, guided body', () => {
+    const pages = [
+      makeBlock({ id: 'p1', type: 'page', properties: { title: 'A page' } }),
+      makeBlock({ id: 'd1', type: 'dashboard', properties: { title: 'A dashboard' } }),
+      makeBlock({ id: 'v1', type: 'global-view', properties: { title: 'A view' } }),
+    ]
+    renderSidebar({ pages, onCreateView: vi.fn() })
+    const bodyClasses = SECTION_BODY_CLASS.split(' ')
+    for (const title of ['A dashboard', 'A view', 'A page']) {
+      const body = screen.getByText(title).closest('.border-l')
+      expect(body, title).not.toBeNull()
+      for (const c of bodyClasses) expect(body!.classList.contains(c), `${title}: ${c}`).toBe(true)
+    }
   })
 })

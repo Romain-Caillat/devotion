@@ -290,7 +290,9 @@ function Layout() {
     if (creating) return
     setCreating(true)
     try {
-      const view = await createGlobalView()
+      // A name that says what the default question asks (deadlines and
+      // events), in the reader's language, instead of "Untitled view".
+      const view = await createGlobalView({ title: i18n.t('globalViews:defaultTitle') })
       setPages((prev) => [view, ...prev])
       navigate(blockRoutePath(view), { state: { focusTitle: true } })
       toast.success(t('create.done.view'))

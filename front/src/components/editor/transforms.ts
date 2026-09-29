@@ -87,7 +87,36 @@ export const insertBlock = (
   });
 };
 
-export const insertInlineElement = (editor: PlateEditor, type: string) => {
+/**
+ * Insert a block at the caret, taking the place of the empty line the
+ * caret sits on.
+ *
+ * The slash menu leaves the caret on the line "/database" was typed in,
+ * now empty. A plain `insertNodes` at a collapsed caret splits nothing on
+ * an empty block and inserts *after* it, so every database, sub-page,
+ * linked view or page link created from the menu left a stray empty line
+ * above itself. `insertBlock` gets this right for the built-in blocks
+ * (`removeNodes({ previousEmptyBlock })`); the blocks created
+ * asynchronously by the page (`PageView`) go through here instead.
+ *
+ * On a non-empty line the node goes where `insertNodes` puts it (after
+ * the line at its end, before it at its start, splitting it in the
+ * middle) and nothing is removed.
+ */
+export const insertBlockAtCaret = (editor: PlateEditor, node: TElement) => {
+  editor.tf.withoutNormalizing(() => {
+    const entry = editor.api.block();
+    if (entry && !editor.api.isVoid(entry[0]) && editor.api.isEmpty(entry[0])) {
+      const [, path] = entry;
+      editor.tf.insertNodes(node, { at: path, select: true });
+      editor.tf.removeNodes({ at: PathApi.next(path) });
+      return;
+    }
+    editor.tf.insertNodes(node, { select: true });
+  });
+};
+
+export const insertInlineElement =(editor: PlateEditor, type: string) => {
   if (insertInlineMap[type]) {
     insertInlineMap[type](editor, type);
   }

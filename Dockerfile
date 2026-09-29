@@ -9,7 +9,10 @@ WORKDIR /app/front
 COPY front/package.json front/bun.lock ./
 RUN bun install --frozen-lockfile
 COPY front/ ./
-RUN bun run build
+# The commit this is built from, for debug reports: the build context has
+# no .git (.dockerignore). docker-compose.yml passes it; empty = unknown.
+ARG DEVOTION_COMMIT=
+RUN DEVOTION_COMMIT="$DEVOTION_COMMIT" bun run build
 
 # ---------------------------------------------------------------- web
 FROM caddy:2 AS web

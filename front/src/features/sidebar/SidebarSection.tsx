@@ -15,6 +15,7 @@ import { blockTitle } from '@/lib/utils'
 import { BlockIcon } from '@/components/BlockIcon'
 import { ItemMenu, ItemMenuItem } from '@/components/ui/item-menu'
 import { publicOrigin } from '@/lib/serverOrigin'
+import { SECTION_BODY_CLASS, SECTION_HEADER_CLASS } from './sidebarIndent'
 
 interface SidebarSectionProps {
   title: string
@@ -39,6 +40,9 @@ interface SidebarSectionProps {
    * menuitem, so the two are told apart by accessible name.
    */
   createLabel?: string
+  /** Tooltip on the `+` button, for a section whose name alone does
+   *  not say what gets created (the cross-database views). */
+  createHint?: string
   /** Story 3.5 — per-row context menu callback. Mirror of PageTree. */
   onRenamePage?: (id: string) => void
   /** Story 3.5 — per-row context menu callback. Mirror of PageTree. */
@@ -73,6 +77,7 @@ export function SidebarSection({
   onSelectPage,
   onCreate,
   createLabel,
+  createHint,
   onRenamePage,
   onToggleFavorite,
   isFavorite,
@@ -108,7 +113,7 @@ export function SidebarSection({
         <button
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
-          className="flex flex-1 items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground hover:bg-sidebar-accent/50 pointer-coarse:min-h-11"
+          className={`${SECTION_HEADER_CLASS} flex-1 hover:bg-sidebar-accent/50 pointer-coarse:min-h-11`}
           aria-expanded={expanded}
         >
           {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
@@ -123,6 +128,7 @@ export function SidebarSection({
               onCreate()
             }}
             aria-label={createLabel}
+            title={createHint}
             className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring pointer-coarse:p-3"
           >
             <Plus size={14} />
@@ -130,7 +136,7 @@ export function SidebarSection({
         )}
       </div>
       {expanded && items.length > 0 && (
-        <ul className="mt-0.5 space-y-0.5">
+        <ul className={`${SECTION_BODY_CLASS} space-y-0.5`}>
           {items.map((page) => {
             const isActive = page.id === activePage
             const rowClass = `flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm pointer-coarse:min-h-11 ${

@@ -40,6 +40,7 @@ import { ToggleKit } from '@/components/editor/plugins/toggle-kit';
 import { PageLinkKit } from '@/components/editor/plugins/page-link-kit';
 import { DatabaseViewKit } from '@/components/editor/plugins/database-view-kit';
 import { LinkedViewKit } from '@/components/editor/plugins/linked-view-kit';
+import { LeadingEmptyBlockKit } from '@/components/editor/plugins/leading-empty-block-kit';
 import { CollabKit } from '@/features/editor/CollabKit';
 
 export const DevotionEditorKit = [
@@ -90,6 +91,7 @@ export const DevotionEditorKit = [
   ...DuplicateBlockKit,
   ...ExitBreakKit,
   TrailingBlockPlugin,
+  ...LeadingEmptyBlockKit,
 
   // Parsers
   ...MarkdownKit,

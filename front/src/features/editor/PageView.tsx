@@ -41,6 +41,7 @@ import { VaultVersionMarker } from '@/features/offline/VaultVersionMarker'
 import type { Value } from 'platejs'
 import { LinkedViewPlugin } from '@/components/editor/plugins/linked-view-kit'
 import { flushEditor } from './editorFlush'
+import { insertBlockAtCaret } from '@/components/editor/transforms'
 
 /**
  * editor/embed-editable-pages — the page a slash command was typed in:
@@ -322,9 +323,9 @@ export function PageView({
           : await movePage((await createPage()).id, host, Date.now())
         onPageCreated?.(moved)
         if (detail?.editor) {
-          detail.editor.tf.insertNodes(
+          insertBlockAtCaret(
+            detail.editor,
             { type: 'page_link', pageId: moved.id, title: '', children: [{ text: '' }] },
-            { select: true },
           )
         }
       } catch {
@@ -346,9 +347,11 @@ export function PageView({
         const collection = await createDatabase(hostPageOf(detail?.editor, id))
         onPageCreated?.(collection)
         if (detail?.editor) {
-          detail.editor.tf.insertNodes(
+          // Replaces the empty line "/database" was typed in rather
+          // than leaving it above the database (see insertBlockAtCaret).
+          insertBlockAtCaret(
+            detail.editor,
             { type: 'database_view', collectionId: collection.id, children: [{ text: '' }] },
-            { select: true },
           )
         }
         // 🔴 The 500ms autosave debounce plus an unmount cleanup that
@@ -413,9 +416,9 @@ export function PageView({
       if (!id) return
       void createLinkedView(hostPageOf(editor, id), pickedPage.id)
         .then(async (view) => {
-          editor.tf.insertNodes(
+          insertBlockAtCaret(
+            editor,
             { type: 'linked_view', linkedViewId: view.id, children: [{ text: '' }] },
-            { select: true },
           )
           await flushEditor(editor)
         })
@@ -423,13 +426,13 @@ export function PageView({
       return
     }
     if (pagePicker?.editor) {
-      pagePicker.editor.tf.insertNodes(
+      insertBlockAtCaret(
+        pagePicker.editor,
         // editor/embed-editable-pages — an embedded page is stored as
         // `synced_block` (see `TEmbeddedPageElement`).
         pagePicker.kind === 'embedded_page'
           ? { type: 'synced_block', sourcePageId: pickedPage.id, children: [{ text: '' }] }
           : { type: 'page_link', pageId: pickedPage.id, title: blockTitle(pickedPage), children: [{ text: '' }] },
-        { select: true },
       )
     }
     setPagePicker(null)

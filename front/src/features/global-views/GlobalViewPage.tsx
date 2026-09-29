@@ -14,17 +14,13 @@ import {
   type GlobalQuery,
   type GlobalQueryResult,
 } from '@/lib/api'
-import {
-  ALL_SEMANTIC_TAGS,
-  effectiveAtLeast,
-  type Block,
-} from '@/lib/types'
+import { ALL_SEMANTIC_TAGS, effectiveAtLeast, type Block } from '@/lib/types'
+import { semanticTagTexts } from '@/features/database/labels'
 import { blockTitle } from '@/lib/utils'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
 import { formatNumber } from '@/lib/format'
 import { layoutErrorMessage } from '@/features/database/layoutErrors'
-import { semanticTagLabel } from '@/features/database/labels'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
 import { flush, queueSave, serializeField } from '@/lib/saveQueue'
@@ -122,7 +118,7 @@ function formatValue(m: GlobalMatch): string {
  * entry of any database changes.
  */
 export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
-  const { t } = useTranslation(['globalViews', 'common'])
+  const { t } = useTranslation(['globalViews', 'common', 'database'])
   const { id } = useParams<{ id: string }>()
   const location = useLocation() as { state?: { focusTitle?: boolean } | null }
   const [block, setBlock] = useState<Block | null>(null)
@@ -326,6 +322,8 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
     }
   }
 
+  const tagTexts = semanticTagTexts()
+
   const grouped = useMemo(() => {
     if (!result) return []
     const untitled = t('common:untitledDatabase')
@@ -385,6 +383,9 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
             </Button>
           )}
         </div>
+        {/* What a view is, in one line: a first-time reader (the owner
+         *  included) otherwise mistakes the tag chips for table columns. */}
+        <p className="-mt-4 text-sm text-muted-foreground">{t('intro')}</p>
 
         <section aria-label={t('question')} className="flex flex-col gap-3 rounded-lg border border-border p-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -397,6 +398,7 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
                   type="button"
                   aria-pressed={on}
                   disabled={!canEdit}
+                  title={tagTexts.descriptions[tag]}
                   onClick={() =>
                     setDraft((d) =>
                       d
@@ -410,7 +412,7 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
                       : 'border-border text-foreground hover:bg-muted'
                   } disabled:opacity-60`}
                 >
-                  {semanticTagLabel(tag)}
+                  {tagTexts.labels[tag]}
                 </button>
               )
             })}
@@ -506,7 +508,10 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
           ) : result === null ? (
             <p className="text-sm text-muted-foreground">{t('results.loading')}</p>
           ) : grouped.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('results.none')}</p>
+            <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+              <p>{t('results.none')}</p>
+              <p className="text-xs">{t('results.noneHint')}</p>
+            </div>
           ) : (
             grouped.map((g) => (
               <div key={g.id} className="flex flex-col gap-1">

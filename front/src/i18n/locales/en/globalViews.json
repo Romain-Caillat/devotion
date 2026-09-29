@@ -3,7 +3,7 @@
   "titleLabel": "View title",
   "share": "Share",
   "question": "Question",
-  "showTagged": "Show values tagged",
+  "showTagged": "Look in columns tagged",
   "save": "Save view",
   "saved": "View saved",
   "incomplete": "Pick at least one tag and complete every condition to save.",
@@ -38,7 +38,8 @@
     "label": "Results",
     "loading": "Loading results…",
     "none": "Nothing matches this view in the databases you can see.",
-    "truncated": "More values match than this view shows. Narrow the question to see them all."
+    "truncated": "More values match than this view shows. Narrow the question to see them all.",
+    "noneHint": "Only columns tagged with a meaning show up here. To tag one: in a database, edit the column, then Advanced › Semantic Tags."
   },
   "errors": {
     "notFound": "View not found",
@@ -46,5 +47,7 @@
     "loadResults": "Failed to load results",
     "rename": "Failed to rename view",
     "save": "Failed to save view"
-  }
+  },
+  "intro": "Gathers dates, amounts or places from all your databases into one list. For example: every deadline in October, whether it comes from bills, paperwork or projects.",
+  "defaultTitle": "Deadlines and events"
 }

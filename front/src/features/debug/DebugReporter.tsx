@@ -14,11 +14,17 @@ import { describeElement } from './describeElement'
 export const MAX_PICKED = 10
 const PAGE_ROUTE = /^\/(?:page|database|dashboard|view)\/([0-9a-f-]{36})(?:[/?#]|$)/i
 
+/** A `<meta>` the build puts in index.html (front/build-plugins/buildInfo.ts). */
+function buildMeta(name: 'devotion-version' | 'devotion-commit'): string | undefined {
+  return document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content || undefined
+}
+
 /** What the browser can tell about where the report was made. */
 export function reportContext(): DebugReportPayload['context'] {
   const { href, pathname, search, hash } = window.location
   const pageId = PAGE_ROUTE.exec(pathname)?.[1]
-  const env = import.meta.env as Record<string, string | undefined>
+  const appVersion = buildMeta('devotion-version')
+  const commit = buildMeta('devotion-commit')
   return {
     url: href,
     route: `${pathname}${search}${hash}`,
@@ -29,8 +35,8 @@ export function reportContext(): DebugReportPayload['context'] {
       devicePixelRatio: window.devicePixelRatio || 1,
     },
     userAgent: navigator.userAgent,
-    ...(env.VITE_APP_VERSION ? { appVersion: env.VITE_APP_VERSION } : {}),
-    ...(env.VITE_APP_COMMIT ? { commit: env.VITE_APP_COMMIT } : {}),
+    ...(appVersion ? { appVersion } : {}),
+    ...(commit ? { commit } : {}),
     theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
     language: i18n.resolvedLanguage ?? i18n.language,
     console: getConsoleEntries(),
