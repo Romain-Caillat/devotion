@@ -1059,7 +1059,19 @@ La promesse « tu vis ta vie, l'outil suit ». Tout cet épic est **à
 spécifier avant implémentation** : les critères d'acceptation
 existants tiennent en une phrase.
 
-### `capture/photograph-documents` · doing
+### `capture/photograph-documents` · doing (livré, jamais essayé avec un vrai modèle)
+
+**Livré (2026-09-29)** — « Ajouter un document » (menu +, téléphone avec
+appareil photo, page de base, glisser-déposer). Mention du modèle avant
+l'envoi, proposition de base, titre et valeurs avec « à vérifier »,
+écran de validation à côté du document, original joint à la fiche,
+corrections gardées comme exemples, réglage par base « Créer seul
+quand tout est sûr » (désactivé par défaut).
+
+**Reste** — PDF scanné sans texte refusé (pas de conversion en image) ;
+photos envoyées sans réduction (limite de 5 Mo chez Anthropic non
+vérifiée) ; essai avec un vrai modèle, surtout local.
+
 
 Absorbe `capture/score-confidence` (ranger seul quand c'est sûr,
 demander sinon).
@@ -1143,7 +1155,21 @@ deux entrées et une erreur lisible.
 Les trois premiers tickets sont spécifiés (batch du 29 septembre 2026) ;
 les automatisations restent à spécifier.
 
-### `intelligence/configure-models` · doing
+### `intelligence/configure-models` · doing (livré, jamais essayé avec un vrai fournisseur)
+
+**Livré (2026-09-29)** — Réglages › Assistant : le propriétaire ajoute,
+teste et retire des fournisseurs (format standard ou Claude direct),
+déclare leurs modèles et ce qu'ils savent faire ; chaque personne
+choisit son modèle pour les questions et pour les documents, ou aucun.
+Clé chiffrée, jamais réaffichée (quatre derniers caractères). « Reste
+chez vous » se déduit de l'adresse, corrigeable par modèle. Chaque
+appel au modèle entre au journal, sans contenu. Un champ protégé ne
+part que sous forme d'aperçu.
+
+**Reste** — Premier essai avec un vrai fournisseur (clé saisie par le
+propriétaire) : les formats n'ont été vérifiés que contre des exemples
+écrits à la main.
+
 
 **Pourquoi** — Le propriétaire veut pouvoir passer d'un modèle local à
 OpenRouter ou à un autre fournisseur sans rien réécrire, et chaque
@@ -1175,7 +1201,19 @@ une clé n'est jamais relue à l'écran.
 **Hors périmètre** — Facturation, quotas par personne, choix
 automatique du modèle.
 
-### `intelligence/answer-questions` · doing
+### `intelligence/answer-questions` · doing (livré, jamais essayé avec un vrai modèle)
+
+**Livré (2026-09-29)** — Barre « Demander à Devotion » à la place des
+Vues (aussi Ctrl/⌘+Maj+K), réponse au fil de l'eau avec liens vers les
+fiches réellement lues, arrêt, question de suite, épinglage de la
+question en widget (reposée avec les droits de chaque lecteur). Les
+vues enregistrées s'ouvrent depuis la recherche. Étiquetage
+automatique des colonnes date, montant, lieu.
+
+**Reste** — ⚠️ toutes les colonnes date entrent désormais au calendrier
+global (une date de naissance comprise) : à trancher. Essai avec un
+vrai modèle ; widget question sans dialogue de réglage.
+
 
 Remplace `intelligence/answer-questions-locally` (le modèle se
 configure, voir `intelligence/configure-models`) et absorbe
