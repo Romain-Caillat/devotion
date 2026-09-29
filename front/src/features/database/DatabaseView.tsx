@@ -33,6 +33,7 @@ import { Button } from '@/components/ui/button'
 import { effectiveAtLeast } from '@/lib/types'
 import { nativeViewSource, ViewSourceContext, type ViewSource } from './viewSource'
 import { DatabaseMenu } from './DatabaseMenu'
+import { DROP_DATABASE_ATTR, openDocumentCapture } from '@/features/documents/captureStore'
 import { useIsOffline } from '@/features/offline/useOffline'
 import { rememberCollections } from '@/lib/offline/policy'
 
@@ -126,7 +127,7 @@ export function DatabaseView({
 }: DatabaseViewProps = {}) {
   const { id: routeId } = useParams<{ id: string }>()
   const id = linkedViewId ?? blockId ?? routeId
-  const { t } = useTranslation(['database', 'common'])
+  const { t } = useTranslation(['database', 'common', 'documents'])
   const navigate = useNavigate()
   const [collection, setCollection] = useState<Block | null>(null)
   // `databases/manage-named-views` — every view of the database, in tab
@@ -549,7 +550,12 @@ export function DatabaseView({
   }
 
   return (
-    <div role="tabpanel" aria-label={t('view.panelAriaLabel')} className="flex min-w-0 flex-1 flex-col">
+    <div
+      role="tabpanel"
+      aria-label={t('view.panelAriaLabel')}
+      className="flex min-w-0 flex-1 flex-col"
+      {...(!embedded && id && canSetOffline ? { [DROP_DATABASE_ATTR]: id } : {})}
+    >
       {/* `nest-in-pages` — no Share trigger inline; the surface has no page
           chrome at all when embedded. Sharing stays a full-page action. */}
       {!embedded && id && (canShare || canSetOffline) && (
@@ -562,6 +568,16 @@ export function DatabaseView({
               data-testid="database-share-trigger"
             >
               {t('view.share')}
+            </Button>
+          )}
+          {canSetOffline && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => openDocumentCapture({ databaseId: id })}
+              aria-label={t('documents:entry.addAriaLabel')}
+            >
+              {t('documents:entry.add')}
             </Button>
           )}
           {canSetOffline && (

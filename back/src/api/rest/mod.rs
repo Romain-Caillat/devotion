@@ -9,6 +9,7 @@ pub mod collections;
 pub mod debug_reports;
 pub mod device_requests;
 pub mod devices;
+pub mod documents;
 pub mod export;
 pub mod external_calendars;
 pub mod files;

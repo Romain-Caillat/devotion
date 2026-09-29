@@ -1,0 +1,49 @@
+{
+  "entry": {
+    "add": "Add a document",
+    "addAriaLabel": "Add a document (photo or PDF)"
+  },
+  "dialog": {
+    "title": "Add a document",
+    "loadingModel": "Looking up your documents model…",
+    "egress": "Read by {{model}} · {{egress}}",
+    "noModel": "No model is chosen to read documents.",
+    "openSettings": "Choose a model in Settings › Assistant",
+    "takePhoto": "Take a photo",
+    "chooseFile": "Choose a file (image or PDF)",
+    "dropHint": "You can also drop the file anywhere in the app.",
+    "readyFile": "Send “{{name}}” to the model to read it?",
+    "send": "Send",
+    "cancel": "Cancel"
+  },
+  "progress": {
+    "sending": "Sending the document…",
+    "reading": "The model is reading the document…"
+  },
+  "review": {
+    "heading": "Check the proposed entry",
+    "database": "Database",
+    "untitledDatabase": "Untitled database",
+    "title": "Title",
+    "toCheck": "to check",
+    "noValue": "—",
+    "previewAlt": "Document sent",
+    "openDocument": "Open “{{name}}”",
+    "confirm": "Confirm",
+    "ignore": "Ignore"
+  },
+  "done": {
+    "created": "Entry created in {{name}}",
+    "filedAlone": "Document filed on its own in {{name}}",
+    "open": "Open"
+  },
+  "autoCreate": {
+    "title": "Documents",
+    "label": "Create on its own when everything is sure",
+    "hint": "A document read without any doubt becomes an entry without confirmation.",
+    "saveFailed": "The setting could not be saved."
+  },
+  "errors": {
+    "generic": "The document could not be read."
+  }
+}

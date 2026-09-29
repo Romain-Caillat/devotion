@@ -81,10 +81,14 @@ pub enum AuditEvent {
     /// blocks the answer cited, how it ended (never the question, the
     /// answer or what the tools read).
     QuestionAsked,
+    /// capture/photograph-documents — a document was read by the
+    /// person's documents model (its type, whether it became an entry
+    /// alone; never its name or content).
+    DocumentRead,
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 35] = [
+    pub const ALL: [AuditEvent; 36] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -120,6 +124,7 @@ impl AuditEvent {
         Self::ActionRun,
         Self::ModelCalled,
         Self::QuestionAsked,
+        Self::DocumentRead,
     ];
 
     pub fn as_wire_str(self) -> &'static str {
@@ -159,6 +164,7 @@ impl AuditEvent {
             Self::ActionRun => "action_run",
             Self::ModelCalled => "model_called",
             Self::QuestionAsked => "question_asked",
+            Self::DocumentRead => "document_read",
         }
     }
 
@@ -187,7 +193,12 @@ impl AuditEvent {
             | Self::MemberJoinDenied
             | Self::MemberRemoved => "permissions",
             Self::ShareLinkCreated | Self::ShareLinkRevoked | Self::ShareLinkOpened => "sharing",
-            Self::DataExported | Self::PermanentlyDeleted | Self::ActionRun | Self::ModelCalled | Self::QuestionAsked => "data",
+            Self::DataExported
+            | Self::PermanentlyDeleted
+            | Self::ActionRun
+            | Self::ModelCalled
+            | Self::QuestionAsked
+            | Self::DocumentRead => "data",
             Self::BackupRestored | Self::AuditPurged => "system",
             Self::DeviceRegistered
             | Self::DevicePaired

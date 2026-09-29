@@ -50,6 +50,8 @@ rrule = "0.14.0"
 chrono-tz = "0.10"
 aes-gcm = "0.10"
 hkdf = "0.12"
+# capture/photograph-documents — text of a PDF sent to the documents model (pure Rust).
+pdf-extract = "0.12"
 
 [features]
 # intelligence/configure-models — the scripted `FakeProvider` of

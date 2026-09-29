@@ -394,6 +394,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(api::rest::questions::ask)
                 .layer(axum::extract::DefaultBodyLimit::max(api::rest::questions::BODY_LIMIT)),
         )
+        // capture/photograph-documents — a document read by the person's
+        // documents model, then confirmed into an entry (private; hidden
+        // from restricted devices).
+        .route(
+            "/api/documents",
+            post(api::rest::documents::receive)
+                .layer(axum::extract::DefaultBodyLimit::max(api::rest::documents::BODY_LIMIT)),
+        )
+        .route("/api/documents/{id}/read", post(api::rest::documents::read))
+        .route(
+            "/api/documents/{id}/confirm",
+            post(api::rest::documents::confirm)
+                .layer(axum::extract::DefaultBodyLimit::max(api::rest::documents::CONFIRM_BODY_LIMIT)),
+        )
         // platform/export-data — zip of everything the caller owns.
         .route("/api/export", get(api::rest::export::export_all))
         // access/build-audit-log — read-only, administrators only.
@@ -520,6 +534,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             // platform/work-offline — what a database lets devices keep.
             "/api/blocks/{id}/offline",
             axum::routing::put(api::rest::collections::set_offline_policy),
+        )
+        .route(
+            // capture/photograph-documents — "create alone when everything is sure".
+            "/api/blocks/{id}/document-auto-create",
+            axum::routing::put(api::rest::collections::set_document_auto_create),
         )
         .route(
             // Story 2.3: create a database entry under this collection.

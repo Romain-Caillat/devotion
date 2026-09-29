@@ -125,7 +125,12 @@
     "LLM_KEY_UNREADABLE": "La clé enregistrée ne peut plus être lue : le propriétaire doit la saisir à nouveau.",
     "LLM_VISION_UNSUPPORTED": "Ce modèle ne lit pas les images.",
     "VALIDATION_ERROR_QUESTION_LENGTH": "Une question compte au plus {{max, number}} caractères.",
-    "VALIDATION_ERROR_WIDGET_CONFIG_QUESTION": "Une question épinglée compte de 1 à {{max, number}} caractères."
+    "VALIDATION_ERROR_WIDGET_CONFIG_QUESTION": "Une question épinglée compte de 1 à {{max, number}} caractères.",
+    "DOCUMENT_TYPE_UNSUPPORTED": "Seules les photos (JPEG, PNG, WebP, GIF) et les PDF peuvent être lus.",
+    "DOCUMENT_PDF_UNREADABLE": "Ce PDF n'a pas pu être lu.",
+    "DOCUMENT_PDF_NO_TEXT": "Ce PDF ne contient pas de texte (un scan ?) : envoyez-en plutôt une photo.",
+    "DOCUMENT_NO_WRITABLE_DATABASE": "Aucune base où vous pouvez écrire : créez-en une d'abord.",
+    "DOCUMENT_ANSWER_UNREADABLE": "Le modèle n'a pas proposé de fiche. Réessayez ou choisissez un autre modèle."
   },
   "save": {
     "failed": "L'enregistrement a échoué",

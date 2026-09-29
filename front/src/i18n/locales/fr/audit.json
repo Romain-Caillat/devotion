@@ -130,6 +130,8 @@
     "deviceRevoked": "a retiré l'accès d'un appareil",
     "appPasswordCreated": "a créé un mot de passe d'appli d'agenda",
     "appPasswordCreatedNamed": "a créé le mot de passe d'appli d'agenda {{name}}",
-    "appPasswordRevoked": "a révoqué un mot de passe d'appli d'agenda"
+    "appPasswordRevoked": "a révoqué un mot de passe d'appli d'agenda",
+    "documentRead": "a fait lire un document, proposé pour {{object}}",
+    "documentReadFiled": "a fait lire un document, classé seul dans {{object}}"
   }
 }

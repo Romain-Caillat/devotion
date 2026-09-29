@@ -481,6 +481,28 @@ pub async fn set_offline_policy(
     Ok(ok(access.hide_one(&pool, block).await?))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocumentAutoCreateBody {
+    pub document_auto_create: bool,
+}
+
+/// `PUT /api/blocks/{id}/document-auto-create` — capture/photograph-documents.
+/// Whether a document read for the database `{id}` becomes an entry
+/// alone when every field is sure. 200 with the collection.
+pub async fn set_document_auto_create(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    access: Access,
+    body: Result<Json<DocumentAutoCreateBody>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(body) = body.map_err(rejection_to_app_error)?;
+    access.linked_view_gate(&pool, id).await?;
+    access.write(id).await?;
+    let block = collection_service::set_document_auto_create(&pool, id, body.document_auto_create).await?;
+    Ok(ok(access.hide_one(&pool, block).await?))
+}
+
 // ============================================================
 // Story 2.3: Database entries (create + update-values).
 //

@@ -195,6 +195,11 @@ export function describeEvent(entry: AuditEntry): string {
     // intelligence/answer-questions
     case 'question_asked':
       return t('events.questionAsked', { count: typeof d.citations === 'number' ? d.citations : 0 })
+    // capture/photograph-documents
+    case 'document_read':
+      return d.autoCreated === true
+        ? t('events.documentReadFiled', { object: objectName(entry) })
+        : t('events.documentRead', { object: objectName(entry) })
     case 'permanently_deleted': {
       const n = Array.isArray(d.deletedIds) ? d.deletedIds.length : 1
       return t('events.permanentlyDeleted', { count: n })

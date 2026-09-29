@@ -1163,6 +1163,24 @@ pub async fn set_offline_policy(
     .await
 }
 
+/// capture/photograph-documents — whether a document read for this
+/// database may become an entry without confirmation when every field
+/// is sure (`properties.documentAutoCreate`, default off). Strip-then-
+/// merge of that one key; same rule as the generic PATCH
+/// (`block_service::validate_field_values`). Anything but an alive
+/// collection is 404.
+pub async fn set_document_auto_create(
+    pool: &PgPool,
+    collection_id: Uuid,
+    enabled: bool,
+) -> Result<BlockRow, AppError> {
+    let collection = blocks::get_block(pool, collection_id).await?;
+    if collection.block_type != BlockType::Collection {
+        return Err(AppError::NotFound(format!("Collection {collection_id} not found")));
+    }
+    blocks::set_top_level_property(pool, collection_id, "documentAutoCreate", serde_json::Value::Bool(enabled)).await
+}
+
 /// compute-columns — every alive collection holding a Relation column
 /// that points at `collection_id` (itself included). These are the
 /// sources a Rollup of `collection_id` can aggregate. No permission
