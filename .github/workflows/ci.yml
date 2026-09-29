@@ -66,7 +66,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U devotion"
+          --health-cmd "pg_isready -U devotion -d devotion_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -81,6 +81,14 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
             /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h /
+
+      # The backup tests shell out to pg_dump, which refuses a newer
+      # server: match the service's major version.
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          pg_dump --version
 
       - uses: actions/checkout@v5
 
