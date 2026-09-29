@@ -55,6 +55,10 @@ function renderApp() {
 
 // Mock the API module
 vi.mock('@/lib/api', () => ({
+  // intelligence/answer-questions — the sidebar's question bar reads the
+  // chosen model through these.
+  apiRequest: vi.fn().mockRejectedValue(new Error('not in tests')),
+  apiStream: vi.fn().mockRejectedValue(new Error('not in tests')),
   getBackupStatus: vi.fn().mockRejectedValue(new Error('not in tests')),
   listAuditEvents: vi.fn().mockRejectedValue(new Error('not in tests')),
   getSetupStatus: vi.fn().mockResolvedValue({ needs_setup: false }),
@@ -207,6 +211,18 @@ describe('App', () => {
       createdAt: '2026-09-25T00:00:00Z',
       updatedAt: '2026-09-25T00:00:00Z',
     }) as never
+
+  // intelligence/answer-questions — Ctrl/⌘+Shift+K asks Devotion,
+  // Ctrl/⌘+K still searches.
+  it('opens the question panel on Ctrl+Shift+K and keeps Ctrl+K for search', async () => {
+    renderApp()
+    await screen.findByRole('button', { name: /ask devotion/i })
+    fireEvent.keyDown(window, { key: 'K', ctrlKey: true, shiftKey: true })
+    expect(await screen.findByRole('dialog', { name: 'Ask Devotion' })).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('Search pages...')).not.toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    expect(screen.getByPlaceholderText('Search pages...')).toBeInTheDocument()
+  })
 
   it('opens on the first dashboard of the sidebar (dashboards/set-home-screen)', async () => {
     vi.mocked(api.listPageTree).mockResolvedValueOnce([

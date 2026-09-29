@@ -11,6 +11,9 @@
     "results_one": "{{count, number}} résultat",
     "results_many": "{{count, number}} résultats",
     "results_other": "{{count, number}} résultats",
-    "escapeKey": "Échap"
+    "escapeKey": "Échap",
+    "viewsHeading": "Vues enregistrées",
+    "askHeading": "Demander à Devotion",
+    "ask": "Demander : « {{query}} »"
   }
 }

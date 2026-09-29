@@ -123,7 +123,10 @@
     "LLM_TIMEOUT": "Le modèle n'a pas répondu à temps.",
     "LLM_CANCELLED": "Réponse arrêtée.",
     "LLM_KEY_UNREADABLE": "La clé enregistrée ne peut plus être lue : le propriétaire doit la saisir à nouveau.",
-    "LLM_VISION_UNSUPPORTED": "Ce modèle ne lit pas les images."
+    "LLM_VISION_UNSUPPORTED": "Ce modèle ne lit pas les images.",
+    "VALIDATION_ERROR_QUESTION_LENGTH": "Une question compte au plus {{max, number}} caractères.",
+    "VALIDATION_ERROR_QUESTION_HISTORY": "La conversation est trop longue : commencez-en une nouvelle.",
+    "VALIDATION_ERROR_WIDGET_CONFIG_QUESTION": "Une question épinglée compte de 1 à {{max, number}} caractères."
   },
   "save": {
     "failed": "L'enregistrement a échoué",

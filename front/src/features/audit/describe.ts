@@ -192,6 +192,9 @@ export function describeEvent(entry: AuditEntry): string {
       }
       return local ? t('events.modelCalledQuestionsLocal', values) : t('events.modelCalledQuestions', values)
     }
+    // intelligence/answer-questions
+    case 'question_asked':
+      return t('events.questionAsked', { count: typeof d.citations === 'number' ? d.citations : 0 })
     case 'permanently_deleted': {
       const n = Array.isArray(d.deletedIds) ? d.deletedIds.length : 1
       return t('events.permanentlyDeleted', { count: n })

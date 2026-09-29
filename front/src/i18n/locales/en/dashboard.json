@@ -15,6 +15,10 @@
     "text": {
       "label": "Text",
       "description": "Free-form markdown note"
+    },
+    "question": {
+      "label": "Question",
+      "description": "A question to Devotion, asked again on open"
     }
   },
   "aggregate": {
@@ -106,7 +110,8 @@
       "text": "Edit text widget",
       "list": "Configure list widget",
       "metrics": "Configure metrics widget",
-      "calendar": "Configure calendar widget"
+      "calendar": "Configure calendar widget",
+      "question": "Pinned question"
     },
     "updated": "Widget updated",
     "updateFailed": "Failed to update widget",

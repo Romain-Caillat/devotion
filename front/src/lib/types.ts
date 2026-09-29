@@ -606,6 +606,9 @@ const WIDGET_TYPE_DEFS = [
   { id: 'metrics' },
   { id: 'calendar' },
   { id: 'text' },
+  // intelligence/answer-questions — pinned from "Demander à Devotion",
+  // never offered by the widget picker.
+  { id: 'question' },
 ] as const
 
 export type WidgetType = (typeof WIDGET_TYPE_DEFS)[number]['id']
@@ -613,6 +616,20 @@ export type WidgetType = (typeof WIDGET_TYPE_DEFS)[number]['id']
 export const ALL_WIDGET_TYPES: readonly WidgetType[] = WIDGET_TYPE_DEFS.map(
   (d) => d.id,
 )
+
+/** The kinds the dashboard's widget picker offers. */
+export type PickableWidgetType = Exclude<WidgetType, 'question'>
+export const PICKABLE_WIDGET_TYPES: readonly PickableWidgetType[] = ALL_WIDGET_TYPES.filter(
+  (t): t is PickableWidgetType => t !== 'question',
+)
+
+/** A question widget's config: the question only (the answer is asked
+ *  per reader, never stored). */
+export function parseQuestionConfig(config: unknown): { question: string } {
+  if (typeof config !== 'object' || config === null) return { question: '' }
+  const c = config as Record<string, unknown>
+  return { question: typeof c.question === 'string' ? c.question : '' }
+}
 
 /**
  * Story 3.2 + 3.3 — one entry inside a Dashboard's `properties.layout`.

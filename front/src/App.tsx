@@ -43,6 +43,10 @@ import { rootedSubset } from '@/features/sidebar/pageTreeUtils'
 import { useFavorites } from '@/lib/useFavorites'
 import { useRecentPages } from '@/lib/useRecentPages'
 import { SearchPalette } from '@/features/search'
+import { AnswerPanel } from '@/features/questions/AnswerPanel'
+import { AskBar } from '@/features/questions/AskBar'
+import { useQuestionModel } from '@/features/questions/useQuestionModel'
+import { citationPath } from '@/lib/questions'
 import { setMentionablePages } from '@/lib/mentionablePages'
 import { rememberReadableBlocks } from '@/lib/readableBlocks'
 import { RouteFallback } from '@/components/RouteFallback'
@@ -112,9 +116,24 @@ function Layout() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
+  // intelligence/answer-questions — the answer panel, and the question
+  // it opens with (typed in the search palette), if any.
+  const [ask, setAsk] = useState<{ open: boolean; question: string | null }>({ open: false, question: null })
+  const questionModel = useQuestionModel()
   const navigate = useNavigate()
   const params = useParams()
   const { pathname } = useLocation()
+  // The questions model may have changed in Réglages › Assistant: read
+  // it again on the way out, and whenever the answer panel opens.
+  const lastPathname = useRef(pathname)
+  const reloadQuestionModel = questionModel.reload
+  useEffect(() => {
+    if (lastPathname.current === '/settings' && pathname !== '/settings') reloadQuestionModel()
+    lastPathname.current = pathname
+  }, [pathname, reloadQuestionModel])
+  useEffect(() => {
+    if (ask.open) reloadQuestionModel()
+  }, [ask.open, reloadQuestionModel])
   // `platform/adapt-mobile-layout` — on a phone the sidebar is a drawer,
   // closed by default and independent from the desktop collapse state.
   // It remembers the path it was opened on: any navigation (a page picked
@@ -207,14 +226,20 @@ function Layout() {
     rememberReadableBlocks(pages)
   }, [pages])
 
-  // Cmd+/ or Ctrl+/ to toggle sidebar; Cmd+K or Ctrl+K to open search
+  // Cmd+/ or Ctrl+/ to toggle sidebar; Cmd+K or Ctrl+K to open search;
+  // Cmd+Shift+K or Ctrl+Shift+K to ask Devotion.
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey
+      const k = e.key === 'k' || e.key === 'K'
       if (mod && e.key === '/') {
         e.preventDefault()
         setSidebarCollapsed((prev) => !prev)
-      } else if (mod && (e.key === 'k' || e.key === 'K')) {
+      } else if (mod && e.shiftKey && k) {
+        e.preventDefault()
+        setSearchOpen(false)
+        setAsk({ open: true, question: null })
+      } else if (mod && k) {
         e.preventDefault()
         setSearchOpen((prev) => !prev)
       }
@@ -651,6 +676,19 @@ function Layout() {
             <DebugButton onStart={closeDrawer} />
           </>
         }
+        ask={
+          <AskBar
+            model={questionModel.state}
+            onOpen={() => {
+              closeDrawer()
+              setAsk({ open: true, question: null })
+            }}
+            onOpenSettings={() => {
+              closeDrawer()
+              navigate('/settings#assistant')
+            }}
+          />
+        }
         account={
           // access/account-menu — Settings, switch account, sign out.
           <AccountMenu
@@ -860,6 +898,17 @@ function Layout() {
             .map((id) => pages.find((p) => p.id === id))
             .filter((p): p is Block => p !== undefined)
         }
+        views={pages.filter((p) => p.type === 'global-view')}
+        onAsk={(question) => setAsk({ open: true, question })}
+      />
+      <AnswerPanel
+        open={ask.open}
+        onOpenChange={(open) => setAsk((prev) => ({ open, question: open ? prev.question : null }))}
+        initialQuestion={ask.question}
+        model={questionModel.state}
+        dashboards={pages.filter((p) => p.type === 'dashboard')}
+        onOpenCitation={(c) => navigate(citationPath(c))}
+        onOpenSettings={() => navigate('/settings#assistant')}
       />
       {/* access/sign-in-without-password — a trusted device answers new
        *  devices' sign-in requests. A wall never sees them. */}

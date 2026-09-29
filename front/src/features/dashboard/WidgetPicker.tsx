@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { addWidget, ApiError } from '@/lib/api'
-import { ALL_WIDGET_TYPES, type Block, type WidgetType } from '@/lib/types'
+import { PICKABLE_WIDGET_TYPES, type Block, type PickableWidgetType } from '@/lib/types'
 import { apiErrorMessage } from '@/lib/errorMessages'
 import { CollectionListPicker } from './CollectionListPicker'
 
@@ -60,7 +60,7 @@ export function WidgetPicker({
   const { t } = useTranslation(['dashboard', 'common'])
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState<Step>('type')
-  const [pickedType, setPickedType] = useState<WidgetType | null>(null)
+  const [pickedType, setPickedType] = useState<PickableWidgetType | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
   const reset = useCallback(() => {
@@ -69,7 +69,7 @@ export function WidgetPicker({
   }, [])
 
   const submit = useCallback(
-    async (type: WidgetType, dataSourceId: string | null) => {
+    async (type: PickableWidgetType, dataSourceId: string | null) => {
       if (submitting) return
       setSubmitting(true)
       try {
@@ -108,7 +108,7 @@ export function WidgetPicker({
   )
 
   const handleTypePick = useCallback(
-    (type: WidgetType) => {
+    (type: PickableWidgetType) => {
       if (type === 'text') {
         // Skip Step 2 — Text widgets have no data source.
         void submit('text', null)
@@ -183,7 +183,7 @@ export function WidgetPicker({
              *  instead of the previous `listbox`/`option` which
              *  required `aria-selected` tracking the picked entry. */}
             <ul role="menu" aria-label={t('picker.typesAriaLabel')} className="flex flex-col gap-1">
-              {ALL_WIDGET_TYPES.map((type) => (
+              {PICKABLE_WIDGET_TYPES.map((type) => (
                 <li key={type} role="none">
                   <button
                     type="button"
