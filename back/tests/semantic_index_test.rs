@@ -161,6 +161,10 @@ async fn schema_changes_and_collection_trash_reindex_every_entry() {
     let Some(pool) = connect_pool("semantic_index").await else { return };
     let c = new_collection(&pool, TEST_USER_ID).await;
     add_prop(&pool, c, "When", "date", vec![]).await;
+    // A date column tags itself (auto_tags); clear it to start untagged.
+    collection_service::update_property_tags(&pool, c, "When", vec![], vec![], vec![])
+        .await
+        .unwrap();
     let a = new_entry(&pool, c, json!({ "When": "2026-01-01T00:00:00Z" })).await;
     let b = new_entry(&pool, c, json!({ "When": "2026-02-01T00:00:00Z" })).await;
     assert!(rows(&pool, &[a, b]).await.is_empty(), "no tag, nothing indexed");
@@ -238,6 +242,10 @@ async fn moving_an_entry_between_databases_moves_its_rows() {
     let c2 = new_collection(&pool, TEST_USER_ID).await;
     add_prop(&pool, c1, "Due", "date", vec![SemanticTag::IsDeadline]).await;
     add_prop(&pool, c2, "Due", "date", vec![]).await;
+    // A date column tags itself (auto_tags); clear it to start untagged.
+    collection_service::update_property_tags(&pool, c2, "Due", vec![], vec![], vec![])
+        .await
+        .unwrap();
     let e = new_entry(&pool, c1, json!({ "Due": "2026-03-01T00:00:00Z" })).await;
     assert_eq!(rows(&pool, &[e]).await.len(), 1);
 
