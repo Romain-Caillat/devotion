@@ -1059,22 +1059,37 @@ La promesse « tu vis ta vie, l'outil suit ». Tout cet épic est **à
 spécifier avant implémentation** : les critères d'acceptation
 existants tiennent en une phrase.
 
-### `capture/photograph-documents` · todo · à spécifier
+### `capture/photograph-documents` · doing
+
+Absorbe `capture/score-confidence` (ranger seul quand c'est sûr,
+demander sinon).
 
 **Pourquoi** — Saisir une facture à la main est exactement ce que le
 produit promet de supprimer.
 
 **Périmètre**
-- Photo ou fichier, lecture automatique du texte, catégorisation, et
-  écran de validation pré-rempli.
-- Moins d'une minute entre la photo et l'entrée confirmée.
-- Le document d'origine est conservé tel quel, sans modification
-  possible.
+- Photo (téléphone) ou fichier (image, PDF), depuis un bouton « Ajouter
+  un document » et par glisser-déposer.
+- Le modèle pour les documents (voir `intelligence/configure-models`)
+  lit le document, propose la base qui convient et remplit ses
+  colonnes ; un écran de validation pré-rempli permet de corriger,
+  changer de base ou ignorer.
+- Confiance : chaque champ proposé dit s'il est sûr ; rien n'est créé
+  sans confirmation par défaut ; un réglage par base permet « créer seul
+  quand tout est sûr ». Les corrections de la personne sont retenues
+  comme exemples pour les documents suivants de la même base.
+- Le document d'origine est joint à la fiche, tel quel, sans
+  modification possible.
+- Mention du modèle (« reste chez vous » / « envoie à … ») avant
+  l'envoi.
 
-**Fini quand** — Une facture photographiée devient une entrée correcte
-en une confirmation.
+**Fini quand** — Une facture photographiée devient une fiche correcte en
+une confirmation, en moins d'une minute ; un document ambigu demande au
+lieu de créer ; une correction rend le document suivant du même
+émetteur plus sûr.
 
-**Origine** — `epics.md` Story 7.1
+**Hors périmètre** — Import par courriel, rapprochement des doublons,
+dictée.
 
 ### `capture/dictate-entries` · todo · à spécifier
 
@@ -1087,21 +1102,6 @@ en une confirmation.
 **Fini quand** — Une phrase dictée devient une entrée à confirmer.
 
 **Origine** — `epics.md` Story 7.2
-
-### `capture/score-confidence` · todo · à spécifier
-
-**Pourquoi** — Valeur cardinale du projet : l'outil range tout seul
-quand il est sûr, et demande quand il ne l'est pas. Jamais l'inverse.
-
-**Périmètre**
-- Seuil de confiance : au-dessus, création automatique ; en dessous,
-  notification proposant de confirmer, recatégoriser ou ignorer.
-- Les corrections nourrissent les décisions suivantes.
-
-**Fini quand** — Un document ambigu déclenche une question, et une
-correction rend le cas suivant plus sûr.
-
-**Origine** — `epics.md` Story 7.3
 
 ### `capture/deduplicate-events` · todo · à spécifier
 
@@ -1140,39 +1140,75 @@ deux entrées et une erreur lisible.
 
 ## Épic `intelligence`
 
-**À spécifier avant implémentation.** Dépend de l'index sémantique
-(`global-query/maintain-semantic-index`).
+Les trois premiers tickets sont spécifiés (batch du 29 septembre 2026) ;
+les automatisations restent à spécifier.
 
-### `intelligence/answer-questions-locally` · todo · à spécifier
+### `intelligence/configure-models` · doing
 
-**Pourquoi** — Poser une question à ses propres données sans les
-envoyer nulle part.
-
-**Périmètre**
-- Modèle exécuté localement, réponses sourcées et cliquables.
-- Hérite strictement des droits de la personne qui pose la question,
-  et ne voit jamais le contenu chiffré de bout en bout.
-- Réponse affichée au fil de l'eau : le premier mot doit arriver vite,
-  même si la réponse complète prend plusieurs secondes.
-
-**Fini quand** — Une question sur des factures en retard rend une
-réponse avec des liens qui mènent aux bonnes pages.
-
-**Origine** — `epics.md` Story 8.1
-
-### `intelligence/correlate-across-databases` · todo · à spécifier
-
-**Pourquoi** — La valeur n'est pas dans une base, elle est entre les
-bases.
+**Pourquoi** — Le propriétaire veut pouvoir passer d'un modèle local à
+OpenRouter ou à un autre fournisseur sans rien réécrire, et chaque
+personne du foyer doit pouvoir choisir son modèle, ou n'en vouloir
+aucun.
 
 **Périmètre**
-- Réponses qui croisent plusieurs domaines de vie, toujours filtrées
-  par les droits.
+- Réglages › Assistant, pour le propriétaire : des fournisseurs
+  (adresse, clé, nom), au format standard que partagent Ollama, LM
+  Studio, OpenRouter et les services compatibles, plus Claude en accès
+  direct ; pour chacun, les modèles proposés et ce qu'ils savent faire
+  (texte, images).
+- Clés gardées chiffrées sur le serveur, jamais renvoyées à l'écran
+  (« •••• se termine par 4f2a »), saisies par le propriétaire.
+- Chaque modèle dit s'il reste chez vous ou à qui il envoie des
+  extraits ; la mention s'affiche là où l'on s'en sert.
+- Pour chaque personne : son modèle pour les questions, son modèle pour
+  les documents, ou « aucun ». Aucun modèle actif tant que rien n'est
+  configuré.
+- Un seul moteur partagé côté serveur : conversation en flux, appel
+  d'outils, images en entrée, et un faux fournisseur pour les tests.
+- Le moteur ne reçoit jamais un champ protégé (Secret, YubiKey) en
+  clair : seulement son aperçu.
 
-**Fini quand** — Une question de recoupement cite les trois bases
-concernées.
+**Fini quand** — Le propriétaire ajoute un fournisseur, une personne
+choisit un modèle, et une question de test reçoit une réponse en flux ;
+une clé n'est jamais relue à l'écran.
 
-**Origine** — `epics.md` Story 8.2
+**Hors périmètre** — Facturation, quotas par personne, choix
+automatique du modèle.
+
+### `intelligence/answer-questions` · doing
+
+Remplace `intelligence/answer-questions-locally` (le modèle se
+configure, voir `intelligence/configure-models`) et absorbe
+`intelligence/correlate-across-databases` (recouper les bases, c'est la
+même fonction). Remplace aussi la section « Vues » de la barre latérale.
+
+**Pourquoi** — Poser une question à ses propres données, en français,
+au lieu de construire une vue colonne par colonne.
+
+**Périmètre**
+- Une barre « Demander à Devotion » en haut de la barre latérale, aussi
+  au clavier ; la réponse s'affiche au fil de l'eau, avec des liens vers
+  les fiches et les bases citées.
+- Le modèle ne lit pas toute la base : il interroge le moteur de
+  recherche existant (toutes les bases, par date, montant, lieu, texte),
+  lit une fiche ou une base, avec strictement les droits de la personne
+  qui demande ; lecture seule, jamais un champ protégé.
+- La mention du modèle (« reste chez vous » / « envoie à … ») sous la
+  barre.
+- Une réponse utile s'épingle en widget de tableau de bord.
+- La section « Vues » disparaît ; une vue existante reste ouvrable et
+  peut devenir un widget. Les colonnes évidentes (une date est une date,
+  un montant en euros est un montant) se marquent seules pour que la
+  recherche les trouve.
+
+**Fini quand** — « Quelles factures sont en retard ? » rend une réponse
+avec des liens vers les bonnes fiches ; une personne sans droit sur une
+base n'en voit rien dans la réponse ; une question croisant trois bases
+les cite toutes les trois.
+
+**Hors périmètre** — Écrire ou modifier des données ; la dictée
+(`capture/dictate-entries`) ; le résumé du matin
+(`alerts/generate-daily-briefing`).
 
 ### `intelligence/automate-workflows` · todo · à spécifier
 
