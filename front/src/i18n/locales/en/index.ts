@@ -29,6 +29,7 @@ import linkedViews from './linkedViews.json'
 import debug from './debug.json'
 import protection from './protection.json'
 import assistant from './assistant.json'
+import documents from './documents.json'
 
 export default {
   common,
@@ -59,4 +60,5 @@ export default {
   debug,
   protection,
   assistant,
+  documents,
 }

@@ -192,6 +192,11 @@ export function describeEvent(entry: AuditEntry): string {
       }
       return local ? t('events.modelCalledQuestionsLocal', values) : t('events.modelCalledQuestions', values)
     }
+    // capture/photograph-documents
+    case 'document_read':
+      return d.autoCreated === true
+        ? t('events.documentReadFiled', { object: objectName(entry) })
+        : t('events.documentRead', { object: objectName(entry) })
     case 'permanently_deleted': {
       const n = Array.isArray(d.deletedIds) ? d.deletedIds.length : 1
       return t('events.permanentlyDeleted', { count: n })

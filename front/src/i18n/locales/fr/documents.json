@@ -1,0 +1,49 @@
+{
+  "entry": {
+    "add": "Ajouter un document",
+    "addAriaLabel": "Ajouter un document (photo ou PDF)"
+  },
+  "dialog": {
+    "title": "Ajouter un document",
+    "loadingModel": "Recherche de votre modèle pour les documents…",
+    "egress": "Lu par {{model}} · {{egress}}",
+    "noModel": "Aucun modèle n'est choisi pour lire les documents.",
+    "openSettings": "Choisir un modèle dans Réglages › Assistant",
+    "takePhoto": "Prendre une photo",
+    "chooseFile": "Choisir un fichier (image ou PDF)",
+    "dropHint": "Vous pouvez aussi déposer le fichier n'importe où dans l'application.",
+    "readyFile": "Envoyer « {{name}} » au modèle pour qu'il le lise ?",
+    "send": "Envoyer",
+    "cancel": "Annuler"
+  },
+  "progress": {
+    "sending": "Envoi du document…",
+    "reading": "Le modèle lit le document…"
+  },
+  "review": {
+    "heading": "Vérifier la fiche proposée",
+    "database": "Base",
+    "untitledDatabase": "Base sans titre",
+    "title": "Titre",
+    "toCheck": "à vérifier",
+    "noValue": "—",
+    "previewAlt": "Document envoyé",
+    "openDocument": "Ouvrir « {{name}} »",
+    "confirm": "Confirmer",
+    "ignore": "Ignorer"
+  },
+  "done": {
+    "created": "Fiche créée dans {{name}}",
+    "filedAlone": "Document classé seul dans {{name}}",
+    "open": "Ouvrir"
+  },
+  "autoCreate": {
+    "title": "Documents",
+    "label": "Créer seul quand tout est sûr",
+    "hint": "Un document lu sans aucun doute devient une fiche sans confirmation.",
+    "saveFailed": "Le réglage n'a pas pu être enregistré."
+  },
+  "errors": {
+    "generic": "Le document n'a pas pu être lu."
+  }
+}

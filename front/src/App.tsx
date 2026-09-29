@@ -48,6 +48,8 @@ import { rememberReadableBlocks } from '@/lib/readableBlocks'
 import { RouteFallback } from '@/components/RouteFallback'
 import { BackupStatusIndicator } from '@/features/backups/BackupStatusIndicator'
 import { DebugButton } from '@/features/debug/DebugButton'
+import { DocumentCaptureDialog } from '@/features/documents/DocumentCaptureDialog'
+import { openDocumentCapture } from '@/features/documents/captureStore'
 import { DebugReporter } from '@/features/debug/DebugReporter'
 import { LockIndicator } from '@/features/protection/LockIndicator'
 import { DeviceHome, DeviceRequestPrompt, DeviceWall, PairDeviceRoute } from '@/features/devices'
@@ -603,6 +605,10 @@ function Layout() {
     [closeDrawer, handleRenamePage],
   )
   // Home while already home does not change the path either.
+  const handleAddDocument = useCallback(() => {
+    closeDrawer()
+    openDocumentCapture()
+  }, [closeDrawer])
   const handleSidebarGoHome = useCallback(() => {
     closeDrawer()
     handleGoHome()
@@ -622,6 +628,7 @@ function Layout() {
         onCreateDatabase={handleCreateDatabase}
         onCreateDashboard={handleCreateDashboard}
         onCreateView={handleCreateView}
+        onAddDocument={handleAddDocument}
         onSelectPage={handleSidebarSelect}
         onMovePage={handleMovePage}
         onDeletePage={handleDeletePage}
@@ -688,11 +695,14 @@ function Layout() {
           onCreatePage={handleCreatePage}
           onCreateDatabase={handleCreateDatabase}
           onCreateDashboard={handleCreateDashboard}
+          onAddDocument={handleAddDocument}
         />
       )}
       {/* platform/report-ui-feedback — picker and report card, here so
           they outlive the phone drawer the Debug button sits in. */}
       <DebugReporter />
+      {/* capture/photograph-documents — "Add a document" and files dropped on the app. */}
+      <DocumentCaptureDialog />
       {/* access/enforce-encryption-tiers — shown only while protected
           fields are open on this device. */}
       <LockIndicator />

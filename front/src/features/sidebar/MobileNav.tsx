@@ -3,6 +3,7 @@ import { useLocation } from 'react-router'
 import {
   Database,
   FileText,
+  FileUp,
   Home,
   LayoutDashboard,
   PanelLeft,
@@ -41,6 +42,8 @@ interface MobileNavProps {
   onCreatePage: () => void
   onCreateDatabase: () => void
   onCreateDashboard: () => void
+  /** capture/photograph-documents — photo or PDF read into an entry. */
+  onAddDocument?: () => void
 }
 
 /**
@@ -65,8 +68,9 @@ export function MobileNav({
   onCreatePage,
   onCreateDatabase,
   onCreateDashboard,
+  onAddDocument,
 }: MobileNavProps) {
-  const { t } = useTranslation(['sidebar', 'common'])
+  const { t } = useTranslation(['sidebar', 'common', 'documents'])
   const { pathname } = useLocation()
   return (
     <>
@@ -94,6 +98,12 @@ export function MobileNav({
             <LayoutDashboard size={16} className="mr-2" />
             {t('common:create.dashboard')}
           </DropdownMenuItem>
+          {onAddDocument && (
+            <DropdownMenuItem onClick={onAddDocument}>
+              <FileUp size={16} className="mr-2" />
+              {t('documents:entry.add')}
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <nav

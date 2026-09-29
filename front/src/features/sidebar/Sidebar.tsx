@@ -10,6 +10,7 @@ import type { Block } from '@/lib/types'
 import {
   Database,
   FileText,
+  FileUp,
   CalendarDays,
   Home,
   LayoutDashboard,
@@ -41,6 +42,8 @@ interface SidebarProps {
   /** global-query/save-global-views — "+ New view"; the Views section
    *  and the menu item are shown only when provided. */
   onCreateView?: () => void
+  /** capture/photograph-documents — photo or PDF read into an entry. */
+  onAddDocument?: () => void
   /**
    * Called when the user picks a page or collection in the sidebar.
    * Receives the full `Block` so the parent can branch on `block.type`
@@ -89,6 +92,7 @@ export function Sidebar({
   onCreateDatabase,
   onCreateDashboard,
   onCreateView,
+  onAddDocument,
   onSelectPage,
   onMovePage,
   onDeletePage,
@@ -105,7 +109,7 @@ export function Sidebar({
   account,
   mobile = false,
 }: SidebarProps) {
-  const { t } = useTranslation(['sidebar', 'common'])
+  const { t } = useTranslation(['sidebar', 'common', 'documents'])
   const location = useLocation()
   const drawerOpen = mobile && !collapsed
   useEffect(() => {
@@ -237,6 +241,12 @@ export function Sidebar({
                 <LayoutDashboard size={14} className="mr-2" />
                 {t('common:create.dashboard')}
               </DropdownMenuItem>
+              {onAddDocument && (
+                <DropdownMenuItem onClick={onAddDocument} aria-label={t('documents:entry.addAriaLabel')}>
+                  <FileUp size={14} className="mr-2" />
+                  {t('documents:entry.add')}
+                </DropdownMenuItem>
+              )}
               {onCreateView && (
                 <DropdownMenuItem onClick={onCreateView} aria-label={t('create.viewAriaLabel')}>
                   <ListFilter size={14} className="mr-2" />

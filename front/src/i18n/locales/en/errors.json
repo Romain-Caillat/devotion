@@ -121,7 +121,12 @@
     "LLM_TIMEOUT": "The model did not answer in time.",
     "LLM_CANCELLED": "Answer stopped.",
     "LLM_KEY_UNREADABLE": "The stored key can no longer be read: the owner must enter it again.",
-    "LLM_VISION_UNSUPPORTED": "This model does not read images."
+    "LLM_VISION_UNSUPPORTED": "This model does not read images.",
+    "DOCUMENT_TYPE_UNSUPPORTED": "Only photos (JPEG, PNG, WebP, GIF) and PDFs can be read.",
+    "DOCUMENT_PDF_UNREADABLE": "This PDF could not be read.",
+    "DOCUMENT_PDF_NO_TEXT": "This PDF has no text (a scan?): send a photo of it instead.",
+    "DOCUMENT_NO_WRITABLE_DATABASE": "No database you can write to: create one first.",
+    "DOCUMENT_ANSWER_UNREADABLE": "The model proposed no entry. Try again or choose another model."
   },
   "save": {
     "failed": "Failed to save",

@@ -123,6 +123,8 @@
     "deviceRevoked": "revoked a device",
     "appPasswordCreated": "created the calendar app password",
     "appPasswordCreatedNamed": "created the calendar app password {{name}}",
-    "appPasswordRevoked": "revoked a calendar app password"
+    "appPasswordRevoked": "revoked a calendar app password",
+    "documentRead": "had a document read, proposed for {{object}}",
+    "documentReadFiled": "had a document read, filed on its own in {{object}}"
   }
 }
