@@ -12,6 +12,11 @@ pub enum WidgetType {
     Metrics,
     Calendar,
     Text,
+    /// intelligence/answer-questions — a question pinned from "Demander
+    /// à Devotion". Only the question is stored; each reader's screen
+    /// asks it with that reader's own rights (never a stored answer:
+    /// a dashboard is shared, the answer is not).
+    Question,
 }
 
 /// Story 3.3 — default geometry per widget kind. Each unit of `w` maps
@@ -29,6 +34,7 @@ pub const fn default_geometry(widget_type: WidgetType) -> (u8, u8) {
         WidgetType::List => (2, 3),
         WidgetType::Metrics => (1, 2),
         WidgetType::Calendar => (4, 4),
+        WidgetType::Question => (2, 3),
     }
 }
 
@@ -45,6 +51,7 @@ pub fn default_config_for(widget_type: WidgetType) -> serde_json::Value {
         WidgetType::Metrics => serde_json::json!({ "aggregate": "count", "property": null }),
         WidgetType::Calendar => serde_json::json!({ "dateProperty": null }),
         WidgetType::List => serde_json::json!({}),
+        WidgetType::Question => serde_json::json!({ "question": "" }),
     }
 }
 

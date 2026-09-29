@@ -506,6 +506,13 @@ pub(crate) fn validate_layout_value(layout: &serde_json::Value) -> Result<(), Ap
         validate_geometry_fields(entry.x, entry.y, entry.w, entry.h, i)?;
         // Tuple validation: Text → no source, others → required source.
         match (entry.widget_type, entry.data_source_id) {
+            (WidgetType::Question, Some(_)) => {
+                return Err(AppError::refused(
+                    "VALIDATION_ERROR_WIDGET_DATA_SOURCE_FORBIDDEN",
+                    format!("Layout entry {i}: a question widget has no dataSourceId"),
+                ));
+            }
+            (WidgetType::Question, None) => {}
             (WidgetType::Text, Some(_)) => {
                 return Err(AppError::ValidationError(format!(
                     "Layout entry has invalid type at index {i}: Text widget must not have a dataSourceId"
@@ -550,11 +557,13 @@ pub(crate) fn validate_layout_value(layout: &serde_json::Value) -> Result<(), Ap
                         WidgetType::List => "list",
                         WidgetType::Metrics => "metrics",
                         WidgetType::Calendar => "calendar",
+                        WidgetType::Question => "question",
                     }
                 ))
             })?
         };
         match entry.widget_type {
+            WidgetType::Question => crate::services::widget_service::check_question_config(cfg)?,
             WidgetType::Text => {
                 // Exact key set: { markdown }.
                 if cfg.len() != 1 || !cfg.contains_key("markdown") {
@@ -714,6 +723,39 @@ pub(crate) fn validate_geometry_fields(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_question_widget_holds_a_question_and_nothing_else() {
+        let entry = |extra: serde_json::Value| {
+            let mut e = serde_json::json!({
+                "id": uuid::Uuid::new_v4(), "type": "question", "x": 0, "y": 0, "w": 2, "h": 3,
+                "config": { "question": "Quelles factures sont en retard ?" }
+            });
+            for (k, v) in extra.as_object().unwrap() {
+                e[k] = v.clone();
+            }
+            serde_json::json!([e])
+        };
+        assert!(super::validate_layout_value(&entry(serde_json::json!({}))).is_ok());
+        let code = |extra| {
+            super::validate_layout_value(&entry(extra)).unwrap_err().as_refusal().unwrap().code
+        };
+        assert_eq!(
+            code(serde_json::json!({ "dataSourceId": uuid::Uuid::new_v4() })),
+            "VALIDATION_ERROR_WIDGET_DATA_SOURCE_FORBIDDEN"
+        );
+        for config in [
+            serde_json::json!({ "question": "  " }),
+            serde_json::json!({ "question": "x".repeat(2001) }),
+            serde_json::json!({ "question": "Q ?", "answer": "stored answers are refused" }),
+            serde_json::json!({}),
+        ] {
+            assert_eq!(
+                code(serde_json::json!({ "config": config })),
+                "VALIDATION_ERROR_WIDGET_CONFIG_QUESTION"
+            );
+        }
+    }
+
     use super::*;
     use chrono::Utc;
     use uuid::Uuid;
@@ -982,6 +1024,9 @@ mod tests {
                 WidgetType::List => "list",
                 WidgetType::Metrics => "metrics",
                 WidgetType::Calendar => "calendar",
+                // Not in the list: a question widget has no usable
+                // default (the question is required).
+                WidgetType::Question => "question",
             };
             let layout = serde_json::json!([{
                 "id": id,
