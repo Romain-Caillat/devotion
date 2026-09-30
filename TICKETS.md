@@ -22,16 +22,16 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 
 | Épic | Tickets | Ce que ça apporte |
 | --- | --- | --- |
-| `databases` | 2 | Corrections sur l’existant : imbrication, vues, calculs |
-| `editor` | 0 | Fiabilité de la saisie, historique, découverte |
-| `dashboards` | 0 | Le tableau de bord devient l'écran d'accueil |
-| `access` | 3 | Connexion sans mot de passe, foyer, niveaux de chiffrement |
-| `global-query` | 0 | Chercher et voir à travers toutes les bases |
+| `databases` | 1 | Une base affichée dans une autre page, avec ses propres filtres |
+| `editor` | 2 | Page intégrée modifiable sur place, boutons d'action |
+| `dashboards` | 0 | Terminé : le tableau de bord est l'écran d'accueil |
+| `access` | 4 | Connexion sans mot de passe, foyer, niveaux de chiffrement, menu du compte |
+| `global-query` | 0 | Terminé : chercher et voir à travers toutes les bases |
 | `calendar-server` | 2 | Devotion vu comme un serveur d'agenda et de contacts |
-| `capture` | 5 | Photo, voix, mail : la saisie sans saisie |
-| `intelligence` | 5 | Questions en langue naturelle et automatisations |
+| `capture` | 4 | Photo, voix, mail : la saisie sans saisie |
+| `intelligence` | 6 | Questions en langue naturelle et automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
-| `platform` | 5 | Installation (fin), langue, mobile (fin), hors-ligne |
+| `platform` | 8 | Installation (fin), hors-ligne, mobile (fin), menus, réglages, signalement |
 | `plugins` | 7 | Extension du produit par des modules métier |
 
 ---
