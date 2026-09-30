@@ -1294,7 +1294,7 @@ ouverture ponctuelle laisse une trace consultable.
 
 **Origine** — `epics.md` Story 8.5
 
-### `intelligence/work-in-my-space` · todo · à spécifier (problème noté, pas de solution choisie)
+### `intelligence/work-in-my-space` · todo · à spécifier (orientation choisie, sujet pas encore mûr)
 
 **Pourquoi** — Entretenir un outil de vie coûte trop de temps : saisir,
 ranger, catégoriser, restructurer, écrire, réfléchir. Exemple vécu :
@@ -1311,13 +1311,88 @@ aide à réfléchir, écrire et entretenir l'espace.
   journal.
 - Rester dans une plateforme possédée par l'utilisateur.
 
-**Pistes évoquées, non retenues** — Agent maison dans Devotion ;
-outil open source intégré ; Devotion exposé en MCP à un agent
-extérieur (sans interface native). Absorbera sans doute
-`intelligence/automate-workflows` et `intelligence/validate-by-risk`.
+**Orientation (discussion du 2026-09-30, à reprendre)** — Rien n'est
+figé : le propriétaire reviendra avec d'autres questions et pistes.
+Ce qui suit est l'état de la réflexion, pas une spécification.
 
-**Quand** — Après un premier usage réel des questions et des documents
-avec un vrai modèle.
+- **Agent natif, mais l'agent n'est pas la pièce centrale.** La pièce
+  centrale est une couche d'actions : les opérations typées de
+  l'interface, chacune avec un niveau de risque, un aperçu à blanc et
+  une annulation. L'agent n'en est qu'un client, comme l'interface,
+  les automatisations et, plus tard, un accès MCP. Absorbera sans doute
+  `intelligence/automate-workflows`, `intelligence/validate-by-risk` et
+  `intelligence/propose-workflows`.
+- **L'agent propose un lot de modifications**, affiché en avant/après ;
+  il n'applique seul que le réversible sans risque, toujours annulable
+  et au journal. Argent, envoi vers l'extérieur, suppression : accord
+  à chaque fois.
+- **L'agent principal n'a ni réseau ni outil d'envoi.** Tout échange
+  avec l'extérieur passe par des sous-agents spécialisés :
+  - *lecteurs en quarantaine* (un par type de source) : aucun outil,
+    sortie dans un format fixe vérifiée par le code ;
+  - *émetteurs* : déterministes de préférence, destination dans une
+    liste autorisée, contenu exact validé par la personne.
+  Beaucoup d'échanges n'ont besoin d'aucun modèle (banque, CalDAV,
+  CardDAV : du code).
+- **CaMeL dès le départ.** Le principal écrit son plan, le code
+  l'exécute ; le texte libre d'origine extérieure ne lui est jamais
+  montré, il le manipule par référence (« libellé n°3 »). Proposé, pas
+  encore validé : laisser visibles les valeurs typées (nombres, dates,
+  montants, catégories d'une liste fermée, comptes), qui ne peuvent
+  pas porter d'instruction, pour que le plan s'adapte aux données.
+- **La frontière est l'origine du contenu, pas le réseau.** Un mail
+  capturé hier et rangé dans une fiche reste du contenu extérieur. La
+  provenance devient une propriété générale des données stockées (utile
+  aussi à l'audit) ; le principal ne lit un champ d'origine extérieure
+  que par le même filtre. Les outils des questions actuelles lisent
+  les valeurs brutes : à revoir.
+- **Premier cas : la photo de document** (le carnet de dépenses), en
+  partant de `capture/photograph-documents`. Le mail entrant ensuite.
+
+**Rapidité et qualité (points ouverts)**
+- Capture asynchrone : la photo part, le lot attend plus tard. En
+  conversation, un modèle local sera lent (ordre de grandeur : des
+  dizaines de secondes par page, à mesurer). Extractions parallélisées.
+- CaMeL rend le principal en partie aveugle : baisse de réussite
+  attendue sur les tâches qui dépendent des données.
+- Montants manuscrits mal lus : parade par le code (total recalculé
+  contre celui du carnet, dates cohérentes, doublons, plus tard
+  rapprochement bancaire), pas par le modèle.
+- Le principal aura peut-être besoin d'un modèle plus capable que les
+  lecteurs : un modèle par rôle.
+- **Banc d'essai avant de construire** : 15 à 20 vraies pages de
+  carnet avec la sortie attendue, passées à chaque configuration de
+  modèle. Tient lieu de premier essai avec un vrai modèle.
+
+**Éviter la validation automatique (points ouverts)** — Trop de
+relecture fait valider sans lire. Demander moins, et mieux :
+- La sécurité ne repose pas sur la relecture : annulation, historique,
+  contrôles du code et rapprochement sont les vraies barrières.
+- Revoir les exceptions, pas les lots (« 21 appliquées, 2 à
+  vérifier ») ; « sûr » est décidé par les contrôles du code, jamais
+  par le modèle.
+- Une question plutôt qu'un bouton (« 12 € ou 72 € ? »), avec le
+  morceau de photo à côté.
+- Pas de « tout valider » sur ce qui est risqué ; une friction rare
+  pour qu'elle garde son sens.
+- Confiance gagnée par catégorie d'action : des semaines sans
+  correction → proposer l'automatique ; une erreur → retour en revue.
+- Mesurer : temps avant validation, taux de correction.
+
+**Questions en suspens**
+- Valeurs typées visibles par le principal, ou CaMeL strict ?
+- Sur quel matériel tournera le modèle local, et local ou distant au
+  quotidien ?
+- Forme : panneau de conversation, aide dans la page, ou les deux ?
+- Le foyer : d'autres personnes dès le départ ? (écarts 3 et 23 de
+  `docs/permission-gaps.md` toujours ouverts)
+
+**Écartés** — Outil agent open source intégré (ni nos permissions ni
+notre interface) ; MCP comme cœur (sans interface native, les données
+sortent), gardé comme porte secondaire sur la couche d'actions.
+
+**Quand** — Après le banc d'essai, et après un premier usage réel des
+questions et des documents avec un vrai modèle.
 
 ---
 
