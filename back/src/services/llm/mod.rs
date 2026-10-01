@@ -16,7 +16,8 @@
 //!   `types::ChatEvent`s.
 //! - Providers are configured by the owner (`providers`); each person
 //!   chooses a model per `Purpose`. No choice = no model.
-//! - Keys are sealed at rest (`secret`), opened only to make a call.
+//! - Keys are sealed at rest (`services::sealing`), opened only to make
+//!   a call.
 //! - Block data goes into a prompt only through `redact` (protected
 //!   values as their preview); permission filtering stays the caller's.
 //! - Each call is journaled (`model_called`: who, model, egress; never
@@ -32,7 +33,6 @@ pub mod http;
 pub mod openai;
 pub mod providers;
 pub mod redact;
-pub mod secret;
 pub mod sse;
 pub mod types;
 
@@ -49,7 +49,7 @@ use uuid::Uuid;
 
 use crate::error::AppError;
 use crate::services::audit_service::{self, Actor, AuditEvent};
-pub use secret::SecretKey;
+use crate::services::sealing::{SealPurpose, SealingKey};
 use types::{ChatEvent, ChatRequest, EventStream, LlmError, LlmErrorCode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -201,7 +201,7 @@ pub struct ResolvedModel {
 #[derive(Clone)]
 pub struct LlmEngine {
     connector: Arc<dyn Connector>,
-    secret: Option<SecretKey>,
+    secret: Option<SealingKey>,
     limits: Limits,
 }
 
@@ -211,7 +211,7 @@ impl LlmEngine {
     pub fn new(connector: Arc<dyn Connector>, hmac_key: Option<&[u8]>, limits: Limits) -> Self {
         Self {
             connector,
-            secret: hmac_key.map(SecretKey::derive),
+            secret: hmac_key.map(|k| SealingKey::derive(k, SealPurpose::LlmProviderKey)),
             limits,
         }
     }
@@ -236,7 +236,7 @@ impl LlmEngine {
         self
     }
 
-    pub fn secret(&self) -> Option<&SecretKey> {
+    pub fn secret(&self) -> Option<&SealingKey> {
         self.secret.as_ref()
     }
 

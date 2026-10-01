@@ -4,7 +4,8 @@
 //! failed attempts), permission grants / revokes, household membership
 //! changes, share links created / revoked / opened, data exports,
 //! permanent deletes, backup restores, copies of the protection keys
-//! added or removed, and the journal's own purges.
+//! added or removed, mailboxes connected or removed, and the journal's
+//! own purges.
 //!
 //! Recording is **best-effort and after the fact**: it runs once the
 //! action has succeeded, and a failed insert is logged at error level
@@ -98,10 +99,15 @@ pub enum AuditEvent {
     /// (to ordinary, or YubiKey to Secret): which column, from and to
     /// which level, the passkey that confirmed it. Never a value.
     ColumnProtectionLowered,
+    /// capture/sync-mailboxes — a person connected a mailbox, or removed
+    /// one (and its copied mails): who and the mailbox address, never
+    /// the password.
+    MailboxAdded,
+    MailboxRemoved,
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 40] = [
+    pub const ALL: [AuditEvent; 42] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -142,6 +148,8 @@ impl AuditEvent {
         Self::KeyCopyRemoved,
         Self::RecoveryCardReplaced,
         Self::ColumnProtectionLowered,
+        Self::MailboxAdded,
+        Self::MailboxRemoved,
     ];
 
     pub fn as_wire_str(self) -> &'static str {
@@ -186,6 +194,8 @@ impl AuditEvent {
             Self::KeyCopyRemoved => "key_copy_removed",
             Self::RecoveryCardReplaced => "recovery_card_replaced",
             Self::ColumnProtectionLowered => "column_protection_lowered",
+            Self::MailboxAdded => "mailbox_added",
+            Self::MailboxRemoved => "mailbox_removed",
         }
     }
 
@@ -223,7 +233,9 @@ impl AuditEvent {
             | Self::ModelCalled
             | Self::QuestionAsked
             | Self::DocumentRead
-            | Self::ColumnProtectionLowered => "data",
+            | Self::ColumnProtectionLowered
+            | Self::MailboxAdded
+            | Self::MailboxRemoved => "data",
             Self::BackupRestored | Self::AuditPurged => "system",
             Self::DeviceRegistered
             | Self::DevicePaired

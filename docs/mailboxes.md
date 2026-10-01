@@ -1,0 +1,190 @@
+# Mailboxes
+
+`capture/sync-mailboxes` — each person connects their own mailboxes;
+the server keeps a read-only copy of the inbox and the sent folder, so
+mails live in Devotion next to the rest, kept up to date without a
+gesture.
+
+## What the person sees
+
+Settings › Mails: add a mailbox (address; the server is guessed for
+Gmail, iCloud, Fastmail and OVH, typed otherwise), test the connection,
+remove it. Each mailbox shows its mail count, the time of the last copy
+and, when the last copy failed, why (password refused, server
+unreachable…, never the password). *Synchronise* copies now.
+
+The Mails screen lists recent mails (inbox and sent, per mailbox) and
+opens one as plain text: no HTML layout, no remote image (they serve to
+track the opening). Attachments are listed by name, size and type only.
+
+## Connection
+
+IMAP with an **app password** (Gmail, iCloud, Fastmail and OVH all
+issue one). Microsoft mailboxes need Microsoft's own sign-in, not an app
+password: not supported. Free mailboxes are not guessed (not connected
+by the owner).
+
+| Provider | Server (port 993) | Guessed from |
+|---|---|---|
+| Gmail | `imap.gmail.com` | `gmail.com`, `googlemail.com`, or a domain whose mail goes to Google (MX `*.google.com`) |
+| iCloud | `imap.mail.me.com` | `icloud.com`, `me.com`, `mac.com`, or MX `*.mail.icloud.com` |
+| Fastmail | `imap.fastmail.com` | `fastmail.com`, `fastmail.fm`, or MX `*.messagingengine.com` |
+| OVH (MX Plan) | `imap.mail.ovh.net` | MX `*.mail.ovh.net` |
+
+The MX lookup has a 4 s budget; without an answer the server is typed.
+
+## Read-only, strictly
+
+`services/mail/imap.rs` is the only IMAP code, and its session can send
+LOGIN, LIST, EXAMINE, UID SEARCH, UID FETCH and LOGOUT, nothing else:
+
+- folders are opened with **EXAMINE**, never SELECT: the server itself
+  refuses any change in that state;
+- every fetch reads with `BODY.PEEK[…]`, `RFC822.SIZE`, `INTERNALDATE`
+  or `BODYSTRUCTURE`: nothing is marked read;
+- STORE, EXPUNGE, MOVE, COPY, APPEND, DELETE are not reachable. The
+  fake mailbox of the tests records every command, and the tests assert
+  that none of those (nor a body fetch without PEEK) was ever sent.
+
+## What is copied
+
+- **First copy**: inbox and sent folder, the messages received in the
+  last twelve months (`UID SEARCH SINCE`), by batches of 25, in
+  ascending UID order. Each stored batch moves the folder's mark
+  (`mailbox_folders.last_uid`) in the same transaction, so an
+  interrupted copy resumes after the last stored message.
+- **Then**: only UIDs above the mark. One message is never stored twice
+  (unique on mailbox, folder, UIDVALIDITY, UID).
+- **UIDVALIDITY changed** (the server renumbered the folder) or another
+  sent folder: the folder's copied mails are deleted and it is copied
+  again, in one transaction.
+- **Sent folder**: the one the server marks `\Sent` (RFC 6154), else a
+  usual name (`Sent`, `Sent Messages`, `Sent Items`, `[Gmail]/Messages
+  envoyés`, `INBOX.Sent`, `Envoyés`…; names are decoded from modified
+  UTF-7).
+- **Bodies**: a message up to 256 KB is fetched whole; a larger one gives
+  its header, its MIME structure and the first 256 KB of its text part
+  only. Attachments are never downloaded.
+- **Kept**: sender, recipients, cc, subject, date, Message-ID, a
+  200-character snippet, the text (the `text/plain` part, else the HTML
+  reduced to text; character sets decoded; 100 000 characters at most,
+  `text_truncated` beyond), and for each attachment its name, size and
+  type. No HTML is stored for display.
+
+Order: newest first by arrival date (the Date header when it is no more
+than a day past the arrival), the UID in the microseconds so two mails
+of one second keep distinct paging keys (`next_before`).
+
+## Schedule
+
+The scheduler wakes every minute, and at once when a mailbox is added.
+A mailbox is copied every 5 minutes (`DEVOTION_MAILBOXES_REFRESH_MINUTES`,
+at least 2), three mailboxes at a time, one copy at a time per mailbox
+(a claim on the row, taken over after 15 minutes if a copy died, and
+released when the server starts: it is a single process). A copy asked
+from the screen runs in its own task, so closing the page does not cut
+it between its claim and its outcome. A
+scheduled copy has 4 minutes, *Synchronise* 25 seconds; what is left
+resumes at the next tick. After a refused password the next attempt
+waits an hour (providers lock accounts that keep failing).
+
+## Who sees what
+
+Storage is apart from the blocks (migration `047_mailboxes.sql`): a
+database is shared, a mailbox never is.
+
+- Routes `/api/mailboxes*` and `/api/mails*` are private, hidden from
+  restricted devices (`device_route` → 404) and user-only (share-link
+  guests get 401).
+- A mailbox and its mails are read by the person who connected it only;
+  another person's mailbox or mail answers 404, like an unknown one.
+- Removing a mailbox deletes it, its folders' marks and every copied
+  mail (cascade). The real mailbox is not touched. Removing a household
+  member removes their mailboxes the same way.
+- The journal records `mailbox_added` / `mailbox_removed` (who, the
+  address; `docs/audit-log.md`).
+
+## The password
+
+- Sent in a request body only, never in an address (request lines reach
+  the trace log). The mailbox address never goes in a query string
+  either.
+- Sealed with AES-256-GCM under a key derived (HKDF) from
+  `DEVOTION_TOKEN_HMAC_KEY` with its own info string
+  (`services/sealing.rs`, `SealPurpose::MailboxPassword`), the mailbox id
+  as associated data. Without a configured HMAC key no mailbox can be
+  added. Backups carry the HMAC key, so a restore opens the passwords
+  again; under another key the copy fails and the mailbox must be added
+  again.
+- Never in a response, an error, the journal, a `Debug` output or a log
+  line. async-imap traces every command it sends, LOGIN and its password
+  included: the server's log subscriber silences `async_imap` and
+  `imap_proto` below WARN whatever `RUST_LOG` says
+  (`mail::quiet_imap_logs`). A test captures every log line at TRACE and
+  searches it for the password.
+- Errors are stored and returned as codes only (`auth_failed`,
+  `unreachable`, `timeout`, `tls`, `private_address`, `protocol`,
+  `too_many_mailboxes`, `invalid_address`, `other`), never the server's
+  text.
+
+## The address guard
+
+`services/mail/net.rs`, the only way to reach a mail server:
+
+- the host is resolved once and every address must be public (no
+  loopback, private, link-local, CGNAT, unique-local…), unless
+  `DEVOTION_MAILBOXES_ALLOW_PRIVATE=true`;
+- the connection goes to one of those checked addresses (no second
+  resolution, no DNS rebinding);
+- TLS from the first byte (implicit TLS, port 993 style), never
+  STARTTLS or clear text; the host name is the SNI and the name the
+  certificate must carry; roots are the Mozilla bundle.
+
+## Settings
+
+| Variable | Default | Effect |
+|---|---|---|
+| `DEVOTION_MAILBOXES_ALLOW_PRIVATE` | unset | `true`: mail servers on the local network or loopback are allowed |
+| `DEVOTION_MAILBOXES_DEV_CA_FILE` | unset | a PEM authority trusted **only** for a loopback server and only with the previous setting (the development fake mailbox); read at start |
+| `DEVOTION_MAILBOXES_REFRESH_MINUTES` | 5 | minutes between two copies of a mailbox (at least 2) |
+
+Nothing turns the certificate check off. The development authority is
+added to the trusted roots, and only when the address connected to is
+a loopback one, so it can never vouch for a real mail server.
+
+## The fake mailbox (development)
+
+```bash
+cargo run -p devotion_back --example fake_mailbox -- --port 1993 --drip 60
+```
+
+It serves, over TLS on 127.0.0.1, an inbox and a sent folder with demo
+mails (an invoice and a bank statement with PDF attachments, the larger
+over 256 KB, an HTML newsletter with a tracking pixel, an ISO-8859-1
+mail, a mail too old for the first copy), and with `--drip <seconds>` a
+new inbox mail at that interval. Its authority is kept in `--dir`
+(default: `<system temp>/devotion-fake-mailbox/`), so a restart of the
+fake keeps it. It prints what to type and the two settings for the
+backend:
+
+```bash
+DEVOTION_MAILBOXES_ALLOW_PRIVATE=true
+DEVOTION_MAILBOXES_DEV_CA_FILE=<dir>/fake-mailbox-ca.pem
+```
+
+Then Settings › Mails: address `demo@devotion.test`, server `127.0.0.1`
+(or `localhost`), port `1993`, user `demo@devotion.test`, password
+`devotion-demo-password` (a value of this fake only).
+
+The tests use the same server in memory (`services::mail::fake`,
+feature `fake-imap`, enabled only by the crate's self dev-dependency;
+`cargo tree -e normal` never shows `rcgen`).
+
+## Limits
+
+10 mailboxes per person; pages of 100 mails at most (50 by default).
+Mails are not in the global search, the semantic index, the export or
+the offline cache, and the assistant does not read them yet.
+
+🔴 Not measured: a real mailbox (the owner types his own app password),
+and the production server reaching mail servers on port 993.

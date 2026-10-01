@@ -124,3 +124,15 @@ describe('key copies in the journal, in English (access/enforce-encryption-tiers
     expect(describeEvent(entry('passkey_removed', { name: 'Old phone' }))).toBe('removed the passkey “Old phone”')
   })
 })
+
+describe('mailboxes in the journal (capture/sync-mailboxes)', () => {
+  it('names the mailbox address, and still reads without one', () => {
+    expect(describeEvent(entry('mailbox_added', { address: 'lina@example.test' }))).toBe(
+      'connected the mailbox lina@example.test',
+    )
+    expect(describeEvent(entry('mailbox_removed', { address: 'lina@example.test' }))).toBe(
+      'removed the mailbox lina@example.test and its copied mails',
+    )
+    expect(describeEvent(entry('mailbox_removed', {}))).toBe('removed a mailbox and its copied mails')
+  })
+})

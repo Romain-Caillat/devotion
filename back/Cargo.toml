@@ -55,15 +55,31 @@ aes-gcm = "0.10"
 hkdf = "0.12"
 # capture/photograph-documents — text of a PDF sent to the documents model (pure Rust).
 pdf-extract = "0.12"
+# capture/sync-mailboxes — read-only IMAP over implicit TLS (ring only,
+# like the rest of the rustls stack), MIME parsing, MX lookup for the
+# server guess.
+async-imap = { version = "0.11", default-features = false, features = ["runtime-tokio"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+webpki-roots = "1"
+rustls-pemfile = "2"
+mail-parser = { version = "0.11", features = ["full_encoding"] }
+hickory-resolver = { version = "0.25", default-features = false, features = ["system-config", "tokio"] }
+# Only for the `fake-imap` feature (the test mailbox's certificate).
+rcgen = { version = "0.14", optional = true, default-features = false, features = ["crypto", "pem", "ring"] }
 
 [features]
 # intelligence/configure-models — the scripted `FakeProvider` of
 # `services::llm::fake`. Only the test build turns it on (the
 # self dev-dependency below); a release build never contains it.
 fake-llm = []
+# capture/sync-mailboxes — the in-memory IMAP server of
+# `services::mail::fake` (tests and the `fake_mailbox` example only;
+# enabled by the self dev-dependency below, never in a release build).
+fake-imap = ["dep:rcgen"]
 
 [dev-dependencies]
-devotion_back = { path = ".", features = ["fake-llm"] }
+devotion_back = { path = ".", features = ["fake-llm", "fake-imap"] }
 tower = { version = "0.5", features = ["util"] }
 webauthn-authenticator-rs = { version = "0.5", features = ["softpasskey"] }
 

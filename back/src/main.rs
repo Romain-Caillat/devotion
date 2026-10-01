@@ -19,11 +19,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Logs go to stderr: stdout belongs to the one-shot commands below,
     // whose output is meant to be piped (`debug-reports | jq`). Colours
     // only on a terminal, never in `docker logs` or a pipe.
+    // capture/sync-mailboxes — whatever RUST_LOG says, the IMAP client's
+    // own trace (every command it sends, LOGIN and its password
+    // included) never reaches the log.
     use std::io::IsTerminal;
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .with_writer(std::io::stderr)
-        .with_ansi(std::io::stderr().is_terminal())
+    use tracing_subscriber::prelude::*;
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(std::io::stderr)
+                .with_ansi(std::io::stderr().is_terminal())
+                .with_filter(
+                    EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+                )
+                .with_filter(services::mail::quiet_imap_logs()),
+        )
         .init();
 
     let config = config::Config::from_env()?;
@@ -151,6 +161,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         pool.clone(),
         external_calendar_config.clone(),
     );
+
+    // capture/sync-mailboxes — mailbox copies every few minutes. App
+    // passwords are sealed under the configured HMAC key only.
+    let mail_config = services::mail::MailConfig::from_env(
+        services::auth::configured_hmac_key(&config).ok().as_deref(),
+    );
+    if mail_config.sealing.is_none() {
+        tracing::warn!("DEVOTION_TOKEN_HMAC_KEY is not set: no mailbox can be connected");
+    }
+    services::mail::spawn_scheduler(pool.clone(), mail_config.clone());
 
     // Spawn PostgreSQL LISTEN background task and get the broadcast sender
     let event_sender = events::spawn_block_change_listener(pool.clone());
@@ -791,6 +811,35 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/external-calendars/{id}/refresh",
             post(api::rest::external_calendars::refresh),
         )
+        // capture/sync-mailboxes — a person's mailboxes, copied
+        // read-only (private, user-only, owner only; hidden from
+        // restricted devices).
+        .route(
+            "/api/mailboxes",
+            get(api::rest::mailboxes::list)
+                .post(api::rest::mailboxes::create)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/mailboxes/guess",
+            post(api::rest::mailboxes::guess)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/mailboxes/test",
+            post(api::rest::mailboxes::test)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/mailboxes/{id}",
+            axum::routing::delete(api::rest::mailboxes::delete),
+        )
+        .route(
+            "/api/mailboxes/{id}/sync",
+            post(api::rest::mailboxes::sync),
+        )
+        .route("/api/mails", get(api::rest::mailboxes::list_mails))
+        .route("/api/mails/{id}", get(api::rest::mailboxes::get_mail))
         .with_state(pool)
         .merge(collab_router)
         .layer(axum::Extension(schema))
@@ -808,6 +857,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::Extension(passkey_state))
         .layer(axum::Extension(backup_config))
         .layer(axum::Extension(external_calendar_config))
+        .layer(axum::Extension(mail_config))
         .layer(axum::Extension(
             services::debug_report_service::DebugReportsConfig::from_env(),
         ))

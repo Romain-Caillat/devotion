@@ -1,0 +1,369 @@
+//! What is kept of a message: who, to whom, subject, date, its text and
+//! the names of its attachments.
+//!
+//! - The text is the `text/plain` part, or else the HTML part reduced to
+//!   text (no markup, no image, no remote content is ever stored for
+//!   display). Character sets are decoded (mail-parser, full encodings).
+//! - The text is capped (`text_truncated`); attachments are listed by
+//!   name, size and type only, their content is never read.
+//! - Every string is cleared of NUL characters (PostgreSQL text refuses
+//!   them: one such mail would otherwise block its folder for good) and
+//!   capped in length.
+
+use chrono::{DateTime, TimeZone, Utc};
+use mail_parser::{Address, MessageParser, MimeHeaders};
+use serde_json::{Value, json};
+
+use super::imap::Part;
+use crate::db::mailboxes::NewMail;
+
+/// Characters of text kept per mail.
+pub(crate) const MAX_TEXT_CHARS: usize = 100_000;
+const SNIPPET_CHARS: usize = 200;
+const MAX_SUBJECT_CHARS: usize = 998;
+const MAX_NAME_CHARS: usize = 300;
+const MAX_ADDRESS_CHARS: usize = 320;
+const MAX_RECIPIENTS: usize = 200;
+const MAX_ATTACHMENTS: usize = 100;
+
+fn clean(s: &str, max_chars: usize) -> String {
+    s.chars().filter(|c| *c != '\0').take(max_chars).collect()
+}
+
+fn clean_opt(s: Option<&str>, max_chars: usize) -> Option<String> {
+    s.map(|s| clean(s.trim(), max_chars)).filter(|s| !s.is_empty())
+}
+
+fn people(addr: Option<&Address<'_>>) -> Vec<(Option<String>, String)> {
+    let Some(addr) = addr else {
+        return Vec::new();
+    };
+    addr.iter()
+        .filter_map(|a| {
+            let address = clean_opt(a.address(), MAX_ADDRESS_CHARS)?;
+            Some((clean_opt(a.name(), MAX_NAME_CHARS), address))
+        })
+        .take(MAX_RECIPIENTS)
+        .collect()
+}
+
+fn people_json(list: &[(Option<String>, String)]) -> Value {
+    Value::Array(
+        list.iter()
+            .map(|(name, address)| json!({ "name": name, "address": address }))
+            .collect(),
+    )
+}
+
+/// Normalised text and whether it was cut.
+fn finish_text(text: &str) -> (String, bool) {
+    let text = text.replace("\r\n", "\n").replace('\0', "");
+    let text = text.trim();
+    let mut out = String::with_capacity(text.len().min(MAX_TEXT_CHARS * 4));
+    let mut truncated = false;
+    for (i, c) in text.chars().enumerate() {
+        if i == MAX_TEXT_CHARS {
+            truncated = true;
+            break;
+        }
+        out.push(c);
+    }
+    (out, truncated)
+}
+
+fn snippet(text: &str) -> String {
+    let mut out = String::new();
+    for word in text.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+        if out.chars().count() >= SNIPPET_CHARS {
+            break;
+        }
+    }
+    out.chars().take(SNIPPET_CHARS).collect()
+}
+
+/// The Date header as a UTC instant.
+fn header_date(msg: &mail_parser::Message<'_>) -> Option<DateTime<Utc>> {
+    let d = msg.date()?;
+    Utc.timestamp_opt(d.to_timestamp(), 0).single()
+}
+
+/// The newest-first key: the Date header unless it is more than a day
+/// past the arrival (a wrong clock, a spam trick), else the arrival
+/// date. The UID goes in the microseconds so that two mails of one
+/// second still have distinct keys for paging.
+fn sort_key(
+    header: Option<DateTime<Utc>>,
+    internal: Option<DateTime<Utc>>,
+    uid: u32,
+) -> DateTime<Utc> {
+    let base = match (header, internal) {
+        (Some(h), Some(i)) if h <= i + chrono::Duration::days(1) => h,
+        (_, Some(i)) => i,
+        (Some(h), None) => h,
+        (None, None) => Utc::now(),
+    };
+    let second = Utc
+        .timestamp_opt(base.timestamp(), 0)
+        .single()
+        .unwrap_or(base);
+    second + chrono::Duration::microseconds(i64::from(uid % 1_000_000))
+}
+
+struct Attachment {
+    name: Option<String>,
+    size: Option<i64>,
+    mime: Option<String>,
+}
+
+fn attachments_json(list: &[Attachment]) -> Value {
+    Value::Array(
+        list.iter()
+            .take(MAX_ATTACHMENTS)
+            .map(|a| json!({ "name": a.name, "size": a.size, "mime": a.mime }))
+            .collect(),
+    )
+}
+
+fn assemble(
+    msg: Option<&mail_parser::Message<'_>>,
+    uid: u32,
+    internal: Option<DateTime<Utc>>,
+    text: &str,
+    attachments: &[Attachment],
+) -> NewMail {
+    let from = people(msg.and_then(|m| m.from()));
+    let (from_name, from_address) = match from.into_iter().next() {
+        Some((name, address)) => (name, Some(address)),
+        None => (None, None),
+    };
+    let header = msg.and_then(header_date);
+    let (body_text, text_truncated) = finish_text(text);
+    NewMail {
+        uid: i64::from(uid),
+        message_id: clean_opt(msg.and_then(|m| m.message_id()), MAX_SUBJECT_CHARS),
+        from_name,
+        from_address,
+        to: people_json(&people(msg.and_then(|m| m.to()))),
+        cc: people_json(&people(msg.and_then(|m| m.cc()))),
+        subject: clean_opt(msg.and_then(|m| m.subject()), MAX_SUBJECT_CHARS),
+        sent_at: header.or(internal),
+        sort_at: sort_key(header, internal, uid),
+        snippet: snippet(&body_text),
+        body_text,
+        text_truncated,
+        attachments: attachments_json(attachments),
+    }
+}
+
+/// A whole message (small enough to have been fetched at once).
+pub(crate) fn from_full(raw: &[u8], uid: u32, internal: Option<DateTime<Utc>>) -> NewMail {
+    let parser = MessageParser::default();
+    let Some(msg) = parser.parse(raw) else {
+        return assemble(None, uid, internal, "", &[]);
+    };
+    let text = msg.body_text(0).map(|t| t.into_owned()).unwrap_or_default();
+    let attachments: Vec<Attachment> = msg
+        .attachments()
+        .filter(|p| {
+            p.attachment_name().is_some()
+                || p
+                    .content_disposition()
+                    .is_some_and(|d| d.c_type.eq_ignore_ascii_case("attachment"))
+        })
+        .map(|p| Attachment {
+            name: clean_opt(p.attachment_name(), MAX_NAME_CHARS),
+            size: Some(p.len() as i64),
+            mime: p.content_type().map(|ct| {
+                clean(
+                    &match ct.subtype() {
+                        Some(sub) => format!("{}/{}", ct.ctype(), sub),
+                        None => ct.ctype().to_string(),
+                    }
+                    .to_ascii_lowercase(),
+                    MAX_NAME_CHARS,
+                )
+            }),
+        })
+        .collect();
+    assemble(Some(&msg), uid, internal, &text, &attachments)
+}
+
+/// The text part to read from a BODYSTRUCTURE: the first plain text
+/// that is not an attachment, else the first such HTML.
+pub(crate) fn text_part(parts: &[Part]) -> Option<&Part> {
+    let body = |mime: &str| {
+        parts
+            .iter()
+            .find(|p| p.mime == mime && !p.attachment && p.name.is_none())
+    };
+    body("text/plain").or_else(|| body("text/html"))
+}
+
+/// A large message: its header, the start of its text part (still
+/// transfer-encoded) and its MIME tree.
+pub(crate) fn from_parts(
+    header: &[u8],
+    text: Option<(&Part, &[u8])>,
+    parts: &[Part],
+    uid: u32,
+    internal: Option<DateTime<Utc>>,
+) -> NewMail {
+    let parser = MessageParser::default();
+    let msg = parser.parse_headers(header);
+    let decoded = text.map(|(part, bytes)| decode_part(part, bytes)).unwrap_or_default();
+    let attachments: Vec<Attachment> = parts
+        .iter()
+        .filter(|p| p.attachment || p.name.is_some())
+        .map(|p| Attachment {
+            name: clean_opt(p.name.as_deref(), MAX_NAME_CHARS),
+            size: Some(i64::from(p.size)),
+            mime: Some(clean(&p.mime, MAX_NAME_CHARS)),
+        })
+        .collect();
+    assemble(msg.as_ref(), uid, internal, &decoded, &attachments)
+}
+
+/// Decode one part's bytes by wrapping them in a minimal MIME entity,
+/// so mail-parser applies its transfer and charset decoders (and its
+/// HTML-to-text reduction).
+fn decode_part(part: &Part, bytes: &[u8]) -> String {
+    let charset = part
+        .charset
+        .as_deref()
+        .filter(|c| c.chars().all(|ch| ch.is_ascii_alphanumeric() || "-_.:".contains(ch)))
+        .unwrap_or("us-ascii");
+    let encoding = if part
+        .encoding
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
+    {
+        part.encoding.as_str()
+    } else {
+        "8bit"
+    };
+    let mime = if part.mime == "text/html" {
+        "text/html"
+    } else {
+        "text/plain"
+    };
+    let mut entity = format!(
+        "Content-Type: {mime}; charset=\"{charset}\"\r\nContent-Transfer-Encoding: {encoding}\r\n\r\n"
+    )
+    .into_bytes();
+    entity.extend_from_slice(bytes);
+    MessageParser::default()
+        .parse(&entity)
+        .and_then(|m| m.body_text(0).map(|t| t.into_owned()))
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_text_mail_keeps_people_subject_and_text() {
+        let raw = b"From: \"Alice Martin\" <alice@example.org>\r\n\
+To: Bob <bob@example.org>, carol@example.org\r\n\
+Cc: dave@example.org\r\n\
+Subject: =?UTF-8?Q?Facture_d=C3=A9cembre?=\r\n\
+Date: Tue, 01 Sep 2026 10:00:00 +0200\r\n\
+Message-ID: <abc@example.org>\r\n\
+Content-Type: text/plain; charset=iso-8859-1\r\n\
+Content-Transfer-Encoding: quoted-printable\r\n\r\n\
+Voici la facture de d=E9cembre.\r\n";
+        let m = from_full(raw, 7, None);
+        assert_eq!(m.from_name.as_deref(), Some("Alice Martin"));
+        assert_eq!(m.from_address.as_deref(), Some("alice@example.org"));
+        assert_eq!(m.subject.as_deref(), Some("Facture décembre"));
+        assert_eq!(m.body_text, "Voici la facture de décembre.");
+        assert_eq!(m.to.as_array().unwrap().len(), 2);
+        assert_eq!(m.to[0]["name"], "Bob");
+        assert_eq!(m.cc[0]["address"], "dave@example.org");
+        assert_eq!(m.message_id.as_deref(), Some("abc@example.org"));
+        assert_eq!(
+            m.sent_at.unwrap().to_rfc3339(),
+            "2026-09-01T08:00:00+00:00"
+        );
+        assert!(!m.text_truncated);
+    }
+
+    #[test]
+    fn html_only_mail_is_reduced_to_text_and_attachments_are_named_only() {
+        let raw = b"From: shop@example.org\r\nSubject: Order\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n\
+--b1\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+<html><head><style>p{color:red}</style><script>track()</script></head>\
+<body><p>Thank <b>you</b></p><img src=\"https://tracker.example/p.gif\"></body></html>\r\n\
+--b1\r\nContent-Type: application/pdf; name=\"invoice.pdf\"\r\n\
+Content-Disposition: attachment; filename=\"invoice.pdf\"\r\n\
+Content-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQK\r\n--b1--\r\n";
+        let m = from_full(raw, 1, None);
+        assert!(m.body_text.contains("Thank you"), "{}", m.body_text);
+        assert!(!m.body_text.contains('<'));
+        assert!(!m.body_text.contains("color:red") && !m.body_text.contains("track()"));
+        assert!(!m.body_text.contains("tracker.example"));
+        let att = m.attachments.as_array().unwrap();
+        assert_eq!(att.len(), 1);
+        assert_eq!(att[0]["name"], "invoice.pdf");
+        assert_eq!(att[0]["mime"], "application/pdf");
+        assert_eq!(att[0]["size"], 9);
+    }
+
+    #[test]
+    fn long_text_is_capped_and_nul_characters_dropped() {
+        let mut raw = b"Subject: big\0one\r\nContent-Type: text/plain\r\n\r\n".to_vec();
+        raw.extend(std::iter::repeat_n(b'a', MAX_TEXT_CHARS + 50));
+        let m = from_full(&raw, 1, None);
+        assert!(m.text_truncated);
+        assert_eq!(m.body_text.chars().count(), MAX_TEXT_CHARS);
+        assert_eq!(m.subject.as_deref(), Some("bigone"));
+        assert_eq!(m.snippet.chars().count(), 200);
+    }
+
+    #[test]
+    fn a_large_message_part_is_decoded_from_its_structure() {
+        let header = b"From: a@example.org\r\nSubject: Scan\r\n\r\n";
+        let text = Part {
+            path: vec![1],
+            mime: "text/plain".into(),
+            charset: Some("windows-1252".into()),
+            encoding: "base64".into(),
+            size: 12,
+            name: None,
+            attachment: false,
+        };
+        let scan = Part {
+            path: vec![2],
+            mime: "image/jpeg".into(),
+            charset: None,
+            encoding: "base64".into(),
+            size: 4_000_000,
+            name: Some("scan.jpg".into()),
+            attachment: true,
+        };
+        let parts = vec![text.clone(), scan];
+        assert_eq!(text_part(&parts), Some(&text));
+        // "Ci-joint é" in windows-1252, base64.
+        let m = from_parts(header, Some((&text, b"Q2ktam9pbnQg6Q==")), &parts, 3, None);
+        assert_eq!(m.body_text, "Ci-joint é");
+        assert_eq!(m.subject.as_deref(), Some("Scan"));
+        assert_eq!(m.attachments[0]["name"], "scan.jpg");
+        assert_eq!(m.attachments[0]["size"], 4_000_000);
+    }
+
+    #[test]
+    fn sort_key_prefers_a_plausible_date_header_and_separates_one_second() {
+        let i = Utc.with_ymd_and_hms(2026, 9, 1, 10, 0, 0).unwrap();
+        let h = Utc.with_ymd_and_hms(2026, 9, 1, 9, 59, 0).unwrap();
+        assert_eq!(sort_key(Some(h), Some(i), 0), h);
+        let future = Utc.with_ymd_and_hms(2030, 1, 1, 0, 0, 0).unwrap();
+        assert_eq!(sort_key(Some(future), Some(i), 0), i);
+        assert_ne!(sort_key(None, Some(i), 1), sort_key(None, Some(i), 2));
+    }
+}
