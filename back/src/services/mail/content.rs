@@ -89,9 +89,15 @@ fn snippet(text: &str) -> String {
     out.chars().take(SNIPPET_CHARS).collect()
 }
 
-/// The Date header as a UTC instant.
+/// The Date header as a UTC instant, when it is one at all. An
+/// out-of-range date (a broken clock or decoder: month 13, hour 25…) is
+/// dropped, so the mail falls back to its arrival date instead of landing
+/// at a nonsensical instant.
 fn header_date(msg: &mail_parser::Message<'_>) -> Option<DateTime<Utc>> {
     let d = msg.date()?;
+    if !d.is_valid() {
+        return None;
+    }
     Utc.timestamp_opt(d.to_timestamp(), 0).single()
 }
 
@@ -419,6 +425,18 @@ Content-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQK\r\n--b1--\r\n";
         let m = from_parts(header, Some((&text, b"<p>hello</p>")), &parts, 1, None);
         assert!(m.body_text.contains("hello"));
         assert!(m.text_truncated);
+    }
+
+    #[test]
+    fn an_out_of_range_date_header_falls_back_to_the_arrival_date() {
+        let internal = Utc.with_ymd_and_hms(2026, 9, 1, 8, 0, 0).unwrap();
+        // An hour of 25 is structurally a date but out of range.
+        let raw = b"From: a@example.org\r\nSubject: Scan\r\n\
+Date: Wed, 01 Jan 2026 25:00:00 +0000\r\n\
+Content-Type: text/plain\r\n\r\nhi\r\n";
+        let m = from_full(raw, 1, Some(internal));
+        assert_eq!(m.sent_at, Some(internal));
+        assert_eq!(m.sort_at.timestamp(), internal.timestamp());
     }
 
     #[test]
