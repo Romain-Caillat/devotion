@@ -16,6 +16,7 @@
 
 use std::collections::HashSet;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::Engine;
 use dashmap::DashMap;
@@ -45,29 +46,38 @@ const MAX_TOKENS: u32 = 4000;
 /// Read links shown per step.
 const MAX_READ_LINKS: usize = 10;
 
-static RUNNING: LazyLock<DashMap<Uuid, CancellationToken>> = LazyLock::new(DashMap::new);
+/// The runs of this process: task → (run number, its stop token).
+static RUNNING: LazyLock<DashMap<Uuid, (u64, CancellationToken)>> = LazyLock::new(DashMap::new);
+static RUN_NUMBERS: AtomicU64 = AtomicU64::new(0);
 
 pub fn is_running(id: Uuid) -> bool {
     RUNNING.contains_key(&id)
 }
 
 pub fn cancel(id: Uuid) {
-    if let Some(token) = RUNNING.get(&id) {
-        token.cancel();
+    if let Some(entry) = RUNNING.get(&id) {
+        entry.1.cancel();
     }
+}
+
+/// Forget run `run` of task `id` (and only that run: a newer one may
+/// already be registered).
+fn release(id: Uuid, run: u64) {
+    RUNNING.remove_if(&id, |_, (n, _)| *n == run);
 }
 
 /// Run task `id` in the background, unless it already runs here.
 pub fn spawn(pool: PgPool, engine: LlmEngine, viewer: Viewer, id: Uuid) {
     let token = CancellationToken::new();
+    let run_number = RUN_NUMBERS.fetch_add(1, Ordering::Relaxed);
     match RUNNING.entry(id) {
         dashmap::Entry::Occupied(_) => return,
         dashmap::Entry::Vacant(v) => {
-            v.insert(token.clone());
+            v.insert((run_number, token.clone()));
         }
     }
     tokio::spawn(async move {
-        if let Err(e) = run(&pool, &engine, &viewer, id, &token).await {
+        if let Err(e) = run(&pool, &engine, &viewer, id, run_number, &token).await {
             tracing::error!(task = %id, "assistant task failed: {e:?}");
             let _ = store::transition(
                 &pool,
@@ -80,7 +90,7 @@ pub fn spawn(pool: PgPool, engine: LlmEngine, viewer: Viewer, id: Uuid) {
             )
             .await;
         }
-        RUNNING.remove(&id);
+        release(id, run_number);
     });
 }
 
@@ -145,6 +155,18 @@ fn attachment(name: &str, text: &str) -> String {
         "<attachment name=\"{}\">\n{text}\n</attachment>",
         name.replace('"', "'")
     )
+}
+
+/// A call's id in the task: unique by round and position, the
+/// provider's id kept as a readable suffix (letters, digits, `_`, `-`
+/// only, which every provider accepts back).
+fn call_key(round: usize, index: usize, provider_id: &str) -> String {
+    let suffix: String = provider_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .take(40)
+        .collect();
+    format!("r{round}c{index}_{suffix}")
 }
 
 fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Vec<T> {
@@ -298,6 +320,7 @@ async fn run(
     engine: &LlmEngine,
     viewer: &Viewer,
     id: Uuid,
+    run_number: u64,
     cancel: &CancellationToken,
 ) -> Result<(), AppError> {
     let user = viewer.caller.subject_id;
@@ -340,7 +363,7 @@ async fn run(
                 if cancel.is_cancelled() {
                     return Ok(());
                 }
-                if !run_call(pool, &ctx, &mut tools, &mut state, &call).await? {
+                if !run_call(pool, &ctx, &mut tools, &mut state, &call, run_number).await? {
                     return Ok(()); // waiting for the person
                 }
             }
@@ -362,6 +385,12 @@ async fn run(
                     state.steps.push(Step::Text { text: text.clone() });
                 }
                 calls.truncate(MAX_CALLS_PER_ROUND);
+                // The provider's ids are not trusted: they key the
+                // change log and the risk rule, and a server may omit or
+                // reuse them. Each call gets one unique in the task.
+                for (i, c) in calls.iter_mut().enumerate() {
+                    c.id = call_key(rounds, i, &c.id);
+                }
                 let done = calls.is_empty() || last;
                 state.messages.push(StoredMessage::Assistant {
                     text,
@@ -418,6 +447,7 @@ async fn run_call(
     tools: &mut Tools<'_>,
     state: &mut State,
     call: &ToolCall,
+    run_number: u64,
 ) -> Result<bool, AppError> {
     let (content, step) = if call.name == actions::SHARE_PLAN {
         match actions::plan_of(call) {
@@ -436,6 +466,9 @@ async fn run_call(
             Outcome::Ask(pending) => {
                 set_step(&mut state.steps, tool_step(call, "waiting", vec![]));
                 state.save(pool, ctx.task_id).await?;
+                // Out of the registry before the task waits: an answer
+                // arriving right after must be able to start a new run.
+                release(ctx.task_id, run_number);
                 store::transition(
                     pool,
                     ctx.user_id,
@@ -477,4 +510,16 @@ async fn run_call(
     }
     state.save(pool, ctx.task_id).await?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn call_keys_are_unique_whatever_the_provider_sends() {
+        assert_ne!(call_key(0, 0, ""), call_key(0, 1, ""));
+        assert_ne!(call_key(0, 0, "x"), call_key(1, 0, "x"));
+        assert_eq!(call_key(2, 1, "toolu_01 A/b"), "r2c1_toolu_01Ab");
+    }
 }

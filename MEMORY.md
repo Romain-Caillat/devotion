@@ -401,10 +401,19 @@ rule is silent when broken:
 - **A date is never guessed**: only a full ISO day is stored
   (`actions::iso_date`); anything else is flagged and left empty until
   the person types it. The reviewed rows are checked again server-side.
-- **One run per task per process** (`runner::RUNNING`); boot moves every
-  `running` task to `interrupted` before serving. Status moves are
-  conditional updates (`transition`, `answer_pending`): two answers to
-  one validation cannot both resume it.
+- **A call's key is the server's, never the provider's.** Each saved
+  call is renamed `r<round>c<index>_<provider id>` (`runner::call_key`):
+  the key feeds the change log and the risk rule, and a server that
+  omits or reuses ids would otherwise let a change skip its approval.
+- **One run per task per process** (`runner::RUNNING`, released before
+  the task waits); boot moves every `running` task, and every `waiting`
+  one whose answer was claimed but not saved, to `interrupted`.
+- **An answer claims the question before writing** (`claim_pending`):
+  Approve against Decline in two tabs, only one acts. Undo claims the
+  task too (`claim_for_undo`), so no Retry runs during it.
+- **A task starts from the person's own words.** The question loop's
+  `start_task` carries no request: the client starts the task with what
+  the person typed, never with text the model wrote.
 - **Undo compares before it restores**: a cell is put back only while
   it still holds what the task wrote; created blocks edited since by
   someone else (page history authors) are kept and named.

@@ -275,7 +275,10 @@ async fn can_write(ctx: &Ctx<'_>, id: Uuid) -> bool {
 }
 
 /// An alive database the person may write, or `None` (as if missing).
-async fn writable_database(ctx: &Ctx<'_>, id: Uuid) -> Result<Option<BlockRow>, AppError> {
+pub(super) async fn writable_database(
+    ctx: &Ctx<'_>,
+    id: Uuid,
+) -> Result<Option<BlockRow>, AppError> {
     if !can_write(ctx, id).await {
         return Ok(None);
     }
@@ -722,7 +725,8 @@ fn fit(col: &Property, raw: &Value) -> (Option<Value>, Option<Flag>) {
             if t.is_empty() {
                 return (None, None);
             }
-            let known = col.options.iter().any(|o| o.name == t) || col.options.is_empty();
+            let known =
+                col.options.iter().any(|o| o.canonical_name_equals(&t)) || col.options.is_empty();
             (Some(Value::String(t)), (!known).then_some(Flag::NewOption))
         }
         PropertyType::MultiSelect => {
@@ -880,8 +884,14 @@ async fn created_result(
         if !change.op_key.starts_with(&prefix) || change.kind != "created_entry" {
             continue;
         }
-        let Some(row) = blocks::block_by_id_any_state(ctx.pool, change.block_id).await? else {
-            continue;
+        let row = match blocks::block_by_id_any_state(ctx.pool, change.block_id).await? {
+            Some(row) => row,
+            // Recorded, then the process stopped before the entry was
+            // made: made now, from what was recorded.
+            None => match recreate_entry(ctx, database_id, &change).await? {
+                Some(row) => row,
+                None => continue,
+            },
         };
         if !row.alive {
             continue;
@@ -901,6 +911,37 @@ async fn created_result(
         result: result(json!({ "created": total, "entries": entries, "truncated": total > 50 })),
         links,
     })
+}
+
+async fn recreate_entry(
+    ctx: &Ctx<'_>,
+    database_id: Uuid,
+    change: &store::ChangeRow,
+) -> Result<Option<BlockRow>, AppError> {
+    let Some(after) = &change.after else {
+        return Ok(None);
+    };
+    let row = ReviewRow {
+        title: after["title"].as_str().unwrap_or_default().to_string(),
+        values: after["values"].as_object().cloned().unwrap_or_default(),
+        flags: Map::new(),
+        written: Map::new(),
+    };
+    add_missing_options(ctx, database_id, std::slice::from_ref(&row)).await?;
+    let (entry, _) = collection_service::create_entry_as(
+        ctx.pool,
+        database_id,
+        Some(row.title),
+        row.values,
+        Map::new(),
+        NewBlockIdentity {
+            id: Some(change.block_id),
+            created_by: Some(ctx.user_id),
+        },
+        &ctx.viewer.graph,
+    )
+    .await?;
+    Ok(Some(entry))
 }
 
 /// Options a batch uses that its column does not list yet, added first
@@ -1151,6 +1192,19 @@ async fn plan_updates(
         if values.is_empty() && title.is_none() {
             return Ok(Err(invalid(format!("nothing to change on {id}"))));
         }
+        // As the entry will store them (an option's own casing, a list
+        // without repeats): undo compares with what is stored, and every
+        // entry is checked before the first is written.
+        let values = match collection_service::validate_and_canonicalize_values(&schema, values) {
+            Ok(v) => v,
+            Err(e) => {
+                let detail = match &e {
+                    AppError::ValidationError(m) => m.clone(),
+                    other => other.as_refusal().map(|r| r.message).unwrap_or_default(),
+                };
+                return Ok(Err(invalid(detail)));
+            }
+        };
         planned.push(PlannedUpdate {
             entry,
             database,
@@ -1349,7 +1403,9 @@ async fn create_page(ctx: &Ctx<'_>, call: &ToolCall) -> Result<Outcome, AppError
     let (page, fresh) =
         block_service::create_page_as(ctx.pool, Some(id), parent, ctx.user_id, &ctx.viewer.graph)
             .await?;
-    if fresh {
+    // A replay finds the page made but maybe not written (the process
+    // stopped in between): it is written while it has no body yet.
+    if fresh || page.properties.get("content").is_none() {
         block_service::update_block_properties(
             ctx.pool,
             page.id,

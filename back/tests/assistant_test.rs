@@ -288,10 +288,11 @@ fn tool_results(fake: &FakeProvider, call_id: &str) -> Vec<String> {
         .iter()
         .flat_map(|c| c.request.messages.clone())
         .filter_map(|m| match m {
+            // The server keys calls `r<round>c<index>_<provider id>`.
             ChatMessage::ToolResult {
                 call_id: id,
                 content,
-            } if id == call_id => Some(content),
+            } if id.ends_with(&format!("_{call_id}")) => Some(content),
             _ => None,
         })
         .collect()
@@ -435,7 +436,7 @@ async fn three_notebook_photos_become_a_reviewed_database_and_undo_puts_everythi
         Method::POST,
         &uri,
         &me.token,
-        Some(json!({ "callId": "rows", "answer": "create", "rows": rows("03/04") })),
+        Some(json!({ "callId": pending["callId"], "answer": "create", "rows": rows("03/04") })),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -449,7 +450,9 @@ async fn three_notebook_photos_become_a_reviewed_database_and_undo_puts_everythi
         Method::POST,
         &uri,
         &me.token,
-        Some(json!({ "callId": "rows", "answer": "create", "rows": rows("2026-04-03") })),
+        Some(
+            json!({ "callId": pending["callId"], "answer": "create", "rows": rows("2026-04-03") }),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -577,7 +580,7 @@ async fn changing_existing_entries_waits_for_approval_and_declining_writes_nothi
         Method::POST,
         &format!("/api/assistant/tasks/{id}/decide"),
         &me.token,
-        Some(json!({ "callId": "u1", "answer": "decline" })),
+        Some(json!({ "callId": waiting["pending"]["callId"], "answer": "decline" })),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -596,14 +599,14 @@ async fn changing_existing_entries_waits_for_approval_and_declining_writes_nothi
     )]);
     let (_, t) = start(&app, &me.token, "Mets l'électricité à 95", &[]).await;
     let id = t["data"]["id"].as_str().unwrap().to_string();
-    settled(&app, &me.token, &id).await;
+    let call_id = settled(&app, &me.token, &id).await["pending"]["callId"].clone();
     // Someone else's answer to my task: not found.
     let (status, _) = call(
         &app,
         Method::POST,
         &format!("/api/assistant/tasks/{id}/decide"),
         &marie.token,
-        Some(json!({ "callId": "u2", "answer": "approve" })),
+        Some(json!({ "callId": call_id, "answer": "approve" })),
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
@@ -621,7 +624,7 @@ async fn changing_existing_entries_waits_for_approval_and_declining_writes_nothi
         Method::POST,
         &format!("/api/assistant/tasks/{id}/decide"),
         &me.token,
-        Some(json!({ "callId": "u2", "answer": "approve" })),
+        Some(json!({ "callId": call_id, "answer": "approve" })),
     )
     .await;
     settled(&app, &me.token, &id).await;
@@ -660,13 +663,13 @@ async fn changing_existing_entries_waits_for_approval_and_declining_writes_nothi
     )]);
     let (_, t) = start(&app, &me.token, "Mets 10", &[]).await;
     let id = t["data"]["id"].as_str().unwrap().to_string();
-    settled(&app, &me.token, &id).await;
+    let call_id = settled(&app, &me.token, &id).await["pending"]["callId"].clone();
     call(
         &app,
         Method::POST,
         &format!("/api/assistant/tasks/{id}/decide"),
         &me.token,
-        Some(json!({ "callId": "u3", "answer": "approve" })),
+        Some(json!({ "callId": call_id, "answer": "approve" })),
     )
     .await;
     settled(&app, &me.token, &id).await;
@@ -973,4 +976,87 @@ async fn photos_need_a_model_that_reads_images_and_a_question_hands_an_action_ov
     assert_eq!(status, StatusCode::OK);
     let (_, listed) = call(&app, Method::GET, "/api/assistant/tasks", &me.token, None).await;
     assert_eq!(listed["data"], json!([]));
+}
+
+#[tokio::test]
+async fn a_provider_reusing_call_ids_cannot_skip_an_approval_and_undo_restores_a_choice() {
+    let Some(pool) = connect_pool("assistant").await else {
+        return;
+    };
+    let fake = FakeProvider::new();
+    let engine = LlmEngine::with_fake(fake.clone(), Some(KEY));
+    let app = app(pool.clone(), engine.clone());
+    let me = person(&pool, "Lina").await;
+    give_model(&pool, &engine, me.id, json!(["text"])).await;
+    let (db, entry) = database_with_entry(&pool, me.id).await;
+    collection_service::add_property(
+        &pool,
+        db,
+        "Catégorie",
+        "select",
+        vec![],
+        vec![],
+        vec![],
+        vec![
+            devotion_shared::models::property::SelectOption::new("Courses", None),
+            devotion_shared::models::property::SelectOption::new("Loisirs", None),
+        ],
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    collection_service::update_entry_values(
+        &pool,
+        entry,
+        json!({ "Catégorie": "Loisirs" })
+            .as_object()
+            .unwrap()
+            .clone(),
+        me.id,
+    )
+    .await
+    .unwrap();
+
+    // The server sends every call with the same empty id: the second one
+    // is still a change to what exists, so it waits.
+    fake.push(vec![FakeStep::tool_call(
+        "",
+        "create_page",
+        json!({ "title": "Notes", "markdown": "x" }),
+    )]);
+    fake.push(vec![FakeStep::tool_call(
+        "",
+        "update_entries",
+        json!({ "updates": [{ "entryId": entry, "values": { "Catégorie": "courses" } }] }),
+    )]);
+    let (_, t) = start(&app, &me.token, "Range l'électricité dans les courses", &[]).await;
+    let id = t["data"]["id"].as_str().unwrap().to_string();
+    let waiting = settled(&app, &me.token, &id).await;
+    assert_eq!(waiting["status"], "waiting", "{waiting}");
+    assert_eq!(values_of(&pool, entry).await["Catégorie"], "Loisirs");
+
+    call(
+        &app,
+        Method::POST,
+        &format!("/api/assistant/tasks/{id}/decide"),
+        &me.token,
+        Some(json!({ "callId": waiting["pending"]["callId"], "answer": "approve" })),
+    )
+    .await;
+    settled(&app, &me.token, &id).await;
+    // Stored in the option's own casing…
+    assert_eq!(values_of(&pool, entry).await["Catégorie"], "Courses");
+    // …and undone all the same.
+    let (_, undone) = call(
+        &app,
+        Method::POST,
+        &format!("/api/assistant/tasks/{id}/undo"),
+        &me.token,
+        None,
+    )
+    .await;
+    assert_eq!(values_of(&pool, entry).await["Catégorie"], "Loisirs");
+    assert_eq!(undone["data"]["undoReport"]["kept"], json!([]), "{undone}");
 }

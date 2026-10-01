@@ -29,7 +29,8 @@ function draftOf(column: ReviewColumn, value: unknown): Draft {
 }
 
 function valueOf(column: ReviewColumn, draft: Draft): unknown {
-  if (column.type === 'boolean') return draft === true
+  // An unticked box is an empty cell, like any cell left blank.
+  if (column.type === 'boolean') return draft === true ? true : null
   const text = String(draft).trim()
   if (!text) return null
   if (column.type === 'multi-select') {

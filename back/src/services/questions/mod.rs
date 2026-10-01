@@ -301,14 +301,11 @@ async fn tool_loop(
             stop = "round_cap";
             break;
         }
-        if let Some(task) = calls.iter().find(|c| c.name == tools::START_TASK) {
-            let request = task
-                .arguments
-                .get("request")
-                .and_then(serde_json::Value::as_str)
-                .map(str::trim)
-                .filter(|r| !r.is_empty())
-                .unwrap_or(q.question.trim())
+        if calls.iter().any(|c| c.name == tools::START_TASK) {
+            // The person's own words, never the model's restatement.
+            let request = q
+                .question
+                .trim()
                 .chars()
                 .take(crate::services::assistant::MAX_REQUEST_CHARS)
                 .collect();

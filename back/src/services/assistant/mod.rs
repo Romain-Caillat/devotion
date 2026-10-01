@@ -450,15 +450,62 @@ pub async fn decide(
 ) -> Result<TaskView, AppError> {
     let user_id = viewer.caller.subject_id;
     let row = store::get(pool, user_id, id).await?.ok_or_else(not_found)?;
-    let pending = match (row.status.as_str(), pending_of(&row)) {
-        ("waiting", Some(p)) if p.call_id() == decision.call_id => p,
-        _ => {
-            return Err(conflict(
+    let known = matches!(
+        (row.status.as_str(), pending_of(&row)),
+        ("waiting", Some(p)) if p.call_id() == decision.call_id
+    );
+    let answers = ["approve", "decline", "create"];
+    if !known || !answers.contains(&decision.answer.as_str()) {
+        return Err(if known {
+            AppError::ValidationError(format!("unknown answer '{}'", decision.answer))
+        } else {
+            conflict(
                 "TASK_NOT_WAITING",
                 "this task is not waiting for that answer",
-            ));
-        }
+            )
+        });
+    }
+    // One answer only: the pending is taken before anything is written.
+    let Some(pending) = store::claim_pending(pool, user_id, id, &decision.call_id)
+        .await?
+        .and_then(|p| serde_json::from_value::<Pending>(p).ok())
+    else {
+        return Err(conflict(
+            "TASK_NOT_WAITING",
+            "this task is not waiting for that answer",
+        ));
     };
+    match decide_claimed(pool, &viewer, &row, &pending, decision).await {
+        Ok(true) => runner::spawn(pool.clone(), engine.clone(), viewer, id),
+        Ok(false) => {}
+        Err(e) => {
+            // Nothing was answered: the question is put back.
+            store::transition(
+                pool,
+                user_id,
+                id,
+                &["waiting"],
+                Status::Waiting.as_wire_str(),
+                Some(&json!(pending)),
+                None,
+            )
+            .await?;
+            return Err(e);
+        }
+    }
+    get(pool, user_id, id).await
+}
+
+/// Apply an answer whose pending was claimed. `true` when the task runs
+/// again.
+async fn decide_claimed(
+    pool: &PgPool,
+    viewer: &Viewer,
+    row: &TaskRow,
+    pending: &Pending,
+    decision: Decision,
+) -> Result<bool, AppError> {
+    let (user_id, id) = (row.user_id, row.id);
     let model_id = row
         .model
         .as_ref()
@@ -468,13 +515,13 @@ pub async fn decide(
         .to_string();
     let ctx = actions::Ctx {
         pool,
-        viewer: &viewer,
+        viewer,
         user_id,
         task_id: id,
         model_id: &model_id,
     };
-    let call = runner::call_by_id(&row, pending.call_id()).ok_or_else(not_found)?;
-    let (content, status, links) = match (&pending, decision.answer.as_str()) {
+    let call = runner::call_by_id(row, pending.call_id()).ok_or_else(not_found)?;
+    let (content, status, links) = match (pending, decision.answer.as_str()) {
         (_, "decline") => (
             json!({ "declined": true, "detail": "The person declined: nothing was written. Do not try again." })
                 .to_string(),
@@ -500,6 +547,11 @@ pub async fn decide(
                     .with("row", row + 1)
                     .with("column", column)
             })?;
+            // Rights are checked again: they may have changed since the
+            // table was shown.
+            if actions::writable_database(&ctx, *database_id).await?.is_none() {
+                return Err(not_found());
+            }
             actions::write_entries(&ctx, pending.call_id(), *database_id, &rows).await?;
             match actions::run(&ctx, &call, true).await {
                 actions::Outcome::Done { result, links } => (result, "done", links),
@@ -515,12 +567,7 @@ pub async fn decide(
             )));
         }
     };
-    if !runner::answer_pending(pool, &row, pending.call_id(), content, status, links).await? {
-        // Another answer won: show where the task is.
-        return get(pool, user_id, id).await;
-    }
-    runner::spawn(pool.clone(), engine.clone(), viewer, id);
-    get(pool, user_id, id).await
+    runner::answer_pending(pool, row, pending.call_id(), content, status, links).await
 }
 
 /// Resume a task cut by a restart, paused at the cap, or failed.
@@ -579,14 +626,15 @@ pub async fn stop(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<TaskView, Ap
 pub async fn undo(pool: &PgPool, viewer: Viewer, id: Uuid) -> Result<TaskView, AppError> {
     let user_id = viewer.caller.subject_id;
     let row = store::get(pool, user_id, id).await?.ok_or_else(not_found)?;
-    if row.status == Status::Running.as_wire_str() || runner::is_running(id) {
-        return Err(conflict("TASK_ALREADY_RUNNING", "stop the task first"));
-    }
     if row.status == Status::Undone.as_wire_str() {
         return Err(conflict(
             "TASK_ALREADY_UNDONE",
             "this task is already undone",
         ));
+    }
+    // Taken first: no Retry can start it while it is undone.
+    if runner::is_running(id) || !store::claim_for_undo(pool, user_id, id).await? {
+        return Err(conflict("TASK_ALREADY_RUNNING", "stop the task first"));
     }
     undo::run(pool, &viewer, &row).await?;
     get(pool, user_id, id).await

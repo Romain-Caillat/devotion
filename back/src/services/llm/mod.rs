@@ -344,7 +344,7 @@ impl ModelSession {
         req: ChatRequest,
         cancel: CancellationToken,
     ) -> Result<EventStream, LlmError> {
-        let meter = match self.model.price {
+        let price = match self.model.price {
             Some(price) if !self.model.is_local() => {
                 match spending::cap_reached(&self.pool, self.user_id).await {
                     Ok(false) => {}
@@ -357,16 +357,7 @@ impl ModelSession {
                         ));
                     }
                 }
-                Some(Meter {
-                    pool: self.pool.clone(),
-                    user_id: self.user_id,
-                    purpose: self.purpose,
-                    provider_id: self.model.provider_id,
-                    model_id: self.model.model_id.clone(),
-                    price,
-                    usage: types::Usage::default(),
-                    recorded: false,
-                })
+                Some(price)
             }
             _ if !self.model.is_local() => {
                 return Err(LlmError::new(
@@ -409,6 +400,18 @@ impl ModelSession {
                 r.map_err(|_| timed_out())??
             }
         };
+        // Metered once the provider took the call: a refusal before it
+        // (vision, a 401, no answer) consumed nothing.
+        let meter = price.map(|price| Meter {
+            pool: self.pool.clone(),
+            user_id: self.user_id,
+            purpose: self.purpose,
+            provider_id: self.model.provider_id,
+            model_id: self.model.model_id.clone(),
+            price,
+            usage: types::Usage::default(),
+            recorded: false,
+        });
         Ok(guard(inner, limits, deadline, cancel, meter))
     }
 }

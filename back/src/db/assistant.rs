@@ -154,9 +154,34 @@ pub async fn save_progress(
     Ok(())
 }
 
-/// A waiting task's answer: the conversation and timeline saved, the
-/// pending cleared and the task running again, in one statement.
-/// `false` when it was not waiting any more.
+/// Take the pending question of a waiting task to answer it: only one
+/// answer gets it (two tabs, Approve against Decline). The task stays
+/// `waiting` with no pending until `answer_pending`; a process stopping
+/// in between leaves it to `interrupt_running`.
+pub async fn claim_pending(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+    call_id: &str,
+) -> Result<Option<Value>, AppError> {
+    let claimed: Option<Option<Value>> = sqlx::query_scalar(
+        "UPDATE assistant_tasks t SET pending = NULL, updated_at = now()
+         FROM (SELECT id, pending FROM assistant_tasks WHERE id = $1 AND user_id = $2 FOR UPDATE) old
+         WHERE t.id = old.id AND t.status = 'waiting' AND old.pending->>'callId' = $3
+         RETURNING old.pending",
+    )
+    .bind(id)
+    .bind(user_id)
+    .bind(call_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(claimed.flatten())
+}
+
+/// The answer to a claimed pending: the conversation and timeline saved
+/// and, while the task still waits, running again. A task stopped
+/// meanwhile keeps its new conversation and stays stopped. `true` when
+/// it runs again.
 pub async fn answer_pending(
     pool: &PgPool,
     user_id: Uuid,
@@ -164,15 +189,32 @@ pub async fn answer_pending(
     messages: &Value,
     steps: &Value,
 ) -> Result<bool, AppError> {
-    let res = sqlx::query(
+    let status: Option<String> = sqlx::query_scalar(
         "UPDATE assistant_tasks
-         SET messages = $3, steps = $4, pending = NULL, status = 'running', updated_at = now()
-         WHERE id = $1 AND user_id = $2 AND status = 'waiting'",
+         SET messages = $3, steps = $4, updated_at = now(),
+             status = CASE WHEN status = 'waiting' THEN 'running' ELSE status END
+         WHERE id = $1 AND user_id = $2 AND pending IS NULL AND status IN ('waiting', 'stopped')
+         RETURNING status",
     )
     .bind(id)
     .bind(user_id)
     .bind(messages)
     .bind(steps)
+    .fetch_optional(pool)
+    .await?;
+    Ok(status.as_deref() == Some("running"))
+}
+
+/// Take a task for undo: from any state but running, to `undone`, so no
+/// Retry can start it while it is undone. `false` when it runs (or is
+/// already undone).
+pub async fn claim_for_undo(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<bool, AppError> {
+    let res = sqlx::query(
+        "UPDATE assistant_tasks SET status = 'undone', pending = NULL, updated_at = now()
+         WHERE id = $1 AND user_id = $2 AND status NOT IN ('running', 'undone')",
+    )
+    .bind(id)
+    .bind(user_id)
     .execute(pool)
     .await?;
     Ok(res.rows_affected() > 0)
@@ -209,9 +251,8 @@ pub async fn alive_entries(pool: &PgPool, collection: Uuid) -> Result<i64, AppEr
 
 pub async fn set_undo_report(pool: &PgPool, id: Uuid, report: &Value) -> Result<(), AppError> {
     sqlx::query(
-        "UPDATE assistant_tasks SET status = 'undone', undo_report = $2, pending = NULL,
-                updated_at = now()
-         WHERE id = $1",
+        "UPDATE assistant_tasks SET undo_report = $2, updated_at = now()
+         WHERE id = $1 AND status = 'undone'",
     )
     .bind(id)
     .bind(report)
@@ -220,12 +261,14 @@ pub async fn set_undo_report(pool: &PgPool, id: Uuid, report: &Value) -> Result<
     Ok(())
 }
 
-/// Every task left `running` by a process that stopped. `owner`: only
-/// that person's (tests); `None`: all of them (boot).
+/// Every task a stopped process left running, or left waiting with its
+/// answer claimed but not saved (`claim_pending`). `owner`: only that
+/// person's (tests); `None`: all of them (boot).
 pub async fn interrupt_running(pool: &PgPool, owner: Option<Uuid>) -> Result<u64, AppError> {
     let res = sqlx::query(
         "UPDATE assistant_tasks SET status = 'interrupted', updated_at = now()
-         WHERE status = 'running' AND ($1::uuid IS NULL OR user_id = $1)",
+         WHERE (status = 'running' OR (status = 'waiting' AND pending IS NULL))
+           AND ($1::uuid IS NULL OR user_id = $1)",
     )
     .bind(owner)
     .execute(pool)
