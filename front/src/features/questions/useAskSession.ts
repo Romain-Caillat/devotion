@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '@/lib/api'
 import type { StreamModel } from '@/lib/llm'
+import { announceTasksChanged, startTask, type Task } from '@/lib/assistant'
 import { askDevotion, type Citation, type QuestionTurn } from '@/lib/questions'
 
-export type ExchangeStatus = 'asking' | 'answered' | 'stopped' | 'failed' | 'notConfigured'
+/** `task`: the request became a task (`task` holds it as it started). */
+export type ExchangeStatus = 'asking' | 'answered' | 'stopped' | 'failed' | 'notConfigured' | 'task'
 
 /** One question and its answer, as it streams. */
 export interface Exchange {
@@ -19,6 +21,10 @@ export interface Exchange {
   code?: string
   /** Error parameters of a refusal (a length limit). */
   params?: Record<string, unknown>
+  /** intelligence/work-in-my-space — the task this request started. */
+  task?: Task
+  /** Names of the files joined to the request. */
+  files?: string[]
   askedAt: Date
 }
 
@@ -27,6 +33,10 @@ export interface Exchange {
  * question streams its answer; a follow-up carries the earlier turns.
  * Stopping aborts the request (the server stops the model with it);
  * unmounting stops too.
+ *
+ * intelligence/work-in-my-space — a request for an action comes back as
+ * a `task` frame: the request is started as a task, which runs on the
+ * server from then on. A request with files is a task from the start.
  */
 export function useAskSession() {
   const [exchanges, setExchanges] = useState<Exchange[]>([])
@@ -41,6 +51,51 @@ export function useAskSession() {
     setExchanges((list) => (list.length === 0 ? list : [...list.slice(0, -1), patch(list[list.length - 1])]))
   }, [])
 
+  /** Start `request` as a task on the last exchange. */
+  const begin = useCallback(
+    async (request: string, files: File[] = []) => {
+      try {
+        const task = await startTask(request, files)
+        announceTasksChanged()
+        patchLast((e) => ({ ...e, status: 'task', task }))
+      } catch (err) {
+        patchLast((e) =>
+          err instanceof ApiError && err.code === 'LLM_NOT_CONFIGURED'
+            ? { ...e, status: 'notConfigured' }
+            : {
+                ...e,
+                status: 'failed',
+                code: err instanceof ApiError ? err.code : 'LLM_UNREACHABLE',
+                params: err instanceof ApiError ? err.params : undefined,
+              },
+        )
+      }
+    },
+    [patchLast],
+  )
+
+  /** A request with photos or files: a task from the start. */
+  const act = useCallback(
+    async (request: string, files: File[]) => {
+      const q = request.trim()
+      if (!q || abortRef.current) return
+      setExchanges((list) => [
+        ...list,
+        {
+          question: q,
+          text: '',
+          citations: [],
+          status: 'asking',
+          steps: 0,
+          files: files.map((f) => f.name),
+          askedAt: new Date(),
+        },
+      ])
+      await begin(q, files)
+    },
+    [begin],
+  )
+
   const ask = useCallback(
     async (question: string) => {
       const q = question.trim()
@@ -53,6 +108,7 @@ export function useAskSession() {
         ])
       const controller = new AbortController()
       abortRef.current = controller
+      let taskRequest: string | null = null
       setExchanges((list) => [
         ...list,
         { question: q, text: '', citations: [], status: 'asking', steps: 0, askedAt: new Date() },
@@ -71,6 +127,9 @@ export function useAskSession() {
               break
             case 'citation':
               patchLast((e) => ({ ...e, citations: [...e.citations, ev.citation] }))
+              break
+            case 'task':
+              taskRequest = ev.request
               break
             case 'done':
               patchLast((e) => ({ ...e, status: 'answered', stop: ev.stop }))
@@ -100,8 +159,12 @@ export function useAskSession() {
         // A stream that ended without a verdict (aborted between frames).
         patchLast((e) => (e.status === 'asking' ? { ...e, status: 'stopped' } : e))
       }
+      if (taskRequest && !controller.signal.aborted) {
+        patchLast((e) => ({ ...e, status: 'asking', text: '' }))
+        await begin(taskRequest)
+      }
     },
-    [patchLast],
+    [patchLast, begin],
   )
 
   const stop = useCallback(() => {
@@ -114,5 +177,5 @@ export function useAskSession() {
   }, [])
 
   const asking = exchanges.some((e) => e.status === 'asking')
-  return { exchanges, model, asking, ask, stop, reset }
+  return { exchanges, model, asking, ask, act, stop, reset }
 }

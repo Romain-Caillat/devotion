@@ -44,6 +44,7 @@ import { useFavorites } from '@/lib/useFavorites'
 import { useRecentPages } from '@/lib/useRecentPages'
 import { SearchPalette } from '@/features/search'
 import { AnswerPanel } from '@/features/questions/AnswerPanel'
+import { useWaitingTasks } from '@/features/tasks/useWaitingTasks'
 import { AskBar } from '@/features/questions/AskBar'
 import { useQuestionModel } from '@/features/questions/useQuestionModel'
 import { citationPath } from '@/lib/questions'
@@ -88,6 +89,9 @@ const MailView = lazy(() =>
   import('@/features/mail').then((m) => ({ default: m.MailView })),
 )
 // access/build-audit-log — administrators only; rarely opened.
+const TasksView = lazy(() =>
+  import('@/features/tasks/TasksView').then((m) => ({ default: m.TasksView })),
+)
 const AuditLogView = lazy(() =>
   import('@/features/audit/AuditLogView').then((m) => ({ default: m.AuditLogView })),
 )
@@ -163,6 +167,8 @@ function Layout() {
   // can never accidentally be removed.
   const activePageId = params['*']?.replace(/^(page|database|dashboard|view)\//, '')
   const { user } = useAuth()
+  // intelligence/work-in-my-space — the badge of tasks waiting for an answer.
+  const tasksWaiting = useWaitingTasks(onOwnDevice(user))
   const { favorites, toggleFavorite, isFavorite, removeFavorite } = useFavorites(user?.id ?? null)
   const { recent, track: trackRecent } = useRecentPages(user?.id ?? null)
   const homeDashboard = findHomeDashboard(pages, user?.id)
@@ -684,13 +690,24 @@ function Layout() {
         // device only: never on a paired wall (a guest link never mounts
         // this layout at all).
         onOpenMails={
-          mailsAvailable(user)
+          onOwnDevice(user)
             ? () => {
                 closeDrawer()
                 navigate('/mails')
               }
             : undefined
         }
+        // intelligence/work-in-my-space — the assistant's tasks, on a
+        // person's own device (never a paired wall).
+        onOpenTasks={
+          onOwnDevice(user)
+            ? () => {
+                closeDrawer()
+                navigate('/tasks')
+              }
+            : undefined
+        }
+        tasksWaiting={tasksWaiting}
         onGoHome={handleSidebarGoHome}
         homeId={homeDashboard?.id}
         onToggleCollapse={isMobile ? closeDrawer : handleToggleCollapse}
@@ -902,7 +919,15 @@ function Layout() {
               path="mails/:id?"
               element={
                 <RequireAuth>
-                  {mailsAvailable(user) ? <MailView /> : <Navigate to="/" replace />}
+                  {onOwnDevice(user) ? <MailView /> : <Navigate to="/" replace />}
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="tasks/:id?"
+              element={
+                <RequireAuth>
+                  {onOwnDevice(user) ? <TasksView /> : <Navigate to="/" replace />}
                 </RequireAuth>
               }
             />
@@ -957,9 +982,9 @@ function Layout() {
   )
 }
 
-/** capture/sync-mailboxes — mails are a signed-in person's own, on a
+/** A signed-in person's own areas (mails, the assistant's tasks), on a
  *  device that is not a paired (restricted) display. */
-function mailsAvailable(user: unknown): boolean {
+function onOwnDevice(user: unknown): boolean {
   return Boolean(user) && !getPairedDevice()
 }
 

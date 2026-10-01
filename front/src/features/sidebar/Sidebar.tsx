@@ -14,6 +14,7 @@ import {
   CalendarDays,
   Home,
   LayoutDashboard,
+  ListChecks,
   Mail,
   ListFilter,
   PanelLeftClose,
@@ -68,6 +69,10 @@ interface SidebarProps {
   /** capture/sync-mailboxes — opens the person's mails; the row is shown
    *  only when provided (never on a restricted device). */
   onOpenMails?: () => void
+  /** intelligence/work-in-my-space — opens the assistant's tasks; the
+   *  row is shown only when provided, with `tasksWaiting` as its badge. */
+  onOpenTasks?: () => void
+  tasksWaiting?: number
   /**
    * `dashboards/set-home-screen` — back to the home dashboard. When
    * provided, a Home row is pinned at the top of the sidebar.
@@ -111,6 +116,8 @@ export function Sidebar({
   onOpenTrash,
   onOpenCalendar,
   onOpenMails,
+  onOpenTasks,
+  tasksWaiting = 0,
   onGoHome,
   homeId,
   onToggleCollapse,
@@ -120,6 +127,7 @@ export function Sidebar({
   mobile = false,
 }: SidebarProps) {
   const { t } = useTranslation(['sidebar', 'common', 'documents'])
+  const { t: tasksT } = useTranslation('tasks')
   const location = useLocation()
   const drawerOpen = mobile && !collapsed
   useEffect(() => {
@@ -166,6 +174,7 @@ export function Sidebar({
   const onTrashRoute = location.pathname.startsWith('/trash')
   const onCalendarRoute = location.pathname === '/calendar'
   const onMailsRoute = location.pathname === '/mails' || location.pathname.startsWith('/mails/')
+  const onTasksRoute = location.pathname === '/tasks' || location.pathname.startsWith('/tasks/')
   const onHome =
     location.pathname === '/' || (homeId !== undefined && activePage === homeId)
   // Story 3.1: dashboards live in the unified `pages` payload (because
@@ -318,6 +327,30 @@ export function Sidebar({
           >
             <Mail size={14} />
             {t('nav.mail')}
+          </button>
+        )}
+        {onOpenTasks && (
+          <button
+            type="button"
+            onClick={onOpenTasks}
+            aria-current={onTasksRoute ? 'page' : undefined}
+            className={`mb-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-sidebar-accent/50 pointer-coarse:min-h-11 ${
+              onTasksRoute
+                ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                : 'text-sidebar-foreground'
+            }`}
+          >
+            <ListChecks size={14} />
+            <span className="flex-1 text-left">{t('nav.tasks')}</span>
+            {tasksWaiting > 0 && (
+              <span
+                className="rounded-full bg-amber-500 px-1.5 text-[10px] font-medium text-white"
+                aria-label={tasksT('nav.waiting', { count: tasksWaiting })}
+                title={tasksT('nav.waiting', { count: tasksWaiting })}
+              >
+                {tasksWaiting}
+              </span>
+            )}
           </button>
         )}
         {loading ? (

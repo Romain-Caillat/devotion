@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Loader2, RotateCcw, Square } from 'lucide-react'
+import { Loader2, Paperclip, RotateCcw, Square, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useEgressText } from '@/features/assistant/useEgressText'
 import { useIsMobile } from '@/hooks/use-is-mobile'
 import { codeText } from '@/lib/errorMessages'
+import { MAX_TASK_FILES } from '@/lib/assistant'
 import { MAX_QUESTION_CHARS, type Citation } from '@/lib/questions'
+import { TaskView } from '@/features/tasks/TaskView'
 import type { Block } from '@/lib/types'
 import { AnswerText } from './AnswerText'
 import { PinToDashboard } from './PinToDashboard'
@@ -30,6 +32,11 @@ interface AnswerPanelProps {
  * in with links to the cited entries, pages and databases; a question
  * can be stopped, followed up, or pinned to a dashboard. Full screen on
  * a phone.
+ *
+ * intelligence/work-in-my-space — the same panel is the assistant: a
+ * request for an action becomes a task, shown here as it runs (plan,
+ * steps, what it waits for). Photos and files can be joined; a request
+ * with files is a task.
  */
 export function AnswerPanel({
   open,
@@ -40,11 +47,14 @@ export function AnswerPanel({
   onOpenCitation,
   onOpenSettings,
 }: AnswerPanelProps) {
-  const { t } = useTranslation(['questions', 'common'])
+  const { t } = useTranslation(['questions', 'common', 'tasks'])
   const egressText = useEgressText()
   const isMobile = useIsMobile()
   const session = useAskSession()
   const [draft, setDraft] = useState('')
+  const [files, setFiles] = useState<File[]>([])
+  const [filesError, setFilesError] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const askedInitial = useRef<string | null>(null)
@@ -69,7 +79,19 @@ export function AnswerPanel({
     const q = draft.trim()
     if (!q || session.asking) return
     setDraft('')
-    void ask(q)
+    if (files.length > 0) {
+      const joined = files
+      setFiles([])
+      void session.act(q, joined)
+    } else {
+      void ask(q)
+    }
+  }
+  const addFiles = (picked: FileList | null) => {
+    if (!picked) return
+    const next = [...files, ...Array.from(picked)]
+    setFilesError(next.length > MAX_TASK_FILES ? t('tasks:composer.tooMany', { max: MAX_TASK_FILES }) : null)
+    setFiles(next.slice(0, MAX_TASK_FILES))
   }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -114,6 +136,11 @@ export function AnswerPanel({
             {session.exchanges.map((ex, i) => (
               <li key={i} className="flex flex-col gap-1.5">
                 <p className="text-sm font-medium">{ex.question}</p>
+                {ex.files && ex.files.length > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    {t('tasks:task.attachments', { names: ex.files.join(', ') })}
+                  </p>
+                )}
                 <ExchangeBody
                   exchange={ex}
                   dashboards={dashboards}
@@ -127,7 +154,52 @@ export function AnswerPanel({
         </div>
 
         <form onSubmit={submit} className="flex flex-col gap-1">
+          {files.length > 0 && (
+            <ul className="flex flex-wrap gap-1 text-xs">
+              {files.map((f, i) => (
+                <li key={`${f.name}-${i}`} className="inline-flex items-center gap-1 rounded border border-border px-1.5">
+                  <span className="max-w-40 truncate">{f.name}</span>
+                  <button
+                    type="button"
+                    aria-label={t('tasks:composer.remove', { name: f.name })}
+                    onClick={() => setFiles((list) => list.filter((_, j) => j !== i))}
+                    className="rounded hover:bg-muted focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  >
+                    <X size={11} aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {filesError && (
+            <p role="alert" className="text-xs text-destructive">
+              {filesError}
+            </p>
+          )}
           <div className="flex items-end gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              hidden
+              accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,.txt,.csv,.tsv,.md"
+              onChange={(e) => {
+                addFiles(e.target.files)
+                e.target.value = ''
+              }}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={t('tasks:composer.attach')}
+              title={t('tasks:composer.attach')}
+              disabled={session.asking}
+              onClick={() => fileInputRef.current?.click()}
+              className="pointer-coarse:min-h-11"
+            >
+              <Paperclip size={14} aria-hidden />
+            </Button>
             <textarea
               ref={inputRef}
               autoFocus
@@ -198,6 +270,16 @@ function ExchangeBody({
 }) {
   const { t } = useTranslation('questions')
   if (ex.status === 'notConfigured') return <NotConfigured onOpenSettings={onOpenSettings} />
+  if (ex.status === 'task' && ex.task) {
+    return (
+      <TaskView
+        taskId={ex.task.id}
+        initial={ex.task}
+        showRequest={false}
+        onOpenLink={(l) => onOpenCitation({ id: l.id, title: l.title, kind: l.kind, databaseId: l.databaseId })}
+      />
+    )
+  }
   const pending = ex.status === 'asking'
   const reason = ex.code ? codeText(ex.code, ex.params) : null
   return (

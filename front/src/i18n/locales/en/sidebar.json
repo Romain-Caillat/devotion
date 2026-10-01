@@ -18,7 +18,8 @@
     "home": "Home",
     "calendar": "Calendar",
     "trash": "Trash",
-    "mail": "Mail"
+    "mail": "Mail",
+    "tasks": "Tasks"
   },
   "section": {
     "favorites": "Favorites",
