@@ -445,6 +445,9 @@ pub(crate) struct MailFilter {
     pub mailbox_id: Option<Uuid>,
     pub folder: Option<&'static str>,
     pub before: Option<DateTime<Utc>>,
+    /// Breaks a tie at the page boundary: with it, the next page keeps
+    /// rows with the same `sort_at` but a smaller id (newest-first order).
+    pub before_id: Option<Uuid>,
     pub limit: i64,
 }
 
@@ -460,14 +463,16 @@ pub(crate) async fn list_mails(
          WHERE m.user_id = $1
            AND ($2::uuid IS NULL OR x.mailbox_id = $2)
            AND ($3::text IS NULL OR x.folder = $3)
-           AND ($4::timestamptz IS NULL OR x.sort_at < $4)
+           AND ($4::timestamptz IS NULL OR x.sort_at < $4
+                OR ($5::uuid IS NOT NULL AND x.sort_at = $4 AND x.id < $5))
          ORDER BY x.sort_at DESC, x.id DESC
-         LIMIT $5"
+         LIMIT $6"
     ))
     .bind(user_id)
     .bind(f.mailbox_id)
     .bind(f.folder)
     .bind(f.before)
+    .bind(f.before_id)
     .bind(f.limit)
     .fetch_all(pool)
     .await

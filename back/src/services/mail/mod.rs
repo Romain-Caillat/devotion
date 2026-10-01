@@ -631,14 +631,23 @@ pub struct MailQuery {
     pub limit: Option<i64>,
 }
 
-fn parse_before(raw: &str) -> Option<DateTime<Utc>> {
+/// A paging cursor: the sort instant, and — for a cursor we handed back —
+/// the id that breaks a tie between two mails sharing that instant, so a
+/// page boundary never falls between them and drops one. A bare date or
+/// instant (what a caller may pass) carries no id.
+fn parse_before(raw: &str) -> Option<(DateTime<Utc>, Option<Uuid>)> {
+    if let Some((instant, id)) = raw.split_once('_')
+        && let (Ok(d), Ok(id)) = (DateTime::parse_from_rfc3339(instant), id.parse::<Uuid>())
+    {
+        return Some((d.with_timezone(&Utc), Some(id)));
+    }
     if let Ok(d) = DateTime::parse_from_rfc3339(raw) {
-        return Some(d.with_timezone(&Utc));
+        return Some((d.with_timezone(&Utc), None));
     }
     NaiveDate::parse_from_str(raw, "%Y-%m-%d")
         .ok()
         .and_then(|d| d.and_hms_opt(0, 0, 0))
-        .map(|d| d.and_utc())
+        .map(|d| (d.and_utc(), None))
 }
 
 /// The person's mails, newest first. Another person's mailbox id
@@ -659,13 +668,15 @@ pub async fn list_mails(pool: &PgPool, user_id: Uuid, q: MailQuery) -> Result<Ma
             ));
         }
     };
-    let before =
-        match q.before.as_deref().filter(|b| !b.is_empty()) {
-            None => None,
-            Some(raw) => Some(parse_before(raw).ok_or_else(|| {
+    let (before, before_id) = match q.before.as_deref().filter(|b| !b.is_empty()) {
+        None => (None, None),
+        Some(raw) => {
+            let (instant, id) = parse_before(raw).ok_or_else(|| {
                 AppError::ValidationError("before must be an ISO 8601 date".into())
-            })?),
-        };
+            })?;
+            (Some(instant), id)
+        }
+    };
     let limit = q.limit.unwrap_or(DEFAULT_PAGE);
     if !(1..=MAX_PAGE).contains(&limit) {
         return Err(AppError::refused(
@@ -681,15 +692,23 @@ pub async fn list_mails(pool: &PgPool, user_id: Uuid, q: MailQuery) -> Result<Ma
             mailbox_id: q.mailbox_id,
             folder,
             before,
+            before_id,
             limit: limit + 1,
         },
     )
     .await?;
     let more = rows.len() as i64 > limit;
     rows.truncate(limit as usize);
+    // The cursor carries the last row's id as well, so the next page
+    // resumes strictly after it even when the next mail shares its instant.
     let next_before = if more {
-        rows.last()
-            .map(|r| r.sort_at.to_rfc3339_opts(SecondsFormat::Micros, true))
+        rows.last().map(|r| {
+            format!(
+                "{}_{}",
+                r.sort_at.to_rfc3339_opts(SecondsFormat::Micros, true),
+                r.id
+            )
+        })
     } else {
         None
     };

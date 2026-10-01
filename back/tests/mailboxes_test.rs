@@ -1014,6 +1014,68 @@ async fn mails_come_newest_first_page_by_page() {
     }
 }
 
+/// Two mails with the exact same sort key (same second, UIDs a million
+/// apart in two mailboxes) must both show across pages: the boundary must
+/// not fall between them and drop one.
+#[tokio::test]
+async fn two_mails_sharing_a_sort_key_both_survive_the_page_boundary() {
+    capture_logs();
+    let Some(pool) = connect_pool("mailboxes_test").await else {
+        return;
+    };
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let h = Harness {
+        cfg: config(&fake, true, true),
+        pool,
+    };
+    let owner = seed_user(&h.pool).await;
+    let id = add_mailbox(&h, owner, &fake).await;
+    let mailbox = Uuid::parse_str(&id).unwrap();
+    let at = Utc::now() - Duration::days(1);
+    for (mid, uid, subject) in [
+        ("00000000-0000-0000-0000-000000000001", 7_i64, "Tie-A"),
+        (
+            "00000000-0000-0000-0000-000000000002",
+            1_000_007_i64,
+            "Tie-B",
+        ),
+    ] {
+        sqlx::query(
+            "INSERT INTO mails (id, mailbox_id, folder, uidvalidity, uid, subject, sort_at)
+             VALUES ($1::uuid, $2, 'inbox', 1, $3, $4, $5)",
+        )
+        .bind(mid)
+        .bind(mailbox)
+        .bind(uid)
+        .bind(subject)
+        .bind(at)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    }
+
+    let mut seen = Vec::new();
+    let mut uri = format!("/api/mails?mailbox_id={id}&limit=1");
+    loop {
+        let (status, page) = h.call(owner, Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        for m in page["data"]["items"].as_array().unwrap() {
+            seen.push(m["subject"].as_str().unwrap().to_string());
+        }
+        match page["data"]["next_before"].as_str() {
+            Some(b) => {
+                uri = format!(
+                    "/api/mails?mailbox_id={id}&limit=1&before={}",
+                    b.replace('+', "%2B")
+                );
+            }
+            None => break,
+        }
+    }
+    // Both, in order, each once.
+    assert_eq!(seen, ["Tie-B", "Tie-A"]);
+}
+
 #[tokio::test]
 async fn the_server_is_guessed_for_known_providers_only() {
     let Some(pool) = connect_pool("mailboxes_test").await else {
