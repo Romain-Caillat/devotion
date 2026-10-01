@@ -63,7 +63,7 @@ No QR image yet: the owner copies the link to the device.
   hold `K_secret` or `K_yubikey`, so Secret and YubiKey fields show
   their clear preview only. `access/enforce-encryption-tiers` adds this
   as the third filter in the same `Device` arm; the old per-block
-  `encryption_tier` column is read by nothing.
+  `encryption_tier` column was dropped (migration 045).
 
 ## Revocation
 

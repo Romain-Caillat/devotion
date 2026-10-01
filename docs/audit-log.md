@@ -9,7 +9,10 @@ events, readable by instance administrators only.
 |---|---|---|---|
 | `sign_in` | a sign-in succeeds (`method`: `passkey` with the passkey's name, or `recovery`; `setup` on the owner's first-run sign-in). Rows without a method are password sign-ins from before they were removed | the user | — |
 | `sign_in_failed` | a passkey is refused (`method: passkey`, labelled with no email). Older rows: a wrong password, labelled with the typed email | `anonymous` | — |
-| `passkey_added` / `passkey_removed` | a passkey is added (name; `setup` for the owner's first, `recovery` through a recovery link) / removed | the user | — |
+| `passkey_added` / `passkey_removed` | a passkey is added (name; `setup` for the owner's first, `recovery` through a recovery link) / removed (name; `keyCopies`: level and version of the protection-key copies it took with it) | the user | — |
+| `key_copies_added` | copies of a protection key are stored, one batch under one gesture (`holder`: `passkey` with `passkeyId` and `passkey` name, or `recovery_card`; `copies`: id, level, key version; `approvedWith` / `approvedWithId`: the passkey that confirmed) | the user | — |
+| `recovery_card_replaced` | a new recovery card replaces the old one, whose words open nothing any more (same details) | the user | — |
+| `key_copy_removed` | one copy is removed (same details) | the user | — |
 | `recovery_link_issued` | `devotion-server recover` mints a link (`account`, `userId`) | `system` | — |
 | `recovery_link_used` | a recovery link registers a new passkey (device name) | the user | — |
 | `device_requested` | a new device asks to be let in (coarse description, whether the email is a known account) | the account's user, or `anonymous` labelled with the typed email | — |
@@ -37,6 +40,8 @@ line with target `audit`.
 ## What is never stored
 
 No passwords, no tokens, and no content: a block is referenced by id.
+No key material either: a protection-key copy is named by id, level and
+version, never by its salt, IV, ciphertext, KDF parameters or key id.
 The viewer shows a block's title only when the reading administrator
 may read that block; being an administrator of the journal grants
 nothing on the content.
