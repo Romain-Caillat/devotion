@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ArrowLeft, Mail as MailIcon, Paperclip } from 'lucide-react'
@@ -40,6 +40,7 @@ export function MailView() {
   const { t } = useTranslation('mail')
   const { id: openId } = useParams<{ id?: string }>()
   const navigate = useNavigate()
+  const location = useLocation()
   const isMobile = useIsMobile()
   const filterId = useId()
   const [mailboxes, setMailboxes] = useState<Mailbox[] | null>(null)
@@ -103,8 +104,15 @@ export function MailView() {
     }
   }
 
-  const openMail = (id: string) => navigate(`/mails/${encodeURIComponent(id)}`)
-  const backToList = useCallback(() => navigate('/mails'), [navigate])
+  const openMail = (id: string) =>
+    navigate(`/mails/${encodeURIComponent(id)}`, { state: { fromMailList: true } })
+  // Opened from the list: step back, so the system Back gesture does not
+  // reopen the mail. Opened from a link: replace it with the list.
+  const openedFromList = (location.state as { fromMailList?: boolean } | null)?.fromMailList === true
+  const backToList = useCallback(() => {
+    if (openedFromList) navigate(-1)
+    else navigate('/mails', { replace: true })
+  }, [navigate, openedFromList])
 
   const title = <h1 className="text-2xl font-semibold text-foreground">{t('view.title')}</h1>
 

@@ -186,4 +186,17 @@ describe('MailView', () => {
     expect(await screen.findByRole('list', { name: 'Mail list' })).toBeInTheDocument()
     expect(screen.getByTestId('where')).toHaveTextContent('/mails')
   })
+
+  it('on a phone, a mail opened from a link goes back to the list too', async () => {
+    viewport.mobile = true
+    vi.mocked(listMailboxes).mockResolvedValue([BOX])
+    vi.mocked(listMails).mockResolvedValue({ items: [summary('m1')], next_before: null })
+    vi.mocked(getMail).mockResolvedValue({ ...FULL, subject: 'Hello' })
+    renderView('/mails/m1')
+
+    expect(await screen.findByRole('heading', { name: 'Hello' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the list' }))
+    expect(await screen.findByRole('list', { name: 'Mail list' })).toBeInTheDocument()
+    expect(screen.getByTestId('where')).toHaveTextContent('/mails')
+  })
 })
