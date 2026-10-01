@@ -29,6 +29,14 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 base64 = "0.22"
 getrandom = "0.2"
 
+# A second launch (Windows and Linux hand each devotion:// link to a new
+# process) passes its link to the running app and exits: one app on the
+# local vault and its session. The `deep-link` feature forwards the link
+# to `on_open_url`. 2.4.x: needs Tauri ^2.10 and deep-link ^2.4.10, like
+# the pins above; 2.5 requires Rust 1.90.
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = { version = "~2.4", features = ["deep-link"] }
+
 # The cache keys and the refresh token live in the OS credential store.
 # Android has no `keyring` backend (see src/vault.rs, TODO).
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]

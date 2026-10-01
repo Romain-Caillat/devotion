@@ -10,7 +10,22 @@ const KEYCHAIN_SERVICE: &str = "dev.devotion.app";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // First plugin, as it requires: on Windows and Linux every devotion://
+    // link starts a new process. That process hands its arguments to the
+    // running app (the `deep-link` feature delivers the link to
+    // `on_open_url` below) and exits, so one app only ever runs on the
+    // local vault and its session. A second launch without a link just
+    // brings the window forward.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }));
+    builder
         // access/enforce-encryption-tiers — `devotion://open/<kind>/<id>`
         // opens that page here (app_link.rs: navigate only, never act).
         .plugin(tauri_plugin_deep_link::init())
@@ -30,8 +45,10 @@ pub fn run() {
                 Box::new(vault::OsKeychain::new(KEYCHAIN_SERVICE)),
             ));
             // The link that launched the app (Windows, Linux), then the
-            // ones that arrive while it runs (macOS and iOS deliver even
-            // the launching link this way).
+            // ones that arrive while it runs: macOS, iOS and Android
+            // deliver them (even the launching one) here; on Windows and
+            // Linux the single-instance plugin forwards a second launch's
+            // link here.
             app.manage(app_link::AppLinkInbox::default());
             if let Ok(Some(urls)) = app.deep_link().get_current() {
                 app_link::receive(app.handle(), &urls);
