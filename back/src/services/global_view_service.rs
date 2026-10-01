@@ -17,7 +17,6 @@
 //! validates it (the generic PATCH refuses the `query` key).
 
 use chrono::{DateTime, Utc};
-use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
 use devotion_shared::models::property::SemanticTag;
 use serde::{Deserialize, Serialize};
@@ -181,14 +180,7 @@ pub async fn create_view(
     if let Some(spec) = spec {
         properties["query"] = spec_value(spec)?;
     }
-    let block = blocks::create_block(
-        pool,
-        "global-view",
-        None,
-        properties,
-        DEFAULT_ENCRYPTION_TIER,
-    )
-    .await?;
+    let block = blocks::create_block(pool, "global-view", None, properties).await?;
     // Same posture as every other kind: a tuple failure leaves an
     // ownerless block, recoverable by the orphan backfill.
     if let Err(e) =

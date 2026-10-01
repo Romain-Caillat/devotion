@@ -39,7 +39,6 @@ function view(query: unknown): Block {
     sortOrder: 0,
     version: 1,
     properties: { title: 'Due soon', query },
-    encryptionTier: 4,
     alive: true,
     createdBy: 'me',
     updatedBy: null,

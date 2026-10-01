@@ -611,7 +611,6 @@ function syntheticRow(
     sortOrder,
     version: 0,
     properties: { title, values: { [DATE_KEY]: date, [sourceKey()]: source } },
-    encryptionTier: 4,
     alive: true,
     createdBy: null,
     updatedBy: null,

@@ -15,7 +15,6 @@ function entry(id: string, isoDate: string | null, title = 'Entry'): Block {
     sortOrder: 0,
     version: 0,
     properties: { title, values },
-    encryptionTier: 4,
     alive: true,
     createdBy: null,
     updatedBy: null,

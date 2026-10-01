@@ -29,7 +29,6 @@ function entry(values: Record<string, unknown>): Block {
     sortOrder: 0,
     version: 1,
     properties: { title: 'whatever', values },
-    encryptionTier: 4,
     alive: true,
     createdBy: null,
     updatedBy: null,

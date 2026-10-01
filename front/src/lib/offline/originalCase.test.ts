@@ -38,7 +38,6 @@ const collection: Block = {
       { name: 'Montant', type: 'number' },
     ],
   },
-  encryptionTier: 0,
   alive: true,
   createdBy: null,
   updatedBy: null,

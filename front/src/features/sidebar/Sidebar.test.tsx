@@ -11,7 +11,6 @@ function makeBlock(overrides: Partial<Block> & { id: string; type: Block['type']
     sortOrder: 0,
     version: 1,
     properties: { title: overrides.id },
-    encryptionTier: 4,
     alive: true,
     createdBy: null,
     updatedBy: null,

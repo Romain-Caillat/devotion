@@ -19,7 +19,6 @@ function block(id: string, type: Block['type'], title: string, offline?: string)
     sortOrder: 0,
     version: 1,
     properties: { title, ...(offline ? { offline } : {}) },
-    encryptionTier: 4,
     alive: true,
     createdBy: null,
     updatedBy: null,

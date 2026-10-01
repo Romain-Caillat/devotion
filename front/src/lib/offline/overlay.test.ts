@@ -10,7 +10,6 @@ const entry = (id: string, values: Record<string, unknown> = {}): Block => ({
   sortOrder: 0,
   version: 1,
   properties: { title: id, values },
-  encryptionTier: 0,
   alive: true,
   createdBy: null,
   updatedBy: null,

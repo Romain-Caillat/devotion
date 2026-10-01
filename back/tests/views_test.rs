@@ -530,14 +530,12 @@ async fn migration_013_names_existing_views_and_keeps_their_settings() {
     let collection = Uuid::new_v4();
     let kanban = Uuid::new_v4();
     let table = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO blocks (id, type, properties, encryption_tier) VALUES ($1, 'collection', $2, 1)",
-    )
-    .bind(collection)
-    .bind(serde_json::json!({ "schema": [], "activeViewType": "kanban" }))
-    .execute(&pool)
-    .await
-    .unwrap();
+    sqlx::query("INSERT INTO blocks (id, type, properties) VALUES ($1, 'collection', $2)")
+        .bind(collection)
+        .bind(serde_json::json!({ "schema": [], "activeViewType": "kanban" }))
+        .execute(&pool)
+        .await
+        .unwrap();
     // Kanban created first: the old fixed tab order (table first) must
     // win over creation order.
     for (id, props) in [
@@ -551,8 +549,8 @@ async fn migration_013_names_existing_views_and_keeps_their_settings() {
         ),
     ] {
         sqlx::query(
-            "INSERT INTO blocks (id, type, parent_id, properties, encryption_tier) \
-             VALUES ($1, 'collection-view', $2, $3, 1)",
+            "INSERT INTO blocks (id, type, parent_id, properties) \
+             VALUES ($1, 'collection-view', $2, $3)",
         )
         .bind(id)
         .bind(collection)

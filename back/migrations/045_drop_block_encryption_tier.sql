@@ -1,0 +1,16 @@
+-- access/enforce-encryption-tiers — drop the per-block tier.
+--
+-- `blocks.encryption_tier` (migration 001) predates the protection model
+-- decided on 27 September 2026: protection is chosen per property value
+-- and per attached file (envelopes, `files.encryption`), never per block.
+-- No code path ever wrote a value other than the default 4, and none
+-- reads it any more:
+-- - the GraphQL `Block.encryptionTier` field stays, deprecated, always 4,
+--   so an installed app built before this migration keeps loading;
+-- - the export no longer counts it in its "protected items" warning (it
+--   was always 0: every block held 4).
+--
+-- A backup taken before this migration restores as before: `pg_restore`
+-- brings the column back with the dump, and the next server start runs
+-- this migration over it (`sqlx::migrate!` on boot).
+ALTER TABLE blocks DROP COLUMN IF EXISTS encryption_tier;

@@ -850,7 +850,6 @@ mod tests {
             sort_order: 0.0,
             version: 1,
             properties: serde_json::json!({ "title": "People", "schema": schema }),
-            encryption_tier: 3,
             alive: true,
             created_by: None,
             updated_by: None,

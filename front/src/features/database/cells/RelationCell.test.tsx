@@ -45,7 +45,6 @@ function block(id: string, title: string | undefined): Block {
     sortOrder: 0,
     version: 1,
     properties: title !== undefined ? { title } : {},
-    encryptionTier: 4,
     alive: true,
     createdBy: null,
     updatedBy: null,

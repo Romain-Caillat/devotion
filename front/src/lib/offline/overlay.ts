@@ -56,7 +56,6 @@ export function blockOfOp(op: OutboxOp): Block {
     sortOrder: Date.parse(op.at) || op.seq,
     version: 0,
     properties,
-    encryptionTier: 0,
     alive: true,
     createdBy: null,
     updatedBy: null,

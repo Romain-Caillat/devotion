@@ -4,7 +4,6 @@ use crate::services::history_service;
 use crate::services::permission_service::{self, PermissionGraph};
 use crate::services::protected_value;
 use crate::services::{block_service, compute_service};
-use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
 use devotion_shared::models::property::{
     Aggregate, BehavioralTag, Decorator, Property, PropertyType, RollupConfig, SelectOption,
@@ -30,9 +29,7 @@ const MAX_OPTION_NAME_LEN: usize = 60;
 /// Create a new top-level `collection` block (aka database).
 ///
 /// The collection's initial schema contains a single `Title` (Text) property
-/// defined in `BlockType::Collection::default_properties()`. Encryption tier
-/// defaults to `DEFAULT_ENCRYPTION_TIER` (at-rest) — tiered encryption is
-/// Epic 4 territory.
+/// defined in `BlockType::Collection::default_properties()`.
 ///
 /// Story 4.2 — when both `created_by` and `permission_graph` are
 /// `Some`, the collection's creator is recorded as `owner` in the
@@ -69,14 +66,7 @@ pub async fn create_database(
         }
     }
     let properties = BlockType::Collection.default_properties();
-    let block = blocks::create_block(
-        pool,
-        "collection",
-        parent_id,
-        properties,
-        DEFAULT_ENCRYPTION_TIER,
-    )
-    .await?;
+    let block = blocks::create_block(pool, "collection", parent_id, properties).await?;
     if let Err(e) = permission_service::set_owner_on_create(
         pool,
         permission_graph,
@@ -700,8 +690,6 @@ fn validate_option_list(new_options: &[SelectOption]) -> Result<Vec<SelectOption
 ///   canonical map ends up empty — bit-identical to a regular page with
 ///   no custom values, so downstream consumers that don't know about
 ///   entries (e.g. `blockTitle`) keep working.
-/// - The entry is persisted at `DEFAULT_ENCRYPTION_TIER`. Per-entry tier
-///   selection is Epic 4.
 pub async fn create_entry(
     pool: &PgPool,
     collection_id: Uuid,
@@ -881,7 +869,6 @@ pub async fn create_entry_as(
         "page",
         Some(collection_id),
         serde_json::Value::Object(properties),
-        DEFAULT_ENCRYPTION_TIER,
     )
     .await?;
     let Some(entry) = inserted else {

@@ -18,7 +18,6 @@ function collection(offline?: string): Block {
     sortOrder: 0,
     version: 1,
     properties: { title: 'Tasks', ...(offline ? { offline } : {}) },
-    encryptionTier: 4,
     alive: true,
     createdBy: null,
     updatedBy: null,

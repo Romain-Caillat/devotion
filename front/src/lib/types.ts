@@ -37,7 +37,6 @@ export interface Block {
   sortOrder: number
   version: number
   properties: Record<string, unknown>
-  encryptionTier: number
   alive: boolean
   createdBy: string | null
   updatedBy: string | null

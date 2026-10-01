@@ -12,7 +12,6 @@ function view(id: string, viewType: ViewType, name: string): Block {
     sortOrder: 0,
     version: 1,
     properties: { viewType, name },
-    encryptionTier: 4,
     alive: true,
     createdBy: null,
     updatedBy: null,

@@ -9,7 +9,6 @@ export const BLOCK_QUERY = gql`
       sortOrder
       version
       properties
-      encryptionTier
       alive
       createdBy
       updatedBy
@@ -44,7 +43,6 @@ export const COLLECTION_ENTRIES_QUERY = gql`
       sortOrder
       version
       properties
-      encryptionTier
       alive
       createdBy
       updatedBy
@@ -66,7 +64,6 @@ export const LINKED_VIEW_QUERY = gql`
         sortOrder
         version
         properties
-        encryptionTier
         alive
         createdBy
         updatedBy
@@ -80,7 +77,6 @@ export const LINKED_VIEW_QUERY = gql`
         sortOrder
         version
         properties
-        encryptionTier
         alive
         createdBy
         updatedBy
@@ -104,7 +100,6 @@ export const COLLECTION_VIEWS_QUERY = gql`
       sortOrder
       version
       properties
-      encryptionTier
       alive
       createdBy
       updatedBy
@@ -142,7 +137,6 @@ export const SEARCH_COLLECTION_ENTRIES_QUERY = gql`
       sortOrder
       version
       properties
-      encryptionTier
       alive
       createdBy
       updatedBy
@@ -169,7 +163,6 @@ export const BLOCKS_BY_IDS_QUERY = gql`
       sortOrder
       version
       properties
-      encryptionTier
       alive
       createdBy
       updatedBy
@@ -208,7 +201,6 @@ export const FILTERED_COLLECTION_ENTRIES_QUERY = gql`
       sortOrder
       version
       properties
-      encryptionTier
       alive
       createdBy
       updatedBy
@@ -242,7 +234,6 @@ export const INCOMING_RELATIONS_QUERY = gql`
       sortOrder
       version
       properties
-      encryptionTier
       alive
       createdBy
       updatedBy
@@ -309,7 +300,6 @@ export const CHANGED_SINCE_QUERY = gql`
         sortOrder
         version
         properties
-        encryptionTier
         alive
         createdBy
         updatedBy

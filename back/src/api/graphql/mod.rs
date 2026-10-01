@@ -144,6 +144,10 @@ async fn hide_unreadable(
         .map_err(app_error_to_gql)
 }
 
+/// What `BlockObject.encryptionTier` answers since migration 045 dropped
+/// the column: the value every block was created with.
+const LEGACY_ENCRYPTION_TIER: i32 = 4;
+
 #[derive(SimpleObject, Clone)]
 #[graphql(rename_fields = "camelCase")]
 pub struct BlockObject {
@@ -154,6 +158,13 @@ pub struct BlockObject {
     pub sort_order: f64,
     pub version: i64,
     pub properties: async_graphql::Json<serde_json::Value>,
+    /// access/enforce-encryption-tiers — the per-block tier column is gone
+    /// (migration 045; protection is per value now, see
+    /// `services::protected_value`). The field stays, always 4, so an
+    /// installed app built before keeps loading: its queries still ask
+    /// for it, and an unknown field fails the whole query. Nothing reads
+    /// it.
+    #[graphql(deprecation = "Always 4: protection is chosen per value, not per block")]
     pub encryption_tier: i32,
     pub alive: bool,
     pub created_by: Option<ID>,
@@ -175,7 +186,7 @@ impl From<blocks::BlockRow> for BlockObject {
             sort_order: row.sort_order,
             version: row.version,
             properties: async_graphql::Json(row.properties),
-            encryption_tier: row.encryption_tier as i32,
+            encryption_tier: LEGACY_ENCRYPTION_TIER,
             alive: row.alive,
             created_by: row.created_by.map(|id| ID(id.to_string())),
             updated_by: row.updated_by.map(|id| ID(id.to_string())),

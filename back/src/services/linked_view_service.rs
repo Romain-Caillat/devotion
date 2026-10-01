@@ -171,22 +171,6 @@ async fn host_page(pool: &PgPool, page_id: Uuid) -> Result<BlockRow, AppError> {
     Ok(page)
 }
 
-/// Tier of a new linked view: the stronger of the page's and the
-/// source's. Lower numbers protect more (tier 1 is the strongest), so
-/// "stronger" is the minimum. Nothing reads the column yet
-/// (MEMORY, "Encryption levels"); this only keeps a linked view from
-/// being recorded weaker than what it shows.
-fn tier_for(page: &BlockRow, source: &BlockRow) -> i16 {
-    let known = |t: i16| {
-        if t > 0 {
-            t
-        } else {
-            devotion_shared::DEFAULT_ENCRYPTION_TIER
-        }
-    };
-    known(page.encryption_tier).min(known(source.encryption_tier))
-}
-
 async fn insert(
     pool: &PgPool,
     graph: &PermissionGraph,
@@ -204,7 +188,6 @@ async fn insert(
         WIRE,
         Some(page.id),
         serde_json::Value::Object(properties),
-        tier_for(page, source),
     )
     .await?;
     // Single write source: SQL first, then the graph. No tuple of its

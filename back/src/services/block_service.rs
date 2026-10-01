@@ -5,7 +5,6 @@ use crate::services::permission_service::{self, PermissionGraph};
 use crate::services::{
     history_service, linked_view_service, live_doc_service, view_service, wording,
 };
-use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -45,8 +44,7 @@ pub async fn create_page(
     permission_graph: &PermissionGraph,
 ) -> Result<BlockRow, AppError> {
     let properties = BlockType::Page.default_properties();
-    let block =
-        blocks::create_block(pool, "page", None, properties, DEFAULT_ENCRYPTION_TIER).await?;
+    let block = blocks::create_block(pool, "page", None, properties).await?;
     set_owner(pool, permission_graph, &block, created_by).await;
     Ok(block)
 }
@@ -131,7 +129,6 @@ pub async fn create_page_as(
         "page",
         parent_id,
         BlockType::Page.default_properties(),
-        DEFAULT_ENCRYPTION_TIER,
     )
     .await?;
     let Some(block) = inserted else {
@@ -161,14 +158,7 @@ pub async fn create_child_page(
         return Err(AppError::NotFound(format!("Block {parent_id} not found")));
     }
     let properties = BlockType::Page.default_properties();
-    let block = blocks::create_block(
-        pool,
-        "page",
-        Some(parent_id),
-        properties,
-        DEFAULT_ENCRYPTION_TIER,
-    )
-    .await?;
+    let block = blocks::create_block(pool, "page", Some(parent_id), properties).await?;
     set_owner(pool, permission_graph, &block, created_by).await;
     Ok(block)
 }
@@ -188,8 +178,7 @@ pub async fn create_dashboard(
     permission_graph: &PermissionGraph,
 ) -> Result<BlockRow, AppError> {
     let properties = BlockType::Dashboard.default_properties();
-    let block =
-        blocks::create_block(pool, "dashboard", None, properties, DEFAULT_ENCRYPTION_TIER).await?;
+    let block = blocks::create_block(pool, "dashboard", None, properties).await?;
     set_owner(pool, permission_graph, &block, created_by).await;
     Ok(block)
 }
@@ -956,14 +945,7 @@ pub async fn duplicate_page(
     {
         linked_view_service::rewrite_marker_ids(content, &copies);
     }
-    let duplicated = blocks::create_block(
-        pool,
-        "page",
-        original.parent_id,
-        new_props,
-        original.encryption_tier,
-    )
-    .await?;
+    let duplicated = blocks::create_block(pool, "page", original.parent_id, new_props).await?;
     // Story 4.3 — the duplicator becomes the new block's owner
     // (mirrors macOS Finder "Duplicate" semantics: you own the copy
     // regardless of whether you owned the source).
@@ -984,7 +966,6 @@ pub async fn duplicate_page(
             linked_view_service::WIRE,
             Some(duplicated.id),
             properties,
-            view.encryption_tier,
         )
         .await?;
         permission_graph
@@ -1096,7 +1077,6 @@ mod tests {
             sort_order: 0.0,
             version: 1,
             properties: serde_json::json!({}),
-            encryption_tier: devotion_shared::DEFAULT_ENCRYPTION_TIER,
             alive: true,
             created_by: None,
             updated_by: None,

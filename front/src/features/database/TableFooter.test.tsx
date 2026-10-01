@@ -18,7 +18,6 @@ function collection(schema: Property[]): Block {
     sortOrder: 0,
     version: 1,
     properties: { title: 'Expenses', schema },
-    encryptionTier: 4,
     alive: true,
     createdBy: null,
     updatedBy: null,

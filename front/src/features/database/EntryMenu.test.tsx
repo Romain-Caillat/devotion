@@ -11,7 +11,6 @@ const entry: Block = {
   sortOrder: 0,
   version: 1,
   properties: { title: 'Pay rent' },
-  encryptionTier: 4,
   alive: true,
   createdBy: null,
   updatedBy: null,

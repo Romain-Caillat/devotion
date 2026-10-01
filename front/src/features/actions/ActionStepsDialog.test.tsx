@@ -14,7 +14,6 @@ function block(id: string, type: Block['type'], title: string, properties: Recor
     sortOrder: 0,
     version: 1,
     properties: { title, ...properties },
-    encryptionTier: 0,
     alive: true,
     createdBy: null,
     updatedBy: null,
