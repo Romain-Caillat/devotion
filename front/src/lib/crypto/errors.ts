@@ -30,6 +30,8 @@ export type CryptoErrorCode =
   | 'ALREADY_SET_UP'
   /** A backup YubiKey was registered, but did not receive the keys. */
   | 'REGISTERED_WITHOUT_KEYS'
+  /** The "backup YubiKey" registered is not a YubiKey: it got no key. */
+  | 'REGISTERED_NOT_A_YUBIKEY'
 
 export class CryptoError extends Error {
   readonly code: CryptoErrorCode

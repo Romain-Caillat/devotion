@@ -159,6 +159,7 @@
     "ALREADY_HAS_COPY": "Cette clé d'accès ouvre déjà vos champs protégés. Rien n'a changé.",
     "WRONG_PASSKEY": "Ce n'est pas la YubiKey que vous venez d'ajouter. Touchez la nouvelle YubiKey.",
     "ALREADY_SET_UP": "La protection est déjà activée sur ce compte.",
-    "REGISTERED_WITHOUT_KEYS": "La YubiKey est enregistrée, mais n'a pas reçu vos clés. Terminez avec « Autoriser une clé d'accès », puis « Une YubiKey déjà enregistrée »."
+    "REGISTERED_WITHOUT_KEYS": "La YubiKey est enregistrée, mais n'a pas reçu vos clés. Terminez avec « Autoriser une clé d'accès », puis « Une YubiKey déjà enregistrée ».",
+    "REGISTERED_NOT_A_YUBIKEY": "Ce n'est pas une YubiKey : l'appareil touché (Face ID, Touch ID, un téléphone ou une clé d'accès synchronisée) a été ajouté à vos clés d'accès, mais n'a reçu aucune clé. Retirez-le de la liste des clés d'accès, puis recommencez en touchant la YubiKey."
   }
 }

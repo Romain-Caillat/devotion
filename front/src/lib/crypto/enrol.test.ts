@@ -260,6 +260,27 @@ describe('backup YubiKey', () => {
     expect(session.isUnlocked('yubikey')).toBe(true)
   })
 
+  it('a phone touched instead of the backup YubiKey is said to be no YubiKey', async () => {
+    const main = fakeKey(3, 'cross-platform')
+    touches = [main]
+    await setUpProtection('security-key', app())
+    // A phone reached by QR code answers as `cross-platform`: only the
+    // server's record of its registration tells it from a YubiKey.
+    const phone = b64url(new Uint8Array([6, 6]))
+    keys.set(phone, { secret: new Uint8Array(32).fill(6), attachment: 'cross-platform', prf: true })
+    created = { id: phone, prf: true }
+    apiMock.registerPasskey.mockImplementationOnce(async () => {
+      server.passkeys.push(phone)
+      return {}
+    })
+    apiMock.addKeyCopies.mockImplementationOnce(async () => {
+      throw Object.assign(new Error('Insufficient role.'), { code: 'NOT_A_SECURITY_KEY' })
+    })
+    touches = [main, phone]
+    expect(await codeOf(addBackupYubiKey('Backup', app()))).toBe('REGISTERED_NOT_A_YUBIKEY')
+    expect(server.copies.filter((c) => c.credentialId === phone)).toEqual([])
+  })
+
   it('a YubiKey without PRF is not registered', async () => {
     const phone = fakeKey(1)
     touches = [phone]

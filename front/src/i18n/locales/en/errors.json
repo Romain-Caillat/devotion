@@ -157,6 +157,7 @@
     "ALREADY_HAS_COPY": "This passkey already opens your protected fields. Nothing changed.",
     "WRONG_PASSKEY": "That is not the YubiKey you just added. Touch the new YubiKey.",
     "ALREADY_SET_UP": "Protection is already set up on this account.",
-    "REGISTERED_WITHOUT_KEYS": "The YubiKey is registered but did not receive your keys. Finish with “Give a passkey access”, then “A YubiKey already registered”."
+    "REGISTERED_WITHOUT_KEYS": "The YubiKey is registered but did not receive your keys. Finish with “Give a passkey access”, then “A YubiKey already registered”.",
+    "REGISTERED_NOT_A_YUBIKEY": "That is not a YubiKey: the device touched (Face ID, Touch ID, a phone or a synced passkey) was added to your passkeys but received no key. Remove it from the passkey list, then start again touching the YubiKey."
   }
 }

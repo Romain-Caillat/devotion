@@ -310,7 +310,15 @@ export async function addBackupYubiKey(name: string, session: UnlockSession = un
     try {
       return await wrapForSigner(keys, 'security-key', { copies, session, only: credentialId })
     } catch (err) {
-      throw new CryptoError('REGISTERED_WITHOUT_KEYS', err instanceof Error ? err.message : String(err))
+      const why = err instanceof Error ? err.message : String(err)
+      // Refused as not a YubiKey (Face ID answered here, or the server's
+      // record says a phone by QR code or a synced passkey): finishing
+      // later from "Give a passkey access" meets the same refusal, so
+      // the true cause is said instead.
+      if ((err as { code?: unknown } | null)?.code === 'NOT_A_SECURITY_KEY') {
+        throw new CryptoError('REGISTERED_NOT_A_YUBIKEY', why)
+      }
+      throw new CryptoError('REGISTERED_WITHOUT_KEYS', why)
     }
   } finally {
     wipeKeys(keys)
