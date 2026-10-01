@@ -2016,6 +2016,62 @@ async fn citing_someone_elses_file_in_ones_own_page_erases_nothing_of_theirs() {
     assert_eq!(captures, 1);
 }
 
+#[tokio::test]
+async fn a_failure_after_the_live_swap_puts_the_readable_file_back() {
+    let Some(env) = setup().await else { return };
+    let p = person(&env).await;
+    let name = real_name();
+    let old = readable_upload(&env, &name).await;
+    let docs = LiveDocs::global();
+    // The page is edited live: its body changes through its room first,
+    // before the erasing transaction.
+    let page = page_with(&env, p.id, &[para("scan"), file_node(old, &name)]).await;
+    docs.join(&env.pool, page).await.unwrap();
+    docs.leave(page).await;
+    // Another page's stored live document mentions the file and cannot
+    // be opened: compacting it, after the swap, fails.
+    let other = page_with(&env, p.id, &[para("elsewhere")]).await;
+    sqlx::query("INSERT INTO page_live_doc_updates (page_id, data) VALUES ($1, convert_to($2, 'UTF8'))")
+        .bind(other)
+        .bind(format!("not a document update {old}"))
+        .execute(&env.pool)
+        .await
+        .unwrap();
+
+    let new = encrypted_upload(&env, &p.token).await;
+    let r = protect_file(&env, &p.token, page, old, Some(new)).await;
+    assert!(r.status.is_server_error(), "{} {}", r.status, r.body);
+
+    // Nothing changed: the page shows the readable file again, in its row
+    // and in its live document, and the readable copy is all there.
+    let body: Value =
+        sqlx::query_scalar("SELECT properties -> 'content' FROM blocks WHERE id = $1")
+            .bind(page)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(body[1], file_node(old, &name), "{body}");
+    let room = docs.join(&env.pool, page).await.unwrap();
+    assert_eq!(room.body()[1], file_node(old, &name));
+    docs.leave(page).await;
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE id = $1")
+        .bind(old)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    // The encrypted upload, attached nowhere, is gone.
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE id = $1")
+        .bind(new)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+    // The block menu can offer it again, and the server would take it.
+    let r = protect_file(&env, &p.token, page, old, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
 /// Every text, JSON or byte column of every table that still holds
 /// `needle`: what a readable copy would leave behind, wherever it is.
 async fn anywhere(pool: &PgPool, needle: &str) -> Vec<String> {

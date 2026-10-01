@@ -40,6 +40,13 @@
 //!   live has its body changed through its room before the erasing
 //!   transaction, which then checks the body no longer refers to the
 //!   file; a page never edited live has it changed in that transaction.
+//! - **A failure after the live swap undoes it.** Open editors already
+//!   show the protected node while the readable copy is all still there,
+//!   and the block menu offers nothing on a protected node: left as is,
+//!   the readable copy would stay for good in silence. Every live
+//!   document that took the protected node gets the replaced node back
+//!   (`undo_live_swaps`), and the encrypted upload, attached nowhere,
+//!   goes.
 //! - **The new file is the caller's own fresh upload**: encrypted,
 //!   uploaded by the caller, attached in no other live block. A raw file id
 //!   in a request is what MEMORY's "a document is confirmed by its capture
@@ -243,7 +250,8 @@ pub async fn check(
     page_id: Uuid,
     file_id: Uuid,
 ) -> Result<(), AppError> {
-    LiveDocs::global().save_if_open(page_id).await?;
+    // Every open room: a copy pasted elsewhere a moment ago counts.
+    LiveDocs::global().save_all_open().await?;
     let page = blocks::get_block(pool, page_id).await?;
     if page.block_type != BlockType::Page || !body_refers_to(&body_of(&page.properties), file_id) {
         return Err(not_in_page());
@@ -340,7 +348,8 @@ pub async fn protect(
         }
     }
 
-    LiveDocs::global().save_if_open(page_id).await?;
+    // Every open room: a copy pasted elsewhere a moment ago counts.
+    LiveDocs::global().save_all_open().await?;
     let page = blocks::get_block(pool, page_id).await?;
     if page.block_type != BlockType::Page {
         return Err(not_in_page());
@@ -370,103 +379,227 @@ pub async fn protect(
     };
     let leave_alone = |_: &[Value]| None;
     let needle = file_id.to_string();
-
-    // One retry when the page turns live between the two steps below
-    // (an editor opened it): its body must then change through its room.
-    for _ in 0..2 {
-        // A page edited live: its body changes through its room (open
-        // editors see the protected file at once), and its stored updates
-        // keep nothing of the old node.
-        let live = LiveDocs::global()
-            .rewrite_and_compact(pool, page_id, caller, &rewrite)
-            .await?;
-        // Any other page whose stored updates still mention the file: a
-        // trashed one gets the protected node too; an alive one (refused
-        // above if its body held the file) only drops its old updates.
-        for other in live_docs::pages_mentioning(pool, needle.as_bytes()).await? {
-            if other == page_id {
-                continue;
+    // Each live document whose body took the protected node before the
+    // erasing transaction (open editors see it at once), with the nodes
+    // it replaced: put back if anything after fails.
+    let swapped = std::sync::Mutex::new(Vec::<(Uuid, Vec<Value>)>::new());
+    let recording = |page: Uuid| {
+        let (swapped, rewrite) = (&swapped, &rewrite);
+        move |body: &[Value]| {
+            let out = rewrite(body);
+            if out.is_some() {
+                let replaced = nodes_pointing_at(&Value::Array(body.to_vec()), file_id);
+                swapped
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push((page, replaced));
             }
-            if blocks::get_block(pool, other).await.is_ok() {
-                LiveDocs::global()
-                    .rewrite_and_compact(pool, other, caller, &leave_alone)
-                    .await?;
-            } else if owned(graph, caller, other).await {
-                LiveDocs::global()
-                    .rewrite_and_compact(pool, other, caller, &rewrite)
-                    .await?;
-            } else {
-                return Err(kept_elsewhere());
-            }
+            out
         }
+    };
 
-        let mut tx = pool.begin().await?;
-        let page = blocks::lock_block_in_tx(&mut tx, page_id, BlockType::Page).await?;
-        let Some(old) = files::lock_file_in_tx(&mut tx, file_id).await? else {
-            // Erased by a concurrent run.
-            tx.commit().await?;
-            return blocks::get_block(pool, page_id).await;
-        };
-        if !live {
-            if live_docs::has_any_in_tx(&mut tx, page_id).await? {
-                tx.rollback().await?;
-                continue;
-            }
-            if let Some(nodes) = rewrite(&body_of(&page.properties)) {
-                let updated = blocks::merge_block_properties_in_tx(
-                    &mut tx,
-                    page_id,
-                    json!({ "content": nodes }),
-                )
+    // `Some(storage path)` of the readable bytes once the erasure is
+    // committed; `None` when a concurrent run erased it first.
+    let erased: Result<Option<String>, AppError> = async {
+        // One retry when the page turns live between the two steps below
+        // (an editor opened it): its body must then change through its room.
+        for _ in 0..2 {
+            // A page edited live: its body changes through its room (open
+            // editors see the protected file at once), and its stored
+            // updates keep nothing of the old node.
+            let live = LiveDocs::global()
+                .rewrite_and_compact(pool, page_id, caller, recording(page_id))
                 .await?;
-                history_service::record_in_tx(&mut tx, &page, &updated.properties, caller).await?;
-            }
-        }
-        for row in blocks::mentioning_in_tx(&mut tx, &needle).await? {
-            if !block_refers_to(&row, file_id) {
-                continue;
-            }
-            // Alive and still referring: written meanwhile, or this
-            // page's body did not take the change. Nothing is erased.
-            if row.alive {
-                return Err(used_elsewhere());
-            }
-            if row.id != page_id && !owned(graph, caller, row.id).await {
-                return Err(kept_elsewhere());
-            }
-            if let Some(props) = replace_references(&row.properties, file_id, &node) {
-                blocks::replace_properties_any_state_in_tx(&mut tx, row.id, &props).await?;
-            }
-        }
-        for (id, block_id, props) in revisions::mentioning_in_tx(&mut tx, &needle).await? {
-            if let Some(props) = replace_references(&props, file_id, &node) {
-                if !owned(graph, caller, block_id).await {
+            // Any other page whose stored updates still mention the file: a
+            // trashed one gets the protected node too; an alive one (refused
+            // above if its body held the file) only drops its old updates.
+            for other in live_docs::pages_mentioning(pool, needle.as_bytes()).await? {
+                if other == page_id {
+                    continue;
+                }
+                if blocks::get_block(pool, other).await.is_ok() {
+                    LiveDocs::global()
+                        .rewrite_and_compact(pool, other, caller, &leave_alone)
+                        .await?;
+                } else if owned(graph, caller, other).await {
+                    LiveDocs::global()
+                        .rewrite_and_compact(pool, other, caller, recording(other))
+                        .await?;
+                } else {
                     return Err(kept_elsewhere());
                 }
-                revisions::rewrite_in_tx(&mut tx, id, &props).await?;
             }
-        }
-        for capture in documents::captures_of_file_in_tx(&mut tx, file_id).await? {
-            if !capture_forgettable(caller, page_id, &capture) {
-                return Err(kept_elsewhere());
-            }
-        }
-        documents::forget_captures_of_file_in_tx(&mut tx, file_id).await?;
-        imports::forget_target_in_tx(&mut tx, "file", file_id).await?;
-        files::delete_file_in_tx(&mut tx, file_id).await?;
-        tx.commit().await?;
 
-        if let Err(e) = file_service::remove_stored_bytes(&old.storage_path).await {
-            // The row is gone, so nothing signs or serves these bytes;
-            // they stay on disk until removed by hand.
-            tracing::error!(%file_id, "readable copy of a protected file left on disk: {e:?}");
+            // What editors typed since the check is in the rows the
+            // transaction re-reads.
+            LiveDocs::global().save_all_open().await?;
+            let mut tx = pool.begin().await?;
+            let page = blocks::lock_block_in_tx(&mut tx, page_id, BlockType::Page).await?;
+            let Some(old) = files::lock_file_in_tx(&mut tx, file_id).await? else {
+                // Erased by a concurrent run.
+                tx.commit().await?;
+                return Ok(None);
+            };
+            if !live {
+                if live_docs::has_any_in_tx(&mut tx, page_id).await? {
+                    tx.rollback().await?;
+                    continue;
+                }
+                if let Some(nodes) = rewrite(&body_of(&page.properties)) {
+                    let updated = blocks::merge_block_properties_in_tx(
+                        &mut tx,
+                        page_id,
+                        json!({ "content": nodes }),
+                    )
+                    .await?;
+                    history_service::record_in_tx(&mut tx, &page, &updated.properties, caller)
+                        .await?;
+                }
+            }
+            for row in blocks::mentioning_in_tx(&mut tx, &needle).await? {
+                if !block_refers_to(&row, file_id) {
+                    continue;
+                }
+                // Alive and still referring: written meanwhile, or this
+                // page's body did not take the change. Nothing is erased.
+                if row.alive {
+                    return Err(used_elsewhere());
+                }
+                if row.id != page_id && !owned(graph, caller, row.id).await {
+                    return Err(kept_elsewhere());
+                }
+                if let Some(props) = replace_references(&row.properties, file_id, &node) {
+                    blocks::replace_properties_any_state_in_tx(&mut tx, row.id, &props).await?;
+                }
+            }
+            for (id, block_id, props) in revisions::mentioning_in_tx(&mut tx, &needle).await? {
+                if let Some(props) = replace_references(&props, file_id, &node) {
+                    if !owned(graph, caller, block_id).await {
+                        return Err(kept_elsewhere());
+                    }
+                    revisions::rewrite_in_tx(&mut tx, id, &props).await?;
+                }
+            }
+            for capture in documents::captures_of_file_in_tx(&mut tx, file_id).await? {
+                if !capture_forgettable(caller, page_id, &capture) {
+                    return Err(kept_elsewhere());
+                }
+            }
+            documents::forget_captures_of_file_in_tx(&mut tx, file_id).await?;
+            imports::forget_target_in_tx(&mut tx, "file", file_id).await?;
+            files::delete_file_in_tx(&mut tx, file_id).await?;
+            tx.commit().await?;
+            return Ok(Some(old.storage_path));
         }
-        return blocks::get_block(pool, page_id).await;
+        Err(AppError::internal(
+            "protect attached file",
+            "the page kept turning live between two steps",
+        ))
     }
-    Err(AppError::internal(
-        "protect attached file",
-        "the page kept turning live between two steps",
-    ))
+    .await;
+
+    let storage_path = match erased {
+        Ok(path) => path,
+        Err(e) => {
+            let swapped = std::mem::take(&mut *swapped.lock().unwrap_or_else(|e| e.into_inner()));
+            undo_live_swaps(pool, caller, protected_id, swapped).await;
+            return Err(e);
+        }
+    };
+    if let Some(path) = storage_path
+        && let Err(e) = file_service::remove_stored_bytes(&path).await
+    {
+        // The row is gone, so nothing signs or serves these bytes;
+        // they stay on disk until removed by hand.
+        tracing::error!(%file_id, "readable copy of a protected file left on disk: {e:?}");
+    }
+    blocks::get_block(pool, page_id).await
+}
+
+/// The nodes of `value` pointing at the upload `old` that the swap turns
+/// into the protected node (a link is unwrapped instead: its words stay).
+fn nodes_pointing_at(value: &Value, old: Uuid) -> Vec<Value> {
+    fn walk(value: &Value, old: Uuid, out: &mut Vec<Value>) {
+        match value {
+            Value::Object(map) if points_at(map, old) && !is_link(map) => out.push(value.clone()),
+            Value::Object(map) => map.values().for_each(|v| walk(v, old, out)),
+            Value::Array(items) => items.iter().for_each(|v| walk(v, old, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(value, old, &mut out);
+    out
+}
+
+/// The erasure failed after live documents took the protected node: open
+/// editors already show it, the readable copy is all still there, and the
+/// block menu no longer offers the action on a protected node. Put each
+/// replaced node back (matched by its id), so the refusal's "nothing
+/// changed" is true and the action can be run again; then drop the
+/// encrypted upload, attached nowhere any more. Best effort: a failure is
+/// logged, and the upload is then kept (a page may still show it). A
+/// link unwrapped by the swap keeps its words without its address.
+async fn undo_live_swaps(
+    pool: &PgPool,
+    caller: Uuid,
+    protected_id: Uuid,
+    swapped: Vec<(Uuid, Vec<Value>)>,
+) {
+    if swapped.is_empty() {
+        return;
+    }
+    let mut undone = true;
+    for (page, replaced) in swapped {
+        let restore = |keep_id: Option<&Value>| {
+            keep_id
+                .and_then(|id| replaced.iter().find(|n| n.get("id") == Some(id)))
+                .or_else(|| replaced.first())
+                .cloned()
+                .unwrap_or(Value::Null)
+        };
+        let back = |body: &[Value]| {
+            match replace_references(&Value::Array(body.to_vec()), protected_id, &restore) {
+                Some(Value::Array(nodes)) => Some(nodes),
+                _ => None,
+            }
+        };
+        if let Err(e) = LiveDocs::global()
+            .rewrite_and_compact(pool, page, caller, back)
+            .await
+        {
+            undone = false;
+            tracing::error!(%page, "a failed file protection left its protected node in the page: {e:?}");
+        }
+    }
+    if !undone {
+        return;
+    }
+    if let Err(e) = drop_unattached_upload(pool, protected_id).await {
+        tracing::warn!(%protected_id, "encrypted upload of a failed protection kept: {e:?}");
+    }
+}
+
+/// Delete an upload no block and no revision refers to (row, then bytes).
+async fn drop_unattached_upload(pool: &PgPool, file_id: Uuid) -> Result<(), AppError> {
+    let needle = file_id.to_string();
+    let mut tx = pool.begin().await?;
+    for row in blocks::mentioning_in_tx(&mut tx, &needle).await? {
+        if block_refers_to(&row, file_id) {
+            return Ok(());
+        }
+    }
+    for (_, _, props) in revisions::mentioning_in_tx(&mut tx, &needle).await? {
+        if referenced_files(&props).contains(&file_id) {
+            return Ok(());
+        }
+    }
+    let Some(row) = files::lock_file_in_tx(&mut tx, file_id).await? else {
+        return Ok(());
+    };
+    files::delete_file_in_tx(&mut tx, file_id).await?;
+    tx.commit().await?;
+    file_service::remove_stored_bytes(&row.storage_path).await
 }
 
 #[cfg(test)]

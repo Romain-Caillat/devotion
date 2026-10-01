@@ -247,6 +247,21 @@ impl LiveDocs {
         }
     }
 
+    /// access/enforce-encryption-tiers — save every open room now, for a
+    /// reader that must see every page as typed (erasing a file: a copy
+    /// pasted a moment ago, not saved yet, must count).
+    pub async fn save_all_open(&self) -> Result<(), AppError> {
+        let rooms: Vec<Arc<Room>> = self
+            .rooms
+            .iter()
+            .filter_map(|slot| slot.value().room.get().cloned())
+            .collect();
+        for room in rooms {
+            room.save().await?;
+        }
+        Ok(())
+    }
+
     /// A body written by anything else than a live editor (REST PATCH,
     /// import). `base` is the body the writer started from, when it says
     /// so. See the module doc for what it does on a live page.

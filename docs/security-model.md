@@ -506,7 +506,12 @@ Stored in the entry's `properties.values.<column>`:
   live document of a block they do not own, or a document capture someone
   else made (and did not file into this page), refuses it the same way,
   `FILE_KEPT_ELSEWHERE`. The body is written by the caller, so citing a
-  file there proves nothing about it. The replacement must be the
+  file there proves nothing about it. Every open live room is saved
+  before the check and again before the erasing transaction, so a copy
+  pasted elsewhere a moment ago counts. A failure after a live page took
+  the protected node (open editors already see it) puts the replaced node
+  back and drops the encrypted upload: the refusal's "nothing changed" is
+  true, and the block menu offers the action again. The replacement must be the
   caller's own encrypted upload, attached in no other live block. ⚠️
   Backups taken before keep the readable copy until they expire.
 
