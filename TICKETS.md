@@ -1345,8 +1345,9 @@ non un mot de passe d'application (🔴 NON MESURÉ).
 
 ## Épic `intelligence`
 
-Les trois premiers tickets sont spécifiés (batch du 29 septembre 2026) ;
-les automatisations restent à spécifier.
+Questions, modèles, plafond de dépense et assistant qui agit sont livrés,
+jamais essayés avec un vrai modèle ; les automatisations restent à
+spécifier.
 
 ### `intelligence/configure-models` · doing (livré, jamais essayé avec un vrai fournisseur)
 
@@ -1551,7 +1552,29 @@ automatique des prix, un plafond par personne.
 **Origine** — Séance de questions du 1er oct. 2026 sur
 `intelligence/work-in-my-space`.
 
-### `intelligence/work-in-my-space` · todo
+### `intelligence/work-in-my-space` · doing (livré, jamais essayé avec un vrai modèle)
+
+**Livré (2026-10-01)** — « Demander à Devotion » est l'assistant : une
+demande d'action (le modèle la reconnaît, outil `start_task`) devient
+une tâche qui tourne sur le serveur, affichée dans la conversation et
+dans l'écran « Tâches » (pastille des tâches qui attendent). Plan,
+étapes avec liens vers ce qui a été lu, créé, modifié. Photos, PDF et
+fichiers texte joints ; un modèle sans images refuse d'emblée. Créer
+une base, ses colonnes, une page avec du texte, une fiche sûre : seul.
+Un lot (ou une valeur douteuse) : tableau de relecture, dates ambiguës
+jamais devinées, nouveaux choix signalés. Modifier des fiches ou la
+structure d'une base existante : « Valider » / « Refuser ». « Tout
+annuler » : créé → corbeille, modifié → valeur précédente, ce que
+quelqu'un d'autre a changé depuis gardé et nommé. Redémarrage : tâche
+interrompue, « Relancer » sans doublon. Plafond : pause, « Relancer ».
+Journal `assistant_acted` / `assistant_undone`, sans contenu.
+Historique gardé jusqu'à effacement. Vérifié dans un navigateur avec
+un modèle local scénarisé.
+
+**Reste** — L'essai réel : `scripts/assistant-trial.sh` (carnet en
+photos, recatégorisation, page) contre le modèle du propriétaire, pour
+le choisir sur des faits. Les conversations de *questions* ne sont
+toujours pas gardées (seules les tâches le sont).
 
 **Pourquoi** — Entretenir un outil de vie coûte trop de temps : saisir,
 ranger, catégoriser, restructurer, écrire, réfléchir. Exemple vécu :

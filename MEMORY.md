@@ -379,6 +379,39 @@ rule is silent when broken:
   column creation, and migration 042 (one-time backfill). A tag someone
   removes stays removed; never re-run the rule at startup.
 
+### Assistant tasks: idempotent writes, the risk rule in code
+
+(intelligence/work-in-my-space, `back/src/services/assistant/`.) Each
+rule is silent when broken:
+- **Every write tool goes through `actions`**: Editor on the target with
+  the linked-view gate first (refusals read like `tools::NOT_FOUND`),
+  never a deletion, never a protected or computed column. Reads reuse
+  `questions::tools`, so they stay redacted and as the asker.
+- **The risk rule lives in code, never in the prompt.** Creating runs
+  alone; a batch or a doubtful value returns `Pending::Review`; changing
+  what the task did not create returns `Pending::Validation`. A page
+  saying "change this" can only make the model *ask*. A new write tool
+  must pick its rule here.
+- **Record, then write, under derived ids.** `record_change` (ON
+  CONFLICT DO NOTHING, keyed by the model's call) runs *before* the
+  write, and created blocks take `derived_id(task, call)`: a call run
+  again after a restart finds its block (`*_as` replay) and keeps the
+  first `before`. A write tool that skips either duplicates on Retry or
+  undoes to the wrong value.
+- **A date is never guessed**: only a full ISO day is stored
+  (`actions::iso_date`); anything else is flagged and left empty until
+  the person types it. The reviewed rows are checked again server-side.
+- **One run per task per process** (`runner::RUNNING`); boot moves every
+  `running` task to `interrupted` before serving. Status moves are
+  conditional updates (`transition`, `answer_pending`): two answers to
+  one validation cannot both resume it.
+- **Undo compares before it restores**: a cell is put back only while
+  it still holds what the task wrote; created blocks edited since by
+  someone else (page history authors) are kept and named.
+- **A task is its owner's**: every query takes the owner's id (404
+  otherwise). `messages` keeps what the tools read (redacted) for that
+  person only; erasing a task drops its files and change log.
+
 ### Mailboxes: read-only, sealed, guarded, apart
 
 (capture/sync-mailboxes, `back/src/services/mail/`.) Each rule is silent
