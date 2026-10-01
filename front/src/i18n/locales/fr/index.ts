@@ -33,6 +33,7 @@ import protection from './protection.json'
 import assistant from './assistant.json'
 import questions from './questions.json'
 import documents from './documents.json'
+import mail from './mail.json'
 
 export default {
   common,
@@ -65,4 +66,5 @@ export default {
   assistant,
   questions,
   documents,
+  mail,
 }

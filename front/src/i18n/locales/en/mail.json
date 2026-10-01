@@ -1,0 +1,122 @@
+{
+  "providers": {
+    "gmail": "Gmail",
+    "icloud": "iCloud",
+    "fastmail": "Fastmail",
+    "ovh": "OVH"
+  },
+  "errors": {
+    "auth_failed": "Password refused",
+    "unreachable": "Server unreachable",
+    "timeout": "The server did not answer",
+    "tls": "No secure connection with this server",
+    "private_address": "This server is at a private address, which Devotion refuses",
+    "protocol": "The server did not answer like an IMAP server",
+    "too_many_mailboxes": "You have already connected the maximum number of mailboxes",
+    "invalid_address": "Invalid email address",
+    "other": "Unknown error"
+  },
+  "panel": {
+    "intro": "Connect your mailboxes: Devotion copies the inbox and sent messages of the last 12 months, then new ones every few minutes.",
+    "readOnly": "Read-only: nothing is sent, deleted, moved or marked as read in your mailbox.",
+    "private": "Only you see your mailboxes: nobody else in the household does.",
+    "empty": "No mailbox connected.",
+    "loadFailed": "Could not load your mailboxes",
+    "listLabel": "Your mailboxes"
+  },
+  "list": {
+    "count_one": "{{count, number}} mail",
+    "count_other": "{{count, number}} mails",
+    "syncedAt": "{{count}} · last copied {{when}}",
+    "pending": "Waiting for the first copy",
+    "syncing": "Copying…",
+    "lastError": "Last copy failed: {{error}}",
+    "sync": "Synchronise",
+    "syncLabel": "Synchronise {{address}}",
+    "syncFailed": "Could not start the copy",
+    "remove": "Remove",
+    "removeLabel": "Remove {{address}}"
+  },
+  "remove": {
+    "title": "Remove {{address}}?",
+    "description": "The mails copied into Devotion are erased; your real mailbox is not touched.",
+    "confirm": "Remove",
+    "cancel": "Cancel",
+    "done": "Mailbox removed",
+    "failed": "Could not remove this mailbox"
+  },
+  "add": {
+    "open": "Add a mailbox",
+    "title": "Add a mailbox",
+    "address": "Email address",
+    "addressPlaceholder": "you@example.com",
+    "next": "Next",
+    "guessing": "Looking for the server…",
+    "guessed": "Server recognised: {{provider}}.",
+    "notGuessed": "Server not recognised: type it in. Your mail provider's help gives it, under IMAP.",
+    "guessFailed": "Could not guess the server: type it in.",
+    "changeAddress": "Change address",
+    "host": "IMAP server",
+    "hostPlaceholder": "imap.example.com",
+    "port": "Port",
+    "invalidPort": "The port is a number between 1 and 65535.",
+    "username": "Username",
+    "usernameHint": "Most often, your email address.",
+    "password": "App password",
+    "passwordHint": "Kept encrypted on the server, never shown again.",
+    "test": "Test",
+    "testing": "Testing…",
+    "testOk": "Connection works: the mailbox can be added.",
+    "testFailed": "Could not connect: {{error}}",
+    "testFailedUnknown": "The test could not be run",
+    "submit": "Add",
+    "adding": "Adding…",
+    "added": "Mailbox added: the first copy starts.",
+    "addFailed": "Could not add this mailbox: {{error}}",
+    "addFailedUnknown": "Could not add this mailbox",
+    "cancel": "Cancel"
+  },
+  "help": {
+    "gmail": "Gmail: first turn on 2-Step Verification for your Google Account, then create an app password (Google Account › Security › App passwords) and paste it here.",
+    "icloud": "iCloud: two-factor authentication must be on; create an app-specific password at account.apple.com (Sign-In and Security › App-Specific Passwords) and paste it here.",
+    "other": "If your mail provider offers app passwords, create one for Devotion rather than giving your usual password."
+  },
+  "view": {
+    "title": "Mail",
+    "loading": "Loading mail…",
+    "loadFailed": "Could not load mail",
+    "folders": "Folders",
+    "inbox": "Inbox",
+    "sent": "Sent",
+    "mailbox": "Mailbox",
+    "allMailboxes": "All mailboxes",
+    "listLabel": "Mail list",
+    "emptyFolder": "No mail here yet.",
+    "more": "Load older mail",
+    "loadingMore": "Loading…",
+    "noSubject": "(no subject)",
+    "unknownSender": "Unknown sender",
+    "toList": "To: {{names}}",
+    "hasAttachments": "Has attachments",
+    "pick": "Pick a mail to read it."
+  },
+  "empty": {
+    "title": "No mailbox connected",
+    "hint": "Connect a mailbox under Settings › Mail: Devotion copies its mail, read-only, and only you see it.",
+    "action": "Add a mailbox"
+  },
+  "mail": {
+    "back": "Back to the list",
+    "from": "From",
+    "to": "To",
+    "cc": "Cc",
+    "date": "Date",
+    "person": "{{name}} <{{address}}>",
+    "plainText": "Shown as plain text: no layout, no remote images, no live links.",
+    "truncated": "Text cut short: the end of this mail was not copied into Devotion.",
+    "attachments": "Attachments",
+    "attachmentsHint": "Only the name and size are kept: attachments do not open from Devotion.",
+    "unnamedAttachment": "Unnamed attachment",
+    "loadFailed": "Could not open this mail"
+  }
+}
