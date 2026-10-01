@@ -45,6 +45,7 @@ vi.mock('sonner', () => ({ toast: mocks.toast }))
 import { BasicBlocksKit } from '@/components/editor/plugins/basic-blocks-kit'
 import { BlockMenuKit } from '@/components/editor/plugins/block-menu-kit'
 import { DndKit } from '@/components/editor/plugins/dnd-kit'
+import { LinkPlugin } from '@platejs/link/react'
 import { MediaKit } from '@/components/editor/plugins/media-kit'
 import { swapInProtectedFile } from '@/components/ui/block-context-menu'
 import { resetFileUrlCache } from '@/lib/fileUrls'
@@ -155,7 +156,7 @@ describe('in the editor', () => {
   })
 
   function Harness({ value }: { value: unknown[] }) {
-    const plate = usePlateEditor({ plugins: [...BasicBlocksKit, ...MediaKit, ...BlockMenuKit, ...DndKit], value: value as never })
+    const plate = usePlateEditor({ plugins: [...BasicBlocksKit, LinkPlugin, ...MediaKit, ...BlockMenuKit, ...DndKit], value: value as never })
     useEffect(() => {
       harness.editor = plate
     }, [plate])
@@ -231,5 +232,38 @@ describe('in the editor', () => {
       isUpload: true,
       children: [{ text: '' }],
     })
+  })
+
+  it('a link in the text to the same upload keeps its words and becomes no file block', async () => {
+    renderPage([
+      {
+        id: 'p1',
+        type: 'p',
+        children: [
+          { text: 'Intro, see ' },
+          { type: 'a', url: `/api/files/${OLD}?exp=1&sig=x`, children: [{ text: 'the scan' }] },
+          { text: ' below' },
+        ],
+      },
+      fileBlock(),
+    ])
+    await waitFor(() => expect(harness.editor).not.toBeNull())
+    act(() =>
+      swapInProtectedFile(editor(), `/api/files/${OLD}`, {
+        type: 'file',
+        url: `/api/files/${NEW}`,
+        name: 'exp. 2031',
+        encryption: header as never,
+        isUpload: true,
+        children: [{ text: '' }],
+      }),
+    )
+    const [para, file] = editor().children as Array<{ type?: string; url?: string; children: unknown[] }>
+    expect(para.type).toBe('p')
+    expect(JSON.stringify(para)).not.toContain(OLD)
+    expect(para.children.every((c) => typeof (c as { text?: unknown }).text === 'string')).toBe(true)
+    expect(editor().api.string([0])).toBe('Intro, see the scan below')
+    expect(file).toMatchObject({ type: 'file', url: `/api/files/${NEW}` })
+    expect(editor().children).toHaveLength(2)
   })
 })

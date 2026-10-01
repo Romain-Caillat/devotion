@@ -137,9 +137,27 @@ fn protected_node(file_id: Uuid, header: &Value, keep_id: Option<&Value>) -> Val
     node
 }
 
+/// Plate's inline link. A link pointing at the upload sits inside a
+/// paragraph: turning it into the protected file block would drop a block
+/// in the middle of the text and lose the link's words.
+const LINK_TYPE: &str = "a";
+
+fn points_at(map: &serde_json::Map<String, Value>, old: Uuid) -> bool {
+    map.get("url")
+        .and_then(Value::as_str)
+        .and_then(file_id_from_url)
+        == Some(old)
+}
+
+fn is_link(map: &serde_json::Map<String, Value>) -> bool {
+    map.get("type").and_then(Value::as_str) == Some(LINK_TYPE)
+}
+
 /// `value` with every node pointing at `old` replaced by the protected
-/// node, and every other string pointing at it (a cover, a cell)
-/// emptied. `None` when nothing referred to it.
+/// node, every link pointing at it unwrapped (its words stay, its
+/// address goes: the readable upload it led to is erased), and every
+/// other string pointing at it (a cover, a cell) emptied. `None` when
+/// nothing referred to it.
 fn replace_references(
     value: &Value,
     old: Uuid,
@@ -147,12 +165,12 @@ fn replace_references(
 ) -> Option<Value> {
     match value {
         Value::Object(map) => {
-            if map
-                .get("url")
-                .and_then(Value::as_str)
-                .and_then(file_id_from_url)
-                == Some(old)
-            {
+            if points_at(map, old) {
+                if is_link(map) {
+                    // Outside a list of children (never, in a page body):
+                    // nothing to put its words back into.
+                    return Some(Value::Null);
+                }
                 return Some(node(map.get("id")));
             }
             let mut changed = false;
@@ -167,16 +185,28 @@ fn replace_references(
         }
         Value::Array(items) => {
             let mut changed = false;
-            let out: Vec<Value> = items
-                .iter()
-                .map(|i| match replace_references(i, old, node) {
+            let mut out: Vec<Value> = Vec::with_capacity(items.len());
+            for item in items {
+                if let Value::Object(map) = item
+                    && points_at(map, old)
+                    && is_link(map)
+                {
+                    changed = true;
+                    let children = map.get("children").cloned().unwrap_or(Value::Array(vec![]));
+                    let children = replace_references(&children, old, node).unwrap_or(children);
+                    if let Value::Array(children) = children {
+                        out.extend(children);
+                    }
+                    continue;
+                }
+                match replace_references(item, old, node) {
                     Some(n) => {
                         changed = true;
-                        n
+                        out.push(n);
                     }
-                    None => i.clone(),
-                })
-                .collect();
+                    None => out.push(item.clone()),
+                }
+            }
             changed.then_some(Value::Array(out))
         }
         Value::String(s) if file_id_from_url(s) == Some(old) => Some(Value::Null),
@@ -470,5 +500,33 @@ mod tests {
         assert_eq!(out["content"][2], props["content"][2]);
         assert_eq!(out["content"][0], props["content"][0]);
         assert!(replace_references(&props, Uuid::new_v4(), &node).is_none());
+    }
+
+    #[test]
+    fn a_link_to_the_file_keeps_its_words_and_loses_its_address() {
+        let old = Uuid::new_v4();
+        let body = json!([
+            { "type": "p", "children": [
+                { "text": "see " },
+                { "type": "a", "url": format!("/api/files/{old}?exp=1&sig=x"),
+                  "children": [{ "text": "the scan" }] },
+                { "text": " below" },
+            ] },
+            { "type": "file", "id": "n1", "url": format!("/api/files/{old}"),
+              "name": "passeport-romain.pdf", "children": [{ "text": "" }] },
+        ]);
+        let header = json!({ "v": 1, "level": "secret", "alg": "A256GCM", "kv": 1, "iv": "AAECAwQFBgcICQoL" });
+        let new = Uuid::new_v4();
+        let node = |id: Option<&Value>| protected_node(new, &header, id);
+        let out = replace_references(&body, old, &node).unwrap();
+        assert_eq!(
+            out[0],
+            json!({ "type": "p", "children": [
+                { "text": "see " }, { "text": "the scan" }, { "text": " below" },
+            ] }),
+            "the paragraph keeps its words and holds no block"
+        );
+        assert_eq!(out[1]["url"], format!("/api/files/{new}"));
+        assert!(!out.to_string().contains(&old.to_string()));
     }
 }

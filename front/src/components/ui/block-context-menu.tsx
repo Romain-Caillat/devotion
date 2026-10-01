@@ -69,7 +69,10 @@ const PROTECTABLE_FILE_TYPES: string[] = [KEYS.file, KEYS.img];
  * editor's copy say the same. The node is changed in place, never
  * removed and inserted, so a live document that already received the
  * server's change gets no second node; a node already swapped matches
- * nothing.
+ * nothing. A link in the text pointing at the readable upload keeps its
+ * words and loses its address, as on the server
+ * (`file_protection_service::replace_references`): turned into a file
+ * block it would land in the middle of the paragraph.
  */
 export function swapInProtectedFile(
   editor: PlateEditor,
@@ -78,7 +81,7 @@ export function swapInProtectedFile(
 ) {
   const fileId = fileIdFromUrl(oldUrl);
   if (!fileId) return;
-  const paths = Array.from(
+  const found = Array.from(
     editor.api.nodes({
       at: [],
       match: (n) => {
@@ -86,12 +89,17 @@ export function swapInProtectedFile(
         return typeof url === 'string' && fileIdFromUrl(url) === fileId;
       },
     }),
-    ([, path]) => path
+    ([n, path]) => ({ isLink: (n as { type?: unknown }).type === KEYS.link, path })
   );
   editor.tf.withoutNormalizing(() => {
-    for (const path of paths) {
+    // Last first: unwrapping a link moves the paths after it.
+    for (const { isLink, path } of found.reverse()) {
       const [current] = editor.api.node(path) ?? [];
       if (!current) continue;
+      if (isLink) {
+        editor.tf.unwrapNodes({ at: path });
+        continue;
+      }
       const stale = Object.keys(current).filter(
         (k) => !['children', 'id', 'type'].includes(k)
       );

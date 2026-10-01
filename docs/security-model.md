@@ -561,7 +561,9 @@ Stored in the entry's `properties.values.<column>`:
   block menu, `fileProtection.ts::protectAttachedFile`): ask the server,
   open the level, download, encrypt, upload, swap; the editor changes its
   node in place (never remove and insert: a live page that already got
-  the server's change must keep a single node).
+  the server's change must keep a single node). A link in the text to the
+  same upload keeps its words and loses its address, on the server and in
+  the editor alike: turned into a file block it would land mid-paragraph.
 - An unlock that fails with no copy answering, or with the passkey
   prompt closed without an answer (all a device whose passkey holds no
   copy can do), offers "Autoriser une clé d'accès": Settings › Data
