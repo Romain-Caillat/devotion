@@ -41,6 +41,12 @@ fn app(pool: PgPool, engine: LlmEngine) -> Router {
         .route("/api/me/spending", get(rest::llm::my_spending))
         .route("/api/llm/try", post(rest::llm::try_model))
         .route("/api/questions", post(rest::questions::ask))
+        .route("/api/assistant/tasks", post(rest::assistant::start))
+        .route("/api/assistant/tasks/{id}", get(rest::assistant::get))
+        .route(
+            "/api/assistant/tasks/{id}/retry",
+            post(rest::assistant::retry),
+        )
         .route(
             "/api/me/models",
             get(rest::llm::my_models).put(rest::llm::set_my_models),
@@ -362,6 +368,67 @@ async fn the_month_counts_reported_usage_and_the_cap_stops_every_paid_call() {
     let (_, house) = json_call(&app, Method::GET, "/api/llm/spending", &owner, None).await;
     assert_eq!(house["data"]["monthTotalMicros"], 1_500_000);
     assert_eq!(house["data"]["unreportedCalls"], 1);
+
+    // A task that reaches the cap pauses at its next round, and resumes
+    // once the cap is raised.
+    fake.push(vec![
+        FakeStep::usage(1_000_000, 0),
+        FakeStep::tool_call("plan", "share_plan", json!({ "steps": ["Créer la page"] })),
+    ]);
+    let boundary = "b";
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/assistant/tasks")
+        .header(header::AUTHORIZATION, format!("Bearer {member}"))
+        .header(header::CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}"))
+        .body(Body::from(format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"request\"\r\n\r\nCrée une page\r\n--{boundary}--\r\n"
+        )))
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let task: Value = serde_json::from_slice(
+        &axum::body::to_bytes(res.into_body(), MAX_TEST_BODY)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let uri = format!(
+        "/api/assistant/tasks/{}",
+        task["data"]["id"].as_str().unwrap()
+    );
+    let mut paused = Value::Null;
+    for _ in 0..200 {
+        let (_, t) = json_call(&app, Method::GET, &uri, &member, None).await;
+        if t["data"]["status"] != "running" {
+            paused = t["data"].clone();
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert_eq!(paused["status"], "paused", "{paused}");
+    assert_eq!(paused["errorCode"], "LLM_SPENDING_CAP_REACHED");
+    json_call(
+        &app,
+        Method::PUT,
+        "/api/llm/spending",
+        &owner,
+        Some(json!({ "monthlyCapEuros": 10 })),
+    )
+    .await;
+    fake.push(vec![FakeStep::text("Fait.")]);
+    let (status, _) = json_call(&app, Method::POST, &format!("{uri}/retry"), &member, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let mut resumed = Value::Null;
+    for _ in 0..200 {
+        let (_, t) = json_call(&app, Method::GET, &uri, &member, None).await;
+        if t["data"]["status"] != "running" {
+            resumed = t["data"].clone();
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert_eq!(resumed["status"], "done", "{resumed}");
 
     // A cap in fractions of a cent is refused.
     let (status, bad) = json_call(

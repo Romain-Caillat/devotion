@@ -1,4 +1,5 @@
 pub mod app_passwords;
+pub mod assistant;
 pub mod audit;
 pub mod blocks;
 pub mod debug_reports;

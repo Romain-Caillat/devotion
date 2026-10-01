@@ -1,0 +1,413 @@
+//! intelligence/work-in-my-space — SQL adapter for `assistant_tasks`,
+//! `assistant_task_files` and `assistant_task_changes`. Every read and
+//! write of a task takes its owner's id: another person's task does not
+//! exist here. What a task may do is decided in `services::assistant`.
+
+use chrono::{DateTime, Utc};
+use serde_json::Value;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::error::AppError;
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct TaskRow {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub request: String,
+    pub status: String,
+    pub model: Option<Value>,
+    pub plan: Value,
+    pub messages: Value,
+    pub steps: Value,
+    pub pending: Option<Value>,
+    pub error_code: Option<String>,
+    pub undo_report: Option<Value>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+const COLUMNS: &str = "id, user_id, request, status, model, plan, messages, steps, pending, \
+                       error_code, undo_report, created_at, updated_at";
+
+pub async fn insert(
+    pool: &PgPool,
+    id: Uuid,
+    user_id: Uuid,
+    request: &str,
+    model: &Value,
+) -> Result<TaskRow, AppError> {
+    let row = sqlx::query_as::<_, TaskRow>(&format!(
+        "INSERT INTO assistant_tasks (id, user_id, request, status, model)
+         VALUES ($1, $2, $3, 'running', $4)
+         RETURNING {COLUMNS}"
+    ))
+    .bind(id)
+    .bind(user_id)
+    .bind(request)
+    .bind(model)
+    .fetch_one(pool)
+    .await?;
+    Ok(row)
+}
+
+pub async fn get(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<Option<TaskRow>, AppError> {
+    let row = sqlx::query_as::<_, TaskRow>(&format!(
+        "SELECT {COLUMNS} FROM assistant_tasks WHERE id = $1 AND user_id = $2"
+    ))
+    .bind(id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row)
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct TaskSummaryRow {
+    pub id: Uuid,
+    pub request: String,
+    pub status: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// The owner's tasks, newest first, `limit` at most.
+pub async fn list(
+    pool: &PgPool,
+    user_id: Uuid,
+    limit: i64,
+) -> Result<Vec<TaskSummaryRow>, AppError> {
+    let rows = sqlx::query_as::<_, TaskSummaryRow>(
+        "SELECT id, request, status, created_at, updated_at FROM assistant_tasks
+         WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT $2",
+    )
+    .bind(user_id)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn count_with_status(
+    pool: &PgPool,
+    user_id: Uuid,
+    status: &str,
+) -> Result<i64, AppError> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM assistant_tasks WHERE user_id = $1 AND status = $2",
+    )
+    .bind(user_id)
+    .bind(status)
+    .fetch_one(pool)
+    .await?;
+    Ok(n)
+}
+
+/// Move a task from one of `from` to `to`, setting what the transition
+/// carries. `false` when the task was not in one of `from` (another
+/// request moved it first): transitions never race.
+#[allow(clippy::too_many_arguments)]
+pub async fn transition(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+    from: &[&str],
+    to: &str,
+    pending: Option<&Value>,
+    error_code: Option<&str>,
+) -> Result<bool, AppError> {
+    let from: Vec<String> = from.iter().map(|s| s.to_string()).collect();
+    let res = sqlx::query(
+        "UPDATE assistant_tasks
+         SET status = $4, pending = $5, error_code = $6, updated_at = now()
+         WHERE id = $1 AND user_id = $2 AND status = ANY($3)",
+    )
+    .bind(id)
+    .bind(user_id)
+    .bind(&from)
+    .bind(to)
+    .bind(pending)
+    .bind(error_code)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Save the conversation and the timeline of a running task.
+pub async fn save_progress(
+    pool: &PgPool,
+    id: Uuid,
+    plan: &Value,
+    messages: &Value,
+    steps: &Value,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE assistant_tasks SET plan = $2, messages = $3, steps = $4, updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(plan)
+    .bind(messages)
+    .bind(steps)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// A waiting task's answer: the conversation and timeline saved, the
+/// pending cleared and the task running again, in one statement.
+/// `false` when it was not waiting any more.
+pub async fn answer_pending(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+    messages: &Value,
+    steps: &Value,
+) -> Result<bool, AppError> {
+    let res = sqlx::query(
+        "UPDATE assistant_tasks
+         SET messages = $3, steps = $4, pending = NULL, status = 'running', updated_at = now()
+         WHERE id = $1 AND user_id = $2 AND status = 'waiting'",
+    )
+    .bind(id)
+    .bind(user_id)
+    .bind(messages)
+    .bind(steps)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// True when an alive entry of `collection` has a value in `column`.
+pub async fn column_in_use(
+    pool: &PgPool,
+    collection: Uuid,
+    column: &str,
+) -> Result<bool, AppError> {
+    let used: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM blocks
+                        WHERE parent_id = $1 AND alive AND type = 'page'
+                          AND properties->'values' ? $2)",
+    )
+    .bind(collection)
+    .bind(column)
+    .fetch_one(pool)
+    .await?;
+    Ok(used)
+}
+
+/// Alive entries of `collection` (its views are not entries).
+pub async fn alive_entries(pool: &PgPool, collection: Uuid) -> Result<i64, AppError> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM blocks WHERE parent_id = $1 AND alive AND type = 'page'",
+    )
+    .bind(collection)
+    .fetch_one(pool)
+    .await?;
+    Ok(n)
+}
+
+pub async fn set_undo_report(pool: &PgPool, id: Uuid, report: &Value) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE assistant_tasks SET status = 'undone', undo_report = $2, pending = NULL,
+                updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(report)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Every task left `running` by a process that stopped. `owner`: only
+/// that person's (tests); `None`: all of them (boot).
+pub async fn interrupt_running(pool: &PgPool, owner: Option<Uuid>) -> Result<u64, AppError> {
+    let res = sqlx::query(
+        "UPDATE assistant_tasks SET status = 'interrupted', updated_at = now()
+         WHERE status = 'running' AND ($1::uuid IS NULL OR user_id = $1)",
+    )
+    .bind(owner)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected())
+}
+
+/// Erase finished tasks of the owner: one (`Some(id)`) or all. Running
+/// and waiting tasks are kept. Returns how many went.
+pub async fn erase(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Option<Uuid>,
+    keep: &[&str],
+) -> Result<u64, AppError> {
+    let keep: Vec<String> = keep.iter().map(|s| s.to_string()).collect();
+    let res = sqlx::query(
+        "DELETE FROM assistant_tasks
+         WHERE user_id = $1 AND ($2::uuid IS NULL OR id = $2) AND NOT (status = ANY($3))",
+    )
+    .bind(user_id)
+    .bind(id)
+    .bind(&keep)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected())
+}
+
+// ---------------------------------------------------------------- files
+
+#[derive(Clone, sqlx::FromRow)]
+pub struct FileRow {
+    pub name: String,
+    pub media_type: String,
+    pub kind: String,
+    pub data: Vec<u8>,
+}
+
+impl std::fmt::Debug for FileRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FileRow")
+            .field("name", &self.name)
+            .field("kind", &self.kind)
+            .field("bytes", &self.data.len())
+            .finish()
+    }
+}
+
+pub async fn insert_file(
+    pool: &PgPool,
+    task_id: Uuid,
+    position: i32,
+    file: &FileRow,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO assistant_task_files (task_id, position, name, media_type, kind, data)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(task_id)
+    .bind(position)
+    .bind(&file.name)
+    .bind(&file.media_type)
+    .bind(&file.kind)
+    .bind(&file.data)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn files(pool: &PgPool, task_id: Uuid) -> Result<Vec<FileRow>, AppError> {
+    let rows = sqlx::query_as::<_, FileRow>(
+        "SELECT name, media_type, kind, data FROM assistant_task_files
+         WHERE task_id = $1 ORDER BY position",
+    )
+    .bind(task_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Names and kinds only (the screen's list of attachments).
+pub async fn file_names(pool: &PgPool, task_id: Uuid) -> Result<Vec<(String, String)>, AppError> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT name, kind FROM assistant_task_files WHERE task_id = $1 ORDER BY position",
+    )
+    .bind(task_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+// ---------------------------------------------------------------- changes
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct ChangeRow {
+    pub op_key: String,
+    pub block_id: Uuid,
+    pub kind: String,
+    pub before: Option<Value>,
+    pub after: Option<Value>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Record a write before it happens. An existing row (a replay) is kept
+/// as it is and returned.
+pub async fn record_change(
+    pool: &PgPool,
+    task_id: Uuid,
+    op_key: &str,
+    block_id: Uuid,
+    kind: &str,
+    before: Option<&Value>,
+    after: Option<&Value>,
+) -> Result<ChangeRow, AppError> {
+    sqlx::query(
+        "INSERT INTO assistant_task_changes (task_id, op_key, block_id, kind, before, after)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (task_id, op_key) DO NOTHING",
+    )
+    .bind(task_id)
+    .bind(op_key)
+    .bind(block_id)
+    .bind(kind)
+    .bind(before)
+    .bind(after)
+    .execute(pool)
+    .await?;
+    let row = sqlx::query_as::<_, ChangeRow>(
+        "SELECT op_key, block_id, kind, before, after, created_at
+         FROM assistant_task_changes WHERE task_id = $1 AND op_key = $2",
+    )
+    .bind(task_id)
+    .bind(op_key)
+    .fetch_one(pool)
+    .await?;
+    Ok(row)
+}
+
+/// The task's writes, newest first (the order undo walks them).
+pub async fn changes(pool: &PgPool, task_id: Uuid) -> Result<Vec<ChangeRow>, AppError> {
+    let rows = sqlx::query_as::<_, ChangeRow>(
+        "SELECT op_key, block_id, kind, before, after, created_at
+         FROM assistant_task_changes WHERE task_id = $1 ORDER BY seq DESC",
+    )
+    .bind(task_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Blocks this task created (its own work, which it may change freely).
+pub async fn created_ids(pool: &PgPool, task_id: Uuid) -> Result<Vec<Uuid>, AppError> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT block_id FROM assistant_task_changes
+         WHERE task_id = $1 AND kind LIKE 'created_%'",
+    )
+    .bind(task_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(ids)
+}
+
+/// Who changed `block_id`'s title, body or values after `since`, other
+/// than `except` (page history authors), with a name to show.
+pub async fn edited_since_by_others(
+    pool: &PgPool,
+    block_id: Uuid,
+    since: DateTime<Utc>,
+    except: Uuid,
+) -> Result<Vec<String>, AppError> {
+    let names: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT COALESCE(NULLIF(u.name, ''), u.email)
+         FROM block_revisions r
+         CROSS JOIN LATERAL unnest(r.authors) AS a(id)
+         JOIN users u ON u.id = a.id
+         WHERE r.block_id = $1 AND r.updated_at > $2 AND a.id <> $3
+         ORDER BY 1",
+    )
+    .bind(block_id)
+    .bind(since)
+    .bind(except)
+    .fetch_all(pool)
+    .await?;
+    Ok(names)
+}

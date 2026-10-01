@@ -109,10 +109,15 @@ pub enum AuditEvent {
     /// (once per month and cap value).
     ModelSpendingCapChanged,
     ModelSpendingCapReached,
+    /// intelligence/work-in-my-space — the assistant wrote in a person's
+    /// space on their behalf (task, model, action, block ids; never
+    /// content); a task's writes were undone (how many, how many kept).
+    AssistantActed,
+    AssistantUndone,
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 44] = [
+    pub const ALL: [AuditEvent; 46] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -157,6 +162,8 @@ impl AuditEvent {
         Self::MailboxRemoved,
         Self::ModelSpendingCapChanged,
         Self::ModelSpendingCapReached,
+        Self::AssistantActed,
+        Self::AssistantUndone,
     ];
 
     pub fn as_wire_str(self) -> &'static str {
@@ -205,6 +212,8 @@ impl AuditEvent {
             Self::MailboxRemoved => "mailbox_removed",
             Self::ModelSpendingCapChanged => "model_spending_cap_changed",
             Self::ModelSpendingCapReached => "model_spending_cap_reached",
+            Self::AssistantActed => "assistant_acted",
+            Self::AssistantUndone => "assistant_undone",
         }
     }
 
@@ -246,7 +255,9 @@ impl AuditEvent {
             | Self::MailboxAdded
             | Self::MailboxRemoved
             | Self::ModelSpendingCapChanged
-            | Self::ModelSpendingCapReached => "data",
+            | Self::ModelSpendingCapReached
+            | Self::AssistantActed
+            | Self::AssistantUndone => "data",
             Self::BackupRestored | Self::AuditPurged => "system",
             Self::DeviceRegistered
             | Self::DevicePaired

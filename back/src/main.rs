@@ -97,6 +97,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             config.resolve_frontend_origin()
         );
     }
+    // intelligence/work-in-my-space — a task this process did not finish
+    // is interrupted, never left "running" with nothing running it.
+    let interrupted = services::assistant::interrupt_running(&pool, None)
+        .await
+        .map_err(|e| format!("assistant tasks check failed: {e:?}"))?;
+    if interrupted > 0 {
+        tracing::info!("{interrupted} assistant task(s) interrupted by the restart");
+    }
     // intelligence/configure-models — provider keys are sealed under
     // the configured HMAC key only (never the per-process fallback: a
     // restart would make them unreadable).
@@ -454,6 +462,43 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .layer(axum::extract::DefaultBodyLimit::max(
                     api::rest::llm::BODY_LIMIT,
                 )),
+        )
+        // intelligence/work-in-my-space — the assistant's tasks (private;
+        // hidden from restricted devices).
+        .route(
+            "/api/assistant/tasks",
+            get(api::rest::assistant::list)
+                .post(api::rest::assistant::start)
+                .delete(api::rest::assistant::erase_all)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    api::rest::assistant::BODY_LIMIT,
+                )),
+        )
+        .route(
+            "/api/assistant/tasks/waiting",
+            get(api::rest::assistant::waiting),
+        )
+        .route(
+            "/api/assistant/tasks/{id}",
+            get(api::rest::assistant::get).delete(api::rest::assistant::erase_one),
+        )
+        .route(
+            "/api/assistant/tasks/{id}/decide",
+            post(api::rest::assistant::decide).layer(axum::extract::DefaultBodyLimit::max(
+                api::rest::assistant::DECIDE_BODY_LIMIT,
+            )),
+        )
+        .route(
+            "/api/assistant/tasks/{id}/retry",
+            post(api::rest::assistant::retry),
+        )
+        .route(
+            "/api/assistant/tasks/{id}/stop",
+            post(api::rest::assistant::stop),
+        )
+        .route(
+            "/api/assistant/tasks/{id}/undo",
+            post(api::rest::assistant::undo),
         )
         // intelligence/answer-questions — a question to Devotion, as SSE.
         .route(

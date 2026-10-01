@@ -8,7 +8,9 @@
 //! The answer is SSE, in the shared framing of `api::rest::llm`:
 //! `model` first, then `token` `{text}` and `step` `{tool}` (a tool the
 //! model is using), then one `citation` `{id, title, kind, databaseId?}`
-//! per cited block, and exactly one final `done` `{stop}` or `error`
+//! per cited block (or one `task` `{request}` when the person asked for
+//! an action: the screen then starts that task, `done` stop `task`),
+//! and exactly one final `done` `{stop}` or `error`
 //! `{code}`. Unlike `chat_frames`, rounds of the tool loop never end the
 //! stream: only the very last frame is `done`.
 
@@ -49,6 +51,7 @@ pub async fn ask(
             Event::Token(text) => frame("token", json!({ "text": text })),
             Event::Step { tool } => frame("step", json!({ "tool": tool })),
             Event::Citation(c) => frame("citation", serde_json::to_value(&c).unwrap_or_default()),
+            Event::Task { request } => frame("task", json!({ "request": request })),
             Event::Done { stop } => frame("done", json!({ "stop": stop })),
             Event::Error { code } => frame("error", json!({ "code": code })),
         })

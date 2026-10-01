@@ -77,6 +77,23 @@ pub struct Citation {
     pub database_id: Option<Uuid>,
 }
 
+/// intelligence/work-in-my-space — the hand-off from a question to a
+/// task. Only offered to questions; the loop stops at it.
+pub const START_TASK: &str = "start_task";
+
+pub fn start_task_spec() -> ToolSpec {
+    ToolSpec {
+        name: START_TASK.into(),
+        description: "Call this alone, instead of answering, when the person asks you to create, change, sort, fill in or write something in their space rather than asking a question about it. request: their request, restated in full in their language with what the conversation established.".into(),
+        parameters: json!({
+            "type": "object",
+            "properties": { "request": { "type": "string" } },
+            "required": ["request"],
+            "additionalProperties": false
+        }),
+    }
+}
+
 pub fn specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
