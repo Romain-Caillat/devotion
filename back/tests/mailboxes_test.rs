@@ -1032,17 +1032,15 @@ async fn two_mails_sharing_a_sort_key_both_survive_the_page_boundary() {
     let id = add_mailbox(&h, owner, &fake).await;
     let mailbox = Uuid::parse_str(&id).unwrap();
     let at = Utc::now() - Duration::days(1);
-    for (mid, uid, subject) in [
-        ("00000000-0000-0000-0000-000000000001", 7_i64, "Tie-A"),
-        (
-            "00000000-0000-0000-0000-000000000002",
-            1_000_007_i64,
-            "Tie-B",
-        ),
-    ] {
+    // Fresh ids, sorted so the larger (Tie-B) comes first at an equal sort
+    // key in newest-first order; uids a million apart, as two mailboxes
+    // could hold.
+    let mut ids = [Uuid::new_v4(), Uuid::new_v4()];
+    ids.sort();
+    for (mid, uid, subject) in [(ids[0], 7_i64, "Tie-A"), (ids[1], 1_000_007_i64, "Tie-B")] {
         sqlx::query(
             "INSERT INTO mails (id, mailbox_id, folder, uidvalidity, uid, subject, sort_at)
-             VALUES ($1::uuid, $2, 'inbox', 1, $3, $4, $5)",
+             VALUES ($1, $2, 'inbox', 1, $3, $4, $5)",
         )
         .bind(mid)
         .bind(mailbox)
