@@ -1,8 +1,9 @@
-use axum::Extension;
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Multipart, Path, RawQuery, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
-use serde::Serialize;
+use axum::{Extension, Json};
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -11,7 +12,7 @@ use super::response::{created, ok};
 use crate::db::files::FileRow;
 use crate::error::AppError;
 use crate::services::auth::AuthState;
-use crate::services::{file_service, file_url_service, protected_value};
+use crate::services::{file_protection_service, file_service, file_url_service, protected_value};
 
 /// The upload's metadata plus a signed address, so the uploader can
 /// show the file before the page that will reference it is saved.
@@ -31,7 +32,7 @@ pub async fn upload_file(
     access: Access,
     mut multipart: Multipart,
 ) -> Result<impl IntoResponse, AppError> {
-    access.user_id()?;
+    let uploader = access.user_id()?;
     // access/enforce-encryption-tiers — an `encryption` part (JSON, sent
     // before `file`) marks the file as encrypted on the client.
     let mut encryption: Option<serde_json::Value> = None;
@@ -66,7 +67,9 @@ pub async fn upload_file(
             .await
             .map_err(|e| AppError::bad_request_hidden("Failed to read upload body", e))?;
         let row = match &encryption {
-            Some(header) => file_service::store_encrypted_file(&pool, &bytes, header).await?,
+            Some(header) => {
+                file_service::store_encrypted_file(&pool, &bytes, header, uploader).await?
+            }
             None => file_service::store_file(&pool, &filename, &mime_type, &bytes).await?,
         };
         let exp = file_url_service::expiry_from_now();
@@ -96,6 +99,58 @@ pub async fn block_file_urls(
         file_url_service::signed_urls_for_block(&pool, &auth.hmac_key, block_id, with_encrypted)
             .await?;
     Ok(ok(urls))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProtectFileBody {
+    /// The readable upload attached in the page's body.
+    pub file_id: Uuid,
+    /// The caller's encrypted upload of it. Absent: only ask whether the
+    /// file may be protected (before the passkey gesture and the upload).
+    #[serde(default)]
+    pub protected_file_id: Option<Uuid>,
+}
+
+/// `POST /api/blocks/{id}/protect-file` — access/enforce-encryption-tiers,
+/// "Protéger ce fichier…" on a file already attached in clear to the page
+/// `{id}`. With `protectedFileId`: the page's file node becomes the
+/// protected one and the readable upload is erased everywhere
+/// (`file_protection_service`); 200 with the page. Without: 200
+/// `{allowed: true}` when it may be done. 400 `FILE_USED_ELSEWHERE` when
+/// the file is attached somewhere else too, `FILE_ALREADY_PROTECTED`,
+/// `PROTECTED_FILE_INVALID`; 404 when the page or that file in its body
+/// is not there for the caller. Write access to the page, signed-in
+/// person only (the one holding keys).
+pub async fn protect_attached_file(
+    State(pool): State<PgPool>,
+    Path(page_id): Path<Uuid>,
+    access: Access,
+    body: Result<Json<ProtectFileBody>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(body) = body.map_err(|r| {
+        AppError::ValidationError(format!("Invalid request body: {}", r.body_text()))
+    })?;
+    let caller = access.user_id()?;
+    access.linked_view_gate(&pool, page_id).await?;
+    access.write(page_id).await?;
+    match body.protected_file_id {
+        None => {
+            file_protection_service::check(&pool, page_id, body.file_id).await?;
+            Ok(ok(serde_json::json!({ "allowed": true })).into_response())
+        }
+        Some(protected_id) => {
+            let page = file_protection_service::protect(
+                &pool,
+                caller,
+                page_id,
+                body.file_id,
+                protected_id,
+            )
+            .await?;
+            Ok(ok(access.hide_one(&pool, page).await?).into_response())
+        }
+    }
 }
 
 /// `GET /api/files/{id}?exp=…&sig=…` — signed requests only. The

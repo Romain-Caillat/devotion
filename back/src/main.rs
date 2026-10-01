@@ -692,6 +692,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/blocks/{id}/file-urls",
             get(api::rest::files::block_file_urls),
         )
+        // access/enforce-encryption-tiers — a file attached in clear,
+        // swapped for its encrypted upload; the readable copy erased.
+        .route(
+            "/api/blocks/{id}/protect-file",
+            post(api::rest::files::protect_attached_file),
+        )
         .route("/api/unfurl", get(api::rest::unfurl::unfurl_url))
         // Story 4.3 — permission grant / revoke / list endpoints.
         // Every handler takes `Access` (identity + permission graph),

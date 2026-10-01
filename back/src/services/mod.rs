@@ -15,6 +15,7 @@ pub mod document_service;
 pub mod export_markdown;
 pub mod export_service;
 pub mod external_calendar_service;
+pub mod file_protection_service;
 pub mod file_service;
 pub mod file_url_service;
 pub mod global_view_service;

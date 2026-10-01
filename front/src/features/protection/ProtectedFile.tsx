@@ -13,6 +13,7 @@ import { useLevelUnlocked } from '@/lib/crypto/useUnlockSession'
 import { type ProtectedFileNode, fetchProtectedFile, previewKind, saveClearFile, uploadProtectedFile } from './fileProtection'
 import { protectionErrorText } from './protectionText'
 import { stayInDialog } from './ProtectDialog'
+import { GrantPasskeyLink, toastProtectionError } from './grantLink'
 
 export interface ProtectFileDialogProps {
   open: boolean
@@ -34,6 +35,7 @@ export function ProtectFileDialog({ open, onOpenChange, nodeType, onUploaded }: 
   const [firstKey, setFirstKey] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<unknown>(null)
 
   useEffect(() => {
     if (!open) return
@@ -41,6 +43,7 @@ export function ProtectFileDialog({ open, onOpenChange, nodeType, onUploaded }: 
     setPreview('')
     setFile(null)
     setError(null)
+    setFailure(null)
   }, [open])
 
   useEffect(() => {
@@ -62,11 +65,13 @@ export function ProtectFileDialog({ open, onOpenChange, nodeType, onUploaded }: 
     if (!file || busy) return
     setBusy(true)
     setError(null)
+    setFailure(null)
     try {
       onUploaded(await uploadProtectedFile(file, level, preview.trim() || undefined, nodeType))
       onOpenChange(false)
     } catch (err) {
       setError(protectionErrorText(err, t('file.uploadFailed')))
+      setFailure(err)
     } finally {
       setBusy(false)
     }
@@ -124,6 +129,7 @@ export function ProtectFileDialog({ open, onOpenChange, nodeType, onUploaded }: 
               {error}
             </p>
           )}
+          <GrantPasskeyLink error={failure} />
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
               {t('common:actions.cancel')}
@@ -187,7 +193,7 @@ export function ProtectedFileView({ name, encryption, href }: ProtectedFileViewP
         setOpened({ file, url })
       }
     } catch (err) {
-      toast.error(protectionErrorText(err, t('file.openFailed')))
+      toastProtectionError(err, protectionErrorText(err, t('file.openFailed')))
     } finally {
       setBusy(false)
     }

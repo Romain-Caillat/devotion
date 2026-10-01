@@ -42,7 +42,8 @@
   },
   "menu": {
     "protect": "Protéger ce champ…",
-    "edit": "Modifier la valeur protégée…"
+    "edit": "Modifier la valeur protégée…",
+    "makeOrdinary": "Rendre ordinaire…"
   },
   "column": {
     "section": "Protection",
@@ -84,7 +85,15 @@
     "noPreview": "Pas d'aperçu pour ce type de fichier : téléchargez-le.",
     "unavailable": "Ce fichier protégé n'est pas disponible ici.",
     "uploadFailed": "Le fichier protégé n'a pas pu être envoyé.",
-    "openFailed": "Le fichier protégé n'a pas pu être ouvert."
+    "openFailed": "Le fichier protégé n'a pas pu être ouvert.",
+    "protectAttached": "Protéger ce fichier…",
+    "attachedTitle": "Protéger ce fichier",
+    "attachedBody": "Le fichier est téléchargé, chiffré sur cet appareil, puis renvoyé chiffré à sa place. La page ne garde que l'indice, jamais son nom.",
+    "attachedPreviewHelp": "Visible sans déverrouiller, à la place du nom du fichier. Par exemple « passeport, exp. 2031 ». Laissez vide pour n'afficher que « Fichier protégé ».",
+    "attachedErasure": "L'ancienne copie lisible est effacée du serveur, y compris de l'historique, de la corbeille et du document importé dont elle vient. ⚠️ Les sauvegardes déjà faites la gardent jusqu'à leur expiration.",
+    "attachedSubmit": "Chiffrer et protéger",
+    "attachedDone": "Le fichier est protégé. Sa copie lisible a été effacée.",
+    "attachedFailed": "Le fichier n'a pas pu être protégé. Il reste tel quel."
   },
   "intro": "Les champs Secret s'ouvrent avec Face ID, Touch ID ou l'une de vos clés d'accès. Les champs YubiKey ne s'ouvrent qu'avec une YubiKey. Le serveur ne garde que des copies chiffrées de vos clés.",
   "prfUnsupported": "Ce navigateur indique qu'il ne sait pas ouvrir les champs protégés avec une clé d'accès. Essayez Safari, Chrome ou l'application installée.",
@@ -147,7 +156,9 @@
     "submit": "Autoriser",
     "waiting": "Touchez vos clés…",
     "done": "Cette clé d'accès ouvre maintenant vos champs protégés.",
-    "failed": "La clé d'accès n'a pas pu être autorisée."
+    "failed": "La clé d'accès n'a pas pu être autorisée.",
+    "fromUnlockHint": "Aucune clé d'accès de cet appareil n'ouvre vos champs protégés ?",
+    "fromUnlock": "Autoriser une clé d'accès"
   },
   "card": {
     "create": "Créer la carte de récupération",
@@ -171,5 +182,20 @@
     "printTitle": "Devotion — carte de récupération",
     "printBody": "Ces 24 mots rouvrent vos champs Secret. Gardez cette carte en lieu sûr. Une nouvelle carte annule celle-ci.",
     "printDate": "Créée le {{date}}"
+  },
+  "ordinary": {
+    "title": "Rendre ce champ ordinaire ?",
+    "body": "La valeur est déchiffrée sur cet appareil, puis enregistrée lisible à la place de la valeur protégée.",
+    "columnTitle": "Rendre la colonne « {{name}} » ordinaire ?",
+    "columnBody": "Ce champ est dans une colonne protégée : c'est toute la colonne qui redevient ordinaire. Chaque valeur est déchiffrée sur cet appareil et enregistrée lisible, puis la colonne accepte de nouveau les valeurs lisibles.",
+    "readable": "⚠️ Une fois lisible, la valeur peut de nouveau être lue par le serveur, la recherche et l'assistant.",
+    "submit": "Déchiffrer et rendre ordinaire",
+    "columnSubmit": "Déchiffrer toute la colonne",
+    "working": "Déchiffrement…",
+    "progress": "Valeurs enregistrées lisibles : {{done, number}} sur {{total, number}}…",
+    "done": "Le champ « {{name}} » est redevenu ordinaire.",
+    "columnDone": "La colonne « {{name}} » est redevenue ordinaire.",
+    "failed": "La valeur n'a pas pu être rendue ordinaire. Elle reste protégée.",
+    "columnFailed": "La colonne n'a pas pu être rendue ordinaire en entier. Les valeurs pas encore enregistrées lisibles restent protégées ; vous pouvez recommencer."
   }
 }

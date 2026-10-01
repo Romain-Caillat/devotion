@@ -26,6 +26,7 @@ use common::{connect_pool, create_user, session};
 use devotion_back::api::graphql::{DevotionSchema, build_schema};
 use devotion_back::api::rest;
 use devotion_back::services::auth::{AuthState, CallerIdentity};
+use devotion_back::services::live_doc_service::LiveDocs;
 use devotion_back::services::passkey_service::PasskeyState;
 use devotion_back::services::permission_service::PermissionGraph;
 use devotion_back::services::throttle_service::SignInThrottle;
@@ -44,6 +45,7 @@ const ORIGIN: &str = "http://localhost:3334";
 struct Env {
     pool: PgPool,
     app: Router,
+    graph: Arc<PermissionGraph>,
 }
 
 async fn setup() -> Option<Env> {
@@ -102,6 +104,11 @@ async fn setup() -> Option<Env> {
             get(rest::history::get),
         )
         .route("/api/share-tokens", post(rest::share_tokens::create))
+        .route("/api/files/upload", post(rest::files::upload_file))
+        .route(
+            "/api/blocks/{id}/protect-file",
+            post(rest::files::protect_attached_file),
+        )
         .with_state(pool.clone())
         .layer(axum::Extension(schema))
         .layer(axum::middleware::from_fn(
@@ -113,11 +120,11 @@ async fn setup() -> Option<Env> {
         }))
         .layer(axum::Extension(SignInThrottle::default()))
         .layer(axum::Extension(passkeys))
-        .layer(axum::Extension(graph))
+        .layer(axum::Extension(graph.clone()))
         .layer(axum::Extension(rest::share_tokens::FrontendOrigin(
             "http://app.test".into(),
         )));
-    Some(Env { pool, app })
+    Some(Env { pool, app, graph })
 }
 
 // ------------------------------------------------------------ the "browser"
@@ -1438,4 +1445,593 @@ async fn protecting_a_column_erases_its_clear_values_from_history_and_trash() {
         .status,
         StatusCode::OK
     );
+}
+
+#[tokio::test]
+async fn lowering_a_column_takes_the_rights_raising_it_takes_and_lets_clear_values_back() {
+    let Some(env) = setup().await else { return };
+    let p = person(&env).await;
+    let db = database(&env, &p.token).await;
+    let r = set_values(
+        &env,
+        &p.token,
+        db.entry,
+        json!({ "Passport": envelope("secret", Some(json!("…4567"))) }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let put = |token: String, level: Value| {
+        let uri = format!("/api/blocks/{}/property-protection", db.id);
+        let env = &env;
+        async move {
+            call(
+                env,
+                As::User(&token),
+                "PUT",
+                &uri,
+                Some(json!({ "name": "Passport", "level": level })),
+            )
+            .await
+        }
+    };
+    let r = put(p.token.clone(), json!("secret")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let level_of = |body: &Value| {
+        body["data"]["properties"]["schema"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "Passport")
+            .unwrap()
+            .get("protection")
+            .cloned()
+    };
+    assert_eq!(level_of(&r.body), Some(json!("secret")));
+
+    // Someone who only reads the database can neither raise nor lower it;
+    // someone who cannot read it gets what a missing database gets.
+    let reader = person(&env).await;
+    devotion_back::services::permission_service::grant(
+        &env.pool,
+        &env.graph,
+        p.id,
+        db.id,
+        devotion_back::services::permission_service::Relation::Viewer,
+        devotion_back::services::permission_service::PermissionSubjectType::User,
+        reader.id,
+    )
+    .await
+    .unwrap();
+    let stranger = person(&env).await;
+    for level in [json!(null), json!("yubikey")] {
+        let by_reader = put(reader.token.clone(), level.clone()).await;
+        assert_eq!(
+            by_reader.status,
+            StatusCode::FORBIDDEN,
+            "{}",
+            by_reader.body
+        );
+        let by_stranger = put(stranger.token.clone(), level).await;
+        assert_eq!(
+            by_stranger.status,
+            StatusCode::NOT_FOUND,
+            "{}",
+            by_stranger.body
+        );
+    }
+    assert_eq!(
+        set_values(&env, &p.token, db.entry, json!({ "Passport": "clear" }))
+            .await
+            .status,
+        StatusCode::BAD_REQUEST,
+        "still protected"
+    );
+
+    // The owner lowers it: the envelope stays as it was until the client
+    // writes the value back in clear, which the column takes again.
+    let r = put(p.token.clone(), json!(null)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(level_of(&r.body), None);
+    let stored: Value =
+        sqlx::query_scalar("SELECT properties -> 'values' -> 'Passport' FROM blocks WHERE id = $1")
+            .bind(db.entry)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored["ct"], envelope("secret", None)["ct"]);
+    let r = set_values(&env, &p.token, db.entry, json!({ "Passport": "12AB34567" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.body["data"]["properties"]["values"]["Passport"],
+        "12AB34567"
+    );
+    let rows = index_texts(&env.pool, db.entry).await;
+    assert!(
+        rows.iter().any(|(t, _)| t.as_deref() == Some("12AB34567")),
+        "the index reads the value again: {rows:?}"
+    );
+}
+
+// ------------------------------------------------------------ files
+
+const READABLE: &[u8] = b"%PDF-1.7\n numero 12AB34567 \n%%EOF\n";
+
+fn para(t: &str) -> Value {
+    json!({ "type": "p", "children": [{ "text": t }] })
+}
+
+fn file_node(file: Uuid, name: &str) -> Value {
+    json!({ "type": "file", "id": "n1", "url": format!("/api/files/{file}"),
+            "name": name, "isUpload": true, "children": [{ "text": "" }] })
+}
+
+/// A page of `owner` whose body is `body` (written as the REST path
+/// does: stored body, history).
+async fn page_with(env: &Env, owner: Uuid, body: &[Value]) -> Uuid {
+    let page = devotion_back::services::block_service::create_page(&env.pool, owner, &env.graph)
+        .await
+        .unwrap();
+    LiveDocs::global()
+        .write_body(&env.pool, page.id, None, body, owner)
+        .await
+        .unwrap();
+    page.id
+}
+
+/// The readable upload, as attaching it in a page stores it.
+/// A real name no other row holds, to look for afterwards.
+fn real_name() -> String {
+    format!("passeport-{}.pdf", Uuid::new_v4().simple())
+}
+
+async fn readable_upload(env: &Env, name: &str) -> Uuid {
+    devotion_back::services::file_service::store_file(&env.pool, name, "application/pdf", READABLE)
+        .await
+        .unwrap()
+        .id
+}
+
+fn file_header(preview: &str) -> Value {
+    json!({ "v": 1, "level": "secret", "alg": "A256GCM", "kv": 1, "iv": IV, "preview": preview })
+}
+
+/// The encrypted upload, through the real upload route (which records
+/// the uploader).
+async fn encrypted_upload(env: &Env, token: &str) -> Uuid {
+    let boundary = "devotion-test-boundary";
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"encryption\"\r\n\r\n{}\r\n\
+         --{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"protected.bin\"\r\n\
+         Content-Type: application/octet-stream\r\n\r\n",
+        file_header("exp. 2031")
+    )
+    .into_bytes();
+    body.extend_from_slice(b"ciphertext-bytes-and-tag-0123456789");
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let res = env
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/files/upload")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(
+                    header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={boundary}"),
+                )
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let bytes = axum::body::to_bytes(res.into_body(), common::MAX_TEST_BODY)
+        .await
+        .unwrap();
+    let json: Value = serde_json::from_slice(&bytes).unwrap();
+    json["data"]["id"].as_str().unwrap().parse().unwrap()
+}
+
+async fn protect_file(
+    env: &Env,
+    token: &str,
+    page: Uuid,
+    file: Uuid,
+    protected: Option<Uuid>,
+) -> Reply {
+    let mut body = json!({ "fileId": file });
+    if let Some(p) = protected {
+        body["protectedFileId"] = json!(p);
+    }
+    call(
+        env,
+        As::User(token),
+        "POST",
+        &format!("/api/blocks/{page}/protect-file"),
+        Some(body),
+    )
+    .await
+}
+
+/// How many rows of `table` hold `needle` (as text, or as bytes for the
+/// live document updates).
+async fn rows_holding(pool: &PgPool, sql: &str, needle: &str) -> i64 {
+    sqlx::query_scalar(sql)
+        .bind(needle)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn readable_copies(pool: &PgPool, file: Uuid, name: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for needle in [file.to_string(), name.to_string()] {
+        for (what, sql) in [
+            (
+                "blocks",
+                "SELECT COUNT(*) FROM blocks WHERE strpos(properties::text, $1) > 0",
+            ),
+            (
+                "history",
+                "SELECT COUNT(*) FROM block_revisions WHERE strpos(properties::text, $1) > 0",
+            ),
+            (
+                "live document",
+                "SELECT COUNT(*) FROM page_live_doc_updates WHERE position(convert_to($1, 'UTF8') in data) > 0",
+            ),
+            (
+                "files",
+                "SELECT COUNT(*) FROM files WHERE id::text = $1 OR filename = $1",
+            ),
+            (
+                "captures",
+                "SELECT COUNT(*) FROM document_captures WHERE file_id::text = $1",
+            ),
+        ] {
+            let n = rows_holding(pool, sql, &needle).await;
+            if n > 0 {
+                found.push(format!("{what}: {n} row(s) hold {needle}"));
+            }
+        }
+    }
+    found
+}
+
+#[tokio::test]
+async fn protecting_an_attached_file_leaves_no_readable_copy_anywhere() {
+    let Some(env) = setup().await else { return };
+    let p = person(&env).await;
+    let name = real_name();
+    let old = readable_upload(&env, &name).await;
+    let stored: String = sqlx::query_scalar("SELECT storage_path FROM files WHERE id = $1")
+        .bind(old)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    let on_disk = devotion_back::services::file_service::storage_root().join(&stored);
+    assert!(on_disk.exists());
+
+    // The page: two versions in its history hold the readable node, and
+    // its live document's stored updates too.
+    let page = page_with(&env, p.id, &[para("scan below"), file_node(old, &name)]).await;
+    sqlx::query(
+        "UPDATE block_revisions SET created_at = created_at - interval '1 day' WHERE block_id = $1",
+    )
+    .bind(page)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    let docs = LiveDocs::global();
+    docs.join(&env.pool, page).await.unwrap();
+    docs.leave(page).await;
+    docs.write_body(
+        &env.pool,
+        page,
+        None,
+        &[para("scan below, passport"), file_node(old, &name)],
+        p.id,
+    )
+    .await
+    .unwrap();
+    // A trashed copy of the page, edited live too, holds it as well.
+    let copy = page_with(&env, p.id, &[file_node(old, &name)]).await;
+    docs.join(&env.pool, copy).await.unwrap();
+    docs.leave(copy).await;
+    let r = call(
+        &env,
+        As::User(&p.token),
+        "DELETE",
+        &format!("/api/blocks/{copy}"),
+        None,
+    )
+    .await;
+    assert!(r.status.is_success(), "{} {}", r.status, r.body);
+    // The capture it came from, and the example made from it.
+    let capture =
+        devotion_back::db::documents::create_capture(&env.pool, p.id, old, "application/pdf")
+            .await
+            .unwrap();
+    devotion_back::db::documents::set_capture_summary(&env.pool, capture.id, "Romain's passport")
+        .await
+        .unwrap();
+    devotion_back::db::documents::push_example(
+        &env.pool,
+        p.id,
+        Uuid::new_v4(),
+        "Romain's passport",
+        "Passport",
+        &json!({}),
+        5,
+    )
+    .await
+    .unwrap();
+    assert!(!readable_copies(&env.pool, old, &name).await.is_empty());
+
+    // Asked first, before any gesture or upload: allowed.
+    let r = protect_file(&env, &p.token, page, old, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["data"]["allowed"], true);
+
+    let new = encrypted_upload(&env, &p.token).await;
+    let r = protect_file(&env, &p.token, page, old, Some(new)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let node = &r.body["data"]["properties"]["content"][1];
+    assert_eq!(node["url"], format!("/api/files/{new}"));
+    assert_eq!(node["name"], "exp. 2031", "the hint, never the real name");
+    assert_eq!(node["encryption"], file_header("exp. 2031"));
+    assert_eq!(node["id"], "n1");
+    assert_eq!(
+        r.body["data"]["properties"]["content"][0],
+        para("scan below, passport")
+    );
+
+    assert_eq!(
+        readable_copies(&env.pool, old, &name).await,
+        Vec::<String>::new()
+    );
+    assert_eq!(anywhere(&env.pool, &name).await, Vec::<String>::new());
+    assert_eq!(
+        anywhere(&env.pool, &old.to_string()).await,
+        Vec::<String>::new()
+    );
+    assert!(!on_disk.exists(), "the readable bytes left the disk");
+    let examples: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM document_examples WHERE user_id = $1 AND summary = $2",
+    )
+    .bind(p.id)
+    .bind("Romain's passport")
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(examples, 0);
+    // The trashed copy shows the protected file if it is restored.
+    let trashed: Value = sqlx::query_scalar("SELECT properties FROM blocks WHERE id = $1")
+        .bind(copy)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(trashed["content"][0]["url"], format!("/api/files/{new}"));
+    // The live document still opens, with the protected file in it.
+    let room = docs.join(&env.pool, page).await.unwrap();
+    assert_eq!(room.body()[1]["url"], format!("/api/files/{new}"));
+    docs.leave(page).await;
+
+    // A retry answers with the page and changes nothing.
+    let again = protect_file(&env, &p.token, page, old, Some(new)).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert_eq!(
+        again.body["data"]["properties"]["content"][1]["url"],
+        format!("/api/files/{new}")
+    );
+}
+
+#[tokio::test]
+async fn a_file_attached_somewhere_else_too_is_refused_and_nothing_changes() {
+    let Some(env) = setup().await else { return };
+    let p = person(&env).await;
+    let name = real_name();
+    let old = readable_upload(&env, &name).await;
+    let page = page_with(&env, p.id, &[file_node(old, &name)]).await;
+    let other = page_with(&env, p.id, &[para("same scan"), file_node(old, &name)]).await;
+    let new = encrypted_upload(&env, &p.token).await;
+
+    for protected in [None, Some(new)] {
+        let r = protect_file(&env, &p.token, page, old, protected).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+        assert_eq!(r.body["error"]["code"], "FILE_USED_ELSEWHERE");
+    }
+    let body: Value =
+        sqlx::query_scalar("SELECT properties -> 'content' FROM blocks WHERE id = $1")
+            .bind(page)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(body, json!([file_node(old, &name)]));
+    let still: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE id = $1")
+        .bind(old)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        still, 1,
+        "the readable upload is still there, for the other page"
+    );
+
+    // The page's own cover counts as elsewhere too.
+    sqlx::query("UPDATE blocks SET properties = properties - 'content' WHERE id = $1")
+        .bind(other)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE blocks SET properties = properties || jsonb_build_object('cover', $2::text) WHERE id = $1")
+        .bind(page)
+        .bind(format!("/api/files/{old}"))
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let r = protect_file(&env, &p.token, page, old, None).await;
+    assert_eq!(r.body["error"]["code"], "FILE_USED_ELSEWHERE", "{}", r.body);
+}
+
+#[tokio::test]
+async fn only_the_page_writer_swaps_in_an_encrypted_upload_of_their_own() {
+    let Some(env) = setup().await else { return };
+    let p = person(&env).await;
+    let stranger = person(&env).await;
+    let name = real_name();
+    let old = readable_upload(&env, &name).await;
+    let page = page_with(&env, p.id, &[file_node(old, &name)]).await;
+
+    // Someone who cannot read the page gets what a missing page gets.
+    let theirs = encrypted_upload(&env, &stranger.token).await;
+    let r = protect_file(&env, &stranger.token, page, old, Some(theirs)).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    // Someone else's encrypted upload, or a readable one, is not a
+    // replacement.
+    let readable = readable_upload(&env, &name).await;
+    for bad in [theirs, readable] {
+        let r = protect_file(&env, &p.token, page, old, Some(bad)).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+        assert_eq!(r.body["error"]["code"], "PROTECTED_FILE_INVALID");
+    }
+    // A file not in this page's body is not found there.
+    let elsewhere = readable_upload(&env, &name).await;
+    let r = protect_file(&env, &p.token, page, elsewhere, None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    // An attachment already protected is said so.
+    let mine = encrypted_upload(&env, &p.token).await;
+    let protected_page = page_with(&env, p.id, &[file_node(mine, &name)]).await;
+    let r = protect_file(&env, &p.token, protected_page, mine, None).await;
+    assert_eq!(
+        r.body["error"]["code"], "FILE_ALREADY_PROTECTED",
+        "{}",
+        r.body
+    );
+    // Nothing was erased along the way.
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE id = $1")
+        .bind(old)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+}
+
+/// Every text, JSON or byte column of every table that still holds
+/// `needle`: what a readable copy would leave behind, wherever it is.
+async fn anywhere(pool: &PgPool, needle: &str) -> Vec<String> {
+    let columns: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT table_name::text, column_name::text, data_type::text FROM information_schema.columns \
+         WHERE table_schema = 'public' AND table_name <> '_sqlx_migrations' \
+           AND data_type IN ('text', 'character varying', 'json', 'jsonb', 'bytea', 'ARRAY')",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let mut found = Vec::new();
+    for (table, column, kind) in columns {
+        let test = if kind == "bytea" {
+            format!("position(convert_to($1, 'UTF8') in \"{column}\") > 0")
+        } else {
+            format!("strpos(\"{column}\"::text, $1) > 0")
+        };
+        let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM \"{table}\" WHERE {test}"))
+            .bind(needle)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        if n > 0 {
+            found.push(format!("{table}.{column}: {n}"));
+        }
+    }
+    found
+}
+
+#[tokio::test]
+async fn a_page_never_edited_live_and_a_trashed_copy_keep_no_readable_copy_either() {
+    let Some(env) = setup().await else { return };
+    let p = person(&env).await;
+    let name = real_name();
+    let old = readable_upload(&env, &name).await;
+    // Neither page is ever opened live: the body is swapped inside the
+    // erasing transaction, the trashed copy rewritten in place.
+    let page = page_with(&env, p.id, &[para("scan"), file_node(old, &name)]).await;
+    sqlx::query(
+        "UPDATE block_revisions SET created_at = created_at - interval '1 day' WHERE block_id = $1",
+    )
+    .bind(page)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    LiveDocs::global()
+        .write_body(
+            &env.pool,
+            page,
+            None,
+            &[para("scan, again"), file_node(old, &name)],
+            p.id,
+        )
+        .await
+        .unwrap();
+    let copy = page_with(&env, p.id, &[file_node(old, &name)]).await;
+    let r = call(
+        &env,
+        As::User(&p.token),
+        "DELETE",
+        &format!("/api/blocks/{copy}"),
+        None,
+    )
+    .await;
+    assert!(r.status.is_success(), "{} {}", r.status, r.body);
+    assert!(!anywhere(&env.pool, &name).await.is_empty());
+
+    let new = encrypted_upload(&env, &p.token).await;
+    let r = protect_file(&env, &p.token, page, old, Some(new)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.body["data"]["properties"]["content"],
+        json!([para("scan, again"), {
+            "type": "file", "id": "n1", "url": format!("/api/files/{new}"), "name": "exp. 2031",
+            "encryption": file_header("exp. 2031"), "isUpload": true, "children": [{ "text": "" }],
+        }])
+    );
+    assert_eq!(
+        anywhere(&env.pool, &name).await,
+        Vec::<String>::new(),
+        "the real name is nowhere"
+    );
+    assert_eq!(
+        anywhere(&env.pool, &old.to_string()).await,
+        Vec::<String>::new(),
+        "the readable upload is referenced nowhere"
+    );
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE id = $1")
+        .bind(old)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+    // The history keeps its versions, with the protected file in them.
+    let versions: Vec<Value> = sqlx::query_scalar(
+        "SELECT properties FROM block_revisions WHERE block_id = $1 ORDER BY created_at",
+    )
+    .bind(page)
+    .fetch_all(&env.pool)
+    .await
+    .unwrap();
+    // (The first version is the empty page as created.)
+    let with_body: Vec<&Value> = versions
+        .iter()
+        .filter(|v| v.get("content").is_some())
+        .collect();
+    assert!(with_body.len() >= 2, "{versions:?}");
+    for v in with_body {
+        assert_eq!(v["content"][1]["url"], format!("/api/files/{new}"), "{v}");
+    }
+    let trashed: Value = sqlx::query_scalar("SELECT properties FROM blocks WHERE id = $1")
+        .bind(copy)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(trashed["content"][0]["url"], format!("/api/files/{new}"));
 }

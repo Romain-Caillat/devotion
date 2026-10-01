@@ -42,7 +42,8 @@
   },
   "menu": {
     "protect": "Protect this field…",
-    "edit": "Edit the protected value…"
+    "edit": "Edit the protected value…",
+    "makeOrdinary": "Make ordinary…"
   },
   "column": {
     "section": "Protection",
@@ -83,7 +84,15 @@
     "noPreview": "No preview for this kind of file: download it.",
     "unavailable": "This protected file is not available here.",
     "uploadFailed": "The protected file could not be uploaded.",
-    "openFailed": "The protected file could not be opened."
+    "openFailed": "The protected file could not be opened.",
+    "protectAttached": "Protect this file…",
+    "attachedTitle": "Protect this file",
+    "attachedBody": "The file is downloaded, encrypted on this device, then sent back encrypted in its place. The page keeps only the hint, never its name.",
+    "attachedPreviewHelp": "Visible without unlocking, in place of the file's name. For example “passport, exp. 2031”. Leave it empty to show only “Protected file”.",
+    "attachedErasure": "The old readable copy is erased from the server, history, trash and the imported document it came from included. ⚠️ Backups already made keep it until they expire.",
+    "attachedSubmit": "Encrypt and protect",
+    "attachedDone": "The file is protected. Its readable copy was erased.",
+    "attachedFailed": "The file could not be protected. It stays as it was."
   },
   "intro": "Secret fields open with Face ID, Touch ID or any of your passkeys. YubiKey fields open with a YubiKey only. The server keeps encrypted copies of your keys and nothing else.",
   "prfUnsupported": "This browser says it cannot open protected fields with a passkey. Try Safari, Chrome or the installed app.",
@@ -146,7 +155,9 @@
     "submit": "Give access",
     "waiting": "Touch your keys…",
     "done": "This passkey now opens your protected fields.",
-    "failed": "The passkey could not be given access."
+    "failed": "The passkey could not be given access.",
+    "fromUnlockHint": "No passkey on this device opens your protected fields?",
+    "fromUnlock": "Give a passkey access"
   },
   "card": {
     "create": "Create the recovery card",
@@ -170,5 +181,20 @@
     "printTitle": "Devotion — recovery card",
     "printBody": "These 24 words reopen your Secret fields. Keep this card somewhere safe. A new card cancels this one.",
     "printDate": "Created on {{date}}"
+  },
+  "ordinary": {
+    "title": "Make this field ordinary?",
+    "body": "The value is decrypted on this device, then saved readable in place of the protected value.",
+    "columnTitle": "Make the column “{{name}}” ordinary?",
+    "columnBody": "This field is in a protected column: the whole column becomes ordinary. Each value is decrypted on this device and saved readable, then the column takes readable values again.",
+    "readable": "⚠️ Once readable, the value can be read again by the server, search and the assistant.",
+    "submit": "Decrypt and make ordinary",
+    "columnSubmit": "Decrypt the whole column",
+    "working": "Decrypting…",
+    "progress": "Values saved readable: {{done, number}} of {{total, number}}…",
+    "done": "The field “{{name}}” is ordinary again.",
+    "columnDone": "The column “{{name}}” is ordinary again.",
+    "failed": "The value could not be made ordinary. It stays protected.",
+    "columnFailed": "The column could not be made ordinary in full. The values not saved readable yet stay protected; you can start again."
   }
 }

@@ -7,11 +7,11 @@
  * encryption (`{v, level, alg, kv, iv, preview?}`) needed to open it.
  * Name, type and bytes travel inside the ciphertext.
  */
-import { fileUrl, uploadEncryptedFile } from '@/lib/api'
+import { checkFileProtection, fileUrl, protectAttachedFile as swapAttachedFile, uploadEncryptedFile } from '@/lib/api'
 import type { ClearFile, FileEncryption } from '@/lib/crypto/files'
 import type { Level } from '@/lib/crypto/keys'
-import { openFile, sealFile } from '@/lib/crypto/protect'
-import { rememberUploadedFile } from '@/lib/fileUrls'
+import { ensureUnlocked, openFile, sealFile } from '@/lib/crypto/protect'
+import { fileIdFromUrl, rememberUploadedFile, resolveSignedFileUrl } from '@/lib/fileUrls'
 import { resolveServerUrl } from '@/lib/serverOrigin'
 
 export interface ProtectedFileNode {
@@ -47,6 +47,77 @@ export async function uploadProtectedFile(
     url: fileUrl(meta.id),
     name: preview ?? '',
     encryption: (meta.encryption as FileEncryption | undefined) ?? encryption,
+    isUpload: true,
+    children: [{ text: '' }],
+  }
+}
+
+/** The name a download is served under (`filename*=UTF-8''…`, else the
+ *  quoted one), for a node that carries none (an image). */
+function filenameOf(disposition: string | null): string | null {
+  if (!disposition) return null
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded[1])
+    } catch {
+      // fall through to the plain form
+    }
+  }
+  return /filename="([^"]*)"/i.exec(disposition)?.[1] || null
+}
+
+/** A file block whose upload is readable: it can be protected. */
+export function attachedReadableFile(node: { url?: unknown; encryption?: unknown }): string | null {
+  if (node.encryption || typeof node.url !== 'string') return null
+  return fileIdFromUrl(node.url)
+}
+
+/**
+ * access/enforce-encryption-tiers — "Protéger ce fichier…" on a file
+ * already attached in clear to `pageId`'s body.
+ *
+ * Asks the server first (a file attached anywhere else too is refused
+ * before any gesture or upload), then downloads the readable file,
+ * encrypts it here (its real name and type inside the ciphertext),
+ * uploads the ciphertext, and has the server swap the page's node and
+ * erase the readable copy (history, trash, a document capture's
+ * original). Returns the node now in the page.
+ */
+export async function protectAttachedFile(
+  pageId: string,
+  node: { url: string; name?: unknown },
+  level: Level,
+  preview: string | undefined,
+): Promise<ProtectedFileNode> {
+  const fileId = fileIdFromUrl(node.url)
+  if (!fileId) throw new Error('not an upload of this server')
+  await checkFileProtection(pageId, fileId)
+  // The passkey prompt comes before the download: a browser may refuse
+  // it once the click that asked for it is too far behind.
+  await ensureUnlocked(level, { create: true })
+  const signed = await resolveSignedFileUrl(pageId, fileId)
+  if (!signed) throw new Error('readable file: no address')
+  const res = await fetch(resolveServerUrl(signed.url), { credentials: 'same-origin' })
+  if (!res.ok) throw new Error(`readable file: HTTP ${res.status}`)
+  const bytes = new Uint8Array(await res.arrayBuffer())
+  const name =
+    (typeof node.name === 'string' && node.name) || filenameOf(res.headers.get('content-disposition')) || 'file'
+  const type = res.headers.get('content-type')?.split(';')[0].trim() || 'application/octet-stream'
+  let sealed: Awaited<ReturnType<typeof sealFile>>
+  try {
+    sealed = await sealFile(level, { name, type, bytes }, preview || undefined)
+  } finally {
+    bytes.fill(0)
+  }
+  const meta = await uploadEncryptedFile(sealed.ciphertext, sealed.encryption)
+  rememberUploadedFile(meta.id, meta.signedUrl, meta.signedUrlExpiresAt)
+  await swapAttachedFile(pageId, fileId, meta.id)
+  return {
+    type: 'file',
+    url: fileUrl(meta.id),
+    name: preview ?? '',
+    encryption: (meta.encryption as FileEncryption | undefined) ?? sealed.encryption,
     isUpload: true,
     children: [{ text: '' }],
   }

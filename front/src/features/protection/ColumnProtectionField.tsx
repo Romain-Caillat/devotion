@@ -7,6 +7,7 @@ import { unlockSession } from '@/lib/crypto/session'
 import type { Block } from '@/lib/types'
 import { type BulkPreview, OtherLevelError, protectColumn } from './protectColumn'
 import { type ProtectableType, isProtectableType, levelLabel, protectionErrorText } from './protectionText'
+import { GrantPasskeyLink } from './grantLink'
 
 type Choice = Level | 'ordinary'
 
@@ -42,6 +43,7 @@ export function ColumnProtectionField({ type, value, onChange, existing }: Colum
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<unknown>(null)
   useEffect(() => setChoice(current), [current])
 
   if (!isProtectableType(type)) {
@@ -61,6 +63,7 @@ export function ColumnProtectionField({ type, value, onChange, existing }: Colum
     if (!existing || busy) return
     setBusy(true)
     setError(null)
+    setFailure(null)
     try {
       let updated: Block
       if (choice === 'ordinary') {
@@ -77,6 +80,7 @@ export function ColumnProtectionField({ type, value, onChange, existing }: Colum
       existing.onUpdated(updated)
     } catch (err) {
       setError(err instanceof OtherLevelError ? t('column.otherLevel') : protectionErrorText(err, t('column.failed')))
+      setFailure(err)
     } finally {
       setBusy(false)
       setProgress(null)
@@ -172,6 +176,7 @@ export function ColumnProtectionField({ type, value, onChange, existing }: Colum
           {error}
         </p>
       )}
+      <GrantPasskeyLink error={failure} />
     </fieldset>
   )
 }

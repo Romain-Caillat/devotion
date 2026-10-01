@@ -59,3 +59,19 @@ pub async fn block_states(pool: &PgPool, ids: &[Uuid]) -> Result<HashMap<Uuid, b
         .await?;
     Ok(rows.into_iter().collect())
 }
+
+/// access/enforce-encryption-tiers — forget every import that points at
+/// this target (an upload erased on purpose: a later import brings the
+/// file back as a new one).
+pub async fn forget_target_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    target_kind: &str,
+    target_id: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM import_sources WHERE target_kind = $1 AND target_id = $2")
+        .bind(target_kind)
+        .bind(target_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}

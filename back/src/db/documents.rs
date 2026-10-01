@@ -130,3 +130,30 @@ pub async fn list_examples(
     .fetch_all(pool)
     .await?)
 }
+
+/// access/enforce-encryption-tiers — delete the captures whose original
+/// is `file_id`, with the examples made from them (same person, same
+/// summary: the summary describes the document). Returns how many
+/// captures went.
+pub async fn forget_captures_of_file_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    file_id: Uuid,
+) -> Result<u64, AppError> {
+    let gone: Vec<(Uuid, String)> = sqlx::query_as(
+        "DELETE FROM document_captures WHERE file_id = $1 RETURNING user_id, summary",
+    )
+    .bind(file_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (user_id, summary) in &gone {
+        if summary.is_empty() {
+            continue;
+        }
+        sqlx::query("DELETE FROM document_examples WHERE user_id = $1 AND summary = $2")
+            .bind(user_id)
+            .bind(summary)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(gone.len() as u64)
+}

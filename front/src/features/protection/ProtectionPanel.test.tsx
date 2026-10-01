@@ -76,6 +76,19 @@ describe('ProtectionPanel', () => {
     expect(warnings).toHaveTextContent(/Only one YubiKey/)
   })
 
+  it('opens straight on "Give a passkey access" when a failed unlock led here', async () => {
+    listPasskeys.mockResolvedValue([passkey('p1', 'MacBook')])
+    listKeyCopies.mockResolvedValue([copy('secret', 'p1')])
+    window.history.pushState({}, '', '/settings?protection=grant#protection')
+    try {
+      render(<ProtectionPanel />)
+      expect(await screen.findByText('Open with')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Give access' })).toBeInTheDocument()
+    } finally {
+      window.history.pushState({}, '', '/')
+    }
+  })
+
   it('saves the card only once the words asked for are typed back right', async () => {
     listPasskeys.mockResolvedValue([passkey('p1', 'MacBook')])
     listKeyCopies.mockResolvedValue([copy('secret', 'p1')])

@@ -463,7 +463,9 @@ Stored in the entry's `properties.values.<column>`:
   `PUT /api/blocks/{id}/property-protection {name, level}` raises it only
   once no alive entry holds a clear value (`CLEAR_VALUES_REMAIN`): the
   client re-writes each value encrypted first, which an ordinary column
-  accepts.
+  accepts. Lowering (`level: null`) takes the same right (write on the
+  database) and changes nothing stored: the envelopes stay until the
+  client writes them back readable, which the column accepts again.
 - **History and trash**: a cell written as an envelope has its clear values
   erased from every revision of that page, in the same transaction.
   Raising a column erases the clear values left in trashed entries (they
@@ -481,7 +483,25 @@ Stored in the entry's `properties.values.<column>`:
   so the real name and type are encrypted too. AAD
   `"devotion/file/v1|<level>|<kv>"`.
 - `files.encryption` holds the header. `GET /api/blocks/{id}/file-urls`
-  signs no encrypted file for a keyless caller.
+  signs no encrypted file for a keyless caller. Encrypted uploads record
+  their uploader (`files.uploaded_by`).
+- **Protecting a file already attached** (`services/file_protection_service.rs`):
+  `POST /api/blocks/{id}/protect-file {fileId, protectedFileId?}`, write
+  access to the page. Without `protectedFileId` it only answers whether it
+  may be done. With it, the page's node becomes the protected one and the
+  readable upload is erased: trashed blocks and every revision get the
+  protected node in its place, a document capture whose original it is
+  goes (with its summary and the example made from it), imports forget
+  it, its row and bytes are deleted, all in one transaction (a page never
+  edited live has its body changed in that transaction too; a live page
+  changes through its room first). The stored live document of that page,
+  and of any other page whose updates mention the file, is compacted: the
+  garbage-collected state keeps neither the old address nor the real
+  name. A reference anywhere else alive (another page or entry, the
+  page's own cover or a cell) refuses it before anything changes,
+  `FILE_USED_ELSEWHERE`, naming no page. The replacement must be the
+  caller's own encrypted upload, attached in no other live block. ⚠️
+  Backups taken before keep the readable copy until they expire.
 
 ### Client (`front/src/lib/crypto/`)
 
@@ -523,6 +543,22 @@ Stored in the entry's `properties.values.<column>`:
 - Protected attachments: the file node holds `url`, `name` = the hint,
   and `encryption` = the public header; preview only for raster images
   and PDFs (never a type that could run script in the app's origin).
+- Making a value ordinary again ("Rendre ordinaire…", `makeOrdinary.ts`):
+  one value is opened and written back readable; in a protected column
+  the whole column goes: every level used is opened (one gesture each),
+  every value decrypted first (one that does not open changes nothing),
+  the column lowered, then each value written back readable. Stopped
+  midway, the remaining values stay protected one by one. A refused save
+  is never kept on the device, where it would sit decrypted.
+- Protecting a file already attached ("Protéger ce fichier…" in the
+  block menu, `fileProtection.ts::protectAttachedFile`): ask the server,
+  open the level, download, encrypt, upload, swap; the editor changes its
+  node in place (never remove and insert: a live page that already got
+  the server's change must keep a single node).
+- An unlock that fails with no copy answering, or with the passkey
+  prompt closed without an answer (all a device whose passkey holds no
+  copy can do), offers "Autoriser une clé d'accès": Settings › Data
+  protection with the grant form open (`/settings?protection=grant#protection`).
 
 ### Not measured
 

@@ -56,6 +56,7 @@ import { DocumentCaptureDialog } from '@/features/documents/DocumentCaptureDialo
 import { openDocumentCapture } from '@/features/documents/captureStore'
 import { DebugReporter } from '@/features/debug/DebugReporter'
 import { LockIndicator } from '@/features/protection/LockIndicator'
+import { setAppNavigator } from '@/lib/appNavigation'
 import { DeviceHome, DeviceRequestPrompt, DeviceWall, PairDeviceRoute } from '@/features/devices'
 import { getPairedDevice } from '@/lib/pairedDevice'
 
@@ -123,6 +124,11 @@ function Layout() {
   const [ask, setAsk] = useState<{ open: boolean; question: string | null }>({ open: false, question: null })
   const questionModel = useQuestionModel()
   const navigate = useNavigate()
+  // Toast actions run outside the router: they navigate through it.
+  useEffect(() => {
+    setAppNavigator((path) => navigate(path))
+    return () => setAppNavigator(null)
+  }, [navigate])
   const params = useParams()
   const { pathname } = useLocation()
   // The questions model may have changed in Réglages › Assistant: read

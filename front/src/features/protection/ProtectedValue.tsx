@@ -10,6 +10,7 @@ import { unlockSession } from '@/lib/crypto/session'
 import { useLevelUnlocked } from '@/lib/crypto/useUnlockSession'
 import { type Envelope, isEnvelope, isRedacted } from '@/lib/crypto/values'
 import { ProtectDialog } from './ProtectDialog'
+import { toastProtectionError } from './grantLink'
 import {
   type ProtectableType,
   copyText,
@@ -99,7 +100,7 @@ export function ProtectedValue({ type, columnLevel, value, onCommit, ariaLabel, 
     try {
       await action()
     } catch (err) {
-      toast.error(protectionErrorText(err, t('value.openFailed')))
+      toastProtectionError(err, protectionErrorText(err, t('value.openFailed')))
     } finally {
       if (mounted.current) setBusy(false)
     }

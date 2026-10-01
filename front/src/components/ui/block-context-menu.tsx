@@ -30,6 +30,13 @@ import { useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { LinkedViewPlugin } from '@/components/editor/plugins/linked-view-kit';
 import { publicOrigin } from '@/lib/serverOrigin';
+import { fileIdFromUrl } from '@/lib/fileUrls';
+import { ProtectAttachedFileDialog } from '@/features/protection/ProtectAttachedFileDialog';
+import {
+  type ProtectedFileNode,
+  attachedReadableFile,
+} from '@/features/protection/fileProtection';
+import type { PlateEditor } from 'platejs/react';
 
 type Value = 'askAI' | null;
 
@@ -53,6 +60,56 @@ function gripOf(target: EventTarget | null) {
     : null;
 }
 
+/** The block kinds whose upload "Protéger ce fichier…" can protect. */
+const PROTECTABLE_FILE_TYPES: string[] = [KEYS.file, KEYS.img];
+
+/**
+ * access/enforce-encryption-tiers — the page now holds the protected
+ * file in place of the readable one (the server swapped it): make this
+ * editor's copy say the same. The node is changed in place, never
+ * removed and inserted, so a live document that already received the
+ * server's change gets no second node; a node already swapped matches
+ * nothing.
+ */
+export function swapInProtectedFile(
+  editor: PlateEditor,
+  oldUrl: string,
+  node: ProtectedFileNode
+) {
+  const fileId = fileIdFromUrl(oldUrl);
+  if (!fileId) return;
+  const paths = Array.from(
+    editor.api.nodes({
+      at: [],
+      match: (n) => {
+        const url = (n as { url?: unknown }).url;
+        return typeof url === 'string' && fileIdFromUrl(url) === fileId;
+      },
+    }),
+    ([, path]) => path
+  );
+  editor.tf.withoutNormalizing(() => {
+    for (const path of paths) {
+      const [current] = editor.api.node(path) ?? [];
+      if (!current) continue;
+      const stale = Object.keys(current).filter(
+        (k) => !['children', 'id', 'type'].includes(k)
+      );
+      if (stale.length > 0) editor.tf.unsetNodes(stale, { at: path });
+      editor.tf.setNodes(
+        {
+          type: node.type,
+          url: node.url,
+          name: node.name,
+          encryption: node.encryption,
+          isUpload: true,
+        } as never,
+        { at: path }
+      );
+    }
+  });
+}
+
 export function BlockContextMenu({ children }: { children: React.ReactNode }) {
   const { api, editor } = useEditorPlugin(BlockMenuPlugin);
   const { t } = useTranslation(['editor', 'common']);
@@ -68,6 +125,28 @@ export function BlockContextMenu({ children }: { children: React.ReactNode }) {
   // The page this body belongs to (an embedded page's own, inside one).
   const { id: routeId } = useParams<{ id: string }>();
   const pageId = usePluginOption(LinkedViewPlugin, 'hostPageId') ?? routeId;
+  const { t: tp } = useTranslation('protection');
+  // access/enforce-encryption-tiers — "Protéger ce fichier…" on one
+  // file block whose upload is still readable.
+  const [protecting, setProtecting] = React.useState<{
+    url: string;
+    name?: unknown;
+  } | null>(null);
+  const selectedFile = (() => {
+    if (!isOpen || readOnly || !pageId) return null;
+    const nodes = editor
+      .getApi(BlockSelectionPlugin)
+      .blockSelection.getNodes();
+    if (nodes.length !== 1) return null;
+    const [node] = nodes[0] as [
+      { type?: string; url?: unknown; name?: unknown; encryption?: unknown },
+      unknown,
+    ];
+    if (!PROTECTABLE_FILE_TYPES.includes(node.type ?? '')) return null;
+    return attachedReadableFile(node)
+      ? { url: node.url as string, name: node.name }
+      : null;
+  })();
 
   const handleCopyBlockLink = React.useCallback(() => {
     const nodes = editor
@@ -227,6 +306,13 @@ export function BlockContextMenu({ children }: { children: React.ReactNode }) {
             <ContextMenuItem onClick={handleCopyBlockLink}>
               {t('blockMenu.copyLink')}
             </ContextMenuItem>
+            {selectedFile && (
+              <ContextMenuItem
+                onClick={() => setTimeout(() => setProtecting(selectedFile))}
+              >
+                {tp('file.protectAttached')}
+              </ContextMenuItem>
+            )}
             <ContextMenuSub>
               <ContextMenuSubTrigger>{t('turnInto.tooltip')}</ContextMenuSubTrigger>
               <ContextMenuSubContent className="w-48">
@@ -292,6 +378,18 @@ export function BlockContextMenu({ children }: { children: React.ReactNode }) {
             </ContextMenuSub>
           </ContextMenuGroup>
         </ContextMenuContent>
+      )}
+      {pageId && (
+        <ProtectAttachedFileDialog
+          open={protecting !== null}
+          onOpenChange={(next) => !next && setProtecting(null)}
+          pageId={pageId}
+          node={protecting}
+          onProtected={(node) => {
+            if (protecting) swapInProtectedFile(editor, protecting.url, node);
+            toast.success(tp('file.attachedDone'));
+          }}
+        />
       )}
     </ContextMenu>
   );
