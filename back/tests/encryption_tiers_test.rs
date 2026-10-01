@@ -44,6 +44,7 @@ const ORIGIN: &str = "http://localhost:3334";
 struct Env {
     pool: PgPool,
     app: Router,
+    graph: Arc<PermissionGraph>,
 }
 
 async fn setup() -> Option<Env> {
@@ -113,11 +114,11 @@ async fn setup() -> Option<Env> {
         }))
         .layer(axum::Extension(SignInThrottle::default()))
         .layer(axum::Extension(passkeys))
-        .layer(axum::Extension(graph))
+        .layer(axum::Extension(graph.clone()))
         .layer(axum::Extension(rest::share_tokens::FrontendOrigin(
             "http://app.test".into(),
         )));
-    Some(Env { pool, app })
+    Some(Env { pool, app, graph })
 }
 
 // ------------------------------------------------------------ the "browser"
@@ -240,6 +241,7 @@ async fn call(env: &Env, who: As<'_>, method: &str, uri: &str, body: Option<Valu
 }
 
 struct Person {
+    id: Uuid,
     token: String,
     key: Authenticator,
 }
@@ -249,6 +251,7 @@ async fn person(env: &Env) -> Person {
     let id = create_user(&env.pool, &email, true).await;
     let token = session(&env.pool, KEY, id).await.access_token;
     let mut p = Person {
+        id,
         token,
         key: Authenticator::new(),
     };
@@ -1159,5 +1162,110 @@ async fn protecting_a_column_erases_its_clear_values_from_history_and_trash() {
         .await
         .status,
         StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn lowering_a_column_takes_the_rights_raising_it_takes_and_lets_clear_values_back() {
+    let Some(env) = setup().await else { return };
+    let p = person(&env).await;
+    let db = database(&env, &p.token).await;
+    let r = set_values(
+        &env,
+        &p.token,
+        db.entry,
+        json!({ "Passport": envelope("secret", Some(json!("…4567"))) }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let put = |token: String, level: Value| {
+        let uri = format!("/api/blocks/{}/property-protection", db.id);
+        let env = &env;
+        async move {
+            call(
+                env,
+                As::User(&token),
+                "PUT",
+                &uri,
+                Some(json!({ "name": "Passport", "level": level })),
+            )
+            .await
+        }
+    };
+    let r = put(p.token.clone(), json!("secret")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let level_of = |body: &Value| {
+        body["data"]["properties"]["schema"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "Passport")
+            .unwrap()
+            .get("protection")
+            .cloned()
+    };
+    assert_eq!(level_of(&r.body), Some(json!("secret")));
+
+    // Someone who only reads the database can neither raise nor lower it;
+    // someone who cannot read it gets what a missing database gets.
+    let reader = person(&env).await;
+    devotion_back::services::permission_service::grant(
+        &env.pool,
+        &env.graph,
+        p.id,
+        db.id,
+        devotion_back::services::permission_service::Relation::Viewer,
+        devotion_back::services::permission_service::PermissionSubjectType::User,
+        reader.id,
+    )
+    .await
+    .unwrap();
+    let stranger = person(&env).await;
+    for level in [json!(null), json!("yubikey")] {
+        let by_reader = put(reader.token.clone(), level.clone()).await;
+        assert_eq!(
+            by_reader.status,
+            StatusCode::FORBIDDEN,
+            "{}",
+            by_reader.body
+        );
+        let by_stranger = put(stranger.token.clone(), level).await;
+        assert_eq!(
+            by_stranger.status,
+            StatusCode::NOT_FOUND,
+            "{}",
+            by_stranger.body
+        );
+    }
+    assert_eq!(
+        set_values(&env, &p.token, db.entry, json!({ "Passport": "clear" }))
+            .await
+            .status,
+        StatusCode::BAD_REQUEST,
+        "still protected"
+    );
+
+    // The owner lowers it: the envelope stays as it was until the client
+    // writes the value back in clear, which the column takes again.
+    let r = put(p.token.clone(), json!(null)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(level_of(&r.body), None);
+    let stored: Value =
+        sqlx::query_scalar("SELECT properties -> 'values' -> 'Passport' FROM blocks WHERE id = $1")
+            .bind(db.entry)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored["ct"], envelope("secret", None)["ct"]);
+    let r = set_values(&env, &p.token, db.entry, json!({ "Passport": "12AB34567" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.body["data"]["properties"]["values"]["Passport"],
+        "12AB34567"
+    );
+    let rows = index_texts(&env.pool, db.entry).await;
+    assert!(
+        rows.iter().any(|(t, _)| t.as_deref() == Some("12AB34567")),
+        "the index reads the value again: {rows:?}"
     );
 }

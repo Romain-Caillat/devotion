@@ -657,6 +657,7 @@ export function PageView({
               setPage(updated)
               onPageUpdated?.(updated)
             }}
+            onParentUpdated={setParentCollection}
           />
         )}
         {/* The editor's side padding hosts the drag handle and the

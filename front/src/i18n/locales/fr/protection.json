@@ -42,7 +42,8 @@
   },
   "menu": {
     "protect": "Protéger ce champ…",
-    "edit": "Modifier la valeur protégée…"
+    "edit": "Modifier la valeur protégée…",
+    "makeOrdinary": "Rendre ordinaire…"
   },
   "column": {
     "section": "Protection",
@@ -173,5 +174,20 @@
     "printTitle": "Devotion — carte de récupération",
     "printBody": "Ces 24 mots rouvrent vos champs Secret. Gardez cette carte en lieu sûr. Une nouvelle carte annule celle-ci.",
     "printDate": "Créée le {{date}}"
+  },
+  "ordinary": {
+    "title": "Rendre ce champ ordinaire ?",
+    "body": "La valeur est déchiffrée sur cet appareil, puis enregistrée lisible à la place de la valeur protégée.",
+    "columnTitle": "Rendre la colonne « {{name}} » ordinaire ?",
+    "columnBody": "Ce champ est dans une colonne protégée : c'est toute la colonne qui redevient ordinaire. Chaque valeur est déchiffrée sur cet appareil et enregistrée lisible, puis la colonne accepte de nouveau les valeurs lisibles.",
+    "readable": "⚠️ Une fois lisible, la valeur peut de nouveau être lue par le serveur, la recherche et l'assistant.",
+    "submit": "Déchiffrer et rendre ordinaire",
+    "columnSubmit": "Déchiffrer toute la colonne",
+    "working": "Déchiffrement…",
+    "progress": "Valeurs enregistrées lisibles : {{done, number}} sur {{total, number}}…",
+    "done": "Le champ « {{name}} » est redevenu ordinaire.",
+    "columnDone": "La colonne « {{name}} » est redevenue ordinaire.",
+    "failed": "La valeur n'a pas pu être rendue ordinaire. Elle reste protégée.",
+    "columnFailed": "La colonne n'a pas pu être rendue ordinaire en entier. Les valeurs pas encore enregistrées lisibles restent protégées ; vous pouvez recommencer."
   }
 }

@@ -19,8 +19,9 @@ import { semanticTagLabel } from './labels'
 import { CellRenderer } from './cells'
 import { rollupSourceIds } from './schema'
 import { ItemMenu, ItemMenuItem } from '@/components/ui/item-menu'
-import { isProtected } from '@/lib/crypto/values'
+import { isEnvelope, isProtected, isRedacted } from '@/lib/crypto/values'
 import { ProtectDialog } from '@/features/protection/ProtectDialog'
+import { MakeOrdinaryDialog } from '@/features/protection/MakeOrdinaryDialog'
 import { isProtectableType } from '@/features/protection/protectionText'
 
 interface EntryPropertiesHeaderProps {
@@ -29,6 +30,8 @@ interface EntryPropertiesHeaderProps {
   parent: Block
   /** Propagates the server response so the PageView can update its cached entry state. */
   onEntryUpdated: (updated: Block) => void
+  /** The collection changed here (a column made ordinary again). */
+  onParentUpdated?: (updated: Block) => void
 }
 
 /**
@@ -44,6 +47,7 @@ export function EntryPropertiesHeader({
   entry,
   parent,
   onEntryUpdated,
+  onParentUpdated,
 }: EntryPropertiesHeaderProps) {
   const { t } = useTranslation('database')
   const schema = useMemo(() => {
@@ -102,6 +106,15 @@ export function EntryPropertiesHeader({
       })
       if (!kept) toast.error(databaseErrorText(err, t('entryProperties.updateFailed')))
     }
+  }
+
+  // access/enforce-encryption-tiers — a value made ordinary again. A
+  // refusal goes back to the dialog (the value stays protected); it is
+  // never kept on this device, where it would sit decrypted.
+  const handleMadeOrdinary = async (propertyName: string, clear: unknown) => {
+    const updated = await saveEntryValues(entry, { [propertyName]: clear }, { collection: parent })
+    onEntryUpdated(updated)
+    toast.success(i18n.t('protection:ordinary.done', { name: propertyName }))
   }
 
   // Skip the Title row — it's the page H1.
@@ -186,6 +199,13 @@ export function EntryPropertiesHeader({
               parent={parent}
               resolvedRelationTarget={resolvedTarget}
               onCommit={(v) => void handleCellCommit(property.name, v)}
+              onMadeOrdinary={(v) => handleMadeOrdinary(property.name, v)}
+              onColumnMadeOrdinary={({ collection, entries }) => {
+                if (collection) onParentUpdated?.(collection)
+                const mine = entries.find((e) => e.id === entry.id)
+                if (mine) onEntryUpdated(mine)
+                toast.success(i18n.t('protection:ordinary.columnDone', { name: property.name }))
+              }}
             />
           )
         })}
@@ -201,6 +221,10 @@ interface PropertyRowProps {
   parent: Block
   resolvedRelationTarget?: Block | null
   onCommit: (next: unknown) => void
+  /** A protected value written back readable ("Rendre ordinaire…"). */
+  onMadeOrdinary: (clear: unknown) => Promise<void>
+  /** Its whole protected column made ordinary. */
+  onColumnMadeOrdinary: (result: { collection: Block | null; entries: Block[] }) => void
 }
 
 function PropertyRow({
@@ -210,19 +234,27 @@ function PropertyRow({
   parent,
   resolvedRelationTarget,
   onCommit,
+  onMadeOrdinary,
+  onColumnMadeOrdinary,
 }: PropertyRowProps) {
   const { t } = useTranslation(['database', 'common', 'protection'])
   const hasSemanticTags = (property.semanticTags?.length ?? 0) > 0
   // access/enforce-encryption-tiers — one value of an ordinary column
-  // can be protected on its own, from the row's item menu.
+  // can be protected on its own, from the row's item menu; a protected
+  // one made ordinary again (the whole column when the column is
+  // protected).
   const type = property.type
   const canProtect =
     isProtectableType(type) && !property.protection && !isProtected(value)
+  const canMakeOrdinary =
+    isProtectableType(type) && !isRedacted(value) && (!!property.protection || isEnvelope(value))
+  const hasMenu = canProtect || canMakeOrdinary
   const [protecting, setProtecting] = useState(false)
+  const [unprotecting, setUnprotecting] = useState(false)
   const label = (
     <dt
       className="flex items-center gap-1.5 text-sm text-muted-foreground"
-      tabIndex={canProtect ? 0 : undefined}
+      tabIndex={hasMenu ? 0 : undefined}
     >
       <span>{property.name}</span>
       {hasSemanticTags && (
@@ -236,14 +268,35 @@ function PropertyRow({
   )
   return (
     <>
-      {canProtect ? (
+      {hasMenu ? (
         <ItemMenu render={label} finalFocus={false}>
-          <ItemMenuItem onClick={() => setTimeout(() => setProtecting(true))}>
-            {t('protection:menu.protect')}
-          </ItemMenuItem>
+          {canProtect && (
+            <ItemMenuItem onClick={() => setTimeout(() => setProtecting(true))}>
+              {t('protection:menu.protect')}
+            </ItemMenuItem>
+          )}
+          {canMakeOrdinary && (
+            <ItemMenuItem onClick={() => setTimeout(() => setUnprotecting(true))}>
+              {t('protection:menu.makeOrdinary')}
+            </ItemMenuItem>
+          )}
         </ItemMenu>
       ) : (
         label
+      )}
+      {canMakeOrdinary && (
+        <MakeOrdinaryDialog
+          open={unprotecting}
+          onOpenChange={setUnprotecting}
+          envelope={isEnvelope(value) ? value : null}
+          column={
+            property.protection
+              ? { collectionId: parent.id, name: property.name, level: property.protection }
+              : undefined
+          }
+          onClear={onMadeOrdinary}
+          onColumnDone={onColumnMadeOrdinary}
+        />
       )}
       {canProtect && (
         <ProtectDialog

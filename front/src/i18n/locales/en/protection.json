@@ -42,7 +42,8 @@
   },
   "menu": {
     "protect": "Protect this field…",
-    "edit": "Edit the protected value…"
+    "edit": "Edit the protected value…",
+    "makeOrdinary": "Make ordinary…"
   },
   "column": {
     "section": "Protection",
@@ -172,5 +173,20 @@
     "printTitle": "Devotion — recovery card",
     "printBody": "These 24 words reopen your Secret fields. Keep this card somewhere safe. A new card cancels this one.",
     "printDate": "Created on {{date}}"
+  },
+  "ordinary": {
+    "title": "Make this field ordinary?",
+    "body": "The value is decrypted on this device, then saved readable in place of the protected value.",
+    "columnTitle": "Make the column “{{name}}” ordinary?",
+    "columnBody": "This field is in a protected column: the whole column becomes ordinary. Each value is decrypted on this device and saved readable, then the column takes readable values again.",
+    "readable": "⚠️ Once readable, the value can be read again by the server, search and the assistant.",
+    "submit": "Decrypt and make ordinary",
+    "columnSubmit": "Decrypt the whole column",
+    "working": "Decrypting…",
+    "progress": "Values saved readable: {{done, number}} of {{total, number}}…",
+    "done": "The field “{{name}}” is ordinary again.",
+    "columnDone": "The column “{{name}}” is ordinary again.",
+    "failed": "The value could not be made ordinary. It stays protected.",
+    "columnFailed": "The column could not be made ordinary in full. The values not saved readable yet stay protected; you can start again."
   }
 }
