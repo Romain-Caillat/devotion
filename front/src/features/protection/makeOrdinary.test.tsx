@@ -51,7 +51,6 @@ function block(id: string, properties: Record<string, unknown>, type: 'page' | '
     sortOrder: 0,
     version: 1,
     properties,
-    encryptionTier: 4,
     alive: true,
     createdBy: null,
     updatedBy: null,
