@@ -19,6 +19,9 @@ use crate::db::mailboxes::NewMail;
 
 /// Characters of text kept per mail.
 pub(crate) const MAX_TEXT_CHARS: usize = 100_000;
+/// Bytes read of the text part of a message too large to fetch whole.
+/// Beyond this the text is cut, and the mail is marked truncated.
+pub(crate) const TEXT_PART_MAX: u32 = 256 * 1024;
 const SNIPPET_CHARS: usize = 200;
 const MAX_SUBJECT_CHARS: usize = 998;
 const MAX_NAME_CHARS: usize = 300;
@@ -134,6 +137,7 @@ fn assemble(
     uid: u32,
     internal: Option<DateTime<Utc>>,
     text: &str,
+    cut_before_decode: bool,
     attachments: &[Attachment],
 ) -> NewMail {
     let from = people(msg.and_then(|m| m.from()));
@@ -142,7 +146,10 @@ fn assemble(
         None => (None, None),
     };
     let header = msg.and_then(header_date);
-    let (body_text, text_truncated) = finish_text(text);
+    let (body_text, char_capped) = finish_text(text);
+    // Truncated if the stored text hit the character cap, or if the fetch
+    // itself only read the first bytes of a large text part.
+    let text_truncated = char_capped || cut_before_decode;
     NewMail {
         uid: i64::from(uid),
         message_id: clean_opt(msg.and_then(|m| m.message_id()), MAX_SUBJECT_CHARS),
@@ -164,7 +171,7 @@ fn assemble(
 pub(crate) fn from_full(raw: &[u8], uid: u32, internal: Option<DateTime<Utc>>) -> NewMail {
     let parser = MessageParser::default();
     let Some(msg) = parser.parse(raw) else {
-        return assemble(None, uid, internal, "", &[]);
+        return assemble(None, uid, internal, "", false, &[]);
     };
     let text = msg.body_text(0).map(|t| t.into_owned()).unwrap_or_default();
     let attachments: Vec<Attachment> = msg
@@ -189,7 +196,19 @@ pub(crate) fn from_full(raw: &[u8], uid: u32, internal: Option<DateTime<Utc>>) -
             }),
         })
         .collect();
-    assemble(Some(&msg), uid, internal, &text, &attachments)
+    assemble(Some(&msg), uid, internal, &text, false, &attachments)
+}
+
+/// The decoded size of a part from the encoded octets BODYSTRUCTURE
+/// reports: base64 carries about a third more than it decodes to; other
+/// encodings keep their size. Close, not exact (base64 counts its line
+/// breaks), but no longer a third too large.
+fn decoded_size(encoding: &str, octets: u32) -> i64 {
+    if encoding.eq_ignore_ascii_case("base64") {
+        i64::from(octets) * 3 / 4
+    } else {
+        i64::from(octets)
+    }
 }
 
 /// The text part to read from a BODYSTRUCTURE: the first plain text
@@ -217,16 +236,26 @@ pub(crate) fn from_parts(
     let decoded = text
         .map(|(part, bytes)| decode_part(part, bytes))
         .unwrap_or_default();
+    // Only the first bytes of a large text part are read, so its text is
+    // cut even when, reduced from HTML, it stays under the character cap.
+    let cut_before_decode = text.is_some_and(|(part, _)| part.size > TEXT_PART_MAX);
     let attachments: Vec<Attachment> = parts
         .iter()
         .filter(|p| p.attachment || p.name.is_some())
         .map(|p| Attachment {
             name: clean_opt(p.name.as_deref(), MAX_NAME_CHARS),
-            size: Some(i64::from(p.size)),
+            size: Some(decoded_size(&p.encoding, p.size)),
             mime: Some(clean(&p.mime, MAX_NAME_CHARS)),
         })
         .collect();
-    assemble(msg.as_ref(), uid, internal, &decoded, &attachments)
+    assemble(
+        msg.as_ref(),
+        uid,
+        internal,
+        &decoded,
+        cut_before_decode,
+        &attachments,
+    )
 }
 
 /// Decode one part's bytes by wrapping them in a minimal MIME entity,
@@ -254,6 +283,17 @@ fn decode_part(part: &Part, bytes: &[u8]) -> String {
         "text/html"
     } else {
         "text/plain"
+    };
+    // A base64 part read only in part may end mid-quantum, which decodes
+    // to nothing useful; drop the trailing incomplete line so whole
+    // quanta remain.
+    let bytes = if encoding.eq_ignore_ascii_case("base64") && part.size > TEXT_PART_MAX {
+        match bytes.iter().rposition(|b| *b == b'\n') {
+            Some(nl) => &bytes[..=nl],
+            None => &bytes[..bytes.len() - bytes.len() % 4],
+        }
+    } else {
+        bytes
     };
     let mut entity = format!(
         "Content-Type: {mime}; charset=\"{charset}\"\r\nContent-Transfer-Encoding: {encoding}\r\n\r\n"
@@ -356,7 +396,29 @@ Content-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQK\r\n--b1--\r\n";
         assert_eq!(m.body_text, "Ci-joint é");
         assert_eq!(m.subject.as_deref(), Some("Scan"));
         assert_eq!(m.attachments[0]["name"], "scan.jpg");
-        assert_eq!(m.attachments[0]["size"], 4_000_000);
+        // The decoded size, not the ~third-larger base64 size on the wire.
+        assert_eq!(m.attachments[0]["size"], 3_000_000);
+        assert!(!m.text_truncated);
+    }
+
+    #[test]
+    fn a_large_text_part_read_only_in_part_is_marked_truncated() {
+        let header = b"From: a@example.org\r\nSubject: Long\r\n\r\n";
+        // A text part larger than what the fetch reads: even a short
+        // decoded result must be flagged as cut.
+        let text = Part {
+            path: vec![1],
+            mime: "text/html".into(),
+            charset: Some("utf-8".into()),
+            encoding: "7bit".into(),
+            size: TEXT_PART_MAX + 1,
+            name: None,
+            attachment: false,
+        };
+        let parts = vec![text.clone()];
+        let m = from_parts(header, Some((&text, b"<p>hello</p>")), &parts, 1, None);
+        assert!(m.body_text.contains("hello"));
+        assert!(m.text_truncated);
     }
 
     #[test]

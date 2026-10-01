@@ -37,8 +37,6 @@ const LEASE_SECS: i64 = 15 * 60;
 const BATCH: usize = 25;
 /// Largest message fetched whole.
 pub(crate) const FULL_FETCH_MAX: u32 = 256 * 1024;
-/// Bytes read of the text part of a larger message.
-const TEXT_PART_MAX: u32 = 256 * 1024;
 /// How far back the first copy reaches.
 const FIRST_COPY_DAYS: i64 = 365;
 /// After a refused password, wait at least this long before trying again
@@ -313,7 +311,10 @@ async fn fetch_batch(
             Err(e) => return Err(e.into()),
         };
         let text = match content::text_part(&parts) {
-            Some(part) => match session.fetch_part(m.uid, &part.path, TEXT_PART_MAX).await {
+            Some(part) => match session
+                .fetch_part(m.uid, &part.path, content::TEXT_PART_MAX)
+                .await
+            {
                 Ok(bytes) => bytes.map(|b| (part, b)),
                 Err(ErrorCode::Protocol) => {
                     tracing::warn!(

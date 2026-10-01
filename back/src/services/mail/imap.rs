@@ -14,10 +14,13 @@
 
 use std::time::Duration;
 
-use async_imap::imap_proto::types::{BodyStructure, ContentEncoding};
+use std::borrow::Cow;
+
+use async_imap::imap_proto::types::{BodyStructure, ContentDisposition, ContentEncoding};
 use async_imap::types::{Fetch, NameAttribute};
 use chrono::{DateTime, NaiveDate, Utc};
 use futures_util::StreamExt;
+use mail_parser::{MessageParser, MimeHeaders};
 
 use super::guard::Guarded;
 use super::net::{self, MailStream};
@@ -269,15 +272,67 @@ impl ReadOnlySession {
     }
 }
 
-fn param<'a>(
-    params: &'a Option<Vec<(std::borrow::Cow<'_, str>, std::borrow::Cow<'_, str>)>>,
-    key: &str,
-) -> Option<&'a str> {
+fn param<'a>(params: &'a Option<Vec<(Cow<'_, str>, Cow<'_, str>)>>, key: &str) -> Option<&'a str> {
     params
         .as_ref()?
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case(key))
         .map(|(_, v)| v.as_ref())
+}
+
+/// Keep only characters safe inside a header, dropping what could break
+/// its structure (`;`, `=`, quotes, CR, LF).
+fn header_token(s: &str) -> String {
+    s.chars()
+        .filter(|c| !matches!(c, '\r' | '\n' | ';' | '=' | '"'))
+        .collect()
+}
+
+/// Append `key=value` parameters to a header, verbatim but safe: an
+/// extended (`*`) parameter carries an RFC 2231 token and is never
+/// quoted; any other value is quoted and its quotes escaped.
+fn append_params(header: &mut String, params: Option<&[(Cow<'_, str>, Cow<'_, str>)]>) {
+    use std::fmt::Write as _;
+    let Some(params) = params else {
+        return;
+    };
+    for (k, v) in params {
+        let key = header_token(k);
+        if key.is_empty() {
+            continue;
+        }
+        let value = v.replace(['\r', '\n'], " ");
+        if k.ends_with('*') {
+            let _ = write!(header, "; {key}={}", value.replace([';', ' '], ""));
+        } else {
+            let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+            let _ = write!(header, "; {key}=\"{escaped}\"");
+        }
+    }
+}
+
+/// The attachment's filename, decoded. BODYSTRUCTURE gives its
+/// parameters still encoded (RFC 2047 encoded-words, RFC 2231
+/// continuations split across keys); rebuilding the header and parsing it
+/// lets mail-parser apply the same decoding as for a whole message, so a
+/// large mail's attachment reads like a small one's.
+fn decoded_filename(
+    ct_params: &Option<Vec<(Cow<'_, str>, Cow<'_, str>)>>,
+    disposition: Option<&ContentDisposition<'_>>,
+) -> Option<String> {
+    use std::fmt::Write as _;
+    let mut header = String::from("Content-Type: application/octet-stream");
+    append_params(&mut header, ct_params.as_deref());
+    header.push_str("\r\n");
+    if let Some(d) = disposition {
+        let _ = write!(header, "Content-Disposition: {}", header_token(&d.ty));
+        append_params(&mut header, d.params.as_deref());
+        header.push_str("\r\n");
+    }
+    header.push_str("\r\n");
+    MessageParser::default()
+        .parse(header.as_bytes())
+        .and_then(|m| m.attachment_name().map(str::to_string))
 }
 
 /// The leaves of a BODYSTRUCTURE, numbered as IMAP numbers them: a
@@ -304,10 +359,7 @@ pub(crate) fn flatten(bs: &BodyStructure<'_>, prefix: &[u32], out: &mut Vec<Part
         prefix.to_vec()
     };
     let disposition = common.disposition.as_ref();
-    let name = disposition
-        .and_then(|d| param(&d.params, "filename"))
-        .or_else(|| param(&common.ty.params, "name"))
-        .map(str::to_string);
+    let name = decoded_filename(&common.ty.params, disposition);
     let encoding = match &other.transfer_encoding {
         ContentEncoding::SevenBit => "7bit".to_string(),
         ContentEncoding::EightBit => "8bit".to_string(),
@@ -351,5 +403,49 @@ mod tests {
             fetch_part_items(&[2, 1], 4096),
             "(UID BODY.PEEK[2.1]<0.4096>)"
         );
+    }
+
+    /// Flatten a real server BODYSTRUCTURE line the way the client does.
+    fn parts_of(fetch_line: &[u8]) -> Vec<Part> {
+        use async_imap::imap_proto::types::{AttributeValue, Response};
+        let (_, resp) = async_imap::imap_proto::parser::parse_response(fetch_line).expect("parse");
+        let Response::Fetch(_, attrs) = resp else {
+            panic!("not a FETCH response")
+        };
+        let bs = attrs
+            .into_iter()
+            .find_map(|a| match a {
+                AttributeValue::BodyStructure(b) => Some(b),
+                _ => None,
+            })
+            .expect("a BODYSTRUCTURE");
+        let mut out = Vec::new();
+        flatten(&bs, &[], &mut out);
+        out
+    }
+
+    #[test]
+    fn an_encoded_word_attachment_name_is_decoded() {
+        // Gmail/Outlook shape: the filename as an RFC 2047 encoded-word.
+        let line = b"* 1 FETCH (BODYSTRUCTURE ((\"text\" \"plain\" (\"charset\" \"utf-8\") \
+            NIL NIL \"7bit\" 10 1 NIL NIL NIL)(\"application\" \"pdf\" \
+            (\"name\" \"=?UTF-8?Q?Relev=C3=A9_mars=2Epdf?=\") NIL NIL \"base64\" 1000 NIL \
+            (\"attachment\" (\"filename\" \"=?UTF-8?Q?Relev=C3=A9_mars=2Epdf?=\")) NIL NIL) \
+            \"mixed\" NIL NIL NIL))\r\n";
+        let parts = parts_of(line);
+        let pdf = parts.iter().find(|p| p.mime == "application/pdf").unwrap();
+        assert_eq!(pdf.name.as_deref(), Some("Relevé mars.pdf"));
+    }
+
+    #[test]
+    fn an_rfc_2231_extended_attachment_name_is_decoded() {
+        // Apple Mail/Thunderbird shape: filename*=charset''percent-encoded.
+        let line = b"* 1 FETCH (BODYSTRUCTURE ((\"text\" \"plain\" (\"charset\" \"utf-8\") \
+            NIL NIL \"7bit\" 10 1 NIL NIL NIL)(\"application\" \"pdf\" NIL NIL NIL \"base64\" 1000 \
+            NIL (\"attachment\" (\"filename*\" \"utf-8''Relev%C3%A9%20mars.pdf\")) NIL NIL) \
+            \"mixed\" NIL NIL NIL))\r\n";
+        let parts = parts_of(line);
+        let pdf = parts.iter().find(|p| p.mime == "application/pdf").unwrap();
+        assert_eq!(pdf.name.as_deref(), Some("Relevé mars.pdf"));
     }
 }
