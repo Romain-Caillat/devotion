@@ -745,6 +745,41 @@ mod tests {
         );
     }
 
+    /// The development set-up: the example saves the fake's authority,
+    /// the server reads it from `DEVOTION_MAILBOXES_DEV_CA_FILE` and
+    /// trusts it for a loopback server only.
+    #[cfg(feature = "fake-imap")]
+    #[tokio::test]
+    async fn the_dev_authority_file_opens_the_fake_mailbox_on_loopback() {
+        let dir = std::env::temp_dir().join(format!("devotion-fake-ca-{}", Uuid::new_v4()));
+        let identity = fake::Identity::generate();
+        let path = identity.save(&dir).unwrap();
+        let reloaded = fake::Identity::load(&dir).unwrap();
+        assert_eq!(reloaded.ca_der, identity.ca_der);
+        let fake = fake::FakeMailbox::start_with(
+            "127.0.0.1:0".parse().unwrap(),
+            "demo@devotion.test",
+            "pw",
+            &reloaded,
+        )
+        .await
+        .unwrap();
+        let mut cfg = MailConfig::new(Some(&[1u8; 32]));
+        cfg.allow_private = true;
+        cfg.dev_roots = read_pem_certs(path.to_str().unwrap()).unwrap();
+        for host in ["127.0.0.1", "localhost"] {
+            let mut i = input("demo@devotion.test", host, i64::from(fake.port()), "pw");
+            i.username = Some("demo@devotion.test".into());
+            assert_eq!(test(&cfg, i).await.error, None, "{host}");
+        }
+        // Without the private-address setting, the authority is unused
+        // and the address refused anyway.
+        cfg.allow_private = false;
+        let i = input("demo@devotion.test", "127.0.0.1", i64::from(fake.port()), "pw");
+        assert_eq!(test(&cfg, i).await.error, Some(ErrorCode::PrivateAddress));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn a_refusal_carries_its_code_never_a_secret() {
         let AppError::Refused(r) = ErrorCode::AuthFailed.refusal() else {

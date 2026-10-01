@@ -73,14 +73,25 @@ impl FakeMailbox {
         username: &str,
         password: &str,
     ) -> std::io::Result<Self> {
-        let (ca, ca_pem, chain, key) = certificates();
+        Self::start_with(addr, username, password, &Identity::generate()).await
+    }
+
+    /// Serve with a given certificate (the example keeps one on disk, so
+    /// the server's trusted authority survives a restart of the fake).
+    pub async fn start_with(
+        addr: SocketAddr,
+        username: &str,
+        password: &str,
+        identity: &Identity,
+    ) -> std::io::Result<Self> {
+        let (ca, ca_pem) = (identity.ca_der.clone(), identity.ca_pem.clone());
         let config = rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
         ))
         .with_safe_default_protocol_versions()
         .map_err(std::io::Error::other)?
         .with_no_client_auth()
-        .with_single_cert(chain, key)
+        .with_single_cert(vec![identity.cert_der.clone()], identity.key_der.clone_key())
         .map_err(std::io::Error::other)?;
         let acceptor = TlsAcceptor::from(Arc::new(config));
         let listener = TcpListener::bind(addr).await?;
@@ -219,38 +230,80 @@ impl FakeMailbox {
     }
 }
 
-fn certificates() -> (
-    CertificateDer<'static>,
-    String,
-    Vec<CertificateDer<'static>>,
-    PrivateKeyDer<'static>,
-) {
-    use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair};
-    let ca_key = KeyPair::generate().expect("ca key");
-    let mut ca_params = CertificateParams::new(Vec::<String>::new()).expect("ca params");
-    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    ca_params
-        .distinguished_name
-        .push(DnType::CommonName, "Devotion fake mailbox CA");
-    let ca_cert = ca_params.self_signed(&ca_key).expect("ca cert");
-    let issuer = Issuer::new(ca_params, ca_key);
-    let leaf_key = KeyPair::generate().expect("leaf key");
-    let mut leaf_params =
-        CertificateParams::new(vec!["localhost".to_string(), "127.0.0.1".to_string()])
-            .expect("leaf params");
-    leaf_params
-        .distinguished_name
-        .push(DnType::CommonName, "localhost");
-    let leaf = leaf_params
-        .signed_by(&leaf_key, &issuer)
-        .expect("leaf cert");
-    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(leaf_key.serialize_der()));
-    (
-        ca_cert.der().clone(),
-        ca_cert.pem(),
-        vec![leaf.der().clone()],
-        key,
-    )
+/// The fake's certificate for `localhost` and `127.0.0.1`, and the
+/// throwaway authority that issued it.
+pub struct Identity {
+    pub ca_der: CertificateDer<'static>,
+    pub ca_pem: String,
+    cert_der: CertificateDer<'static>,
+    cert_pem: String,
+    key_der: PrivateKeyDer<'static>,
+    key_pem: String,
+}
+
+const CA_FILE: &str = "fake-mailbox-ca.pem";
+const CERT_FILE: &str = "fake-mailbox-cert.pem";
+const KEY_FILE: &str = "fake-mailbox-key.pem";
+
+impl Identity {
+    pub fn generate() -> Self {
+        use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair};
+        let ca_key = KeyPair::generate().expect("ca key");
+        let mut ca_params = CertificateParams::new(Vec::<String>::new()).expect("ca params");
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        ca_params
+            .distinguished_name
+            .push(DnType::CommonName, "Devotion fake mailbox CA");
+        let ca_cert = ca_params.self_signed(&ca_key).expect("ca cert");
+        let issuer = Issuer::new(ca_params, ca_key);
+        let leaf_key = KeyPair::generate().expect("leaf key");
+        let mut leaf_params =
+            CertificateParams::new(vec!["localhost".to_string(), "127.0.0.1".to_string()])
+                .expect("leaf params");
+        leaf_params
+            .distinguished_name
+            .push(DnType::CommonName, "localhost");
+        let leaf = leaf_params
+            .signed_by(&leaf_key, &issuer)
+            .expect("leaf cert");
+        Self {
+            ca_der: ca_cert.der().clone(),
+            ca_pem: ca_cert.pem(),
+            cert_der: leaf.der().clone(),
+            cert_pem: leaf.pem(),
+            key_der: PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(leaf_key.serialize_der())),
+            key_pem: leaf_key.serialize_pem(),
+        }
+    }
+
+    /// The identity saved in `dir` by `save`, if all three files are
+    /// there and readable.
+    pub fn load(dir: &std::path::Path) -> Option<Self> {
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+        let (ca_pem, cert_pem, key_pem) = (read(CA_FILE)?, read(CERT_FILE)?, read(KEY_FILE)?);
+        let first_cert = |pem: &str| {
+            rustls_pemfile::certs(&mut pem.as_bytes())
+                .next()
+                .and_then(Result::ok)
+        };
+        Some(Self {
+            ca_der: first_cert(&ca_pem)?,
+            cert_der: first_cert(&cert_pem)?,
+            key_der: rustls_pemfile::private_key(&mut key_pem.as_bytes()).ok()??,
+            ca_pem,
+            cert_pem,
+            key_pem,
+        })
+    }
+
+    /// Write the three PEM files into `dir`; the authority's path.
+    pub fn save(&self, dir: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(dir.join(CERT_FILE), &self.cert_pem)?;
+        std::fs::write(dir.join(KEY_FILE), &self.key_pem)?;
+        std::fs::write(dir.join(CA_FILE), &self.ca_pem)?;
+        Ok(dir.join(CA_FILE))
+    }
 }
 
 // ------------------------------------------------------------- protocol
@@ -552,6 +605,7 @@ where
                 writer
                     .write_all(format!("* BYE bye\r\n{tag} OK LOGOUT completed\r\n").as_bytes())
                     .await?;
+                let _ = writer.shutdown().await;
                 return Ok(());
             }
             "LOGIN" => {
