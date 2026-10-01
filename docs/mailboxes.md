@@ -180,6 +180,15 @@ The tests use the same server in memory (`services::mail::fake`,
 feature `fake-imap`, enabled only by the crate's self dev-dependency;
 `cargo tree -e normal` never shows `rcgen`).
 
+`scripts/mail-e2e.sh` runs the whole path end to end: it starts the
+fake and a throwaway backend (its own database `devotion_e2e_mail` on
+:5436, port 3343, its own HMAC key), then guesses, tests, adds, copies,
+lists page by page, opens and removes a mailbox through the real
+routes, checks that another person gets 404 and that the password is
+in no response, no log line and no clear database column. It stops
+everything and drops its database on exit; it never touches the dev
+server or the dev database.
+
 ## Limits
 
 10 mailboxes per person; pages of 100 mails at most (50 by default).
