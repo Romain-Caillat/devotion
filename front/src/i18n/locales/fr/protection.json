@@ -22,6 +22,7 @@
     "copyAgain": "Le déverrouillage a interrompu la copie. Cliquez de nouveau sur Copier.",
     "openInApp": "Ouvrir dans l'application",
     "openInAppDetail": "Ce champ est protégé par YubiKey. Ouvrez-le dans l'application Devotion installée sur votre Mac, avec votre YubiKey.",
+    "openInAppMissing": "Rien ne s'ouvre ? L'application n'est pas installée sur cet ordinateur : installez Devotion, puis cliquez de nouveau.",
     "openFailed": "Ce champ n'a pas pu être ouvert.",
     "saveFailed": "La valeur protégée n'a pas pu être enregistrée."
   },

@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "vault_usage",
     "session_token_get",
     "session_token_set",
+    "app_link_take",
 ];
 
 fn main() {

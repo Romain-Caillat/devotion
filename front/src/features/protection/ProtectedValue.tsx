@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { Copy, Eye, EyeOff, Lock, Pencil } from 'lucide-react'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { copySecret } from '@/lib/crypto/clipboard'
 import type { Level } from '@/lib/crypto/keys'
 import { openValue } from '@/lib/crypto/protect'
 import { unlockSession } from '@/lib/crypto/session'
 import { useLevelUnlocked } from '@/lib/crypto/useUnlockSession'
 import { type Envelope, isEnvelope, isRedacted } from '@/lib/crypto/values'
+import { OpenInAppLink } from './OpenInAppLink'
 import { ProtectDialog } from './ProtectDialog'
 import { toastProtectionError } from './grantLink'
 import {
@@ -84,12 +84,7 @@ export function ProtectedValue({ type, columnLevel, value, onCommit, ariaLabel, 
       <span className="flex items-center gap-1.5 px-2 py-1 text-sm">
         <Lock size={12} aria-hidden="true" className="text-muted-foreground" />
         <span aria-label={labelled}>{envelope ? masked : ''}</span>
-        <Popover>
-          <PopoverTrigger className="rounded px-1.5 py-0.5 text-xs text-primary underline-offset-2 hover:underline pointer-coarse:min-h-11">
-            {t('value.openInApp')}
-          </PopoverTrigger>
-          <PopoverContent className="w-72 text-xs">{t('value.openInAppDetail')}</PopoverContent>
-        </Popover>
+        <OpenInAppLink className="underline-offset-2" />
       </span>
     )
   }
