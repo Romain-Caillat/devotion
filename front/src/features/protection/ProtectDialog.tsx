@@ -14,6 +14,7 @@ import { levelHasKey, sealValue } from '@/lib/crypto/protect'
 import { unlockSession } from '@/lib/crypto/session'
 import type { Envelope } from '@/lib/crypto/values'
 import { type ProtectableType, parseTyped, protectionErrorText, toInput } from './protectionText'
+import { GrantPasskeyLink } from './grantLink'
 
 /**
  * The dialog is rendered inside a cell or a new row, and React events
@@ -77,6 +78,7 @@ export function ProtectDialog({
   const [firstKey, setFirstKey] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<unknown>(null)
 
   useEffect(() => {
     if (!open) return
@@ -84,6 +86,7 @@ export function ProtectDialog({
     setValue(toInput(type, initialValue))
     setPreview(toInput(type, initialPreview))
     setError(null)
+    setFailure(null)
     setBusy(false)
   }, [open, fixedLevel, defaultLevel, type, initialValue, initialPreview, yubikeyHere])
 
@@ -115,6 +118,7 @@ export function ProtectDialog({
     }
     setBusy(true)
     setError(null)
+    setFailure(null)
     try {
       if (parsed === null) {
         await onSealed(null)
@@ -125,6 +129,7 @@ export function ProtectDialog({
       onOpenChange(false)
     } catch (err) {
       setError(protectionErrorText(err, t('value.saveFailed')))
+      setFailure(err)
     } finally {
       setBusy(false)
     }
@@ -208,6 +213,7 @@ export function ProtectDialog({
               {error}
             </p>
           )}
+          <GrantPasskeyLink error={failure} />
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
               {t('common:actions.cancel')}

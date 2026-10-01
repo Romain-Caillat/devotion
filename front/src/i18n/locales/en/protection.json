@@ -146,7 +146,9 @@
     "submit": "Give access",
     "waiting": "Touch your keys…",
     "done": "This passkey now opens your protected fields.",
-    "failed": "The passkey could not be given access."
+    "failed": "The passkey could not be given access.",
+    "fromUnlockHint": "No passkey on this device opens your protected fields?",
+    "fromUnlock": "Give a passkey access"
   },
   "card": {
     "create": "Create the recovery card",

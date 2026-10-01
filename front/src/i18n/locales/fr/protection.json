@@ -147,7 +147,9 @@
     "submit": "Autoriser",
     "waiting": "Touchez vos clés…",
     "done": "Cette clé d'accès ouvre maintenant vos champs protégés.",
-    "failed": "La clé d'accès n'a pas pu être autorisée."
+    "failed": "La clé d'accès n'a pas pu être autorisée.",
+    "fromUnlockHint": "Aucune clé d'accès de cet appareil n'ouvre vos champs protégés ?",
+    "fromUnlock": "Autoriser une clé d'accès"
   },
   "card": {
     "create": "Créer la carte de récupération",

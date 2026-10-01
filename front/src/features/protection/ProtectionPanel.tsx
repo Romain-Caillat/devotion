@@ -13,6 +13,7 @@ import { errorText } from '@/features/settings/errorText'
 import { formatDate } from '@/lib/format'
 import { passkeysSupported } from '@/lib/webauthn'
 import { RecoveryCardDialog } from './RecoveryCardDialog'
+import { GRANT_PASSKEY_QUERY } from './grantLink'
 import { protectionError } from './protectionError'
 import { type ProtectionStatus, protectionStatus } from './status'
 
@@ -40,6 +41,13 @@ function usePrfSupport(): boolean | null {
 
 type Mode = 'idle' | 'backup' | 'grant'
 
+/** Reached from a failed unlock ("Autoriser une clé d'accès"): the
+ *  grant form is open on arrival. */
+function grantAsked(): boolean {
+  if (typeof window === 'undefined') return false
+  return new URLSearchParams(window.location.search).get(GRANT_PASSKEY_QUERY.key) === GRANT_PASSKEY_QUERY.value
+}
+
 /**
  * access/enforce-encryption-tiers — Settings, "Data protection": turn
  * protection on, see which passkeys and whether the paper card open the
@@ -50,7 +58,7 @@ export function ProtectionPanel() {
   const { t } = useTranslation(['protection', 'common'])
   const [status, setStatus] = useState<ProtectionStatus | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [mode, setMode] = useState<Mode>('idle')
+  const [mode, setMode] = useState<Mode>(grantAsked() ? 'grant' : 'idle')
   const [cardOpen, setCardOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
