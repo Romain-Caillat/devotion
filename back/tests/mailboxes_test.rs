@@ -1076,6 +1076,131 @@ async fn two_mails_sharing_a_sort_key_both_survive_the_page_boundary() {
     assert_eq!(seen, ["Tie-B", "Tie-A"]);
 }
 
+/// A first copy larger than one batch resumes after the last stored
+/// message, by batches of 25, with no duplicate. While a pass is
+/// interrupted the mailbox stays "pending" and stamps no copy time, so the
+/// screen keeps watching instead of reading a partial pass as finished.
+#[tokio::test]
+async fn a_big_first_copy_resumes_by_batches_and_stays_pending_until_done() {
+    capture_logs();
+    let Some(pool) = connect_pool("mailboxes_test").await else {
+        return;
+    };
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let mut cfg = config(&fake, true, true);
+    // No budget: each manual copy stores exactly one batch, then stops.
+    cfg.manual_budget = std::time::Duration::ZERO;
+    let h = Harness { cfg, pool };
+    let owner = seed_user(&h.pool).await;
+    for n in 0..60i64 {
+        fake.deliver(
+            "INBOX",
+            fake::message(
+                "a@example.org",
+                USERNAME,
+                &format!("M{n:02}"),
+                days_ago(200 - n),
+                "x",
+            ),
+            days_ago(200 - n),
+        );
+    }
+    let id = add_mailbox(&h, owner, &fake).await;
+
+    let p1 = sync(&h, owner, &id).await;
+    assert_eq!(p1["message_count"], 25, "{p1}");
+    assert_eq!(p1["status"], "pending", "{p1}");
+    assert_eq!(p1["last_synced_at"], Value::Null, "{p1}");
+    assert_eq!(sync(&h, owner, &id).await["message_count"], 50);
+    assert_eq!(sync(&h, owner, &id).await["message_count"], 60);
+    // A further pass finds nothing new and finishes both folders.
+    let done = sync(&h, owner, &id).await;
+    assert_eq!(done["message_count"], 60, "{done}");
+    assert_eq!(done["status"], "ok", "{done}");
+    assert!(done["last_synced_at"].is_string(), "{done}");
+
+    let distinct: i64 =
+        sqlx::query_scalar("SELECT count(DISTINCT uid) FROM mails WHERE mailbox_id = $1::uuid")
+            .bind(&id)
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+    assert_eq!(distinct, 60);
+}
+
+/// A copy already in flight is never doubled, and removing a mailbox
+/// mid-copy erases it and its copied mails.
+#[tokio::test]
+async fn a_claimed_copy_is_not_doubled_and_delete_cascades() {
+    capture_logs();
+    let Some(pool) = connect_pool("mailboxes_test").await else {
+        return;
+    };
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let mut cfg = config(&fake, true, true);
+    cfg.manual_budget = std::time::Duration::ZERO;
+    let h = Harness { cfg, pool };
+    let owner = seed_user(&h.pool).await;
+    for n in 0..30i64 {
+        fake.deliver(
+            "INBOX",
+            fake::message(
+                "a@example.org",
+                USERNAME,
+                &format!("N{n:02}"),
+                days_ago(100),
+                "x",
+            ),
+            days_ago(100),
+        );
+    }
+    let id = add_mailbox(&h, owner, &fake).await;
+    assert_eq!(sync(&h, owner, &id).await["message_count"], 25);
+
+    // A fresh claim stands in for a copy in flight: a second copy must not
+    // start on top of it.
+    sqlx::query(
+        "UPDATE mailboxes SET status = 'syncing', sync_started_at = now() WHERE id = $1::uuid",
+    )
+    .bind(&id)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+    let blocked = sync(&h, owner, &id).await;
+    assert_eq!(blocked["status"], "syncing", "{blocked}");
+    assert_eq!(blocked["message_count"], 25, "{blocked}");
+    sqlx::query(
+        "UPDATE mailboxes SET status = 'pending', sync_started_at = NULL WHERE id = $1::uuid",
+    )
+    .bind(&id)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+
+    // Remove the mailbox: it and every copied mail go; the real mailbox is
+    // untouched, and a later copy finds nothing.
+    let (status, _) = h
+        .call(owner, Method::DELETE, &format!("/api/mailboxes/{id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM mails WHERE mailbox_id = $1::uuid")
+        .bind(&id)
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    let (status, _) = h
+        .call(
+            owner,
+            Method::POST,
+            &format!("/api/mailboxes/{id}/sync"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(fake.writes(), Vec::<String>::new());
+}
+
 #[tokio::test]
 async fn the_server_is_guessed_for_known_providers_only() {
     let Some(pool) = connect_pool("mailboxes_test").await else {

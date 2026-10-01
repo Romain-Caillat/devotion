@@ -270,6 +270,28 @@ pub(crate) async fn finish(
     Ok(())
 }
 
+/// A pass ran out of time with work still to copy: release the claim,
+/// keep it due now and mark it still to finish ('pending', which the
+/// screen reads as a copy in progress), leaving the last-copy time
+/// untouched so a partial pass is never shown as a finished copy.
+pub(crate) async fn defer(
+    pool: &PgPool,
+    id: Uuid,
+    next_sync_at: DateTime<Utc>,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE mailboxes
+         SET status = 'pending', last_error = NULL, sync_started_at = NULL, next_sync_at = $2
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(next_sync_at)
+    .execute(pool)
+    .await
+    .map_err(db_err("defer mailbox copy"))?;
+    Ok(())
+}
+
 /// At start: no copy runs yet, so every claim is a leftover of the
 /// previous process. Each mailbox gets back the state its last outcome
 /// gave it, and is due at once.

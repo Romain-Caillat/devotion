@@ -130,9 +130,11 @@ pub(crate) async fn sync_mailbox(
     let later = now + chrono::Duration::from_std(cfg.refresh_every).unwrap_or_default();
     match outcome {
         Ok(Progress::Done) => db::finish(pool, id, None, later).await,
-        // Resume at the next tick.
+        // More to copy: stay due now and keep the mailbox marked still to
+        // finish ('pending'), so the screen keeps watching and does not
+        // read a partial pass as a finished copy. Resume at the next tick.
         Ok(Progress::OutOfTime) => {
-            db::finish(pool, id, None, now).await?;
+            db::defer(pool, id, now).await?;
             cfg.wake.notify_one();
             Ok(())
         }
