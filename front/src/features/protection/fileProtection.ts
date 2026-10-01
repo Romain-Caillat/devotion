@@ -98,7 +98,11 @@ export async function protectAttachedFile(
   await ensureUnlocked(level, { create: true })
   const signed = await resolveSignedFileUrl(pageId, fileId)
   if (!signed) throw new Error('readable file: no address')
-  const res = await fetch(resolveServerUrl(signed.url), { credentials: 'same-origin' })
+  // Never into the HTTP cache: the server serves it cacheable for the
+  // life of its address, and once protected no readable copy may stay
+  // on this device either. (A preview shown earlier from the same
+  // address may already sit there: not reachable from here.)
+  const res = await fetch(resolveServerUrl(signed.url), { credentials: 'same-origin', cache: 'no-store' })
   if (!res.ok) throw new Error(`readable file: HTTP ${res.status}`)
   const bytes = new Uint8Array(await res.arrayBuffer())
   const name =

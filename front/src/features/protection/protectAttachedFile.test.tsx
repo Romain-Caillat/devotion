@@ -102,6 +102,8 @@ describe('protectAttachedFile', () => {
     const node = await protectAttachedFile('page-1', { url: `/api/files/${OLD}`, name: REAL_NAME }, 'secret', 'exp. 2031')
 
     expect(mocks.calls).toEqual(['check', 'unlock', 'download', 'upload', 'swap'])
+    // The readable download never lands in the HTTP cache.
+    expect(vi.mocked(fetch).mock.calls[0][1]).toMatchObject({ cache: 'no-store' })
     expect(mocks.protectAttachedFile).toHaveBeenCalledWith('page-1', OLD, NEW)
     const [ciphertext, encryption] = mocks.uploadEncryptedFile.mock.calls[0] as [Uint8Array, object]
     expect(new TextDecoder().decode(ciphertext)).not.toContain('12AB34567')
