@@ -25,13 +25,13 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `databases` | 1 | Une base affichée dans une autre page, avec ses propres filtres |
 | `editor` | 2 | Page intégrée modifiable sur place, boutons d'action |
 | `dashboards` | 0 | Terminé : le tableau de bord est l'écran d'accueil |
-| `access` | 4 | Connexion sans mot de passe, foyer, niveaux de chiffrement, menu du compte |
+| `access` | 5 | Connexion sans mot de passe, foyer, niveaux de chiffrement, menu du compte |
 | `global-query` | 0 | Terminé : chercher et voir à travers toutes les bases |
 | `calendar-server` | 2 | Devotion vu comme un serveur d'agenda et de contacts |
 | `capture` | 5 | Photo, voix, mail : la saisie sans saisie |
 | `intelligence` | 6 | Questions en langue naturelle et automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
-| `platform` | 8 | Installation (fin), hors-ligne, mobile (fin), menus, réglages, signalement |
+| `platform` | 9 | Installation (fin), disque chiffré, hors-ligne, mobile (fin), menus, réglages, signalement |
 | `plugins` | 7 | Extension du produit par des modules métier |
 
 ---
@@ -997,6 +997,33 @@ ou un IBAN est lisible par le serveur comme n'importe quel titre.
   du foyer. Détails dans `docs/zero-knowledge-recovery.md`, section
   *Décision retenue*, le mémo sur la récupération des champs secrets.
 
+### `access/encrypt-whole-pages` · todo · à spécifier
+
+**Pourquoi** — Les niveaux Secret et YubiKey chiffrent de bout en bout,
+mais champ par champ : titres, dates et corps de page restent lisibles
+par le serveur. Pour une page Santé ou un dossier Administratif, le
+propriétaire veut tout protéger d'un geste. Revient sur la décision du
+27 septembre (« des champs et des fichiers, pas des bases entières »).
+
+**Périmètre pressenti** — Une page ou une base entière en Secret ou
+YubiKey : titre, corps, propriétés et fichiers chiffrés sur l'appareil ;
+le serveur n'en voit qu'un nom de remplacement.
+
+**Ce que ça coûte** — Dans ces pages : plus de recherche côté serveur,
+plus d'assistant (sauf modèle appelé depuis l'appareil), plus d'agendas
+ni de carnets exposés, plus de formules ni de vues calculées par le
+serveur ; l'édition à plusieurs est à repenser, puisque le serveur
+fusionne aujourd'hui les modifications.
+
+**Questions ouvertes** — Recherche sur l'appareil ? Édition à plusieurs
+et hors ligne ? Partage dans le foyer (remettre la clé à chaque
+membre) ?
+
+**Quand** — Après `platform/encrypt-server-disk` et la fin de
+`access/enforce-encryption-tiers`.
+
+**Origine** — Demande du propriétaire, 1er octobre 2026.
+
 ---
 
 ## Épic `global-query`
@@ -1498,6 +1525,50 @@ nouvelle machine.
 accessible en HTTPS avec un compte protégé.
 
 **Origine** — Bilan du 10 septembre 2026
+
+### `platform/encrypt-server-disk` · doing
+
+**Pourquoi** — Le modèle de sécurité compte sur le chiffrement du
+disque pour protéger les données ordinaires (environ 90 %), et il
+n'existe pas : MESURÉ le 1er oct. 2026, le conteneur Devotion est sur
+un volume sans chiffrement et le swap de l'hôte est en clair. Un disque
+volé ou une machine emportée se lit en clair, sauvegardes exceptées.
+
+**Périmètre**
+- Le conteneur Devotion (système, base, fichiers joints, secrets du
+  serveur) passe sur un volume chiffré du même disque, ouvert par une
+  phrase secrète que seul le propriétaire connaît et tape lui-même.
+- Le swap de l'hôte est chiffré avec une clé jetée à chaque démarrage.
+- Après un redémarrage de la machine, Devotion reste arrêté jusqu'à ce
+  que le propriétaire l'ouvre par une commande sur le serveur.
+- L'ancienne copie en clair est écrasée puis supprimée, après
+  vérification et accord du propriétaire.
+- La procédure d'ouverture est écrite dans la doc d'installation.
+
+**Fini quand** — Le volume du conteneur est chiffré (visible sur
+l'hôte) ; Devotion répond normalement après le déplacement ; fermer
+puis rouvrir le volume par la commande remet Devotion en route ;
+l'ancien volume n'existe plus ; le swap est chiffré.
+
+**Risques**
+- ⚠️ Après chaque coupure de courant, Devotion reste indisponible
+  jusqu'à l'ouverture.
+- ⚠️ Phrase secrète perdue = volume perdu ; il ne reste que les
+  sauvegardes chiffrées, qui ont leur propre phrase.
+- ⚠️ Ne protège pas d'un serveur piraté pendant qu'il tourne.
+- ⚠️ Des blocs libérés auparavant par le conteneur peuvent rester
+  lisibles sur le disque ; le dossier partagé du grand disque (ancienne
+  copie du dépôt d'août et son ancien fichier de secrets de dev) reste
+  en clair.
+
+**Décisions**
+- 1er oct. 2026 — Volume chiffré sur le disque système, celui
+  d'aujourd'hui : la base garde sa vitesse et Docker son système de
+  fichiers. Écarté : un espace chiffré sur le grand disque de stockage.
+  Ouverture par phrase secrète tapée, pas de clé sur USB.
+
+**Origine** — Demande du propriétaire, 1er octobre 2026, après la
+mesure du disque.
 
 ### `platform/translate-the-interface` · done (hors deux tests instables)
 
