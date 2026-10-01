@@ -84,7 +84,15 @@
     "noPreview": "No preview for this kind of file: download it.",
     "unavailable": "This protected file is not available here.",
     "uploadFailed": "The protected file could not be uploaded.",
-    "openFailed": "The protected file could not be opened."
+    "openFailed": "The protected file could not be opened.",
+    "protectAttached": "Protect this file…",
+    "attachedTitle": "Protect this file",
+    "attachedBody": "The file is downloaded, encrypted on this device, then sent back encrypted in its place. The page keeps only the hint, never its name.",
+    "attachedPreviewHelp": "Visible without unlocking, in place of the file's name. For example “passport, exp. 2031”. Leave it empty to show only “Protected file”.",
+    "attachedErasure": "The old readable copy is erased from the server, history, trash and the imported document it came from included. ⚠️ Backups already made keep it until they expire.",
+    "attachedSubmit": "Encrypt and protect",
+    "attachedDone": "The file is protected. Its readable copy was erased.",
+    "attachedFailed": "The file could not be protected. It stays as it was."
   },
   "intro": "Secret fields open with Face ID, Touch ID or any of your passkeys. YubiKey fields open with a YubiKey only. The server keeps encrypted copies of your keys and nothing else.",
   "prfUnsupported": "This browser says it cannot open protected fields with a passkey. Try Safari, Chrome or the installed app.",

@@ -130,7 +130,10 @@
     "DOCUMENT_PDF_UNREADABLE": "Ce PDF n'a pas pu être lu.",
     "DOCUMENT_PDF_NO_TEXT": "Ce PDF ne contient pas de texte (un scan ?) : envoyez-en plutôt une photo.",
     "DOCUMENT_NO_WRITABLE_DATABASE": "Aucune base où vous pouvez écrire : créez-en une d'abord.",
-    "DOCUMENT_ANSWER_UNREADABLE": "Le modèle n'a pas proposé de fiche. Réessayez ou choisissez un autre modèle."
+    "DOCUMENT_ANSWER_UNREADABLE": "Le modèle n'a pas proposé de fiche. Réessayez ou choisissez un autre modèle.",
+    "FILE_USED_ELSEWHERE": "Ce fichier est aussi joint ailleurs : une autre page, une fiche, ou la couverture de cette page. Retirez-le de l'autre endroit, puis réessayez. Rien n'a changé.",
+    "FILE_ALREADY_PROTECTED": "Ce fichier est déjà protégé.",
+    "PROTECTED_FILE_INVALID": "Le fichier chiffré envoyé n'a pas été reconnu. Rien n'a changé ; réessayez."
   },
   "save": {
     "failed": "L'enregistrement a échoué",

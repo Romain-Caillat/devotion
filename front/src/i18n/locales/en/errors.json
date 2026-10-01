@@ -128,7 +128,10 @@
     "DOCUMENT_PDF_UNREADABLE": "This PDF could not be read.",
     "DOCUMENT_PDF_NO_TEXT": "This PDF has no text (a scan?): send a photo of it instead.",
     "DOCUMENT_NO_WRITABLE_DATABASE": "No database you can write to: create one first.",
-    "DOCUMENT_ANSWER_UNREADABLE": "The model proposed no entry. Try again or choose another model."
+    "DOCUMENT_ANSWER_UNREADABLE": "The model proposed no entry. Try again or choose another model.",
+    "FILE_USED_ELSEWHERE": "This file is attached somewhere else too: another page, an entry, or this page's cover. Remove it from there, then try again. Nothing changed.",
+    "FILE_ALREADY_PROTECTED": "This file is already protected.",
+    "PROTECTED_FILE_INVALID": "The encrypted file sent was not recognised. Nothing changed; try again."
   },
   "save": {
     "failed": "Failed to save",

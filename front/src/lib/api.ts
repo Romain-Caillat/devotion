@@ -644,6 +644,27 @@ export function uploadEncryptedFile(ciphertext: Uint8Array, encryption: object):
   return request<FileMetadata>('/files/upload', { method: 'POST', body: formData })
 }
 
+/**
+ * access/enforce-encryption-tiers — may the readable file `fileId`,
+ * attached in `pageId`'s body, be protected? Asked before the passkey
+ * gesture and the upload. 400 `FILE_USED_ELSEWHERE` when it is attached
+ * somewhere else too, `FILE_ALREADY_PROTECTED`; 404 when the page's
+ * body does not hold it.
+ */
+export function checkFileProtection(pageId: string, fileId: string): Promise<{ allowed: true }> {
+  return request<{ allowed: true }>(`/blocks/${pageId}/protect-file`, { method: 'POST', body: { fileId } })
+}
+
+/** Swap the readable `fileId` in `pageId`'s body for this device's
+ *  encrypted upload of it; the server erases the readable copy
+ *  everywhere. Returns the page. */
+export function protectAttachedFile(pageId: string, fileId: string, protectedFileId: string): Promise<Block> {
+  return request<Block>(`/blocks/${pageId}/protect-file`, {
+    method: 'POST',
+    body: { fileId, protectedFileId },
+  })
+}
+
 /** Never carries the number: the approver types it from the new device. */
 export interface PendingDeviceRequest {
   id: string

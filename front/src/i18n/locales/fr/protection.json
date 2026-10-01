@@ -85,7 +85,15 @@
     "noPreview": "Pas d'aperçu pour ce type de fichier : téléchargez-le.",
     "unavailable": "Ce fichier protégé n'est pas disponible ici.",
     "uploadFailed": "Le fichier protégé n'a pas pu être envoyé.",
-    "openFailed": "Le fichier protégé n'a pas pu être ouvert."
+    "openFailed": "Le fichier protégé n'a pas pu être ouvert.",
+    "protectAttached": "Protéger ce fichier…",
+    "attachedTitle": "Protéger ce fichier",
+    "attachedBody": "Le fichier est téléchargé, chiffré sur cet appareil, puis renvoyé chiffré à sa place. La page ne garde que l'indice, jamais son nom.",
+    "attachedPreviewHelp": "Visible sans déverrouiller, à la place du nom du fichier. Par exemple « passeport, exp. 2031 ». Laissez vide pour n'afficher que « Fichier protégé ».",
+    "attachedErasure": "L'ancienne copie lisible est effacée du serveur, y compris de l'historique, de la corbeille et du document importé dont elle vient. ⚠️ Les sauvegardes déjà faites la gardent jusqu'à leur expiration.",
+    "attachedSubmit": "Chiffrer et protéger",
+    "attachedDone": "Le fichier est protégé. Sa copie lisible a été effacée.",
+    "attachedFailed": "Le fichier n'a pas pu être protégé. Il reste tel quel."
   },
   "intro": "Les champs Secret s'ouvrent avec Face ID, Touch ID ou l'une de vos clés d'accès. Les champs YubiKey ne s'ouvrent qu'avec une YubiKey. Le serveur ne garde que des copies chiffrées de vos clés.",
   "prfUnsupported": "Ce navigateur indique qu'il ne sait pas ouvrir les champs protégés avec une clé d'accès. Essayez Safari, Chrome ou l'application installée.",
