@@ -236,19 +236,41 @@ async fn copy_folder(
     let last = u32::try_from(last_uid).unwrap_or(u32::MAX);
     let uids = session.search_uids(last, copy_since).await?;
     for chunk in uids.chunks(BATCH) {
-        if Instant::now() >= deadline {
-            return Ok(Progress::OutOfTime);
-        }
-        let mails = fetch_batch(session, chunk).await?;
+        let batch = fetch_batch(session, id, folder, chunk).await?;
         let top = chunk.iter().copied().max().unwrap_or(last);
-        if !db::store_batch(pool, id, folder, uidvalidity, &mails, i64::from(top)).await? {
+        // A skipped message sets the mark to itself, so the next pass
+        // resumes just after it instead of re-reading the same bad
+        // message forever; otherwise the mark is the batch's highest UID.
+        let mark = batch.skip_at.unwrap_or(top);
+        if !db::store_batch(pool, id, folder, uidvalidity, &batch.mails, i64::from(mark)).await? {
             return Err(Stop::Gone);
+        }
+        // Checking the deadline after a stored batch guarantees each pass
+        // makes progress (one full batch at least). A skipped message
+        // left the connection unusable, so end the pass to reconnect.
+        if batch.skip_at.is_some() || Instant::now() >= deadline {
+            return Ok(Progress::OutOfTime);
         }
     }
     Ok(Progress::Done)
 }
 
-async fn fetch_batch(session: &mut ReadOnlySession, uids: &[u32]) -> Result<Vec<NewMail>, Stop> {
+/// What one batch yielded, and — when a message could not be read — the
+/// UID to resume *after*.
+struct Batch {
+    mails: Vec<NewMail>,
+    /// `Some(uid)`: this message's structure or text could not be parsed
+    /// (the connection is now unusable); store what came before it, step
+    /// the mark past it, and reconnect on the next pass.
+    skip_at: Option<u32>,
+}
+
+async fn fetch_batch(
+    session: &mut ReadOnlySession,
+    id: Uuid,
+    folder: &'static str,
+    uids: &[u32],
+) -> Result<Batch, Stop> {
     let metas = session.fetch_meta(uids).await?;
     let arrival: HashMap<u32, _> = metas.iter().map(|m| (m.uid, m.internal_date)).collect();
     let (small, large): (Vec<Meta>, Vec<Meta>) = metas
@@ -264,15 +286,45 @@ async fn fetch_batch(session: &mut ReadOnlySession, uids: &[u32]) -> Result<Vec<
             arrival.get(&uid).copied().flatten(),
         ));
     }
+    let mut skip_at = None;
     for m in large {
-        let Some((header, parts)) = session.fetch_structure(m.uid).await? else {
-            continue;
+        let (header, parts) = match session.fetch_structure(m.uid).await {
+            Ok(Some(found)) => found,
+            // The server did not return this message's structure: step
+            // over it rather than stall the folder on it.
+            Ok(None) => {
+                tracing::warn!(
+                    mailbox_id = %id, folder, uid = m.uid,
+                    "mail skipped: the server returned no structure for it"
+                );
+                continue;
+            }
+            // The structure could not be parsed (a non-UTF-8 field, say),
+            // or the guard refused it: skip this one message instead of
+            // freezing the whole folder.
+            Err(ErrorCode::Protocol) => {
+                tracing::warn!(
+                    mailbox_id = %id, folder, uid = m.uid,
+                    "mail skipped: its structure could not be read"
+                );
+                skip_at = Some(m.uid);
+                break;
+            }
+            Err(e) => return Err(e.into()),
         };
         let text = match content::text_part(&parts) {
-            Some(part) => session
-                .fetch_part(m.uid, &part.path, TEXT_PART_MAX)
-                .await?
-                .map(|bytes| (part, bytes)),
+            Some(part) => match session.fetch_part(m.uid, &part.path, TEXT_PART_MAX).await {
+                Ok(bytes) => bytes.map(|b| (part, b)),
+                Err(ErrorCode::Protocol) => {
+                    tracing::warn!(
+                        mailbox_id = %id, folder, uid = m.uid,
+                        "mail skipped: its text part could not be read"
+                    );
+                    skip_at = Some(m.uid);
+                    break;
+                }
+                Err(e) => return Err(e.into()),
+            },
             None => None,
         };
         out.push(content::from_parts(
@@ -284,7 +336,10 @@ async fn fetch_batch(session: &mut ReadOnlySession, uids: &[u32]) -> Result<Vec<
         ));
     }
     out.sort_by_key(|m| m.uid);
-    Ok(out)
+    Ok(Batch {
+        mails: out,
+        skip_at,
+    })
 }
 
 /// Background copies: every minute (or as soon as a mailbox is added),

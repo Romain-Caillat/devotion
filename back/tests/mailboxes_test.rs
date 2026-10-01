@@ -512,6 +512,113 @@ async fn a_mailbox_is_copied_once_then_only_its_new_mail_is_added() {
     assert_eq!(removed.unwrap()["address"], address.as_str());
 }
 
+/// A single large message whose structure the client cannot parse (a
+/// non-UTF-8 field, here) must be stepped over, not freeze the whole
+/// folder behind a false "server unreachable".
+#[tokio::test]
+async fn one_unreadable_message_is_skipped_not_the_whole_folder() {
+    capture_logs();
+    let Some(pool) = connect_pool("mailboxes_test").await else {
+        return;
+    };
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let h = Harness {
+        cfg: config(&fake, true, true),
+        pool,
+    };
+    let owner = seed_user(&h.pool).await;
+
+    // Two small mails, then a large one (so it is read through its
+    // structure) whose BODYSTRUCTURE carries raw non-UTF-8 bytes in a
+    // filename — what some servers echo back from a Latin-1 attachment.
+    fake.deliver(
+        "INBOX",
+        fake::message("a@example.org", USERNAME, "First", days_ago(5), "one"),
+        days_ago(5),
+    );
+    fake.deliver(
+        "INBOX",
+        fake::message("b@example.org", USERNAME, "Second", days_ago(4), "two"),
+        days_ago(4),
+    );
+    let bad_uid = fake.deliver(
+        "INBOX",
+        fake::message_with_attachment(
+            "c@example.org",
+            USERNAME,
+            "Unreadable",
+            days_ago(3),
+            "has a broken structure",
+            "resume.pdf",
+            400 * 1024,
+        ),
+        days_ago(3),
+    );
+    let mut bad = b"(\"application\" \"pdf\" (\"name\" \"".to_vec();
+    bad.push(0xE9); // a lone Latin-1 byte: not valid UTF-8
+    bad.extend_from_slice(b"resume.pdf\") NIL NIL \"base64\" 100 NIL NIL NIL)");
+    fake.set_structure("INBOX", bad_uid, bad);
+    fake.deliver(
+        "Sent",
+        fake::message(USERNAME, "a@example.org", "Reply", days_ago(2), "sent"),
+        days_ago(2),
+    );
+
+    let id = add_mailbox(&h, owner, &fake).await;
+    // Settle: the skip ends a pass early and reconnects, so copy a few
+    // times until it reports a clean, finished state.
+    let mut last = Value::Null;
+    for _ in 0..5 {
+        last = sync(&h, owner, &id).await;
+    }
+    assert_eq!(last["status"], "ok", "{last}");
+    // Never the false "unreachable": a skip is not a network fault.
+    assert_eq!(last["last_error"], Value::Null, "{last}");
+    // The two good inbox mails and the one sent mail, never the bad one.
+    assert_eq!(last["message_count"], 3, "{last}");
+
+    let (_, inbox) = h
+        .call(
+            owner,
+            Method::GET,
+            &format!("/api/mails?mailbox_id={id}&folder=inbox"),
+            None,
+        )
+        .await;
+    let subjects: Vec<&str> = inbox["data"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["subject"].as_str().unwrap())
+        .collect();
+    assert_eq!(subjects, ["Second", "First"]);
+    assert!(
+        logs_text().contains("mail skipped"),
+        "a skip must be logged"
+    );
+
+    // The folder is not frozen: a new mail after the bad one still copies.
+    fake.deliver(
+        "INBOX",
+        fake::message("d@example.org", USERNAME, "After", Utc::now(), "new"),
+        Utc::now(),
+    );
+    for _ in 0..3 {
+        last = sync(&h, owner, &id).await;
+    }
+    assert_eq!(last["message_count"], 4, "{last}");
+    let (_, inbox) = h
+        .call(
+            owner,
+            Method::GET,
+            &format!("/api/mails?mailbox_id={id}&folder=inbox"),
+            None,
+        )
+        .await;
+    assert_eq!(inbox["data"]["items"][0]["subject"], "After");
+    assert_eq!(fake.writes(), Vec::<String>::new());
+}
+
 #[tokio::test]
 async fn a_new_uidvalidity_starts_the_folder_over_without_duplicates() {
     capture_logs();

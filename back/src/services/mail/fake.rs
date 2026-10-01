@@ -29,6 +29,10 @@ struct FakeMessage {
     uid: u32,
     internal: DateTime<Utc>,
     raw: Vec<u8>,
+    /// A raw BODYSTRUCTURE to answer with instead of the one computed
+    /// from `raw`, so a test can reproduce a server that returns, say,
+    /// non-UTF-8 bytes in a field the client cannot parse.
+    structure: Option<Vec<u8>>,
 }
 
 struct FakeFolder {
@@ -178,8 +182,27 @@ impl FakeMailbox {
             uid,
             internal,
             raw: raw.into(),
+            structure: None,
         });
         uid
+    }
+
+    /// Answer a given UID's BODYSTRUCTURE with these raw bytes, verbatim
+    /// (the bytes after `BODYSTRUCTURE `), to exercise a server reply the
+    /// client's parser rejects.
+    pub fn set_structure(&self, folder: &str, uid: u32, raw_structure: impl Into<Vec<u8>>) {
+        let mut s = self.state.lock().expect("fake state");
+        let f = s
+            .folders
+            .iter_mut()
+            .find(|f| f.name == folder)
+            .expect("no such fake folder");
+        let m = f
+            .messages
+            .iter_mut()
+            .find(|m| m.uid == uid)
+            .expect("no such fake message");
+        m.structure = Some(raw_structure.into());
     }
 
     /// The server lost its UIDs: a new UIDVALIDITY, every message
@@ -524,11 +547,17 @@ fn fetch_one(seq: usize, m: &FakeMessage, items: &[String]) -> Vec<u8> {
                 .as_bytes(),
             );
         } else if upper == "BODYSTRUCTURE" {
-            let s = parsed
-                .as_ref()
-                .map(|p| structure(p, &m.raw, 0))
-                .unwrap_or_else(|| "(\"text\" \"plain\" NIL NIL NIL \"7bit\" 0 0)".into());
-            out.extend_from_slice(format!("BODYSTRUCTURE {s}").as_bytes());
+            out.extend_from_slice(b"BODYSTRUCTURE ");
+            match &m.structure {
+                Some(raw) => out.extend_from_slice(raw),
+                None => {
+                    let s = parsed
+                        .as_ref()
+                        .map(|p| structure(p, &m.raw, 0))
+                        .unwrap_or_else(|| "(\"text\" \"plain\" NIL NIL NIL \"7bit\" 0 0)".into());
+                    out.extend_from_slice(s.as_bytes());
+                }
+            }
         } else if let Some(rest) = upper
             .strip_prefix("BODY.PEEK[")
             .or_else(|| upper.strip_prefix("BODY["))
