@@ -26,6 +26,7 @@ vi.mock('@/features/offline/OfflinePanel', () => ({ OfflinePanel: () => <p>offli
 vi.mock('@/features/calendar-apps/CalendarAppsPanel', () => ({
   CalendarAppsPanel: () => <p>calendar apps panel</p>,
 }))
+vi.mock('@/features/mail/MailboxesPanel', () => ({ MailboxesPanel: () => <p>mailboxes panel</p> }))
 
 const viewport = vi.hoisted(() => ({ mobile: false }))
 vi.mock('@/hooks/use-is-mobile', () => ({ useIsMobile: () => viewport.mobile }))
@@ -66,6 +67,7 @@ describe('SettingsView', () => {
       'index panel',
       'offline panel',
       'calendar apps panel',
+      'mailboxes panel',
     ]) {
       expect(screen.getByText(text)).toBeInTheDocument()
     }
@@ -73,6 +75,9 @@ describe('SettingsView', () => {
     fireEvent.click(within(toc).getByRole('link', { name: 'Devices' }))
     expect(screen.getByTestId('where')).toHaveTextContent('/settings#devices')
     expect(within(toc).getByRole('link', { name: 'Devices' })).toHaveAttribute('aria-current', 'location')
+    // capture/sync-mailboxes — Settings › Mail, reachable by its own address.
+    fireEvent.click(within(toc).getByRole('link', { name: 'Mailboxes' }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/settings#mails')
   })
 
   it('hides the audit log from non-administrators', async () => {

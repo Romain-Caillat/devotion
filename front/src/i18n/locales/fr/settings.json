@@ -5,7 +5,8 @@
     "data": "Données",
     "calendars": "Agendas",
     "security": "Sécurité",
-    "developer": "Développeur"
+    "developer": "Développeur",
+    "mail": "Mails"
   },
   "sections": {
     "passkeys": "Clés d'accès",
@@ -21,7 +22,8 @@
     "theme": "Apparence",
     "debugMode": "Mode debug",
     "offline": "Hors ligne",
-    "assistant": "Assistant"
+    "assistant": "Assistant",
+    "mailboxes": "Boîtes mail"
   },
   "auditLog": {
     "intro": "Chaque connexion, partage, changement de droits et suppression, avec qui l'a fait et quand.",
