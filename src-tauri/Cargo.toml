@@ -17,6 +17,8 @@ log = "0.4"
 tauri = { version = "2" }
 tauri-plugin-log = "2"
 # access/enforce-encryption-tiers — the app's own `devotion://` address.
+# Pinned to 2.4.x: later 2.x releases require Tauri 2.12 and would move
+# the whole Tauri stack with them.
 tauri-plugin-deep-link = "~2.4"
 # `generate_context!` embeds the plugins' config as JSON values.
 serde_json = "1"

@@ -9,7 +9,10 @@
 //!   pokes the webview with a constant event; the webview pulls the path
 //!   back through `app_link_take` and hands it to its router. Nothing is
 //!   shown, unlocked or written; sign-in and permissions apply as usual;
-//! - the raw URL never reaches the webview (no `deep-link:*` permission).
+//! - the front only ever reads the validated path: the plugin's own
+//!   commands are not granted (no `deep-link:*` permission). The plugin
+//!   still broadcasts the raw URLs as the `deep-link://new-url` event,
+//!   which nothing in the front listens to; never start listening to it.
 //!
 //! The front re-checks the path with the same rule
 //! (`front/src/lib/appLink.ts`).
