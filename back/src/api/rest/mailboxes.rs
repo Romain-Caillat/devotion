@@ -102,13 +102,15 @@ pub async fn create(
     let user_id = access.user_id()?;
     let Json(body) = body.map_err(|_| bad_body())?;
     let mailbox = mail::create(&pool, &cfg, user_id, body.into()).await?;
-    // Who and which address: never the password.
+    // Who and which mailbox (by id): never its address — another member's
+    // address must not surface in the owner-read journal — nor the
+    // password.
     audit_service::record(
         &pool,
         AuditEvent::MailboxAdded,
         Actor::caller(&access.caller),
         Some(mailbox.id),
-        json!({ "address": mailbox.address }),
+        json!({}),
     )
     .await;
     Ok(created(mailbox).into_response())
@@ -128,13 +130,14 @@ pub async fn delete(
     Path(id): Path<Uuid>,
 ) -> Result<Response, AppError> {
     let user_id = access.user_id()?;
-    let address = mail::delete(&pool, user_id, id).await?;
+    mail::delete(&pool, user_id, id).await?;
+    // The mailbox id only, never its address (see `create`).
     audit_service::record(
         &pool,
         AuditEvent::MailboxRemoved,
         Actor::caller(&access.caller),
         Some(id),
-        json!({ "address": address }),
+        json!({}),
     )
     .await;
     Ok(StatusCode::NO_CONTENT.into_response())

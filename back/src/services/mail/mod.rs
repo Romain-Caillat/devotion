@@ -586,10 +586,11 @@ fn not_found() -> AppError {
 }
 
 /// Remove a mailbox and every mail copied from it. The real mailbox is
-/// not touched. Returns its address (for the journal).
-pub async fn delete(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<String, AppError> {
+/// not touched.
+pub async fn delete(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<(), AppError> {
     db::delete_for_user(pool, user_id, id)
         .await?
+        .map(|_| ())
         .ok_or_else(not_found)
 }
 

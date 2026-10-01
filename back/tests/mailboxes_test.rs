@@ -482,7 +482,10 @@ async fn a_mailbox_is_copied_once_then_only_its_new_mail_is_added() {
     .await
     .unwrap();
     assert_eq!(journal[0].0, "mailbox_added");
-    assert_eq!(journal[0].1["address"], address.as_str());
+    // The journal names who and which mailbox (by id), never the address:
+    // another member's address must not reach the owner-read journal.
+    assert_eq!(journal[0].1, json!({}));
+    assert!(!journal[0].1.to_string().contains(address.as_str()));
 
     // Removing the mailbox erases it and every copied mail.
     let (status, _) = h
@@ -509,7 +512,7 @@ async fn a_mailbox_is_copied_once_then_only_its_new_mail_is_added() {
     .fetch_optional(&h.pool)
     .await
     .unwrap();
-    assert_eq!(removed.unwrap()["address"], address.as_str());
+    assert_eq!(removed.unwrap(), json!({}));
 }
 
 /// A single large message whose structure the client cannot parse (a
