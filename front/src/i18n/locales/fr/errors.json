@@ -134,7 +134,8 @@
     "DOCUMENT_ANSWER_UNREADABLE": "Le modèle n'a pas proposé de fiche. Réessayez ou choisissez un autre modèle.",
     "FILE_USED_ELSEWHERE": "Ce fichier est aussi joint ailleurs : une autre page, une fiche, ou la couverture de cette page. Retirez-le de l'autre endroit, puis réessayez. Rien n'a changé.",
     "FILE_ALREADY_PROTECTED": "Ce fichier est déjà protégé.",
-    "PROTECTED_FILE_INVALID": "Le fichier chiffré envoyé n'a pas été reconnu. Rien n'a changé ; réessayez."
+    "PROTECTED_FILE_INVALID": "Le fichier chiffré envoyé n'a pas été reconnu. Rien n'a changé ; réessayez.",
+    "FILE_PROTECT_OWNER_ONLY": "Seul le propriétaire de la page peut protéger ce fichier : il serait chiffré avec vos clés, et le propriétaire ne pourrait plus jamais l'ouvrir. Rien n'a changé."
   },
   "save": {
     "failed": "L'enregistrement a échoué",

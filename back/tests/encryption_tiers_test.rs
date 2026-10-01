@@ -1875,7 +1875,7 @@ async fn a_file_attached_somewhere_else_too_is_refused_and_nothing_changes() {
 }
 
 #[tokio::test]
-async fn only_the_page_writer_swaps_in_an_encrypted_upload_of_their_own() {
+async fn only_the_page_owner_swaps_in_an_encrypted_upload_of_their_own() {
     let Some(env) = setup().await else { return };
     let p = person(&env).await;
     let stranger = person(&env).await;
@@ -1887,6 +1887,27 @@ async fn only_the_page_writer_swaps_in_an_encrypted_upload_of_their_own() {
     let theirs = encrypted_upload(&env, &stranger.token).await;
     let r = protect_file(&env, &stranger.token, page, old, Some(theirs)).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    // Someone who may edit the page but does not own it is refused, asked
+    // first or not: the file would go under their key, and the owner
+    // could never open it again.
+    let editor = person(&env).await;
+    devotion_back::services::permission_service::grant(
+        &env.pool,
+        &env.graph,
+        p.id,
+        page,
+        devotion_back::services::permission_service::Relation::Editor,
+        devotion_back::services::permission_service::PermissionSubjectType::User,
+        editor.id,
+    )
+    .await
+    .unwrap();
+    let editors = encrypted_upload(&env, &editor.token).await;
+    for protected in [None, Some(editors)] {
+        let r = protect_file(&env, &editor.token, page, old, protected).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+        assert_eq!(r.body["error"]["code"], "FILE_PROTECT_OWNER_ONLY");
+    }
     // Someone else's encrypted upload, or a readable one, is not a
     // replacement.
     let readable = readable_upload(&env, &name).await;

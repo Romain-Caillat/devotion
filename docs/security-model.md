@@ -486,8 +486,10 @@ Stored in the entry's `properties.values.<column>`:
   signs no encrypted file for a keyless caller. Encrypted uploads record
   their uploader (`files.uploaded_by`).
 - **Protecting a file already attached** (`services/file_protection_service.rs`):
-  `POST /api/blocks/{id}/protect-file {fileId, protectedFileId?}`, write
-  access to the page. Without `protectedFileId` it only answers whether it
+  `POST /api/blocks/{id}/protect-file {fileId, protectedFileId?}`, by the
+  page's owner only: an editor gets 403 `FILE_PROTECT_OWNER_ONLY`, since
+  the file would go under the editor's own key and the owner could never
+  open it again (nothing readable is left to restore). Without `protectedFileId` it only answers whether it
   may be done. With it, the page's node becomes the protected one and the
   readable upload is erased: trashed blocks and every revision get the
   protected node in its place, a document capture whose original it is

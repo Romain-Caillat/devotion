@@ -120,8 +120,14 @@ pub struct ProtectFileBody {
 /// `{allowed: true}` when it may be done. 400 `FILE_USED_ELSEWHERE` when
 /// the file is attached somewhere else too, `FILE_ALREADY_PROTECTED`,
 /// `PROTECTED_FILE_INVALID`; 404 when the page or that file in its body
-/// is not there for the caller. Write access to the page, signed-in
-/// person only (the one holding keys).
+/// is not there for the caller; 403 `FILE_PROTECT_OWNER_ONLY` for a
+/// writer who does not own the page. Signed-in person only (the one
+/// holding keys).
+///
+/// Owner only: keys are each person's own, so the file would be
+/// encrypted under the caller's key, and the erasure leaves no readable
+/// copy to come back to (history and trash included). An editor doing it
+/// would lock the owner out of their own file for good.
 pub async fn protect_attached_file(
     State(pool): State<PgPool>,
     Path(page_id): Path<Uuid>,
@@ -134,6 +140,10 @@ pub async fn protect_attached_file(
     let caller = access.user_id()?;
     access.linked_view_gate(&pool, page_id).await?;
     access.write(page_id).await?;
+    access
+        .own(page_id)
+        .await
+        .map_err(|_| AppError::Forbidden(file_protection_service::OWNER_ONLY.into()))?;
     match body.protected_file_id {
         None => {
             file_protection_service::check(&pool, page_id, body.file_id).await?;

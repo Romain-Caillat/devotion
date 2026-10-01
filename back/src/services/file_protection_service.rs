@@ -60,6 +60,8 @@ pub const USED_ELSEWHERE: &str = "FILE_USED_ELSEWHERE";
 pub const ALREADY_PROTECTED: &str = "FILE_ALREADY_PROTECTED";
 /// The replacement is not an encrypted upload of the caller's, unused.
 pub const INVALID_REPLACEMENT: &str = "PROTECTED_FILE_INVALID";
+/// The caller may write the page but does not own it.
+pub const OWNER_ONLY: &str = "FILE_PROTECT_OWNER_ONLY";
 
 fn not_in_page() -> AppError {
     AppError::NotFound("File not found in this page".into())
@@ -169,7 +171,7 @@ fn page_refers_elsewhere(page: &BlockRow, old: Uuid) -> bool {
 }
 
 /// May `file_id`, attached in clear to `page_id`'s body, be protected?
-/// The caller checked write access to the page. 404 when the page's body
+/// The caller owns the page (checked by the route). 404 when the page's body
 /// does not hold that upload (or the upload is gone); `FILE_ALREADY_PROTECTED`;
 /// `FILE_USED_ELSEWHERE` when anything alive but this page's body refers
 /// to it.
@@ -209,7 +211,7 @@ async fn check_file(pool: &PgPool, page: &BlockRow, file_id: Uuid) -> Result<(),
 /// `page_id`'s body and erase the readable upload everywhere (see the
 /// module doc). Idempotent: a retry finishes what a failed run left
 /// (the page already holding the protected file, or the readable
-/// upload already gone). The caller checked write access to the page.
+/// upload already gone). The caller owns the page (checked by the route).
 pub async fn protect(
     pool: &PgPool,
     caller: Uuid,
