@@ -48,7 +48,10 @@ the "audited" tier are dropped.
 Protected by the perimeter, not by end-to-end encryption:
 - The server is reachable only over the NetBird private network.
 - Sign-in is by passkey only (see `docs/passkeys.md`); no password exists.
-- Disk encryption at rest, TLS in transit.
+- Disk encryption at rest: the server's system, database and files sit
+  on a LUKS volume that the owner opens with a typed passphrase after
+  every reboot, and swap is encrypted with a throwaway key
+  (`docs/install.md`, Encrypt the disk). TLS in transit.
 - Zanzibar permissions and device scopes apply as everywhere.
 
 No friction: nothing to unlock, and every feature works on it.
@@ -224,7 +227,7 @@ The admin (master) can:
 
 **Attacker CANNOT:** Read any Secret or YubiKey value or file, unwrap `K_secret` or `K_yubikey` (wrapping secrets live in device secure hardware, passkeys, YubiKeys, the paper card), derive device tokens from hashes
 
-**Mitigation:** Ordinary data relies on NetBird, passkeys and disk encryption; that is the accepted cost of search, AI and calendars working on it.
+**Mitigation:** A machine or disk taken while powered off gives nothing readable: the volume needs the owner's passphrase, the backups their own. Taken while running, or read by root, the volume is open and ordinary data relies on NetBird and passkeys; that is the accepted cost of search, AI and calendars working on it. Blocks the container freed before its move to the encrypted volume may still be readable in the host's storage pool.
 
 ### Scenario: Home server compromised while running (active attacker)
 

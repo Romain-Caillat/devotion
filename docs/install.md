@@ -329,6 +329,97 @@ docker compose exec server devotion-server recover you@example.org
   without `DEVOTION_TOKEN_HMAC_KEY`, or when passkeys are off: the link
   could not work.
 
+## Encrypt the disk
+
+Ordinary data (titles, dates, page bodies, unprotected properties and
+files) is readable by the server by design, so that search, the
+assistant and the calendar apps work on it. At rest, only the disk
+protects it. Without disk encryption, a machine or a disk taken away is
+read in clear, except Secret and YubiKey values and the backups, which
+have their own encryption.
+
+What it costs:
+
+- ⚠️ After every reboot or power cut, Devotion stays stopped until you
+  type the passphrase.
+- ⚠️ Passphrase lost = volume lost. Only the encrypted backups remain,
+  with their own passphrase.
+- It does not protect a server attacked while it runs: the volume is
+  open then.
+
+### On Proxmox
+
+The container's root disk (system, database, files, `.env`) moves onto
+a LUKS volume of the system disk. Run on the host, once; `104` is the
+container.
+
+```sh
+lvcreate -V 32G -T pve/data -n devotion-crypt
+cryptsetup luksFormat --type luks2 /dev/pve/devotion-crypt  # type YES, then the passphrase
+cryptsetup open /dev/pve/devotion-crypt devotion-crypt
+mkfs.ext4 -L devotion-crypt /dev/mapper/devotion-crypt
+mkdir -p /mnt/devotion-crypt
+mount /dev/mapper/devotion-crypt /mnt/devotion-crypt
+# is_mountpoint: Proxmox refuses the storage while the volume is not
+# mounted, instead of writing into the empty folder underneath.
+pvesm add dir devotion-crypt --path /mnt/devotion-crypt \
+  --content rootdir --is_mountpoint yes
+
+pct shutdown 104
+pct move-volume 104 rootfs devotion-crypt  # the old disk stays as unused0
+pct set 104 --onboot 0                     # closed at boot: never start alone
+pct start 104
+```
+
+Save the unlock command as `/usr/local/sbin/devotion-unlock`
+(`chmod 700`). It can be run again safely:
+
+```sh
+#!/bin/sh
+set -e
+[ -e /dev/mapper/devotion-crypt ] || cryptsetup open /dev/pve/devotion-crypt devotion-crypt
+findmnt /mnt/devotion-crypt >/dev/null || mount /dev/mapper/devotion-crypt /mnt/devotion-crypt
+pct status 104 | grep -q running || pct start 104
+pct status 104
+```
+
+**After every reboot**, from your computer:
+
+```sh
+ssh -t proxmox devotion-unlock
+```
+
+`-t` is needed: without it, the passphrase prompt never shows.
+
+**Swap.** The host's swap can hold pieces of the database's memory.
+Encrypt it with a key thrown away at every boot. On Debian trixie
+(Proxmox 9), `systemd-cryptsetup` is a separate package: without it the
+`crypttab` line is ignored and the swap stays in clear.
+
+```sh
+apt-get install -y systemd-cryptsetup
+echo "cryptswap /dev/pve/swap /dev/urandom swap,cipher=aes-xts-plain64,size=512" >> /etc/crypttab
+sed -i "s|^/dev/pve/swap none swap|/dev/mapper/cryptswap none swap|" /etc/fstab
+swapoff /dev/pve/swap
+systemctl daemon-reload
+systemctl start systemd-cryptsetup@cryptswap.service
+swapon -a
+swapon --show   # /dev/dm-…, not /dev/pve/swap
+```
+
+**The old clear disk.** Once Devotion works from the new volume,
+overwrite then delete the old one. ⚠️ No way back.
+
+```sh
+dd if=/dev/zero of=/dev/pve/vm-104-disk-0 bs=4M status=progress conv=fsync
+pct set 104 --delete unused0
+```
+
+What stays in clear: blocks the container had freed in the storage pool
+before the move, and anything outside the container's root disk (a bind
+mount on another disk, such as the backups folder). Backups are
+encrypted on their own.
+
 ## Behind NetBird
 
 [NetBird](https://netbird.io) puts your devices on a private network.

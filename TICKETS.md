@@ -1584,6 +1584,29 @@ accessible en HTTPS avec un compte protégé.
 
 ### `platform/encrypt-server-disk` · doing
 
+🟡 Avancement au 1er octobre 2026 :
+- Devotion tourne sur le volume chiffré, avec son système, sa base, ses
+  fichiers et ses secrets. MESURÉ : les trois services sont en bonne
+  santé et le serveur répond prêt.
+- Fermer puis rouvrir le volume par la commande d'ouverture remet
+  Devotion en route. MESURÉ.
+- Au démarrage de la machine, Devotion ne se lance plus seul. Après un
+  redémarrage, il faut l'ouvrir depuis l'ordinateur avec
+  `ssh -t proxmox devotion-unlock`.
+- Le swap est chiffré et actif. 🔴 La ligne de configuration qui le
+  rechiffre au prochain démarrage a été défaite par erreur, puis remise
+  par une commande dont le résultat n'a pas été vu.
+- La procédure est écrite dans la doc d'installation, section « Encrypt
+  the disk ».
+- La dernière sauvegarde est bien chiffrée. MESURÉ.
+
+Reste :
+- vérifier Devotion dans le navigateur ;
+- écraser puis supprimer l'ancienne copie en clair, qui est conservée
+  intacte en attendant ;
+- un vrai redémarrage de la machine, pour voir le swap rechiffré et
+  l'ouverture complète. 🔴 NON MESURÉ.
+
 **Pourquoi** — Le modèle de sécurité compte sur le chiffrement du
 disque pour protéger les données ordinaires (environ 90 %), et il
 n'existe pas : MESURÉ le 1er oct. 2026, le conteneur Devotion est sur
