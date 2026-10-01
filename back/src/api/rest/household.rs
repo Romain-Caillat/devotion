@@ -32,7 +32,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
-use webauthn_rs::prelude::RegisterPublicKeyCredential;
 
 use super::access::Access;
 use super::auth::is_https_request;
@@ -45,7 +44,7 @@ use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::AuthState;
 use crate::services::device_request_service::describe_user_agent;
 use crate::services::household_service::{self, Collected, InvitationView};
-use crate::services::passkey_service::{PasskeyState, StepUpProof};
+use crate::services::passkey_service::{NewCredential, PasskeyState, StepUpProof};
 use crate::services::throttle_service::{self, Surface};
 
 // ------------------------------------------------------------ public
@@ -89,7 +88,7 @@ pub async fn join_options(
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct JoinBody {
     pub ceremony_id: String,
-    pub credential: RegisterPublicKeyCredential,
+    pub credential: NewCredential,
 }
 
 // POST /api/auth/join — public.

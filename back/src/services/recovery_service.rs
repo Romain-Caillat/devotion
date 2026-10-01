@@ -21,13 +21,13 @@
 use chrono::{DateTime, Duration, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
-use webauthn_rs::prelude::{CreationChallengeResponse, RegisterPublicKeyCredential};
+use webauthn_rs::prelude::CreationChallengeResponse;
 
 use crate::db;
 use crate::error::AppError;
 use crate::services::auth::{LoginOutput, hmac_token, random_token};
 use crate::services::device_service::{self, DeviceKind, Paired, ValidDevice};
-use crate::services::passkey_service::{self, Challenge, PasskeyState};
+use crate::services::passkey_service::{self, Challenge, NewCredential, PasskeyState};
 
 pub const LINK_TTL_MINUTES: i64 = 15;
 
@@ -116,10 +116,10 @@ pub async fn finish(
     hmac_key: &[u8],
     passkeys: &PasskeyState,
     ceremony_id: &str,
-    credential: &RegisterPublicKeyCredential,
+    credential: &NewCredential,
     device_name: &str,
 ) -> Result<LoginOutput, AppError> {
-    let (user_id, link_id, passkey) =
+    let (user_id, link_id, passkey, connection) =
         passkey_service::finish_recovery(passkeys, ceremony_id, credential)?;
     let mut tx = pool
         .begin()
@@ -128,7 +128,8 @@ pub async fn finish(
     if !db::recovery_links::take_in_tx(&mut tx, link_id, user_id).await? {
         return Err(invalid_link());
     }
-    passkey_service::insert_passkey_in_tx(&mut tx, user_id, &passkey, device_name).await?;
+    passkey_service::insert_passkey_in_tx(&mut tx, user_id, &passkey, &connection, device_name)
+        .await?;
     let device = ValidDevice {
         name: device_name.to_string(),
         kind: DeviceKind::Trusted,

@@ -1638,6 +1638,7 @@ dependencies = [
  "rrule",
  "rust_decimal",
  "serde",
+ "serde_cbor_2",
  "serde_json",
  "sha2 0.10.9",
  "sqlx",

@@ -60,6 +60,7 @@
     "KEY_ID_MISMATCH": "Cette copie ne correspond pas à votre clé actuelle. Rien n'a changé ; rouvrez vos champs protégés puis réessayez.",
     "KEY_COPY_EXISTS": "Cette clé d'accès ouvre déjà vos champs protégés.",
     "KEY_COPIES_LIMIT": "Trop de copies de vos clés. Retirez celles des appareils que vous n'utilisez plus.",
+    "NOT_A_SECURITY_KEY": "Cette clé d'accès a été inscrite comme Face ID, Touch ID, un téléphone ou une clé d'accès synchronisée : la clé des champs YubiKey ne se range que dans une YubiKey. Rien n'a été enregistré.",
     "CLEAR_VALUES_REMAIN": "Des fiches ont encore une valeur lisible dans cette colonne. Chiffrez-les d'abord, puis réessayez.",
     "VALIDATION_ERROR_TITLE_TOO_LONG": "Le titre dépasse {{max, number}} caractères.",
     "VALIDATION_ERROR_SEARCH_TOO_LONG": "La recherche dépasse {{max, number}} caractères.",

@@ -5,8 +5,14 @@
  *
  * The server's challenge is `{ publicKey: {...} }`; the answer sent back
  * is `{ id, rawId, type, response: {...} }` with every binary field
- * base64url-encoded. Client extension results and transports are left
- * out: the server does not need them and rejects values it does not know.
+ * base64url-encoded. Client extension results are left out.
+ *
+ * A registration also says how the authenticator is reached, where
+ * `PublicKeyCredential.toJSON()` puts it: `authenticatorAttachment` and
+ * `response.transports` (only the values the server knows). The server
+ * keeps them, so it can refuse to store the YubiKey key behind Face ID,
+ * Touch ID or a phone reached by QR code. They are the browser's report,
+ * not a proof.
  *
  * access/enforce-encryption-tiers — every registration asks for the PRF
  * extension (CTAP2 `hmac-secret` on a security key must be switched on
@@ -68,6 +74,14 @@ function prfOutputs(cred: PublicKeyCredential): PrfOutputs | undefined {
   return (cred.getClientExtensionResults() as { prf?: PrfOutputs }).prf
 }
 
+/** The transports the server knows (`webauthn-rs`). */
+const KNOWN_TRANSPORTS = new Set(['usb', 'nfc', 'ble', 'internal', 'hybrid'])
+
+function reportedTransports(response: AuthenticatorAttestationResponse): string[] {
+  if (typeof response.getTransports !== 'function') return []
+  return response.getTransports().filter((t) => KNOWN_TRANSPORTS.has(t))
+}
+
 function toBytes(source: BufferSource): Uint8Array<ArrayBuffer> {
   // `isView`, not `instanceof ArrayBuffer`: a buffer from another realm
   // (an extension's, a test runner's) fails `instanceof`.
@@ -100,18 +114,22 @@ export async function createPasskeyDetailed(options: Json): Promise<CreatedPassk
   if (!cred) throw new PasskeyCancelled()
   const response = cred.response as AuthenticatorAttestationResponse
   const prf = prfOutputs(cred)
+  const transports = reportedTransports(response)
+  const attachment = cred.authenticatorAttachment
   return {
     credential: {
       id: cred.id,
       rawId: bufferToBase64url(cred.rawId),
       type: cred.type,
+      ...(attachment === 'platform' || attachment === 'cross-platform' ? { authenticatorAttachment: attachment } : {}),
       response: {
         attestationObject: bufferToBase64url(response.attestationObject),
         clientDataJSON: bufferToBase64url(response.clientDataJSON),
+        ...(transports.length > 0 ? { transports } : {}),
       },
     },
     prfEnabled: typeof prf?.enabled === 'boolean' ? prf.enabled : null,
-    transports: typeof response.getTransports === 'function' ? response.getTransports() : [],
+    transports,
   }
 }
 

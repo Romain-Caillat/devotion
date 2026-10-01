@@ -21,6 +21,8 @@ pub(crate) struct InvitationRow {
     pub status: String,
     pub code_expires_at: DateTime<Utc>,
     pub passkey: Option<serde_json::Value>,
+    /// How that passkey is reached, as reported (migration 044).
+    pub passkey_connection: Option<serde_json::Value>,
     pub description: Option<String>,
     pub match_number: Option<i16>,
     pub requested_at: Option<DateTime<Utc>>,
@@ -29,8 +31,9 @@ pub(crate) struct InvitationRow {
     pub created_at: DateTime<Utc>,
 }
 
-const COLUMNS: &str = "id, user_id, name, email, status, code_expires_at, passkey, description, \
-     match_number, requested_at, request_expires_at, collect_expires_at, created_at";
+const COLUMNS: &str = "id, user_id, name, email, status, code_expires_at, passkey, \
+     passkey_connection, description, match_number, requested_at, request_expires_at, \
+     collect_expires_at, created_at";
 
 fn internal(what: &str, e: sqlx::Error) -> AppError {
     AppError::internal(what, e)
@@ -150,6 +153,7 @@ pub(crate) async fn record_request_in_tx(
     tx: &mut Tx<'_>,
     id: Uuid,
     passkey: &serde_json::Value,
+    passkey_connection: &serde_json::Value,
     description: &str,
     secret_hash: &str,
     match_number: i16,
@@ -158,7 +162,8 @@ pub(crate) async fn record_request_in_tx(
     let r = sqlx::query(
         "UPDATE household_invitations
          SET status = 'requested', passkey = $2, description = $3, secret_hash = $4,
-             match_number = $5, number_misses = 0, requested_at = now(), request_expires_at = $6
+             match_number = $5, number_misses = 0, requested_at = now(), request_expires_at = $6,
+             passkey_connection = $7
          WHERE id = $1 AND status = 'invited' AND code_expires_at > now()",
     )
     .bind(id)
@@ -167,6 +172,7 @@ pub(crate) async fn record_request_in_tx(
     .bind(secret_hash)
     .bind(match_number)
     .bind(request_expires_at)
+    .bind(passkey_connection)
     .execute(&mut **tx)
     .await
     .map_err(|e| internal("record join request", e))?;

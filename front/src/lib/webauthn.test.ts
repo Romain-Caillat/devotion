@@ -47,6 +47,28 @@ describe('webauthn bridge (access/sign-in-without-password)', () => {
     })
   })
 
+  it('registration: says how the authenticator is reached (access/enforce-encryption-tiers)', async () => {
+    const create = vi.fn().mockResolvedValue({
+      id: 'AQI',
+      rawId: bytes(1, 2),
+      type: 'public-key',
+      authenticatorAttachment: 'cross-platform',
+      response: {
+        attestationObject: bytes(3),
+        clientDataJSON: bytes(4),
+        getTransports: () => ['hybrid', 'internal', 'smart-card'],
+      },
+    })
+    stubCredentials({ create })
+    const out = await createPasskey({
+      publicKey: { challenge: 'AAE', user: { id: 'Ag', name: 'me', displayName: 'me' }, rp: { id: 'localhost', name: 'Devotion' } },
+    })
+    // Where `PublicKeyCredential.toJSON()` puts them; only the transports
+    // the server knows.
+    expect(out.authenticatorAttachment).toBe('cross-platform')
+    expect(out.response).toEqual({ attestationObject: 'Aw', clientDataJSON: 'BA', transports: ['hybrid', 'internal'] })
+  })
+
   it('sign-in: an empty allow list stays discoverable, the user handle comes back', async () => {
     const get = vi.fn().mockResolvedValue({
       id: 'AQ',

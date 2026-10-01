@@ -297,6 +297,26 @@ pub async fn add(
     )
     .await?;
 
+    // The YubiKey key only behind a YubiKey: the client says
+    // `security-key` (checked in `validate_shape`), and the server refuses
+    // a signer whose registration reported Face ID / Touch ID, a phone
+    // reached by QR code or a synced passkey (`NOT_A_SECURITY_KEY`). That
+    // report is the browser's word, not a proof: this stops an honest
+    // mistake the client cannot see (a phone by QR code answers as
+    // `cross-platform`), not a hostile client. A passkey whose mode was
+    // never recorded (registered before migration 044) is accepted, as
+    // before. Checked once the signer is known, so the gesture is spent;
+    // existing copies are never touched.
+    if copies.iter().any(|c| {
+        c.level == ProtectionLevel::Yubikey && matches!(c.wrapper, Wrapper::Passkey { .. })
+    }) {
+        let connection = passkey_service::connection_of(pool, user_id, signer).await?;
+        if let Some(why) = connection.not_a_security_key() {
+            tracing::info!(passkey_id = %signer, reason = why, "YubiKey key copy refused");
+            return Err(AppError::Forbidden("NOT_A_SECURITY_KEY".into()));
+        }
+    }
+
     let mut tx = pool.begin().await?;
     if !db::lock_user_in_tx(&mut tx, user_id).await? {
         return Err(AppError::NotFound("User not found".into()));

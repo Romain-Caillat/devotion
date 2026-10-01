@@ -246,6 +246,16 @@ struct Person {
 }
 
 async fn person(env: &Env) -> Person {
+    person_reporting(env, None, None).await
+}
+
+/// A person whose one passkey was registered by a browser that reported
+/// this attachment and these transports.
+async fn person_reporting(
+    env: &Env,
+    attachment: Option<&str>,
+    transports: Option<&[&str]>,
+) -> Person {
     let email = format!("tiers-{}@example.test", Uuid::new_v4().simple());
     let id = create_user(&env.pool, &email, true).await;
     let token = session(&env.pool, KEY, id).await.access_token;
@@ -254,13 +264,26 @@ async fn person(env: &Env) -> Person {
         token,
         key: Authenticator::new(),
     };
-    add_passkey(env, &mut p, None).await;
+    add_passkey_reporting(env, &mut p, None, attachment, transports).await;
     p
 }
 
 /// Register a passkey held by `p.key` (a step-up from an existing one
 /// when `proof` is given).
 async fn add_passkey(env: &Env, p: &mut Person, proof: Option<Value>) -> Uuid {
+    add_passkey_reporting(env, p, proof, None, None).await
+}
+
+/// `add_passkey`, with what the browser reports of the authenticator:
+/// `authenticatorAttachment` and `response.transports`, where
+/// `PublicKeyCredential.toJSON()` puts them.
+async fn add_passkey_reporting(
+    env: &Env,
+    p: &mut Person,
+    proof: Option<Value>,
+    attachment: Option<&str>,
+    transports: Option<&[&str]>,
+) -> Uuid {
     let body = proof.map(|s| json!({ "stepUp": s }));
     let r = call(
         env,
@@ -271,7 +294,13 @@ async fn add_passkey(env: &Env, p: &mut Person, proof: Option<Value>) -> Uuid {
     )
     .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let credential = p.key.create(&r.body["data"]["options"]);
+    let mut credential = p.key.create(&r.body["data"]["options"]);
+    if let Some(a) = attachment {
+        credential["authenticatorAttachment"] = json!(a);
+    }
+    if let Some(t) = transports {
+        credential["response"]["transports"] = json!(t);
+    }
     let r = call(
         env,
         As::User(&p.token),
@@ -854,6 +883,112 @@ async fn every_key_copy_change_is_journaled_without_key_material() {
                 "{event} has {field}: {text}"
             );
         }
+    }
+}
+
+/// `(attachment, transports, backup_eligible, the BE flag inside the
+/// stored webauthn-rs credential)` of a passkey.
+async fn reported(
+    env: &Env,
+    passkey: Uuid,
+) -> (
+    Option<String>,
+    Option<Vec<String>>,
+    Option<bool>,
+    Option<bool>,
+) {
+    sqlx::query_as(
+        "SELECT attachment, transports, backup_eligible,
+                (passkey -> 'cred' ->> 'backup_eligible')::BOOLEAN
+           FROM passkeys WHERE id = $1",
+    )
+    .bind(passkey)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_passkey_keeps_how_it_is_reached_from_its_registration() {
+    let Some(env) = setup().await else { return };
+    let mut p = person_reporting(&env, Some("cross-platform"), Some(&["usb", "nfc"])).await;
+    let r = call(&env, As::User(&p.token), "GET", "/api/passkeys", None).await;
+    let yubikey: Uuid = r.body["data"][0]["id"].as_str().unwrap().parse().unwrap();
+    let (attachment, transports, synced, stored) = reported(&env, yubikey).await;
+    assert_eq!(attachment.as_deref(), Some("cross-platform"));
+    assert_eq!(transports, Some(vec!["usb".to_string(), "nfc".to_string()]));
+    // Read from the authenticator data; the stored credential agrees, which
+    // is what migration 044 reads back for passkeys registered before.
+    assert!(synced.is_some());
+    assert_eq!(synced, stored);
+
+    // A browser that reports nothing: unknown, not "no".
+    let add = step_up(&env, &mut p, "add_passkey").await;
+    let quiet = add_passkey(&env, &mut p, Some(add)).await;
+    let (attachment, transports, _, _) = reported(&env, quiet).await;
+    assert_eq!((attachment, transports), (None, None));
+}
+
+#[tokio::test]
+async fn the_yubikey_key_is_refused_behind_a_passkey_reported_as_not_a_yubikey() {
+    let Some(env) = setup().await else { return };
+    const YK_ID: &str = "eXViaWtleS1rZXktaWQtMT";
+    for (attachment, transports) in [
+        // Face ID / Touch ID, even when the client claims a security key.
+        (Some("platform"), None),
+        // A phone reached by QR code answers as `cross-platform`.
+        (Some("cross-platform"), Some(&["hybrid", "internal"][..])),
+    ] {
+        let mut p = person_reporting(&env, attachment, transports).await;
+        let proof = step_up(&env, &mut p, "manage_keys").await;
+        let r = call(
+            &env,
+            As::User(&p.token),
+            "POST",
+            "/api/keys",
+            Some(passkey_copy("yubikey", "security-key", YK_ID, 1, proof)),
+        )
+        .await;
+        assert_eq!(
+            r.status,
+            StatusCode::FORBIDDEN,
+            "{attachment:?}: {}",
+            r.body
+        );
+        assert_eq!(r.body["error"]["code"], "NOT_A_SECURITY_KEY");
+        let r = call(&env, As::User(&p.token), "GET", "/api/keys", None).await;
+        assert_eq!(r.body["data"], json!([]), "nothing stored");
+
+        // The Secret key still goes behind it.
+        let proof = step_up(&env, &mut p, "manage_keys").await;
+        let r = call(
+            &env,
+            As::User(&p.token),
+            "POST",
+            "/api/keys",
+            Some(passkey_copy("secret", "platform", KEY_ID, 1, proof)),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    }
+
+    // Reported as a security key, or never reported (every passkey
+    // registered before this check): accepted, as before.
+    for (attachment, transports) in [
+        (Some("cross-platform"), Some(&["usb", "nfc"][..])),
+        (None, None),
+    ] {
+        let mut p = person_reporting(&env, attachment, transports).await;
+        let proof = step_up(&env, &mut p, "manage_keys").await;
+        let r = call(
+            &env,
+            As::User(&p.token),
+            "POST",
+            "/api/keys",
+            Some(passkey_copy("yubikey", "security-key", YK_ID, 1, proof)),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{attachment:?}: {}", r.body);
     }
 }
 

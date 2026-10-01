@@ -27,7 +27,7 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use sqlx::PgPool;
 use uuid::Uuid;
-use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential};
+use webauthn_rs::prelude::PublicKeyCredential;
 
 use super::access::Access;
 use super::auth::{LoginResponse, is_https_request, refresh_cookie_value};
@@ -141,7 +141,7 @@ pub async fn registration_options(
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct RegisterBody {
     pub ceremony_id: String,
-    pub credential: RegisterPublicKeyCredential,
+    pub credential: passkey_service::NewCredential,
     pub name: String,
 }
 

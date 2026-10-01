@@ -58,6 +58,7 @@
     "KEY_ID_MISMATCH": "This copy does not match your current key. Nothing changed; unlock your protected fields and try again.",
     "KEY_COPY_EXISTS": "This passkey already opens your protected fields.",
     "KEY_COPIES_LIMIT": "Too many copies of your keys. Remove the ones for devices you no longer use.",
+    "NOT_A_SECURITY_KEY": "This passkey was registered as Face ID, Touch ID, a phone or a synced passkey: the key of YubiKey fields goes only into a YubiKey. Nothing was stored.",
     "CLEAR_VALUES_REMAIN": "Some entries still hold a readable value in this column. Encrypt them first, then try again.",
     "VALIDATION_ERROR_TITLE_TOO_LONG": "The title is longer than {{max, number}} characters.",
     "VALIDATION_ERROR_SEARCH_TOO_LONG": "The search is longer than {{max, number}} characters.",
