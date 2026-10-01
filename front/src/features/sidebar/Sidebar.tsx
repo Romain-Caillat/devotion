@@ -14,6 +14,7 @@ import {
   CalendarDays,
   Home,
   LayoutDashboard,
+  Mail,
   ListFilter,
   PanelLeftClose,
   PanelLeft,
@@ -64,6 +65,9 @@ interface SidebarProps {
   /** global-query/build-global-calendar — opens the calendar of every
    *  database; the row is shown only when provided. */
   onOpenCalendar?: () => void
+  /** capture/sync-mailboxes — opens the person's mails; the row is shown
+   *  only when provided (never on a restricted device). */
+  onOpenMails?: () => void
   /**
    * `dashboards/set-home-screen` — back to the home dashboard. When
    * provided, a Home row is pinned at the top of the sidebar.
@@ -106,6 +110,7 @@ export function Sidebar({
   onRenamePage,
   onOpenTrash,
   onOpenCalendar,
+  onOpenMails,
   onGoHome,
   homeId,
   onToggleCollapse,
@@ -160,6 +165,7 @@ export function Sidebar({
   }
   const onTrashRoute = location.pathname.startsWith('/trash')
   const onCalendarRoute = location.pathname === '/calendar'
+  const onMailsRoute = location.pathname === '/mails' || location.pathname.startsWith('/mails/')
   const onHome =
     location.pathname === '/' || (homeId !== undefined && activePage === homeId)
   // Story 3.1: dashboards live in the unified `pages` payload (because
@@ -297,6 +303,21 @@ export function Sidebar({
           >
             <CalendarDays size={14} />
             {t('nav.calendar')}
+          </button>
+        )}
+        {onOpenMails && (
+          <button
+            type="button"
+            onClick={onOpenMails}
+            aria-current={onMailsRoute ? 'page' : undefined}
+            className={`mb-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-sidebar-accent/50 pointer-coarse:min-h-11 ${
+              onMailsRoute
+                ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                : 'text-sidebar-foreground'
+            }`}
+          >
+            <Mail size={14} />
+            {t('nav.mail')}
           </button>
         )}
         {loading ? (

@@ -1,0 +1,123 @@
+{
+  "providers": {
+    "gmail": "Gmail",
+    "icloud": "iCloud",
+    "fastmail": "Fastmail",
+    "ovh": "OVH"
+  },
+  "errors": {
+    "auth_failed": "Mot de passe refusé",
+    "unreachable": "Serveur injoignable",
+    "timeout": "Le serveur ne répond pas",
+    "tls": "Connexion sécurisée impossible avec ce serveur",
+    "private_address": "Ce serveur est à une adresse privée, refusée par Devotion",
+    "protocol": "Le serveur ne répond pas comme un serveur IMAP",
+    "too_many_mailboxes": "Vous avez déjà branché le nombre maximal de boîtes",
+    "invalid_address": "Adresse mail invalide",
+    "other": "Erreur inconnue"
+  },
+  "panel": {
+    "intro": "Branchez vos boîtes mail : Devotion copie la réception et les messages envoyés des 12 derniers mois, puis les nouveaux toutes les quelques minutes.",
+    "readOnly": "Lecture seule : rien n'est envoyé, supprimé, déplacé ni marqué lu dans votre boîte.",
+    "private": "Seules vos boîtes vous sont visibles : personne d'autre du foyer ne les voit.",
+    "empty": "Aucune boîte branchée.",
+    "loadFailed": "Impossible de charger vos boîtes mail",
+    "listLabel": "Vos boîtes mail"
+  },
+  "list": {
+    "count_one": "{{count, number}} mail",
+    "count_many": "{{count, number}} mails",
+    "count_other": "{{count, number}} mails",
+    "syncedAt": "{{count}} · dernière copie {{when}}",
+    "pending": "En attente de la première copie",
+    "syncing": "Copie en cours…",
+    "lastError": "Dernière copie échouée : {{error}}",
+    "sync": "Synchroniser",
+    "syncLabel": "Synchroniser {{address}}",
+    "syncFailed": "Impossible de lancer la copie",
+    "remove": "Retirer",
+    "removeLabel": "Retirer {{address}}"
+  },
+  "remove": {
+    "title": "Retirer {{address}} ?",
+    "description": "Les mails copiés dans Devotion sont effacés ; votre vraie boîte n'est pas touchée.",
+    "confirm": "Retirer",
+    "cancel": "Annuler",
+    "done": "Boîte retirée",
+    "failed": "Impossible de retirer cette boîte"
+  },
+  "add": {
+    "open": "Ajouter une boîte",
+    "title": "Ajouter une boîte mail",
+    "address": "Adresse mail",
+    "addressPlaceholder": "vous@exemple.fr",
+    "next": "Suivant",
+    "guessing": "Recherche du serveur…",
+    "guessed": "Serveur reconnu : {{provider}}.",
+    "notGuessed": "Serveur non reconnu : saisissez-le. Il figure dans l'aide de votre messagerie, rubrique IMAP.",
+    "guessFailed": "Impossible de deviner le serveur : saisissez-le.",
+    "changeAddress": "Changer d'adresse",
+    "host": "Serveur IMAP",
+    "hostPlaceholder": "imap.exemple.fr",
+    "port": "Port",
+    "invalidPort": "Le port est un nombre entre 1 et 65535.",
+    "username": "Identifiant",
+    "usernameHint": "Le plus souvent, votre adresse mail.",
+    "password": "Mot de passe d'application",
+    "passwordHint": "Gardé chiffré sur le serveur, jamais réaffiché.",
+    "test": "Tester",
+    "testing": "Test en cours…",
+    "testOk": "Connexion réussie : la boîte peut être ajoutée.",
+    "testFailed": "Connexion impossible : {{error}}",
+    "testFailedUnknown": "Le test n'a pas pu être lancé",
+    "submit": "Ajouter",
+    "adding": "Ajout en cours…",
+    "added": "Boîte ajoutée : la première copie commence.",
+    "addFailed": "Impossible d'ajouter cette boîte : {{error}}",
+    "addFailedUnknown": "Impossible d'ajouter cette boîte",
+    "cancel": "Annuler"
+  },
+  "help": {
+    "gmail": "Gmail : activez d'abord la validation en deux étapes de votre compte Google, puis créez un mot de passe d'application (Compte Google › Sécurité › Mots de passe des applications) et collez-le ici.",
+    "icloud": "iCloud : la validation en deux étapes doit être active ; créez un mot de passe d'application sur account.apple.com (Connexion et sécurité › Mots de passe pour les apps) et collez-le ici.",
+    "other": "Si votre messagerie propose des mots de passe d'application, créez-en un pour Devotion plutôt que de donner votre mot de passe habituel."
+  },
+  "view": {
+    "title": "Mails",
+    "loading": "Chargement des mails…",
+    "loadFailed": "Impossible de charger les mails",
+    "folders": "Dossiers",
+    "inbox": "Réception",
+    "sent": "Envoyés",
+    "mailbox": "Boîte",
+    "allMailboxes": "Toutes les boîtes",
+    "listLabel": "Liste des mails",
+    "emptyFolder": "Aucun mail ici pour l'instant.",
+    "more": "Charger les suivants",
+    "loadingMore": "Chargement…",
+    "noSubject": "(sans objet)",
+    "unknownSender": "Expéditeur inconnu",
+    "toList": "À : {{names}}",
+    "hasAttachments": "Contient des pièces jointes",
+    "pick": "Choisissez un mail pour le lire."
+  },
+  "empty": {
+    "title": "Aucune boîte mail branchée",
+    "hint": "Branchez une boîte dans Réglages › Mails : Devotion en copie les mails, en lecture seule, et vous seul les voyez.",
+    "action": "Ajouter une boîte"
+  },
+  "mail": {
+    "back": "Retour à la liste",
+    "from": "De",
+    "to": "À",
+    "cc": "Cc",
+    "date": "Date",
+    "person": "{{name}} <{{address}}>",
+    "plainText": "Affiché en texte seul : ni mise en page, ni images distantes, ni liens actifs.",
+    "truncated": "Texte tronqué : la fin de ce mail n'a pas été copiée dans Devotion.",
+    "attachments": "Pièces jointes",
+    "attachmentsHint": "Seuls le nom et la taille sont gardés : les pièces jointes ne s'ouvrent pas depuis Devotion.",
+    "unnamedAttachment": "Pièce jointe sans nom",
+    "loadFailed": "Impossible d'ouvrir ce mail"
+  }
+}

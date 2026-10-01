@@ -83,6 +83,10 @@ const TrashView = lazy(() =>
 const GlobalCalendarView = lazy(() =>
   import('@/features/global-calendar').then((m) => ({ default: m.GlobalCalendarView })),
 )
+// capture/sync-mailboxes — the person's own copied mails.
+const MailView = lazy(() =>
+  import('@/features/mail').then((m) => ({ default: m.MailView })),
+)
 // access/build-audit-log — administrators only; rarely opened.
 const AuditLogView = lazy(() =>
   import('@/features/audit/AuditLogView').then((m) => ({ default: m.AuditLogView })),
@@ -676,6 +680,17 @@ function Layout() {
           closeDrawer()
           navigate('/calendar')
         }}
+        // capture/sync-mailboxes — a person's mails, on their own trusted
+        // device only: never on a paired wall (a guest link never mounts
+        // this layout at all).
+        onOpenMails={
+          mailsAvailable(user)
+            ? () => {
+                closeDrawer()
+                navigate('/mails')
+              }
+            : undefined
+        }
         onGoHome={handleSidebarGoHome}
         homeId={homeDashboard?.id}
         onToggleCollapse={isMobile ? closeDrawer : handleToggleCollapse}
@@ -884,6 +899,14 @@ function Layout() {
               }
             />
             <Route
+              path="mails/:id?"
+              element={
+                <RequireAuth>
+                  {mailsAvailable(user) ? <MailView /> : <Navigate to="/" replace />}
+                </RequireAuth>
+              }
+            />
+            <Route
               path="settings"
               element={
                 <RequireAuth>
@@ -932,6 +955,12 @@ function Layout() {
       {user && !getPairedDevice() && <DeviceRequestPrompt pages={pages} />}
     </div>
   )
+}
+
+/** capture/sync-mailboxes — mails are a signed-in person's own, on a
+ *  device that is not a paired (restricted) display. */
+function mailsAvailable(user: unknown): boolean {
+  return Boolean(user) && !getPairedDevice()
 }
 
 /** `/wall/:id`: through the device's access on a paired display,

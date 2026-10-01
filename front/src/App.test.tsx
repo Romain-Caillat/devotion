@@ -311,6 +311,26 @@ describe('App', () => {
     expect(await screen.findByText('Pages')).toBeInTheDocument()
   })
 
+  // capture/sync-mailboxes — mails are the signed-in person's own, on a
+  // trusted device. A share link never mounts this layout.
+  it('offers Mail in the sidebar to a signed-in person', async () => {
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Mail' }))
+    expect(navigateSpy).toHaveBeenCalledWith('/mails')
+  })
+
+  it('hides Mail on a paired restricted device', async () => {
+    localStorage.setItem('devotion.pairedDevice', JSON.stringify({ id: 'dev-1', name: 'Kitchen wall' }))
+    try {
+      renderApp()
+      expect(await screen.findByText('Pages')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Calendar' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Mail' })).toBeNull()
+    } finally {
+      localStorage.removeItem('devotion.pairedDevice')
+    }
+  })
+
   it('has create-new dropdown trigger in sidebar', async () => {
     renderApp()
     expect(

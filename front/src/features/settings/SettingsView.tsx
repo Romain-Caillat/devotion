@@ -21,6 +21,7 @@ import { ThemePicker } from '@/components/ThemePicker'
 import { HouseholdPanel } from '@/features/household/HouseholdPanel'
 import { DebugModeToggle } from '@/features/debug/DebugModeToggle'
 import { AssistantPanel } from '@/features/assistant/AssistantPanel'
+import { MailboxesPanel } from '@/features/mail/MailboxesPanel'
 
 interface Section {
   id: string
@@ -87,6 +88,11 @@ export function SettingsView({ pages }: { pages: Block[] }) {
     {
       title: t('groups.calendars'),
       sections: [{ id: 'calendar-apps', title: t('sections.calendarApps'), render: () => <CalendarAppsPanel /> }],
+    },
+    {
+      // capture/sync-mailboxes — the person's own mailboxes, read-only.
+      title: t('groups.mail'),
+      sections: [{ id: 'mails', title: t('sections.mailboxes'), render: () => <MailboxesPanel /> }],
     },
   ]
   if (auditAllowed) {

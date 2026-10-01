@@ -17,7 +17,8 @@
     "ariaLabel": "Navigation dans les pages",
     "home": "Accueil",
     "calendar": "Agenda",
-    "trash": "Corbeille"
+    "trash": "Corbeille",
+    "mail": "Mails"
   },
   "section": {
     "favorites": "Favoris",

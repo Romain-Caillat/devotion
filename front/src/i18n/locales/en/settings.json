@@ -5,7 +5,8 @@
     "data": "Data",
     "calendars": "Calendars",
     "security": "Security",
-    "developer": "Developer"
+    "developer": "Developer",
+    "mail": "Mail"
   },
   "sections": {
     "passkeys": "Passkeys",
@@ -21,7 +22,8 @@
     "theme": "Appearance",
     "debugMode": "Debug mode",
     "offline": "Offline",
-    "assistant": "Assistant"
+    "assistant": "Assistant",
+    "mailboxes": "Mailboxes"
   },
   "auditLog": {
     "intro": "Every sign-in, share, permission change and deletion, with who did it and when.",
