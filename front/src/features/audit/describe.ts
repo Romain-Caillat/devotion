@@ -322,6 +322,15 @@ export function describeEvent(entry: AuditEntry): string {
         : t('events.appPasswordCreated')
     case 'app_password_revoked':
       return t('events.appPasswordRevoked')
+    // capture/sync-mailboxes — which address, never the password.
+    case 'mailbox_added':
+      return str(d.address)
+        ? t('events.mailboxAddedNamed', { address: str(d.address) })
+        : t('events.mailboxAdded')
+    case 'mailbox_removed':
+      return str(d.address)
+        ? t('events.mailboxRemovedNamed', { address: str(d.address) })
+        : t('events.mailboxRemoved')
     default:
       // An event this version does not know yet: its raw name.
       return entry.event.replace(/_/g, ' ')
