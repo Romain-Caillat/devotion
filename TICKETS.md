@@ -1231,7 +1231,7 @@ deux entrées et une erreur lisible.
 
 **Origine** — `epics.md` Story 7.5
 
-### `capture/sync-mailboxes` · todo
+### `capture/sync-mailboxes` · doing
 
 **Pourquoi** — Les mails portent une bonne part de la vie
 administrative (factures, rendez-vous, échanges). Les avoir dans
@@ -1242,8 +1242,8 @@ message) sans le remplacer.
 
 **Périmètre**
 - **Réglages › Mails**, pour chaque personne : ajouter une boîte
-  (adresse, serveur deviné pour Gmail, iCloud, Free, Fastmail et OVH,
-  sinon saisi), tester la connexion, retirer la boîte.
+  (adresse, serveur deviné pour Gmail, iCloud, Fastmail et OVH, sinon
+  saisi), tester la connexion, retirer la boîte.
 - Connexion par **IMAP avec un mot de passe d'application**. Le mot de
   passe est gardé chiffré sur le serveur, comme les clés des
   fournisseurs d'IA, et ne se réaffiche jamais.
@@ -1259,6 +1259,11 @@ message) sans le remplacer.
   contient jamais le mot de passe.
 - Un serveur mail à une adresse privée est refusé, sauf réglage
   explicite, comme pour les agendas externes.
+- Un écran **Mails** dans la barre latérale : la liste des mails
+  récents (réception et envoyés, par boîte), et un mail qui s'ouvre en
+  texte seul : pas de mise en page HTML ni d'images distantes, qui
+  servent à pister l'ouverture. Des pièces jointes, seuls le nom et la
+  taille sont gardés.
 
 **Fini quand**
 - Contre une fausse boîte de test : ajout, première copie, arrivée d'un
@@ -1271,7 +1276,9 @@ message) sans le remplacer.
 
 **Hors périmètre** — Envoyer, répondre, supprimer ou déplacer ;
 l'accès de l'assistant aux mails (ticket suivant) ; faire passer les
-pièces jointes par la lecture de documents ; les boîtes Microsoft
+pièces jointes par la lecture de documents ; les mails dans la
+recherche globale ; les boîtes Free (le propriétaire ne les branche
+pas) ; les boîtes Microsoft
 (Outlook.com, Microsoft 365), qui demandent la connexion Microsoft et
 non un mot de passe d'application (🔴 NON MESURÉ).
 
@@ -1290,6 +1297,9 @@ non un mot de passe d'application (🔴 NON MESURÉ).
 - 1er oct. 2026 — Les mails sont rangés à part, comme les agendas
   externes, et non comme une base ordinaire : une base se partage, une
   boîte mail jamais. L'assistant aura un accès dédié.
+- 1er oct. 2026 — Mails lus en texte seul, pièces jointes réduites à
+  leur nom et leur taille, écran Mails dans la barre latérale ; Free
+  n'est pas branché.
 
 **Origine** — Demande du propriétaire, 1er octobre 2026.
 
