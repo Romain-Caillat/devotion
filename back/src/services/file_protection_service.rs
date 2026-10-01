@@ -16,6 +16,14 @@
 //!   not ours to do. The refusal names no page: the caller may not read
 //!   it. The client asks the same question before the passkey gesture
 //!   and the upload (`check`).
+//! - **Only what the caller owns is erased.** The page's body is
+//!   written by the caller, so citing a file there proves nothing: a
+//!   trashed block, a revision or a stored live document of a block the
+//!   caller does not own, or a document capture someone else made (and
+//!   not filed into this page), refuses the whole operation before
+//!   anything changes, `FILE_KEPT_ELSEWHERE`. Without it, anyone who knew
+//!   a file's id could erase it from another person's trash and history.
+//!   Checked before the swap (`check_file`) and again under the locks.
 //! - **Trash, history, captures and imports are handled in one
 //!   transaction**, with the deletion of the readable upload: a trashed
 //!   block or a page revision referencing it gets the protected node in
@@ -52,6 +60,7 @@ use crate::services::file_service;
 use crate::services::file_url_service::referenced_files;
 use crate::services::history_service;
 use crate::services::live_doc_service::LiveDocs;
+use crate::services::permission_service::{PermissionGraph, Relation};
 use devotion_shared::models::block::BlockType;
 
 /// The file is referenced somewhere else than this page's body.
@@ -62,6 +71,8 @@ pub const ALREADY_PROTECTED: &str = "FILE_ALREADY_PROTECTED";
 pub const INVALID_REPLACEMENT: &str = "PROTECTED_FILE_INVALID";
 /// The caller may write the page but does not own it.
 pub const OWNER_ONLY: &str = "FILE_PROTECT_OWNER_ONLY";
+/// The file is kept in someone else's trash, history or captures.
+pub const KEPT_ELSEWHERE: &str = "FILE_KEPT_ELSEWHERE";
 
 fn not_in_page() -> AppError {
     AppError::NotFound("File not found in this page".into())
@@ -72,6 +83,25 @@ fn used_elsewhere() -> AppError {
         USED_ELSEWHERE,
         "This file is attached somewhere else too; remove it there first",
     )
+}
+
+fn kept_elsewhere() -> AppError {
+    AppError::refused(
+        KEPT_ELSEWHERE,
+        "This file is kept in the trash, history or captures of something you do not own",
+    )
+}
+
+/// May the erasure rewrite this block's trashed state, history or
+/// stored live document? Only the caller's own.
+async fn owned(graph: &PermissionGraph, caller: Uuid, block_id: Uuid) -> bool {
+    graph.can_access(caller, block_id, Relation::Owner).await
+}
+
+/// A capture the erasure may forget: the caller's own, or one filed into
+/// the page (which the caller owns).
+fn capture_forgettable(caller: Uuid, page_id: Uuid, capture: &(Uuid, Option<Uuid>)) -> bool {
+    capture.0 == caller || capture.1 == Some(page_id)
 }
 
 /// The page body: its top-level nodes.
@@ -174,19 +204,33 @@ fn page_refers_elsewhere(page: &BlockRow, old: Uuid) -> bool {
 /// The caller owns the page (checked by the route). 404 when the page's body
 /// does not hold that upload (or the upload is gone); `FILE_ALREADY_PROTECTED`;
 /// `FILE_USED_ELSEWHERE` when anything alive but this page's body refers
-/// to it.
-pub async fn check(pool: &PgPool, page_id: Uuid, file_id: Uuid) -> Result<(), AppError> {
+/// to it; `FILE_KEPT_ELSEWHERE` when the erasure would touch what the
+/// caller does not own.
+pub async fn check(
+    pool: &PgPool,
+    graph: &PermissionGraph,
+    caller: Uuid,
+    page_id: Uuid,
+    file_id: Uuid,
+) -> Result<(), AppError> {
     LiveDocs::global().save_if_open(page_id).await?;
     let page = blocks::get_block(pool, page_id).await?;
     if page.block_type != BlockType::Page || !body_refers_to(&body_of(&page.properties), file_id) {
         return Err(not_in_page());
     }
-    check_file(pool, &page, file_id).await
+    check_file(pool, graph, caller, &page, file_id).await
 }
 
-/// The upload is readable, and nothing alive but `page`'s body refers
-/// to it.
-async fn check_file(pool: &PgPool, page: &BlockRow, file_id: Uuid) -> Result<(), AppError> {
+/// The upload is readable, nothing alive but `page`'s body refers to it,
+/// and everything else the erasure would rewrite or forget is the
+/// caller's own.
+async fn check_file(
+    pool: &PgPool,
+    graph: &PermissionGraph,
+    caller: Uuid,
+    page: &BlockRow,
+    file_id: Uuid,
+) -> Result<(), AppError> {
     let file = files::find_file(pool, file_id)
         .await?
         .ok_or_else(not_in_page)?;
@@ -199,10 +243,35 @@ async fn check_file(pool: &PgPool, page: &BlockRow, file_id: Uuid) -> Result<(),
     if page_refers_elsewhere(page, file_id) {
         return Err(used_elsewhere());
     }
-    for row in blocks::mentioning(pool, &file_id.to_string()).await? {
-        if row.id != page.id && row.alive && block_refers_to(&row, file_id) {
+    let needle = file_id.to_string();
+    let mut kept = false;
+    for row in blocks::mentioning(pool, &needle).await? {
+        if row.id == page.id || !block_refers_to(&row, file_id) {
+            continue;
+        }
+        if row.alive {
             return Err(used_elsewhere());
         }
+        kept |= !owned(graph, caller, row.id).await;
+    }
+    for (_, block_id, props) in revisions::mentioning(pool, &needle).await? {
+        if referenced_files(&props).contains(&file_id) {
+            kept |= !owned(graph, caller, block_id).await;
+        }
+    }
+    // A trashed page whose stored live document mentions it gets that
+    // document rewritten (alive ones are only compacted: nothing they
+    // show changes).
+    for other in live_docs::pages_mentioning(pool, needle.as_bytes()).await? {
+        if other != page.id && blocks::get_block(pool, other).await.is_err() {
+            kept |= !owned(graph, caller, other).await;
+        }
+    }
+    for capture in documents::captures_of_file(pool, file_id).await? {
+        kept |= !capture_forgettable(caller, page.id, &capture);
+    }
+    if kept {
+        return Err(kept_elsewhere());
     }
     Ok(())
 }
@@ -214,6 +283,7 @@ async fn check_file(pool: &PgPool, page: &BlockRow, file_id: Uuid) -> Result<(),
 /// upload already gone). The caller owns the page (checked by the route).
 pub async fn protect(
     pool: &PgPool,
+    graph: &PermissionGraph,
     caller: Uuid,
     page_id: Uuid,
     file_id: Uuid,
@@ -259,7 +329,7 @@ pub async fn protect(
     if !holds_old && !holds_new {
         return Err(not_in_page());
     }
-    check_file(pool, &page, file_id).await?;
+    check_file(pool, graph, caller, &page, file_id).await?;
 
     let node = |keep_id: Option<&Value>| protected_node(protected_id, &header, keep_id);
     let rewrite = |body: &[Value]| {
@@ -291,10 +361,12 @@ pub async fn protect(
                 LiveDocs::global()
                     .rewrite_and_compact(pool, other, caller, &leave_alone)
                     .await?;
-            } else {
+            } else if owned(graph, caller, other).await {
                 LiveDocs::global()
                     .rewrite_and_compact(pool, other, caller, &rewrite)
                     .await?;
+            } else {
+                return Err(kept_elsewhere());
             }
         }
 
@@ -329,13 +401,24 @@ pub async fn protect(
             if row.alive {
                 return Err(used_elsewhere());
             }
+            if row.id != page_id && !owned(graph, caller, row.id).await {
+                return Err(kept_elsewhere());
+            }
             if let Some(props) = replace_references(&row.properties, file_id, &node) {
                 blocks::replace_properties_any_state_in_tx(&mut tx, row.id, &props).await?;
             }
         }
-        for (id, props) in revisions::mentioning_in_tx(&mut tx, &needle).await? {
+        for (id, block_id, props) in revisions::mentioning_in_tx(&mut tx, &needle).await? {
             if let Some(props) = replace_references(&props, file_id, &node) {
+                if !owned(graph, caller, block_id).await {
+                    return Err(kept_elsewhere());
+                }
                 revisions::rewrite_in_tx(&mut tx, id, &props).await?;
+            }
+        }
+        for capture in documents::captures_of_file_in_tx(&mut tx, file_id).await? {
+            if !capture_forgettable(caller, page_id, &capture) {
+                return Err(kept_elsewhere());
             }
         }
         documents::forget_captures_of_file_in_tx(&mut tx, file_id).await?;

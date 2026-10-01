@@ -133,7 +133,8 @@
     "FILE_USED_ELSEWHERE": "This file is attached somewhere else too: another page, an entry, or this page's cover. Remove it from there, then try again. Nothing changed.",
     "FILE_ALREADY_PROTECTED": "This file is already protected.",
     "PROTECTED_FILE_INVALID": "The encrypted file sent was not recognised. Nothing changed; try again.",
-    "FILE_PROTECT_OWNER_ONLY": "Only the page's owner can protect this file: it would be encrypted with your keys, and the owner could never open it again. Nothing changed."
+    "FILE_PROTECT_OWNER_ONLY": "Only the page's owner can protect this file: it would be encrypted with your keys, and the owner could never open it again. Nothing changed.",
+    "FILE_KEPT_ELSEWHERE": "This file is also kept in the trash or history of a page you do not own, or among documents someone else sent to be read: it cannot be erased from here. Nothing changed."
   },
   "save": {
     "failed": "Failed to save",

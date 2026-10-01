@@ -282,17 +282,30 @@ pub async fn delete_superseded_before(
     Ok(result.rows_affected())
 }
 
-/// access/enforce-encryption-tiers — `(id, properties)` of every
-/// revision, of any block, whose state holds `needle` somewhere in its
-/// text, locked for the rest of the transaction. A coarse pre-filter:
-/// callers re-check the JSON itself.
+/// access/enforce-encryption-tiers — `(id, block_id, properties)` of
+/// every revision, of any block, whose state holds `needle` somewhere in
+/// its text. A coarse pre-filter: callers re-check the JSON itself.
+pub async fn mentioning(
+    pool: &PgPool,
+    needle: &str,
+) -> Result<Vec<(Uuid, Uuid, serde_json::Value)>, AppError> {
+    Ok(sqlx::query_as(
+        "SELECT id, block_id, properties FROM block_revisions \
+         WHERE strpos(properties::text, $1) > 0 ORDER BY id",
+    )
+    .bind(needle)
+    .fetch_all(pool)
+    .await?)
+}
+
+/// `mentioning`, locked for the rest of the transaction.
 pub async fn mentioning_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     needle: &str,
-) -> Result<Vec<(Uuid, serde_json::Value)>, AppError> {
+) -> Result<Vec<(Uuid, Uuid, serde_json::Value)>, AppError> {
     Ok(sqlx::query_as(
-        "SELECT id, properties FROM block_revisions WHERE strpos(properties::text, $1) > 0 \
-         ORDER BY id FOR UPDATE",
+        "SELECT id, block_id, properties FROM block_revisions \
+         WHERE strpos(properties::text, $1) > 0 ORDER BY id FOR UPDATE",
     )
     .bind(needle)
     .fetch_all(&mut **tx)

@@ -119,7 +119,8 @@ pub struct ProtectFileBody {
 /// (`file_protection_service`); 200 with the page. Without: 200
 /// `{allowed: true}` when it may be done. 400 `FILE_USED_ELSEWHERE` when
 /// the file is attached somewhere else too, `FILE_ALREADY_PROTECTED`,
-/// `PROTECTED_FILE_INVALID`; 404 when the page or that file in its body
+/// `PROTECTED_FILE_INVALID`, `FILE_KEPT_ELSEWHERE` when the erasure would
+/// touch a trash, history or capture the caller does not own; 404 when the page or that file in its body
 /// is not there for the caller; 403 `FILE_PROTECT_OWNER_ONLY` for a
 /// writer who does not own the page. Signed-in person only (the one
 /// holding keys).
@@ -146,12 +147,14 @@ pub async fn protect_attached_file(
         .map_err(|_| AppError::Forbidden(file_protection_service::OWNER_ONLY.into()))?;
     match body.protected_file_id {
         None => {
-            file_protection_service::check(&pool, page_id, body.file_id).await?;
+            file_protection_service::check(&pool, &access.graph, caller, page_id, body.file_id)
+                .await?;
             Ok(ok(serde_json::json!({ "allowed": true })).into_response())
         }
         Some(protected_id) => {
             let page = file_protection_service::protect(
                 &pool,
+                &access.graph,
                 caller,
                 page_id,
                 body.file_id,

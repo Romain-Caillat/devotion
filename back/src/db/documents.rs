@@ -131,6 +131,33 @@ pub async fn list_examples(
     .await?)
 }
 
+/// access/enforce-encryption-tiers — `(user_id, entry_id)` of every
+/// capture whose original is `file_id`.
+pub async fn captures_of_file(
+    pool: &PgPool,
+    file_id: Uuid,
+) -> Result<Vec<(Uuid, Option<Uuid>)>, AppError> {
+    Ok(sqlx::query_as(
+        "SELECT user_id, entry_id FROM document_captures WHERE file_id = $1 ORDER BY id",
+    )
+    .bind(file_id)
+    .fetch_all(pool)
+    .await?)
+}
+
+/// `captures_of_file`, locked for the rest of the transaction.
+pub async fn captures_of_file_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    file_id: Uuid,
+) -> Result<Vec<(Uuid, Option<Uuid>)>, AppError> {
+    Ok(sqlx::query_as(
+        "SELECT user_id, entry_id FROM document_captures WHERE file_id = $1 ORDER BY id FOR UPDATE",
+    )
+    .bind(file_id)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
 /// access/enforce-encryption-tiers — delete the captures whose original
 /// is `file_id`, with the examples made from them (same person, same
 /// summary: the summary describes the document). Returns how many

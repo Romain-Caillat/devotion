@@ -501,7 +501,12 @@ Stored in the entry's `properties.values.<column>`:
   garbage-collected state keeps neither the old address nor the real
   name. A reference anywhere else alive (another page or entry, the
   page's own cover or a cell) refuses it before anything changes,
-  `FILE_USED_ELSEWHERE`, naming no page. The replacement must be the
+  `FILE_USED_ELSEWHERE`, naming no page. The erasure only touches what
+  the caller owns: a trashed block, a revision or a trashed page's stored
+  live document of a block they do not own, or a document capture someone
+  else made (and did not file into this page), refuses it the same way,
+  `FILE_KEPT_ELSEWHERE`. The body is written by the caller, so citing a
+  file there proves nothing about it. The replacement must be the
   caller's own encrypted upload, attached in no other live block. ⚠️
   Backups taken before keep the readable copy until they expire.
 

@@ -1938,6 +1938,84 @@ async fn only_the_page_owner_swaps_in_an_encrypted_upload_of_their_own() {
     assert_eq!(n, 1);
 }
 
+#[tokio::test]
+async fn citing_someone_elses_file_in_ones_own_page_erases_nothing_of_theirs() {
+    let Some(env) = setup().await else { return };
+    let a = person(&env).await;
+    let c = person(&env).await;
+    let name = real_name();
+    let old = readable_upload(&env, &name).await;
+    // A's page held the file, then went to the trash: A's trash and A's
+    // history still hold it. It is attached in no live page any more.
+    let theirs = page_with(&env, a.id, &[para("scan"), file_node(old, &name)]).await;
+    let r = call(
+        &env,
+        As::User(&a.token),
+        "DELETE",
+        &format!("/api/blocks/{theirs}"),
+        None,
+    )
+    .await;
+    assert!(r.status.is_success(), "{} {}", r.status, r.body);
+    let history: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM block_revisions WHERE block_id = $1 AND strpos(properties::text, $2) > 0",
+    )
+    .bind(theirs)
+    .bind(old.to_string())
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert!(history > 0);
+
+    // C, who knows the file's id, cites it in their own page and asks.
+    let mine = page_with(&env, c.id, &[file_node(old, &name)]).await;
+    let new = encrypted_upload(&env, &c.token).await;
+    for protected in [None, Some(new)] {
+        let r = protect_file(&env, &c.token, mine, old, protected).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+        assert_eq!(r.body["error"]["code"], "FILE_KEPT_ELSEWHERE");
+    }
+    // Nothing of A's moved: the trashed page, its history, the file.
+    let trashed: Value = sqlx::query_scalar("SELECT properties FROM blocks WHERE id = $1")
+        .bind(theirs)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(trashed["content"][1]["url"], format!("/api/files/{old}"));
+    let still: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM block_revisions WHERE block_id = $1 AND strpos(properties::text, $2) > 0",
+    )
+    .bind(theirs)
+    .bind(old.to_string())
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(still, history);
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE id = $1")
+        .bind(old)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+
+    // A document capture A made of a file cited nowhere else is A's too.
+    let name = real_name();
+    let captured = readable_upload(&env, &name).await;
+    devotion_back::db::documents::create_capture(&env.pool, a.id, captured, "application/pdf")
+        .await
+        .unwrap();
+    let mine = page_with(&env, c.id, &[file_node(captured, &name)]).await;
+    let r = protect_file(&env, &c.token, mine, captured, None).await;
+    assert_eq!(r.body["error"]["code"], "FILE_KEPT_ELSEWHERE", "{}", r.body);
+    let captures: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM document_captures WHERE file_id = $1")
+            .bind(captured)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(captures, 1);
+}
+
 /// Every text, JSON or byte column of every table that still holds
 /// `needle`: what a readable copy would leave behind, wherever it is.
 async fn anywhere(pool: &PgPool, needle: &str) -> Vec<String> {
