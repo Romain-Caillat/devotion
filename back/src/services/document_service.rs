@@ -704,6 +704,7 @@ pub async fn read(
             ChatEvent::Text(t) => text.push_str(&t),
             ChatEvent::ToolCall(c) => calls.push(c),
             ChatEvent::Done { .. } => break,
+            ChatEvent::Usage(_) => {} // counted by the engine
         }
     }
     let raw = proposal_from_answer(&text, &calls).ok_or_else(|| {

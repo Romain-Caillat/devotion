@@ -104,10 +104,15 @@ pub enum AuditEvent {
     /// the password.
     MailboxAdded,
     MailboxRemoved,
+    /// intelligence/cap-model-spending — the owner changed the
+    /// household's monthly cap (from, to); the month's total reached it
+    /// (once per month and cap value).
+    ModelSpendingCapChanged,
+    ModelSpendingCapReached,
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 42] = [
+    pub const ALL: [AuditEvent; 44] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -150,6 +155,8 @@ impl AuditEvent {
         Self::ColumnProtectionLowered,
         Self::MailboxAdded,
         Self::MailboxRemoved,
+        Self::ModelSpendingCapChanged,
+        Self::ModelSpendingCapReached,
     ];
 
     pub fn as_wire_str(self) -> &'static str {
@@ -196,6 +203,8 @@ impl AuditEvent {
             Self::ColumnProtectionLowered => "column_protection_lowered",
             Self::MailboxAdded => "mailbox_added",
             Self::MailboxRemoved => "mailbox_removed",
+            Self::ModelSpendingCapChanged => "model_spending_cap_changed",
+            Self::ModelSpendingCapReached => "model_spending_cap_reached",
         }
     }
 
@@ -235,7 +244,9 @@ impl AuditEvent {
             | Self::DocumentRead
             | Self::ColumnProtectionLowered
             | Self::MailboxAdded
-            | Self::MailboxRemoved => "data",
+            | Self::MailboxRemoved
+            | Self::ModelSpendingCapChanged
+            | Self::ModelSpendingCapReached => "data",
             Self::BackupRestored | Self::AuditPurged => "system",
             Self::DeviceRegistered
             | Self::DevicePaired

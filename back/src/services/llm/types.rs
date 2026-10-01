@@ -104,7 +104,36 @@ pub enum StopReason {
 pub enum ChatEvent {
     Text(String),
     ToolCall(ToolCall),
-    Done { stop: StopReason },
+    /// What the provider says this call consumed so far. Each figure it
+    /// carries replaces the previous one (providers report running
+    /// totals). The engine counts it and never hands it to callers.
+    Usage(Usage),
+    Done {
+        stop: StopReason,
+    },
+}
+
+/// Tokens a provider reported for one call; `None`: not in this report.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+}
+
+impl Usage {
+    /// Fold a later report in: what it carries wins.
+    pub fn merge(&mut self, later: Usage) {
+        if later.input_tokens.is_some() {
+            self.input_tokens = later.input_tokens;
+        }
+        if later.output_tokens.is_some() {
+            self.output_tokens = later.output_tokens;
+        }
+    }
+
+    pub fn is_reported(&self) -> bool {
+        self.input_tokens.is_some() || self.output_tokens.is_some()
+    }
 }
 
 /// Why a model call failed. `code` goes on the wire; `detail` is for
@@ -133,6 +162,10 @@ pub enum LlmErrorCode {
     KeyUnreadable,
     /// Images sent to a model not marked as reading images.
     VisionUnsupported,
+    /// A remote model the owner has not priced: it cannot be used.
+    ModelUnpriced,
+    /// The household's monthly cap is reached: no paid call leaves.
+    SpendingCapReached,
 }
 
 impl LlmErrorCode {
@@ -146,6 +179,8 @@ impl LlmErrorCode {
             Self::Cancelled => "LLM_CANCELLED",
             Self::KeyUnreadable => "LLM_KEY_UNREADABLE",
             Self::VisionUnsupported => "LLM_VISION_UNSUPPORTED",
+            Self::ModelUnpriced => "LLM_MODEL_UNPRICED",
+            Self::SpendingCapReached => "LLM_SPENDING_CAP_REACHED",
         }
     }
 }

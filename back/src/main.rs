@@ -430,6 +430,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(api::rest::llm::test_provider),
         )
         .route("/api/llm/models", get(api::rest::llm::available_models))
+        // intelligence/cap-model-spending — the household's month and cap
+        // (owner), each person's share.
+        .route(
+            "/api/llm/spending",
+            get(api::rest::llm::household_spending)
+                .put(api::rest::llm::set_spending_cap)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    api::rest::llm::BODY_LIMIT,
+                )),
+        )
+        .route("/api/me/spending", get(api::rest::llm::my_spending))
         .route(
             "/api/llm/try",
             post(api::rest::llm::try_model).layer(axum::extract::DefaultBodyLimit::max(

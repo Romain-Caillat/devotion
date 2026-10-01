@@ -1487,7 +1487,25 @@ ouverture ponctuelle laisse une trace consultable.
 
 **Origine** — `epics.md` Story 8.5
 
-### `intelligence/cap-model-spending` · todo
+### `intelligence/cap-model-spending` · doing (livré, jamais essayé avec un vrai fournisseur)
+
+**Livré (2026-10-01)** — Réglages › Assistant : prix en entrée et en
+sortie de chaque modèle (euros par million de jetons) ; un modèle
+distant sans prix n'est proposé à personne, ne peut être choisi ni
+appelé (`LLM_MODEL_UNPRICED`) ; un modèle qui reste chez vous est
+gratuit et hors plafond. Plafond mensuel du foyer (10 € au départ),
+fixé par le propriétaire, qui voit « 3,20 € sur 10 € ce mois-ci » et la
+part de chacun ; chacun voit sa part. Chaque appel payant compte ce que
+le fournisseur déclare (y compris en flux), au prix saisi ; au plafond,
+plus aucun appel payant ne part (`LLM_SPENDING_CAP_REACHED`), vérifié
+avant chaque appel, donc avant chaque tour d'une tâche. Journal :
+plafond modifié, plafond atteint (une fois par mois et par valeur).
+
+**Reste** — Vérifier avec de vrais fournisseurs que la consommation
+arrive bien en flux (Claude : `message_start`/`message_delta` ; format
+standard : `stream_options.include_usage`, qu'un vieux serveur peut
+refuser). Un appel sans consommation déclarée compte 0 et est signalé
+au propriétaire.
 
 **Pourquoi** — Questions, lecture de documents et, bientôt, tâches de
 l'assistant appellent des modèles distants payés avec la clé du

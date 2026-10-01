@@ -19,6 +19,7 @@ import {
   type Purpose,
 } from '@/lib/llm'
 import { ProvidersEditor } from './ProvidersEditor'
+import { SpendingSection } from './SpendingSection'
 import { useEgressText } from './useEgressText'
 
 const FIELD: Record<Purpose, keyof MyModels> = { questions: 'questionsModel', documents: 'documentsModel' }
@@ -111,6 +112,8 @@ export function AssistantPanel() {
       )}
 
       {tryPurpose && <TryModel purpose={tryPurpose} />}
+
+      <SpendingSection key={isOwner ? 'owner' : 'member'} isOwner={isOwner} />
 
       {isOwner && (
         <ProvidersEditor

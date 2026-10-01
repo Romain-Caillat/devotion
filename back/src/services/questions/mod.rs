@@ -274,6 +274,7 @@ async fn tool_loop(
                     tx.send(Event::Token(t)).await.map_err(|_| GONE)?;
                 }
                 Ok(ChatEvent::ToolCall(c)) => calls.push(c),
+                Ok(ChatEvent::Usage(_)) => {} // counted by the engine
                 Ok(ChatEvent::Done { stop }) => {
                     round_stop = stop;
                     break;

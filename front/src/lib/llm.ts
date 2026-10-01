@@ -38,6 +38,12 @@ export interface MyModels {
   documentsModel: ModelRef | null
 }
 
+/** What a provider charges, in euros per million tokens. */
+export interface ModelPrice {
+  input: number
+  output: number
+}
+
 export interface ProviderModel {
   id: string
   label: string
@@ -45,6 +51,9 @@ export interface ProviderModel {
   /** Effective label: the owner's override, else derived from the address. */
   egress: Egress
   egressOverride: string | null
+  price: ModelPrice | null
+  /** Remote and unpriced: nobody can choose or use it. */
+  needsPrice: boolean
 }
 
 /** A provider as its owner sees it. The key itself never comes back. */
@@ -64,6 +73,7 @@ export interface ProviderModelInput {
   label?: string
   capabilities: Capability[]
   egress?: string
+  price?: ModelPrice
 }
 
 export interface ProviderInput {
@@ -116,6 +126,41 @@ export function deleteProvider(id: string): Promise<void> {
 
 export function testProvider(id: string): Promise<ProviderTest> {
   return apiRequest<ProviderTest>(`/llm/providers/${id}/test`, { method: 'POST' })
+}
+
+/**
+ * intelligence/cap-model-spending — amounts are micro-euros (integers),
+ * shown with `microsToEuros` + `formatCurrency`.
+ */
+export interface HouseholdSpending {
+  capMicros: number
+  monthTotalMicros: number
+  capReached: boolean
+  /** Paid calls whose provider reported no consumption (counted 0). */
+  unreportedCalls: number
+  byPerson: { userId: string | null; email: string | null; monthTotalMicros: number }[]
+}
+
+export interface MySpending {
+  monthTotalMicros: number
+  capReached: boolean
+}
+
+export function microsToEuros(micros: number): number {
+  return micros / 1_000_000
+}
+
+/** Owner only (404 for anyone else). */
+export function getHouseholdSpending(): Promise<HouseholdSpending> {
+  return apiRequest<HouseholdSpending>('/llm/spending')
+}
+
+export function setSpendingCap(monthlyCapEuros: number): Promise<HouseholdSpending> {
+  return apiRequest<HouseholdSpending>('/llm/spending', { method: 'PUT', body: { monthlyCapEuros } })
+}
+
+export function getMySpending(): Promise<MySpending> {
+  return apiRequest<MySpending>('/me/spending')
 }
 
 /** The model an answer comes from, sent first. */

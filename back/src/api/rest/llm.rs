@@ -6,11 +6,14 @@
 //! - `PATCH /api/llm/providers/{id}`      change one (`apiKey: null` removes the key)
 //! - `DELETE /api/llm/providers/{id}`     remove one (choices on it go too)
 //! - `POST /api/llm/providers/{id}/test`  `{ ok, code? }`
+//! - `GET|PUT /api/llm/spending`          the household's month and cap
+//!   (`{ monthlyCapEuros }`), intelligence/cap-model-spending
 //!
 //! Any signed-in person (guests and devices: 401 / hidden):
 //! - `GET  /api/llm/models`               what can be chosen (no address, no key)
 //! - `GET|PUT /api/me/models`             their own `{ questionsModel, documentsModel }`
 //! - `POST /api/llm/try`                  a test question, answered as SSE
+//! - `GET  /api/me/spending`              their share of the month, cap reached
 //!
 //! SSE framing shared by every streamed model answer (`sse_response`):
 //! `event: model` `{providerId, modelId, label, capabilities, egress}` first,
@@ -37,6 +40,7 @@ use super::access::Access;
 use super::response::{created, ok};
 use crate::error::AppError;
 use crate::services::llm::providers::{self, MyModelsPatch, NewProvider, ProviderPatch};
+use crate::services::llm::spending::{self, CapPatch};
 use crate::services::llm::types::{ChatEvent, ChatMessage, ChatRequest, EventStream};
 use crate::services::llm::{LlmEngine, Purpose, ResolvedModel};
 
@@ -130,6 +134,32 @@ pub async fn set_my_models(
     Ok(ok(providers::set_my_models(&pool, user_id, body(b)?).await?))
 }
 
+pub async fn household_spending(
+    State(pool): State<PgPool>,
+    access: Access,
+) -> Result<impl IntoResponse, AppError> {
+    providers::ensure_owner(&pool, access.user_id()?).await?;
+    Ok(ok(spending::household(&pool).await?))
+}
+
+pub async fn set_spending_cap(
+    State(pool): State<PgPool>,
+    access: Access,
+    b: Result<axum::Json<CapPatch>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let user_id = access.user_id()?;
+    providers::ensure_owner(&pool, user_id).await?;
+    Ok(ok(spending::set_cap(&pool, user_id, body(b)?).await?))
+}
+
+pub async fn my_spending(
+    State(pool): State<PgPool>,
+    access: Access,
+) -> Result<impl IntoResponse, AppError> {
+    let user_id = access.user_id()?;
+    Ok(ok(spending::mine(&pool, user_id).await?))
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TryBody {
@@ -181,18 +211,23 @@ pub fn chat_frames(
     events: EventStream,
 ) -> impl Stream<Item = Event> + Send + 'static {
     let head = frame("model", serde_json::to_value(&model).unwrap_or(Value::Null));
-    futures_util::stream::once(async move { head }).chain(events.map(|item| match item {
-        Ok(ChatEvent::Text(text)) => frame("token", json!({ "text": text })),
-        Ok(ChatEvent::ToolCall(c)) => frame(
-            "tool_call",
-            json!({ "id": c.id, "name": c.name, "arguments": c.arguments }),
-        ),
-        Ok(ChatEvent::Done { stop }) => frame("done", json!({ "stop": stop })),
-        Err(e) => {
-            tracing::warn!(code = e.wire_code(), detail = %e.detail, "model stream failed");
-            frame("error", json!({ "code": e.wire_code() }))
-        }
-    }))
+    let frames = events.filter_map(|item| {
+        futures_util::future::ready(match item {
+            Ok(ChatEvent::Text(text)) => Some(frame("token", json!({ "text": text }))),
+            Ok(ChatEvent::ToolCall(c)) => Some(frame(
+                "tool_call",
+                json!({ "id": c.id, "name": c.name, "arguments": c.arguments }),
+            )),
+            // Counted by the engine, never sent to a screen.
+            Ok(ChatEvent::Usage(_)) => None,
+            Ok(ChatEvent::Done { stop }) => Some(frame("done", json!({ "stop": stop }))),
+            Err(e) => {
+                tracing::warn!(code = e.wire_code(), detail = %e.detail, "model stream failed");
+                Some(frame("error", json!({ "code": e.wire_code() })))
+            }
+        })
+    });
+    futures_util::stream::once(async move { head }).chain(frames)
 }
 
 pub fn sse_response(

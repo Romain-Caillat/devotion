@@ -27,6 +27,25 @@
     "answer": "Réponse du modèle",
     "failed": "Le modèle n'a pas répondu."
   },
+  "spending": {
+    "title": "Dépense du mois",
+    "household": "{{total}} sur {{cap}} ce mois-ci pour tout le foyer.",
+    "mine": "Votre part : {{total}}.",
+    "reached": "Le plafond du foyer est atteint : les modèles payants ne répondent plus jusqu'au mois prochain, ou jusqu'à ce que le propriétaire le relève.",
+    "reachedOwner": "Le plafond est atteint : plus aucun modèle payant ne répond jusqu'au mois prochain. Relevez-le pour reprendre.",
+    "byPerson": "Part de chaque personne",
+    "person": "{{who}} : {{total}}",
+    "removedMember": "Personne retirée du foyer",
+    "unreported_one": "{{count, number}} appel n'a pas déclaré sa consommation : il compte 0.",
+    "unreported_many": "{{count, number}} appels n'ont pas déclaré leur consommation : ils comptent 0.",
+    "unreported_other": "{{count, number}} appels n'ont pas déclaré leur consommation : ils comptent 0.",
+    "cap": "Plafond mensuel du foyer (en euros)",
+    "capSave": "Enregistrer le plafond",
+    "capSaved": "Le plafond est fixé à {{cap}}.",
+    "capFailed": "Le plafond n'a pas pu être enregistré.",
+    "capInvalid": "Le plafond est un montant en euros, au centime près, par exemple 10 ou 12,50.",
+    "hint": "Compté d'après la consommation que déclare chaque fournisseur et les prix saisis : peut s'écarter de sa facture. Les modèles qui restent chez vous sont gratuits."
+  },
   "providers": {
     "title": "Fournisseurs",
     "intro": "Visible par vous seul. Les clés restent chiffrées sur le serveur et ne sont jamais réaffichées.",
@@ -38,6 +57,9 @@
     "keyHint": "•••• se termine par {{last4}}",
     "keySaved": "clé enregistrée",
     "noKey": "sans clé",
+    "unpriced_one": "{{count, number}} modèle sans prix, proposé à personne",
+    "unpriced_many": "{{count, number}} modèles sans prix, proposés à personne",
+    "unpriced_other": "{{count, number}} modèles sans prix, proposés à personne",
     "test": "Tester",
     "testOk": "{{name}} répond.",
     "testFailed": "{{name}} ne répond pas : {{reason}}",
@@ -82,6 +104,10 @@
     "egressLocal": "local",
     "addModel": "Ajouter un modèle",
     "removeModel": "Retirer le modèle {{name}}",
+    "priceInput": "Prix en entrée",
+    "priceOutput": "Prix en sortie",
+    "priceHint": "En euros par million de jetons, tel que le fournisseur l'affiche. Un modèle qui envoie des extraits à l'extérieur n'est proposé à personne sans prix ; un modèle qui reste chez vous est gratuit.",
+    "priceInvalid": "Le prix du modèle {{name}} doit être un nombre, par exemple 0,25.",
     "save": "Enregistrer",
     "cancel": "Annuler",
     "saved": "{{name}} est enregistré.",
@@ -94,6 +120,8 @@
     "VALIDATION_ERROR_LLM_PROVIDER_MODELS": "La liste des modèles est invalide : un identifiant manque ou apparaît deux fois.",
     "VALIDATION_ERROR_LLM_MODEL_UNKNOWN": "Ce modèle n'existe plus.",
     "VALIDATION_ERROR_LLM_PROMPT": "La question doit faire entre 1 et {{max, number}} caractères.",
+    "VALIDATION_ERROR_LLM_SPENDING_CAP": "Le plafond est compris entre 0 et {{max, number}} €, au centime près.",
+    "LLM_MODEL_UNPRICED": "Ce modèle envoie des extraits à l'extérieur : il faut d'abord lui donner un prix.",
     "LLM_SERVER_SECRET_MISSING": "Le serveur n'a pas de secret configuré (DEVOTION_TOKEN_HMAC_KEY) : aucune clé ne peut être enregistrée."
   }
 }

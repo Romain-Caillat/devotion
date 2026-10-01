@@ -1,6 +1,6 @@
 import { i18n } from '@/i18n'
 import type { AuditCategory, AuditEntry } from '@/lib/api'
-import { formatDateTime } from '@/lib/format'
+import { formatCurrency, formatDateTime } from '@/lib/format'
 
 /**
  * access/build-audit-log — the journal in words, in the language on
@@ -73,6 +73,11 @@ function lockedDoor(surface: string | null): string {
     default:
       return t('doors.signIn')
   }
+}
+
+/** A micro-euro amount from the journal, as money ("10,00 €"). */
+function euros(value: unknown): string {
+  return formatCurrency(typeof value === 'number' ? value / 1_000_000 : 0)
 }
 
 function str(value: unknown): string | null {
@@ -331,6 +336,11 @@ export function describeEvent(entry: AuditEntry): string {
       return str(d.address)
         ? t('events.mailboxRemovedNamed', { address: str(d.address) })
         : t('events.mailboxRemoved')
+    // intelligence/cap-model-spending — amounts are micro-euros.
+    case 'model_spending_cap_changed':
+      return t('events.spendingCapChanged', { from: euros(d.fromMicros), to: euros(d.toMicros) })
+    case 'model_spending_cap_reached':
+      return t('events.spendingCapReached', { cap: euros(d.capMicros) })
     default:
       // An event this version does not know yet: its raw name.
       return entry.event.replace(/_/g, ' ')

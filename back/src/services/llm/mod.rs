@@ -33,6 +33,7 @@ pub mod http;
 pub mod openai;
 pub mod providers;
 pub mod redact;
+pub mod spending;
 pub mod sse;
 pub mod types;
 
@@ -195,6 +196,17 @@ pub struct ResolvedModel {
     pub capabilities: Vec<providers::Capability>,
     /// `local`, or the name of whoever receives the excerpts.
     pub egress: String,
+    /// What a call costs; `None` for a model that stays home (free) or
+    /// a remote one the owner has not priced (unusable).
+    #[serde(skip)]
+    pub price: Option<providers::ModelPrice>,
+}
+
+impl ResolvedModel {
+    /// Stays home: free, outside the cap.
+    pub fn is_local(&self) -> bool {
+        self.egress == egress::LOCAL
+    }
 }
 
 /// The shared engine, mounted as an `axum::Extension`.
@@ -275,9 +287,22 @@ impl LlmEngine {
         let Some((row, model)) = providers::resolve(pool, user_id, purpose).await? else {
             return Err(LlmError::new(LlmErrorCode::NotConfigured, "no model chosen").into());
         };
+        let resolved = providers::resolved(&row, &model);
+        if !resolved.is_local() {
+            if resolved.price.is_none() {
+                return Err(LlmError::new(
+                    LlmErrorCode::ModelUnpriced,
+                    "remote model has no price",
+                )
+                .into());
+            }
+            if spending::cap_reached(pool, user_id).await? {
+                return Err(spending::cap_reached_error().into());
+            }
+        }
         let provider = self.connect(&row)?;
         Ok(ModelSession {
-            model: providers::resolved(&row, &model),
+            model: resolved,
             provider,
             limits: self.limits,
             pool: pool.clone(),
@@ -308,11 +333,49 @@ impl ModelSession {
     /// `Done` or one error: `LLM_TIMEOUT` past the limits,
     /// `LLM_CANCELLED` once `cancel` fires (dropping the stream also
     /// stops the upstream request).
+    ///
+    /// A paid model is refused at the household cap
+    /// (`LLM_SPENDING_CAP_REACHED`, checked before every call: a long
+    /// task stops at its next round) and its consumption is counted
+    /// before the stream yields its last item. Callers never see
+    /// `ChatEvent::Usage`.
     pub async fn stream(
         &self,
         req: ChatRequest,
         cancel: CancellationToken,
     ) -> Result<EventStream, LlmError> {
+        let meter = match self.model.price {
+            Some(price) if !self.model.is_local() => {
+                match spending::cap_reached(&self.pool, self.user_id).await {
+                    Ok(false) => {}
+                    Ok(true) => return Err(spending::cap_reached_error()),
+                    Err(e) => {
+                        tracing::error!(error = ?e, "spending could not be checked");
+                        return Err(LlmError::new(
+                            LlmErrorCode::ProviderError,
+                            "spending could not be checked",
+                        ));
+                    }
+                }
+                Some(Meter {
+                    pool: self.pool.clone(),
+                    user_id: self.user_id,
+                    purpose: self.purpose,
+                    provider_id: self.model.provider_id,
+                    model_id: self.model.model_id.clone(),
+                    price,
+                    usage: types::Usage::default(),
+                    recorded: false,
+                })
+            }
+            _ if !self.model.is_local() => {
+                return Err(LlmError::new(
+                    LlmErrorCode::ModelUnpriced,
+                    "remote model has no price",
+                ));
+            }
+            _ => None,
+        };
         if req.has_images()
             && !self
                 .model
@@ -346,7 +409,71 @@ impl ModelSession {
                 r.map_err(|_| timed_out())??
             }
         };
-        Ok(guard(inner, limits, deadline, cancel))
+        Ok(guard(inner, limits, deadline, cancel, meter))
+    }
+}
+
+/// Counts one paid call: usage reports fold in as they come, the row is
+/// written once, when the stream ends (or, cut short, when it is
+/// dropped).
+struct Meter {
+    pool: PgPool,
+    user_id: Uuid,
+    purpose: Purpose,
+    provider_id: Uuid,
+    model_id: String,
+    price: providers::ModelPrice,
+    usage: types::Usage,
+    recorded: bool,
+}
+
+impl Meter {
+    async fn record(&mut self) {
+        if std::mem::replace(&mut self.recorded, true) {
+            return;
+        }
+        spending::record(
+            &self.pool,
+            self.user_id,
+            self.purpose,
+            self.provider_id,
+            &self.model_id,
+            self.price,
+            self.usage,
+        )
+        .await;
+    }
+}
+
+impl Drop for Meter {
+    fn drop(&mut self) {
+        if self.recorded {
+            return;
+        }
+        self.recorded = true;
+        let (pool, user_id, purpose, provider_id, model_id, price, usage) = (
+            self.pool.clone(),
+            self.user_id,
+            self.purpose,
+            self.provider_id,
+            std::mem::take(&mut self.model_id),
+            self.price,
+            self.usage,
+        );
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            rt.spawn(async move {
+                spending::record(
+                    &pool,
+                    user_id,
+                    purpose,
+                    provider_id,
+                    &model_id,
+                    price,
+                    usage,
+                )
+                .await;
+            });
+        }
     }
 }
 
@@ -358,22 +485,25 @@ fn timed_out() -> LlmError {
     LlmError::new(LlmErrorCode::Timeout, "model did not answer in time")
 }
 
-/// Timeouts and cancellation around a provider stream.
+/// Timeouts, cancellation and metering around a provider stream.
 fn guard(
     inner: EventStream,
     limits: Limits,
     deadline: tokio::time::Instant,
     cancel: CancellationToken,
+    meter: Option<Meter>,
 ) -> EventStream {
     struct St {
         inner: EventStream,
         first: bool,
         ended: bool,
+        meter: Option<Meter>,
     }
     let st = St {
         inner,
         first: true,
         ended: false,
+        meter,
     };
     let stream = futures_util::stream::unfold(st, move |mut st| {
         let cancel = cancel.clone();
@@ -381,23 +511,41 @@ fn guard(
             if st.ended {
                 return None;
             }
-            let wait = if st.first {
-                limits.first_event
-            } else {
-                limits.idle
+            let item = loop {
+                let wait = if st.first {
+                    limits.first_event
+                } else {
+                    limits.idle
+                };
+                let until = deadline.min(tokio::time::Instant::now() + wait);
+                let item = tokio::select! {
+                    _ = cancel.cancelled() => Err(cancelled()),
+                    r = tokio::time::timeout_at(until, st.inner.next()) => match r {
+                        Err(_) => Err(timed_out()),
+                        Ok(None) => {
+                            if let Some(m) = st.meter.as_mut() {
+                                m.record().await;
+                            }
+                            return None;
+                        }
+                        Ok(Some(item)) => item,
+                    },
+                };
+                st.first = false;
+                match item {
+                    Ok(ChatEvent::Usage(u)) => {
+                        if let Some(m) = st.meter.as_mut() {
+                            m.usage.merge(u);
+                        }
+                    }
+                    other => break other,
+                }
             };
-            let until = deadline.min(tokio::time::Instant::now() + wait);
-            let item = tokio::select! {
-                _ = cancel.cancelled() => Err(cancelled()),
-                r = tokio::time::timeout_at(until, st.inner.next()) => match r {
-                    Err(_) => Err(timed_out()),
-                    Ok(None) => return None,
-                    Ok(Some(item)) => item,
-                },
-            };
-            st.first = false;
             if matches!(item, Ok(ChatEvent::Done { .. }) | Err(_)) {
                 st.ended = true;
+                if let Some(m) = st.meter.as_mut() {
+                    m.record().await;
+                }
             }
             Some((item, st))
         }

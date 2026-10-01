@@ -136,3 +136,14 @@ describe('mailboxes in the journal (capture/sync-mailboxes)', () => {
     expect(describeEvent(entry('mailbox_removed', {}))).toBe('removed a mailbox and its copied mails')
   })
 })
+
+describe('the spending cap in the journal (intelligence/cap-model-spending)', () => {
+  it('reads micro-euros as euros', () => {
+    expect(describeEvent(entry('model_spending_cap_changed', { fromMicros: 10_000_000, toMicros: 2_500_000 }))).toBe(
+      "set the models' monthly cap to €2.50 (was €10.00)",
+    )
+    expect(describeEvent(entry('model_spending_cap_reached', { capMicros: 2_500_000, totalMicros: 2_600_000 }))).toBe(
+      "models' monthly cap reached (€2.50)",
+    )
+  })
+})
