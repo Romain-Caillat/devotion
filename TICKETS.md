@@ -1593,9 +1593,8 @@ accessible en HTTPS avec un compte protégé.
 - Au démarrage de la machine, Devotion ne se lance plus seul. Après un
   redémarrage, il faut l'ouvrir depuis l'ordinateur avec
   `ssh -t proxmox devotion-unlock`.
-- Le swap est chiffré et actif. 🔴 La ligne de configuration qui le
-  rechiffre au prochain démarrage a été défaite par erreur, puis remise
-  par une commande dont le résultat n'a pas été vu.
+- Le swap est chiffré et actif, et sa configuration le rechiffre au
+  prochain démarrage. MESURÉ.
 - La procédure est écrite dans la doc d'installation, section « Encrypt
   the disk ».
 - La dernière sauvegarde est bien chiffrée. MESURÉ.
