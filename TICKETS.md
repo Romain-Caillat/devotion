@@ -31,7 +31,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `capture` | 5 | Photo, voix, mail : la saisie sans saisie |
 | `intelligence` | 6 | Questions en langue naturelle et automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
-| `platform` | 9 | Installation (fin), disque chiffré, hors-ligne, mobile (fin), menus, réglages, signalement |
+| `platform` | 8 | Installation (fin), hors-ligne, mobile (fin), menus, réglages, signalement |
 | `plugins` | 7 | Extension du produit par des modules métier |
 
 ---
@@ -1277,10 +1277,10 @@ non un mot de passe d'application (🔴 NON MESURÉ).
 
 **Risques**
 - ⚠️ Les mails sont des données ordinaires : lisibles par le serveur,
-  protégés par NetBird et les passkeys. 🔴 Le disque du serveur de
-  production n'est pas chiffré (MESURÉ le 1er oct. 2026 : volume LVM
-  sans chiffrement, pool ZFS `media_disk` à `encryption off`) : un
-  disque volé se lit en clair, sauvegardes exceptées. Quand l'assistant
+  protégés par NetBird et les passkeys. Depuis le 1er oct. 2026, le
+  disque du serveur est chiffré (`platform/encrypt-server-disk`,
+  chiffrer le disque du serveur) : une machine emportée éteinte ne se
+  lit pas ; allumée, le volume est ouvert. Quand l'assistant
   lira les mails avec un modèle distant, des extraits partiront chez ce
   fournisseur.
 - 🔴 NON MESURÉ : que le serveur de production joigne les serveurs
@@ -1581,72 +1581,6 @@ nouvelle machine.
 accessible en HTTPS avec un compte protégé.
 
 **Origine** — Bilan du 10 septembre 2026
-
-### `platform/encrypt-server-disk` · doing
-
-🟡 Avancement au 1er octobre 2026 :
-- Devotion tourne sur le volume chiffré, avec son système, sa base, ses
-  fichiers et ses secrets. MESURÉ : les trois services sont en bonne
-  santé et le serveur répond prêt.
-- Fermer puis rouvrir le volume par la commande d'ouverture remet
-  Devotion en route. MESURÉ.
-- Au démarrage de la machine, Devotion ne se lance plus seul. Après un
-  redémarrage, il faut l'ouvrir depuis l'ordinateur avec
-  `ssh -t proxmox devotion-unlock`.
-- Le swap est chiffré et actif, et sa configuration le rechiffre au
-  prochain démarrage. MESURÉ.
-- La procédure est écrite dans la doc d'installation, section « Encrypt
-  the disk ».
-- La dernière sauvegarde est bien chiffrée. MESURÉ.
-
-Reste :
-- vérifier Devotion dans le navigateur ;
-- écraser puis supprimer l'ancienne copie en clair, qui est conservée
-  intacte en attendant ;
-- un vrai redémarrage de la machine, pour voir le swap rechiffré et
-  l'ouverture complète. 🔴 NON MESURÉ.
-
-**Pourquoi** — Le modèle de sécurité compte sur le chiffrement du
-disque pour protéger les données ordinaires (environ 90 %), et il
-n'existe pas : MESURÉ le 1er oct. 2026, le conteneur Devotion est sur
-un volume sans chiffrement et le swap de l'hôte est en clair. Un disque
-volé ou une machine emportée se lit en clair, sauvegardes exceptées.
-
-**Périmètre**
-- Le conteneur Devotion (système, base, fichiers joints, secrets du
-  serveur) passe sur un volume chiffré du même disque, ouvert par une
-  phrase secrète que seul le propriétaire connaît et tape lui-même.
-- Le swap de l'hôte est chiffré avec une clé jetée à chaque démarrage.
-- Après un redémarrage de la machine, Devotion reste arrêté jusqu'à ce
-  que le propriétaire l'ouvre par une commande sur le serveur.
-- L'ancienne copie en clair est écrasée puis supprimée, après
-  vérification et accord du propriétaire.
-- La procédure d'ouverture est écrite dans la doc d'installation.
-
-**Fini quand** — Le volume du conteneur est chiffré (visible sur
-l'hôte) ; Devotion répond normalement après le déplacement ; fermer
-puis rouvrir le volume par la commande remet Devotion en route ;
-l'ancien volume n'existe plus ; le swap est chiffré.
-
-**Risques**
-- ⚠️ Après chaque coupure de courant, Devotion reste indisponible
-  jusqu'à l'ouverture.
-- ⚠️ Phrase secrète perdue = volume perdu ; il ne reste que les
-  sauvegardes chiffrées, qui ont leur propre phrase.
-- ⚠️ Ne protège pas d'un serveur piraté pendant qu'il tourne.
-- ⚠️ Des blocs libérés auparavant par le conteneur peuvent rester
-  lisibles sur le disque ; le dossier partagé du grand disque (ancienne
-  copie du dépôt d'août et son ancien fichier de secrets de dev) reste
-  en clair.
-
-**Décisions**
-- 1er oct. 2026 — Volume chiffré sur le disque système, celui
-  d'aujourd'hui : la base garde sa vitesse et Docker son système de
-  fichiers. Écarté : un espace chiffré sur le grand disque de stockage.
-  Ouverture par phrase secrète tapée, pas de clé sur USB.
-
-**Origine** — Demande du propriétaire, 1er octobre 2026, après la
-mesure du disque.
 
 ### `platform/translate-the-interface` · done (hors deux tests instables)
 
