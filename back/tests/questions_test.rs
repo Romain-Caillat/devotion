@@ -536,6 +536,7 @@ async fn a_protected_value_reaches_the_model_as_its_preview_only() {
             bank,
             column,
             Some(ProtectionLevel::Secret),
+            None,
         )
         .await
         .unwrap();
