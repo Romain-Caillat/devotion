@@ -261,6 +261,41 @@ bytes. Three rules follow, each silent when broken:
 - A cell turning protected erases its clear values from history in the
   same transaction; raising a column erases the trash's too. Backups keep
   them until they expire.
+- **The key-copy journal carries no key material.** `key_copies_added`,
+  `key_copy_removed`, `recovery_card_replaced` hold which passkey, level
+  and version only (`key_service::added_details`); never a salt, IV,
+  ciphertext, KDF or key id. Same for `column_protection_lowered`
+  (column, from, to, confirming passkey): never a value.
+- **"YubiKey only" is the browser's word, not a proof.** A YubiKey copy,
+  and lowering a YubiKey column, are refused when the signer's
+  registration reported a platform authenticator, `internal`/`hybrid`
+  transports or the BE flag (`Connection::not_a_security_key`); a passkey
+  with nothing recorded (before migration 044) passes. It stops an
+  honest mistake (a phone by QR code answers `cross-platform`), not a
+  hostile client. Every registration path must store the connection
+  (`Connection::reported`): one that does not makes the check pass in
+  silence.
+- **Lowering a column takes more than raising it.** To ordinary, or
+  YubiKey to Secret: owner of the database, a fresh step-up for
+  `LowerProtection`, decided under the collection lock
+  (`collection_service::lowers`), journaled. Raising stays at write.
+- **Protecting an attached file erases the readable copy, so it is
+  narrow** (`file_protection_service`): owner of the page only (keys are
+  per person: an editor would lock the owner out for good); the erasure
+  rewrites only trash, revisions and stored live documents of blocks the
+  caller owns, and captures that are theirs or filed into the page
+  (`FILE_KEPT_ELSEWHERE`), since the caller writes the body that cites
+  the file; every open room is saved before the check and before the
+  transaction; a failure after the live swap puts the replaced node back
+  (`undo_live_swaps`). Only media nodes become the protected node; a
+  link is unwrapped. The client downloads the readable file `no-store`.
+- Erasing a capture erases only the examples made from it
+  (`document_examples.capture_id`, migration 046); a row with no
+  capture id falls back to the old person-and-summary match.
+- **"Make ordinary" never goes through the offline queue**: queued, the
+  decrypted value would wait in the vault and, refused at replay, be kept
+  there as a version to recover. Offline or with a write pending on the
+  entry, it is refused before the gesture.
 
 ### Language models: one engine, sealed keys, redacted prompts
 
@@ -766,11 +801,11 @@ Cross-cutting work consciously postponed, with the reason. These are
   (devices, users, permissions, share tokens, app passwords) are still
   unbounded.
 - **Encryption levels** — key management, the server data model, the
-  protection, unlock and copy screens, and the set-up and recovery
-  screens (Settings, "Data protection") are built (see "Protected
-  values" above). The per-block `encryption_tier` column
-  predates the decision, is read by nothing, and is still to be removed
-  (`access/enforce-encryption-tiers`).
+  protection, unlock, copy, make-ordinary and set-up screens are built
+  (see "Protected values" above); the per-block `encryption_tier` column
+  is gone (migration 045). Still deferred: the Secret key behind each
+  device's own biometrics (Secure Enclave, Keystore) and handing it to a
+  new device, which need native code (`access/enforce-encryption-tiers`).
 - **Accessibility auditing** — no axe-core in the suite. Adding the
   dependency and retrofitting the existing test files is
   cross-cutting work.

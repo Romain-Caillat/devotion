@@ -218,10 +218,11 @@ d'une base de tâches commune, sans rien dupliquer : les fiches restent
 - ⚠️ Renommer ou supprimer une colonne n'existe pas encore ; le jour où
   ça arrive, il faudra mettre à jour les vues liées en même temps que
   les vues de la base, sinon leurs filtres visent une colonne disparue.
-- ⚠️ Niveaux de chiffrement : une vue liée prend le plus haut des deux
-  niveaux (page, base). Une base zéro-connaissance ne pourra pas être
-  filtrée côté serveur ; à revoir avec `access/enforce-encryption-tiers`
-  (le modèle à quatre niveaux).
+- Niveaux de chiffrement : la protection porte sur des champs et des
+  fichiers, pas sur des pages ni des bases ; une vue liée n'a donc pas
+  de niveau à elle (l'ancien niveau par bloc a été retiré le 1er octobre
+  2026). Une valeur protégée s'y filtre sur son indice, comme dans la
+  base (DÉDUIT).
 
 **Origine** — Revue produit du 10 septembre 2026 · dépend de
 `databases/nest-in-pages` et `databases/manage-named-views` (livrés)
@@ -278,8 +279,8 @@ Same config shape as a `collection-view` (`ViewConfig` +
 `list_page_tree` / trash `type IN (...)` lists (it travels with its
 page). Not in the semantic-index triggers (they fire on
 `page`/`collection` only): no index rows, entry-write lock order
-untouched. `encryption_tier` = `max(page tier, source tier)` at
-creation.
+untouched. (The per-block `encryption_tier` it once copied at creation
+was dropped by migration 045.)
 
 **Migration.** No CHECK on `blocks.type` (`001_create_blocks.sql`), so
 the new type needs no DDL. Migration `035_linked_views.sql` (034 is taken by household
@@ -862,28 +863,83 @@ champ. 🔴 NON MESURÉ : tout geste réel de passkey (activation,
 déverrouillage, affichage d'un champ masqué, carte, YubiKey de
 secours) — l'automate du navigateur ne sait pas produire le PRF.
 
-**Reste** — Rendre ordinaire une valeur protégée (il faut la
-déchiffrer puis la réécrire). Protéger un fichier déjà joint en clair
-(il faut le renvoyer chiffré et effacer l'ancien). Le lien « Ouvrir dans
-l'application » n'ouvre rien : l'application n'a pas encore d'adresse à
-elle, il explique seulement. Un lien vers « Autoriser une clé d'accès »
-depuis le déverrouillage quand aucune clé de l'appareil n'ouvre les
-champs. La copie de la clé Secret derrière la biométrie propre
-à chaque appareil (Secure Enclave, Keystore) et sa transmission à un
+✅ Livré le 2026-10-01 : la suite des écrans et du serveur, puis une
+revue de sécurité, corrigée le même jour.
+- **Rendre ordinaire** : sur un champ protégé, « Rendre ordinaire… »
+  prévient que la valeur redevient lisible par le serveur, la recherche
+  et l'assistant, la déchiffre sur l'appareil et la réécrit lisible. Dans
+  une colonne protégée, le même geste rend toute la colonne ordinaire,
+  avec un compteur ; une valeur qui ne s'ouvre pas arrête tout avant le
+  moindre changement. Sans réseau, c'est refusé avant tout geste : la
+  valeur déchiffrée n'attend jamais sur l'appareil.
+- **Baisser la protection d'une colonne** (vers Ordinaire, ou de YubiKey
+  à Secret) n'est permis qu'au propriétaire de la base, avec un geste de
+  passkey de plus (celui de la YubiKey pour une colonne YubiKey), et
+  laisse une ligne au journal. Une session volée ou un membre du foyer
+  qui peut seulement modifier ne le peut plus. Relever une colonne reste
+  permis à qui peut la modifier.
+- **Protéger un fichier déjà joint en clair** : « Protéger ce fichier… »
+  dans le menu d'un bloc fichier ou image. Le fichier est chiffré sur
+  l'appareil et renvoyé à sa place, puis sa copie lisible est effacée
+  partout : le fichier, l'historique, la corbeille, le document lu et
+  l'exemple appris de ce document-là seulement. Seul le propriétaire de
+  la page peut le faire : chiffré avec les clés de quelqu'un d'autre, le
+  fichier lui serait perdu. Rien n'est effacé dans la corbeille,
+  l'historique ou les documents d'une autre personne, et un fichier joint
+  ailleurs est refusé avant tout geste. Si l'opération échoue en route,
+  la page montre de nouveau le fichier lisible et l'action se relance.
+  Un lien vers ce fichier dans le texte garde ses mots. Le fichier
+  téléchargé pour être chiffré ne reste pas dans le cache de l'appareil.
+- **Ouvrir dans l'application** : depuis un champ YubiKey dans le
+  navigateur, le lien ouvre la même page dans l'application installée,
+  qui ne fait qu'y naviguer : rien n'est affiché, déverrouillé ni écrit.
+  Sous Windows et Linux, le lien rejoint la fenêtre déjà ouverte au lieu
+  de lancer une seconde copie de l'application.
+- **Aucune clé de l'appareil n'ouvre les champs** : le déverrouillage
+  propose alors « Autoriser une clé d'accès », qui ouvre directement le
+  bon formulaire des Réglages.
+- **Journal** : chaque copie de clé ajoutée ou retirée (quelle passkey,
+  quel niveau, la passkey qui a confirmé ; jamais la copie elle-même),
+  et chaque colonne dont la protection baisse.
+- **La clé YubiKey ne se range que dans une YubiKey, vérifié par le
+  serveur** : il garde, à l'inscription, comment chaque passkey est
+  jointe, et refuse d'y ranger la clé YubiKey si elle a été inscrite
+  comme Face ID, Touch ID, un téléphone par QR code ou une passkey
+  synchronisée. Une YubiKey de secours remplacée par erreur par un
+  téléphone le dit, avec la marche à suivre. ⚠️ Ce contrôle repose sur
+  ce que le navigateur déclare : il arrête une erreur de bonne foi, pas
+  un appareil malveillant.
+- L'ancien niveau de chiffrement par bloc, lu par personne, est retiré.
+- Tests verts : 1 328 côté serveur, 1 314 côté interface, avec des
+  gestes de passkey simulés et le vrai chiffrement.
+
+**Reste** — La copie de la clé Secret derrière la biométrie propre à
+chaque appareil (Secure Enclave, Keystore) et sa transmission à un
 nouvel appareil lors de son autorisation, qui demandent du code natif.
-Le journal d'audit des copies ajoutées et retirées. Garder à
-l'inscription le mode de connexion de chaque passkey, pour que le
-serveur vérifie lui-même que la clé YubiKey n'est rangée que dans une
-YubiKey : aujourd'hui l'appareil refuse Face ID ou Touch ID, mais un
-téléphone utilisé par QR code passerait (🔴 NON MESURÉ). Retirer l'ancienne
-colonne de niveau par bloc, lue par personne. 🔴 NON MESURÉ : le PRF
-dans un vrai navigateur, dans la fenêtre de l'application Mac et avec
-une vraie YubiKey (le faux authentificateur des tests n'a pas de PRF) ;
-le serveur accepte, d'après son code, la réponse d'une passkey qui porte
-le PRF, sans que ce soit exercé ; les écrans n'ont été essayés qu'en
-tests automatiques, jamais avec une vraie passkey ; la copie juste
-après la demande de passkey dans Safari (le navigateur peut la refuser,
-un message invite alors à recliquer).
+La lecture d'une YubiKey sur iPhone (étape 6). Un membre du foyer qui
+peut modifier une fiche peut encore y protéger une valeur, ou relever
+une colonne, avec ses propres clés : le propriétaire ne peut plus la
+lire (même cause que pour les fichiers, corrigée pour eux seulement).
+Un aperçu d'image ou de PDF affiché avant la protection peut rester
+dans le cache de l'appareil. Aucune liste des modèles de gestionnaires
+de mots de passe synchronisés : l'indication « synchronisable » couvre
+ce cas, le modèle est seulement gardé.
+🔴 NON MESURÉ, tous les essais réels : aucun geste réel de passkey, de
+PRF ou de YubiKey (les tests simulent le geste) ; le PRF dans un vrai
+navigateur, dans la fenêtre de l'application Mac et avec une vraie
+YubiKey ; ce que chaque navigateur déclare d'une passkey à
+l'inscription (attachement, transports, modèle, « synchronisable »)
+pour une YubiKey, Face ID, Touch ID et un téléphone par QR code ; la
+copie juste après la demande de passkey dans Safari.
+🔴 NON MESURÉ : les fenêtres « Rendre ordinaire » et « Protéger ce
+fichier » et le lien « Autoriser une clé d'accès », jamais vus dans un
+vrai navigateur ni dans l'application Mac ; l'ouverture réelle de
+l'application Mac par le lien (il faut l'application installée) ;
+iPhone et Android, réglés mais ni construits ni essayés ; Windows et
+Linux, la fenêtre unique jamais lancée.
+DÉDUIT, non exécuté : l'installation et le lien de récupération gardent
+le mode de connexion de la passkey, par le même chemin que l'ajout
+d'une clé, qui est testé.
 
 Écarts assumés par rapport à la tâche : la carte papier n'emballe pas la
 clé YubiKey (décision du 27 septembre), et chaque valeur est chiffrée
