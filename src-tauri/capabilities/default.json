@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window: core defaults plus the local vault and session-token commands, nothing else",
+  "description": "The main window: core defaults plus the local vault, session-token and app-link commands, nothing else",
   "windows": [
     "main"
   ],
@@ -17,6 +17,7 @@
     "allow-vault-forget",
     "allow-vault-usage",
     "allow-session-token-get",
-    "allow-session-token-set"
+    "allow-session-token-set",
+    "allow-app-link-take"
   ]
 }

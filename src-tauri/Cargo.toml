@@ -16,6 +16,10 @@ tauri-build = { version = "2" }
 log = "0.4"
 tauri = { version = "2" }
 tauri-plugin-log = "2"
+# access/enforce-encryption-tiers — the app's own `devotion://` address.
+tauri-plugin-deep-link = "~2.4"
+# `generate_context!` embeds the plugins' config as JSON values.
+serde_json = "1"
 # platform/work-offline — the local vault. rusqlite 0.32 shares
 # libsqlite3-sys 0.30 with sqlx-sqlite in the workspace (one `sqlite3`
 # link only); bundled, so mobile builds need no system SQLite.

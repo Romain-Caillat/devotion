@@ -7,6 +7,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use tauri::State;
 
+use crate::app_link::AppLinkInbox;
 use crate::vault::VaultStore;
 
 type Res<T> = Result<T, String>;
@@ -98,4 +99,11 @@ pub async fn session_token_get(vault: State<'_, VaultStore>) -> Res<Option<Strin
 #[tauri::command]
 pub async fn session_token_set(vault: State<'_, VaultStore>, token: Option<String>) -> Res<()> {
     vault.set_refresh_token(token.as_deref())
+}
+
+/// access/enforce-encryption-tiers — the page a `devotion://` link asked
+/// for (already validated, see `app_link.rs`), handed out once.
+#[tauri::command]
+pub async fn app_link_take(inbox: State<'_, AppLinkInbox>) -> Res<Option<String>> {
+    Ok(inbox.take())
 }
