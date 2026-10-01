@@ -2464,3 +2464,45 @@ mod tests {
         assert_eq!(order, "ORDER BY sort_order ASC, created_at ASC");
     }
 }
+
+/// access/enforce-encryption-tiers — every block, alive or trashed,
+/// whose properties hold `needle` somewhere in their text. A coarse
+/// pre-filter: callers re-check what they find in the JSON itself.
+pub async fn mentioning(pool: &PgPool, needle: &str) -> Result<Vec<BlockRow>, AppError> {
+    Ok(sqlx::query_as::<_, BlockRow>(
+        "SELECT * FROM blocks WHERE strpos(properties::text, $1) > 0 ORDER BY id",
+    )
+    .bind(needle)
+    .fetch_all(pool)
+    .await?)
+}
+
+/// `mentioning`, locking the rows found (in id order) for the rest of
+/// the transaction.
+pub async fn mentioning_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    needle: &str,
+) -> Result<Vec<BlockRow>, AppError> {
+    Ok(sqlx::query_as::<_, BlockRow>(
+        "SELECT * FROM blocks WHERE strpos(properties::text, $1) > 0 ORDER BY id FOR UPDATE",
+    )
+    .bind(needle)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
+/// Replace a locked block's whole properties, whatever its liveness.
+/// Only for a read-modify-write of the row read under that lock (every
+/// key not rewritten is carried over by the caller).
+pub async fn replace_properties_any_state_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+    properties: &serde_json::Value,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE blocks SET properties = $2, version = version + 1 WHERE id = $1")
+        .bind(id)
+        .bind(properties)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}

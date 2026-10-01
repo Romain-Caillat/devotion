@@ -282,6 +282,39 @@ impl LiveDocs {
         blocks::get_block(pool, page_id).await
     }
 
+    /// access/enforce-encryption-tiers — change a page's body, alive or
+    /// trashed, and keep nothing of what the change removed in its stored
+    /// document. `rewrite` gets the body as the document holds it and
+    /// returns the new one (`None`: nothing to change). The change goes
+    /// through the room like any server write (merged against that body,
+    /// so typing in between is kept, and broadcast to open editors); then
+    /// the stored updates are replaced by the document's own state, from
+    /// which yrs has dropped deleted content: the appended rows would
+    /// otherwise keep the old text for good. False for a page never
+    /// edited live (its stored body is all there is; the caller writes it).
+    pub async fn rewrite_and_compact(
+        &self,
+        pool: &PgPool,
+        page_id: Uuid,
+        author: Uuid,
+        rewrite: impl Fn(&[Json]) -> Option<Vec<Json>>,
+    ) -> Result<bool, AppError> {
+        let mut tx = pool.begin().await?;
+        let live = live_docs::has_any_in_tx(&mut tx, page_id).await?;
+        tx.rollback().await?;
+        if !live {
+            return Ok(false);
+        }
+        let room = self.join(pool, page_id).await?;
+        let body = room.body();
+        if let Some(nodes) = rewrite(&body) {
+            room.patch_body(author, Some(&body), &nodes);
+        }
+        let compacted = room.compact().await;
+        self.leave(page_id).await;
+        compacted.map(|()| true)
+    }
+
     /// Merge a Yjs update into the page's document and save it before
     /// returning: what a client typed offline, or everything it holds
     /// when it needs its edits stored now. Idempotent: an update the
@@ -700,6 +733,39 @@ impl Room {
             history_service::record_by_in_tx(&mut tx, &before, &after.properties, authors).await?;
         }
         tx.commit().await?;
+        Ok(())
+    }
+
+    /// Store what is pending, then replace the page's stored updates by
+    /// the document's state alone (what `persist` does past
+    /// `compact_after`, on demand). The state of a garbage-collected
+    /// document holds no deleted content.
+    async fn compact(&self) -> Result<(), AppError> {
+        let _saving = self.save_lock.lock().await;
+        self.save_locked().await?;
+        if self.is_closed() {
+            return Ok(());
+        }
+        let (full, now) = {
+            let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let txn = state.doc().transact();
+            (
+                txn.encode_state_as_update_v1(&StateVector::default()),
+                txn.state_vector(),
+            )
+        };
+        let mut tx = self.pool.begin().await?;
+        if live_docs::lock_row_in_tx(&mut tx, self.page_id)
+            .await?
+            .is_none()
+        {
+            return Ok(());
+        }
+        live_docs::replace_all_in_tx(&mut tx, self.page_id, &full).await?;
+        tx.commit().await?;
+        // Anything that came in meanwhile is in `full`; its pending entry
+        // still derives the body at the next save.
+        *self.saved.lock().unwrap_or_else(PoisonError::into_inner) = now;
         Ok(())
     }
 

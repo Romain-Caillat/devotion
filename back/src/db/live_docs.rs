@@ -112,3 +112,15 @@ pub async fn set_content_in_tx(
     .await?;
     Ok(row)
 }
+
+/// access/enforce-encryption-tiers — the pages whose stored updates
+/// hold `needle` as raw bytes (Yjs stores strings as UTF-8).
+pub async fn pages_mentioning(pool: &sqlx::PgPool, needle: &[u8]) -> Result<Vec<Uuid>, AppError> {
+    let rows: Vec<(Uuid,)> = sqlx::query_as(
+        "SELECT DISTINCT page_id FROM page_live_doc_updates WHERE position($1::bytea in data) > 0",
+    )
+    .bind(needle)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|(id,)| id).collect())
+}

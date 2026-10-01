@@ -118,7 +118,7 @@ pub async fn store_file(
     mime_type: &str,
     bytes: &[u8],
 ) -> Result<FileRow, AppError> {
-    store_file_with(pool, filename, mime_type, bytes, None).await
+    store_file_with(pool, filename, mime_type, bytes, None, None).await
 }
 
 /// access/enforce-encryption-tiers — an upload encrypted on the client:
@@ -126,11 +126,14 @@ pub async fn store_file(
 /// server cannot look inside, so there is no content sniffing; the real
 /// name and type are inside the ciphertext, and the stored ones are
 /// neutral (`protected.bin`, `application/octet-stream`, always served
-/// as a download).
+/// as a download). The uploader is recorded: protecting a file already
+/// attached takes only an upload of the caller's own
+/// (`file_protection_service`).
 pub async fn store_encrypted_file(
     pool: &PgPool,
     bytes: &[u8],
     encryption: &serde_json::Value,
+    uploaded_by: Uuid,
 ) -> Result<FileRow, AppError> {
     let header = crate::services::protected_value::validate_file_header(encryption)
         .map_err(AppError::ValidationError)?;
@@ -140,6 +143,7 @@ pub async fn store_encrypted_file(
         PROTECTED_MIME,
         bytes,
         Some(&header),
+        Some(uploaded_by),
     )
     .await
 }
@@ -156,6 +160,7 @@ async fn store_file_with(
     mime_type: &str,
     bytes: &[u8],
     encryption: Option<&serde_json::Value>,
+    uploaded_by: Option<Uuid>,
 ) -> Result<FileRow, AppError> {
     // Validate filename — no path traversal, reasonable length
     if filename.is_empty() || filename.len() > 255 {
@@ -248,8 +253,19 @@ async fn store_file_with(
         bytes.len() as i64,
         &storage_filename,
         encryption,
+        uploaded_by,
     )
     .await
+}
+
+/// Remove an upload's bytes from disk (after its row was deleted). A
+/// file already gone is fine.
+pub async fn remove_stored_bytes(storage_path: &str) -> Result<(), AppError> {
+    match fs::remove_file(storage_root().join(storage_path)).await {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(AppError::internal("Failed to remove stored file", e)),
+    }
 }
 
 /// Load file bytes from disk given a FileRow.

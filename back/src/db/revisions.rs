@@ -281,3 +281,35 @@ pub async fn delete_superseded_before(
     .await?;
     Ok(result.rows_affected())
 }
+
+/// access/enforce-encryption-tiers — `(id, properties)` of every
+/// revision, of any block, whose state holds `needle` somewhere in its
+/// text, locked for the rest of the transaction. A coarse pre-filter:
+/// callers re-check the JSON itself.
+pub async fn mentioning_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    needle: &str,
+) -> Result<Vec<(Uuid, serde_json::Value)>, AppError> {
+    Ok(sqlx::query_as(
+        "SELECT id, properties FROM block_revisions WHERE strpos(properties::text, $1) > 0 \
+         ORDER BY id FOR UPDATE",
+    )
+    .bind(needle)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
+/// Rewrite a revision's state in place, keeping its authors and dates:
+/// the version stays the one it was, minus what is erased from it.
+pub async fn rewrite_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    properties: &serde_json::Value,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE block_revisions SET properties = $2 WHERE id = $1")
+        .bind(id)
+        .bind(properties)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}

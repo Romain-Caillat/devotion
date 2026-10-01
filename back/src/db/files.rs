@@ -1,5 +1,5 @@
 use crate::error::AppError;
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
@@ -26,11 +26,12 @@ pub async fn create_file(
     size_bytes: i64,
     storage_path: &str,
     encryption: Option<&serde_json::Value>,
+    uploaded_by: Option<Uuid>,
 ) -> Result<FileRow, AppError> {
     let row = sqlx::query_as::<_, FileRow>(
         r#"
-        INSERT INTO files (filename, mime_type, size_bytes, storage_path, encryption)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO files (filename, mime_type, size_bytes, storage_path, encryption, uploaded_by)
+        VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING *
         "#,
     )
@@ -39,9 +40,48 @@ pub async fn create_file(
     .bind(size_bytes)
     .bind(storage_path)
     .bind(encryption)
+    .bind(uploaded_by)
     .fetch_one(pool)
     .await?;
     Ok(row)
+}
+
+/// The upload `id`, if it exists.
+pub async fn find_file(pool: &PgPool, id: Uuid) -> Result<Option<FileRow>, AppError> {
+    Ok(
+        sqlx::query_as::<_, FileRow>("SELECT * FROM files WHERE id = $1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?,
+    )
+}
+
+/// Lock the upload `id` for the rest of the transaction (`None` when
+/// it does not exist).
+pub async fn lock_file_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<Option<FileRow>, AppError> {
+    Ok(
+        sqlx::query_as::<_, FileRow>("SELECT * FROM files WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?,
+    )
+}
+
+/// Delete the upload's row (its bytes on disk are the caller's to
+/// remove, after the commit). Rows referencing it by foreign key go
+/// with it (`document_captures`).
+pub async fn delete_file_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM files WHERE id = $1")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 pub async fn get_file(pool: &PgPool, id: Uuid) -> Result<FileRow, AppError> {
