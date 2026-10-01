@@ -1233,6 +1233,38 @@ deux entrées et une erreur lisible.
 
 ### `capture/sync-mailboxes` · doing
 
+**✅ Livré le 2026-10-01** — Réglages › Mails : brancher une boîte
+(adresse, serveur deviné pour Gmail, iCloud, Fastmail et OVH, sinon
+saisi), tester la connexion, synchroniser, retirer ; chaque boîte montre
+son nombre de mails, l'heure de la dernière copie et, en cas d'échec, une
+raison lisible qui ne contient jamais le mot de passe. Un écran Mails :
+réception et envoyés, par boîte ou toutes ensemble, chaque mail ouvert en
+texte seul — ni mise en page HTML ni image distante qui pisterait
+l'ouverture — pièces jointes réduites au nom, à la taille et au type.
+Lecture seule stricte : rien n'est envoyé, supprimé, déplacé ni marqué lu
+dans la vraie boîte. Première copie des douze derniers mois (réception et
+envoyés), puis les nouveaux messages toutes les quelques minutes et à la
+demande ; une copie coupée reprend là où elle s'est arrêtée, et tant
+qu'elle n'a pas fini l'écran continue de suivre. Chaque boîte n'est
+lisible que de la personne qui l'a branchée : ni le reste du foyer — le
+journal ne montre plus l'adresse des boîtes des autres — ni les appareils
+restreints, ni les liens invités. Le mot de passe d'application est scellé
+sur le serveur et ne se réaffiche jamais ; un serveur à adresse privée est
+refusé sauf réglage explicite. Robustesse : un serveur hostile ne peut
+plus faire tomber Devotion (une réponse trop imbriquée ou trop grosse est
+refusée), un seul mail illisible est sauté au lieu de figer toute la
+boîte, un gros mail affiche le vrai nom et la vraie taille de ses pièces
+jointes et signale quand sa fin a été coupée, et un mail à date d'envoi
+aberrante se range à sa date d'arrivée.
+
+**Reste** — Essai réel : le propriétaire branche sa boîte en tapant
+lui-même son mot de passe d'application, et ses mails récents apparaissent
+(🔴 NON MESURÉ) ; que le serveur de production joigne les serveurs mail en
+sortie sur le port 993 (🔴 NON MESURÉ) ; la première copie d'une grosse
+boîte arrive encore des plus anciens aux plus récents, et l'écran Mails ne
+recharge pas sa liste de lui-même juste après l'ajout — les deux restent à
+trancher.
+
 **Pourquoi** — Les mails portent une bonne part de la vie
 administrative (factures, rendez-vous, échanges). Les avoir dans
 Devotion, tenus à jour sans geste, prépare le jour où l'assistant

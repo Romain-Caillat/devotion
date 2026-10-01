@@ -28,7 +28,7 @@ events, readable by instance administrators only.
 | `device_registered` / `device_revoked` | the owner registers / revokes a device (name, kind, actions in `details`) | the user | the device id |
 | `device_paired` | a pairing code is used, or an approved request is collected (`via`: `link` / `approval`); a trusted device is a sign-in of its owner | `device` (restricted) or the owner (trusted) | the device id (restricted) |
 | `app_password_created` / `app_password_revoked` | a calendar app password is minted (name only) / revoked | the user | the app password id |
-| `mailbox_added` / `mailbox_removed` | a person connects a mailbox / removes it and its copied mails (`address` only, never the password; `docs/mailboxes.md`) | the user | the mailbox id |
+| `mailbox_added` / `mailbox_removed` | a person connects a mailbox / removes it and its copied mails (no details: the mailbox id names it, never the address or the password; `docs/mailboxes.md`) | the user | the mailbox id |
 
 Refresh-token rotations are not recorded (one every ten minutes per
 open tab). Device events are not recorded yet.

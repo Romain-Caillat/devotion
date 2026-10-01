@@ -46,6 +46,15 @@ LOGIN, LIST, EXAMINE, UID SEARCH, UID FETCH and LOGOUT, nothing else:
   fake mailbox of the tests records every command, and the tests assert
   that none of those (nor a body fetch without PEEK) was ever sent.
 
+A **read guard** (`services/mail/guard.rs`) sits under the session: as each
+server response arrives it bounds the structural nesting (depth 64) and the
+size (64 KB while only testing or opening a mailbox, 16 MB while copying),
+skipping quoted strings and literal octets. Past either it refuses the
+response. This stops a hostile server — a household member could point
+Devotion at one — from crashing the process with a few kilobytes of deeply
+nested parentheses (the structure parser recurses per `(` on a small stack)
+or exhausting its memory with a half-gigabyte response.
+
 ## What is copied
 
 - **First copy**: inbox and sent folder, the messages received in the
@@ -64,16 +73,27 @@ LOGIN, LIST, EXAMINE, UID SEARCH, UID FETCH and LOGOUT, nothing else:
   UTF-7).
 - **Bodies**: a message up to 256 KB is fetched whole; a larger one gives
   its header, its MIME structure and the first 256 KB of its text part
-  only. Attachments are never downloaded.
+  only. Attachments are never downloaded. A large message's attachment
+  names are decoded (encoded-words and RFC 2231 continuations) and their
+  sizes are the decoded sizes, so they read like a small message's; a
+  large text part read only in part is marked truncated.
+- **A message the reader cannot parse is skipped, not fatal**: if a
+  server returns a structure the parser rejects (a non-UTF-8 field, say),
+  that one message is stepped over — the folder mark moves past it and the
+  copy goes on — instead of the whole folder stalling behind it. The skip
+  is logged (mailbox, folder, UID; never content).
 - **Kept**: sender, recipients, cc, subject, date, Message-ID, a
   200-character snippet, the text (the `text/plain` part, else the HTML
   reduced to text; character sets decoded; 100 000 characters at most,
   `text_truncated` beyond), and for each attachment its name, size and
-  type. No HTML is stored for display.
+  type. No HTML is stored for display. A Date header that is out of range
+  is dropped, so the mail falls back to its arrival date.
 
 Order: newest first by arrival date (the Date header when it is no more
-than a day past the arrival), the UID in the microseconds so two mails
-of one second keep distinct paging keys (`next_before`).
+than a day past the arrival), the UID in the microseconds so two mails of
+one second keep distinct keys. The paging cursor (`next_before`) carries
+the last mail's sort instant **and** its id, so a page boundary that falls
+on two mails sharing the same instant keeps both instead of dropping one.
 
 ## Schedule
 
@@ -84,9 +104,12 @@ at least 2), three mailboxes at a time, one copy at a time per mailbox
 released when the server starts: it is a single process). A copy asked
 from the screen runs in its own task, so closing the page does not cut
 it between its claim and its outcome. A
-scheduled copy has 4 minutes, *Synchronise* 25 seconds; what is left
-resumes at the next tick. After a refused password the next attempt
-waits an hour (providers lock accounts that keep failing).
+scheduled copy has 4 minutes, *Synchronise* 25 seconds; a pass stores at
+least one batch, then stops if its budget is spent. A pass with work left
+leaves the mailbox **pending** (still to finish) and stamps no copy time —
+so the screen keeps watching instead of reading a partial pass as a
+finished copy — and resumes at the next tick. After a refused password the
+next attempt waits an hour (providers lock accounts that keep failing).
 
 ## Who sees what
 
@@ -101,8 +124,9 @@ database is shared, a mailbox never is.
 - Removing a mailbox deletes it, its folders' marks and every copied
   mail (cascade). The real mailbox is not touched. Removing a household
   member removes their mailboxes the same way.
-- The journal records `mailbox_added` / `mailbox_removed` (who, the
-  address; `docs/audit-log.md`).
+- The journal records `mailbox_added` / `mailbox_removed` (who, and which
+  mailbox by its id — never the address, so one member's mailbox never
+  surfaces to the owner through the journal; `docs/audit-log.md`).
 
 ## The password
 
