@@ -115,6 +115,7 @@
     "PAYLOAD_TOO_LARGE": "Too large to save at once: shorten the content or spread it over several pages.",
     "OFFLINE_PROTECTED_UNSEALED": "Offline, the protected field “{{column}}” is saved only sealed: unlock it with your passkey, or wait for the network.",
     "OFFLINE_NOT_READY": "This device’s storage is not ready yet: try again in a moment.",
+    "OFFLINE_MAKE_ORDINARY": "Making a value ordinary needs the server, so the decrypted value never waits on this device. Try again once online, when the changes waiting on this entry have been sent. Nothing changed.",
     "LLM_NOT_CONFIGURED": "No model is chosen for this. Choose one in Settings › Assistant.",
     "LLM_PROVIDER_ERROR": "The model answered with an error.",
     "LLM_AUTH_FAILED": "The provider refuses the access key.",

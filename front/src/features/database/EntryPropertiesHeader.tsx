@@ -3,7 +3,7 @@ import { Tag } from 'lucide-react'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
-import { getBlocksByIds, getPage } from '@/lib/api'
+import { ApiError, getBlocksByIds, getPage, updateEntryValues } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import {
   isComputedType,
@@ -13,7 +13,7 @@ import {
 } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { keepRefusedCell } from '@/lib/offline/kept'
-import { saveEntryValues } from '@/features/offline/writes'
+import { saveEntryValues, writesQueued } from '@/features/offline/writes'
 import { databaseErrorText } from './errorText'
 import { semanticTagLabel } from './labels'
 import { CellRenderer } from './cells'
@@ -108,11 +108,22 @@ export function EntryPropertiesHeader({
     }
   }
 
-  // access/enforce-encryption-tiers — a value made ordinary again. A
-  // refusal goes back to the dialog (the value stays protected); it is
-  // never kept on this device, where it would sit decrypted.
+  // access/enforce-encryption-tiers — a value made ordinary again goes
+  // straight to the server, never through the offline queue: queued, the
+  // decrypted value would wait on this device, and a refusal at replay
+  // (the column protected meanwhile) would keep it there as a version to
+  // recover. Without the server, or with a write still queued on this
+  // entry (a direct call would overtake it), it is refused before the
+  // passkey gesture. A refusal goes back to the dialog: the value stays
+  // protected.
+  const assertMakeOrdinaryWritable = () => {
+    if (writesQueued([entry.id, entry.parentId])) {
+      throw new ApiError('making a value ordinary needs the server', 'OFFLINE_MAKE_ORDINARY')
+    }
+  }
   const handleMadeOrdinary = async (propertyName: string, clear: unknown) => {
-    const updated = await saveEntryValues(entry, { [propertyName]: clear }, { collection: parent })
+    assertMakeOrdinaryWritable()
+    const updated = await updateEntryValues(entry.id, { [propertyName]: clear })
     onEntryUpdated(updated)
     toast.success(i18n.t('protection:ordinary.done', { name: propertyName }))
   }
@@ -200,6 +211,7 @@ export function EntryPropertiesHeader({
               resolvedRelationTarget={resolvedTarget}
               onCommit={(v) => void handleCellCommit(property.name, v)}
               onMadeOrdinary={(v) => handleMadeOrdinary(property.name, v)}
+              assertMakeOrdinaryWritable={assertMakeOrdinaryWritable}
               onColumnMadeOrdinary={({ collection, entries }) => {
                 if (collection) onParentUpdated?.(collection)
                 const mine = entries.find((e) => e.id === entry.id)
@@ -223,6 +235,8 @@ interface PropertyRowProps {
   onCommit: (next: unknown) => void
   /** A protected value written back readable ("Rendre ordinaire…"). */
   onMadeOrdinary: (clear: unknown) => Promise<void>
+  /** Throws when it cannot be written to the server now. */
+  assertMakeOrdinaryWritable: () => void
   /** Its whole protected column made ordinary. */
   onColumnMadeOrdinary: (result: { collection: Block | null; entries: Block[] }) => void
 }
@@ -235,6 +249,7 @@ function PropertyRow({
   resolvedRelationTarget,
   onCommit,
   onMadeOrdinary,
+  assertMakeOrdinaryWritable,
   onColumnMadeOrdinary,
 }: PropertyRowProps) {
   const { t } = useTranslation(['database', 'common', 'protection'])
@@ -295,6 +310,7 @@ function PropertyRow({
               : undefined
           }
           onClear={onMadeOrdinary}
+          assertWritable={assertMakeOrdinaryWritable}
           onColumnDone={onColumnMadeOrdinary}
         />
       )}

@@ -32,6 +32,9 @@ export interface MakeOrdinaryDialogProps {
   /** The whole column: the collection as lowered, and the entries
    *  written back. */
   onColumnDone?: (result: { collection: Block | null; entries: Block[] }) => void
+  /** Throws when the result cannot reach the server now (offline): run
+   *  before any gesture, so nothing is decrypted for nothing. */
+  assertWritable?: () => void
 }
 
 /**
@@ -41,7 +44,15 @@ export interface MakeOrdinaryDialogProps {
  * and the assistant read it again. In a protected column the same
  * gesture makes the whole column ordinary.
  */
-export function MakeOrdinaryDialog({ open, onOpenChange, envelope, column, onClear, onColumnDone }: MakeOrdinaryDialogProps) {
+export function MakeOrdinaryDialog({
+  open,
+  onOpenChange,
+  envelope,
+  column,
+  onClear,
+  onColumnDone,
+  assertWritable,
+}: MakeOrdinaryDialogProps) {
   const { t } = useTranslation(['protection', 'common'])
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
@@ -66,6 +77,7 @@ export function MakeOrdinaryDialog({ open, onOpenChange, envelope, column, onCle
     setError(null)
     setFailure(null)
     try {
+      assertWritable?.()
       if (column) {
         const result = await makeColumnOrdinary(
           column.collectionId,

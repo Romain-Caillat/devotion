@@ -560,8 +560,11 @@ Stored in the entry's `properties.values.<column>`:
   the whole column goes: every level used is opened (one gesture each),
   every value decrypted first (one that does not open changes nothing),
   the column lowered, then each value written back readable. Stopped
-  midway, the remaining values stay protected one by one. A refused save
-  is never kept on the device, where it would sit decrypted.
+  midway, the remaining values stay protected one by one. The decrypted
+  value goes straight to the server, never through the offline queue,
+  where it would wait on the device and, refused at replay, be kept there
+  as a version to recover: offline, or with a write still queued on that
+  entry, it is refused before the gesture (`OFFLINE_MAKE_ORDINARY`).
 - Protecting a file already attached ("Protéger ce fichier…" in the
   block menu, `fileProtection.ts::protectAttachedFile`): ask the server,
   open the level, download, encrypt, upload, swap; the editor changes its

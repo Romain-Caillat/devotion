@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   listCollectionEntries: vi.fn(),
   updateEntryValues: vi.fn(),
   setPropertyProtection: vi.fn(),
+  writesQueued: vi.fn(),
   calls: [] as string[],
   toast: { error: vi.fn(), success: vi.fn(), message: vi.fn() },
 }))
@@ -34,6 +35,10 @@ vi.mock('@/lib/api', async (orig) => ({
   getBlocksByIds: vi.fn().mockResolvedValue([]),
 }))
 vi.mock('@/lib/useBlockChangeSubscription', () => ({ useBlockChangeSubscription: vi.fn() }))
+vi.mock('@/features/offline/writes', async (orig) => ({
+  ...(await orig<typeof import('@/features/offline/writes')>()),
+  writesQueued: mocks.writesQueued,
+}))
 vi.mock('sonner', () => ({ toast: mocks.toast }))
 
 import { EntryPropertiesHeader } from '@/features/database/EntryPropertiesHeader'
@@ -80,6 +85,7 @@ beforeEach(() => {
     return block('db', { title: 'Accounts', schema: schema() }, 'collection')
   })
   Object.values(mocks.toast).forEach((f) => f.mockReset())
+  mocks.writesQueued.mockReset().mockReturnValue(false)
 })
 afterEach(() => {
   unlockSession.lockAll()
@@ -178,6 +184,25 @@ describe('"Make ordinary…" on a field', () => {
     await waitFor(() => expect(onParentUpdated).toHaveBeenCalled())
     expect(mocks.calls).toEqual(['unlock secret', 'column IBAN null', 'write e1 {"IBAN":"FR7630006000011234567890189"}'])
     expect(onEntryUpdated).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1' }))
+  })
+
+  it('offline, refuses before the gesture and never queues the decrypted value', async () => {
+    mocks.writesQueued.mockReturnValue(true)
+    const onEntryUpdated = vi.fn()
+    render(
+      <EntryPropertiesHeader
+        entry={block('e1', { title: 'Main account', values: { IBAN: await sealed('FR7630006000011234567890189') } })}
+        parent={block('db', { title: 'Accounts', schema: schema() }, 'collection')}
+        onEntryUpdated={onEntryUpdated}
+      />,
+    )
+    await openMenu()
+    fireEvent.click(await screen.findByRole('button', { name: 'Decrypt and make ordinary' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/needs the server/)
+    expect(mocks.unlockWithPasskey).not.toHaveBeenCalled()
+    expect(mocks.updateEntryValues).not.toHaveBeenCalled()
+    expect(onEntryUpdated).not.toHaveBeenCalled()
+    expect(mocks.toast.success).not.toHaveBeenCalled()
   })
 
   it('a YubiKey value stays closed in the browser', async () => {

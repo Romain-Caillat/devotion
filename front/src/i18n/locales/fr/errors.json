@@ -117,6 +117,7 @@
     "PAYLOAD_TOO_LARGE": "Trop volumineux pour être enregistré en une fois : raccourcissez le contenu ou répartissez-le sur plusieurs pages.",
     "OFFLINE_PROTECTED_UNSEALED": "Sans réseau, le champ protégé « {{column}} » ne s’enregistre que scellé : déverrouillez-le avec votre clé d’accès, ou attendez le réseau.",
     "OFFLINE_NOT_READY": "Le stockage de cet appareil n’est pas encore prêt : réessayez dans un instant.",
+    "OFFLINE_MAKE_ORDINARY": "Rendre une valeur ordinaire demande le serveur, pour que la valeur déchiffrée n'attende jamais sur cet appareil. Réessayez une fois en ligne, quand les modifications en attente sur cette fiche sont parties. Rien n'a changé.",
     "LLM_NOT_CONFIGURED": "Aucun modèle n'est choisi pour cet usage. Choisissez-en un dans Réglages › Assistant.",
     "LLM_PROVIDER_ERROR": "Le modèle a répondu par une erreur.",
     "LLM_AUTH_FAILED": "Le fournisseur refuse la clé d'accès.",
