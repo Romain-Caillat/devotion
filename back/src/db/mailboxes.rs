@@ -1,0 +1,473 @@
+//! capture/sync-mailboxes — `mailboxes`, `mailbox_folders` and `mails`
+//! SQL adapter.
+//!
+//! Pure SQL: address checks, IMAP and ownership rules live in
+//! `services::mail`. Every read a person makes takes their id, so
+//! another person's mailbox and an unknown one look the same. The
+//! sealed password is read only by `sync_target`, for the copy.
+
+use chrono::{DateTime, NaiveDate, Utc};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::error::AppError;
+
+fn db_err(context: &'static str) -> impl FnOnce(sqlx::Error) -> AppError {
+    move |e| AppError::InternalError(format!("{context}: {e}"))
+}
+
+/// A mailbox as its owner sees it. No password in here.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub(crate) struct MailboxRow {
+    pub id: Uuid,
+    pub address: String,
+    pub username: String,
+    pub host: String,
+    pub port: i32,
+    pub status: String,
+    pub message_count: i64,
+    pub last_synced_at: Option<DateTime<Utc>>,
+    pub last_error: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+const MAILBOX_COLUMNS: &str = "m.id, m.address, m.username, m.host, m.port, m.status,
+    (SELECT count(*) FROM mails x WHERE x.mailbox_id = m.id) AS message_count,
+    m.last_synced_at, m.last_error, m.created_at";
+
+pub(crate) struct NewMailbox<'a> {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub address: &'a str,
+    pub username: &'a str,
+    pub host: &'a str,
+    pub port: i32,
+    pub password_sealed: &'a str,
+}
+
+/// What a copy needs to connect.
+#[derive(Clone, sqlx::FromRow)]
+pub(crate) struct SyncTarget {
+    pub id: Uuid,
+    pub username: String,
+    pub host: String,
+    pub port: i32,
+    pub password_sealed: String,
+}
+
+// Not derived: even sealed, the password stays out of logs.
+impl std::fmt::Debug for SyncTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SyncTarget")
+            .field("id", &self.id)
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub(crate) struct FolderState {
+    pub remote_name: String,
+    pub uidvalidity: i64,
+    pub last_uid: i64,
+    pub copy_since: NaiveDate,
+}
+
+/// One copied message, ready to store.
+#[derive(Debug, Clone)]
+pub(crate) struct NewMail {
+    pub uid: i64,
+    pub message_id: Option<String>,
+    pub from_name: Option<String>,
+    pub from_address: Option<String>,
+    pub to: serde_json::Value,
+    pub cc: serde_json::Value,
+    pub subject: Option<String>,
+    pub sent_at: Option<DateTime<Utc>>,
+    pub sort_at: DateTime<Utc>,
+    pub snippet: String,
+    pub body_text: String,
+    pub text_truncated: bool,
+    pub attachments: serde_json::Value,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub(crate) struct MailRow {
+    pub id: Uuid,
+    pub mailbox_id: Uuid,
+    pub folder: String,
+    pub from_name: Option<String>,
+    pub from_address: Option<String>,
+    pub to_addrs: serde_json::Value,
+    pub cc_addrs: serde_json::Value,
+    pub subject: Option<String>,
+    pub sent_at: Option<DateTime<Utc>>,
+    pub sort_at: DateTime<Utc>,
+    pub snippet: String,
+    pub body_text: String,
+    pub text_truncated: bool,
+    pub attachments: serde_json::Value,
+}
+
+/// A listing reads everything but the text.
+const SUMMARY_COLUMNS: &str = "x.id, x.mailbox_id, x.folder, x.from_name, x.from_address,
+    x.to_addrs, x.cc_addrs, x.subject, x.sent_at, x.sort_at, x.snippet,
+    '' AS body_text, false AS text_truncated, x.attachments";
+
+const MAIL_COLUMNS: &str = "x.id, x.mailbox_id, x.folder, x.from_name, x.from_address,
+    x.to_addrs, x.cc_addrs, x.subject, x.sent_at, x.sort_at, x.snippet,
+    x.body_text, x.text_truncated, x.attachments";
+
+// ---------------------------------------------------------------- owner
+
+pub(crate) async fn count_for_user(pool: &PgPool, user_id: Uuid) -> Result<i64, AppError> {
+    sqlx::query_scalar("SELECT count(*) FROM mailboxes WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(pool)
+        .await
+        .map_err(db_err("count mailboxes"))
+}
+
+pub(crate) async fn address_taken(
+    pool: &PgPool,
+    user_id: Uuid,
+    address: &str,
+) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM mailboxes WHERE user_id = $1 AND lower(address) = lower($2))",
+    )
+    .bind(user_id)
+    .bind(address)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err("check mailbox address"))
+}
+
+/// `None` when the person already has this address (a concurrent add).
+pub(crate) async fn insert(
+    pool: &PgPool,
+    m: NewMailbox<'_>,
+) -> Result<Option<MailboxRow>, AppError> {
+    let inserted = sqlx::query(
+        "INSERT INTO mailboxes (id, user_id, address, username, host, port, password_sealed)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(m.id)
+    .bind(m.user_id)
+    .bind(m.address)
+    .bind(m.username)
+    .bind(m.host)
+    .bind(m.port)
+    .bind(m.password_sealed)
+    .execute(pool)
+    .await;
+    match inserted {
+        Ok(_) => get_for_user(pool, m.user_id, m.id).await,
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Ok(None),
+        Err(e) => Err(db_err("insert mailbox")(e)),
+    }
+}
+
+pub(crate) async fn list_for_user(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<MailboxRow>, AppError> {
+    sqlx::query_as::<_, MailboxRow>(&format!(
+        "SELECT {MAILBOX_COLUMNS} FROM mailboxes m WHERE m.user_id = $1
+         ORDER BY m.created_at, m.id"
+    ))
+    .bind(user_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err("list mailboxes"))
+}
+
+pub(crate) async fn get_for_user(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<Option<MailboxRow>, AppError> {
+    sqlx::query_as::<_, MailboxRow>(&format!(
+        "SELECT {MAILBOX_COLUMNS} FROM mailboxes m WHERE m.id = $1 AND m.user_id = $2"
+    ))
+    .bind(id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err("get mailbox"))
+}
+
+/// Delete a mailbox and, by cascade, its folders and mails. Returns its
+/// address when it was the person's.
+pub(crate) async fn delete_for_user(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<Option<String>, AppError> {
+    sqlx::query_scalar("DELETE FROM mailboxes WHERE id = $1 AND user_id = $2 RETURNING address")
+        .bind(id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(db_err("delete mailbox"))
+}
+
+// ----------------------------------------------------------------- copy
+
+/// The connection details, for the server only.
+pub(crate) async fn sync_target(pool: &PgPool, id: Uuid) -> Result<Option<SyncTarget>, AppError> {
+    sqlx::query_as::<_, SyncTarget>(
+        "SELECT id, username, host, port, password_sealed FROM mailboxes WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err("read mailbox connection"))
+}
+
+/// Take the mailbox for one copy: refused while another copy holds it,
+/// unless that claim is older than `lease_secs` (a copy that died).
+pub(crate) async fn claim(pool: &PgPool, id: Uuid, lease_secs: i64) -> Result<bool, AppError> {
+    let row: Option<(Uuid,)> = sqlx::query_as(
+        "UPDATE mailboxes
+         SET status = 'syncing', sync_started_at = now(), last_attempt_at = now()
+         WHERE id = $1
+           AND (status <> 'syncing' OR sync_started_at IS NULL
+                OR sync_started_at < now() - make_interval(secs => $2))
+         RETURNING id",
+    )
+    .bind(id)
+    .bind(lease_secs as f64)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err("claim mailbox"))?;
+    Ok(row.is_some())
+}
+
+/// The copy ended: `error` is `None` after a success.
+pub(crate) async fn finish(
+    pool: &PgPool,
+    id: Uuid,
+    error: Option<&str>,
+    next_sync_at: DateTime<Utc>,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE mailboxes
+         SET status = CASE WHEN $2::text IS NULL THEN 'ok' ELSE 'error' END,
+             last_error = $2,
+             last_synced_at = CASE WHEN $2::text IS NULL THEN now() ELSE last_synced_at END,
+             sync_started_at = NULL,
+             next_sync_at = $3
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(error)
+    .bind(next_sync_at)
+    .execute(pool)
+    .await
+    .map_err(db_err("finish mailbox copy"))?;
+    Ok(())
+}
+
+/// Mailboxes the scheduler should copy now, longest waiting first.
+pub(crate) async fn list_due(
+    pool: &PgPool,
+    lease_secs: i64,
+    limit: i64,
+) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT id FROM mailboxes
+         WHERE next_sync_at <= now()
+           AND (status <> 'syncing' OR sync_started_at IS NULL
+                OR sync_started_at < now() - make_interval(secs => $1))
+         ORDER BY next_sync_at, id
+         LIMIT $2",
+    )
+    .bind(lease_secs as f64)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err("list due mailboxes"))
+}
+
+pub(crate) async fn folder_state(
+    pool: &PgPool,
+    mailbox_id: Uuid,
+    folder: &str,
+) -> Result<Option<FolderState>, AppError> {
+    sqlx::query_as::<_, FolderState>(
+        "SELECT remote_name, uidvalidity, last_uid, copy_since FROM mailbox_folders
+         WHERE mailbox_id = $1 AND folder = $2",
+    )
+    .bind(mailbox_id)
+    .bind(folder)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err("read mailbox folder"))
+}
+
+/// Start a folder over: its mails go, its state restarts at UID 0. One
+/// transaction, so a reader never sees old and new UIDs mixed. `false`
+/// when the mailbox no longer exists.
+pub(crate) async fn reset_folder(
+    pool: &PgPool,
+    mailbox_id: Uuid,
+    folder: &str,
+    remote_name: &str,
+    uidvalidity: i64,
+    copy_since: NaiveDate,
+) -> Result<bool, AppError> {
+    let mut tx = pool.begin().await.map_err(db_err("begin folder reset"))?;
+    let exists: Option<(Uuid,)> =
+        sqlx::query_as("SELECT id FROM mailboxes WHERE id = $1 FOR UPDATE")
+            .bind(mailbox_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_err("lock mailbox"))?;
+    if exists.is_none() {
+        return Ok(false);
+    }
+    sqlx::query("DELETE FROM mails WHERE mailbox_id = $1 AND folder = $2")
+        .bind(mailbox_id)
+        .bind(folder)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err("clear folder mails"))?;
+    sqlx::query(
+        "INSERT INTO mailbox_folders (mailbox_id, folder, remote_name, uidvalidity, last_uid, copy_since)
+         VALUES ($1, $2, $3, $4, 0, $5)
+         ON CONFLICT (mailbox_id, folder) DO UPDATE
+         SET remote_name = EXCLUDED.remote_name, uidvalidity = EXCLUDED.uidvalidity,
+             last_uid = 0, copy_since = EXCLUDED.copy_since",
+    )
+    .bind(mailbox_id)
+    .bind(folder)
+    .bind(remote_name)
+    .bind(uidvalidity)
+    .bind(copy_since)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err("reset folder state"))?;
+    tx.commit().await.map_err(db_err("commit folder reset"))?;
+    Ok(true)
+}
+
+/// Store one batch and move the folder's mark to `last_uid`, in one
+/// transaction under the folder row's lock. `false` when the folder was
+/// reset or the mailbox removed meanwhile (nothing is stored then).
+pub(crate) async fn store_batch(
+    pool: &PgPool,
+    mailbox_id: Uuid,
+    folder: &str,
+    uidvalidity: i64,
+    mails: &[NewMail],
+    last_uid: i64,
+) -> Result<bool, AppError> {
+    let mut tx = pool.begin().await.map_err(db_err("begin mail batch"))?;
+    let locked: Option<(i64,)> = sqlx::query_as(
+        "SELECT last_uid FROM mailbox_folders
+         WHERE mailbox_id = $1 AND folder = $2 AND uidvalidity = $3 FOR UPDATE",
+    )
+    .bind(mailbox_id)
+    .bind(folder)
+    .bind(uidvalidity)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_err("lock mailbox folder"))?;
+    if locked.is_none() {
+        return Ok(false);
+    }
+    for m in mails {
+        sqlx::query(
+            "INSERT INTO mails (mailbox_id, folder, uidvalidity, uid, message_id, from_name,
+                 from_address, to_addrs, cc_addrs, subject, sent_at, sort_at, snippet, body_text,
+                 text_truncated, attachments)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+             ON CONFLICT (mailbox_id, folder, uidvalidity, uid) DO NOTHING",
+        )
+        .bind(mailbox_id)
+        .bind(folder)
+        .bind(uidvalidity)
+        .bind(m.uid)
+        .bind(&m.message_id)
+        .bind(&m.from_name)
+        .bind(&m.from_address)
+        .bind(&m.to)
+        .bind(&m.cc)
+        .bind(&m.subject)
+        .bind(m.sent_at)
+        .bind(m.sort_at)
+        .bind(&m.snippet)
+        .bind(&m.body_text)
+        .bind(m.text_truncated)
+        .bind(&m.attachments)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err("insert mail"))?;
+    }
+    sqlx::query(
+        "UPDATE mailbox_folders SET last_uid = GREATEST(last_uid, $3)
+         WHERE mailbox_id = $1 AND folder = $2",
+    )
+    .bind(mailbox_id)
+    .bind(folder)
+    .bind(last_uid)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err("advance mailbox folder"))?;
+    tx.commit().await.map_err(db_err("commit mail batch"))?;
+    Ok(true)
+}
+
+// ---------------------------------------------------------------- mails
+
+pub(crate) struct MailFilter {
+    pub mailbox_id: Option<Uuid>,
+    pub folder: Option<&'static str>,
+    pub before: Option<DateTime<Utc>>,
+    pub limit: i64,
+}
+
+/// The person's mails, newest first, without their text.
+pub(crate) async fn list_mails(
+    pool: &PgPool,
+    user_id: Uuid,
+    f: &MailFilter,
+) -> Result<Vec<MailRow>, AppError> {
+    sqlx::query_as::<_, MailRow>(&format!(
+        "SELECT {SUMMARY_COLUMNS} FROM mails x
+         JOIN mailboxes m ON m.id = x.mailbox_id
+         WHERE m.user_id = $1
+           AND ($2::uuid IS NULL OR x.mailbox_id = $2)
+           AND ($3::text IS NULL OR x.folder = $3)
+           AND ($4::timestamptz IS NULL OR x.sort_at < $4)
+         ORDER BY x.sort_at DESC, x.id DESC
+         LIMIT $5"
+    ))
+    .bind(user_id)
+    .bind(f.mailbox_id)
+    .bind(f.folder)
+    .bind(f.before)
+    .bind(f.limit)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err("list mails"))
+}
+
+pub(crate) async fn get_mail(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<Option<MailRow>, AppError> {
+    sqlx::query_as::<_, MailRow>(&format!(
+        "SELECT {MAIL_COLUMNS} FROM mails x
+         JOIN mailboxes m ON m.id = x.mailbox_id
+         WHERE x.id = $1 AND m.user_id = $2"
+    ))
+    .bind(id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err("get mail"))
+}
