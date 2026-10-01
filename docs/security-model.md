@@ -56,6 +56,12 @@ Protected by the perimeter, not by end-to-end encryption:
 
 No friction: nothing to unlock, and every feature works on it.
 
+Copied mails (`docs/mailboxes.md`) are ordinary data, read by the
+person who connected the mailbox only. The mailbox's app password, like
+a model provider's API key, is sealed on the server (AES-256-GCM under
+a key derived from `DEVOTION_TOKEN_HMAC_KEY`, one key per purpose),
+opened only to log in, and never shown, logged or journaled.
+
 ### Secret and YubiKey fields
 
 **Keys.** One 256-bit key per level and per user:
