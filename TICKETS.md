@@ -28,7 +28,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `access` | 4 | Connexion sans mot de passe, foyer, niveaux de chiffrement, menu du compte |
 | `global-query` | 0 | Terminé : chercher et voir à travers toutes les bases |
 | `calendar-server` | 2 | Devotion vu comme un serveur d'agenda et de contacts |
-| `capture` | 4 | Photo, voix, mail : la saisie sans saisie |
+| `capture` | 5 | Photo, voix, mail : la saisie sans saisie |
 | `intelligence` | 6 | Questions en langue naturelle et automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
 | `platform` | 8 | Installation (fin), hors-ligne, mobile (fin), menus, réglages, signalement |
@@ -1147,6 +1147,65 @@ arrive déjà par écrit.
 deux entrées et une erreur lisible.
 
 **Origine** — `epics.md` Story 7.5
+
+### `capture/sync-mailboxes` · todo
+
+**Pourquoi** — Les mails portent une bonne part de la vie
+administrative (factures, rendez-vous, échanges). Les avoir dans
+Devotion, tenus à jour sans geste, prépare le jour où l'assistant
+pourra les lire, les relier aux fiches et y répondre. Complète
+`capture/import-from-email` (une adresse de transfert, message par
+message) sans le remplacer.
+
+**Périmètre**
+- **Réglages › Mails**, pour chaque personne : ajouter une boîte
+  (adresse, serveur deviné pour Gmail, iCloud, Free, Fastmail et OVH,
+  sinon saisi), tester la connexion, retirer la boîte.
+- Connexion par **IMAP avec un mot de passe d'application**. Le mot de
+  passe est gardé chiffré sur le serveur, comme les clés des
+  fournisseurs d'IA, et ne se réaffiche jamais.
+- **Lecture seule** : rien n'est envoyé, supprimé, déplacé ni marqué lu
+  dans la vraie boîte.
+- Première copie : boîte de réception et messages envoyés des 12
+  derniers mois. Ensuite, seuls les nouveaux messages, toutes les
+  quelques minutes, et « Synchroniser » à la demande.
+- Chaque boîte n'est visible que de la personne qui l'a branchée : ni
+  le reste du foyer, ni les appareils restreints, ni les liens invités.
+- État par boîte : nombre de mails, heure de la dernière copie, erreur
+  lisible (« mot de passe refusé », « serveur injoignable ») qui ne
+  contient jamais le mot de passe.
+- Un serveur mail à une adresse privée est refusé, sauf réglage
+  explicite, comme pour les agendas externes.
+
+**Fini quand**
+- Contre une fausse boîte de test : ajout, première copie, arrivée d'un
+  nouveau message à la copie suivante, sans doublon ; un mauvais mot de
+  passe donne une erreur lisible sans le mot de passe ; le retrait
+  efface la boîte et ses mails.
+- Une autre personne du foyer ne voit ni la boîte ni ses mails.
+- Essai réel : le propriétaire branche sa boîte en tapant lui-même son
+  mot de passe d'application, et ses mails récents apparaissent.
+
+**Hors périmètre** — Envoyer, répondre, supprimer ou déplacer ;
+l'accès de l'assistant aux mails (ticket suivant) ; faire passer les
+pièces jointes par la lecture de documents ; les boîtes Microsoft
+(Outlook.com, Microsoft 365), qui demandent la connexion Microsoft et
+non un mot de passe d'application (🔴 NON MESURÉ).
+
+**Risques**
+- ⚠️ Les mails sont des données ordinaires : lisibles par le serveur,
+  protégés par NetBird, les passkeys et le chiffrement du disque.
+  Quand l'assistant les lira avec un modèle distant, des extraits
+  partiront chez ce fournisseur.
+- 🔴 NON MESURÉ : que le serveur de production joigne les serveurs
+  mail (port 993 sortant).
+
+**Décisions**
+- 1er oct. 2026 — Les mails sont rangés à part, comme les agendas
+  externes, et non comme une base ordinaire : une base se partage, une
+  boîte mail jamais. L'assistant aura un accès dédié.
+
+**Origine** — Demande du propriétaire, 1er octobre 2026.
 
 ---
 
