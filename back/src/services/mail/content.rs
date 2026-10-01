@@ -10,8 +10,12 @@
 //!   them: one such mail would otherwise block its folder for good) and
 //!   capped in length.
 
+use std::sync::LazyLock;
+
 use chrono::{DateTime, TimeZone, Utc};
-use mail_parser::{Address, MessageParser, MimeHeaders};
+use mail_parser::decoders::html::html_to_text;
+use mail_parser::{Address, Message, MessageParser, MimeHeaders, PartType};
+use regex::Regex;
 use serde_json::{Value, json};
 
 use super::imap::Part;
@@ -60,6 +64,39 @@ fn people_json(list: &[(Option<String>, String)]) -> Value {
 }
 
 /// Normalised text and whether it was cut.
+// mail-parser reduces HTML breaking lines only at `<br>` and `</p>`: a
+// heading, a list item or a table row runs into what follows ("Cette
+// semaineLe marché…"). End those blocks with a line break, and table
+// cells with a space, before the reduction.
+static BLOCK_END: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)</(?:h[1-6]|div|li|tr|table|ul|ol|blockquote|section|article|header|footer|dt|dd)\s*>",
+    )
+    .expect("static regex")
+});
+static CELL_END: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)</t[dh]\s*>").expect("static regex"));
+static BLANK_RUN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\n[ \t]*(?:\n[ \t]*){2,}").expect("static regex"));
+
+/// The text of a message's first text body, HTML reduced to text.
+fn body_text(msg: &Message) -> String {
+    let Some(part) = msg.text_part(0) else {
+        return String::new();
+    };
+    match &part.body {
+        PartType::Text(text) => text.to_string(),
+        PartType::Html(html) => {
+            let html = BLOCK_END.replace_all(html, "$0<br>");
+            let html = CELL_END.replace_all(&html, "$0 ");
+            BLANK_RUN
+                .replace_all(&html_to_text(&html), "\n\n")
+                .into_owned()
+        }
+        _ => String::new(),
+    }
+}
+
 fn finish_text(text: &str) -> (String, bool) {
     let text = text.replace("\r\n", "\n").replace('\0', "");
     let text = text.trim();
@@ -179,7 +216,7 @@ pub(crate) fn from_full(raw: &[u8], uid: u32, internal: Option<DateTime<Utc>>) -
     let Some(msg) = parser.parse(raw) else {
         return assemble(None, uid, internal, "", false, &[]);
     };
-    let text = msg.body_text(0).map(|t| t.into_owned()).unwrap_or_default();
+    let text = body_text(&msg);
     let attachments: Vec<Attachment> = msg
         .attachments()
         .filter(|p| {
@@ -308,7 +345,7 @@ fn decode_part(part: &Part, bytes: &[u8]) -> String {
     entity.extend_from_slice(bytes);
     MessageParser::default()
         .parse(&entity)
-        .and_then(|m| m.body_text(0).map(|t| t.into_owned()))
+        .map(|m| body_text(&m))
         .unwrap_or_default()
 }
 
@@ -361,6 +398,21 @@ Content-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQK\r\n--b1--\r\n";
         assert_eq!(att[0]["name"], "invoice.pdf");
         assert_eq!(att[0]["mime"], "application/pdf");
         assert_eq!(att[0]["size"], 9);
+    }
+
+    #[test]
+    fn html_blocks_and_cells_do_not_run_into_each_other() {
+        let raw = "Subject: News\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+<h1>Cette semaine</h1><p>Le march&eacute; ouvre.</p>\
+<table><tr><td>Total</td><td>84,20</td></tr></table>\
+<div><ul><li>un</li><li>deux</li></ul></div><div>fin</div>\r\n";
+        let m = from_full(raw.as_bytes(), 1, None);
+        let t = &m.body_text;
+        assert!(t.contains("Cette semaine\nLe marché ouvre."), "{t}");
+        assert!(t.contains("Total 84,20"), "{t}");
+        assert!(t.contains("un\ndeux"), "{t}");
+        assert!(!t.contains("\n\n\n"), "{t}");
+        assert!(t.ends_with("fin"), "{t}");
     }
 
     #[test]
