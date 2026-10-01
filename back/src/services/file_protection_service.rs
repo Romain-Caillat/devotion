@@ -558,11 +558,13 @@ async fn undo_live_swaps(
                 .cloned()
                 .unwrap_or(Value::Null)
         };
-        let back = |body: &[Value]| {
-            match replace_references(&Value::Array(body.to_vec()), protected_id, &restore) {
-                Some(Value::Array(nodes)) => Some(nodes),
-                _ => None,
-            }
+        let back = |body: &[Value]| match replace_references(
+            &Value::Array(body.to_vec()),
+            protected_id,
+            &restore,
+        ) {
+            Some(Value::Array(nodes)) => Some(nodes),
+            _ => None,
         };
         if let Err(e) = LiveDocs::global()
             .rewrite_and_compact(pool, page, caller, back)

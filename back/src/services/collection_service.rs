@@ -1685,10 +1685,7 @@ pub async fn set_property_protection(
     }
     let before = schema[idx].protection;
     if before == level {
-        return Ok(ProtectionChange {
-            before,
-            collection,
-        });
+        return Ok(ProtectionChange { before, collection });
     }
     // Decided here, under the lock: a column raised meanwhile is not
     // lowered by a request that looked like a raise.

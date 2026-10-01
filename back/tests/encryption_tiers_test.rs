@@ -1492,8 +1492,14 @@ async fn lowering_a_column_takes_its_owner_a_fresh_gesture_and_leaves_a_trace() 
     let stranger = person(&env).await;
     let mut editor = person(&env).await;
     for (who, relation) in [
-        (reader.id, devotion_back::services::permission_service::Relation::Viewer),
-        (editor.id, devotion_back::services::permission_service::Relation::Editor),
+        (
+            reader.id,
+            devotion_back::services::permission_service::Relation::Viewer,
+        ),
+        (
+            editor.id,
+            devotion_back::services::permission_service::Relation::Editor,
+        ),
     ] {
         devotion_back::services::permission_service::grant(
             &env.pool,
@@ -1509,9 +1515,19 @@ async fn lowering_a_column_takes_its_owner_a_fresh_gesture_and_leaves_a_trace() 
     }
     for level in [json!(null), json!("yubikey")] {
         let by_reader = put(reader.token.clone(), level.clone(), None).await;
-        assert_eq!(by_reader.status, StatusCode::FORBIDDEN, "{}", by_reader.body);
+        assert_eq!(
+            by_reader.status,
+            StatusCode::FORBIDDEN,
+            "{}",
+            by_reader.body
+        );
         let by_stranger = put(stranger.token.clone(), level, None).await;
-        assert_eq!(by_stranger.status, StatusCode::NOT_FOUND, "{}", by_stranger.body);
+        assert_eq!(
+            by_stranger.status,
+            StatusCode::NOT_FOUND,
+            "{}",
+            by_stranger.body
+        );
     }
     // An editor (a stolen session alike) cannot lower it: no gesture, no
     // lowering; with their own gesture, still not the owner.
@@ -1520,7 +1536,11 @@ async fn lowering_a_column_takes_its_owner_a_fresh_gesture_and_leaves_a_trace() 
     assert_eq!(r.body["error"]["code"], "STEP_UP_REQUIRED");
     let proof = step_up(&env, &mut editor, "lower_protection").await;
     let r = put(editor.token.clone(), json!(null), Some(proof)).await;
-    assert_eq!(r.body["error"]["code"], "PROTECTION_LOWER_OWNER_ONLY", "{}", r.body);
+    assert_eq!(
+        r.body["error"]["code"], "PROTECTION_LOWER_OWNER_ONLY",
+        "{}",
+        r.body
+    );
     // The owner too needs the gesture, made for this very purpose.
     let r = put(p.token.clone(), json!(null), None).await;
     assert_eq!(r.body["error"]["code"], "STEP_UP_REQUIRED", "{}", r.body);
@@ -2094,12 +2114,14 @@ async fn a_failure_after_the_live_swap_puts_the_readable_file_back() {
     // Another page's stored live document mentions the file and cannot
     // be opened: compacting it, after the swap, fails.
     let other = page_with(&env, p.id, &[para("elsewhere")]).await;
-    sqlx::query("INSERT INTO page_live_doc_updates (page_id, data) VALUES ($1, convert_to($2, 'UTF8'))")
-        .bind(other)
-        .bind(format!("not a document update {old}"))
-        .execute(&env.pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO page_live_doc_updates (page_id, data) VALUES ($1, convert_to($2, 'UTF8'))",
+    )
+    .bind(other)
+    .bind(format!("not a document update {old}"))
+    .execute(&env.pool)
+    .await
+    .unwrap();
 
     let new = encrypted_upload(&env, &p.token).await;
     let r = protect_file(&env, &p.token, page, old, Some(new)).await;

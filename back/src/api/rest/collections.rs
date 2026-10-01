@@ -1,7 +1,7 @@
+use axum::Extension;
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
-use axum::Extension;
 use axum::response::IntoResponse;
 use devotion_shared::models::property::{
     Aggregate, BehavioralTag, Decorator, OptionColor, RollupConfig, SelectOption, SemanticTag,
