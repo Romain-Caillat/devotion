@@ -227,7 +227,12 @@ async fn add_mailbox(h: &Harness, owner: Uuid, fake: &FakeMailbox) -> String {
 
 async fn sync(h: &Harness, owner: Uuid, id: &str) -> Value {
     let (status, body) = h
-        .call(owner, Method::POST, &format!("/api/mailboxes/{id}/sync"), None)
+        .call(
+            owner,
+            Method::POST,
+            &format!("/api/mailboxes/{id}/sync"),
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     body["data"].clone()
@@ -257,7 +262,13 @@ async fn a_mailbox_is_copied_once_then_only_its_new_mail_is_added() {
     // of them carrying a large attachment, and one sent mail.
     fake.deliver(
         "INBOX",
-        fake::message("old@example.org", USERNAME, "Ancient", days_ago(800), "Long ago."),
+        fake::message(
+            "old@example.org",
+            USERNAME,
+            "Ancient",
+            days_ago(800),
+            "Long ago.",
+        ),
         days_ago(800),
     );
     let alice_uid = fake.deliver(
@@ -286,7 +297,13 @@ async fn a_mailbox_is_copied_once_then_only_its_new_mail_is_added() {
     );
     fake.deliver(
         "Sent",
-        fake::message(USERNAME, "alice@example.org", "Re: Rendez-vous", days_ago(1), "Parfait."),
+        fake::message(
+            USERNAME,
+            "alice@example.org",
+            "Re: Rendez-vous",
+            days_ago(1),
+            "Parfait.",
+        ),
         days_ago(1),
     );
 
@@ -363,7 +380,12 @@ async fn a_mailbox_is_copied_once_then_only_its_new_mail_is_added() {
     assert_eq!(scan["data"]["folder"], "inbox");
 
     let (_, sent) = h
-        .call(owner, Method::GET, &format!("/api/mails?mailbox_id={id}&folder=sent"), None)
+        .call(
+            owner,
+            Method::GET,
+            &format!("/api/mails?mailbox_id={id}&folder=sent"),
+            None,
+        )
         .await;
     assert_eq!(sent["data"]["items"][0]["subject"], "Re: Rendez-vous");
 
@@ -389,13 +411,24 @@ async fn a_mailbox_is_copied_once_then_only_its_new_mail_is_added() {
     // A new mail arrives: the next copy adds it, and only it.
     fake.deliver(
         "INBOX",
-        fake::message("carol@example.org", USERNAME, "Nouveau", Utc::now(), "Bonjour."),
+        fake::message(
+            "carol@example.org",
+            USERNAME,
+            "Nouveau",
+            Utc::now(),
+            "Bonjour.",
+        ),
         Utc::now(),
     );
     assert_eq!(sync(&h, owner, &id).await["message_count"], 4);
     assert_eq!(sync(&h, owner, &id).await["message_count"], 4);
     let (_, all) = h
-        .call(owner, Method::GET, &format!("/api/mails?mailbox_id={id}"), None)
+        .call(
+            owner,
+            Method::GET,
+            &format!("/api/mails?mailbox_id={id}"),
+            None,
+        )
         .await;
     let subjects: Vec<&str> = all["data"]["items"]
         .as_array()
@@ -403,7 +436,10 @@ async fn a_mailbox_is_copied_once_then_only_its_new_mail_is_added() {
         .iter()
         .map(|m| m["subject"].as_str().unwrap())
         .collect();
-    assert_eq!(subjects, ["Nouveau", "Re: Rendez-vous", "Relevé", "Rendez-vous"]);
+    assert_eq!(
+        subjects,
+        ["Nouveau", "Re: Rendez-vous", "Relevé", "Rendez-vous"]
+    );
 
     // Nothing that writes ever reached the mailbox.
     assert_eq!(fake.writes(), Vec::<String>::new());
@@ -491,7 +527,13 @@ async fn a_new_uidvalidity_starts_the_folder_over_without_duplicates() {
     for n in 0..2 {
         fake.deliver(
             "INBOX",
-            fake::message("a@example.org", USERNAME, &format!("Mail {n}"), days_ago(5 - n), "x"),
+            fake::message(
+                "a@example.org",
+                USERNAME,
+                &format!("Mail {n}"),
+                days_ago(5 - n),
+                "x",
+            ),
             days_ago(5 - n),
         );
     }
@@ -554,7 +596,10 @@ async fn a_refused_password_is_told_without_the_password_anywhere() {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(tested["data"], json!({ "ok": false, "error": "auth_failed" }));
+    assert_eq!(
+        tested["data"],
+        json!({ "ok": false, "error": "auth_failed" })
+    );
 
     let (status, refused) = h
         .call(
@@ -566,11 +611,17 @@ async fn a_refused_password_is_told_without_the_password_anywhere() {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(refused["error"]["code"], "MAILBOX_AUTH_FAILED");
-    assert_eq!(refused["error"]["details"]["params"]["error"], "auth_failed");
+    assert_eq!(
+        refused["error"]["details"]["params"]["error"],
+        "auth_failed"
+    );
     // Neither the password nor the server's own words come back.
     for body in [&tested, &refused] {
         let text = body.to_string();
-        assert!(!text.contains(WRONG_PASSWORD) && !text.contains("Invalid credentials"), "{text}");
+        assert!(
+            !text.contains(WRONG_PASSWORD) && !text.contains("Invalid credentials"),
+            "{text}"
+        );
     }
     let (_, list) = h.call(owner, Method::GET, "/api/mailboxes", None).await;
     assert_eq!(list["data"], json!([]));
@@ -674,12 +725,20 @@ async fn private_addresses_and_untrusted_certificates_are_refused() {
         )
         .await;
     assert_eq!(tested["data"]["error"], "tls");
-    assert!(fake.commands().is_empty(), "no command over an unchecked channel");
+    assert!(
+        fake.commands().is_empty(),
+        "no command over an unchecked channel"
+    );
 
     // Malformed requests never reach the network.
     let mut bad = connect_body(&fake, "not-an-address", PASSWORD);
     let (_, tested) = untrusted
-        .call(owner, Method::POST, "/api/mailboxes/test", Some(bad.clone()))
+        .call(
+            owner,
+            Method::POST,
+            "/api/mailboxes/test",
+            Some(bad.clone()),
+        )
         .await;
     assert_eq!(tested["data"]["error"], "invalid_address");
     bad["address"] = json!("owner@example.org");
@@ -730,7 +789,10 @@ async fn one_address_once_and_ten_mailboxes_at_most() {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(again["error"]["code"], "MAILBOX_INVALID_ADDRESS");
-    assert_eq!(again["error"]["details"]["params"]["reason"], "already_added");
+    assert_eq!(
+        again["error"]["details"]["params"]["reason"],
+        "already_added"
+    );
 
     for n in 1..10 {
         sqlx::query(
@@ -753,7 +815,10 @@ async fn one_address_once_and_ten_mailboxes_at_most() {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(full["error"]["code"], "MAILBOX_TOO_MANY_MAILBOXES");
-    assert_eq!(full["error"]["details"]["params"]["error"], "too_many_mailboxes");
+    assert_eq!(
+        full["error"]["details"]["params"]["error"],
+        "too_many_mailboxes"
+    );
 }
 
 #[tokio::test]
@@ -770,7 +835,13 @@ async fn mails_come_newest_first_page_by_page() {
     let owner = seed_user(&h.pool).await;
     // Two mails in the same second: still each on exactly one page.
     let same = days_ago(2);
-    for (n, at) in [(1, days_ago(4)), (2, days_ago(3)), (3, same), (4, same), (5, days_ago(1))] {
+    for (n, at) in [
+        (1, days_ago(4)),
+        (2, days_ago(3)),
+        (3, same),
+        (4, same),
+        (5, days_ago(1)),
+    ] {
         fake.deliver(
             "INBOX",
             fake::message("a@example.org", USERNAME, &format!("M{n}"), at, "x"),
@@ -808,7 +879,12 @@ async fn mails_come_newest_first_page_by_page() {
 
     // Empty parameters mean "not given" (all mailboxes, both folders).
     let (status, all) = h
-        .call(owner, Method::GET, "/api/mails?mailbox_id=&folder=&before=&limit=", None)
+        .call(
+            owner,
+            Method::GET,
+            "/api/mails?mailbox_id=&folder=&before=&limit=",
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{all}");
     assert_eq!(all["data"]["items"].as_array().unwrap().len(), 5);
@@ -860,7 +936,10 @@ async fn the_server_is_guessed_for_known_providers_only() {
             Some(json!({ "address": "someone@free.fr" })),
         )
         .await;
-    assert_eq!(free["data"], json!({ "host": null, "port": 993, "provider": null }));
+    assert_eq!(
+        free["data"],
+        json!({ "host": null, "port": 993, "provider": null })
+    );
     let (status, _) = h
         .call(
             owner,

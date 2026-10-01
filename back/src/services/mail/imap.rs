@@ -19,11 +19,21 @@ use async_imap::types::{Fetch, NameAttribute};
 use chrono::{DateTime, NaiveDate, Utc};
 use futures_util::StreamExt;
 
+use super::guard::Guarded;
 use super::net::{self, MailStream};
 use super::{ErrorCode, MailConfig};
 
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(30);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// Response-size cap for a connection that only tests or opens a mailbox
+/// (greeting, LOGIN, EXAMINE, LOGOUT): every one of those is tiny.
+pub(crate) const OPEN_RESPONSE_MAX: usize = 64 * 1024;
+/// Response-size cap for a copy: a `SEARCH` over a large mailbox is a
+/// single line that grows with it, and a whole small message comes back
+/// in one response, so this is generous — but far below the half-gigabyte
+/// a hostile server could otherwise make the client buffer.
+pub(crate) const COPY_RESPONSE_MAX: usize = 16 * 1024 * 1024;
 
 /// The fetch items, in one place. All of them leave `\Seen` alone.
 pub(crate) const FETCH_META: &str = "(UID RFC822.SIZE INTERNALDATE)";
@@ -72,6 +82,12 @@ pub(crate) struct Part {
 fn imap_error(e: async_imap::error::Error) -> ErrorCode {
     use async_imap::error::Error;
     match e {
+        // A response the parser rejects — or one the read guard refuses
+        // for being nested too deep or too large — reaches us as an
+        // `io::Error` of kind `Other`, not as a network fault. It is the
+        // message, not the link, that is wrong: `Protocol`, so one bad
+        // message is skipped rather than retried as if unreachable.
+        Error::Io(io) if io.kind() == std::io::ErrorKind::Other => ErrorCode::Protocol,
         Error::Io(_) | Error::ConnectionLost => ErrorCode::Unreachable,
         Error::Bad(_) | Error::No(_) | Error::Parse(_) | Error::Validate(_) | Error::Append => {
             ErrorCode::Protocol
@@ -91,20 +107,23 @@ async fn timed<T>(
 }
 
 pub(crate) struct ReadOnlySession {
-    session: async_imap::Session<MailStream>,
+    session: async_imap::Session<Guarded<MailStream>>,
 }
 
 impl ReadOnlySession {
-    /// Connect under the guard, read the greeting, log in.
+    /// Connect under the guard, read the greeting, log in. `max_response`
+    /// caps how large any single server response may grow before the read
+    /// guard refuses it.
     pub(crate) async fn open(
         host: &str,
         port: u16,
         username: &str,
         password: &str,
         cfg: &MailConfig,
+        max_response: usize,
     ) -> Result<Self, ErrorCode> {
         let stream = net::connect(host, port, cfg).await?;
-        let mut client = async_imap::Client::new(stream);
+        let mut client = async_imap::Client::new(Guarded::new(stream, max_response));
         match tokio::time::timeout(LOGIN_TIMEOUT, client.read_response()).await {
             Err(_) => return Err(ErrorCode::Timeout),
             Ok(Err(_)) | Ok(Ok(None)) => return Err(ErrorCode::Unreachable),
@@ -131,9 +150,7 @@ impl ReadOnlySession {
                     name: name.name().to_string(),
                     delimiter: name.delimiter().map(str::to_string),
                     sent: attrs.iter().any(|a| matches!(a, NameAttribute::Sent)),
-                    selectable: !attrs
-                        .iter()
-                        .any(|a| matches!(a, NameAttribute::NoSelect)),
+                    selectable: !attrs.iter().any(|a| matches!(a, NameAttribute::NoSelect)),
                 });
             }
             Ok(out)
@@ -324,10 +341,15 @@ mod tests {
         ] {
             let upper = items.to_ascii_uppercase();
             assert!(
-                !upper.contains("BODY[") && !upper.contains("RFC822 ") && !upper.contains("RFC822.TEXT"),
+                !upper.contains("BODY[")
+                    && !upper.contains("RFC822 ")
+                    && !upper.contains("RFC822.TEXT"),
                 "{items}"
             );
         }
-        assert_eq!(fetch_part_items(&[2, 1], 4096), "(UID BODY.PEEK[2.1]<0.4096>)");
+        assert_eq!(
+            fetch_part_items(&[2, 1], 4096),
+            "(UID BODY.PEEK[2.1]<0.4096>)"
+        );
     }
 }

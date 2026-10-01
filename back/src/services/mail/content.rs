@@ -31,7 +31,8 @@ fn clean(s: &str, max_chars: usize) -> String {
 }
 
 fn clean_opt(s: Option<&str>, max_chars: usize) -> Option<String> {
-    s.map(|s| clean(s.trim(), max_chars)).filter(|s| !s.is_empty())
+    s.map(|s| clean(s.trim(), max_chars))
+        .filter(|s| !s.is_empty())
 }
 
 fn people(addr: Option<&Address<'_>>) -> Vec<(Option<String>, String)> {
@@ -170,8 +171,7 @@ pub(crate) fn from_full(raw: &[u8], uid: u32, internal: Option<DateTime<Utc>>) -
         .attachments()
         .filter(|p| {
             p.attachment_name().is_some()
-                || p
-                    .content_disposition()
+                || p.content_disposition()
                     .is_some_and(|d| d.c_type.eq_ignore_ascii_case("attachment"))
         })
         .map(|p| Attachment {
@@ -214,7 +214,9 @@ pub(crate) fn from_parts(
 ) -> NewMail {
     let parser = MessageParser::default();
     let msg = parser.parse_headers(header);
-    let decoded = text.map(|(part, bytes)| decode_part(part, bytes)).unwrap_or_default();
+    let decoded = text
+        .map(|(part, bytes)| decode_part(part, bytes))
+        .unwrap_or_default();
     let attachments: Vec<Attachment> = parts
         .iter()
         .filter(|p| p.attachment || p.name.is_some())
@@ -234,7 +236,10 @@ fn decode_part(part: &Part, bytes: &[u8]) -> String {
     let charset = part
         .charset
         .as_deref()
-        .filter(|c| c.chars().all(|ch| ch.is_ascii_alphanumeric() || "-_.:".contains(ch)))
+        .filter(|c| {
+            c.chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || "-_.:".contains(ch))
+        })
         .unwrap_or("us-ascii");
     let encoding = if part
         .encoding
@@ -285,10 +290,7 @@ Voici la facture de d=E9cembre.\r\n";
         assert_eq!(m.to[0]["name"], "Bob");
         assert_eq!(m.cc[0]["address"], "dave@example.org");
         assert_eq!(m.message_id.as_deref(), Some("abc@example.org"));
-        assert_eq!(
-            m.sent_at.unwrap().to_rfc3339(),
-            "2026-09-01T08:00:00+00:00"
-        );
+        assert_eq!(m.sent_at.unwrap().to_rfc3339(), "2026-09-01T08:00:00+00:00");
         assert!(!m.text_truncated);
     }
 

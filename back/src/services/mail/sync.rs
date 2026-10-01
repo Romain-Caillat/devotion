@@ -172,8 +172,15 @@ async fn copy(
         .open(id.as_bytes(), &target.password_sealed)
         .ok_or(ErrorCode::Other)?;
     let port = u16::try_from(target.port).map_err(|_| ErrorCode::InvalidAddress)?;
-    let mut session =
-        ReadOnlySession::open(&target.host, port, &target.username, &password, cfg).await?;
+    let mut session = ReadOnlySession::open(
+        &target.host,
+        port,
+        &target.username,
+        &password,
+        cfg,
+        super::imap::COPY_RESPONSE_MAX,
+    )
+    .await?;
     drop(password);
     let result = copy_folders(&mut session, pool, id, deadline).await;
     session.logout().await;
@@ -251,7 +258,11 @@ async fn fetch_batch(session: &mut ReadOnlySession, uids: &[u32]) -> Result<Vec<
 
     let mut out = Vec::with_capacity(metas.len());
     for (uid, raw) in session.fetch_full(&small).await? {
-        out.push(content::from_full(&raw, uid, arrival.get(&uid).copied().flatten()));
+        out.push(content::from_full(
+            &raw,
+            uid,
+            arrival.get(&uid).copied().flatten(),
+        ));
     }
     for m in large {
         let Some((header, parts)) = session.fetch_structure(m.uid).await? else {
@@ -335,9 +346,16 @@ mod tests {
 
     #[test]
     fn the_sent_folder_is_the_special_use_one_else_a_usual_name() {
-        let marked = [folder("INBOX", false), folder("Envoi", true), folder("Sent", false)];
+        let marked = [
+            folder("INBOX", false),
+            folder("Envoi", true),
+            folder("Sent", false),
+        ];
         assert_eq!(pick_sent(&marked).unwrap().name, "Envoi");
-        let gmail_fr = [folder("INBOX", false), folder("[Gmail]/Messages envoy&AOk-s", false)];
+        let gmail_fr = [
+            folder("INBOX", false),
+            folder("[Gmail]/Messages envoy&AOk-s", false),
+        ];
         assert_eq!(
             pick_sent(&gmail_fr).unwrap().name,
             "[Gmail]/Messages envoy&AOk-s"

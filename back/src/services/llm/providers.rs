@@ -14,10 +14,10 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::egress;
-use crate::services::sealing::SealingKey;
 use super::{LlmEngine, ProviderKind, Purpose, ResolvedModel};
 use crate::db::{self, llm::ProviderRow};
 use crate::error::AppError;
+use crate::services::sealing::SealingKey;
 
 pub const MAX_NAME_CHARS: usize = 80;
 pub const MAX_URL_CHARS: usize = 2048;

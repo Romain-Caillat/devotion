@@ -146,7 +146,15 @@ mod tests {
 
     #[tokio::test]
     async fn private_and_loopback_addresses_are_refused_unless_allowed() {
-        for host in ["127.0.0.1", "10.0.0.8", "192.168.1.2", "169.254.169.254", "100.64.0.1", "::1", "fd00::1"] {
+        for host in [
+            "127.0.0.1",
+            "10.0.0.8",
+            "192.168.1.2",
+            "169.254.169.254",
+            "100.64.0.1",
+            "::1",
+            "fd00::1",
+        ] {
             assert_eq!(
                 checked_addresses(host, 993, false).await,
                 Err(ErrorCode::PrivateAddress),

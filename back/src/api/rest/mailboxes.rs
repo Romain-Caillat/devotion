@@ -27,7 +27,9 @@ use super::response::{created, ok};
 
 /// The rejection text may quote the body (the password): keep it out.
 fn bad_body() -> AppError {
-    AppError::ValidationError("Expected a JSON body with an address, a server and a password".into())
+    AppError::ValidationError(
+        "Expected a JSON body with an address, a server and a password".into(),
+    )
 }
 
 #[derive(Deserialize)]

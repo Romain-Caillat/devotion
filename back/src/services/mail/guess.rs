@@ -56,12 +56,7 @@ const PROVIDERS: &[Provider] = &[
 ];
 
 /// Domains whose mailboxes are not connected: no guess, no MX lookup.
-const NOT_GUESSED: &[&str] = &[
-    "free.fr",
-    "freesbee.fr",
-    "libertysurf.fr",
-    "aliceadsl.fr",
-];
+const NOT_GUESSED: &[&str] = &["free.fr", "freesbee.fr", "libertysurf.fr", "aliceadsl.fr"];
 
 fn unknown() -> Guess {
     Guess {
@@ -161,7 +156,10 @@ mod tests {
         let g = by_mx(&["mx1.mail.ovh.net.".into(), "mx2.mail.ovh.net.".into()]);
         assert_eq!(g.host.as_deref(), Some("imap.mail.ovh.net"));
         assert_eq!(g.provider, Some("ovh"));
-        assert_eq!(by_mx(&["aspmx.l.google.com.".into()]).provider, Some("gmail"));
+        assert_eq!(
+            by_mx(&["aspmx.l.google.com.".into()]).provider,
+            Some("gmail")
+        );
         assert_eq!(
             by_mx(&["mx01.mail.icloud.com.".into()]).provider,
             Some("icloud")

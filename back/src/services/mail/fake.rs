@@ -57,8 +57,17 @@ pub struct FakeMailbox {
 
 /// Command verbs that would change a real mailbox.
 pub const WRITE_COMMANDS: &[&str] = &[
-    "SELECT", "STORE", "EXPUNGE", "MOVE", "COPY", "APPEND", "DELETE", "CREATE", "RENAME",
-    "SUBSCRIBE", "UNSUBSCRIBE",
+    "SELECT",
+    "STORE",
+    "EXPUNGE",
+    "MOVE",
+    "COPY",
+    "APPEND",
+    "DELETE",
+    "CREATE",
+    "RENAME",
+    "SUBSCRIBE",
+    "UNSUBSCRIBE",
 ];
 
 impl FakeMailbox {
@@ -91,7 +100,10 @@ impl FakeMailbox {
         .with_safe_default_protocol_versions()
         .map_err(std::io::Error::other)?
         .with_no_client_auth()
-        .with_single_cert(vec![identity.cert_der.clone()], identity.key_der.clone_key())
+        .with_single_cert(
+            vec![identity.cert_der.clone()],
+            identity.key_der.clone_key(),
+        )
         .map_err(std::io::Error::other)?;
         let acceptor = TlsAcceptor::from(Arc::new(config));
         let listener = TcpListener::bind(addr).await?;
@@ -526,7 +538,9 @@ fn fetch_one(seq: usize, m: &FakeMessage, items: &[String]) -> Vec<u8> {
             let bytes: &[u8] = match section {
                 "" => full,
                 "HEADER" => {
-                    let end = parsed.as_ref().map_or(full.len(), |p| p.parts[0].offset_body as usize);
+                    let end = parsed
+                        .as_ref()
+                        .map_or(full.len(), |p| p.parts[0].offset_body as usize);
                     &full[..end.min(full.len())]
                 }
                 path => {
@@ -596,10 +610,10 @@ where
             s.commands.push(logged);
         }
         let reply: Vec<u8> = match verb.as_str() {
-            "CAPABILITY" => format!(
-                "* CAPABILITY IMAP4rev1 SPECIAL-USE\r\n{tag} OK CAPABILITY completed\r\n"
-            )
-            .into_bytes(),
+            "CAPABILITY" => {
+                format!("* CAPABILITY IMAP4rev1 SPECIAL-USE\r\n{tag} OK CAPABILITY completed\r\n")
+                    .into_bytes()
+            }
             "NOOP" => format!("{tag} OK NOOP completed\r\n").into_bytes(),
             "LOGOUT" => {
                 writer
@@ -643,7 +657,11 @@ where
             "EXAMINE" => {
                 let name = tokens(&args).into_iter().next().unwrap_or_default();
                 let s = state.lock().expect("fake state");
-                match s.folders.iter().find(|f| f.name.eq_ignore_ascii_case(&name)) {
+                match s
+                    .folders
+                    .iter()
+                    .find(|f| f.name.eq_ignore_ascii_case(&name))
+                {
                     Some(f) => {
                         selected = Some(f.name.clone());
                         format!(
@@ -698,14 +716,18 @@ where
                         }
                         let list: Vec<String> = found.iter().map(u32::to_string).collect();
                         let sep = if list.is_empty() { "" } else { " " };
-                        format!("* SEARCH{sep}{}\r\n{tag} OK SEARCH completed\r\n", list.join(" "))
-                            .into_bytes()
+                        format!(
+                            "* SEARCH{sep}{}\r\n{tag} OK SEARCH completed\r\n",
+                            list.join(" ")
+                        )
+                        .into_bytes()
                     }
                     ("FETCH", Some(f)) => {
                         let mut words = rest.splitn(2, ' ');
                         let set = words.next().unwrap_or("");
                         let items = words.next().unwrap_or("");
-                        let items = tokens(items.trim().trim_start_matches('(').trim_end_matches(')'));
+                        let items =
+                            tokens(items.trim().trim_start_matches('(').trim_end_matches(')'));
                         let all: Vec<u32> = f.messages.iter().map(|m| m.uid).collect();
                         let wanted = uid_set(set, &all);
                         let mut out = Vec::new();

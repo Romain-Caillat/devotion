@@ -51,7 +51,10 @@ mod tests {
     #[test]
     fn decodes_localised_folder_names() {
         assert_eq!(decode("Envoy&AOk-s"), "Envoyés");
-        assert_eq!(decode("[Gmail]/Messages envoy&AOk-s"), "[Gmail]/Messages envoyés");
+        assert_eq!(
+            decode("[Gmail]/Messages envoy&AOk-s"),
+            "[Gmail]/Messages envoyés"
+        );
         assert_eq!(decode("&AMk-l&AOk-ments envoy&AOk-s"), "Éléments envoyés");
         assert_eq!(decode("Tom &- Jerry"), "Tom & Jerry");
         assert_eq!(decode("Sent"), "Sent");

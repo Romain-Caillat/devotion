@@ -29,9 +29,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             tracing_subscriber::fmt::layer()
                 .with_writer(std::io::stderr)
                 .with_ansi(std::io::stderr().is_terminal())
-                .with_filter(
-                    EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-                )
+                .with_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
                 .with_filter(services::mail::quiet_imap_logs()),
         )
         .init();
@@ -827,17 +825,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route(
             "/api/mailboxes/test",
-            post(api::rest::mailboxes::test)
-                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+            post(api::rest::mailboxes::test).layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
         )
         .route(
             "/api/mailboxes/{id}",
             axum::routing::delete(api::rest::mailboxes::delete),
         )
-        .route(
-            "/api/mailboxes/{id}/sync",
-            post(api::rest::mailboxes::sync),
-        )
+        .route("/api/mailboxes/{id}/sync", post(api::rest::mailboxes::sync))
         .route("/api/mails", get(api::rest::mailboxes::list_mails))
         .route("/api/mails/{id}", get(api::rest::mailboxes::get_mail))
         .with_state(pool)

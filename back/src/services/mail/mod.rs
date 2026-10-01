@@ -25,6 +25,7 @@ pub mod content;
 #[cfg(feature = "fake-imap")]
 #[allow(dead_code)] // used by the tests and the example, never by the binary
 pub mod fake;
+mod guard;
 pub mod guess;
 pub mod imap;
 pub mod net;
@@ -132,7 +133,9 @@ impl ErrorCode {
             Self::Unreachable => "The mail server could not be reached",
             Self::Timeout => "The mail server took too long to answer",
             Self::Tls => "The secure connection to the mail server failed",
-            Self::PrivateAddress => "This mail server is on a private network, which is not allowed",
+            Self::PrivateAddress => {
+                "This mail server is on a private network, which is not allowed"
+            }
             Self::Protocol => "The mail server answered in an unexpected way",
             Self::TooManyMailboxes => "Too many mailboxes; remove one first",
             Self::InvalidAddress => "This address or server is not valid",
@@ -486,8 +489,15 @@ fn check(input: ConnectInput) -> Result<Checked, ErrorCode> {
 
 /// Log in and open the inbox read-only, then leave.
 async fn try_connection(c: &Checked, cfg: &MailConfig) -> Result<(), ErrorCode> {
-    let mut session =
-        imap::ReadOnlySession::open(&c.host, c.port, &c.username, &c.password, cfg).await?;
+    let mut session = imap::ReadOnlySession::open(
+        &c.host,
+        c.port,
+        &c.username,
+        &c.password,
+        cfg,
+        imap::OPEN_RESPONSE_MAX,
+    )
+    .await?;
     let opened = session.examine("INBOX").await;
     session.logout().await;
     opened.map(|_| ())
@@ -632,11 +642,7 @@ fn parse_before(raw: &str) -> Option<DateTime<Utc>> {
 
 /// The person's mails, newest first. Another person's mailbox id
 /// answers 404, like an unknown one.
-pub async fn list_mails(
-    pool: &PgPool,
-    user_id: Uuid,
-    q: MailQuery,
-) -> Result<MailPage, AppError> {
+pub async fn list_mails(pool: &PgPool, user_id: Uuid, q: MailQuery) -> Result<MailPage, AppError> {
     if let Some(mailbox_id) = q.mailbox_id
         && db::get_for_user(pool, user_id, mailbox_id).await?.is_none()
     {
@@ -652,12 +658,13 @@ pub async fn list_mails(
             ));
         }
     };
-    let before = match q.before.as_deref().filter(|b| !b.is_empty()) {
-        None => None,
-        Some(raw) => Some(parse_before(raw).ok_or_else(|| {
-            AppError::ValidationError("before must be an ISO 8601 date".into())
-        })?),
-    };
+    let before =
+        match q.before.as_deref().filter(|b| !b.is_empty()) {
+            None => None,
+            Some(raw) => Some(parse_before(raw).ok_or_else(|| {
+                AppError::ValidationError("before must be an ISO 8601 date".into())
+            })?),
+        };
     let limit = q.limit.unwrap_or(DEFAULT_PAGE);
     if !(1..=MAX_PAGE).contains(&limit) {
         return Err(AppError::refused(
@@ -722,12 +729,21 @@ mod tests {
 
     #[test]
     fn connection_requests_are_checked_before_any_network() {
-        let ok = check(input(" Romain@Example.ORG ", "IMAP.example.org.", 993, " pw ")).unwrap();
+        let ok = check(input(
+            " Romain@Example.ORG ",
+            "IMAP.example.org.",
+            993,
+            " pw ",
+        ))
+        .unwrap();
         assert_eq!(ok.address, "Romain@example.org");
         assert_eq!(ok.username, "Romain@example.org");
         assert_eq!(ok.host, "imap.example.org");
         assert_eq!(ok.password, "pw");
-        assert_eq!(check(input("a@b.co", "[::1]", 993, "x")).unwrap().host, "::1");
+        assert_eq!(
+            check(input("a@b.co", "[::1]", 993, "x")).unwrap().host,
+            "::1"
+        );
         for (address, host, port) in [
             ("no-at-sign", "imap.example.org", 993),
             ("a@nodot", "imap.example.org", 993),
@@ -749,7 +765,13 @@ mod tests {
             Some(ErrorCode::AuthFailed)
         );
         assert_eq!(
-            check(input("a@example.org", "imap.example.org", 993, "pw\r\nA1 DELETE INBOX")).err(),
+            check(input(
+                "a@example.org",
+                "imap.example.org",
+                993,
+                "pw\r\nA1 DELETE INBOX"
+            ))
+            .err(),
             Some(ErrorCode::AuthFailed)
         );
     }
@@ -784,7 +806,12 @@ mod tests {
         // Without the private-address setting, the authority is unused
         // and the address refused anyway.
         cfg.allow_private = false;
-        let i = input("demo@devotion.test", "127.0.0.1", i64::from(fake.port()), "pw");
+        let i = input(
+            "demo@devotion.test",
+            "127.0.0.1",
+            i64::from(fake.port()),
+            "pw",
+        );
         assert_eq!(test(&cfg, i).await.error, Some(ErrorCode::PrivateAddress));
         let _ = std::fs::remove_dir_all(dir);
     }
