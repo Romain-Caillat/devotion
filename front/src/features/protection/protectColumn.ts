@@ -3,6 +3,7 @@ import type { Level } from '@/lib/crypto/keys'
 import { ensureUnlocked, sealValue } from '@/lib/crypto/protect'
 import { isEnvelope, isProtected } from '@/lib/crypto/values'
 import type { Block, EntryValues } from '@/lib/types'
+import { lowerProtectionProof } from './makeOrdinary'
 import type { ProtectableType } from './protectionText'
 
 /** How each converted value gets its clear hint: nobody types one per
@@ -39,7 +40,13 @@ export async function protectColumn(
   collectionId: string,
   property: { name: string; type: ProtectableType },
   level: Level,
-  opts: { preview?: BulkPreview; onProgress?: (done: number, total: number) => void } = {},
+  opts: {
+    preview?: BulkPreview
+    onProgress?: (done: number, total: number) => void
+    /** The column's level now, when `level` protects less (YubiKey to
+     *  Secret): the server asks a fresh gesture for that, taken last. */
+    lowerFrom?: Level
+  } = {},
 ): Promise<Block> {
   // One gesture up front (creating the level's key if it has none).
   await ensureUnlocked(level, { create: true })
@@ -63,11 +70,15 @@ export async function protectColumn(
     }
   }
   await encryptAll()
+  const setLevel = async () =>
+    opts.lowerFrom
+      ? setPropertyProtection(collectionId, property.name, level, await lowerProtectionProof(opts.lowerFrom))
+      : setPropertyProtection(collectionId, property.name, level)
   try {
-    return await setPropertyProtection(collectionId, property.name, level)
+    return await setLevel()
   } catch (err) {
     if (!(err instanceof ApiError && err.code === 'CLEAR_VALUES_REMAIN')) throw err
     await encryptAll()
-    return setPropertyProtection(collectionId, property.name, level)
+    return setLevel()
   }
 }

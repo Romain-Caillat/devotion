@@ -1609,6 +1609,34 @@ fn ensure_no_clear_value_in_protected(
     Ok(())
 }
 
+/// How a lowering was confirmed: a fresh passkey gesture by an owner of
+/// the database (checked by the route), and whether the passkey that
+/// answered is, as far as its registration reported, a YubiKey.
+#[derive(Debug, Clone, Copy)]
+pub struct LoweringProof {
+    pub signer_is_security_key: bool,
+}
+
+/// A column's protection before the change, and the database after.
+pub struct ProtectionChange {
+    pub before: Option<devotion_shared::models::property::ProtectionLevel>,
+    pub collection: BlockRow,
+}
+
+/// `to` protects less than `from`: ordinary, then Secret, then YubiKey.
+pub fn lowers(
+    from: Option<devotion_shared::models::property::ProtectionLevel>,
+    to: Option<devotion_shared::models::property::ProtectionLevel>,
+) -> bool {
+    use devotion_shared::models::property::ProtectionLevel as L;
+    let rank = |l: Option<L>| match l {
+        None => 0,
+        Some(L::Secret) => 1,
+        Some(L::Yubikey) => 2,
+    };
+    rank(to) < rank(from)
+}
+
 /// access/enforce-encryption-tiers — set a column's protection level
 /// (`None` = ordinary).
 ///
@@ -1627,12 +1655,19 @@ fn ensure_no_clear_value_in_protected(
 ///
 /// Lowering to ordinary changes nothing stored: the envelopes stay
 /// (readable by the client, opaque to the server) until re-written.
+/// Lowering (to ordinary, or YubiKey to Secret) takes `lowering`, a fresh
+/// passkey gesture by an owner of the database (the route checks both);
+/// without it, 403 `STEP_UP_REQUIRED`. A YubiKey column is lowered only
+/// with a gesture of a passkey not reported as anything but a YubiKey
+/// (403 `NOT_A_SECURITY_KEY`): what the browser reported at registration,
+/// not a proof. Raising takes write access only.
 pub async fn set_property_protection(
     pool: &PgPool,
     collection_id: Uuid,
     property_name: &str,
     level: Option<devotion_shared::models::property::ProtectionLevel>,
-) -> Result<BlockRow, AppError> {
+    lowering: Option<LoweringProof>,
+) -> Result<ProtectionChange, AppError> {
     let mut tx = pool.begin().await?;
     let collection =
         blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
@@ -1648,8 +1683,24 @@ pub async fn set_property_protection(
             "Only text, number and date columns can be protected",
         ));
     }
-    if schema[idx].protection == level {
-        return Ok(collection);
+    let before = schema[idx].protection;
+    if before == level {
+        return Ok(ProtectionChange {
+            before,
+            collection,
+        });
+    }
+    // Decided here, under the lock: a column raised meanwhile is not
+    // lowered by a request that looked like a raise.
+    if lowers(before, level) {
+        let Some(proof) = lowering else {
+            return Err(AppError::Forbidden("STEP_UP_REQUIRED".into()));
+        };
+        if before == Some(devotion_shared::models::property::ProtectionLevel::Yubikey)
+            && !proof.signer_is_security_key
+        {
+            return Err(AppError::Forbidden("NOT_A_SECURITY_KEY".into()));
+        }
     }
     let name = schema[idx].name.clone();
     if let Some(level) = level {
@@ -1683,7 +1734,10 @@ pub async fn set_property_protection(
     )
     .await?;
     tx.commit().await?;
-    Ok(updated)
+    Ok(ProtectionChange {
+        before,
+        collection: updated,
+    })
 }
 
 #[cfg(test)]

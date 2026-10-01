@@ -5,6 +5,7 @@ import { setPropertyProtection } from '@/lib/api'
 import type { Level } from '@/lib/crypto/keys'
 import { unlockSession } from '@/lib/crypto/session'
 import type { Block } from '@/lib/types'
+import { lowerProtectionProof } from './makeOrdinary'
 import { type BulkPreview, OtherLevelError, protectColumn } from './protectColumn'
 import { type ProtectableType, isProtectableType, levelLabel, protectionErrorText } from './protectionText'
 import { GrantPasskeyLink } from './grantLink'
@@ -67,12 +68,16 @@ export function ColumnProtectionField({ type, value, onChange, existing }: Colum
     try {
       let updated: Block
       if (choice === 'ordinary') {
-        updated = await setPropertyProtection(existing.collectionId, existing.name, null)
+        // Lowering takes a fresh passkey gesture (the YubiKey's for a
+        // YubiKey column): a session alone never lowers a column.
+        const stepUp = existing.protection ? await lowerProtectionProof(existing.protection) : undefined
+        updated = await setPropertyProtection(existing.collectionId, existing.name, null, stepUp)
         toast.success(t('column.lowered', { name: existing.name }))
       } else {
         updated = await protectColumn(existing.collectionId, { name: existing.name, type: ptype }, choice, {
           preview,
           onProgress: (done, total) => setProgress({ done, total }),
+          ...(existing.protection === 'yubikey' && choice === 'secret' ? { lowerFrom: 'yubikey' as const } : {}),
         })
         toast.success(t('column.done', { name: existing.name }))
       }

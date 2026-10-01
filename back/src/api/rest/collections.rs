@@ -1,6 +1,7 @@
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
+use axum::Extension;
 use axum::response::IntoResponse;
 use devotion_shared::models::property::{
     Aggregate, BehavioralTag, Decorator, OptionColor, RollupConfig, SelectOption, SemanticTag,
@@ -14,6 +15,8 @@ use uuid::Uuid;
 use super::access::Access;
 use super::response::{created, ok};
 use crate::error::AppError;
+use crate::services::audit_service::{self, Actor, AuditEvent};
+use crate::services::passkey_service::{self, PasskeyState, StepUpProof, StepUpPurpose};
 use crate::services::{collection_service, compute_service, view_service, wording};
 
 const MAX_TAG_ARRAY_LEN: usize = 32;
@@ -443,16 +446,28 @@ pub struct PropertyProtectionBody {
     pub name: String,
     /// `"secret"`, `"yubikey"`, or `null` for ordinary.
     pub level: Option<devotion_shared::models::property::ProtectionLevel>,
+    /// Lowering only: a fresh passkey assertion for
+    /// `POST /api/passkeys/step-up {purpose: "lower_protection"}`.
+    #[serde(default)]
+    pub step_up: Option<StepUpProof>,
 }
 
 /// `PUT /api/blocks/{id}/property-protection` — access/enforce-encryption-tiers.
 /// Set a column's protection level (`{id}` is the collection). Raising
-/// it is refused with 403 `CLEAR_VALUES_REMAIN` while an entry still
-/// holds a clear value; otherwise the clear values left in the trash and
-/// in the page history are erased (see
+/// it takes write access, and is refused with 403 `CLEAR_VALUES_REMAIN`
+/// while an entry still holds a clear value; otherwise the clear values
+/// left in the trash and in the page history are erased (see
 /// `collection_service::set_property_protection`).
+///
+/// Lowering it (to ordinary, or YubiKey to Secret) lets clear values, or
+/// the weaker level, back in for every value written after: an owner of
+/// the database only (403 `PROTECTION_LOWER_OWNER_ONLY`), with a fresh
+/// passkey gesture (`stepUp`; 403 `STEP_UP_REQUIRED` without it), a
+/// YubiKey's for a YubiKey column (403 `NOT_A_SECURITY_KEY`), and
+/// journaled. A stolen session or an editor holding no key cannot do it.
 pub async fn set_property_protection(
     State(pool): State<PgPool>,
+    Extension(passkeys): Extension<PasskeyState>,
     Path(id): Path<Uuid>,
     access: Access,
     body: Result<Json<PropertyProtectionBody>, JsonRejection>,
@@ -460,9 +475,53 @@ pub async fn set_property_protection(
     let Json(body) = body.map_err(rejection_to_app_error)?;
     access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
-    let block =
-        collection_service::set_property_protection(&pool, id, &body.name, body.level).await?;
-    Ok(ok(access.hide_one(&pool, block).await?))
+    let mut signer_name = None;
+    let lowering = match body.step_up {
+        None => None,
+        Some(proof) => {
+            let user = access.user_id()?;
+            access
+                .own(id)
+                .await
+                .map_err(|_| AppError::Forbidden("PROTECTION_LOWER_OWNER_ONLY".into()))?;
+            let (signer, name) = passkey_service::verify_step_up_signer(
+                &pool,
+                &passkeys,
+                user,
+                StepUpPurpose::LowerProtection,
+                proof,
+            )
+            .await?;
+            signer_name = Some(name);
+            let connection = passkey_service::connection_of(&pool, user, signer).await?;
+            Some(collection_service::LoweringProof {
+                signer_is_security_key: connection.not_a_security_key().is_none(),
+            })
+        }
+    };
+    let change =
+        collection_service::set_property_protection(&pool, id, &body.name, body.level, lowering)
+            .await?;
+    if collection_service::lowers(change.before, body.level) {
+        // Names and levels only: never a value.
+        let wire = |l: Option<devotion_shared::models::property::ProtectionLevel>| {
+            l.map(|l| l.as_wire_str())
+        };
+        audit_service::record(
+            &pool,
+            AuditEvent::ColumnProtectionLowered,
+            Actor::caller(&access.caller),
+            Some(id),
+            serde_json::json!({
+                "column": body.name,
+                "from": wire(change.before),
+                "to": wire(body.level),
+                "approvedWith": signer_name,
+            }),
+        )
+        .await;
+    }
+    Ok(ok(access.hide_one(&pool, change.collection).await?))
 }
 
 #[derive(Deserialize)]

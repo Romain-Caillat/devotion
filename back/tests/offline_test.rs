@@ -102,6 +102,11 @@ async fn setup() -> Option<Env> {
             devotion_back::services::throttle_service::SignInThrottle::default(),
         ))
         .layer(axum::Extension(graph))
+        // Lowering a column's protection takes a passkey gesture: the
+        // route needs the relying party even when nothing lowers here.
+        .layer(axum::Extension(
+            devotion_back::services::passkey_service::PasskeyState::disabled(),
+        ))
         .layer(axum::Extension(rest::share_tokens::FrontendOrigin(
             "http://app.test".into(),
         )));

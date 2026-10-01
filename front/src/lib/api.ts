@@ -524,13 +524,17 @@ export function stepUpOptions(
   ...args:
     | ['add_passkey']
     | ['manage_keys']
+    | ['lower_protection']
     | ['approve', requestId: string, number: number]
     | ['approve_member', requestId: string, number: number]
 ): Promise<PasskeyChallenge> {
   const [purpose, requestId, number] = args
   return request<PasskeyChallenge>('/passkeys/step-up', {
     method: 'POST',
-    body: purpose === 'add_passkey' || purpose === 'manage_keys' ? { purpose } : { purpose, requestId, number },
+    body:
+      purpose === 'add_passkey' || purpose === 'manage_keys' || purpose === 'lower_protection'
+        ? { purpose }
+        : { purpose, requestId, number },
   })
 }
 
@@ -615,15 +619,20 @@ export function removeKeyCopy(id: string, stepUp: StepUpProof): Promise<void> {
 }
 
 /** Raise (or lower) a column's protection. 403 `CLEAR_VALUES_REMAIN`
- *  while an entry still holds a clear value in it. */
+ *  while an entry still holds a clear value in it. Lowering (to
+ *  ordinary, or YubiKey to Secret) takes `stepUp`, a fresh gesture for
+ *  `stepUpOptions('lower_protection')` by an owner of the database
+ *  (403 `STEP_UP_REQUIRED`, `PROTECTION_LOWER_OWNER_ONLY`, and
+ *  `NOT_A_SECURITY_KEY` for a YubiKey column touched with anything else). */
 export function setPropertyProtection(
   collectionId: string,
   name: string,
   level: 'secret' | 'yubikey' | null,
+  stepUp?: StepUpProof,
 ): Promise<Block> {
   return request<Block>(`/blocks/${collectionId}/property-protection`, {
     method: 'PUT',
-    body: { name, level },
+    body: stepUp ? { name, level, stepUp } : { name, level },
   })
 }
 

@@ -228,6 +228,8 @@ pub enum StepUpFor {
     ApproveMember,
     /// access/enforce-encryption-tiers — adding or removing a wrapped key.
     ManageKeys,
+    /// access/enforce-encryption-tiers — lowering a column's protection.
+    LowerProtection,
 }
 
 #[derive(Debug, Deserialize)]
@@ -252,6 +254,7 @@ pub async fn step_up_options(
     let purpose = match (body.purpose, body.request_id, body.number) {
         (StepUpFor::AddPasskey, None, None) => StepUpPurpose::AddPasskey,
         (StepUpFor::ManageKeys, None, None) => StepUpPurpose::ManageKeys,
+        (StepUpFor::LowerProtection, None, None) => StepUpPurpose::LowerProtection,
         (StepUpFor::Approve, Some(id), Some(number)) => {
             // Someone else's or a closed request: 404, before the number
             // is even compared. A wrong number: no challenge.

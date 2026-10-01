@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   updateEntryValues: vi.fn(),
   setPropertyProtection: vi.fn(),
   writesQueued: vi.fn(),
+  stepUpOptions: vi.fn(),
+  getPasskey: vi.fn(),
   calls: [] as string[],
   toast: { error: vi.fn(), success: vi.fn(), message: vi.fn() },
 }))
@@ -32,7 +34,12 @@ vi.mock('@/lib/api', async (orig) => ({
   listCollectionEntries: mocks.listCollectionEntries,
   updateEntryValues: mocks.updateEntryValues,
   setPropertyProtection: mocks.setPropertyProtection,
+  stepUpOptions: mocks.stepUpOptions,
   getBlocksByIds: vi.fn().mockResolvedValue([]),
+}))
+vi.mock('@/lib/webauthn', async (orig) => ({
+  ...(await orig<typeof import('@/lib/webauthn')>()),
+  getPasskey: mocks.getPasskey,
 }))
 vi.mock('@/lib/useBlockChangeSubscription', () => ({ useBlockChangeSubscription: vi.fn() }))
 vi.mock('@/features/offline/writes', async (orig) => ({
@@ -86,6 +93,11 @@ beforeEach(() => {
   })
   Object.values(mocks.toast).forEach((f) => f.mockReset())
   mocks.writesQueued.mockReset().mockReturnValue(false)
+  mocks.stepUpOptions.mockReset().mockResolvedValue({ ceremonyId: 'lower-1', options: { publicKey: { challenge: 'AAE' } } })
+  mocks.getPasskey.mockReset().mockImplementation(async (options: { publicKey?: { hints?: string[] } }) => {
+    mocks.calls.push(`gesture${options.publicKey?.hints ? ` ${options.publicKey.hints.join(',')}` : ''}`)
+    return { id: 'cred' }
+  })
 })
 afterEach(() => {
   unlockSession.lockAll()
@@ -104,10 +116,17 @@ describe('makeColumnOrdinary', () => {
 
     expect(mocks.calls).toEqual([
       'unlock secret',
+      // The server asks a fresh gesture to lower the column.
+      'gesture',
       'column IBAN null',
       'write a {"IBAN":"FR7630006000011234567890189"}',
       'write c {"IBAN":"DE89370400440532013000"}',
     ])
+    expect(mocks.stepUpOptions).toHaveBeenCalledWith('lower_protection')
+    expect(mocks.setPropertyProtection).toHaveBeenCalledWith('db', 'IBAN', null, {
+      ceremonyId: 'lower-1',
+      credential: { id: 'cred' },
+    })
     expect(result.collection?.id).toBe('db')
     expect(result.entries.map((e) => e.id)).toEqual(['a', 'c'])
   })
@@ -119,6 +138,7 @@ describe('makeColumnOrdinary', () => {
     ])
 
     await expect(makeColumnOrdinary('db', { name: 'IBAN', protection: 'secret' })).rejects.toMatchObject({ code: 'WRONG_KEY' })
+    expect(mocks.getPasskey).not.toHaveBeenCalled()
     expect(mocks.setPropertyProtection).not.toHaveBeenCalled()
     expect(mocks.updateEntryValues).not.toHaveBeenCalled()
   })
@@ -182,7 +202,12 @@ describe('"Make ordinary…" on a field', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Decrypt the whole column' }))
     await waitFor(() => expect(onParentUpdated).toHaveBeenCalled())
-    expect(mocks.calls).toEqual(['unlock secret', 'column IBAN null', 'write e1 {"IBAN":"FR7630006000011234567890189"}'])
+    expect(mocks.calls).toEqual([
+      'unlock secret',
+      'gesture',
+      'column IBAN null',
+      'write e1 {"IBAN":"FR7630006000011234567890189"}',
+    ])
     expect(onEntryUpdated).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1' }))
   })
 

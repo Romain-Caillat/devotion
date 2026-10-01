@@ -67,6 +67,9 @@ pub enum StepUpPurpose {
     /// of a level key. On add, the passkey that answers is the one the
     /// copy is bound to.
     ManageKeys,
+    /// access/enforce-encryption-tiers — lowering a column's protection
+    /// (to ordinary, or YubiKey to Secret).
+    LowerProtection,
 }
 
 enum CeremonyKind {

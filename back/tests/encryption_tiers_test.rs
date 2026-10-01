@@ -1448,9 +1448,9 @@ async fn protecting_a_column_erases_its_clear_values_from_history_and_trash() {
 }
 
 #[tokio::test]
-async fn lowering_a_column_takes_the_rights_raising_it_takes_and_lets_clear_values_back() {
+async fn lowering_a_column_takes_its_owner_a_fresh_gesture_and_leaves_a_trace() {
     let Some(env) = setup().await else { return };
-    let p = person(&env).await;
+    let mut p = person(&env).await;
     let db = database(&env, &p.token).await;
     let r = set_values(
         &env,
@@ -1460,21 +1460,19 @@ async fn lowering_a_column_takes_the_rights_raising_it_takes_and_lets_clear_valu
     )
     .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let put = |token: String, level: Value| {
+    let put = |token: String, level: Value, step_up: Option<Value>| {
         let uri = format!("/api/blocks/{}/property-protection", db.id);
         let env = &env;
         async move {
-            call(
-                env,
-                As::User(&token),
-                "PUT",
-                &uri,
-                Some(json!({ "name": "Passport", "level": level })),
-            )
-            .await
+            let mut body = json!({ "name": "Passport", "level": level });
+            if let Some(proof) = step_up {
+                body["stepUp"] = proof;
+            }
+            call(env, As::User(&token), "PUT", &uri, Some(body)).await
         }
     };
-    let r = put(p.token.clone(), json!("secret")).await;
+    // Raising takes write access only.
+    let r = put(p.token.clone(), json!("secret"), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let level_of = |body: &Value| {
         body["data"]["properties"]["schema"]
@@ -1491,34 +1489,44 @@ async fn lowering_a_column_takes_the_rights_raising_it_takes_and_lets_clear_valu
     // Someone who only reads the database can neither raise nor lower it;
     // someone who cannot read it gets what a missing database gets.
     let reader = person(&env).await;
-    devotion_back::services::permission_service::grant(
-        &env.pool,
-        &env.graph,
-        p.id,
-        db.id,
-        devotion_back::services::permission_service::Relation::Viewer,
-        devotion_back::services::permission_service::PermissionSubjectType::User,
-        reader.id,
-    )
-    .await
-    .unwrap();
     let stranger = person(&env).await;
-    for level in [json!(null), json!("yubikey")] {
-        let by_reader = put(reader.token.clone(), level.clone()).await;
-        assert_eq!(
-            by_reader.status,
-            StatusCode::FORBIDDEN,
-            "{}",
-            by_reader.body
-        );
-        let by_stranger = put(stranger.token.clone(), level).await;
-        assert_eq!(
-            by_stranger.status,
-            StatusCode::NOT_FOUND,
-            "{}",
-            by_stranger.body
-        );
+    let mut editor = person(&env).await;
+    for (who, relation) in [
+        (reader.id, devotion_back::services::permission_service::Relation::Viewer),
+        (editor.id, devotion_back::services::permission_service::Relation::Editor),
+    ] {
+        devotion_back::services::permission_service::grant(
+            &env.pool,
+            &env.graph,
+            p.id,
+            db.id,
+            relation,
+            devotion_back::services::permission_service::PermissionSubjectType::User,
+            who,
+        )
+        .await
+        .unwrap();
     }
+    for level in [json!(null), json!("yubikey")] {
+        let by_reader = put(reader.token.clone(), level.clone(), None).await;
+        assert_eq!(by_reader.status, StatusCode::FORBIDDEN, "{}", by_reader.body);
+        let by_stranger = put(stranger.token.clone(), level, None).await;
+        assert_eq!(by_stranger.status, StatusCode::NOT_FOUND, "{}", by_stranger.body);
+    }
+    // An editor (a stolen session alike) cannot lower it: no gesture, no
+    // lowering; with their own gesture, still not the owner.
+    let r = put(editor.token.clone(), json!(null), None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    assert_eq!(r.body["error"]["code"], "STEP_UP_REQUIRED");
+    let proof = step_up(&env, &mut editor, "lower_protection").await;
+    let r = put(editor.token.clone(), json!(null), Some(proof)).await;
+    assert_eq!(r.body["error"]["code"], "PROTECTION_LOWER_OWNER_ONLY", "{}", r.body);
+    // The owner too needs the gesture, made for this very purpose.
+    let r = put(p.token.clone(), json!(null), None).await;
+    assert_eq!(r.body["error"]["code"], "STEP_UP_REQUIRED", "{}", r.body);
+    let other_purpose = step_up(&env, &mut p, "manage_keys").await;
+    let r = put(p.token.clone(), json!(null), Some(other_purpose)).await;
+    assert_eq!(r.body["error"]["code"], "STEP_UP_FAILED", "{}", r.body);
     assert_eq!(
         set_values(&env, &p.token, db.entry, json!({ "Passport": "clear" }))
             .await
@@ -1526,12 +1534,35 @@ async fn lowering_a_column_takes_the_rights_raising_it_takes_and_lets_clear_valu
         StatusCode::BAD_REQUEST,
         "still protected"
     );
+    let journal = |env: &Env| {
+        let pool = env.pool.clone();
+        async move {
+            sqlx::query_as::<_, (Option<Uuid>, Value)>(
+                "SELECT actor_id, details FROM audit_events
+                  WHERE event = 'column_protection_lowered' AND object_id = $1 ORDER BY id",
+            )
+            .bind(db.id)
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    assert!(journal(&env).await.is_empty());
 
-    // The owner lowers it: the envelope stays as it was until the client
-    // writes the value back in clear, which the column takes again.
-    let r = put(p.token.clone(), json!(null)).await;
+    // The owner lowers it with a fresh gesture: the envelope stays as it
+    // was until the client writes the value back in clear, which the
+    // column takes again; the journal says who, which column, from what.
+    let proof = step_up(&env, &mut p, "lower_protection").await;
+    let r = put(p.token.clone(), json!(null), Some(proof)).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(level_of(&r.body), None);
+    assert_eq!(
+        journal(&env).await,
+        vec![(
+            Some(p.id),
+            json!({ "column": "Passport", "from": "secret", "to": null, "approvedWith": "Key" })
+        )]
+    );
     let stored: Value =
         sqlx::query_scalar("SELECT properties -> 'values' -> 'Passport' FROM blocks WHERE id = $1")
             .bind(db.entry)
@@ -1550,6 +1581,37 @@ async fn lowering_a_column_takes_the_rights_raising_it_takes_and_lets_clear_valu
         rows.iter().any(|(t, _)| t.as_deref() == Some("12AB34567")),
         "the index reads the value again: {rows:?}"
     );
+}
+
+#[tokio::test]
+async fn a_yubikey_column_is_lowered_only_with_a_yubikey_gesture() {
+    let Some(env) = setup().await else { return };
+    // The owner's one passkey was registered as Face ID / Touch ID.
+    let mut p = person_reporting(&env, Some("platform"), None).await;
+    let db = database(&env, &p.token).await;
+    let uri = format!("/api/blocks/{}/property-protection", db.id);
+    let r = call(
+        &env,
+        As::User(&p.token),
+        "PUT",
+        &uri,
+        Some(json!({ "name": "Passport", "level": "yubikey" })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    for level in [json!(null), json!("secret")] {
+        let proof = step_up(&env, &mut p, "lower_protection").await;
+        let r = call(
+            &env,
+            As::User(&p.token),
+            "PUT",
+            &uri,
+            Some(json!({ "name": "Passport", "level": level, "stepUp": proof })),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{level}: {}", r.body);
+        assert_eq!(r.body["error"]["code"], "NOT_A_SECURITY_KEY");
+    }
 }
 
 // ------------------------------------------------------------ files

@@ -274,6 +274,19 @@ export function describeEvent(entry: AuditEntry): string {
         : t('events.keyCopiesAdded', { name: quoted(d.passkey), levels: keyLevels(d.copies) })
     case 'recovery_card_replaced':
       return t('events.recoveryCardReplaced', { by: quoted(d.approvedWith) })
+    case 'column_protection_lowered':
+      return d.to === 'secret'
+        ? t('events.columnProtectionLoweredToSecret', {
+            column: quoted(d.column),
+            object: objectName(entry),
+            by: quoted(d.approvedWith),
+          })
+        : t('events.columnProtectionLowered', {
+            column: quoted(d.column),
+            object: objectName(entry),
+            from: t(d.from === 'yubikey' ? 'protectionLevel.yubikey' : 'protectionLevel.secret'),
+            by: quoted(d.approvedWith),
+          })
     case 'key_copy_removed':
       return d.holder === 'recovery_card'
         ? t('events.recoveryCardRemoved', { by: quoted(d.approvedWith) })

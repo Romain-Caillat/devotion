@@ -60,6 +60,7 @@
     "KEY_COPIES_LIMIT": "Too many copies of your keys. Remove the ones for devices you no longer use.",
     "NOT_A_SECURITY_KEY": "This passkey was registered as Face ID, Touch ID, a phone or a synced passkey: the key of YubiKey fields goes only into a YubiKey. Nothing was stored.",
     "CLEAR_VALUES_REMAIN": "Some entries still hold a readable value in this column. Encrypt them first, then try again.",
+    "PROTECTION_LOWER_OWNER_ONLY": "Only the database's owner can lower a column's protection: the values written next would be less protected for everyone. Nothing changed.",
     "VALIDATION_ERROR_TITLE_TOO_LONG": "The title is longer than {{max, number}} characters.",
     "VALIDATION_ERROR_SEARCH_TOO_LONG": "The search is longer than {{max, number}} characters.",
     "VALIDATION_ERROR_MOVE_CYCLE": "A page cannot go under itself or under one of its sub-pages.",

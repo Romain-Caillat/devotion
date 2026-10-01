@@ -70,6 +70,10 @@
     "yubikey": "de la clé YubiKey",
     "both": "des clés Secret et YubiKey"
   },
+  "protectionLevel": {
+    "secret": "Secret",
+    "yubikey": "YubiKey"
+  },
   "events": {
     "signInSetup": "a créé le compte propriétaire et ouvert une session avec une clé d'accès",
     "signInRecovery": "a ouvert une session avec un lien de récupération",
@@ -143,6 +147,8 @@
     "recoveryCardReplaced": "a remplacé la carte de récupération, en confirmant avec la clé d'accès {{by}} : les mots de l'ancienne n'ouvrent plus rien",
     "keyCopyRemoved": "a retiré la copie {{levels}} que gardait la clé d'accès {{name}}, en confirmant avec la clé d'accès {{by}}",
     "recoveryCardRemoved": "a retiré la carte de récupération, en confirmant avec la clé d'accès {{by}}",
+    "columnProtectionLowered": "a rendu ordinaire la colonne {{column}} de {{object}}, protégée jusque-là en {{from}}, en confirmant avec la clé d'accès {{by}} : ce qui y sera écrit ensuite sera lisible",
+    "columnProtectionLoweredToSecret": "a fait passer la colonne {{column}} de {{object}} de YubiKey à Secret, en confirmant avec la clé d'accès {{by}}",
     "passkeyRemovedNamedWithCopies": "a retiré la clé d'accès {{name}}, et avec elle sa copie {{levels}}"
   }
 }

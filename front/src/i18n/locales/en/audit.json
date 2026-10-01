@@ -69,6 +69,10 @@
     "yubikey": "the YubiKey key",
     "both": "the Secret and YubiKey keys"
   },
+  "protectionLevel": {
+    "secret": "Secret",
+    "yubikey": "YubiKey"
+  },
   "events": {
     "signInSetup": "created the owner account and signed in with a passkey",
     "signInRecovery": "signed in with a recovery link",
@@ -138,6 +142,8 @@
     "recoveryCardReplaced": "replaced the recovery card, confirming with the passkey {{by}}: the old card's words open nothing any more",
     "keyCopyRemoved": "removed the copy of {{levels}} held by the passkey {{name}}, confirming with the passkey {{by}}",
     "recoveryCardRemoved": "removed the recovery card, confirming with the passkey {{by}}",
+    "columnProtectionLowered": "made the column {{column}} of {{object}} ordinary, protected until then as {{from}}, confirming with the passkey {{by}}: what is written there next is readable",
+    "columnProtectionLoweredToSecret": "moved the column {{column}} of {{object}} from YubiKey to Secret, confirming with the passkey {{by}}",
     "passkeyRemovedNamedWithCopies": "removed the passkey {{name}}, and with it its copy of {{levels}}"
   }
 }

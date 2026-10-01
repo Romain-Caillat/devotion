@@ -92,6 +92,17 @@ describe('journal wording in French (platform/translate-the-interface)', () => {
       ),
     ).toBe("a retiré la copie de la clé Secret que gardait la clé d'accès « iPhone », en confirmant avec la clé d'accès « Touch ID »")
   })
+
+  it('says which column was lowered, from what, and the passkey that confirmed it', () => {
+    const lowered = (details: Record<string, unknown>) =>
+      describeEvent({ ...entry('column_protection_lowered', details), objectTitle: 'Comptes' })
+    expect(lowered({ column: 'IBAN', from: 'yubikey', to: null, approvedWith: 'YubiKey 5' })).toBe(
+      "a rendu ordinaire la colonne « IBAN » de « Comptes », protégée jusque-là en YubiKey, en confirmant avec la clé d'accès « YubiKey 5 » : ce qui y sera écrit ensuite sera lisible",
+    )
+    expect(lowered({ column: 'IBAN', from: 'yubikey', to: 'secret', approvedWith: 'YubiKey 5' })).toBe(
+      "a fait passer la colonne « IBAN » de « Comptes » de YubiKey à Secret, en confirmant avec la clé d'accès « YubiKey 5 »",
+    )
+  })
 })
 
 describe('key copies in the journal, in English (access/enforce-encryption-tiers)', () => {

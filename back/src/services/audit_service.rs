@@ -94,10 +94,14 @@ pub enum AuditEvent {
     KeyCopiesAdded,
     KeyCopyRemoved,
     RecoveryCardReplaced,
+    /// access/enforce-encryption-tiers — a column's protection was lowered
+    /// (to ordinary, or YubiKey to Secret): which column, from and to
+    /// which level, the passkey that confirmed it. Never a value.
+    ColumnProtectionLowered,
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 39] = [
+    pub const ALL: [AuditEvent; 40] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -137,6 +141,7 @@ impl AuditEvent {
         Self::KeyCopiesAdded,
         Self::KeyCopyRemoved,
         Self::RecoveryCardReplaced,
+        Self::ColumnProtectionLowered,
     ];
 
     pub fn as_wire_str(self) -> &'static str {
@@ -180,6 +185,7 @@ impl AuditEvent {
             Self::KeyCopiesAdded => "key_copies_added",
             Self::KeyCopyRemoved => "key_copy_removed",
             Self::RecoveryCardReplaced => "recovery_card_replaced",
+            Self::ColumnProtectionLowered => "column_protection_lowered",
         }
     }
 
@@ -216,7 +222,8 @@ impl AuditEvent {
             | Self::ActionRun
             | Self::ModelCalled
             | Self::QuestionAsked
-            | Self::DocumentRead => "data",
+            | Self::DocumentRead
+            | Self::ColumnProtectionLowered => "data",
             Self::BackupRestored | Self::AuditPurged => "system",
             Self::DeviceRegistered
             | Self::DevicePaired

@@ -463,9 +463,22 @@ Stored in the entry's `properties.values.<column>`:
   `PUT /api/blocks/{id}/property-protection {name, level}` raises it only
   once no alive entry holds a clear value (`CLEAR_VALUES_REMAIN`): the
   client re-writes each value encrypted first, which an ordinary column
-  accepts. Lowering (`level: null`) takes the same right (write on the
-  database) and changes nothing stored: the envelopes stay until the
-  client writes them back readable, which the column accepts again.
+  accepts. Raising takes write access on the database. Lowering (to
+  ordinary, or YubiKey to Secret) lets every value written next in
+  clear, or at the weaker level, so it takes more: an owner of the
+  database (403 `PROTECTION_LOWER_OWNER_ONLY`), a fresh passkey gesture
+  in the same request (`stepUp` for `POST /api/passkeys/step-up
+  {purpose: "lower_protection"}`, 403 `STEP_UP_REQUIRED` without it),
+  and for a YubiKey column a passkey not reported as Face ID / Touch ID,
+  a phone or a synced passkey (403 `NOT_A_SECURITY_KEY`). Decided under
+  the collection's lock, and journaled (`column_protection_lowered`:
+  column, from, to, the confirming passkey's name; never a value). A
+  stolen session or an editor holding no key cannot lower a column. ⚠️
+  The YubiKey rule rests on what the browser reported at registration,
+  not on a proof: it stops a person touching the wrong authenticator,
+  not a hostile client. Lowering changes nothing stored: the envelopes
+  stay until the client writes them back readable, which the column
+  accepts again.
 - **History and trash**: a cell written as an envelope has its clear values
   erased from every revision of that page, in the same transaction.
   Raising a column erases the clear values left in trashed entries (they

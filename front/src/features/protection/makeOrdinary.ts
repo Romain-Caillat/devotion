@@ -1,10 +1,27 @@
-import { listCollectionEntries, setPropertyProtection, updateEntryValues } from '@/lib/api'
+import { type StepUpProof, listCollectionEntries, setPropertyProtection, stepUpOptions, updateEntryValues } from '@/lib/api'
 import { CryptoError } from '@/lib/crypto/errors'
 import type { Level } from '@/lib/crypto/keys'
 import { ensureUnlocked } from '@/lib/crypto/protect'
 import { unlockSession } from '@/lib/crypto/session'
 import { type Envelope, decryptValue, isEnvelope } from '@/lib/crypto/values'
 import type { Block, EntryValues } from '@/lib/types'
+import { getPasskey } from '@/lib/webauthn'
+
+/**
+ * access/enforce-encryption-tiers — the fresh gesture the server asks
+ * before a column's protection goes down (to ordinary, or YubiKey to
+ * Secret): a session alone, stolen or not, never lowers a column. For a
+ * YubiKey column the YubiKey itself must answer (the prompt offers it
+ * first; the server refuses a passkey registered as anything else).
+ */
+export async function lowerProtectionProof(from: Level): Promise<StepUpProof> {
+  const check = await stepUpOptions('lower_protection')
+  const options = check.options as { publicKey?: Record<string, unknown> }
+  const credential = await getPasskey(
+    from === 'yubikey' ? { ...options, publicKey: { ...(options.publicKey ?? {}), hints: ['security-key'] } } : options,
+  )
+  return { ceremonyId: check.ceremonyId, credential }
+}
 
 /**
  * access/enforce-encryption-tiers — turn a protected column ordinary
@@ -18,7 +35,8 @@ import type { Block, EntryValues } from '@/lib/types'
  *    here, before anything changed;
  * 2. decrypt every value: one that does not open stops the run, still
  *    before anything changed;
- * 3. lower the column: the server refuses a readable value in a
+ * 3. lower the column, with one more passkey gesture the server asks
+ *    for (`lowerProtectionProof`): it refuses a readable value in a
  *    protected column, so this comes before the writes;
  * 4. write each value back readable.
  *
@@ -55,7 +73,9 @@ export async function makeColumnOrdinary(
     clear.push({ id, value: await decryptValue(keys.get(envelope.level)!, envelope) })
   }
 
-  const collection = property.protection ? await setPropertyProtection(collectionId, property.name, null) : null
+  const collection = property.protection
+    ? await setPropertyProtection(collectionId, property.name, null, await lowerProtectionProof(property.protection))
+    : null
   const written: Block[] = []
   opts.onProgress?.(0, clear.length)
   for (const { id, value } of clear) {
