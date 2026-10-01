@@ -95,6 +95,20 @@ impl Scan {
             if self.bytes > self.max_response {
                 return Err(tripped("response too large"));
             }
+            // A bare LF ends the response in every state but inside a
+            // literal: a quoted string cannot hold CR or LF, so an
+            // unterminated quote never swallows the next line's structure.
+            // A literal's own intro CRLF and body are handled in their
+            // states below.
+            if b == b'\n'
+                && !matches!(
+                    self.state,
+                    ScanState::LiteralCrlf { .. } | ScanState::LiteralBody { .. }
+                )
+            {
+                self.end_response();
+                continue;
+            }
             match self.state {
                 ScanState::Normal => match b {
                     b'(' => {
@@ -106,10 +120,6 @@ impl Scan {
                     b')' => self.depth = self.depth.saturating_sub(1),
                     b'"' => self.state = ScanState::Quoted { escaped: false },
                     b'{' => self.state = ScanState::LiteralLen { n: 0 },
-                    // A quoted string can hold no CR or LF, and a literal's
-                    // CRLF is consumed below, so a bare LF here ends the
-                    // response.
-                    b'\n' => self.end_response(),
                     _ => {}
                 },
                 ScanState::Quoted { escaped: true } => {
@@ -253,6 +263,15 @@ mod tests {
         line.extend(std::iter::repeat_n(b'(', 500));
         line.extend_from_slice(b"\") NIL NIL \"7bit\" 10 1 NIL NIL NIL))\r\n");
         assert!(fed(1 << 20, &[&line]).is_ok());
+    }
+
+    #[test]
+    fn an_unterminated_quote_does_not_hide_the_next_response() {
+        // A greeting with an unterminated quote, then a CRLF, then a line
+        // of runaway nesting: the quote must not swallow it.
+        let mut chunks = b"* OK \"unterminated\r\n* 1 FETCH (BODYSTRUCTURE ".to_vec();
+        chunks.extend(std::iter::repeat_n(b'(', 500));
+        assert!(fed(1 << 20, &[&chunks]).is_err());
     }
 
     #[test]
