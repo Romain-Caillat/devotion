@@ -1,0 +1,871 @@
+//! capture/sync-mailboxes — the HTTP routes against the fake IMAP
+//! mailbox (`services::mail::fake`, real TLS on 127.0.0.1, its
+//! authority trusted through `dev_roots`; private addresses allowed by
+//! the test config except where the guard itself is under test).
+
+use std::io::Write;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use axum::routing::{delete, get, post};
+use chrono::{Duration, Utc};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+mod common;
+use common::{connect_pool, user_identity};
+
+use devotion_back::api::rest;
+use devotion_back::middleware::auth::{DeviceRoute, device_route};
+use devotion_back::services::auth::{CallerIdentity, SubjectType};
+use devotion_back::services::mail::MailConfig;
+use devotion_back::services::mail::fake::{self, FakeMailbox};
+use devotion_back::services::permission_service::{PermissionGraph, PermissionGraphExt};
+
+const HMAC_KEY: [u8; 32] = [7u8; 32];
+const USERNAME: &str = "owner@example.org";
+/// Distinctive, so a leak anywhere is found by a plain search.
+const PASSWORD: &str = "Zq9-app-passw0rd-NEVER-LOGGED";
+const WRONG_PASSWORD: &str = "Wr0ng-app-passw0rd-NEVER-LOGGED";
+
+// ------------------------------------------------------------------ logs
+
+/// Every log line of this test binary, at TRACE for everything, through
+/// the same IMAP filter as the server (`quiet_imap_logs`).
+static LOGS: OnceLock<Arc<Mutex<Vec<u8>>>> = OnceLock::new();
+
+#[derive(Clone)]
+struct Capture(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Capture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn capture_logs() -> Arc<Mutex<Vec<u8>>> {
+    LOGS.get_or_init(|| {
+        use tracing_subscriber::prelude::*;
+        let buf = Arc::new(Mutex::new(Vec::new()));
+        let writer = Capture(buf.clone());
+        let _ = tracing_subscriber::registry()
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_ansi(false)
+                    .with_writer(move || writer.clone())
+                    .with_filter(tracing_subscriber::EnvFilter::new("trace"))
+                    .with_filter(devotion_back::services::mail::quiet_imap_logs()),
+            )
+            .try_init();
+        buf
+    })
+    .clone()
+}
+
+fn logs_text() -> String {
+    String::from_utf8_lossy(&capture_logs().lock().unwrap()).to_string()
+}
+
+// ---------------------------------------------------------------- router
+
+fn config(fake: &FakeMailbox, allow_private: bool, trust_fake: bool) -> MailConfig {
+    let mut cfg = MailConfig::new(Some(&HMAC_KEY));
+    cfg.allow_private = allow_private;
+    if trust_fake {
+        cfg.dev_roots = vec![fake.ca_der()];
+    }
+    cfg
+}
+
+/// `x-test-user` names the caller; `x-test-guest` makes it a share-link
+/// guest; neither = no identity.
+fn app(pool: PgPool, cfg: MailConfig) -> Router {
+    use axum::extract::Request as AxumRequest;
+    use axum::middleware::Next;
+    let graph_pool = pool.clone();
+    Router::new()
+        .route(
+            "/api/mailboxes",
+            get(rest::mailboxes::list).post(rest::mailboxes::create),
+        )
+        .route("/api/mailboxes/guess", post(rest::mailboxes::guess))
+        .route("/api/mailboxes/test", post(rest::mailboxes::test))
+        .route("/api/mailboxes/{id}", delete(rest::mailboxes::delete))
+        .route("/api/mailboxes/{id}/sync", post(rest::mailboxes::sync))
+        .route("/api/mails", get(rest::mailboxes::list_mails))
+        .route("/api/mails/{id}", get(rest::mailboxes::get_mail))
+        .with_state(pool)
+        .layer(axum::Extension(cfg))
+        .layer(axum::middleware::from_fn(
+            move |mut req: AxumRequest, next: Next| {
+                let pool = graph_pool.clone();
+                async move {
+                    let header = |req: &AxumRequest, name: &str| {
+                        req.headers()
+                            .get(name)
+                            .and_then(|v| v.to_str().ok())
+                            .and_then(|v| v.parse::<Uuid>().ok())
+                    };
+                    let (user, guest) = (header(&req, "x-test-user"), header(&req, "x-test-guest"));
+                    if let Some(user) = user {
+                        req.extensions_mut().insert(user_identity(user));
+                    } else if let Some(guest) = guest {
+                        let identity = CallerIdentity {
+                            subject_type: SubjectType::Guest,
+                            ..user_identity(guest)
+                        };
+                        req.extensions_mut().insert(identity);
+                    }
+                    let graph = PermissionGraph::build_from_db(&pool).await.expect("graph");
+                    req.extensions_mut()
+                        .insert::<PermissionGraphExt>(Arc::new(graph));
+                    next.run(req).await
+                }
+            },
+        ))
+}
+
+#[derive(Clone, Copy)]
+enum Caller {
+    User(Uuid),
+    Guest(Uuid),
+    Nobody,
+}
+
+struct Harness {
+    pool: PgPool,
+    cfg: MailConfig,
+}
+
+impl Harness {
+    async fn call_as(
+        &self,
+        caller: Caller,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut req = Request::builder().method(method).uri(uri);
+        match caller {
+            Caller::User(u) => req = req.header("x-test-user", u.to_string()),
+            Caller::Guest(g) => req = req.header("x-test-guest", g.to_string()),
+            Caller::Nobody => {}
+        }
+        let req = match body {
+            Some(b) => req
+                .header("content-type", "application/json")
+                .body(Body::from(b.to_string()))
+                .unwrap(),
+            None => req.body(Body::empty()).unwrap(),
+        };
+        let res = app(self.pool.clone(), self.cfg.clone())
+            .oneshot(req)
+            .await
+            .unwrap();
+        let status = res.status();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 22)
+            .await
+            .unwrap();
+        let body = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        (status, body)
+    }
+
+    async fn call(
+        &self,
+        user: Uuid,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        self.call_as(Caller::User(user), method, uri, body).await
+    }
+}
+
+async fn seed_user(pool: &PgPool) -> Uuid {
+    sqlx::query_scalar("INSERT INTO users (email) VALUES ($1) RETURNING id")
+        .bind(format!("mail-{}@example.test", Uuid::new_v4()))
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+fn connect_body(fake: &FakeMailbox, address: &str, password: &str) -> Value {
+    json!({
+        "address": address,
+        "username": USERNAME,
+        "password": password,
+        "host": "127.0.0.1",
+        "port": fake.port(),
+    })
+}
+
+async fn add_mailbox(h: &Harness, owner: Uuid, fake: &FakeMailbox) -> String {
+    let address = format!("owner-{}@example.org", Uuid::new_v4().simple());
+    let (status, body) = h
+        .call(
+            owner,
+            Method::POST,
+            "/api/mailboxes",
+            Some(connect_body(fake, &address, PASSWORD)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    body["data"]["id"].as_str().unwrap().to_string()
+}
+
+async fn sync(h: &Harness, owner: Uuid, id: &str) -> Value {
+    let (status, body) = h
+        .call(owner, Method::POST, &format!("/api/mailboxes/{id}/sync"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["data"].clone()
+}
+
+fn days_ago(n: i64) -> chrono::DateTime<Utc> {
+    Utc::now() - Duration::days(n)
+}
+
+// ----------------------------------------------------------------- tests
+
+#[tokio::test]
+async fn a_mailbox_is_copied_once_then_only_its_new_mail_is_added() {
+    capture_logs();
+    let Some(pool) = connect_pool("mailboxes_test").await else {
+        return;
+    };
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let h = Harness {
+        cfg: config(&fake, true, true),
+        pool,
+    };
+    let owner = seed_user(&h.pool).await;
+    let other = seed_user(&h.pool).await;
+
+    // Two years old: outside the first copy. Then two recent mails, one
+    // of them carrying a large attachment, and one sent mail.
+    fake.deliver(
+        "INBOX",
+        fake::message("old@example.org", USERNAME, "Ancient", days_ago(800), "Long ago."),
+        days_ago(800),
+    );
+    fake.deliver(
+        "INBOX",
+        fake::message(
+            "\"Alice Martin\" <alice@example.org>",
+            USERNAME,
+            "Rendez-vous",
+            days_ago(3),
+            "Rendez-vous mardi à 10 h.",
+        ),
+        days_ago(3),
+    );
+    let scan_uid = fake.deliver(
+        "INBOX",
+        fake::message_with_attachment(
+            "bank@example.org",
+            USERNAME,
+            "Relevé",
+            days_ago(2),
+            "Votre relevé est en pièce jointe.",
+            "releve.pdf",
+            400 * 1024,
+        ),
+        days_ago(2),
+    );
+    fake.deliver(
+        "Sent",
+        fake::message(USERNAME, "alice@example.org", "Re: Rendez-vous", days_ago(1), "Parfait."),
+        days_ago(1),
+    );
+
+    // Testing stores nothing.
+    let (status, tested) = h
+        .call(
+            owner,
+            Method::POST,
+            "/api/mailboxes/test",
+            Some(connect_body(&fake, "owner@example.org", PASSWORD)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(tested["data"], json!({ "ok": true, "error": null }));
+    let (_, list) = h.call(owner, Method::GET, "/api/mailboxes", None).await;
+    assert_eq!(list["data"], json!([]));
+
+    let address = format!("owner-{}@example.org", Uuid::new_v4().simple());
+    let (status, created) = h
+        .call(
+            owner,
+            Method::POST,
+            "/api/mailboxes",
+            Some(connect_body(&fake, &address, PASSWORD)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["data"]["id"].as_str().unwrap().to_string();
+    assert_eq!(created["data"]["status"], "pending");
+    assert_eq!(created["data"]["username"], USERNAME);
+    assert_eq!(created["data"]["message_count"], 0);
+    assert!(!created.to_string().contains(PASSWORD));
+
+    let synced = sync(&h, owner, &id).await;
+    assert_eq!(synced["status"], "ok", "{synced}");
+    assert_eq!(synced["message_count"], 3);
+    assert_eq!(synced["last_error"], Value::Null);
+    assert!(synced["last_synced_at"].is_string());
+
+    let (status, inbox) = h
+        .call(
+            owner,
+            Method::GET,
+            &format!("/api/mails?mailbox_id={id}&folder=inbox"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{inbox}");
+    let items = inbox["data"]["items"].as_array().unwrap().clone();
+    assert_eq!(items.len(), 2);
+    assert_eq!(inbox["data"]["next_before"], Value::Null);
+    // Newest first.
+    assert_eq!(items[0]["subject"], "Relevé");
+    assert_eq!(items[0]["has_attachments"], true);
+    assert_eq!(items[1]["from_name"], "Alice Martin");
+    assert_eq!(items[1]["from_address"], "alice@example.org");
+    assert_eq!(items[1]["to"][0]["address"], USERNAME);
+    assert_eq!(items[1]["snippet"], "Rendez-vous mardi à 10 h.");
+
+    let (status, scan) = h
+        .call(
+            owner,
+            Method::GET,
+            &format!("/api/mails/{}", items[0]["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(scan["data"]["text"], "Votre relevé est en pièce jointe.");
+    assert_eq!(scan["data"]["text_truncated"], false);
+    assert_eq!(scan["data"]["attachments"][0]["name"], "releve.pdf");
+    assert_eq!(scan["data"]["attachments"][0]["mime"], "application/pdf");
+    assert!(scan["data"]["attachments"][0]["size"].as_i64().unwrap() > 400 * 1024);
+    assert_eq!(scan["data"]["folder"], "inbox");
+
+    let (_, sent) = h
+        .call(owner, Method::GET, &format!("/api/mails?mailbox_id={id}&folder=sent"), None)
+        .await;
+    assert_eq!(sent["data"]["items"][0]["subject"], "Re: Rendez-vous");
+
+    // The large message: header, structure and its text part only.
+    let commands = fake.commands();
+    assert!(
+        !commands
+            .iter()
+            .any(|c| c.contains(&format!("FETCH {scan_uid} (UID BODY.PEEK[])"))),
+        "{commands:?}"
+    );
+    assert!(commands.iter().any(|c| c.contains("BODY.PEEK[1]<0.")));
+
+    // A new mail arrives: the next copy adds it, and only it.
+    fake.deliver(
+        "INBOX",
+        fake::message("carol@example.org", USERNAME, "Nouveau", Utc::now(), "Bonjour."),
+        Utc::now(),
+    );
+    assert_eq!(sync(&h, owner, &id).await["message_count"], 4);
+    assert_eq!(sync(&h, owner, &id).await["message_count"], 4);
+    let (_, all) = h
+        .call(owner, Method::GET, &format!("/api/mails?mailbox_id={id}"), None)
+        .await;
+    let subjects: Vec<&str> = all["data"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["subject"].as_str().unwrap())
+        .collect();
+    assert_eq!(subjects, ["Nouveau", "Re: Rendez-vous", "Relevé", "Rendez-vous"]);
+
+    // Nothing that writes ever reached the mailbox.
+    assert_eq!(fake.writes(), Vec::<String>::new());
+    assert!(commands.iter().any(|c| c.contains("EXAMINE")));
+
+    // Another person of the household sees none of it.
+    let (_, list) = h.call(other, Method::GET, "/api/mailboxes", None).await;
+    assert_eq!(list["data"], json!([]));
+    let (status, mails) = h.call(other, Method::GET, "/api/mails", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(mails["data"]["items"], json!([]));
+    let mail_id = items[1]["id"].as_str().unwrap();
+    for (method, uri) in [
+        (Method::GET, format!("/api/mails?mailbox_id={id}")),
+        (Method::GET, format!("/api/mails/{mail_id}")),
+        (Method::POST, format!("/api/mailboxes/{id}/sync")),
+        (Method::DELETE, format!("/api/mailboxes/{id}")),
+    ] {
+        let (status, _) = h.call(other, method.clone(), &uri, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
+    }
+    // Share-link guests and anonymous callers get nothing either.
+    for caller in [Caller::Guest(owner), Caller::Nobody] {
+        for uri in [
+            "/api/mailboxes".to_string(),
+            "/api/mails".to_string(),
+            format!("/api/mails/{mail_id}"),
+        ] {
+            let (status, _) = h.call_as(caller, Method::GET, &uri, None).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
+        }
+    }
+
+    // The journal says who connected which address, never the password.
+    let journal: Vec<(String, Value)> = sqlx::query_as(
+        "SELECT event, details FROM audit_events WHERE object_id = $1::uuid ORDER BY id",
+    )
+    .bind(&id)
+    .fetch_all(&h.pool)
+    .await
+    .unwrap();
+    assert_eq!(journal[0].0, "mailbox_added");
+    assert_eq!(journal[0].1["address"], address.as_str());
+
+    // Removing the mailbox erases it and every copied mail.
+    let (status, _) = h
+        .call(owner, Method::DELETE, &format!("/api/mailboxes/{id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let left: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM mails WHERE mailbox_id = $1::uuid),
+                (SELECT count(*) FROM mailbox_folders WHERE mailbox_id = $1::uuid)",
+    )
+    .bind(&id)
+    .fetch_one(&h.pool)
+    .await
+    .unwrap();
+    assert_eq!(left, (0, 0));
+    let (status, _) = h
+        .call(owner, Method::GET, &format!("/api/mails/{mail_id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let removed: Option<Value> = sqlx::query_scalar(
+        "SELECT details FROM audit_events WHERE object_id = $1::uuid AND event = 'mailbox_removed'",
+    )
+    .bind(&id)
+    .fetch_optional(&h.pool)
+    .await
+    .unwrap();
+    assert_eq!(removed.unwrap()["address"], address.as_str());
+}
+
+#[tokio::test]
+async fn a_new_uidvalidity_starts_the_folder_over_without_duplicates() {
+    capture_logs();
+    let Some(pool) = connect_pool("mailboxes_test").await else {
+        return;
+    };
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let h = Harness {
+        cfg: config(&fake, true, true),
+        pool,
+    };
+    let owner = seed_user(&h.pool).await;
+    for n in 0..2 {
+        fake.deliver(
+            "INBOX",
+            fake::message("a@example.org", USERNAME, &format!("Mail {n}"), days_ago(5 - n), "x"),
+            days_ago(5 - n),
+        );
+    }
+    // A server without the \Sent mark: found by its French name.
+    fake.rename_sent("Envoy&AOk-s", false);
+    fake.deliver(
+        "Envoy&AOk-s",
+        fake::message(USERNAME, "b@example.org", "Envoyé", days_ago(1), "y"),
+        days_ago(1),
+    );
+    let id = add_mailbox(&h, owner, &fake).await;
+    assert_eq!(sync(&h, owner, &id).await["message_count"], 3);
+
+    // The store was rebuilt: same mails, new UIDs, new UIDVALIDITY.
+    fake.renumber("INBOX", 77);
+    fake.deliver(
+        "INBOX",
+        fake::message("a@example.org", USERNAME, "Mail 2", days_ago(0), "z"),
+        days_ago(0),
+    );
+    assert_eq!(sync(&h, owner, &id).await["message_count"], 4);
+    let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT folder, uidvalidity, uid FROM mails WHERE mailbox_id = $1::uuid ORDER BY folder, uid",
+    )
+    .bind(&id)
+    .fetch_all(&h.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            ("inbox".to_string(), 77, 1),
+            ("inbox".to_string(), 77, 2),
+            ("inbox".to_string(), 77, 3),
+            ("sent".to_string(), 1, 1),
+        ]
+    );
+    assert_eq!(fake.writes(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_refused_password_is_told_without_the_password_anywhere() {
+    let logs = capture_logs();
+    let Some(pool) = connect_pool("mailboxes_test").await else {
+        return;
+    };
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let h = Harness {
+        cfg: config(&fake, true, true),
+        pool,
+    };
+    let owner = seed_user(&h.pool).await;
+
+    let (status, tested) = h
+        .call(
+            owner,
+            Method::POST,
+            "/api/mailboxes/test",
+            Some(connect_body(&fake, "owner@example.org", WRONG_PASSWORD)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(tested["data"], json!({ "ok": false, "error": "auth_failed" }));
+
+    let (status, refused) = h
+        .call(
+            owner,
+            Method::POST,
+            "/api/mailboxes",
+            Some(connect_body(&fake, "owner@example.org", WRONG_PASSWORD)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused["error"]["code"], "MAILBOX_AUTH_FAILED");
+    assert_eq!(refused["error"]["details"]["params"]["error"], "auth_failed");
+    // Neither the password nor the server's own words come back.
+    for body in [&tested, &refused] {
+        let text = body.to_string();
+        assert!(!text.contains(WRONG_PASSWORD) && !text.contains("Invalid credentials"), "{text}");
+    }
+    let (_, list) = h.call(owner, Method::GET, "/api/mailboxes", None).await;
+    assert_eq!(list["data"], json!([]));
+
+    // Connected, then the app password is revoked upstream.
+    let id = add_mailbox(&h, owner, &fake).await;
+    fake.set_password("a-new-one");
+    let failed = sync(&h, owner, &id).await;
+    assert_eq!(failed["status"], "error");
+    assert_eq!(failed["last_error"], "auth_failed");
+    assert!(!failed.to_string().contains(PASSWORD));
+
+    // Sealed in the database, absent from every other column and from
+    // the journal.
+    let row: Value = sqlx::query_scalar(
+        "SELECT to_jsonb(m) - 'password_sealed' FROM mailboxes m WHERE id = $1::uuid",
+    )
+    .bind(&id)
+    .fetch_one(&h.pool)
+    .await
+    .unwrap();
+    assert!(!row.to_string().contains(PASSWORD));
+    let sealed: String =
+        sqlx::query_scalar("SELECT password_sealed FROM mailboxes WHERE id = $1::uuid")
+            .bind(&id)
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+    assert!(sealed.starts_with("v1.") && !sealed.contains(PASSWORD));
+    let journal: Vec<Value> =
+        sqlx::query_scalar("SELECT details FROM audit_events WHERE object_id = $1::uuid")
+            .bind(&id)
+            .fetch_all(&h.pool)
+            .await
+            .unwrap();
+    assert!(!journal.is_empty());
+    assert!(!format!("{journal:?}").contains(PASSWORD));
+
+    // The logs (everything at TRACE, the IMAP client's included) hold
+    // the failure, never a password.
+    let text = String::from_utf8_lossy(&logs.lock().unwrap()).to_string();
+    assert!(text.contains("mailbox copy failed"), "the capture works");
+    assert!(!text.contains(PASSWORD) && !text.contains(WRONG_PASSWORD));
+    assert!(!logs_text().contains("Invalid credentials"));
+}
+
+#[tokio::test]
+async fn private_addresses_and_untrusted_certificates_are_refused() {
+    capture_logs();
+    let Some(pool) = connect_pool("mailboxes_test").await else {
+        return;
+    };
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let owner = seed_user(&pool).await;
+
+    // The guard: 127.0.0.1 is refused unless the operator allows it,
+    // before any connection.
+    let guarded = Harness {
+        cfg: config(&fake, false, true),
+        pool: pool.clone(),
+    };
+    let (_, tested) = guarded
+        .call(
+            owner,
+            Method::POST,
+            "/api/mailboxes/test",
+            Some(connect_body(&fake, "owner@example.org", PASSWORD)),
+        )
+        .await;
+    assert_eq!(tested["data"]["error"], "private_address");
+    let (status, refused) = guarded
+        .call(
+            owner,
+            Method::POST,
+            "/api/mailboxes",
+            Some(connect_body(&fake, "owner@example.org", PASSWORD)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused["error"]["code"], "MAILBOX_PRIVATE_ADDRESS");
+    let mut localhost = connect_body(&fake, "owner@example.org", PASSWORD);
+    localhost["host"] = json!("localhost");
+    let (_, tested) = guarded
+        .call(owner, Method::POST, "/api/mailboxes/test", Some(localhost))
+        .await;
+    assert_eq!(tested["data"]["error"], "private_address");
+    assert!(fake.commands().is_empty(), "never connected");
+
+    // Private allowed, but the fake's authority not trusted: the
+    // certificate check stands.
+    let untrusted = Harness {
+        cfg: config(&fake, true, false),
+        pool: pool.clone(),
+    };
+    let (_, tested) = untrusted
+        .call(
+            owner,
+            Method::POST,
+            "/api/mailboxes/test",
+            Some(connect_body(&fake, "owner@example.org", PASSWORD)),
+        )
+        .await;
+    assert_eq!(tested["data"]["error"], "tls");
+    assert!(fake.commands().is_empty(), "no command over an unchecked channel");
+
+    // Malformed requests never reach the network.
+    let mut bad = connect_body(&fake, "not-an-address", PASSWORD);
+    let (_, tested) = untrusted
+        .call(owner, Method::POST, "/api/mailboxes/test", Some(bad.clone()))
+        .await;
+    assert_eq!(tested["data"]["error"], "invalid_address");
+    bad["address"] = json!("owner@example.org");
+    bad["host"] = json!("imap.example.org/../x");
+    let (status, refused) = untrusted
+        .call(owner, Method::POST, "/api/mailboxes", Some(bad))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused["error"]["code"], "MAILBOX_INVALID_ADDRESS");
+    // A stray field is refused, and the password is not echoed.
+    let mut stray = connect_body(&fake, "owner@example.org", PASSWORD);
+    stray["extra"] = json!(true);
+    let (status, refused) = untrusted
+        .call(owner, Method::POST, "/api/mailboxes", Some(stray))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(!refused.to_string().contains(PASSWORD));
+}
+
+#[tokio::test]
+async fn one_address_once_and_ten_mailboxes_at_most() {
+    capture_logs();
+    let Some(pool) = connect_pool("mailboxes_test").await else {
+        return;
+    };
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let h = Harness {
+        cfg: config(&fake, true, true),
+        pool,
+    };
+    let owner = seed_user(&h.pool).await;
+    let (status, _) = h
+        .call(
+            owner,
+            Method::POST,
+            "/api/mailboxes",
+            Some(connect_body(&fake, "same@example.org", PASSWORD)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, again) = h
+        .call(
+            owner,
+            Method::POST,
+            "/api/mailboxes",
+            Some(connect_body(&fake, "SAME@example.org", PASSWORD)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(again["error"]["code"], "MAILBOX_INVALID_ADDRESS");
+    assert_eq!(again["error"]["details"]["params"]["reason"], "already_added");
+
+    for n in 1..10 {
+        sqlx::query(
+            "INSERT INTO mailboxes (id, user_id, address, username, host, port, password_sealed)
+             VALUES (gen_random_uuid(), $1, $2, 'u', 'imap.example.org', 993, 'v1.x.y')",
+        )
+        .bind(owner)
+        .bind(format!("box{n}@example.org"))
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    }
+    let (status, full) = h
+        .call(
+            owner,
+            Method::POST,
+            "/api/mailboxes",
+            Some(connect_body(&fake, "eleventh@example.org", PASSWORD)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(full["error"]["code"], "MAILBOX_TOO_MANY_MAILBOXES");
+    assert_eq!(full["error"]["details"]["params"]["error"], "too_many_mailboxes");
+}
+
+#[tokio::test]
+async fn mails_come_newest_first_page_by_page() {
+    capture_logs();
+    let Some(pool) = connect_pool("mailboxes_test").await else {
+        return;
+    };
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let h = Harness {
+        cfg: config(&fake, true, true),
+        pool,
+    };
+    let owner = seed_user(&h.pool).await;
+    // Two mails in the same second: still each on exactly one page.
+    let same = days_ago(2);
+    for (n, at) in [(1, days_ago(4)), (2, days_ago(3)), (3, same), (4, same), (5, days_ago(1))] {
+        fake.deliver(
+            "INBOX",
+            fake::message("a@example.org", USERNAME, &format!("M{n}"), at, "x"),
+            at,
+        );
+    }
+    let id = add_mailbox(&h, owner, &fake).await;
+    sync(&h, owner, &id).await;
+
+    let mut seen = Vec::new();
+    let mut uri = format!("/api/mails?mailbox_id={id}&folder=inbox&limit=2");
+    loop {
+        let (status, page) = h.call(owner, Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        for m in page["data"]["items"].as_array().unwrap() {
+            seen.push(m["subject"].as_str().unwrap().to_string());
+        }
+        match page["data"]["next_before"].as_str() {
+            Some(before) => {
+                uri = format!(
+                    "/api/mails?mailbox_id={id}&folder=inbox&limit=2&before={}",
+                    before.replace('+', "%2B")
+                );
+            }
+            None => break,
+        }
+    }
+    assert_eq!(seen.len(), 5, "{seen:?}");
+    assert_eq!(seen[0], "M5");
+    assert_eq!(seen[4], "M1");
+    let mut unique = seen.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), 5);
+
+    for bad in ["folder=trash", "limit=101", "limit=0", "before=yesterday"] {
+        let (status, _) = h
+            .call(owner, Method::GET, &format!("/api/mails?{bad}"), None)
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn the_server_is_guessed_for_known_providers_only() {
+    let Some(pool) = connect_pool("mailboxes_test").await else {
+        return;
+    };
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let h = Harness {
+        cfg: config(&fake, true, true),
+        pool,
+    };
+    let owner = seed_user(&h.pool).await;
+    let (status, gmail) = h
+        .call(
+            owner,
+            Method::POST,
+            "/api/mailboxes/guess",
+            Some(json!({ "address": "someone@gmail.com" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        gmail["data"],
+        json!({ "host": "imap.gmail.com", "port": 993, "provider": "gmail" })
+    );
+    let (_, free) = h
+        .call(
+            owner,
+            Method::POST,
+            "/api/mailboxes/guess",
+            Some(json!({ "address": "someone@free.fr" })),
+        )
+        .await;
+    assert_eq!(free["data"], json!({ "host": null, "port": 993, "provider": null }));
+    let (status, _) = h
+        .call(
+            owner,
+            Method::POST,
+            "/api/mailboxes/guess",
+            Some(json!({ "address": "nope" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[test]
+fn restricted_devices_never_reach_mailboxes_or_mails() {
+    let id = "00000000-0000-0000-0000-000000000000";
+    for (method, path) in [
+        (Method::GET, "/api/mailboxes".to_string()),
+        (Method::POST, "/api/mailboxes".to_string()),
+        (Method::POST, "/api/mailboxes/guess".to_string()),
+        (Method::POST, "/api/mailboxes/test".to_string()),
+        (Method::POST, format!("/api/mailboxes/{id}/sync")),
+        (Method::DELETE, format!("/api/mailboxes/{id}")),
+        (Method::GET, "/api/mails".to_string()),
+        (Method::GET, format!("/api/mails/{id}")),
+    ] {
+        assert_eq!(
+            device_route(&method, &path),
+            DeviceRoute::Hidden,
+            "{method} {path}"
+        );
+    }
+}

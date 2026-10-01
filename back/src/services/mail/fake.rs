@@ -185,6 +185,11 @@ impl FakeMailbox {
         }
     }
 
+    /// The account's password changed (revoked app password).
+    pub fn set_password(&self, password: &str) {
+        self.state.lock().expect("fake state").password = password.to_string();
+    }
+
     /// Every command line received so far (LOGIN arguments redacted).
     pub fn commands(&self) -> Vec<String> {
         self.state.lock().expect("fake state").commands.clone()
