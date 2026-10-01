@@ -824,6 +824,7 @@ pub async fn confirm(
                 pool,
                 user_id,
                 collection_id,
+                capture.id,
                 &capture.summary,
                 title,
                 &values,

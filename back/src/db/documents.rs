@@ -79,12 +79,14 @@ pub async fn set_capture_entry(pool: &PgPool, id: Uuid, entry_id: Uuid) -> Resul
     Ok(())
 }
 
-/// Add an example and keep only the newest `keep` for that person and
-/// database, in one transaction.
+/// Add an example made from the capture `capture_id` and keep only the
+/// newest `keep` for that person and database, in one transaction.
+#[allow(clippy::too_many_arguments)]
 pub async fn push_example(
     pool: &PgPool,
     user_id: Uuid,
     collection_id: Uuid,
+    capture_id: Uuid,
     summary: &str,
     title: &str,
     values: &Value,
@@ -92,10 +94,12 @@ pub async fn push_example(
 ) -> Result<(), AppError> {
     let mut tx = pool.begin().await?;
     sqlx::query(
-        "INSERT INTO document_examples (user_id, collection_id, summary, title, \"values\") VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO document_examples (user_id, collection_id, capture_id, summary, title, \"values\") \
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(user_id)
     .bind(collection_id)
+    .bind(capture_id)
     .bind(summary)
     .bind(title)
     .bind(values)
@@ -159,28 +163,29 @@ pub async fn captures_of_file_in_tx(
 }
 
 /// access/enforce-encryption-tiers — delete the captures whose original
-/// is `file_id`, with the examples made from them (same person, same
-/// summary: the summary describes the document). Returns how many
-/// captures went.
+/// is `file_id`, with the examples made from them: by capture id, and
+/// for an example written before migration 046 (no capture id) by the
+/// same person and summary. Returns how many captures went.
 pub async fn forget_captures_of_file_in_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     file_id: Uuid,
 ) -> Result<u64, AppError> {
-    let gone: Vec<(Uuid, String)> = sqlx::query_as(
-        "DELETE FROM document_captures WHERE file_id = $1 RETURNING user_id, summary",
+    let gone: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+        "DELETE FROM document_captures WHERE file_id = $1 RETURNING id, user_id, summary",
     )
     .bind(file_id)
     .fetch_all(&mut **tx)
     .await?;
-    for (user_id, summary) in &gone {
-        if summary.is_empty() {
-            continue;
-        }
-        sqlx::query("DELETE FROM document_examples WHERE user_id = $1 AND summary = $2")
-            .bind(user_id)
-            .bind(summary)
-            .execute(&mut **tx)
-            .await?;
+    for (capture_id, user_id, summary) in &gone {
+        sqlx::query(
+            "DELETE FROM document_examples WHERE capture_id = $1 \
+             OR (capture_id IS NULL AND $3 <> '' AND user_id = $2 AND summary = $3)",
+        )
+        .bind(capture_id)
+        .bind(user_id)
+        .bind(summary)
+        .execute(&mut **tx)
+        .await?;
     }
     Ok(gone.len() as u64)
 }

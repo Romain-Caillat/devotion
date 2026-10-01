@@ -1759,6 +1759,7 @@ async fn protecting_an_attached_file_leaves_no_readable_copy_anywhere() {
         &env.pool,
         p.id,
         Uuid::new_v4(),
+        capture.id,
         "Romain's passport",
         "Passport",
         &json!({}),
@@ -2070,6 +2071,52 @@ async fn a_failure_after_the_live_swap_puts_the_readable_file_back() {
     // The block menu can offer it again, and the server would take it.
     let r = protect_file(&env, &p.token, page, old, None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
+#[tokio::test]
+async fn protecting_one_bill_keeps_the_example_of_another_with_the_same_summary() {
+    let Some(env) = setup().await else { return };
+    let p = person(&env).await;
+    let collection = Uuid::new_v4();
+    let mut bills = Vec::new();
+    for month in ["septembre", "octobre"] {
+        let name = real_name();
+        let file = readable_upload(&env, &name).await;
+        let capture =
+            devotion_back::db::documents::create_capture(&env.pool, p.id, file, "application/pdf")
+                .await
+                .unwrap();
+        devotion_back::db::documents::set_capture_summary(&env.pool, capture.id, "Facture EDF")
+            .await
+            .unwrap();
+        devotion_back::db::documents::push_example(
+            &env.pool,
+            p.id,
+            collection,
+            capture.id,
+            "Facture EDF",
+            &format!("EDF {month}"),
+            &json!({}),
+            5,
+        )
+        .await
+        .unwrap();
+        bills.push((file, name));
+    }
+    let (file, name) = &bills[0];
+    let page = page_with(&env, p.id, &[file_node(*file, name)]).await;
+    let new = encrypted_upload(&env, &p.token).await;
+    let r = protect_file(&env, &p.token, page, *file, Some(new)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let left: Vec<String> = sqlx::query_scalar(
+        "SELECT title FROM document_examples WHERE user_id = $1 AND collection_id = $2",
+    )
+    .bind(p.id)
+    .bind(collection)
+    .fetch_all(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(left, vec!["EDF octobre".to_string()]);
 }
 
 /// Every text, JSON or byte column of every table that still holds
