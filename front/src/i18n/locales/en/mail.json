@@ -74,6 +74,7 @@
     "added": "Mailbox added: the first copy starts.",
     "addFailed": "Could not add this mailbox: {{error}}",
     "addFailedUnknown": "Could not add this mailbox",
+    "alreadyAdded": "This mailbox is already connected.",
     "cancel": "Cancel"
   },
   "help": {

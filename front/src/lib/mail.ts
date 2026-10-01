@@ -53,7 +53,8 @@ export interface Mailbox {
 }
 
 export interface MailboxGuess {
-  host: string
+  /** Null when the server is unknown (and for Free, never guessed). */
+  host: string | null
   port: number
   provider: MailProvider | null
 }
@@ -181,12 +182,23 @@ function asMailCode(value: unknown): MailErrorCode | null {
 
 /**
  * The `MailErrorCode` of a refused add or test, wherever the server put
- * it: the error's code itself, or a `code` / `reason` among its params.
- * Null for any other failure (network, session, 429…).
+ * it: the error's code itself (`MAILBOX_AUTH_FAILED`), or an `error` /
+ * `code` / `reason` among its params. Null for any other failure
+ * (network, session, 429…).
  */
 export function mailErrorCode(err: unknown): MailErrorCode | null {
   if (!(err instanceof ApiError)) return null
   return (
-    asMailCode(err.code) ?? asMailCode(err.params?.code) ?? asMailCode(err.params?.reason) ?? null
+    asMailCode(err.code) ??
+    asMailCode(err.params?.error) ??
+    asMailCode(err.params?.code) ??
+    asMailCode(err.params?.reason) ??
+    null
   )
+}
+
+/** The add was refused because this person already connected the
+ *  address (`MAILBOX_INVALID_ADDRESS` with reason `already_added`). */
+export function isAlreadyAdded(err: unknown): boolean {
+  return err instanceof ApiError && err.params?.reason === 'already_added'
 }

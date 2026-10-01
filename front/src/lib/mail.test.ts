@@ -6,6 +6,7 @@ import {
   getMail,
   guessMailbox,
   listMails,
+  isAlreadyAdded,
   mailErrorCode,
   syncMailbox,
   testMailbox,
@@ -83,5 +84,24 @@ describe('mail client', () => {
     ).toBe('private_address')
     expect(mailErrorCode(new ApiError('x', 'VALIDATION_ERROR', undefined, 400))).toBeNull()
     expect(mailErrorCode(new Error('auth_failed'))).toBeNull()
+  })
+
+  it('reads the refusal the server actually sends, and tells a duplicate apart', () => {
+    // The server's shape: `MAILBOX_<CODE>`, the contract's code in `params.error`.
+    const tooMany = new ApiError('x', 'MAILBOX_TOO_MANY_MAILBOXES', undefined, 400, undefined, {
+      error: 'too_many_mailboxes',
+      max: 10,
+    })
+    expect(mailErrorCode(tooMany)).toBe('too_many_mailboxes')
+    expect(
+      mailErrorCode(new ApiError('x', 'VALIDATION_ERROR', undefined, 400, undefined, { error: 'tls' })),
+    ).toBe('tls')
+    expect(isAlreadyAdded(tooMany)).toBe(false)
+    const duplicate = new ApiError('x', 'MAILBOX_INVALID_ADDRESS', undefined, 400, undefined, {
+      error: 'invalid_address',
+      reason: 'already_added',
+    })
+    expect(isAlreadyAdded(duplicate)).toBe(true)
+    expect(isAlreadyAdded(new Error('already_added'))).toBe(false)
   })
 })

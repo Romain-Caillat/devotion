@@ -18,6 +18,7 @@ vi.mock('@/lib/mail', async (importOriginal) => {
   return {
     MAIL_ERROR_CODES: actual.MAIL_ERROR_CODES,
     mailErrorCode: actual.mailErrorCode,
+    isAlreadyAdded: actual.isAlreadyAdded,
     listMailboxes: vi.fn(),
     guessMailbox: vi.fn(),
     testMailbox: vi.fn(),
@@ -157,7 +158,7 @@ describe('MailboxesPanel', () => {
     vi.mocked(listMailboxes).mockResolvedValue([])
     vi.mocked(guessMailbox).mockResolvedValue({ host: 'imap.gmail.com', port: 993, provider: 'gmail' })
     vi.mocked(createMailbox).mockRejectedValue(
-      new ApiError('Could not sign in', 'VALIDATION_ERROR', undefined, 400, undefined, { code: 'unreachable' }),
+      new ApiError('Could not sign in', 'MAILBOX_UNREACHABLE', undefined, 400, undefined, { error: 'unreachable' }),
     )
     render(<MailboxesPanel />)
 
@@ -168,6 +169,24 @@ describe('MailboxesPanel', () => {
     expect(password).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
     expect(screen.getByText('No mailbox connected.')).toBeInTheDocument()
+  })
+
+  it('says when the address is already connected, not that it is invalid', async () => {
+    vi.mocked(listMailboxes).mockResolvedValue([])
+    vi.mocked(guessMailbox).mockResolvedValue({ host: 'imap.gmail.com', port: 993, provider: 'gmail' })
+    vi.mocked(createMailbox).mockRejectedValue(
+      new ApiError('Already added', 'MAILBOX_INVALID_ADDRESS', undefined, 400, undefined, {
+        error: 'invalid_address',
+        reason: 'already_added',
+      }),
+    )
+    render(<MailboxesPanel />)
+
+    const password = await openAddForm('me@gmail.com')
+    fireEvent.change(password, { target: { value: SECRET } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This mailbox is already connected.')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Invalid')
   })
 
   it('shows each mailbox with its count, last copy and readable error, in the language on screen', async () => {

@@ -21,6 +21,7 @@ import {
   createMailbox,
   deleteMailbox,
   guessMailbox,
+  isAlreadyAdded,
   listMailboxes,
   mailErrorCode,
   syncMailbox,
@@ -277,6 +278,7 @@ function AddMailboxForm({
   }
 
   const refusal = (err: unknown, withCode: 'add.testFailed' | 'add.addFailed', fallback: string): string => {
+    if (isAlreadyAdded(err)) return t('add.alreadyAdded')
     const code = mailErrorCode(err)
     return code ? t(withCode, { error: mailErrorText(code) }) : errorText(err, 'mail', fallback)
   }

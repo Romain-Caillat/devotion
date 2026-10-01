@@ -75,6 +75,7 @@
     "added": "Boîte ajoutée : la première copie commence.",
     "addFailed": "Impossible d'ajouter cette boîte : {{error}}",
     "addFailedUnknown": "Impossible d'ajouter cette boîte",
+    "alreadyAdded": "Cette adresse est déjà branchée.",
     "cancel": "Annuler"
   },
   "help": {
