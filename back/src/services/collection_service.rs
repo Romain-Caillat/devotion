@@ -1659,7 +1659,7 @@ pub fn lowers(
 /// passkey gesture by an owner of the database (the route checks both);
 /// without it, 403 `STEP_UP_REQUIRED`. A YubiKey column is lowered only
 /// with a gesture of a passkey not reported as anything but a YubiKey
-/// (403 `NOT_A_SECURITY_KEY`): what the browser reported at registration,
+/// (403 `PROTECTION_LOWER_NEEDS_YUBIKEY`): what the browser reported at registration,
 /// not a proof. Raising takes write access only.
 pub async fn set_property_protection(
     pool: &PgPool,
@@ -1696,7 +1696,7 @@ pub async fn set_property_protection(
         if before == Some(devotion_shared::models::property::ProtectionLevel::Yubikey)
             && !proof.signer_is_security_key
         {
-            return Err(AppError::Forbidden("NOT_A_SECURITY_KEY".into()));
+            return Err(AppError::Forbidden("PROTECTION_LOWER_NEEDS_YUBIKEY".into()));
         }
     }
     let name = schema[idx].name.clone();

@@ -623,7 +623,8 @@ export function removeKeyCopy(id: string, stepUp: StepUpProof): Promise<void> {
  *  ordinary, or YubiKey to Secret) takes `stepUp`, a fresh gesture for
  *  `stepUpOptions('lower_protection')` by an owner of the database
  *  (403 `STEP_UP_REQUIRED`, `PROTECTION_LOWER_OWNER_ONLY`, and
- *  `NOT_A_SECURITY_KEY` for a YubiKey column touched with anything else). */
+ *  `PROTECTION_LOWER_NEEDS_YUBIKEY` for a YubiKey column touched with
+ *  anything else). */
 export function setPropertyProtection(
   collectionId: string,
   name: string,

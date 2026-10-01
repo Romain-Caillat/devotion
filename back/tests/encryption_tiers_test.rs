@@ -1630,7 +1630,7 @@ async fn a_yubikey_column_is_lowered_only_with_a_yubikey_gesture() {
         )
         .await;
         assert_eq!(r.status, StatusCode::FORBIDDEN, "{level}: {}", r.body);
-        assert_eq!(r.body["error"]["code"], "NOT_A_SECURITY_KEY");
+        assert_eq!(r.body["error"]["code"], "PROTECTION_LOWER_NEEDS_YUBIKEY");
     }
 }
 

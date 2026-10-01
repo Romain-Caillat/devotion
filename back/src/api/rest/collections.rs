@@ -463,7 +463,7 @@ pub struct PropertyProtectionBody {
 /// the weaker level, back in for every value written after: an owner of
 /// the database only (403 `PROTECTION_LOWER_OWNER_ONLY`), with a fresh
 /// passkey gesture (`stepUp`; 403 `STEP_UP_REQUIRED` without it), a
-/// YubiKey's for a YubiKey column (403 `NOT_A_SECURITY_KEY`), and
+/// YubiKey's for a YubiKey column (403 `PROTECTION_LOWER_NEEDS_YUBIKEY`), and
 /// journaled. A stolen session or an editor holding no key cannot do it.
 pub async fn set_property_protection(
     State(pool): State<PgPool>,

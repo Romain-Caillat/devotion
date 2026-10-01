@@ -470,7 +470,7 @@ Stored in the entry's `properties.values.<column>`:
   in the same request (`stepUp` for `POST /api/passkeys/step-up
   {purpose: "lower_protection"}`, 403 `STEP_UP_REQUIRED` without it),
   and for a YubiKey column a passkey not reported as Face ID / Touch ID,
-  a phone or a synced passkey (403 `NOT_A_SECURITY_KEY`). Decided under
+  a phone or a synced passkey (403 `PROTECTION_LOWER_NEEDS_YUBIKEY`). Decided under
   the collection's lock, and journaled (`column_protection_lowered`:
   column, from, to, the confirming passkey's name; never a value). A
   stolen session or an editor holding no key cannot lower a column. ⚠️

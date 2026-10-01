@@ -266,8 +266,9 @@ bytes. Three rules follow, each silent when broken:
   and version only (`key_service::added_details`); never a salt, IV,
   ciphertext, KDF or key id. Same for `column_protection_lowered`
   (column, from, to, confirming passkey): never a value.
-- **"YubiKey only" is the browser's word, not a proof.** A YubiKey copy,
-  and lowering a YubiKey column, are refused when the signer's
+- **"YubiKey only" is the browser's word, not a proof.** A YubiKey copy
+  (`NOT_A_SECURITY_KEY`), and lowering a YubiKey column
+  (`PROTECTION_LOWER_NEEDS_YUBIKEY`), are refused when the signer's
   registration reported a platform authenticator, `internal`/`hybrid`
   transports or the BE flag (`Connection::not_a_security_key`); a passkey
   with nothing recorded (before migration 044) passes. It stops an

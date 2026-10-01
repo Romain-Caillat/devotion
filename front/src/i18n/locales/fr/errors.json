@@ -63,6 +63,7 @@
     "NOT_A_SECURITY_KEY": "Cette clé d'accès a été inscrite comme Face ID, Touch ID, un téléphone ou une clé d'accès synchronisée : la clé des champs YubiKey ne se range que dans une YubiKey. Rien n'a été enregistré.",
     "CLEAR_VALUES_REMAIN": "Des fiches ont encore une valeur lisible dans cette colonne. Chiffrez-les d'abord, puis réessayez.",
     "PROTECTION_LOWER_OWNER_ONLY": "Seul le propriétaire de la base peut baisser la protection d'une colonne : les valeurs suivantes y seraient moins protégées pour tout le monde. Rien n'a changé.",
+    "PROTECTION_LOWER_NEEDS_YUBIKEY": "Une colonne YubiKey ne baisse qu'avec la YubiKey elle-même : touchez-la quand la clé d'accès est demandée, pas Face ID, Touch ID ni un téléphone. Rien n'a changé.",
     "VALIDATION_ERROR_TITLE_TOO_LONG": "Le titre dépasse {{max, number}} caractères.",
     "VALIDATION_ERROR_SEARCH_TOO_LONG": "La recherche dépasse {{max, number}} caractères.",
     "VALIDATION_ERROR_MOVE_CYCLE": "Une page ne peut pas aller sous elle-même ni sous l'une de ses sous-pages.",
