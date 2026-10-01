@@ -1514,6 +1514,11 @@ async fn protecting_an_attached_file_leaves_no_readable_copy_anywhere() {
         readable_copies(&env.pool, old, &name).await,
         Vec::<String>::new()
     );
+    assert_eq!(anywhere(&env.pool, &name).await, Vec::<String>::new());
+    assert_eq!(
+        anywhere(&env.pool, &old.to_string()).await,
+        Vec::<String>::new()
+    );
     assert!(!on_disk.exists(), "the readable bytes left the disk");
     let examples: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM document_examples WHERE user_id = $1 AND summary = $2",
@@ -1634,4 +1639,123 @@ async fn only_the_page_writer_swaps_in_an_encrypted_upload_of_their_own() {
         .await
         .unwrap();
     assert_eq!(n, 1);
+}
+
+/// Every text, JSON or byte column of every table that still holds
+/// `needle`: what a readable copy would leave behind, wherever it is.
+async fn anywhere(pool: &PgPool, needle: &str) -> Vec<String> {
+    let columns: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT table_name::text, column_name::text, data_type::text FROM information_schema.columns \
+         WHERE table_schema = 'public' AND table_name <> '_sqlx_migrations' \
+           AND data_type IN ('text', 'character varying', 'json', 'jsonb', 'bytea', 'ARRAY')",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let mut found = Vec::new();
+    for (table, column, kind) in columns {
+        let test = if kind == "bytea" {
+            format!("position(convert_to($1, 'UTF8') in \"{column}\") > 0")
+        } else {
+            format!("strpos(\"{column}\"::text, $1) > 0")
+        };
+        let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM \"{table}\" WHERE {test}"))
+            .bind(needle)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        if n > 0 {
+            found.push(format!("{table}.{column}: {n}"));
+        }
+    }
+    found
+}
+
+#[tokio::test]
+async fn a_page_never_edited_live_and_a_trashed_copy_keep_no_readable_copy_either() {
+    let Some(env) = setup().await else { return };
+    let p = person(&env).await;
+    let name = real_name();
+    let old = readable_upload(&env, &name).await;
+    // Neither page is ever opened live: the body is swapped inside the
+    // erasing transaction, the trashed copy rewritten in place.
+    let page = page_with(&env, p.id, &[para("scan"), file_node(old, &name)]).await;
+    sqlx::query(
+        "UPDATE block_revisions SET created_at = created_at - interval '1 day' WHERE block_id = $1",
+    )
+    .bind(page)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    LiveDocs::global()
+        .write_body(
+            &env.pool,
+            page,
+            None,
+            &[para("scan, again"), file_node(old, &name)],
+            p.id,
+        )
+        .await
+        .unwrap();
+    let copy = page_with(&env, p.id, &[file_node(old, &name)]).await;
+    let r = call(
+        &env,
+        As::User(&p.token),
+        "DELETE",
+        &format!("/api/blocks/{copy}"),
+        None,
+    )
+    .await;
+    assert!(r.status.is_success(), "{} {}", r.status, r.body);
+    assert!(!anywhere(&env.pool, &name).await.is_empty());
+
+    let new = encrypted_upload(&env, &p.token).await;
+    let r = protect_file(&env, &p.token, page, old, Some(new)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.body["data"]["properties"]["content"],
+        json!([para("scan, again"), {
+            "type": "file", "id": "n1", "url": format!("/api/files/{new}"), "name": "exp. 2031",
+            "encryption": file_header("exp. 2031"), "isUpload": true, "children": [{ "text": "" }],
+        }])
+    );
+    assert_eq!(
+        anywhere(&env.pool, &name).await,
+        Vec::<String>::new(),
+        "the real name is nowhere"
+    );
+    assert_eq!(
+        anywhere(&env.pool, &old.to_string()).await,
+        Vec::<String>::new(),
+        "the readable upload is referenced nowhere"
+    );
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE id = $1")
+        .bind(old)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+    // The history keeps its versions, with the protected file in them.
+    let versions: Vec<Value> = sqlx::query_scalar(
+        "SELECT properties FROM block_revisions WHERE block_id = $1 ORDER BY created_at",
+    )
+    .bind(page)
+    .fetch_all(&env.pool)
+    .await
+    .unwrap();
+    // (The first version is the empty page as created.)
+    let with_body: Vec<&Value> = versions
+        .iter()
+        .filter(|v| v.get("content").is_some())
+        .collect();
+    assert!(with_body.len() >= 2, "{versions:?}");
+    for v in with_body {
+        assert_eq!(v["content"][1]["url"], format!("/api/files/{new}"), "{v}");
+    }
+    let trashed: Value = sqlx::query_scalar("SELECT properties FROM blocks WHERE id = $1")
+        .bind(copy)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(trashed["content"][0]["url"], format!("/api/files/{new}"));
 }
