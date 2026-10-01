@@ -27,7 +27,7 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use sqlx::PgPool;
 use uuid::Uuid;
-use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential};
+use webauthn_rs::prelude::PublicKeyCredential;
 
 use super::access::Access;
 use super::auth::{LoginResponse, is_https_request, refresh_cookie_value};
@@ -141,7 +141,7 @@ pub async fn registration_options(
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct RegisterBody {
     pub ceremony_id: String,
-    pub credential: RegisterPublicKeyCredential,
+    pub credential: passkey_service::NewCredential,
     pub name: String,
 }
 
@@ -197,13 +197,23 @@ pub async fn remove(
     access: Access,
 ) -> Result<Response, AppError> {
     let user = access.user_id()?;
-    let name = passkey_service::remove(&pool, user, id).await?;
+    let removed = passkey_service::remove(&pool, user, id).await?;
+    let mut details = serde_json::json!({ "name": removed.name });
+    // access/enforce-encryption-tiers — the key copies it held went with
+    // it: say which (level and version only).
+    if !removed.key_copies.is_empty() {
+        details["keyCopies"] = removed
+            .key_copies
+            .iter()
+            .map(|(level, version)| serde_json::json!({ "level": level, "keyVersion": version }))
+            .collect();
+    }
     audit_service::record(
         &pool,
         AuditEvent::PasskeyRemoved,
         Actor::caller(&access.caller),
         None,
-        serde_json::json!({ "name": name }),
+        details,
     )
     .await;
     Ok(StatusCode::NO_CONTENT.into_response())

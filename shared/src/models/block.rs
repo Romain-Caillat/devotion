@@ -1,12 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-/// Default encryption tier for newly created blocks. Tier 4 is
-/// "at-rest only" — the lowest of the four tiers in the security model
-/// (see `docs/security-model.md`). Pages, collections, child blocks all
-/// start at this tier today; Epic 4 will introduce per-block tier
-/// selection at creation time and may flip the default to tier 3.
-pub const DEFAULT_ENCRYPTION_TIER: i16 = 4;
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub enum BlockType {

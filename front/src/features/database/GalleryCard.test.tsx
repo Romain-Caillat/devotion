@@ -29,7 +29,6 @@ function entry(
       values: options.values ?? {},
       ...(options.cover !== undefined ? { cover: options.cover } : {}),
     },
-    encryptionTier: 4,
     alive: true,
     createdBy: null,
     updatedBy: null,

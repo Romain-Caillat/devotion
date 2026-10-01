@@ -342,7 +342,11 @@ async fn join(env: &Env, key: &mut Authenticator, code: &str) -> (String, i64) {
     )
     .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let credential = key.create(&r.body["data"]["options"]);
+    let mut credential = key.create(&r.body["data"]["options"]);
+    // access/enforce-encryption-tiers — what the joining browser reports
+    // of its authenticator waits with the request until the approval.
+    credential["authenticatorAttachment"] = json!("platform");
+    credential["response"]["transports"] = json!(["internal", "hybrid"]);
     let r = call(
         env,
         As::Nobody,
@@ -417,6 +421,20 @@ async fn join_member(env: &Env, admin: &mut Person, name: &str) -> (Person, Stri
         token: r.body["data"]["access_token"].as_str().unwrap().to_string(),
         key,
     };
+    let reported: (Option<String>, Option<Vec<String>>) =
+        sqlx::query_as("SELECT attachment, transports FROM passkeys WHERE user_id = $1")
+            .bind(member.id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        reported,
+        (
+            Some("platform".to_string()),
+            Some(vec!["internal".to_string(), "hybrid".to_string()])
+        ),
+        "the member's passkey keeps how it is reached"
+    );
     (member, secret)
 }
 

@@ -102,33 +102,6 @@ multi-user or LAN-exposed deployment is trivially compromised.
 
 ---
 
-## 3. `encryption_tier` column never enforced
-
-**Issue ID from review**: Bloc 2.2
-
-**Where**: `back/src/db/blocks.rs` — `BlockRow.encryption_tier` column
-exists but is never read or used to gate access.
-
-**Problem**: The architecture specifies a 4-tier encryption model:
-1. Vault/YubiKey (most sensitive)
-2. Zero-knowledge (biometric-unlocked, server can't decrypt)
-3. Server-encrypted (TLS + server key)
-4. At-rest (default, server can decrypt)
-
-None of this is implemented. The column is just a hint.
-
-**Required fix (Epic 4)**:
-1. Implement at-rest encryption as a baseline (disk-level or column-level
-   with a server-held key).
-2. Implement server-encrypted tier with per-block or per-database keys.
-3. Document when the zero-knowledge tier requires client-side crypto
-   (Tauri + native secure enclave) and defer if not ready.
-4. Vault/YubiKey integration as a later story within Epic 4 or deferred.
-
-See `docs/security-model.md` for the full design intent.
-
----
-
 ## 4. Zanzibar permissions absent
 
 **Issue ID from review**: Bloc 2.3

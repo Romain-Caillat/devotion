@@ -32,7 +32,6 @@ use crate::services::compute_service::{self, Viewer};
 use crate::services::permission_service::PermissionGraph;
 use crate::services::visibility_service;
 use crate::services::wording;
-use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 use devotion_shared::models::block::BlockType;
 use devotion_shared::models::property::{Property, PropertyType};
 use devotion_shared::models::view::{Filter, Sort, ViewConfig, ViewType, property_type_label};
@@ -111,16 +110,6 @@ fn copy_name(original: &str, suffix: &str) -> String {
     format!("{}{suffix}", base.trim_end())
 }
 
-/// A view block inherits its collection's tier so a view on a high-tier
-/// database is never created at the weaker default.
-fn inherited_tier(parent: &BlockRow) -> i16 {
-    if parent.encryption_tier > 0 {
-        parent.encryption_tier
-    } else {
-        DEFAULT_ENCRYPTION_TIER
-    }
-}
-
 fn check_room(existing: usize) -> Result<(), AppError> {
     if existing >= MAX_VIEWS_PER_COLLECTION {
         return Err(AppError::refused(
@@ -139,14 +128,8 @@ async fn insert_view_in_tx(
     properties: serde_json::Value,
     sort_order: f64,
 ) -> Result<BlockRow, AppError> {
-    let created = blocks::create_block_in_tx(
-        tx,
-        "collection-view",
-        Some(parent.id),
-        properties,
-        inherited_tier(parent),
-    )
-    .await?;
+    let created =
+        blocks::create_block_in_tx(tx, "collection-view", Some(parent.id), properties).await?;
     if sort_order == created.sort_order {
         return Ok(created);
     }
@@ -261,7 +244,8 @@ pub async fn duplicate_view(
     let (_, collection_id) = load_view(pool, view_id).await?;
 
     let mut tx = pool.begin().await?;
-    let parent = blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
+    // The collection's row lock serialises view inserts and orders.
+    blocks::lock_block_in_tx(&mut tx, collection_id, BlockType::Collection).await?;
     let views = blocks::list_collection_views_in_tx(&mut tx, collection_id).await?;
     // Re-read under the lock: the source may have been deleted since.
     let source_pos = views
@@ -287,14 +271,9 @@ pub async fn duplicate_view(
             serde_json::Value::String(copy_name(&source_name, wording::view_copy_suffix(language))),
         );
     }
-    let created = blocks::create_block_in_tx(
-        &mut tx,
-        "collection-view",
-        Some(collection_id),
-        properties,
-        inherited_tier(&parent),
-    )
-    .await?;
+    let created =
+        blocks::create_block_in_tx(&mut tx, "collection-view", Some(collection_id), properties)
+            .await?;
 
     let mut order: Vec<Uuid> = views.iter().map(|v| v.id).collect();
     order.insert(source_pos + 1, created.id);

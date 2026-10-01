@@ -32,7 +32,6 @@ function block(id: string, extra: Partial<Block> = {}): Block {
     sortOrder: 0,
     version: 1,
     properties: { title: id },
-    encryptionTier: 0,
     alive: true,
     createdBy: 'u1',
     updatedBy: 'u1',

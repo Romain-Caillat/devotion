@@ -20,7 +20,6 @@ const page = {
   sortOrder: 0,
   version: 1,
   properties: { title: 'Old notes' },
-  encryptionTier: 4,
   alive: false,
   createdBy: null,
   updatedBy: null,

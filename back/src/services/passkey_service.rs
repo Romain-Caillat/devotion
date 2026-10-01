@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 use webauthn_rs::prelude::{
@@ -38,7 +38,7 @@ use webauthn_rs::prelude::{
     PasskeyAuthentication, PasskeyRegistration, PublicKeyCredential, RegisterPublicKeyCredential,
     RequestChallengeResponse, Url, Webauthn, WebauthnBuilder,
 };
-use webauthn_rs_proto::ResidentKeyRequirement;
+use webauthn_rs_proto::{AuthenticatorTransport, ResidentKeyRequirement};
 
 use crate::config::Config;
 use crate::db;
@@ -143,6 +143,141 @@ pub struct Challenge<T: Serialize> {
 pub struct StepUpProof {
     pub ceremony_id: String,
     pub credential: PublicKeyCredential,
+}
+
+/// access/enforce-encryption-tiers — a registration answer in the
+/// browser's own JSON shape (`PublicKeyCredential.toJSON()`): what
+/// webauthn-rs verifies, plus `authenticatorAttachment`, which
+/// webauthn-rs's type has no field for (it would drop it silently). An
+/// attachment value this version does not know is kept as unknown.
+#[derive(Debug)]
+pub struct NewCredential {
+    pub credential: RegisterPublicKeyCredential,
+    pub attachment: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for NewCredential {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(d)?;
+        let attachment = value
+            .get("authenticatorAttachment")
+            .and_then(serde_json::Value::as_str)
+            .filter(|a| matches!(*a, "platform" | "cross-platform"))
+            .map(str::to_string);
+        let credential = serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+        Ok(Self {
+            credential,
+            attachment,
+        })
+    }
+}
+
+/// access/enforce-encryption-tiers — how a passkey is reached, as the
+/// browser and the authenticator **reported** it at registration
+/// (`passkeys.attachment`, `transports`, `aaguid`, `backup_eligible`).
+/// Every field is `None` when not reported, which is the case of every
+/// passkey registered before migration 044.
+///
+/// Nothing in it is proven: Devotion asks for the "none" attestation, so
+/// no manufacturer key signs it. An honest browser reports it truthfully;
+/// a hostile client can claim anything. What it buys is
+/// `not_a_security_key`: stopping an honest mistake (the YubiKey key
+/// wrapped by a phone reached by QR code, which the client alone cannot
+/// tell from a YubiKey), not an attacker.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Connection {
+    /// `platform` (this device's own authenticator) or `cross-platform`
+    /// (a security key, or a phone reached by QR code).
+    pub attachment: Option<String>,
+    /// `usb`, `nfc`, `ble`, `internal`, `hybrid`.
+    pub transports: Option<Vec<String>>,
+    /// The authenticator model; `None` when the browser blanked it.
+    pub aaguid: Option<Uuid>,
+    /// The authenticator said the credential may be synced between
+    /// devices (WebAuthn BE flag). A YubiKey's never is.
+    pub backup_eligible: Option<bool>,
+}
+
+/// Authenticator data flags (W3C WebAuthn, "Authenticator Data").
+const FLAG_BACKUP_ELIGIBLE: u8 = 0x08;
+const FLAG_ATTESTED_CREDENTIAL: u8 = 0x40;
+
+/// The flags byte and the AAGUID of a registration's authenticator data:
+/// `rpIdHash (32) | flags (1) | signCount (4) | aaguid (16) | ...`, under
+/// the `authData` key of the CBOR attestation object. `None` when it does
+/// not parse (webauthn-rs has refused the registration then anyway).
+fn authenticator_data_facts(attestation_object: &[u8]) -> Option<(u8, Option<Uuid>)> {
+    use serde_cbor_2::Value;
+    let Value::Map(map) = serde_cbor_2::from_slice::<Value>(attestation_object).ok()? else {
+        return None;
+    };
+    let auth_data = map.iter().find_map(|(k, v)| match (k, v) {
+        (Value::Text(k), Value::Bytes(b)) if k == "authData" => Some(b),
+        _ => None,
+    })?;
+    let flags = *auth_data.get(32)?;
+    let aaguid = if flags & FLAG_ATTESTED_CREDENTIAL != 0 {
+        auth_data
+            .get(37..53)
+            .and_then(|b| Uuid::from_slice(b).ok())
+            .filter(|u| !u.is_nil())
+    } else {
+        None
+    };
+    Some((flags, aaguid))
+}
+
+fn transport_wire(t: &AuthenticatorTransport) -> Option<&'static str> {
+    match t {
+        AuthenticatorTransport::Usb => Some("usb"),
+        AuthenticatorTransport::Nfc => Some("nfc"),
+        AuthenticatorTransport::Ble => Some("ble"),
+        AuthenticatorTransport::Internal => Some("internal"),
+        AuthenticatorTransport::Hybrid => Some("hybrid"),
+        _ => None,
+    }
+}
+
+impl Connection {
+    /// What a registration reported.
+    pub fn reported(new: &NewCredential) -> Self {
+        let facts = authenticator_data_facts(new.credential.response.attestation_object.as_ref());
+        Self {
+            attachment: new.attachment.clone(),
+            transports: new.credential.response.transports.as_ref().map(|ts| {
+                ts.iter()
+                    .filter_map(transport_wire)
+                    .map(String::from)
+                    .collect()
+            }),
+            aaguid: facts.and_then(|(_, aaguid)| aaguid),
+            backup_eligible: facts.map(|(flags, _)| flags & FLAG_BACKUP_ELIGIBLE != 0),
+        }
+    }
+
+    /// Why this passkey is known **not** to be a YubiKey, or `None` when
+    /// nothing reported says so. Unknown is accepted, as before migration
+    /// 044 (the owner is never blocked by a passkey whose mode was never
+    /// recorded; the client's own check still applies). A YubiKey is a
+    /// roaming key (`cross-platform`), reached by USB, NFC or Bluetooth,
+    /// whose credentials never sync.
+    pub fn not_a_security_key(&self) -> Option<&'static str> {
+        if self.attachment.as_deref() == Some("platform") {
+            return Some("platform authenticator");
+        }
+        let has = |t: &str| self.transports.iter().flatten().any(|x| x == t);
+        if has("internal") {
+            return Some("built-in authenticator");
+        }
+        if has("hybrid") {
+            return Some("phone reached by QR code");
+        }
+        if self.backup_eligible == Some(true) {
+            return Some("synced passkey");
+        }
+        None
+    }
 }
 
 /// What the account's passkey list shows. Never the key material.
@@ -400,9 +535,10 @@ pub async fn finish_registration(
     state: &PasskeyState,
     user_id: Uuid,
     ceremony_id: &str,
-    credential: &RegisterPublicKeyCredential,
+    new: &NewCredential,
     name: &str,
 ) -> Result<PasskeyView, AppError> {
+    let credential = &new.credential;
     let webauthn = state.webauthn()?;
     let name = clean_name(name)?;
     // A signed-in caller: a refused answer is a 403, never a 401, which
@@ -425,7 +561,14 @@ pub async fn finish_registration(
         .begin()
         .await
         .map_err(|e| AppError::internal("begin tx", e))?;
-    let row = insert_passkey_in_tx(&mut tx, user_id, &passkey, &name).await?;
+    let row = insert_passkey_in_tx(
+        &mut tx,
+        user_id,
+        &passkey,
+        &Connection::reported(new),
+        &name,
+    )
+    .await?;
     tx.commit()
         .await
         .map_err(|e| AppError::internal("commit tx", e))?;
@@ -436,6 +579,7 @@ pub(crate) async fn insert_passkey_in_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: Uuid,
     passkey: &Passkey,
+    connection: &Connection,
     name: &str,
 ) -> Result<db::passkeys::PasskeyRow, AppError> {
     let json =
@@ -449,6 +593,12 @@ pub(crate) async fn insert_passkey_in_tx(
         &json,
         name,
         0,
+        &db::passkeys::NewConnection {
+            attachment: connection.attachment.as_deref(),
+            transports: connection.transports.as_deref(),
+            aaguid: connection.aaguid,
+            backup_eligible: connection.backup_eligible,
+        },
     )
     .await?
     .ok_or_else(|| {
@@ -472,10 +622,17 @@ pub async fn rename(
         .ok_or_else(|| AppError::NotFound("Passkey not found".into()))
 }
 
+/// A removed passkey, for the audit log: its name and the key copies
+/// that went with it (level and version only).
+#[derive(Debug, Clone)]
+pub struct RemovedPasskey {
+    pub name: String,
+    pub key_copies: Vec<(String, i32)>,
+}
+
 /// Remove a passkey. The last one never goes: without it the account
 /// has no way in but a recovery link from the server's command line.
-/// Returns the removed passkey's name.
-pub async fn remove(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<String, AppError> {
+pub async fn remove(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<RemovedPasskey, AppError> {
     let mut tx = pool
         .begin()
         .await
@@ -500,7 +657,30 @@ pub async fn remove(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<String, Ap
     tx.commit()
         .await
         .map_err(|e| AppError::internal("commit tx", e))?;
-    Ok(name)
+    let key_copies = copies_before
+        .into_iter()
+        .filter(|c| c.passkey_id == Some(id))
+        .map(|c| (c.level, c.key_version))
+        .collect();
+    Ok(RemovedPasskey { name, key_copies })
+}
+
+/// The recorded connection of one of `user_id`'s passkeys (all `None`
+/// when it was never reported, or the passkey is gone).
+pub async fn connection_of(
+    pool: &PgPool,
+    user_id: Uuid,
+    passkey_id: Uuid,
+) -> Result<Connection, AppError> {
+    Ok(db::passkeys::connection_of(pool, user_id, passkey_id)
+        .await?
+        .map(|c| Connection {
+            attachment: c.attachment,
+            transports: c.transports,
+            aaguid: c.aaguid,
+            backup_eligible: c.backup_eligible,
+        })
+        .unwrap_or_default())
 }
 
 // ------------------------------------------------------------ first-run setup
@@ -531,14 +711,16 @@ pub struct SetupPasskey {
     pub user_id: Uuid,
     pub email: String,
     pub passkey: Passkey,
+    pub connection: Connection,
 }
 
 pub fn finish_setup(
     state: &PasskeyState,
     ceremony_id: &str,
-    credential: &RegisterPublicKeyCredential,
+    new: &NewCredential,
 ) -> Result<SetupPasskey, AppError> {
     let webauthn = state.webauthn()?;
+    let credential = &new.credential;
     let (user_id, email, reg) = match state.take(ceremony_id) {
         Some(CeremonyKind::Setup {
             user_id,
@@ -557,6 +739,7 @@ pub fn finish_setup(
         user_id,
         email,
         passkey,
+        connection: Connection::reported(new),
     })
 }
 
@@ -590,13 +773,15 @@ pub async fn begin_recovery(
     })
 }
 
-/// The verified passkey of a recovery ceremony: `(user id, link id, passkey)`.
+/// The verified passkey of a recovery ceremony: `(user id, link id,
+/// passkey, connection)`.
 pub fn finish_recovery(
     state: &PasskeyState,
     ceremony_id: &str,
-    credential: &RegisterPublicKeyCredential,
-) -> Result<(Uuid, Uuid, Passkey), AppError> {
+    new: &NewCredential,
+) -> Result<(Uuid, Uuid, Passkey, Connection), AppError> {
     let webauthn = state.webauthn()?;
+    let credential = &new.credential;
     let (user_id, link_id, reg) = match state.take(ceremony_id) {
         Some(CeremonyKind::Recover {
             user_id,
@@ -611,7 +796,7 @@ pub fn finish_recovery(
             tracing::info!("recovery passkey refused: {e}");
             invalid_passkey()
         })?;
-    Ok((user_id, link_id, passkey))
+    Ok((user_id, link_id, passkey, Connection::reported(new)))
 }
 
 // ------------------------------------------------------------ household
@@ -639,13 +824,15 @@ pub fn begin_join(
     })
 }
 
-/// The verified passkey of a join ceremony: `(invitation id, user id, passkey)`.
+/// The verified passkey of a join ceremony: `(invitation id, user id,
+/// passkey, connection)`.
 pub fn finish_join(
     state: &PasskeyState,
     ceremony_id: &str,
-    credential: &RegisterPublicKeyCredential,
-) -> Result<(Uuid, Uuid, Passkey), AppError> {
+    new: &NewCredential,
+) -> Result<(Uuid, Uuid, Passkey, Connection), AppError> {
     let webauthn = state.webauthn()?;
+    let credential = &new.credential;
     let (invitation_id, user_id, reg) = match state.take(ceremony_id) {
         Some(CeremonyKind::Join {
             invitation_id,
@@ -660,7 +847,7 @@ pub fn finish_join(
             tracing::info!("join passkey refused: {e}");
             invalid_passkey()
         })?;
-    Ok((invitation_id, user_id, passkey))
+    Ok((invitation_id, user_id, passkey, Connection::reported(new)))
 }
 
 // ------------------------------------------------------------ sign-in
@@ -802,6 +989,20 @@ pub async fn verify_step_up(
     purpose: StepUpPurpose,
     proof: StepUpProof,
 ) -> Result<Uuid, AppError> {
+    Ok(verify_step_up_signer(pool, state, user_id, purpose, proof)
+        .await?
+        .0)
+}
+
+/// `verify_step_up`, also returning the signing passkey's name (for the
+/// audit log).
+pub async fn verify_step_up_signer(
+    pool: &PgPool,
+    state: &PasskeyState,
+    user_id: Uuid,
+    purpose: StepUpPurpose,
+    proof: StepUpProof,
+) -> Result<(Uuid, String), AppError> {
     let webauthn = state.webauthn()?;
     let auth_state = match state.take(&proof.ceremony_id) {
         Some(CeremonyKind::StepUp {
@@ -815,7 +1016,7 @@ pub async fn verify_step_up(
         .begin()
         .await
         .map_err(|e| AppError::internal("begin tx", e))?;
-    let (passkey_id, _) = verify_in_tx(&mut tx, user_id, &proof.credential, |_| {
+    let signer = verify_in_tx(&mut tx, user_id, &proof.credential, |_| {
         webauthn
             .finish_passkey_authentication(&proof.credential, &auth_state)
             .map_err(|e| e.to_string())
@@ -825,5 +1026,99 @@ pub async fn verify_step_up(
     tx.commit()
         .await
         .map_err(|e| AppError::internal("commit tx", e))?;
-    Ok(passkey_id)
+    Ok(signer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn connection(
+        attachment: Option<&str>,
+        transports: &[&str],
+        synced: Option<bool>,
+    ) -> Connection {
+        Connection {
+            attachment: attachment.map(String::from),
+            transports: (!transports.is_empty())
+                .then(|| transports.iter().map(|t| t.to_string()).collect()),
+            aaguid: None,
+            backup_eligible: synced,
+        }
+    }
+
+    #[test]
+    fn only_what_was_reported_rules_a_passkey_out() {
+        // Never reported (every passkey registered before migration 044):
+        // accepted, as before.
+        assert_eq!(Connection::default().not_a_security_key(), None);
+        // A YubiKey as browsers report it.
+        let yubikey = connection(Some("cross-platform"), &["usb", "nfc"], Some(false));
+        assert_eq!(yubikey.not_a_security_key(), None);
+        // Face ID / Touch ID / Windows Hello.
+        assert!(
+            connection(Some("platform"), &[], None)
+                .not_a_security_key()
+                .is_some()
+        );
+        assert!(
+            connection(None, &["internal"], None)
+                .not_a_security_key()
+                .is_some()
+        );
+        // A phone reached by QR code reports `cross-platform`: its
+        // transports or its synced flag give it away.
+        assert!(
+            connection(Some("cross-platform"), &["hybrid", "internal"], None)
+                .not_a_security_key()
+                .is_some()
+        );
+        assert!(
+            connection(Some("cross-platform"), &[], Some(true))
+                .not_a_security_key()
+                .is_some()
+        );
+    }
+
+    /// A CBOR attestation object `{ "fmt": "none", "attStmt": {},
+    /// "authData": <bytes> }` around `auth_data`.
+    fn attestation_object(auth_data: &[u8]) -> Vec<u8> {
+        use serde_cbor_2::Value;
+        let mut map = std::collections::BTreeMap::new();
+        map.insert(Value::Text("fmt".into()), Value::Text("none".into()));
+        map.insert(
+            Value::Text("attStmt".into()),
+            Value::Map(Default::default()),
+        );
+        map.insert(
+            Value::Text("authData".into()),
+            Value::Bytes(auth_data.to_vec()),
+        );
+        serde_cbor_2::to_vec(&Value::Map(map)).unwrap()
+    }
+
+    #[test]
+    fn the_aaguid_and_the_synced_flag_come_from_the_authenticator_data() {
+        let aaguid = Uuid::parse_str("11111111-2222-4333-8444-555555555555").unwrap();
+        let mut auth_data = vec![0u8; 32];
+        auth_data.push(0x45 | FLAG_BACKUP_ELIGIBLE); // UP, UV, AT, BE
+        auth_data.extend_from_slice(&[0, 0, 0, 0]);
+        auth_data.extend_from_slice(aaguid.as_bytes());
+        auth_data.extend_from_slice(&[0, 2, 7, 7]);
+        let facts = authenticator_data_facts(&attestation_object(&auth_data)).unwrap();
+        assert_eq!(facts.1, Some(aaguid));
+        assert_ne!(facts.0 & FLAG_BACKUP_ELIGIBLE, 0);
+
+        // A blanked AAGUID is no AAGUID.
+        auth_data[37..53].fill(0);
+        auth_data[32] = 0x45;
+        let facts = authenticator_data_facts(&attestation_object(&auth_data)).unwrap();
+        assert_eq!(facts, (0x45, None));
+
+        assert_eq!(authenticator_data_facts(b"not cbor"), None);
+        assert_eq!(
+            authenticator_data_facts(&attestation_object(&[1, 2, 3])),
+            None
+        );
+    }
 }

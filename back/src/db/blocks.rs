@@ -21,7 +21,6 @@ pub struct BlockRow {
     pub sort_order: f64,
     pub version: i64,
     pub properties: serde_json::Value,
-    pub encryption_tier: i16,
     pub alive: bool,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
@@ -34,19 +33,17 @@ pub async fn create_block(
     block_type: &str,
     parent_id: Option<Uuid>,
     properties: serde_json::Value,
-    encryption_tier: i16,
 ) -> Result<BlockRow, AppError> {
     let row = sqlx::query_as::<_, BlockRow>(
         r#"
-        INSERT INTO blocks (type, parent_id, properties, encryption_tier)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO blocks (type, parent_id, properties)
+        VALUES ($1, $2, $3)
         RETURNING *
         "#,
     )
     .bind(block_type)
     .bind(parent_id)
     .bind(properties)
-    .bind(encryption_tier)
     .fetch_one(pool)
     .await?;
     Ok(row)
@@ -60,12 +57,11 @@ pub async fn create_block_with_id(
     block_type: &str,
     parent_id: Option<Uuid>,
     properties: serde_json::Value,
-    encryption_tier: i16,
 ) -> Result<BlockRow, AppError> {
     let row = sqlx::query_as::<_, BlockRow>(
         r#"
-        INSERT INTO blocks (id, type, parent_id, properties, encryption_tier)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO blocks (id, type, parent_id, properties)
+        VALUES ($1, $2, $3, $4)
         RETURNING *
         "#,
     )
@@ -73,7 +69,6 @@ pub async fn create_block_with_id(
     .bind(block_type)
     .bind(parent_id)
     .bind(properties)
-    .bind(encryption_tier)
     .fetch_one(pool)
     .await?;
     Ok(row)
@@ -1243,19 +1238,17 @@ pub async fn create_block_in_tx(
     block_type: &str,
     parent_id: Option<Uuid>,
     properties: serde_json::Value,
-    encryption_tier: i16,
 ) -> Result<BlockRow, AppError> {
     let row = sqlx::query_as::<_, BlockRow>(
         r#"
-        INSERT INTO blocks (type, parent_id, properties, encryption_tier)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO blocks (type, parent_id, properties)
+        VALUES ($1, $2, $3)
         RETURNING *
         "#,
     )
     .bind(block_type)
     .bind(parent_id)
     .bind(properties)
-    .bind(encryption_tier)
     .fetch_one(&mut **tx)
     .await?;
     Ok(row)
@@ -1280,12 +1273,11 @@ pub async fn create_block_as_in_tx(
     block_type: &str,
     parent_id: Option<Uuid>,
     properties: serde_json::Value,
-    encryption_tier: i16,
 ) -> Result<Option<BlockRow>, AppError> {
     let row = sqlx::query_as::<_, BlockRow>(
         r#"
-        INSERT INTO blocks (id, type, parent_id, properties, encryption_tier, created_by)
-        VALUES (COALESCE($1, gen_random_uuid()), $2, $3, $4, $5, $6)
+        INSERT INTO blocks (id, type, parent_id, properties, created_by)
+        VALUES (COALESCE($1, gen_random_uuid()), $2, $3, $4, $5)
         ON CONFLICT (id) DO NOTHING
         RETURNING *
         "#,
@@ -1294,7 +1286,6 @@ pub async fn create_block_as_in_tx(
     .bind(block_type)
     .bind(parent_id)
     .bind(properties)
-    .bind(encryption_tier)
     .bind(ident.created_by)
     .fetch_optional(&mut **tx)
     .await?;

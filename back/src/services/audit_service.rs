@@ -3,7 +3,8 @@
 //! Every security-relevant action appends one event: sign-ins (and
 //! failed attempts), permission grants / revokes, household membership
 //! changes, share links created / revoked / opened, data exports,
-//! permanent deletes, backup restores and the journal's own purges.
+//! permanent deletes, backup restores, copies of the protection keys
+//! added or removed, and the journal's own purges.
 //!
 //! Recording is **best-effort and after the fact**: it runs once the
 //! action has succeeded, and a failed insert is logged at error level
@@ -85,10 +86,18 @@ pub enum AuditEvent {
     /// person's documents model (its type, whether it became an entry
     /// alone; never its name or content).
     DocumentRead,
+    /// access/enforce-encryption-tiers — copies of a level key were
+    /// stored behind a passkey or the recovery card (one batch, one
+    /// gesture); a copy was removed; a new card replaced the old one.
+    /// Which passkey, which level, which version: never the copy itself
+    /// (no salt, IV, ciphertext, KDF or key id).
+    KeyCopiesAdded,
+    KeyCopyRemoved,
+    RecoveryCardReplaced,
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 36] = [
+    pub const ALL: [AuditEvent; 39] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -125,6 +134,9 @@ impl AuditEvent {
         Self::ModelCalled,
         Self::QuestionAsked,
         Self::DocumentRead,
+        Self::KeyCopiesAdded,
+        Self::KeyCopyRemoved,
+        Self::RecoveryCardReplaced,
     ];
 
     pub fn as_wire_str(self) -> &'static str {
@@ -165,6 +177,9 @@ impl AuditEvent {
             Self::ModelCalled => "model_called",
             Self::QuestionAsked => "question_asked",
             Self::DocumentRead => "document_read",
+            Self::KeyCopiesAdded => "key_copies_added",
+            Self::KeyCopyRemoved => "key_copy_removed",
+            Self::RecoveryCardReplaced => "recovery_card_replaced",
         }
     }
 
@@ -181,7 +196,10 @@ impl AuditEvent {
             | Self::PasskeyAdded
             | Self::PasskeyRemoved
             | Self::RecoveryLinkIssued
-            | Self::RecoveryLinkUsed => "sign_in",
+            | Self::RecoveryLinkUsed
+            | Self::KeyCopiesAdded
+            | Self::KeyCopyRemoved
+            | Self::RecoveryCardReplaced => "sign_in",
             Self::PermissionGranted
             | Self::PermissionRevoked
             | Self::GroupMemberAdded

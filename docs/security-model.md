@@ -26,8 +26,9 @@ Decided by the owner on 27 Sept 2026 (ticket `access/enforce-encryption-tiers`;
 rationale and recovery research in `docs/zero-knowledge-recovery.md`, section
 *Décision retenue*). It replaces the earlier 4-tier, per-database model
 (Vault / Zero-knowledge / Server-encrypted / At-rest). The per-block
-`encryption_tier` column created by the first migration predates this decision
-and is read by nothing; the implementation will replace it.
+`encryption_tier` column created by the first migration predated this
+decision; migration 045 dropped it (GraphQL still answers
+`Block.encryptionTier`, deprecated and always 4, for apps built before).
 
 ### Level Overview
 
@@ -261,7 +262,8 @@ The admin (master) can:
 
 The audit log is a first-class, write-protected, queryable database:
 
-- Proposal, not in the ticket yet: record Secret and YubiKey unlocks and copies (timestamp, user, device, field; never the value)
+- Records every copy of a protection key added or removed: `key_copies_added` (one batch, one gesture), `recovery_card_replaced`, `key_copy_removed`, and the copies a removed passkey took with it (`passkey_removed`, `keyCopies`). Who, which passkey or the card, which level and key version, and which passkey confirmed; never a salt, IV, ciphertext, KDF parameters or key id
+- Proposal, not in the ticket yet: record Secret and YubiKey unlocks (timestamp, user, device, field; never the value). Unlocks need no server ceremony today, so the server does not see them
 - Records all device registrations and revocations
 - Records all guest link creations and accesses
 - Records all permission changes
@@ -325,7 +327,7 @@ The protection, unlock and copy screens and the set-up and recovery screens
 | Key | Generated | Wrapped by | Unwraps where |
 |-----|-----------|------------|---------------|
 | `K_secret` (32 random bytes) | on the client | every passkey with PRF (platform passkeys and YubiKeys), the paper card | browser and installed app |
-| `K_yubikey` (32 random bytes) | on the client | security keys only (client-declared `authenticator: "security-key"`) | installed app only (the client refuses in a browser) |
+| `K_yubikey` (32 random bytes) | on the client | security keys only (client-declared `authenticator: "security-key"`, and refused for a passkey reported as not one; see *Registration mode*) | installed app only (the client refuses in a browser) |
 
 - **Key id**: `HKDF-SHA256(K, salt = "", info = "devotion/key-id/v1")`,
   16 bytes, public. Every copy of one key version carries the same id; the
@@ -373,6 +375,45 @@ copy.ct = AES-256-GCM(KEK, iv = copy.iv, aad = "devotion/wrap/v1|<level>|<keyVer
   `navigator.credentials.get` with a local challenge, `allowCredentials` =
   the copies' credential ids and `prf.evalByCredential` = their salts, then
   unwraps the answering one.
+- Every add and remove goes to the audit log (see *Audit Log*), built field
+  by field: never a salt, IV, ciphertext, KDF parameters or key id.
+
+### Registration mode (`passkeys.attachment`, `transports`, `aaguid`, `backup_eligible`)
+
+Migration 044. Every registration path (set-up, adding a passkey, a
+recovery link, joining the household) keeps what the browser and the
+authenticator reported: `authenticatorAttachment` and
+`response.transports` as `PublicKeyCredential.toJSON()` places them, and,
+read by the server from the attestation object's authenticator data, the
+AAGUID (an all-zero one is stored as NULL) and the BE ("may be synced")
+flag.
+
+`POST /api/keys` refuses a `K_yubikey` copy (`NOT_A_SECURITY_KEY`) when the
+passkey that signed the step-up was reported as:
+- a platform authenticator (`attachment = platform`: Face ID, Touch ID,
+  Windows Hello);
+- a built-in one (`internal` among its transports);
+- a phone reached by QR code (`hybrid`), which answers an assertion as
+  `cross-platform`, so the client alone cannot tell it from a YubiKey;
+- a synced passkey (BE set), which a YubiKey never is.
+
+What this guarantees, and what it does not:
+- It is the browser's report, not a proof. Devotion asks for the "none"
+  attestation, so no manufacturer key signs any of it. It stops an honest
+  mistake (an honest browser, the wrong authenticator touched); a hostile
+  or compromised client can report anything and is not stopped. The
+  YubiKey level's guarantee against such a client stays the installed
+  app.
+- **Unknown is accepted**: a passkey whose mode was never reported (every
+  passkey registered before migration 044, or a browser that reports
+  nothing) is accepted as before, with only the client's own check. For
+  those, migration 044 recovered the BE flag from the stored webauthn-rs
+  credential (`passkey.cred.backup_eligible`), so a synced one is still
+  refused.
+- Existing copies are never touched: the check runs only when a copy is
+  added, and the last-copy rule (`LAST_KEY_COPY`) is unchanged.
+- It runs once the signer is known, so a refused attempt spends its
+  gesture. Nothing is stored.
 
 ### Enrolment flows (`front/src/lib/crypto/enrol.ts`)
 
@@ -484,6 +525,11 @@ Stored in the entry's `properties.values.<column>`:
   and PDFs (never a type that could run script in the app's origin).
 
 ### Not measured
+
+- Which browsers report `authenticatorAttachment`, transports, a non-zero
+  AAGUID and the BE flag at registration, for a YubiKey, Face ID / Touch ID
+  and a phone by QR code: the check is exercised with reported values in
+  tests, never with real authenticators.
 
 - PRF in real browsers and in Tauri's WKWebView / Android WebView; whether
   `prf.enabled` at registration is reported; `hmac-secret` through Safari to

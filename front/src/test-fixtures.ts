@@ -19,7 +19,6 @@ export function makeBlock(id: string, overrides: Partial<Block> = {}): Block {
     sortOrder: 1,
     version: 1,
     properties: {},
-    encryptionTier: 4,
     alive: true,
     createdBy: null,
     updatedBy: null,

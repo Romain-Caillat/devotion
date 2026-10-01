@@ -32,7 +32,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use devotion_shared::models::block::{BlockType, DEFAULT_ENCRYPTION_TIER};
+use devotion_shared::models::block::BlockType;
 use devotion_shared::models::property::{Decorator, Property, PropertyType};
 use serde_json::Value;
 use sqlx::PgPool;
@@ -68,8 +68,9 @@ pub struct ExportSummary {
     /// Uploads referenced by the content but missing from disk or from
     /// the files table.
     pub missing_files: usize,
-    /// Items marked as protected (an encryption tier above "at rest",
-    /// or a database column labelled as encrypted) now in clear text.
+    /// Database columns labelled as encrypted (the older decorators),
+    /// whose values are in clear text in the export. Protected values
+    /// (envelopes) stay encrypted in it and are not counted.
     pub protected: usize,
 }
 
@@ -612,9 +613,6 @@ impl Tree {
                 }
                 Kind::Dashboard => s.dashboards += 1,
                 Kind::View => {}
-            }
-            if node.row.encryption_tier < DEFAULT_ENCRYPTION_TIER {
-                s.protected += 1;
             }
         }
         s

@@ -99,7 +99,6 @@ async fn entry(pool: &PgPool, db: Uuid, values: Value) -> Uuid {
         "page",
         Some(db),
         json!({ "title": "E", "values": values }),
-        0,
     )
     .await
     .unwrap()
@@ -160,7 +159,6 @@ async fn deleting_a_column_removes_it_everywhere_it_was_named() {
             "groupBy": "Amount",
             "hiddenProperties": ["Amount", "Status"],
         }),
-        0,
     )
     .await
     .unwrap()
@@ -171,7 +169,6 @@ async fn deleting_a_column_removes_it_everywhere_it_was_named() {
         Some(f.db),
         json!({ "name": "Old", "viewType": "table",
                 "sorts": [{ "property": "Amount", "direction": "asc" }] }),
-        0,
     )
     .await
     .unwrap()
@@ -179,7 +176,7 @@ async fn deleting_a_column_removes_it_everywhere_it_was_named() {
     blocks::soft_delete_block(&pool, trashed_view)
         .await
         .unwrap();
-    let page = blocks::create_block(&pool, "page", None, json!({ "title": "Host" }), 0)
+    let page = blocks::create_block(&pool, "page", None, json!({ "title": "Host" }))
         .await
         .unwrap()
         .id;
@@ -189,7 +186,6 @@ async fn deleting_a_column_removes_it_everywhere_it_was_named() {
         Some(page),
         json!({ "sourceCollectionId": f.db.to_string(), "viewType": "table",
                 "filters": [{ "property": "Amount", "operator": "gt", "value": 0 }] }),
-        0,
     )
     .await
     .unwrap()
@@ -260,7 +256,6 @@ async fn deleting_a_column_removes_it_everywhere_it_was_named() {
         Some(f.db),
         json!({ "name": "Board", "viewType": "kanban", "groupBy": "Status",
                 "hiddenOptions": [f.todo.to_string()] }),
-        0,
     )
     .await
     .unwrap()
@@ -325,7 +320,6 @@ async fn hidden_kanban_columns_are_kept_cleaned_and_cleared() {
         "collection-view",
         Some(f.db),
         json!({ "name": "Board", "viewType": "kanban" }),
-        0,
     )
     .await
     .unwrap()

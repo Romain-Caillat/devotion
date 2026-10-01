@@ -46,7 +46,7 @@ use rand::Rng;
 use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
-use webauthn_rs::prelude::{CreationChallengeResponse, Passkey, RegisterPublicKeyCredential};
+use webauthn_rs::prelude::{CreationChallengeResponse, Passkey};
 
 use crate::db;
 use crate::db::household::InvitationRow;
@@ -56,7 +56,9 @@ use crate::services::device_request_service::{
     self, MATCH_NUMBER_RANGE, NUMBER_ATTEMPTS, NumberCheck,
 };
 use crate::services::device_service::{self, DeviceKind, Paired, ValidDevice};
-use crate::services::passkey_service::{self, Challenge, PasskeyState, StepUpProof, StepUpPurpose};
+use crate::services::passkey_service::{
+    self, Challenge, Connection, NewCredential, PasskeyState, StepUpProof, StepUpPurpose,
+};
 use crate::services::permission_service::{
     HOUSEHOLD_GROUP_NAME, PermissionGraph, PermissionSubjectType, PermissionTuple, Relation,
 };
@@ -337,13 +339,15 @@ pub async fn finish_join(
     hmac_key: &[u8],
     passkeys: &PasskeyState,
     ceremony_id: &str,
-    credential: &RegisterPublicKeyCredential,
+    credential: &NewCredential,
     description: &str,
 ) -> Result<(JoinRequested, InvitationView), AppError> {
-    let (invitation_id, user_id, passkey) =
+    let (invitation_id, user_id, passkey, connection) =
         passkey_service::finish_join(passkeys, ceremony_id, credential)?;
     let json =
         serde_json::to_value(&passkey).map_err(|e| AppError::internal("serialize passkey", e))?;
+    let connection = serde_json::to_value(&connection)
+        .map_err(|e| AppError::internal("serialize passkey connection", e))?;
     let secret = random_token();
     let match_number: i16 = rand::thread_rng().gen_range(MATCH_NUMBER_RANGE);
     let expires_at = Utc::now() + Duration::hours(REQUEST_TTL_HOURS);
@@ -359,6 +363,7 @@ pub async fn finish_join(
             &mut tx,
             invitation_id,
             &json,
+            &connection,
             description,
             &hmac_token(hmac_key, &secret),
             match_number,
@@ -478,7 +483,20 @@ pub async fn approve(
     }
     db::household::insert_user_in_tx(&mut tx, row.user_id, &row.email, &row.name).await?;
     let passkey_name = row.description.clone().unwrap_or_else(|| "Passkey".into());
-    passkey_service::insert_passkey_in_tx(&mut tx, row.user_id, &passkey, &passkey_name).await?;
+    // Unknown (as for a request recorded before migration 044) when absent.
+    let connection: Connection = row
+        .passkey_connection
+        .clone()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    passkey_service::insert_passkey_in_tx(
+        &mut tx,
+        row.user_id,
+        &passkey,
+        &connection,
+        &passkey_name,
+    )
+    .await?;
     let group_id =
         db::household::add_to_group_in_tx(&mut tx, HOUSEHOLD_GROUP_NAME, row.user_id).await?;
     db::household::mark_approved_in_tx(

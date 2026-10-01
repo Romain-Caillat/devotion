@@ -296,7 +296,6 @@ export function CalendarView({
         title: '',
         values: { [dateAxisProperty.name]: iso },
       },
-      encryptionTier: 4,
       alive: true,
       createdBy: null,
       updatedBy: null,

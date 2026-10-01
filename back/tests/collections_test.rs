@@ -1944,7 +1944,7 @@ async fn list_entries_returns_direct_children_only() {
     // Create a nested page under the first entry — must NOT leak into the list.
     let first_entry_id = entry_ids[0];
     let nested_props = serde_json::json!({ "title": "Nested" });
-    devotion_back::db::blocks::create_block(&pool, "page", Some(first_entry_id), nested_props, 4)
+    devotion_back::db::blocks::create_block(&pool, "page", Some(first_entry_id), nested_props)
         .await
         .unwrap();
 
@@ -2982,11 +2982,11 @@ async fn perf_filter_10k_entries() {
     // round-trips that would be dominated by network latency.
     sqlx::query(
         r#"
-        INSERT INTO blocks (type, parent_id, properties, encryption_tier)
+        INSERT INTO blocks (type, parent_id, properties)
         SELECT 'page', $1, jsonb_build_object(
                    'title', concat('Entry ', n),
                    'values', jsonb_build_object('Amount', n)
-               ), 4
+               )
         FROM generate_series(1, 10000) AS n
         "#,
     )
@@ -4141,8 +4141,8 @@ async fn migration_rewrites_snake_case_view_type() {
     let id = uuid::Uuid::new_v4();
     sqlx::query(
         r#"
-        INSERT INTO blocks (id, type, properties, encryption_tier)
-        VALUES ($1, 'collection-view', $2::jsonb, 1)
+        INSERT INTO blocks (id, type, properties)
+        VALUES ($1, 'collection-view', $2::jsonb)
         "#,
     )
     .bind(id)

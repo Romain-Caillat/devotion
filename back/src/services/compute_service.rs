@@ -1496,7 +1496,6 @@ mod tests {
             sort_order: 0.0,
             version: 0,
             properties: json!({ "title": "Row", "values": values }),
-            encryption_tier: 0,
             alive: true,
             created_by: None,
             updated_by: None,

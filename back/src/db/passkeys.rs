@@ -24,6 +24,23 @@ fn internal(what: &str, e: sqlx::Error) -> AppError {
     AppError::internal(what, e)
 }
 
+/// How the passkey is reached, as reported at registration (migration
+/// 044); `None` = not reported.
+pub(crate) struct NewConnection<'a> {
+    pub attachment: Option<&'a str>,
+    pub transports: Option<&'a [String]>,
+    pub aaguid: Option<Uuid>,
+    pub backup_eligible: Option<bool>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub(crate) struct ConnectionRow {
+    pub attachment: Option<String>,
+    pub transports: Option<Vec<String>>,
+    pub aaguid: Option<Uuid>,
+    pub backup_eligible: Option<bool>,
+}
+
 /// `Ok(None)` when the credential id is already registered (to anyone).
 pub(crate) async fn insert_in_tx(
     tx: &mut Transaction<'_, Postgres>,
@@ -32,10 +49,13 @@ pub(crate) async fn insert_in_tx(
     passkey: &serde_json::Value,
     name: &str,
     sign_count: i64,
+    connection: &NewConnection<'_>,
 ) -> Result<Option<PasskeyRow>, AppError> {
     sqlx::query_as::<_, PasskeyRow>(&format!(
-        "INSERT INTO passkeys (user_id, credential_id, passkey, name, sign_count)
-         VALUES ($1, $2, $3, $4, $5)
+        "INSERT INTO passkeys
+           (user_id, credential_id, passkey, name, sign_count,
+            attachment, transports, aaguid, backup_eligible)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (credential_id) DO NOTHING
          RETURNING {COLUMNS}"
     ))
@@ -44,9 +64,30 @@ pub(crate) async fn insert_in_tx(
     .bind(passkey)
     .bind(name)
     .bind(sign_count)
+    .bind(connection.attachment)
+    .bind(connection.transports)
+    .bind(connection.aaguid)
+    .bind(connection.backup_eligible)
     .fetch_optional(&mut **tx)
     .await
     .map_err(|e| internal("insert passkey", e))
+}
+
+/// The recorded connection of one of `user_id`'s passkeys.
+pub(crate) async fn connection_of(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<Option<ConnectionRow>, AppError> {
+    sqlx::query_as::<_, ConnectionRow>(
+        "SELECT attachment, transports, aaguid, backup_eligible
+           FROM passkeys WHERE id = $1 AND user_id = $2",
+    )
+    .bind(id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| internal("passkey connection", e))
 }
 
 pub(crate) async fn list_by_user(

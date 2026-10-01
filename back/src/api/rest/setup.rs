@@ -20,7 +20,6 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::json;
-use webauthn_rs::prelude::RegisterPublicKeyCredential;
 
 use crate::api::rest::auth::{LoginResponse, is_https_request, refresh_cookie_value};
 use crate::api::rest::response;
@@ -29,7 +28,7 @@ use crate::error::AppError;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::AuthState;
 use crate::services::device_request_service::describe_user_agent;
-use crate::services::passkey_service::PasskeyState;
+use crate::services::passkey_service::{NewCredential, PasskeyState};
 use crate::services::permission_service::{self, PermissionGraph};
 use crate::services::setup_service::{self, SetupState};
 use crate::services::throttle_service::{self, Surface};
@@ -45,7 +44,7 @@ pub struct SetupOptionsBody {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SetupBody {
     pub ceremony_id: String,
-    pub credential: RegisterPublicKeyCredential,
+    pub credential: NewCredential,
 }
 
 /// `passkeys`: whether this server can use passkeys at all (its

@@ -18,7 +18,6 @@ function block(id: string, type: string, properties: Record<string, unknown>): B
     sortOrder: 0,
     version: 1,
     properties,
-    encryptionTier: 4,
     alive: true,
     createdBy: null,
     updatedBy: null,

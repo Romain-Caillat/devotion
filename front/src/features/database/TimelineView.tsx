@@ -524,7 +524,6 @@ export function TimelineView({
         title: '',
         values: { [dateAxisProperty.name]: snappedIso },
       },
-      encryptionTier: 4,
       alive: true,
       createdBy: null,
       updatedBy: null,

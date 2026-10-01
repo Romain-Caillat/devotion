@@ -18,12 +18,12 @@ use std::sync::{Arc, Mutex};
 
 use sqlx::PgPool;
 
-use webauthn_rs::prelude::{CreationChallengeResponse, RegisterPublicKeyCredential};
+use webauthn_rs::prelude::CreationChallengeResponse;
 
 use crate::error::AppError;
 use crate::services::auth::{self, LoginOutput, email_regex, hmac_token};
 use crate::services::device_service::{self, DeviceKind, Paired, ValidDevice};
-use crate::services::passkey_service::{self, Challenge, PasskeyState};
+use crate::services::passkey_service::{self, Challenge, NewCredential, PasskeyState};
 
 /// Shortest installer-supplied code accepted; anything weaker is
 /// replaced by a random one.
@@ -144,7 +144,7 @@ pub async fn create_owner_with_passkey(
     state: &SetupState,
     passkeys: &PasskeyState,
     ceremony_id: &str,
-    credential: &RegisterPublicKeyCredential,
+    credential: &NewCredential,
     device_name: &str,
 ) -> Result<LoginOutput, AppError> {
     if state.token().is_none() {
@@ -186,6 +186,7 @@ pub async fn create_owner_with_passkey(
         &mut tx,
         verified.user_id,
         &verified.passkey,
+        &verified.connection,
         device_name,
     )
     .await?;

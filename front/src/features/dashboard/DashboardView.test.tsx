@@ -91,7 +91,6 @@ function makeDashboard(overrides?: Partial<Block>): Block {
     sortOrder: 0,
     version: 1,
     properties: { title: 'Home', layout: [] },
-    encryptionTier: 4,
     alive: true,
     createdBy: null,
     updatedBy: null,

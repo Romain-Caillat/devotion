@@ -15,7 +15,6 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::json;
-use webauthn_rs::prelude::RegisterPublicKeyCredential;
 
 use super::auth::{LoginResponse, is_https_request, refresh_cookie_value};
 use super::response::ok;
@@ -24,7 +23,7 @@ use crate::error::AppError;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::AuthState;
 use crate::services::device_request_service::describe_user_agent;
-use crate::services::passkey_service::PasskeyState;
+use crate::services::passkey_service::{NewCredential, PasskeyState};
 use crate::services::recovery_service;
 use crate::services::throttle_service::{self, Surface};
 
@@ -38,7 +37,7 @@ pub struct RecoverOptionsBody {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct RecoverBody {
     pub ceremony_id: String,
-    pub credential: RegisterPublicKeyCredential,
+    pub credential: NewCredential,
 }
 
 pub async fn options(

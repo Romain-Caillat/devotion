@@ -716,7 +716,6 @@ async fn write_layout_in_tx(
 mod tests {
     use super::*;
     use crate::db::blocks as db_blocks;
-    use devotion_shared::DEFAULT_ENCRYPTION_TIER;
 
     /// Test helper — stand up a Postgres pool against the dedicated
     /// `TEST_DATABASE_URL` (never the dev `DATABASE_URL`). Mirrors
@@ -752,7 +751,7 @@ mod tests {
         if let Some(obj) = props.as_object_mut() {
             obj.insert("schema".into(), schema);
         }
-        db_blocks::create_block(pool, "collection", None, props, DEFAULT_ENCRYPTION_TIER).await
+        db_blocks::create_block(pool, "collection", None, props).await
     }
 
     #[tokio::test]
@@ -815,15 +814,10 @@ mod tests {
             eprintln!("TEST_DATABASE_URL not set; skipping");
             return;
         };
-        let page = db_blocks::create_block(
-            &pool,
-            "page",
-            None,
-            BlockType::Page.default_properties(),
-            DEFAULT_ENCRYPTION_TIER,
-        )
-        .await
-        .unwrap();
+        let page =
+            db_blocks::create_block(&pool, "page", None, BlockType::Page.default_properties())
+                .await
+                .unwrap();
         let err = validate_new_widget(
             &pool,
             WidgetType::List,
@@ -855,7 +849,6 @@ mod tests {
             "collection",
             None,
             BlockType::Collection.default_properties(),
-            DEFAULT_ENCRYPTION_TIER,
         )
         .await
         .unwrap();
@@ -1144,7 +1137,6 @@ mod tests {
             "dashboard",
             None,
             BlockType::Dashboard.default_properties(),
-            DEFAULT_ENCRYPTION_TIER,
         )
         .await
         .unwrap();
@@ -1189,7 +1181,6 @@ mod tests {
             "dashboard",
             None,
             BlockType::Dashboard.default_properties(),
-            DEFAULT_ENCRYPTION_TIER,
         )
         .await
         .unwrap();
@@ -1395,7 +1386,6 @@ mod tests {
             "dashboard",
             None,
             BlockType::Dashboard.default_properties(),
-            DEFAULT_ENCRYPTION_TIER,
         )
         .await
         .unwrap();
