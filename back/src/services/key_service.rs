@@ -29,6 +29,7 @@ use std::collections::HashSet;
 use chrono::{DateTime, Utc};
 use devotion_shared::models::property::ProtectionLevel;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -251,6 +252,29 @@ fn validate_batch(copies: &[NewCopy]) -> Result<(), AppError> {
     Ok(())
 }
 
+/// The passkey that answered a `manage_keys` step-up.
+#[derive(Debug, Clone)]
+pub struct Signer {
+    pub passkey_id: Uuid,
+    pub name: String,
+}
+
+/// What `add` stored, and what the audit log says about it.
+#[derive(Debug, Clone)]
+pub struct Added {
+    pub copies: Vec<CopyView>,
+    /// A card copy took the place of an older card's.
+    pub replaced_card: bool,
+    pub signer: Signer,
+}
+
+/// What `remove` removed.
+#[derive(Debug, Clone)]
+pub struct Removed {
+    pub copy: CopyView,
+    pub signer: Signer,
+}
+
 /// Store wrapped copies for the caller, all or none. The step-up is spent
 /// after the shape checks (a refused shape costs no gesture).
 ///
@@ -261,10 +285,10 @@ pub async fn add(
     passkeys: &PasskeyState,
     user_id: Uuid,
     batch: NewCopies,
-) -> Result<Vec<CopyView>, AppError> {
+) -> Result<Added, AppError> {
     validate_batch(&batch.copies)?;
     let NewCopies { copies, step_up } = batch;
-    let signer = passkey_service::verify_step_up(
+    let (signer, signer_name) = passkey_service::verify_step_up_signer(
         pool,
         passkeys,
         user_id,
@@ -358,11 +382,18 @@ pub async fn add(
     }
     tx.commit().await?;
     let all = list(pool, user_id).await?;
-    Ok(ids
-        .iter()
-        .filter_map(|id| all.iter().find(|c| c.id == *id))
-        .cloned()
-        .collect())
+    Ok(Added {
+        copies: ids
+            .iter()
+            .filter_map(|id| all.iter().find(|c| c.id == *id))
+            .cloned()
+            .collect(),
+        replaced_card: !old_cards.is_empty(),
+        signer: Signer {
+            passkey_id: signer,
+            name: signer_name,
+        },
+    })
 }
 
 /// Remove one of the caller's copies. Someone else's id is a 404, like a
@@ -374,24 +405,37 @@ pub async fn remove(
     user_id: Uuid,
     id: Uuid,
     step_up: StepUpProof,
-) -> Result<(), AppError> {
+) -> Result<Removed, AppError> {
     // Checked before the gesture is spent, and again under the lock.
     check_removable(&db::list_by_user(pool, user_id).await?, id)?;
-    passkey_service::verify_step_up(pool, passkeys, user_id, StepUpPurpose::ManageKeys, step_up)
-        .await?;
+    let (signer, signer_name) = passkey_service::verify_step_up_signer(
+        pool,
+        passkeys,
+        user_id,
+        StepUpPurpose::ManageKeys,
+        step_up,
+    )
+    .await?;
     let mut tx = pool.begin().await?;
     if !db::lock_user_in_tx(&mut tx, user_id).await? {
         return Err(AppError::NotFound("User not found".into()));
     }
-    check_removable(&db::list_by_user_in_tx(&mut tx, user_id).await?, id)?;
+    let target = check_removable(&db::list_by_user_in_tx(&mut tx, user_id).await?, id)?;
     if !db::delete_in_tx(&mut tx, user_id, id).await? {
         return Err(AppError::NotFound(format!("Key copy {id} not found")));
     }
     tx.commit().await?;
-    Ok(())
+    Ok(Removed {
+        copy: view(target),
+        signer: Signer {
+            passkey_id: signer,
+            name: signer_name,
+        },
+    })
 }
 
-fn check_removable(rows: &[WrappedKeyRow], id: Uuid) -> Result<(), AppError> {
+/// The copy `id`, when removing it leaves its level openable.
+fn check_removable(rows: &[WrappedKeyRow], id: Uuid) -> Result<WrappedKeyRow, AppError> {
     let target = rows
         .iter()
         .find(|r| r.id == id)
@@ -402,7 +446,7 @@ fn check_removable(rows: &[WrappedKeyRow], id: Uuid) -> Result<(), AppError> {
         .map(|r| r.key_version)
         .max();
     if Some(target.key_version) != newest {
-        return Ok(());
+        return Ok(target.clone());
     }
     let others: HashSet<Uuid> = rows
         .iter()
@@ -412,7 +456,7 @@ fn check_removable(rows: &[WrappedKeyRow], id: Uuid) -> Result<(), AppError> {
     if others.is_empty() {
         return Err(AppError::Forbidden("LAST_KEY_COPY".into()));
     }
-    Ok(())
+    Ok(target.clone())
 }
 
 /// The newest key version of each level that has copies.
@@ -445,4 +489,55 @@ pub async fn ensure_copies_survive_in_tx(
         }
     }
     Ok(())
+}
+
+// ---------------- Audit log ----------------
+//
+// What the journal keeps of a copy: who holds it (a passkey, by id and
+// name, or the paper card), its level and key version, and which passkey
+// approved the gesture. Never its salt, IV, ciphertext, KDF parameters or
+// key id: the details are built field by field, never by serializing a
+// `CopyView`.
+
+fn holder_of(c: &CopyView) -> &'static str {
+    if c.wrapper == "recovery" {
+        "recovery_card"
+    } else {
+        "passkey"
+    }
+}
+
+fn journal_copy(c: &CopyView) -> Value {
+    json!({ "id": c.id, "level": c.level, "keyVersion": c.key_version })
+}
+
+fn holder_details(c: &CopyView, signer: &Signer) -> Value {
+    let mut details = json!({
+        "holder": holder_of(c),
+        "approvedWithId": signer.passkey_id,
+        "approvedWith": signer.name,
+    });
+    if let (Some(id), Some(name)) = (c.passkey_id, c.passkey_name.as_deref()) {
+        details["passkeyId"] = json!(id);
+        details["passkey"] = json!(name);
+    }
+    details
+}
+
+/// Details of a `key_copies_added` or `recovery_card_replaced` event:
+/// one batch, so one holder.
+pub fn added_details(added: &Added) -> Value {
+    let Some(first) = added.copies.first() else {
+        return json!({ "copies": [] });
+    };
+    let mut details = holder_details(first, &added.signer);
+    details["copies"] = json!(added.copies.iter().map(journal_copy).collect::<Vec<_>>());
+    details
+}
+
+/// Details of a `key_copy_removed` event.
+pub fn removed_details(removed: &Removed) -> Value {
+    let mut details = holder_details(&removed.copy, &removed.signer);
+    details["copies"] = json!([journal_copy(&removed.copy)]);
+    details
 }

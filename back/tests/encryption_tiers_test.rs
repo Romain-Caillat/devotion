@@ -240,6 +240,7 @@ async fn call(env: &Env, who: As<'_>, method: &str, uri: &str, body: Option<Valu
 }
 
 struct Person {
+    id: Uuid,
     token: String,
     key: Authenticator,
 }
@@ -249,6 +250,7 @@ async fn person(env: &Env) -> Person {
     let id = create_user(&env.pool, &email, true).await;
     let token = session(&env.pool, KEY, id).await.access_token;
     let mut p = Person {
+        id,
         token,
         key: Authenticator::new(),
     };
@@ -712,6 +714,147 @@ async fn a_new_recovery_card_replaces_the_old_one() {
     assert_eq!(cards[0]["id"], new);
     assert_eq!(cards[0]["salt"], SALT_2);
     assert_ne!(cards[0]["id"], old);
+}
+
+/// `(event, details)` of `user`'s key-related audit events, oldest first.
+async fn key_journal(env: &Env, user: Uuid) -> Vec<(String, Value)> {
+    sqlx::query_as(
+        "SELECT event, details FROM audit_events
+          WHERE actor_id = $1
+            AND event IN ('key_copies_added', 'key_copy_removed',
+                          'recovery_card_replaced', 'passkey_removed')
+          ORDER BY id",
+    )
+    .bind(user)
+    .fetch_all(&env.pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn every_key_copy_change_is_journaled_without_key_material() {
+    let Some(env) = setup().await else { return };
+    let mut p = person(&env).await;
+
+    // A copy behind the passkey, the first card, a new card, removing the
+    // passkey copy (the card still opens the level).
+    let proof = step_up(&env, &mut p, "manage_keys").await;
+    let r = call(
+        &env,
+        As::User(&p.token),
+        "POST",
+        "/api/keys",
+        Some(passkey_copy("secret", "platform", KEY_ID, 1, proof)),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let first = r.body["data"][0]["id"].as_str().unwrap().to_string();
+    let signer = r.body["data"][0]["passkeyId"].clone();
+    let proof = step_up(&env, &mut p, "manage_keys").await;
+    let r = call(
+        &env,
+        As::User(&p.token),
+        "POST",
+        "/api/keys",
+        Some(card_copy("secret", proof)),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let proof = step_up(&env, &mut p, "manage_keys").await;
+    let mut regenerated = card("secret");
+    regenerated["salt"] = json!(SALT_2);
+    let r = call(
+        &env,
+        As::User(&p.token),
+        "POST",
+        "/api/keys",
+        Some(batch(vec![regenerated], proof)),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let proof = step_up(&env, &mut p, "manage_keys").await;
+    let r = call(
+        &env,
+        As::User(&p.token),
+        "DELETE",
+        &format!("/api/keys/{first}"),
+        Some(json!({ "stepUp": proof })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+
+    // A passkey removed with the copy it held.
+    let add = step_up(&env, &mut p, "add_passkey").await;
+    add_passkey(&env, &mut p, Some(add)).await;
+    let proof = step_up(&env, &mut p, "manage_keys").await;
+    let r = call(
+        &env,
+        As::User(&p.token),
+        "POST",
+        "/api/keys",
+        Some(passkey_copy("secret", "platform", KEY_ID, 1, proof)),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let holder = r.body["data"][0]["passkeyId"].as_str().unwrap().to_string();
+    let r = call(
+        &env,
+        As::User(&p.token),
+        "DELETE",
+        &format!("/api/passkeys/{holder}"),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+
+    let journal = key_journal(&env, p.id).await;
+    let events: Vec<&str> = journal.iter().map(|(e, _)| e.as_str()).collect();
+    assert_eq!(
+        events,
+        [
+            "key_copies_added",
+            "key_copies_added",
+            "recovery_card_replaced",
+            "key_copy_removed",
+            "key_copies_added",
+            "passkey_removed",
+        ]
+    );
+    let added = &journal[0].1;
+    assert_eq!(added["holder"], "passkey");
+    assert_eq!(added["passkeyId"], signer);
+    assert_eq!(added["passkey"], "Key");
+    assert_eq!(added["approvedWith"], "Key");
+    assert_eq!(
+        added["copies"],
+        json!([{ "id": first, "level": "secret", "keyVersion": 1 }])
+    );
+    let card_added = &journal[1].1;
+    assert_eq!(card_added["holder"], "recovery_card");
+    assert!(card_added.get("passkey").is_none(), "{card_added}");
+    assert_eq!(card_added["approvedWithId"], signer);
+    assert_eq!(journal[2].1["holder"], "recovery_card");
+    let removed = &journal[3].1;
+    assert_eq!(removed["holder"], "passkey");
+    assert_eq!(removed["copies"][0]["id"], first.as_str());
+    assert_eq!(
+        journal[5].1["keyCopies"],
+        json!([{ "level": "secret", "keyVersion": 1 }])
+    );
+
+    // Never a salt, an IV, a ciphertext, KDF parameters or a key id.
+    for (event, details) in &journal {
+        let text = details.to_string();
+        for secret in [KEY_ID, SALT, SALT_2, IV, WRAPPED, "argon2id"] {
+            assert!(!text.contains(secret), "{event} leaks {secret}: {text}");
+        }
+        for field in ["salt", "iv", "ct", "keyId", "kdf"] {
+            assert!(
+                !text.contains(&format!("\"{field}\"")),
+                "{event} has {field}: {text}"
+            );
+        }
+    }
 }
 
 // ------------------------------------------------------------ values

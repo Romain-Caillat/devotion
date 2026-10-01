@@ -64,6 +64,11 @@
     "from": " from {{address}}",
     "wait": ", for {{duration}}"
   },
+  "keyLevels": {
+    "secret": "the Secret key",
+    "yubikey": "the YubiKey key",
+    "both": "the Secret and YubiKey keys"
+  },
   "events": {
     "signInSetup": "created the owner account and signed in with a passkey",
     "signInRecovery": "signed in with a recovery link",
@@ -127,6 +132,12 @@
     "appPasswordCreatedNamed": "created the calendar app password {{name}}",
     "appPasswordRevoked": "revoked a calendar app password",
     "documentRead": "had a document read, proposed for {{object}}",
-    "documentReadFiled": "had a document read, filed on its own in {{object}}"
+    "documentReadFiled": "had a document read, filed on its own in {{object}}",
+    "keyCopiesAdded": "gave the passkey {{name}} a copy of {{levels}}",
+    "recoveryCardCreated": "created the recovery card (a copy of the Secret key), confirming with the passkey {{by}}",
+    "recoveryCardReplaced": "replaced the recovery card, confirming with the passkey {{by}}: the old card's words open nothing any more",
+    "keyCopyRemoved": "removed the copy of {{levels}} held by the passkey {{name}}, confirming with the passkey {{by}}",
+    "recoveryCardRemoved": "removed the recovery card, confirming with the passkey {{by}}",
+    "passkeyRemovedNamedWithCopies": "removed the passkey {{name}}, and with it its copy of {{levels}}"
   }
 }

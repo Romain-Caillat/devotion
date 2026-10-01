@@ -65,6 +65,11 @@
     "from": " depuis {{address}}",
     "wait": ", pour {{duration}}"
   },
+  "keyLevels": {
+    "secret": "de la clé Secret",
+    "yubikey": "de la clé YubiKey",
+    "both": "des clés Secret et YubiKey"
+  },
   "events": {
     "signInSetup": "a créé le compte propriétaire et ouvert une session avec une clé d'accès",
     "signInRecovery": "a ouvert une session avec un lien de récupération",
@@ -132,6 +137,12 @@
     "appPasswordCreatedNamed": "a créé le mot de passe d'appli d'agenda {{name}}",
     "appPasswordRevoked": "a révoqué un mot de passe d'appli d'agenda",
     "documentRead": "a fait lire un document, proposé pour {{object}}",
-    "documentReadFiled": "a fait lire un document, classé seul dans {{object}}"
+    "documentReadFiled": "a fait lire un document, classé seul dans {{object}}",
+    "keyCopiesAdded": "a confié à la clé d'accès {{name}} une copie {{levels}}",
+    "recoveryCardCreated": "a créé la carte de récupération (une copie de la clé Secret), en confirmant avec la clé d'accès {{by}}",
+    "recoveryCardReplaced": "a remplacé la carte de récupération, en confirmant avec la clé d'accès {{by}} : les mots de l'ancienne n'ouvrent plus rien",
+    "keyCopyRemoved": "a retiré la copie {{levels}} que gardait la clé d'accès {{name}}, en confirmant avec la clé d'accès {{by}}",
+    "recoveryCardRemoved": "a retiré la carte de récupération, en confirmant avec la clé d'accès {{by}}",
+    "passkeyRemovedNamedWithCopies": "a retiré la clé d'accès {{name}}, et avec elle sa copie {{levels}}"
   }
 }

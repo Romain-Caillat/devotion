@@ -70,4 +70,46 @@ describe('journal wording in French (platform/translate-the-interface)', () => {
       describeEvent(entry('sign_in_locked', { surface: 'pairing', failures: 20, lockedSeconds: 120 })),
     ).toBe("a déclenché le blocage de l'association d'un appareil après 20 tentatives échouées, pour 2 min")
   })
+
+  it('says which protection key went where (access/enforce-encryption-tiers)', () => {
+    const both = [
+      { id: 'c1', level: 'secret', keyVersion: 1 },
+      { id: 'c2', level: 'yubikey', keyVersion: 1 },
+    ]
+    expect(
+      describeEvent(
+        entry('key_copies_added', { holder: 'passkey', passkey: 'YubiKey 5', approvedWith: 'YubiKey 5', copies: both }),
+      ),
+    ).toBe("a confié à la clé d'accès « YubiKey 5 » une copie des clés Secret et YubiKey")
+    expect(
+      describeEvent(entry('recovery_card_replaced', { holder: 'recovery_card', approvedWith: 'Touch ID', copies: [both[0]] })),
+    ).toBe(
+      "a remplacé la carte de récupération, en confirmant avec la clé d'accès « Touch ID » : les mots de l'ancienne n'ouvrent plus rien",
+    )
+    expect(
+      describeEvent(
+        entry('key_copy_removed', { holder: 'passkey', passkey: 'iPhone', approvedWith: 'Touch ID', copies: [both[0]] }),
+      ),
+    ).toBe("a retiré la copie de la clé Secret que gardait la clé d'accès « iPhone », en confirmant avec la clé d'accès « Touch ID »")
+  })
+})
+
+describe('key copies in the journal, in English (access/enforce-encryption-tiers)', () => {
+  it('names the passkey or the card, the level, and the passkey that confirmed', () => {
+    expect(
+      describeEvent(
+        entry('key_copies_added', {
+          holder: 'recovery_card',
+          approvedWith: 'Touch ID',
+          copies: [{ id: 'c1', level: 'secret', keyVersion: 1 }],
+        }),
+      ),
+    ).toBe('created the recovery card (a copy of the Secret key), confirming with the passkey “Touch ID”')
+    expect(
+      describeEvent(
+        entry('passkey_removed', { name: 'Old phone', keyCopies: [{ level: 'secret', keyVersion: 1 }] }),
+      ),
+    ).toBe('removed the passkey “Old phone”, and with it its copy of the Secret key')
+    expect(describeEvent(entry('passkey_removed', { name: 'Old phone' }))).toBe('removed the passkey “Old phone”')
+  })
 })

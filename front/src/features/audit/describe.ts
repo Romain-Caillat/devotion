@@ -85,6 +85,20 @@ function quoted(value: unknown): string {
   return name ? tr()('quoted', { name }) : ''
 }
 
+/**
+ * access/enforce-encryption-tiers — which protection keys a list of
+ * copies (`[{ level, keyVersion }]`) is about.
+ */
+function keyLevels(copies: unknown): string {
+  const t = tr()
+  const levels = new Set(
+    Array.isArray(copies) ? copies.map((c) => (c as { level?: unknown } | null)?.level) : [],
+  )
+  if (levels.has('secret') && levels.has('yubikey')) return t('keyLevels.both')
+  if (levels.has('yubikey')) return t('keyLevels.yubikey')
+  return t('keyLevels.secret')
+}
+
 /** Who did it, in words. */
 export function describeActor(entry: AuditEntry): string {
   const t = tr()
@@ -247,9 +261,27 @@ export function describeEvent(entry: AuditEntry): string {
     case 'recovery_link_used':
       return t('events.recoveryLinkUsed')
     case 'passkey_removed':
+      if (str(d.name) && Array.isArray(d.keyCopies) && d.keyCopies.length > 0) {
+        return t('events.passkeyRemovedNamedWithCopies', { name: quoted(d.name), levels: keyLevels(d.keyCopies) })
+      }
       return str(d.name)
         ? t('events.passkeyRemovedNamed', { name: quoted(d.name) })
         : t('events.passkeyRemoved')
+    // access/enforce-encryption-tiers — copies of the protection keys.
+    case 'key_copies_added':
+      return d.holder === 'recovery_card'
+        ? t('events.recoveryCardCreated', { by: quoted(d.approvedWith) })
+        : t('events.keyCopiesAdded', { name: quoted(d.passkey), levels: keyLevels(d.copies) })
+    case 'recovery_card_replaced':
+      return t('events.recoveryCardReplaced', { by: quoted(d.approvedWith) })
+    case 'key_copy_removed':
+      return d.holder === 'recovery_card'
+        ? t('events.recoveryCardRemoved', { by: quoted(d.approvedWith) })
+        : t('events.keyCopyRemoved', {
+            name: quoted(d.passkey),
+            levels: keyLevels(d.copies),
+            by: quoted(d.approvedWith),
+          })
     case 'device_requested':
       return str(d.description)
         ? t('events.deviceRequested', { what: str(d.description) })

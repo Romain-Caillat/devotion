@@ -472,10 +472,17 @@ pub async fn rename(
         .ok_or_else(|| AppError::NotFound("Passkey not found".into()))
 }
 
+/// A removed passkey, for the audit log: its name and the key copies
+/// that went with it (level and version only).
+#[derive(Debug, Clone)]
+pub struct RemovedPasskey {
+    pub name: String,
+    pub key_copies: Vec<(String, i32)>,
+}
+
 /// Remove a passkey. The last one never goes: without it the account
 /// has no way in but a recovery link from the server's command line.
-/// Returns the removed passkey's name.
-pub async fn remove(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<String, AppError> {
+pub async fn remove(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<RemovedPasskey, AppError> {
     let mut tx = pool
         .begin()
         .await
@@ -500,7 +507,12 @@ pub async fn remove(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<String, Ap
     tx.commit()
         .await
         .map_err(|e| AppError::internal("commit tx", e))?;
-    Ok(name)
+    let key_copies = copies_before
+        .into_iter()
+        .filter(|c| c.passkey_id == Some(id))
+        .map(|c| (c.level, c.key_version))
+        .collect();
+    Ok(RemovedPasskey { name, key_copies })
 }
 
 // ------------------------------------------------------------ first-run setup
@@ -802,6 +814,20 @@ pub async fn verify_step_up(
     purpose: StepUpPurpose,
     proof: StepUpProof,
 ) -> Result<Uuid, AppError> {
+    Ok(verify_step_up_signer(pool, state, user_id, purpose, proof)
+        .await?
+        .0)
+}
+
+/// `verify_step_up`, also returning the signing passkey's name (for the
+/// audit log).
+pub async fn verify_step_up_signer(
+    pool: &PgPool,
+    state: &PasskeyState,
+    user_id: Uuid,
+    purpose: StepUpPurpose,
+    proof: StepUpProof,
+) -> Result<(Uuid, String), AppError> {
     let webauthn = state.webauthn()?;
     let auth_state = match state.take(&proof.ceremony_id) {
         Some(CeremonyKind::StepUp {
@@ -815,7 +841,7 @@ pub async fn verify_step_up(
         .begin()
         .await
         .map_err(|e| AppError::internal("begin tx", e))?;
-    let (passkey_id, _) = verify_in_tx(&mut tx, user_id, &proof.credential, |_| {
+    let signer = verify_in_tx(&mut tx, user_id, &proof.credential, |_| {
         webauthn
             .finish_passkey_authentication(&proof.credential, &auth_state)
             .map_err(|e| e.to_string())
@@ -825,5 +851,5 @@ pub async fn verify_step_up(
     tx.commit()
         .await
         .map_err(|e| AppError::internal("commit tx", e))?;
-    Ok(passkey_id)
+    Ok(signer)
 }

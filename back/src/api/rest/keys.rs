@@ -10,6 +10,11 @@
 //!   replaces the previous card. The step-up comes from
 //!   `POST /api/passkeys/step-up { purpose: "manage_keys" }`;
 //! - `DELETE /api/keys/{id}` → `{ stepUp }`.
+//!
+//! Each add and remove goes to the audit log (`key_copies_added`,
+//! `recovery_card_replaced`, `key_copy_removed`): who, which passkey or
+//! the card, which level and version, approved with which passkey. Never
+//! a salt, an IV, a ciphertext or a key id.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -22,6 +27,7 @@ use uuid::Uuid;
 use super::access::Access;
 use super::response::{created, ok};
 use crate::error::AppError;
+use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::key_service::{self, NewCopies};
 use crate::services::passkey_service::{PasskeyState, StepUpProof};
 
@@ -37,7 +43,21 @@ pub async fn add(
     Json(body): Json<NewCopies>,
 ) -> Result<Response, AppError> {
     let user = access.user_id()?;
-    Ok(created(key_service::add(&pool, &passkeys, user, body).await?).into_response())
+    let added = key_service::add(&pool, &passkeys, user, body).await?;
+    let event = if added.replaced_card {
+        AuditEvent::RecoveryCardReplaced
+    } else {
+        AuditEvent::KeyCopiesAdded
+    };
+    audit_service::record(
+        &pool,
+        event,
+        Actor::caller(&access.caller),
+        None,
+        key_service::added_details(&added),
+    )
+    .await;
+    Ok(created(added.copies).into_response())
 }
 
 #[derive(Debug, Deserialize)]
@@ -54,6 +74,14 @@ pub async fn remove(
     Json(body): Json<RemoveBody>,
 ) -> Result<Response, AppError> {
     let user = access.user_id()?;
-    key_service::remove(&pool, &passkeys, user, id, body.step_up).await?;
+    let removed = key_service::remove(&pool, &passkeys, user, id, body.step_up).await?;
+    audit_service::record(
+        &pool,
+        AuditEvent::KeyCopyRemoved,
+        Actor::caller(&access.caller),
+        None,
+        key_service::removed_details(&removed),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
