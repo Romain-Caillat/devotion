@@ -260,7 +260,7 @@ async fn a_mailbox_is_copied_once_then_only_its_new_mail_is_added() {
         fake::message("old@example.org", USERNAME, "Ancient", days_ago(800), "Long ago."),
         days_ago(800),
     );
-    fake.deliver(
+    let alice_uid = fake.deliver(
         "INBOX",
         fake::message(
             "\"Alice Martin\" <alice@example.org>",
@@ -367,15 +367,24 @@ async fn a_mailbox_is_copied_once_then_only_its_new_mail_is_added() {
         .await;
     assert_eq!(sent["data"]["items"][0]["subject"], "Re: Rendez-vous");
 
-    // The large message: header, structure and its text part only.
+    // The large message: header, structure and its text part only; the
+    // small ones whole. (`<tag> UID FETCH <set> <items>`.)
     let commands = fake.commands();
+    let fetched_whole = |uid: u32| {
+        commands.iter().any(|c| {
+            c.ends_with("(UID BODY.PEEK[])")
+                && c.split_whitespace()
+                    .nth(3)
+                    .is_some_and(|set| set.split(',').any(|u| u == uid.to_string()))
+        })
+    };
+    assert!(fetched_whole(alice_uid), "{commands:?}");
+    assert!(!fetched_whole(scan_uid), "{commands:?}");
     assert!(
-        !commands
+        commands
             .iter()
-            .any(|c| c.contains(&format!("FETCH {scan_uid} (UID BODY.PEEK[])"))),
-        "{commands:?}"
+            .any(|c| c.contains(&format!("FETCH {scan_uid} (UID BODY.PEEK[1]<0.")))
     );
-    assert!(commands.iter().any(|c| c.contains("BODY.PEEK[1]<0.")));
 
     // A new mail arrives: the next copy adds it, and only it.
     fake.deliver(
@@ -797,7 +806,21 @@ async fn mails_come_newest_first_page_by_page() {
     unique.dedup();
     assert_eq!(unique.len(), 5);
 
-    for bad in ["folder=trash", "limit=101", "limit=0", "before=yesterday"] {
+    // Empty parameters mean "not given" (all mailboxes, both folders).
+    let (status, all) = h
+        .call(owner, Method::GET, "/api/mails?mailbox_id=&folder=&before=&limit=", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{all}");
+    assert_eq!(all["data"]["items"].as_array().unwrap().len(), 5);
+
+    for bad in [
+        "folder=trash",
+        "limit=101",
+        "limit=0",
+        "limit=many",
+        "before=yesterday",
+        "mailbox_id=not-a-uuid",
+    ] {
         let (status, _) = h
             .call(owner, Method::GET, &format!("/api/mails?{bad}"), None)
             .await;

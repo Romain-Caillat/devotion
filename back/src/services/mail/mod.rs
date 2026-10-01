@@ -595,7 +595,16 @@ pub async fn sync_now(
     if db::get_for_user(pool, user_id, id).await?.is_none() {
         return Err(not_found());
     }
-    sync::sync_mailbox(pool, cfg, id, cfg.manual_budget).await?;
+    // Its own task: a request dropped mid-copy (the page closed) must
+    // not stop the copy between its claim and its outcome, which would
+    // leave the mailbox "syncing" until the lease runs out.
+    let (task_pool, task_cfg) = (pool.clone(), cfg.clone());
+    tokio::spawn(async move {
+        let budget = task_cfg.manual_budget;
+        sync::sync_mailbox(&task_pool, &task_cfg, id, budget).await
+    })
+    .await
+    .map_err(|e| AppError::internal("mailbox copy task", e))??;
     db::get_for_user(pool, user_id, id)
         .await?
         .map(Into::into)

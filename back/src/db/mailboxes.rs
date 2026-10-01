@@ -270,6 +270,25 @@ pub(crate) async fn finish(
     Ok(())
 }
 
+/// At start: no copy runs yet, so every claim is a leftover of the
+/// previous process. Each mailbox gets back the state its last outcome
+/// gave it, and is due at once.
+pub(crate) async fn release_claims(pool: &PgPool) -> Result<u64, AppError> {
+    let done = sqlx::query(
+        "UPDATE mailboxes
+         SET status = CASE WHEN last_error IS NOT NULL THEN 'error'
+                           WHEN last_synced_at IS NULL THEN 'pending'
+                           ELSE 'ok' END,
+             sync_started_at = NULL,
+             next_sync_at = now()
+         WHERE status = 'syncing'",
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err("release mailbox claims"))?;
+    Ok(done.rows_affected())
+}
+
 /// Mailboxes the scheduler should copy now, longest waiting first.
 pub(crate) async fn list_due(
     pool: &PgPool,

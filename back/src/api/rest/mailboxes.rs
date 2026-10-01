@@ -149,13 +149,19 @@ pub async fn sync(
     Ok(ok(mail::sync_now(&pool, &cfg, user_id, id).await?).into_response())
 }
 
+/// Read as text: an empty value (`?mailbox_id=&limit=`) means "not
+/// given", as the contract writes it.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MailsParams {
-    pub mailbox_id: Option<Uuid>,
+    pub mailbox_id: Option<String>,
     pub folder: Option<String>,
     pub before: Option<String>,
-    pub limit: Option<i64>,
+    pub limit: Option<String>,
+}
+
+fn given(v: Option<String>) -> Option<String> {
+    v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
 /// `GET /api/mails?mailbox_id=&folder=&before=&limit=`
@@ -166,14 +172,22 @@ pub async fn list_mails(
 ) -> Result<Response, AppError> {
     let user_id = access.user_id()?;
     let Query(p) = params.map_err(|e| AppError::ValidationError(e.body_text()))?;
+    let mailbox_id = given(p.mailbox_id)
+        .map(|s| s.parse::<Uuid>())
+        .transpose()
+        .map_err(|_| AppError::ValidationError("mailbox_id must be a UUID".into()))?;
+    let limit = given(p.limit)
+        .map(|s| s.parse::<i64>())
+        .transpose()
+        .map_err(|_| AppError::ValidationError("limit must be a number".into()))?;
     let page = mail::list_mails(
         &pool,
         user_id,
         MailQuery {
-            mailbox_id: p.mailbox_id,
-            folder: p.folder,
-            before: p.before,
-            limit: p.limit,
+            mailbox_id,
+            folder: given(p.folder),
+            before: given(p.before),
+            limit,
         },
     )
     .await?;

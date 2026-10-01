@@ -277,9 +277,16 @@ async fn fetch_batch(session: &mut ReadOnlySession, uids: &[u32]) -> Result<Vec<
 }
 
 /// Background copies: every minute (or as soon as a mailbox is added),
-/// the mailboxes whose next copy is due, a few at a time.
+/// the mailboxes whose next copy is due, a few at a time. The server is
+/// one process: at start, claims left by a stopped one are released
+/// rather than waited out.
 pub fn spawn_scheduler(pool: PgPool, cfg: MailConfig) {
     tokio::spawn(async move {
+        match db::release_claims(&pool).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("released {n} mailbox copies interrupted by the last stop"),
+            Err(e) => tracing::warn!("mailbox claims not released: {e:?}"),
+        }
         let permits = Arc::new(tokio::sync::Semaphore::new(CONCURRENT_COPIES));
         let start = Instant::now() + Duration::from_secs(20);
         let mut tick = tokio::time::interval_at(start, SCHEDULER_TICK);

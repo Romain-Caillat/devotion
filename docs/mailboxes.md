@@ -80,7 +80,10 @@ of one second keep distinct paging keys (`next_before`).
 The scheduler wakes every minute, and at once when a mailbox is added.
 A mailbox is copied every 5 minutes (`DEVOTION_MAILBOXES_REFRESH_MINUTES`,
 at least 2), three mailboxes at a time, one copy at a time per mailbox
-(a claim on the row, taken over after 15 minutes if a copy died). A
+(a claim on the row, taken over after 15 minutes if a copy died, and
+released when the server starts: it is a single process). A copy asked
+from the screen runs in its own task, so closing the page does not cut
+it between its claim and its outcome. A
 scheduled copy has 4 minutes, *Synchronise* 25 seconds; what is left
 resumes at the next tick. After a refused password the next attempt
 waits an hour (providers lock accounts that keep failing).
