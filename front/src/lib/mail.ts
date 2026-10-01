@@ -35,7 +35,7 @@ export type MailErrorCode = (typeof MAIL_ERROR_CODES)[number]
 
 export type MailProvider = 'gmail' | 'icloud' | 'fastmail' | 'ovh'
 
-export type MailboxStatus = 'pending' | 'syncing' | 'ok' | 'error'
+type MailboxStatus = 'pending' | 'syncing' | 'ok' | 'error'
 
 export type MailFolder = 'inbox' | 'sent'
 
@@ -91,7 +91,7 @@ export interface MailSummary {
   has_attachments: boolean
 }
 
-export interface MailAttachment {
+interface MailAttachment {
   name: string | null
   size: number | null
   mime: string | null
