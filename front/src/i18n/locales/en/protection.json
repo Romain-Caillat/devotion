@@ -22,6 +22,7 @@
     "copyAgain": "Unlocking interrupted the copy. Click Copy again.",
     "openInApp": "Open in the app",
     "openInAppDetail": "This field is protected by YubiKey. Open it in the Devotion app installed on your Mac, with your YubiKey.",
+    "openInAppMissing": "Nothing opened? The app is not installed on this computer: install Devotion, then click again.",
     "openFailed": "This field could not be opened.",
     "saveFailed": "The protected value could not be saved."
   },

@@ -4,13 +4,13 @@ import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { ClearFile, FileEncryption } from '@/lib/crypto/files'
 import type { Level } from '@/lib/crypto/keys'
 import { levelHasKey } from '@/lib/crypto/protect'
 import { unlockSession } from '@/lib/crypto/session'
 import { useLevelUnlocked } from '@/lib/crypto/useUnlockSession'
 import { type ProtectedFileNode, fetchProtectedFile, previewKind, saveClearFile, uploadProtectedFile } from './fileProtection'
+import { OpenInAppLink } from './OpenInAppLink'
 import { protectionErrorText } from './protectionText'
 import { stayInDialog } from './ProtectDialog'
 
@@ -201,12 +201,7 @@ export function ProtectedFileView({ name, encryption, href }: ProtectedFileViewP
       <FileLock2 className="size-5 shrink-0" aria-hidden="true" />
       <span className="min-w-0 truncate">{label}</span>
       {blocked ? (
-        <Popover>
-          <PopoverTrigger className="rounded px-1.5 py-0.5 text-xs text-primary hover:underline pointer-coarse:min-h-11">
-            {t('value.openInApp')}
-          </PopoverTrigger>
-          <PopoverContent className="w-72 text-xs">{t('value.openInAppDetail')}</PopoverContent>
-        </Popover>
+        <OpenInAppLink />
       ) : (
         <>
           <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => void open('preview')}>

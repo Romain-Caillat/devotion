@@ -58,6 +58,7 @@ import { DebugReporter } from '@/features/debug/DebugReporter'
 import { LockIndicator } from '@/features/protection/LockIndicator'
 import { DeviceHome, DeviceRequestPrompt, DeviceWall, PairDeviceRoute } from '@/features/devices'
 import { getPairedDevice } from '@/lib/pairedDevice'
+import { AppLinkNavigation } from '@/lib/appLink'
 
 // Story 3.1 (AC6) — route-level code-splitting. The four heaviest views
 // (PageView pulls Plate, DatabaseView pulls @tanstack/react-virtual + 5
@@ -942,6 +943,9 @@ function WallRoute() {
 function App() {
   return (
     <BrowserRouter>
+      {/* access/enforce-encryption-tiers — a `devotion://` link opens its
+       *  page in the installed app (navigation only). */}
+      <AppLinkNavigation />
       <Routes>
         {/* Story 4.1 — chromeless login route, sibling-of-`/*` so the
          *  user can reach it without mounting <Layout> (which would
