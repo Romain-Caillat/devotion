@@ -1194,9 +1194,12 @@ non un mot de passe d'application (🔴 NON MESURÉ).
 
 **Risques**
 - ⚠️ Les mails sont des données ordinaires : lisibles par le serveur,
-  protégés par NetBird, les passkeys et le chiffrement du disque.
-  Quand l'assistant les lira avec un modèle distant, des extraits
-  partiront chez ce fournisseur.
+  protégés par NetBird et les passkeys. 🔴 Le disque du serveur de
+  production n'est pas chiffré (MESURÉ le 1er oct. 2026 : volume LVM
+  sans chiffrement, pool ZFS `media_disk` à `encryption off`) : un
+  disque volé se lit en clair, sauvegardes exceptées. Quand l'assistant
+  lira les mails avec un modèle distant, des extraits partiront chez ce
+  fournisseur.
 - 🔴 NON MESURÉ : que le serveur de production joigne les serveurs
   mail (port 993 sortant).
 
