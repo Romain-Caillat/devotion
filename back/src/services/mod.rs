@@ -39,6 +39,7 @@ pub mod permission_service;
 pub mod protected_value;
 pub mod questions;
 pub mod recovery_service;
+pub mod sealing;
 pub mod semantic_index_service;
 pub mod setup_service;
 pub mod share_token_service;

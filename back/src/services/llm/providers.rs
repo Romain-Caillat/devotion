@@ -2,7 +2,7 @@
 //!
 //! - Only the owner (`users.is_admin`) reads or writes providers; for
 //!   anyone else they do not exist (404), like the audit journal.
-//! - An API key is write-only: sealed on the way in (`secret`), shown
+//! - An API key is write-only: sealed on the way in (`services::sealing`), shown
 //!   back as its last four characters only.
 //! - Everyone signed in sees the *available models* (label, what they
 //!   read, where they send), never an address or a key.
@@ -14,7 +14,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::egress;
-use super::secret::SecretKey;
+use crate::services::sealing::SealingKey;
 use super::{LlmEngine, ProviderKind, Purpose, ResolvedModel};
 use crate::db::{self, llm::ProviderRow};
 use crate::error::AppError;
@@ -354,7 +354,7 @@ fn last4(key: &str) -> Option<String> {
 }
 
 fn seal(
-    secret: Option<&SecretKey>,
+    secret: Option<&SealingKey>,
     id: Uuid,
     key: &str,
 ) -> Result<(String, Option<String>), AppError> {
@@ -375,7 +375,7 @@ pub async fn list_providers(pool: &PgPool) -> Result<Vec<ProviderView>, AppError
 
 pub async fn create_provider(
     pool: &PgPool,
-    secret: Option<&SecretKey>,
+    secret: Option<&SealingKey>,
     input: NewProvider,
 ) -> Result<ProviderView, AppError> {
     let name = check_name(&input.name)?;
@@ -412,7 +412,7 @@ pub async fn create_provider(
 
 pub async fn update_provider(
     pool: &PgPool,
-    secret: Option<&SecretKey>,
+    secret: Option<&SealingKey>,
     id: Uuid,
     patch: ProviderPatch,
 ) -> Result<ProviderView, AppError> {
