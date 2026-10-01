@@ -1259,11 +1259,17 @@ aberrante se range à sa date d'arrivée.
 
 **Reste** — Essai réel : le propriétaire branche sa boîte en tapant
 lui-même son mot de passe d'application, et ses mails récents apparaissent
-(🔴 NON MESURÉ) ; que le serveur de production joigne les serveurs mail en
-sortie sur le port 993 (🔴 NON MESURÉ) ; la première copie d'une grosse
-boîte arrive encore des plus anciens aux plus récents, et l'écran Mails ne
-recharge pas sa liste de lui-même juste après l'ajout — les deux restent à
-trancher.
+(🔴 NON MESURÉ) ; la mise en production ; la première copie d'une
+grosse boîte arrive encore des plus anciens aux plus récents, et l'écran
+Mails ne recharge pas sa liste de lui-même juste après l'ajout — les deux
+restent à trancher.
+
+Vérifié le 1er oct. 2026 : le serveur de production joint Gmail, iCloud,
+Fastmail et OVH sur le port 993 (MESURÉ) ; les écrans, au navigateur
+contre la fausse boîte, sur ordinateur et en largeur téléphone (ajout,
+mauvais mot de passe, copie, liste, lecture en texte seul sans image
+distante, pièces jointes, envoyés, retrait). Un mail HTML collait un
+titre au paragraphe suivant : corrigé.
 
 **Pourquoi** — Les mails portent une bonne part de la vie
 administrative (factures, rendez-vous, échanges). Les avoir dans
