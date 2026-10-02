@@ -139,7 +139,9 @@
     "FILE_ALREADY_PROTECTED": "This file is already protected.",
     "PROTECTED_FILE_INVALID": "The encrypted file sent was not recognised. Nothing changed; try again.",
     "FILE_PROTECT_OWNER_ONLY": "Only the page's owner can protect this file: it would be encrypted with your keys, and the owner could never open it again. Nothing changed.",
-    "FILE_KEPT_ELSEWHERE": "This file is also kept in the trash or history of a page you do not own, or among documents someone else sent to be read: it cannot be erased from here. Nothing changed."
+    "FILE_KEPT_ELSEWHERE": "This file is also kept in the trash or history of a page you do not own, or among documents someone else sent to be read: it cannot be erased from here. Nothing changed.",
+    "INVALID_APP_SIGN_IN": "This sign-in expired or was already used. Start again from the app.",
+    "VALIDATION_ERROR_APP_CHALLENGE": "This link is incomplete. Start signing in again from the Devotion app."
   },
   "save": {
     "failed": "Failed to save",

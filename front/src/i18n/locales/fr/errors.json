@@ -141,7 +141,9 @@
     "FILE_ALREADY_PROTECTED": "Ce fichier est déjà protégé.",
     "PROTECTED_FILE_INVALID": "Le fichier chiffré envoyé n'a pas été reconnu. Rien n'a changé ; réessayez.",
     "FILE_PROTECT_OWNER_ONLY": "Seul le propriétaire de la page peut protéger ce fichier : il serait chiffré avec vos clés, et le propriétaire ne pourrait plus jamais l'ouvrir. Rien n'a changé.",
-    "FILE_KEPT_ELSEWHERE": "Ce fichier figure aussi dans la corbeille ou l'historique d'une page dont vous n'êtes pas propriétaire, ou parmi les documents lus par quelqu'un d'autre : il ne peut pas être effacé d'ici. Rien n'a changé."
+    "FILE_KEPT_ELSEWHERE": "Ce fichier figure aussi dans la corbeille ou l'historique d'une page dont vous n'êtes pas propriétaire, ou parmi les documents lus par quelqu'un d'autre : il ne peut pas être effacé d'ici. Rien n'a changé.",
+    "INVALID_APP_SIGN_IN": "Cette connexion a expiré ou a déjà servi. Recommencez depuis l'appli.",
+    "VALIDATION_ERROR_APP_CHALLENGE": "Ce lien est incomplet. Rouvrez la connexion depuis l'appli Devotion."
   },
   "save": {
     "failed": "L'enregistrement a échoué",

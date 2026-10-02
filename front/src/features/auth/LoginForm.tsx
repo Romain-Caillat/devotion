@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { passkeySignInOptions, passkeySignInRequest, tooManyAttemptsMessage } from '@/lib/api'
+import {
+  SheetCancelled,
+  signInThroughSystemSheet,
+  systemSheetSignInAvailable,
+} from '@/lib/appSignIn'
 import { useAuth } from '@/lib/auth'
 import { getPasskey, isPasskeyCancel, passkeysSupported } from '@/lib/webauthn'
 import { AskDeviceSignIn } from './AskDeviceSignIn'
@@ -42,7 +47,10 @@ export function LoginForm({
   const [usingPasskey, setUsingPasskey] = useState(false)
   const [askingDevice, setAskingDevice] = useState(false)
   const errorRef = useRef<HTMLDivElement>(null)
-  const canUsePasskey = passkeysAvailable && passkeysSupported()
+  // access/sign-in-from-app — the iPhone app's own page cannot use a
+  // passkey: it signs in through the system sheet instead.
+  const viaSheet = passkeysAvailable && systemSheetSignInAvailable()
+  const canUsePasskey = viaSheet || (passkeysAvailable && passkeysSupported())
 
   // a11y — move focus to the error region after a failed attempt.
   useEffect(() => {
@@ -58,16 +66,25 @@ export function LoginForm({
     setError(null)
     setUsingPasskey(true)
     try {
-      const challenge = await passkeySignInOptions()
-      const credential = await getPasskey(challenge.options)
-      adoptSession(await passkeySignInRequest(challenge.ceremonyId, credential))
+      if (viaSheet) {
+        adoptSession(await signInThroughSystemSheet())
+      } else {
+        const challenge = await passkeySignInOptions()
+        const credential = await getPasskey(challenge.options)
+        adoptSession(await passkeySignInRequest(challenge.ceremonyId, credential))
+      }
       onSuccess?.()
     } catch (err) {
       const tooMany = tooManyAttemptsMessage(err)
-      if (quiet && !tooMany && isPasskeyCancel(err)) return
+      const cancelled = err instanceof SheetCancelled || isPasskeyCancel(err)
+      if (quiet && !tooMany && cancelled) return
       setError(
         tooMany ??
-          (isPasskeyCancel(err) ? t('login.passkeyCancelled') : t('login.passkeyRejected')),
+          (cancelled
+            ? t('login.passkeyCancelled')
+            : viaSheet
+              ? t('login.sheetFailed')
+              : t('login.passkeyRejected')),
       )
     } finally {
       setUsingPasskey(false)
@@ -78,12 +95,12 @@ export function LoginForm({
   // at once would cancel each other.
   const autoStartedRef = useRef(false)
   useEffect(() => {
-    if (!autoStart || !canUsePasskey || autoStartedRef.current) return
+    if (!autoStart || !canUsePasskey || viaSheet || autoStartedRef.current) return
     autoStartedRef.current = true
     onAutoStarted?.()
     void signInWithPasskey(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, at the first chance
-  }, [autoStart, canUsePasskey])
+  }, [autoStart, canUsePasskey, viaSheet])
 
   if (askingDevice) {
     return <AskDeviceSignIn onBack={() => setAskingDevice(false)} onSignedIn={onSuccess} />

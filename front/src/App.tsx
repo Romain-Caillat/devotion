@@ -11,7 +11,7 @@ import {
 import { AccountMenu, MobileNav, MOBILE_NAV_INSET, Sidebar, SidebarToggle } from '@/features/sidebar'
 import { useIsMobile } from '@/hooks/use-is-mobile'
 import { EmptyState } from '@/features/editor/EmptyState'
-import { LoginRoute, RecoverRoute, RequireAuth, SetupRoute } from '@/features/auth'
+import { AppSignInRoute, LoginRoute, RecoverRoute, RequireAuth, SetupRoute } from '@/features/auth'
 import { JoinRoute } from '@/features/household/JoinRoute'
 import { AUTH_REDIRECT_EVENT, useAuth } from '@/lib/auth'
 import {
@@ -1029,6 +1029,9 @@ function App() {
         {/* access/sign-in-without-password — a recovery link from the
          *  server's command line, chromeless like /login. */}
         <Route path="/recover" element={<RecoverRoute />} />
+        {/* access/sign-in-from-app — the page the installed app opens in
+         *  the system sign-in sheet; chromeless like /login. */}
+        <Route path="/app-sign-in" element={<AppSignInRoute />} />
         {/* access/manage-household — an invitation link, opened on the
          *  invited person's own device; chromeless like /login. */}
         <Route path="/join" element={<JoinRoute />} />

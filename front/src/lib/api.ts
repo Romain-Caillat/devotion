@@ -424,6 +424,29 @@ export function passkeySignInRequest(
   })
 }
 
+/** access/sign-in-from-app — the passkey sign-in made in the system
+ *  sheet for the installed app: a one-time code, bound to the app's
+ *  challenge, instead of a session. */
+export function appSignInRequest(
+  ceremonyId: string,
+  credential: PasskeyCredentialJson,
+  challenge: string,
+): Promise<{ code: string }> {
+  return request<{ code: string }>('/auth/app-sign-in', {
+    method: 'POST',
+    body: { ceremonyId, credential, challenge },
+  })
+}
+
+/** The installed app trades the sheet's code and its own secret for its
+ *  session. */
+export function appSignInExchange(code: string, verifier: string): Promise<LoginResponse> {
+  return request<LoginResponse>('/auth/app-sign-in/exchange', {
+    method: 'POST',
+    body: { code, verifier },
+  })
+}
+
 /** A recovery link opened: whose account, and the passkey challenge. */
 export interface RecoveryStart extends PasskeyChallenge {
   email: string
