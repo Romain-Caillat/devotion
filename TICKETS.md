@@ -1257,9 +1257,20 @@ boîte, un gros mail affiche le vrai nom et la vraie taille de ses pièces
 jointes et signale quand sa fin a été coupée, et un mail à date d'envoi
 aberrante se range à sa date d'arrivée.
 
-**Reste** — Essai réel : le propriétaire branche sa boîte en tapant
-lui-même son mot de passe d'application, et ses mails récents apparaissent
-(🔴 NON MESURÉ) ; la mise en production ; la première copie d'une
+**Essai réel, 2 oct. 2026** — Le propriétaire a branché sa boîte en
+production. Deux défauts remontés, corrigés le jour même : la page Mails
+défilait tout entière (les mentions « pièce jointe » pour lecteur d'écran
+allongeaient la page : 4 516 px pour un écran de 768, ramenés à la hauteur
+de l'écran, ordinateur et téléphone, MESURÉ au navigateur) ; le texte des
+newsletters s'ouvrait sur leur code de mise en page, traînait des
+caractères invisibles et de grands trous (corrigé, tests sur des
+newsletters et un mail Outlook types, et fausse boîte rendue aussi piégeuse
+qu'une vraie). Les mails déjà copiés sont recopiés une fois d'eux-mêmes à
+la mise en production et réécrits sur place, sans doublon (MESURÉ contre la
+fausse boîte). 🔴 NON MESURÉ sur les vrais mails du propriétaire.
+
+**Reste** — Vérifier sur la vraie boîte, après la recopie, qu'aucun mail
+ne reste mal présenté ; la première copie d'une
 grosse boîte arrive encore des plus anciens aux plus récents, et l'écran
 Mails ne recharge pas sa liste de lui-même juste après l'ajout — les deux
 restent à trancher.

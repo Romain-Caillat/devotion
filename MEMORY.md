@@ -461,6 +461,11 @@ when broken:
   else the HTML reduced to text; no HTML and no remote image is ever kept
   for display, and the screen renders the text as a child, never as
   markup.
+- **The text is computed once, at copy time; the message is not kept.**
+  A change to the reduction (`content.rs`) reaches copied mails only by a
+  new copy: a migration sets every `mailbox_folders.last_uid` to 0 (050
+  did) and `store_batch` rewrites each mail in place (ON CONFLICT DO
+  UPDATE, same id). Never make that insert DO NOTHING again.
 
 ### Offline writes: replays, losers, resume points
 
@@ -821,6 +826,25 @@ copies it verbatim.
 Property lookups use `to_lowercase()`, which is wrong for Turkish-i
 and friends. Known and accepted; do not "fix" one call site in
 isolation — the whole family moves together or not at all.
+
+### mail-parser's `html_to_text` only knows bare tags
+
+It skips `<head>`, `<style>`, `<script>` and breaks at `<br>` only when
+the tag has **no attribute**: `<style type="text/css">` in a
+newsletter's body put its CSS at the top of the text and the snippet.
+It also drops a plain space typed after a tag at the start of a line.
+`content.rs` removes those elements and normalises `<br>` before the
+reduction, spaces cells with `&#32;`, then tidies lines (invisible
+padding, blank runs). Mails written by hand in tests are not enough:
+put the trap in `content.rs`'s tests and in the fake newsletter.
+
+### `sr-only` inside a scroll area that is not positioned
+
+`sr-only` is `position: absolute`. In a list that scrolls but has no
+positioned ancestor, each hidden label sits at its row's place below the
+scroll area and stretches the **document**: the Mails page grew to
+4516 px for a 768 px window and the whole app scrolled. A scroll area
+holding `sr-only` elements gets `relative`.
 
 ### IEEE-754 sums in a finance product
 
