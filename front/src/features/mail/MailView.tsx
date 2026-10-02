@@ -2,22 +2,27 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { ArrowLeft, Mail as MailIcon, Paperclip } from 'lucide-react'
+import { ArrowLeft, Download, ExternalLink, ImageOff, Mail as MailIcon, Paperclip } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useIsMobile } from '@/hooks/use-is-mobile'
 import { errorText } from '@/features/settings/errorText'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import {
+  getAttachment,
   getMail,
   listMailboxes,
   listMails,
+  mailErrorCode,
+  setSenderImages,
   type Mail,
+  type MailAttachment,
   type Mailbox,
   type MailFolder,
   type MailSummary,
 } from '@/lib/mail'
-import { formatListDate, formatPerson, shortPerson } from './mailText'
+import { MailFrame } from './MailFrame'
+import { formatListDate, formatPerson, mailErrorText, shortPerson } from './mailText'
 
 interface Page {
   items: MailSummary[]
@@ -26,12 +31,13 @@ interface Page {
 
 /**
  * capture/sync-mailboxes — the Mails screen: the person's copied mails,
- * newest first, inbox or sent, from one mailbox or all of them. A mail
- * opens as plain text: the server keeps no HTML, and the text is
- * rendered as a React text child (never as markup), so a subject or a
- * body holding tags or scripts reads as what it is. Links are not made
- * clickable and nothing is fetched from the mail (no remote image).
- * Attachments are listed by name and size only.
+ * newest first, inbox or sent, from one mailbox or all of them.
+ *
+ * capture/read-mails-as-sent — a mail opens with its layout, in a sealed
+ * frame (`MailFrame`): embedded images shown, remote ones only on the
+ * person's word, fetched by the server. "Texte seul" renders the text as
+ * a React text child (never as markup). Attachments open (PDF, raster
+ * images) or save, read from the mailbox on click.
  *
  * Phone: the list, then the mail (Back returns to the list). Wider: both
  * side by side. Nothing here is kept for offline use.
@@ -292,19 +298,28 @@ function MailRow({
   )
 }
 
-/** One mail, as plain text. `onBack` adds the phone's way back to the list. */
+/** One mail. `onBack` adds the phone's way back to the list. */
 function MailReader({ id, onBack }: { id: string; onBack?: () => void }) {
   const { t } = useTranslation('mail')
   const headingId = useId()
   const [mail, setMail] = useState<Mail | null>(null)
   const [failed, setFailed] = useState(false)
+  const [view, setView] = useState<'layout' | 'text'>('layout')
+  const [showRemote, setShowRemote] = useState(false)
+  const [savingSender, setSavingSender] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     setMail(null)
     setFailed(false)
+    setView('layout')
+    setShowRemote(false)
     getMail(id)
-      .then((m) => !cancelled && setMail(m))
+      .then((m) => {
+        if (cancelled) return
+        setMail(m)
+        setShowRemote(m.images_allowed)
+      })
       .catch(() => !cancelled && setFailed(true))
     return () => {
       cancelled = true
@@ -344,6 +359,21 @@ function MailReader({ id, onBack }: { id: string; onBack?: () => void }) {
   const from = mail.from_address
     ? formatPerson({ name: mail.from_name, address: mail.from_address })
     : mail.from_name || t('view.unknownSender')
+  const hasLayout = mail.html !== null
+  const showLayout = hasLayout && view === 'layout'
+
+  const setAlways = async (allowed: boolean) => {
+    setSavingSender(true)
+    try {
+      await setSenderImages(mail.id, allowed)
+      setMail((m) => (m ? { ...m, images_allowed: allowed } : m))
+      if (allowed) setShowRemote(true)
+    } catch {
+      toast.error(t('mail.senderFailed'))
+    } finally {
+      setSavingSender(false)
+    }
+  }
 
   return (
     <article aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
@@ -375,27 +405,153 @@ function MailReader({ id, onBack }: { id: string; onBack?: () => void }) {
           </>
         )}
       </dl>
-      <p className="text-xs text-muted-foreground">{t('mail.plainText')}</p>
-      {/* A text child, never markup: tags in a mail show as typed. */}
-      <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{mail.text}</div>
-      {mail.text_truncated && (
+      {hasLayout && (
+        <Tabs value={view} onValueChange={(v) => setView(v as 'layout' | 'text')}>
+          <TabsList aria-label={t('mail.viewMode')}>
+            <TabsTrigger value="layout">{t('mail.layout')}</TabsTrigger>
+            <TabsTrigger value="text">{t('mail.textOnly')}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      )}
+      {showLayout && mail.remote_images > 0 && !showRemote && (
+        <div className="flex flex-col gap-2 rounded-md border border-border bg-muted/50 px-3 py-2 text-sm sm:flex-row sm:items-center">
+          <span className="flex min-w-0 flex-1 items-start gap-2 text-muted-foreground">
+            <ImageOff size={16} className="mt-0.5 shrink-0" aria-hidden />
+            {t('mail.remoteBlocked')}
+          </span>
+          <span className="flex shrink-0 flex-wrap gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => setShowRemote(true)}>
+              {t('mail.showImages')}
+            </Button>
+            {mail.from_address && (
+              <Button type="button" size="sm" variant="ghost" disabled={savingSender} onClick={() => void setAlways(true)}>
+                {t('mail.alwaysShow')}
+              </Button>
+            )}
+          </span>
+        </div>
+      )}
+      {showLayout && mail.remote_images > 0 && mail.images_allowed && (
+        <p className="text-xs text-muted-foreground">
+          {t('mail.alwaysShown')}{' '}
+          <button
+            type="button"
+            className="underline underline-offset-2 hover:text-foreground disabled:opacity-50"
+            disabled={savingSender}
+            onClick={() => void setAlways(false)}
+          >
+            {t('mail.stopAlways')}
+          </button>
+        </p>
+      )}
+      {showLayout ? (
+        <MailFrame mail={mail} showRemote={showRemote} />
+      ) : (
+        <>
+          <p className="text-xs text-muted-foreground">{t('mail.plainText')}</p>
+          {/* A text child, never markup: tags in a mail show as typed. */}
+          <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{mail.text}</div>
+        </>
+      )}
+      {(showLayout ? mail.html_truncated : mail.text_truncated) && (
         <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">{t('mail.truncated')}</p>
       )}
       {mail.attachments.length > 0 && (
         <section aria-label={t('mail.attachments')} className="flex flex-col gap-2 border-t border-border pt-3">
           <h3 className="text-sm font-medium">{t('mail.attachments')}</h3>
           <ul className="flex flex-col gap-1 text-sm">
-            {mail.attachments.map((a, i) => (
-              <li key={i} className="flex min-w-0 items-center gap-2">
-                <Paperclip size={14} className="shrink-0 text-muted-foreground" aria-hidden />
-                <span className="min-w-0 flex-1 truncate">{a.name || t('mail.unnamedAttachment')}</span>
-                {a.size !== null && <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(a.size)}</span>}
-              </li>
+            {mail.attachments.map((a) => (
+              <AttachmentRow key={a.index} mailId={mail.id} attachment={a} />
             ))}
           </ul>
           <p className="text-xs text-muted-foreground">{t('mail.attachmentsHint')}</p>
         </section>
       )}
     </article>
+  )
+}
+
+/** Read from the mailbox on click: opens in a new tab (PDF, raster
+ *  image) or saves. Anything else only ever saves. */
+function AttachmentRow({ mailId, attachment: a }: { mailId: string; attachment: MailAttachment }) {
+  const { t } = useTranslation('mail')
+  const [busy, setBusy] = useState(false)
+  const name = a.name || t('mail.unnamedAttachment')
+
+  const fetchIt = async (): Promise<string | null> => {
+    setBusy(true)
+    try {
+      return URL.createObjectURL(await getAttachment(mailId, a.index))
+    } catch (err) {
+      const code = mailErrorCode(err)
+      toast.error(code ? t('mail.attachmentFailed', { error: mailErrorText(code) }) : t('mail.attachmentFailedUnknown'))
+      return null
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const open = async () => {
+    // Opened now, while the click still counts: a tab opened after the
+    // download would be blocked as a pop-up.
+    const tab = window.open('', '_blank')
+    const url = await fetchIt()
+    if (!url) {
+      tab?.close()
+      return
+    }
+    if (tab) {
+      tab.opener = null
+      tab.location.href = url
+    } else {
+      window.location.assign(url)
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  }
+
+  const save = async () => {
+    const url = await fetchIt()
+    if (!url) return
+    const link = document.createElement('a')
+    link.href = url
+    link.download = a.name || 'piece-jointe'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  }
+
+  return (
+    <li className="flex min-w-0 flex-wrap items-center gap-2">
+      <Paperclip size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+      <span className="min-w-0 flex-1 truncate">{name}</span>
+      {a.size !== null && <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(a.size)}</span>}
+      <span className="flex shrink-0 gap-1">
+        {a.previewable && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            aria-label={t('mail.openLabel', { name })}
+            onClick={() => void open()}
+          >
+            <ExternalLink size={14} aria-hidden />
+            {t('mail.open')}
+          </Button>
+        )}
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          aria-label={t('mail.downloadLabel', { name })}
+          onClick={() => void save()}
+        >
+          <Download size={14} aria-hidden />
+          {t('mail.download')}
+        </Button>
+      </span>
+    </li>
   )
 }

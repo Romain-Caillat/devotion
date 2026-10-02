@@ -2442,6 +2442,26 @@ export interface DataExport {
   missingFiles: number
 }
 
+/**
+ * A signed-in GET whose answer is bytes, not JSON (an attachment, an
+ * image). A refusal throws the server's `ApiError`, like `apiRequest`.
+ */
+export async function apiBlob(url: string): Promise<{ blob: Blob; contentType: string }> {
+  const response = await fetchWithRefresh(url, {})
+  if (!response.ok) {
+    const json = await response.json().catch(() => null)
+    throw new ApiError(
+      json?.error?.message ?? `Request failed (${response.status})`,
+      typeof json?.error?.code === 'string' ? json.error.code : 'HTTP_ERROR',
+      undefined,
+      response.status,
+      undefined,
+      json?.error?.details?.params,
+    )
+  }
+  return { blob: await response.blob(), contentType: response.headers.get('content-type') ?? '' }
+}
+
 export async function downloadDataExport(): Promise<DataExport> {
   const response = await fetchWithRefresh('/export', {})
   if (!response.ok) {

@@ -14,7 +14,9 @@
     "protocol": "The server did not answer like an IMAP server",
     "too_many_mailboxes": "You have already connected the maximum number of mailboxes",
     "invalid_address": "Invalid email address",
-    "other": "Unknown error"
+    "other": "Unknown error",
+    "gone": "This mail is no longer in your mailbox",
+    "too_large": "Too large to open here"
   },
   "panel": {
     "intro": "Connect your mailboxes: Devotion copies the inbox and sent messages of the last 12 months, then new ones every few minutes.",
@@ -113,11 +115,27 @@
     "cc": "Cc",
     "date": "Date",
     "person": "{{name}} <{{address}}>",
-    "plainText": "Shown as plain text: no layout, no remote images, no live links.",
+    "plainText": "Shown as plain text: no layout, no images, no active links.",
     "truncated": "Text cut short: the end of this mail was not copied into Devotion.",
     "attachments": "Attachments",
-    "attachmentsHint": "Only the name and size are kept: attachments do not open from Devotion.",
+    "attachmentsHint": "Read from your mailbox when you open them; nothing there is changed.",
     "unnamedAttachment": "Unnamed attachment",
-    "loadFailed": "Could not open this mail"
+    "loadFailed": "Could not open this mail",
+    "viewMode": "View",
+    "layout": "Layout",
+    "textOnly": "Plain text",
+    "frameTitle": "Mail content",
+    "remoteBlocked": "Remote images hidden: showing them tells the sender the mail was opened (but not your device or your address).",
+    "showImages": "Show images",
+    "alwaysShow": "Always for this sender",
+    "alwaysShown": "Images always shown for this sender.",
+    "stopAlways": "Stop showing them automatically",
+    "senderFailed": "Could not save this choice",
+    "open": "Open",
+    "download": "Download",
+    "openLabel": "Open {{name}}",
+    "downloadLabel": "Download {{name}}",
+    "attachmentFailed": "Could not read this attachment: {{error}}",
+    "attachmentFailedUnknown": "Could not read this attachment"
   }
 }

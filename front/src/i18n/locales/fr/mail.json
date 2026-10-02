@@ -14,7 +14,9 @@
     "protocol": "Le serveur ne répond pas comme un serveur IMAP",
     "too_many_mailboxes": "Vous avez déjà branché le nombre maximal de boîtes",
     "invalid_address": "Adresse mail invalide",
-    "other": "Erreur inconnue"
+    "other": "Erreur inconnue",
+    "gone": "Ce mail n'est plus dans votre boîte",
+    "too_large": "Trop volumineux pour être ouvert ici"
   },
   "panel": {
     "intro": "Branchez vos boîtes mail : Devotion copie la réception et les messages envoyés des 12 derniers mois, puis les nouveaux toutes les quelques minutes.",
@@ -114,11 +116,27 @@
     "cc": "Cc",
     "date": "Date",
     "person": "{{name}} <{{address}}>",
-    "plainText": "Affiché en texte seul : ni mise en page, ni images distantes, ni liens actifs.",
+    "plainText": "Affiché en texte seul : ni mise en page, ni images, ni liens actifs.",
     "truncated": "Texte tronqué : la fin de ce mail n'a pas été copiée dans Devotion.",
     "attachments": "Pièces jointes",
-    "attachmentsHint": "Seuls le nom et la taille sont gardés : les pièces jointes ne s'ouvrent pas depuis Devotion.",
+    "attachmentsHint": "Lues dans votre boîte au moment où vous les ouvrez ; rien n'y est modifié.",
     "unnamedAttachment": "Pièce jointe sans nom",
-    "loadFailed": "Impossible d'ouvrir ce mail"
+    "loadFailed": "Impossible d'ouvrir ce mail",
+    "viewMode": "Affichage",
+    "layout": "Mise en page",
+    "textOnly": "Texte seul",
+    "frameTitle": "Contenu du mail",
+    "remoteBlocked": "Images distantes masquées : les afficher indique à l'expéditeur que le mail a été ouvert (mais ni votre appareil ni votre adresse).",
+    "showImages": "Afficher les images",
+    "alwaysShow": "Toujours pour cet expéditeur",
+    "alwaysShown": "Images toujours affichées pour cet expéditeur.",
+    "stopAlways": "Ne plus les afficher d'office",
+    "senderFailed": "Impossible d'enregistrer ce choix",
+    "open": "Ouvrir",
+    "download": "Télécharger",
+    "openLabel": "Ouvrir {{name}}",
+    "downloadLabel": "Télécharger {{name}}",
+    "attachmentFailed": "Impossible de lire cette pièce jointe : {{error}}",
+    "attachmentFailedUnknown": "Impossible de lire cette pièce jointe"
   }
 }

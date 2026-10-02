@@ -1,4 +1,4 @@
-import { ApiError, apiRequest } from './api'
+import { ApiError, apiBlob, apiRequest } from './api'
 
 /**
  * capture/sync-mailboxes — the client side of the person's own
@@ -27,6 +27,8 @@ export const MAIL_ERROR_CODES = [
   'protocol',
   'too_many_mailboxes',
   'invalid_address',
+  'gone',
+  'too_large',
   'other',
 ] as const
 
@@ -92,19 +94,47 @@ export interface MailSummary {
   has_attachments: boolean
 }
 
-interface MailAttachment {
+export interface MailAttachment {
+  /** Its place among the mail's parts: what `getAttachment` asks for. */
+  index: number
   name: string | null
   size: number | null
   mime: string | null
+  /** A PDF or a raster image: may open in place. Anything else is saved. */
+  previewable: boolean
 }
 
 export interface Mail extends MailSummary {
   cc: MailPerson[]
-  /** The mail as plain text: never HTML, never a remote image. */
+  /** The mail as plain text (search, "Texte seul"). */
   text: string
   text_truncated: boolean
+  /**
+   * capture/read-mails-as-sent — the layout, cleaned by the server: no
+   * script, no form, and no image address. An embedded image is
+   * `cid:<content-id>` (`getInlineImages`), a remote one
+   * `cid:devotion-remote-<n>` (`getRemoteImage`). Null: text only.
+   */
+  html: string | null
+  html_truncated: boolean
+  remote_images: number
+  inline_images: number
+  /** This sender's remote images show without asking. */
+  images_allowed: boolean
+  /** Embedded images left out. */
   attachments: MailAttachment[]
 }
+
+export interface InlineImage {
+  /** Lowercase, no angle brackets: as in the layout's `cid:` references. */
+  cid: string
+  mime: string
+  /** Base64. */
+  data: string
+}
+
+/** The prefix a remote image takes in the layout: `cid:devotion-remote-<n>`. */
+export const REMOTE_IMAGE_PREFIX = 'devotion-remote-'
 
 export interface MailPage {
   items: MailSummary[]
@@ -166,6 +196,37 @@ export function listMails(query: MailQuery): Promise<MailPage> {
 
 export function getMail(id: string): Promise<Mail> {
   return apiRequest<Mail>(`/mails/${encodeURIComponent(id)}`)
+}
+
+/** The images the layout embeds, read from the mailbox in one go. */
+export function getInlineImages(id: string): Promise<InlineImage[]> {
+  return apiRequest<InlineImage[]>(`/mails/${encodeURIComponent(id)}/inline-images`)
+}
+
+/** The mail's `n`-th remote image, fetched by the server (the sender sees
+ *  the server, never this device). */
+export async function getRemoteImage(id: string, n: number): Promise<Blob> {
+  return (await apiBlob(`/mails/${encodeURIComponent(id)}/remote-images/${n}`)).blob
+}
+
+/** One attachment, read from the mailbox now. The blob is typed only
+ *  when it may open in place (PDF, raster image); otherwise it is plain
+ *  bytes, to save. */
+export async function getAttachment(id: string, index: number): Promise<Blob> {
+  const { blob, contentType } = await apiBlob(`/mails/${encodeURIComponent(id)}/attachments/${index}`)
+  const type = SAFE_TO_OPEN.has(contentType) ? contentType : 'application/octet-stream'
+  return blob.type === type ? blob : new Blob([blob], { type })
+}
+
+/** What may open under the app's origin: never HTML, SVG or XML. */
+const SAFE_TO_OPEN = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+
+/** Show (or stop showing) this mail's sender's remote images without asking. */
+export function setSenderImages(id: string, allowed: boolean): Promise<{ allowed: boolean }> {
+  return apiRequest<{ allowed: boolean }>(`/mails/${encodeURIComponent(id)}/sender-images`, {
+    method: 'PUT',
+    body: { allowed },
+  })
 }
 
 const KNOWN = new Set<string>(MAIL_ERROR_CODES)
