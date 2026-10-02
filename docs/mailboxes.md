@@ -13,9 +13,59 @@ remove it. Each mailbox shows its mail count, the time of the last copy
 and, when the last copy failed, why (password refused, server
 unreachable…, never the password). *Synchronise* copies now.
 
-The Mails screen lists recent mails (inbox and sent, per mailbox) and
-opens one as plain text: no HTML layout, no remote image (they serve to
-track the opening). Attachments are listed by name, size and type only.
+The Mails screen lists recent mails (inbox and sent, per mailbox),
+newest first, unread ones in bold, with a search field (every word must
+appear in the subject, the people or the text, case and accents aside).
+A mail opens **with its layout** in a sealed frame (`capture/read-mails-as-sent`):
+embedded images (logos, signatures) shown, remote images only after
+"Afficher les images" or for a sender the person trusts, fetched by the
+server. "Texte seul" shows the text instead. Attachments open (PDF,
+raster images) or save, read from the mailbox on click. Opening a mail
+marks it read in Devotion; "Marquer comme non lu" undoes it. The
+sidebar's Mails row counts the unread inbox mails.
+
+## The layout, and what can run in it
+
+Three walls, none enough alone:
+
+1. **Cleaned at copy time** (`services/mail/html.rs`, ammonia): no
+   script, event handler, form, frame, object, embed, meta, base or link
+   survives; `<style>` stays (layouts live there) but every `url(`,
+   `image-set(`, `@import` and `expression(` is neutralised and
+   backslashes dropped; links keep `http`, `https`, `mailto`, `tel`, open
+   in a new tab, `rel="noopener noreferrer"`; relative URLs go. **No image
+   address stays in the HTML**: an embedded image is `cid:<content-id>`,
+   a remote one `cid:devotion-remote-<n>` with its address kept apart
+   (`mails.remote_images`). Markup nested deeper than 1 000 is refused
+   before parsing (the parser slows quadratically with nesting); a layout
+   over 1 000 000 characters is not kept (the text still is).
+2. **A frame sandboxed without `allow-scripts`** (`MailFrame.tsx`).
+   `allow-same-origin` is there so the screen can measure the frame and
+   place images: its safety rests entirely on scripts being off.
+3. **The frame's own policy**: `default-src 'none'; img-src blob:;
+   style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`. The
+   screen moves every image address aside before the frame loads and
+   places images as `blob:` addresses it fetched itself.
+
+**Embedded images** come in one call per mail
+(`GET /api/mails/{id}/inline-images`), read from the mailbox in one
+login. An image the layout shows is not an attachment (no paperclip).
+**Remote images** (`GET /api/mails/{id}/remote-images/{n}`): the server
+fetches only the `n`-th address of that person's own mail, through the
+`outbound_http` guard (public addresses only, 5 MB, 15 s, 3 redirects),
+and answers only a real raster image (checked by its first bytes; SVG
+refused). The sender sees the server, never the device; a refused or
+dead image leaves its place empty. "Toujours pour cet expéditeur" is per
+person (`mail_image_senders`).
+
+**Attachments** (`GET /api/mails/{id}/attachments/{index}`): read from
+the mailbox when clicked, up to 40 MB transfer-encoded, always served
+`attachment`, `nosniff`, `CSP: sandbox`. The screen opens only PDF and
+raster images in place; anything else (HTML, SVG, XML…) only saves: a
+`blob:` page runs under the application's origin.
+
+A wide layout (a 600 px newsletter on a phone) is scaled down to the
+frame's width by a transform, so the frame's height stays exact.
 
 ## Connection
 
@@ -40,8 +90,8 @@ LOGIN, LIST, EXAMINE, UID SEARCH, UID FETCH and LOGOUT, nothing else:
 
 - folders are opened with **EXAMINE**, never SELECT: the server itself
   refuses any change in that state;
-- every fetch reads with `BODY.PEEK[…]`, `RFC822.SIZE`, `INTERNALDATE`
-  or `BODYSTRUCTURE`: nothing is marked read;
+- every fetch reads with `BODY.PEEK[…]`, `RFC822.SIZE`, `INTERNALDATE`,
+  `FLAGS` or `BODYSTRUCTURE`: nothing is marked read;
 - STORE, EXPUNGE, MOVE, COPY, APPEND, DELETE are not reachable. The
   fake mailbox of the tests records every command, and the tests assert
   that none of those (nor a body fetch without PEEK) was ever sent.
@@ -84,10 +134,27 @@ or exhausting its memory with a half-gigabyte response.
   is logged (mailbox, folder, UID; never content).
 - **Kept**: sender, recipients, cc, subject, date, Message-ID, a
   200-character snippet, the text (the `text/plain` part, else the HTML
-  reduced to text; character sets decoded; 100 000 characters at most,
-  `text_truncated` beyond), and for each attachment its name, size and
-  type. No HTML is stored for display. A Date header that is out of range
+  reduced to text; character sets decoded; invisible padding and blank
+  runs dropped; 100 000 characters at most, `text_truncated` beyond),
+  the cleaned layout (see above; a large message's HTML part is read up
+  to 512 KB, `html_truncated` beyond), and for each attachment or
+  embedded image its name, size, type, IMAP section, transfer encoding
+  and Content-ID — never its content. A Date header that is out of range
   is dropped, so the mail falls back to its arrival date.
+- **Computed once.** The message itself is not kept: a change to what is
+  kept reaches copied mails only by a new copy (a migration sets every
+  `last_uid` back to 0, as 050 and 051 did); `store_batch` then rewrites
+  each mail in place, same id.
+- **Read state** (`capture/mark-mails-read`): `seen` is the person's,
+  `server_seen` the mailbox's `\Seen` as last read. A copy turns a mail
+  read only when that flag went from unread to read (read elsewhere),
+  never unread; each finished pass reads the flags of the 500 most
+  recent mails still unread in the mailbox. Devotion never writes a
+  flag.
+- **Search** (`capture/search-mails`): `search_text`, a generated column
+  of subject, people and text through `devotion_fold` (lowercase,
+  `unaccent`), with a trigram index; the query goes through the same
+  function, one `LIKE` per word, wildcards escaped.
 
 Order: newest first by arrival date (the Date header when it is no more
 than a day past the arrival), the UID in the microseconds so two mails of
@@ -184,9 +251,15 @@ cargo run -p devotion_back --example fake_mailbox -- --port 1993 --drip 60
 
 It serves, over TLS on 127.0.0.1, an inbox and a sent folder with demo
 mails (an invoice and a bank statement with PDF attachments, the larger
-over 256 KB, an HTML newsletter with a tracking pixel, an ISO-8859-1
-mail, a mail too old for the first copy), and with `--drip <seconds>` a
-new inbox mail at that interval. Its authority is kept in `--dir`
+over 256 KB; a newsletter built like a real one — style sheet in the
+body, padded preview text, spacer cells, remote images and a tracking
+pixel; an Outlook reply with an embedded logo and a real PDF; a hostile
+mail trying script, handlers, `javascript:` links, a form, a refresh, a
+frame and an SVG script; an ISO-8859-1 mail; a mail too old for the
+first copy), and with `--drip <seconds>` a new inbox mail at that
+interval. The newsletter's images are served over HTTP on the next port
+(`--images-port`), each request printed: it shows whether anything was
+fetched before the person asked. Its authority is kept in `--dir`
 (default: `<system temp>/devotion-fake-mailbox/`), so a restart of the
 fake keeps it. It prints what to type and the two settings for the
 backend:
@@ -208,16 +281,20 @@ feature `fake-imap`, enabled only by the crate's self dev-dependency;
 fake and a throwaway backend (its own database `devotion_e2e_mail` on
 :5436, port 3343, its own HMAC key), then guesses, tests, adds, copies,
 lists page by page, opens and removes a mailbox through the real
-routes, checks that another person gets 404 and that the password is
-in no response, no log line and no clear database column. It stops
+routes, checks the layouts (no image address, no remote request before
+asking, the logo, the PDF, the hostile mail), that another person gets
+404 and that the password is in no response, no log line and no clear
+database column. It stops
 everything and drops its database on exit; it never touches the dev
 server or the dev database.
 
 ## Limits
 
 10 mailboxes per person; pages of 100 mails at most (50 by default).
-Mails are not in the global search, the semantic index, the export or
-the offline cache, and the assistant does not read them yet.
+Mails are searched in the Mails screen only: not in the global search,
+the semantic index, the export or the offline cache, and the assistant
+does not read them yet. CSS background images are not shown. Remote
+images are fetched again at each viewing (no cache).
 
-🔴 Not measured: a real mailbox (the owner types his own app password),
-and the production server reaching mail servers on port 993.
+🔴 Not measured: the layouts of the owner's real mails, and the desktop
+application (the frame, opening a PDF) — checked in a browser only.

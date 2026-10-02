@@ -1354,7 +1354,28 @@ non un mot de passe d'application (🔴 NON MESURÉ).
 
 **Origine** — Demande du propriétaire, 1er octobre 2026.
 
-### `capture/read-mails-as-sent` · doing
+### `capture/read-mails-as-sent` · doing (livré, essai réel restant)
+
+**✅ Livré le 2026-10-02** — Un mail s'ouvre avec sa mise en page dans un
+cadre où rien ne s'exécute ; « Texte seul » reste à un clic. Les images
+intégrées (logo, signature) s'affichent d'office et ne comptent plus
+comme pièces jointes ; les images distantes attendent « Afficher les
+images » ou « Toujours pour cet expéditeur », et passent par le serveur.
+Une pièce jointe PDF ou image s'ouvre, toute autre se télécharge, lue
+dans la boîte au clic. Sur téléphone, un mail plus large que l'écran est
+réduit pour tenir. Les mails déjà copiés sont recopiés une fois d'eux-mêmes.
+Vérifié au navigateur contre la fausse boîte, ordinateur et téléphone
+(MESURÉ) : aucune requête vers les images distantes avant le clic, puis
+les images s'affichent ; logo Outlook visible et absent des pièces
+jointes ; PDF servi en pièce jointe ; mail hostile (script, `onerror`,
+lien `javascript:`, formulaire, redirection, cadre, SVG) affiché sans
+rien exécuter ; la page ne défile pas en entier. Test de bout en bout
+`scripts/mail-e2e.sh` et 16 tests d'intégration au vert.
+
+**Reste** — Essai sur les vrais mails du propriétaire après la recopie
+(🔴 NON MESURÉ) ; l'application de bureau (cadre, ouverture d'un PDF) n'a
+été essayée qu'au navigateur ; les images distantes sont redemandées à
+chaque lecture (pas de cache).
 
 **Pourquoi** — Après le premier essai réel, le propriétaire n'est pas
 convaincu : réduit au texte, un mail perd sa mise en page, ses images et
@@ -1422,7 +1443,13 @@ navigateur seulement).
 
 **Origine** — Demande du propriétaire, 2 octobre 2026.
 
-### `capture/search-mails` · todo
+### `capture/search-mails` · doing (livré, essai réel restant)
+
+**✅ Livré le 2026-10-02** — Un champ de recherche dans l'écran Mails ;
+« noel » trouve « Noël », chaque mot doit être présent, les jokers
+`%` et `_` sont pris à la lettre, seulement les mails de la personne.
+Vérifié au navigateur et par un test d'intégration (MESURÉ). Aucune
+recopie nécessaire.
 
 **Pourquoi** — Retrouver un mail (une facture, un rendez-vous) sans
 faire défiler des mois de courrier.
@@ -1444,7 +1471,16 @@ sémantique (décision à part) ; les opérateurs (`de:`, `pièce jointe`).
 
 **Origine** — Demande du propriétaire, 2 octobre 2026.
 
-### `capture/mark-mails-read` · todo
+### `capture/mark-mails-read` · doing (livré, essai réel restant)
+
+**✅ Livré le 2026-10-02** — Non lus en gras avec un point ; ouvrir un
+mail le marque lu ; « Marquer comme non lu » ; compteur des non lus à
+côté de « Mails ». L'état de départ vient de la vraie boîte ; un mail lu
+ailleurs passe lu à la copie suivante ; un mail remis non lu dans
+Devotion le reste, même lu dans la boîte. Devotion n'écrit jamais l'état
+lu dans la boîte (aucune commande d'écriture reçue par la fausse boîte,
+MESURÉ). Les mails déjà copiés apparaissent non lus jusqu'à la première
+copie qui lit leur état dans la boîte, puis ceux déjà lus passent lus.
 
 **Pourquoi** — Voir d'un coup d'œil ce qui n'a pas encore été lu.
 

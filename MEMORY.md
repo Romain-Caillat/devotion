@@ -457,10 +457,22 @@ when broken:
   guests. The journal records who and which mailbox (by id), never the
   address — another member's address must not reach the owner-read
   journal.
-- **Shown as plain text only.** The stored body is the `text/plain` part,
-  else the HTML reduced to text; no HTML and no remote image is ever kept
-  for display, and the screen renders the text as a child, never as
-  markup.
+- **A layout runs nothing, fetches nothing on its own.** (Replaces "plain
+  text only", 2 Oct 2026, capture/read-mails-as-sent.) Three walls:
+  ammonia at copy time (`html.rs`: no script/handler/form/frame/meta/
+  base/link, CSS that can fetch nothing, **no image address left in the
+  HTML**: `cid:` only); the frame sandboxed **without `allow-scripts`**
+  (`allow-same-origin` only to measure and place images — never add
+  `allow-scripts` next to it); the frame's own policy (`img-src blob:`
+  only). Remote images: the server fetches the `n`-th address of the
+  owner's own mail, never one the client sends (else an open proxy).
+  An attachment opens in place only as PDF or raster image: a `blob:`
+  page runs under the app's origin.
+- **Read state is the person's.** `seen` (Devotion) apart from
+  `server_seen` (the mailbox flag last read): a copy turns a mail read
+  only on an unread→read change of the flag, never unread. Never STORE.
+  New copy-time columns go in `store_batch`'s DO UPDATE list;
+  per-person state never does.
 - **Never delete in the real mailbox, even once sending exists.** The
   owner's rule (2 Oct 2026): no delete, move, trash or expunge, ever.
   Sending (`capture/send-mails`) is the only write admitted.
