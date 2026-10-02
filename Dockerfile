@@ -35,8 +35,11 @@ COPY Cargo.toml Cargo.lock ./
 COPY shared/ shared/
 COPY back/ back/
 # The desktop shell is a workspace member but has no place in the server
-# image; drop it so cargo does not look for its sources.
-RUN sed -i 's/, "src-tauri"//' Cargo.toml
+# image; drop it so cargo does not look for its sources, and the iOS-only
+# swift-rs patch with it (its copy lives under src-tauri/).
+RUN sed -i -e 's/, "src-tauri"//' \
+      -e '/^\[patch\.crates-io\]$/d' \
+      -e '/^swift-rs = { path = "src-tauri\/vendor\/swift-rs" }$/d' Cargo.toml
 
 RUN cargo build --release --package devotion_back
 
