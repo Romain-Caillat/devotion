@@ -18,6 +18,7 @@ DB=devotion_e2e_mail
 APIPORT=3343
 API=http://127.0.0.1:$APIPORT/api
 FAKE_PORT=1993
+IMAGES_PORT=1994
 ADDR=demo@devotion.test
 PW=devotion-demo-password # the fake's own test value (back/examples/fake_mailbox.rs)
 
@@ -37,7 +38,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for p in $APIPORT $FAKE_PORT; do
+for p in $APIPORT $FAKE_PORT $IMAGES_PORT; do
   lsof -nP -iTCP:$p -sTCP:LISTEN >/dev/null && { echo "port $p is busy, stop what listens there first"; trap - EXIT; exit 1; }
 done
 rm -rf "$S" && mkdir -p "$S"/{fake,uploads,backups,debug}
@@ -51,7 +52,7 @@ echo "== database $DB on :5436"
 "$PSQL" "$PGBASE/postgres" -v ON_ERROR_STOP=1 -qc "DROP DATABASE IF EXISTS $DB WITH (FORCE)" -c "CREATE DATABASE $DB" || exit 1
 
 echo "== fake mailbox on 127.0.0.1:$FAKE_PORT"
-"$S/fake_mailbox" --port "$FAKE_PORT" --dir "$S/fake" >"$S/fake.log" 2>&1 &
+"$S/fake_mailbox" --port "$FAKE_PORT" --images-port "$IMAGES_PORT" --dir "$S/fake" >"$S/fake.log" 2>&1 &
 echo $! >"$S/fake.pid"
 for _ in $(seq 1 50); do grep -q "listening" "$S/fake.log" && break; sleep 0.2; done
 grep -q "listening" "$S/fake.log" || { cat "$S/fake.log"; exit 1; }
@@ -141,23 +142,23 @@ for _ in $(seq 1 60); do
   [ "$(js "$r" | jq -r '.data[0].status')" = ok ] && break
   sleep 1
 done
-check "copy done: 7 mails (5 inbox + 2 sent, the 800-day-old one left out)" '.data | length == 1 and .[0].status == "ok" and .[0].message_count == 7 and .[0].last_error == null and .[0].last_synced_at != null' "$(js "$r")"
+check "copy done: 9 mails (7 inbox + 2 sent, the 800-day-old one left out)" '.data | length == 1 and .[0].status == "ok" and .[0].message_count == 9 and .[0].last_error == null and .[0].last_synced_at != null' "$(js "$r")"
 echo "$r" | grep -q "$PW" && ko "mailbox list carries the password" || ok "mailbox list has no password"
 
 echo "== list"
 r=$(call "$A" GET "/mails?mailbox_id=$MB&folder=inbox")
 INBOX=$(js "$r")
-check "inbox: 5 mails, last page" '.data.items | length == 5' "$INBOX"
+check "inbox: 7 mails, last page" '.data.items | length == 7' "$INBOX"
 check "no next page" '.data.next_before == null' "$INBOX"
 check "old mail not copied" '[.data.items[].subject] | index("Trop ancien pour la copie") == null' "$INBOX"
-check "MailSummary fields (snake_case)" '.data.items[0] | keys == (["date","folder","from_address","from_name","has_attachments","id","mailbox_id","snippet","subject","to"])' "$INBOX"
+check "MailSummary fields (snake_case)" '.data.items[0] | keys == (["date","folder","from_address","from_name","has_attachments","id","mailbox_id","seen","snippet","subject","to"])' "$INBOX"
 check "newest first (sort key = what the server orders by)" '[.data.items[].date] | . == (sort | reverse)' "$INBOX"
 r=$(call "$A" GET "/mails?folder=sent")
 check "sent: 2 mails" '.data.items | length == 2 and all(.folder == "sent")' "$(js "$r")"
 r=$(call "$A" GET "/mails")
-check "no mailbox_id, no folder: all 7" '.data.items | length == 7' "$(js "$r")"
+check "no mailbox_id, no folder: all 9" '.data.items | length == 9' "$(js "$r")"
 r=$(call "$A" GET "/mails?mailbox_id=&folder=&before=&limit=")
-check "empty parameters count as absent" '.data.items | length == 7' "$(js "$r")"
+check "empty parameters count as absent" '.data.items | length == 9' "$(js "$r")"
 r=$(call "$A" GET "/mails?limit=101"); [ "$(st "$r")" = 400 ] && ok "limit=101 -> 400" || ko "limit=101 -> $r"
 
 echo "== pages of 2, cursor passed back untouched"
@@ -173,7 +174,7 @@ for _ in $(seq 1 10); do
   before=$(echo "$page" | jq -r '.data.next_before // empty')
   [ -z "$before" ] && break
 done
-[ "$(printf '%s\n' ${SEEN[@]+"${SEEN[@]}"})" = "$(echo "$INBOX" | jq -r '.data.items[].id')" ] && ok "3 pages of 2 = the unpaged inbox, same order, no repeat" || ko "paged ids differ: ${SEEN[*]-}"
+[ "$(printf '%s\n' ${SEEN[@]+"${SEEN[@]}"})" = "$(echo "$INBOX" | jq -r '.data.items[].id')" ] && ok "4 pages of 2 = the unpaged inbox, same order, no repeat" || ko "paged ids differ: ${SEEN[*]-}"
 
 echo "== open a mail"
 EDF=$(echo "$INBOX" | jq -r '.data.items[] | select(.subject == "Votre facture de septembre") | .id')
@@ -183,6 +184,24 @@ NEWS=$(echo "$INBOX" | jq -r '.data.items[] | select(.subject == "Les nouvelles 
 r=$(call "$A" GET "/mails/$NEWS")
 check "HTML newsletter read as plain text, no tracker" '.data.text | (contains("Cette semaine") and (contains("<") | not) and (contains("tracker") | not))' "$(js "$r")"
 check "newsletter: no CSS, no invisible padding, no blank run" '.data | (.text | (contains("@media") | not) and (contains("‌") | not) and (contains("\n\n\n") | not)) and (.snippet // "" | startswith("Le marché de Noël"))' "$(js "$r")"
+check "newsletter: layout kept, no image address, remote images held back" '.data | (.html | contains("<h1>Cette semaine</h1>") and contains("cid:devotion-remote-0") and (contains("127.0.0.1") | not) and (contains("<script") | not)) and .remote_images == 3 and .images_allowed == false' "$(js "$r")"
+grep -q "remote image requested" "$S/fake.log" && ko "a remote image was fetched before anyone asked" || ok "no remote image fetched by copying or opening"
+code=$(curl -s -o "$S/banner.png" -w '%{http_code}' -H "Authorization: Bearer $A" "$API/mails/$NEWS/remote-images/0")
+[ "$code" = 200 ] && head -c 8 "$S/banner.png" | od -An -c | grep -q "P   N   G" && ok "remote image 0, on request: a PNG fetched by the server" || ko "remote image -> $code"
+grep -q "remote image requested: /banner.png" "$S/fake.log" && ok "the fake saw the server's request" || ko "the fake saw no request"
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $A" "$API/mails/$NEWS/remote-images/99")
+[ "$code" = 404 ] && ok "a number beyond the mail's images -> 404" || ko "remote 99 -> $code"
+SIG=$(echo "$INBOX" | jq -r '.data.items[] | select(.subject == "RE: Compromis de vente") | .id')
+r=$(call "$A" GET "/mails/$SIG")
+check "Outlook reply: the logo is embedded, not an attachment; the PDF is one" '.data | .inline_images == 1 and (.attachments | length == 1 and .[0].name == "compromis.pdf" and .[0].previewable == true)' "$(js "$r")"
+IDX=$(js "$r" | jq -r '.data.attachments[0].index')
+r=$(call "$A" GET "/mails/$SIG/inline-images")
+check "the logo, read from the mailbox: a PNG" '.data | length == 1 and .[0].mime == "image/png" and .[0].cid == "image001.png@01db1234"' "$(js "$r")"
+code=$(curl -s -D "$S/pdf.headers" -o "$S/compromis.pdf" -w '%{http_code}' -H "Authorization: Bearer $A" "$API/mails/$SIG/attachments/$IDX")
+[ "$code" = 200 ] && head -c 5 "$S/compromis.pdf" | grep -q "%PDF-" && grep -qi "content-disposition: attachment" "$S/pdf.headers" && grep -qi "x-content-type-options: nosniff" "$S/pdf.headers" && ok "the PDF, read from the mailbox, served as attachment" || ko "pdf -> $code"
+EVIL=$(echo "$INBOX" | jq -r '.data.items[] | select(.subject == "Action requise sur votre compte") | .id')
+r=$(call "$A" GET "/mails/$EVIL")
+check "hostile mail: nothing that runs or fetches" '.data.html | (contains("<script") or contains("onerror") or contains("javascript:") or contains("<form") or contains("<iframe") or contains("<meta") or contains("<base") or contains("url(")) | not' "$(js "$r")"
 LATIN=$(echo "$INBOX" | jq -r '.data.items[] | select(.subject | startswith("Ça marche")) | .id')
 r=$(call "$A" GET "/mails/$LATIN")
 check "ISO-8859-1 mail decoded" '.data.text | contains("gâteau")' "$(js "$r")"
@@ -192,6 +211,10 @@ r=$(call "$B" GET /mailboxes); check "B's mailbox list is empty" '.data == []' "
 r=$(call "$B" GET "/mails?mailbox_id=$MB"); [ "$(st "$r")" = 404 ] && ok "B lists A's mailbox -> 404" || ko "B list -> $r"
 r=$(call "$B" GET "/mails"); check "B's own mail list is empty" '.data.items == []' "$(js "$r")"
 r=$(call "$B" GET "/mails/$EDF"); [ "$(st "$r")" = 404 ] && ok "B opens A's mail -> 404" || ko "B open -> $r"
+for path in "/mails/$SIG/inline-images" "/mails/$SIG/attachments/$IDX" "/mails/$NEWS/remote-images/0"; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $B" "$API$path")
+  [ "$code" = 404 ] && ok "B reads $path -> 404" || ko "B $path -> $code"
+done
 r=$(call "$B" POST "/mailboxes/$MB/sync"); [ "$(st "$r")" = 404 ] && ok "B syncs A's mailbox -> 404" || ko "B sync -> $r"
 r=$(call "$B" DELETE "/mailboxes/$MB"); [ "$(st "$r")" = 404 ] && ok "B removes A's mailbox -> 404" || ko "B delete -> $r"
 
