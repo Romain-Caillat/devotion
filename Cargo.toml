@@ -1,3 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["back", "shared", "src-tauri"]
+
+# Xcode 27 builds the Swift side of the iOS app with its C exports hidden.
+# swift-rs 1.0.8 makes the package's own exports visible again but not
+# its own (`retain_object`, `string_from_bytes`…): the iOS link fails.
+# A one-line fix in the copy; drop it when an upstream release does it.
+[patch.crates-io]
+swift-rs = { path = "src-tauri/vendor/swift-rs" }

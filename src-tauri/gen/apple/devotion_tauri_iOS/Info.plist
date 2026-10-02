@@ -40,5 +40,16 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>devotion</string>
+			</array>
+			<key>CFBundleURLName</key>
+			<string>devotion</string>
+		</dict>
+	</array>
 </dict>
 </plist>

@@ -10,11 +10,11 @@ name = "devotion_tauri_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2" }
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 log = "0.4"
-tauri = { version = "2" }
+tauri = { version = "2", features = [] }
 tauri-plugin-log = "2"
 # access/enforce-encryption-tiers — the app's own `devotion://` address.
 # Pinned to 2.4.x: later 2.x releases require Tauri 2.12 and would move

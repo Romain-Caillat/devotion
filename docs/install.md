@@ -235,6 +235,25 @@ question.
 - The app keeps its sign-in on the device, so it stays signed in after a
   restart. *Sign out* ends that session on the server as well.
 
+### Building the iPhone app (Xcode 27)
+
+Once: sign in to Xcode with an Apple ID (Settings › Apple Accounts),
+pick the team in the project's Signing & Capabilities so Xcode makes a
+certificate, set that team as `bundle.iOS.developmentTeam` in
+`src-tauri/tauri.conf.json`, turn on Developer Mode on the iPhone, and
+`rustup component add llvm-tools` (the Swift side needs `llvm-objcopy`
+on Xcode 27). Then, with the iPhone plugged in:
+
+```bash
+bunx tauri ios build --export-method debugging
+xcrun devicectl device install app --device <udid> src-tauri/gen/apple/build/arm64/devotion.ipa
+```
+
+`xcrun devicectl list devices` gives the udid. A free Apple ID signs
+for 7 days, then the app must be installed again. On Xcode 27 the iOS
+minimum is 15.0, and `swift-rs` is patched in `src-tauri/vendor/` (its
+own exports stay hidden otherwise, see the root `Cargo.toml`).
+
 ## 9. Update to a new version
 
 Updates keep your data: pages, files and settings live in Docker
