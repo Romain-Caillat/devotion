@@ -622,64 +622,6 @@ un appareil de confiance où Devotion est ouvert.
 **Origine** — Décision du propriétaire, 26 sept. 2026, qui remplace la
 limitation des essais de mot de passe comme défense principale.
 
-### `access/sign-in-from-app` · doing
-
-**Pourquoi** — Dans l'appli iPhone, la clé d'accès iCloud du
-propriétaire ne marche pas : la page de l'appli n'a pas l'adresse du
-serveur, iOS refuse d'y proposer une clé rattachée à cette adresse. La
-seule entrée est l'autorisation par un autre appareil.
-
-**Ce que la personne voit**
-```
-appli : « Utiliser une clé d'accès »
-   │ garde un secret, envoie seulement son empreinte
-   ▼
-feuille Safari du système → https://<serveur>/app-sign-in
-   │ clé d'accès iCloud + Face ID (vrai domaine)
-   ▼
-serveur : code à usage unique, 60 s, lié à l'empreinte
-   │ renvoi devotion://app-sign-in?code=…  (capté par la feuille seule)
-   ▼
-appli : code + secret → sa session, rangée dans le trousseau
-```
-
-**Périmètre**
-- Serveur : une vérification de clé d'accès qui répond par un code au
-  lieu d'une session (lié à l'empreinte du secret de l'appli, 60 s,
-  usage unique, en mémoire comme les cérémonies) ; l'échange du code et
-  du secret contre une session d'appli ; journal « connexion » avec la
-  mention de l'appli ; mêmes limites d'essais que la connexion.
-- Écran : la page web « connecter l'appli » (clé d'accès, puis renvoi
-  vers l'appli) ; dans l'appli iPhone, le bouton « Utiliser une clé
-  d'accès » ouvre la feuille et termine la connexion.
-- Appli iPhone : un petit module natif qui ouvre la feuille de
-  connexion du système (ASWebAuthenticationSession, session éphémère),
-  sans autre droit.
-- « Demander à un appareil de confiance » reste.
-
-**Fini quand** — Tests serveur : un bon échange donne une session ; un
-mauvais secret, un code réutilisé, un code expiré, une empreinte mal
-formée sont refusés, et un mauvais secret consomme le code. Tests
-écran : la page refuse un lien mal formé, renvoie vers l'appli avec le
-code ; l'appli vérifie le renvoi. Essai réel : le propriétaire entre
-dans l'appli iPhone avec sa clé iCloud.
-
-**Hors périmètre** — L'appli de bureau (même mécanisme possible
-ensuite) ; une clé d'accès native dans l'appli sans feuille (programme
-développeur Apple payant et serveur joignable par Apple).
-
-**Risques**
-- ⚠️ Une autre appli de l'iPhone pourrait ouvrir la même page et
-  capter un code : il ne lui sert à rien sans son propre secret, mais
-  elle pourrait obtenir une session si la personne valide sa clé chez
-  elle. Comme pour toute connexion d'appli par navigateur, la feuille
-  nomme l'appli qui la demande.
-- 🔴 NON MESURÉ : que la clé iCloud soit proposée dans une feuille
-  éphémère (d'après Apple, oui).
-
-**Origine** — Demande du propriétaire, 2 oct. 2026, après l'installation
-de l'appli sur son iPhone.
-
 ### `access/manage-household` · en cours (serveur et écran faits, journal restant)
 
 **État** — Serveur livré et testé (27 sept. 2026) : ajout d'une
