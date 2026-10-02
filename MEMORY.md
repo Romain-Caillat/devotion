@@ -475,7 +475,10 @@ when broken:
   per-person state never does.
 - **Never delete in the real mailbox, even once sending exists.** The
   owner's rule (2 Oct 2026): no delete, move, trash or expunge, ever.
-  Sending (`capture/send-mails`) is the only write admitted.
+  Sending (`capture/send-mails`, SMTP) is the only write admitted, and
+  it never goes through IMAP: no APPEND to Sent, the provider files it
+  or not (Gmail does, iCloud and OVH reportedly not); Devotion keeps its
+  own copy of what it sends, merged with the provider's by Message-ID.
 - **The text is computed once, at copy time; the message is not kept.**
   A change to the reduction (`content.rs`) reaches copied mails only by a
   new copy: a migration sets every `mailbox_folders.last_uid` to 0 (050

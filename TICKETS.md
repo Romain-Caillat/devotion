@@ -1500,19 +1500,113 @@ aucune commande d'écriture.
 
 **Origine** — Demande du propriétaire, 2 octobre 2026.
 
-### `capture/send-mails` · todo · à spécifier
+### `capture/send-mails` · todo · spécifié
 
-**Pourquoi** — Répondre à un mail sans quitter Devotion.
+**Pourquoi** — Répondre à un mail sans quitter Devotion : la facture qui
+demande une confirmation, le notaire qui attend une pièce. Aujourd'hui il
+faut repasser par la messagerie du téléphone.
 
-**Règle posée par le propriétaire** — **Jamais de suppression** : ni
-suppression, ni déplacement, ni corbeille, ni effacement dans la vraie
-boîte, même une fois l'envoi là. Envoyer est la seule écriture admise.
+**Ce que la personne voit**
+```
+┌ Répondre à : Marie Dupont ──────────────────────────┐
+│ De     moi@gmail.com                       ▾        │
+│ À      Marie Dupont <marie.dupont@notaire.fr>  ✕    │
+│ Cc     + ajouter            Cci  + ajouter          │
+│ Objet  RE: Compromis de vente                       │
+│ ┌─────────────────────────────────────────────────┐ │
+│ │ Bonjour Marie, c'est noté, je signe lundi.      │ │
+│ │                                                 │ │
+│ │ Le 1 oct. 2026, Marie Dupont a écrit :          │ │
+│ │ > Vous trouverez ci-joint le projet…            │ │
+│ └─────────────────────────────────────────────────┘ │
+│ 📎 Joindre    compromis-signé.pdf ✕                 │
+│ [Envoyer]               Brouillon enregistré        │
+└─────────────────────────────────────────────────────┘
+puis, 10 s : « Envoyé · Annuler »
+```
 
-**À trancher** — Certains fournisseurs rangent eux-mêmes dans
-« Envoyés » un mail parti par SMTP, d'autres non. Le ranger soi-même
-demande d'ajouter un message à la boîte (IMAP APPEND) : ce serait la
-première écriture IMAP, alors que la session ne peut rien écrire
-aujourd'hui. Choix du propriétaire.
+**Périmètre**
+- Depuis un mail : **Répondre**, **Répondre à tous**, **Transférer** (les
+  pièces jointes d'origine suivent, lues dans la boîte). Depuis l'écran
+  Mails : **Nouveau message**.
+- **De** : la boîte du mail d'origine, ou au choix si la personne en a
+  plusieurs ; son nom en expéditeur.
+- **À / Cc / Cci** : adresses tapées, avec des suggestions tirées des
+  mails déjà copiés de la personne (et d'elle seule).
+- **Texte simple**. Une réponse cite le mail d'origine en dessous
+  (« Le …, … a écrit : » puis le texte précédé de `>`) ; l'objet prend
+  « RE: » ou « TR: » ; les en-têtes de fil (In-Reply-To, References)
+  gardent la conversation groupée chez le destinataire.
+- **Pièces jointes** ajoutées depuis l'appareil, 25 Mo au total (la
+  limite courante des fournisseurs).
+- **Brouillon** gardé dans Devotion seulement, jamais dans la boîte ;
+  retrouvé en rouvrant la rédaction.
+- **Envoi différé de 10 s** avec « Annuler » ; ensuite le serveur envoie
+  par SMTP chez le fournisseur de la boîte, TLS et certificat vérifiés,
+  serveur à adresse privée refusé comme pour la lecture, avec le mot de
+  passe d'application déjà gardé chiffré ; serveur SMTP deviné pour
+  Gmail, iCloud, Fastmail et OVH, sinon saisi dans Réglages › Mails.
+- **Après l'envoi** : le mail figure aussitôt dans « Envoyés » de
+  Devotion (Devotion garde sa propre copie de ce qu'il envoie) ; quand
+  le fournisseur en range une dans sa boîte, les deux se confondent (même
+  identifiant de message), sans doublon.
+- **Échec** : raison lisible (mot de passe refusé pour l'envoi,
+  destinataire refusé, serveur injoignable), jamais le mot de passe ; le
+  brouillon reste.
+- **Qui** : la personne propriétaire de la boîte, depuis un appareil de
+  confiance ; ni les appareils restreints, ni les liens invités, ni
+  l'assistant. Plafond de 100 envois par jour et par personne. Le
+  journal note « mail envoyé » (qui, quelle boîte), jamais les
+  destinataires ni l'objet.
+
+**Fini quand**
+- Contre un faux serveur d'envoi de développement (comme la fausse boîte
+  de lecture) : une réponse part avec sa citation et ses en-têtes de
+  fil, un transfert avec la pièce jointe d'origine, un nouveau message
+  avec une pièce ajoutée ; « Annuler » dans les 10 s n'envoie rien ; un
+  mauvais mot de passe donne une erreur lisible sans le mot de passe ;
+  le mail envoyé figure dans Envoyés de Devotion, une seule fois même
+  quand le fournisseur le range aussi ; la fausse boîte de lecture n'a
+  reçu aucune commande d'écriture.
+- Une autre personne du foyer, un appareil restreint, un invité : 404.
+- Essai réel : le propriétaire répond à un mail depuis Devotion ; la
+  réponse arrive chez le destinataire, dans le même fil.
+
+**Étapes** — 1. l'envoi côté serveur (SMTP, envoi différé, copie gardée
+par Devotion, faux serveur d'envoi) ; 2. la rédaction (répondre,
+répondre à tous, nouveau, brouillon) ; 3. les pièces jointes (ajout,
+transfert) ; 4. Réglages › Mails (serveur d'envoi, test) et l'essai réel.
+
+**Hors périmètre** — Mise en forme riche (gras, liens, images dans le
+texte) ; envoi programmé ; accusé de lecture ; signature ; envoi par
+l'assistant (décision à part) ; et **jamais** supprimer, déplacer,
+archiver ni marquer lu dans la vraie boîte.
+
+**Risques**
+- ⚠️ **Rangement dans « Envoyés » de la vraie boîte** (décision ci-dessous)
+  : Gmail range lui-même tout mail parti par son SMTP ; Fastmail
+  seulement si l'option « Sent Items on SMTP » est cochée dans ses
+  réglages ; iCloud et OVH, d'après les retours d'utilisateurs, non
+  (🔴 NON MESURÉ). Pour ces boîtes, un mail envoyé depuis Devotion
+  n'apparaîtra pas dans Envoyés sur le téléphone ; il figure dans
+  Devotion.
+- ⚠️ Envoyer est un geste sortant, sans retour après les 10 s.
+- ⚠️ Une session volée pourrait écrire au nom de la personne : appareil
+  de confiance seulement, plafond quotidien, journal.
+- 🔴 NON MESURÉ : que le mot de passe d'application de lecture serve
+  aussi à l'envoi. D'après les fournisseurs, oui pour Gmail, iCloud et
+  OVH ; Fastmail demande un mot de passe d'application ouvert à l'envoi.
+  Sinon, Réglages › Mails demande un second mot de passe.
+- 🔴 NON MESURÉ : que le serveur de production joigne les serveurs
+  d'envoi (ports 465 et 587 sortants).
+
+**Décisions**
+- 2 oct. 2026 — **Jamais de suppression** : ni suppression, ni
+  déplacement, ni corbeille, ni effacement dans la vraie boîte, même une
+  fois l'envoi là. Envoyer est la seule écriture admise.
+- 2 oct. 2026 — Le rangement dans « Envoyés » est laissé au fournisseur :
+  aucune écriture IMAP (pas d'APPEND), la session de lecture reste
+  incapable d'écrire. Devotion garde sa propre copie de ce qu'il envoie.
 
 **Origine** — Demande du propriétaire, 2 octobre 2026.
 
