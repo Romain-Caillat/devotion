@@ -2,7 +2,16 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { ArrowLeft, Download, ExternalLink, ImageOff, Mail as MailIcon, Paperclip, Search } from 'lucide-react'
+import {
+  ArrowLeft,
+  Download,
+  ExternalLink,
+  ImageOff,
+  Mail as MailIcon,
+  MailOpen,
+  Paperclip,
+  Search,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useIsMobile } from '@/hooks/use-is-mobile'
@@ -14,6 +23,7 @@ import {
   listMailboxes,
   listMails,
   mailErrorCode,
+  setMailSeen,
   setSenderImages,
   type Mail,
   type MailAttachment,
@@ -119,6 +129,12 @@ export function MailView() {
     }
   }
 
+  // capture/mark-mails-read — the reader says when a mail turned read or
+  // unread; the list follows without asking again.
+  const onSeen = useCallback((id: string, seen: boolean) => {
+    setPage((prev) => prev && { ...prev, items: prev.items.map((m) => (m.id === id ? { ...m, seen } : m)) })
+  }, [])
+
   const openMail = (id: string) =>
     navigate(`/mails/${encodeURIComponent(id)}`, { state: { fromMailList: true } })
   // Opened from the list: step back, so the system Back gesture does not
@@ -173,7 +189,7 @@ export function MailView() {
   if (isMobile && openId) {
     return (
       <div className="relative flex min-w-0 flex-1 flex-col overflow-y-auto px-4 py-4">
-        <MailReader id={openId} onBack={backToList} />
+        <MailReader id={openId} onBack={backToList} onSeen={onSeen} />
       </div>
     )
   }
@@ -273,7 +289,7 @@ export function MailView() {
       <div className="flex w-96 shrink-0 flex-col border-r border-border">{list}</div>
       <div className="relative min-w-0 flex-1 overflow-y-auto px-8 py-8">
         {openId ? (
-          <MailReader id={openId} />
+          <MailReader id={openId} onSeen={onSeen} />
         ) : (
           <p className="text-sm text-muted-foreground">{t('view.pick')}</p>
         )}
@@ -298,6 +314,8 @@ function MailRow({
     folder === 'sent'
       ? t('view.toList', { names: m.to.map(shortPerson).join(', ') })
       : m.from_name || m.from_address || t('view.unknownSender')
+  // A sent mail is the person's own: never shown as unread.
+  const unread = folder === 'inbox' && !m.seen
   return (
     <button
       type="button"
@@ -308,7 +326,13 @@ function MailRow({
       }`}
     >
       <span className="flex min-w-0 items-baseline gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{who}</span>
+        {unread && (
+          <>
+            <span className="size-2 shrink-0 self-center rounded-full bg-primary" aria-hidden />
+            <span className="sr-only">{t('view.unread')}</span>
+          </>
+        )}
+        <span className={`min-w-0 flex-1 truncate text-sm ${unread ? 'font-semibold' : 'font-medium'}`}>{who}</span>
         {m.has_attachments && (
           <>
             <Paperclip size={12} className="shrink-0 text-muted-foreground" aria-hidden />
@@ -321,14 +345,23 @@ function MailRow({
           </time>
         )}
       </span>
-      <span className="truncate text-sm">{m.subject || t('view.noSubject')}</span>
+      <span className={`truncate text-sm ${unread ? 'font-semibold' : ''}`}>{m.subject || t('view.noSubject')}</span>
       {m.snippet && <span className="line-clamp-2 text-xs text-muted-foreground">{m.snippet}</span>}
     </button>
   )
 }
 
-/** One mail. `onBack` adds the phone's way back to the list. */
-function MailReader({ id, onBack }: { id: string; onBack?: () => void }) {
+/** One mail. `onBack` adds the phone's way back to the list; `onSeen`
+ *  tells the list when the mail turned read or unread. */
+function MailReader({
+  id,
+  onBack,
+  onSeen,
+}: {
+  id: string
+  onBack?: () => void
+  onSeen?: (id: string, seen: boolean) => void
+}) {
   const { t } = useTranslation('mail')
   const headingId = useId()
   const [mail, setMail] = useState<Mail | null>(null)
@@ -348,11 +381,23 @@ function MailReader({ id, onBack }: { id: string; onBack?: () => void }) {
         if (cancelled) return
         setMail(m)
         setShowRemote(m.images_allowed)
+        // Opened: read. In Devotion only; a failure leaves it unread.
+        if (!m.seen && m.folder === 'inbox') {
+          setMailSeen(m.id, true)
+            .then(() => {
+              if (cancelled) return
+              setMail((cur) => (cur && cur.id === m.id ? { ...cur, seen: true } : cur))
+              onSeen?.(m.id, true)
+            })
+            .catch(() => {})
+        }
       })
       .catch(() => !cancelled && setFailed(true))
     return () => {
       cancelled = true
     }
+    // onSeen is a notification: a new function must not reopen the mail.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
   const back = onBack && (
@@ -391,6 +436,17 @@ function MailReader({ id, onBack }: { id: string; onBack?: () => void }) {
   const hasLayout = mail.html !== null
   const showLayout = hasLayout && view === 'layout'
 
+  const toggleSeen = async () => {
+    const seen = !mail.seen
+    try {
+      await setMailSeen(mail.id, seen)
+      setMail((m) => (m ? { ...m, seen } : m))
+      onSeen?.(mail.id, seen)
+    } catch {
+      toast.error(t('mail.seenFailed'))
+    }
+  }
+
   const setAlways = async (allowed: boolean) => {
     setSavingSender(true)
     try {
@@ -407,9 +463,17 @@ function MailReader({ id, onBack }: { id: string; onBack?: () => void }) {
   return (
     <article aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
       {back}
-      <h2 id={headingId} className="break-words text-xl font-semibold text-foreground">
-        {mail.subject || t('view.noSubject')}
-      </h2>
+      <div className="flex items-start gap-2">
+        <h2 id={headingId} className="min-w-0 flex-1 break-words text-xl font-semibold text-foreground">
+          {mail.subject || t('view.noSubject')}
+        </h2>
+        {mail.folder === 'inbox' && (
+          <Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={() => void toggleSeen()}>
+            {mail.seen ? <MailIcon size={14} aria-hidden /> : <MailOpen size={14} aria-hidden />}
+            {mail.seen ? t('mail.markUnread') : t('mail.markRead')}
+          </Button>
+        )}
+      </div>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
         <dt className="text-muted-foreground">{t('mail.from')}</dt>
         <dd className="break-words">{from}</dd>

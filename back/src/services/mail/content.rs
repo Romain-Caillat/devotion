@@ -319,6 +319,8 @@ fn assemble(
         ),
         body_html: layout.map(|l| l.html),
         attachments: attachments_json(attachments, &shown_inline),
+        // Set by the copy from the message's flags.
+        seen: false,
     }
 }
 

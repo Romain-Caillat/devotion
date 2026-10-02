@@ -889,6 +889,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/mailboxes/{id}/sync", post(api::rest::mailboxes::sync))
         .route("/api/mails", get(api::rest::mailboxes::list_mails))
+        // capture/mark-mails-read
+        .route(
+            "/api/mails/unread-count",
+            get(api::rest::mailboxes::unread_count),
+        )
+        .route(
+            "/api/mails/{id}/seen",
+            axum::routing::put(api::rest::mailboxes::set_seen)
+                .layer(axum::extract::DefaultBodyLimit::max(1024)),
+        )
         .route("/api/mails/{id}", get(api::rest::mailboxes::get_mail))
         // capture/read-mails-as-sent — what a mail shows on request.
         .route(

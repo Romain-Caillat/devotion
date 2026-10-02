@@ -43,7 +43,10 @@ pub(crate) const COPY_RESPONSE_MAX: usize = 16 * 1024 * 1024;
 pub(crate) const PART_RESPONSE_MAX: usize = 48 * 1024 * 1024;
 
 /// The fetch items, in one place. All of them leave `\Seen` alone.
-pub(crate) const FETCH_META: &str = "(UID RFC822.SIZE INTERNALDATE)";
+pub(crate) const FETCH_META: &str = "(UID RFC822.SIZE INTERNALDATE FLAGS)";
+/// capture/mark-mails-read — whether messages were read elsewhere.
+/// FETCH FLAGS reads flags, it never sets one.
+pub(crate) const FETCH_FLAGS: &str = "(UID FLAGS)";
 pub(crate) const FETCH_FULL: &str = "(UID BODY.PEEK[])";
 pub(crate) const FETCH_STRUCTURE: &str = "(UID BODYSTRUCTURE BODY.PEEK[HEADER])";
 
@@ -68,6 +71,13 @@ pub(crate) struct Meta {
     pub uid: u32,
     pub size: Option<u32>,
     pub internal_date: Option<DateTime<Utc>>,
+    /// `\Seen` in the real mailbox.
+    pub seen: bool,
+}
+
+fn is_seen(f: &Fetch) -> bool {
+    f.flags()
+        .any(|flag| matches!(flag, async_imap::types::Flag::Seen))
 }
 
 /// One leaf of a message's MIME tree, from BODYSTRUCTURE.
@@ -220,8 +230,20 @@ impl ReadOnlySession {
                     uid: f.uid?,
                     size: f.size,
                     internal_date: f.internal_date().map(|d| d.with_timezone(&Utc)),
+                    seen: is_seen(f),
                 })
             })
+            .collect())
+    }
+
+    /// The UIDs, among these, read in the real mailbox.
+    pub(crate) async fn fetch_seen(&mut self, uids: &[u32]) -> Result<Vec<u32>, ErrorCode> {
+        Ok(self
+            .fetch(uids, FETCH_FLAGS)
+            .await?
+            .iter()
+            .filter(|f| is_seen(f))
+            .filter_map(|f| f.uid)
             .collect())
     }
 
@@ -399,6 +421,7 @@ mod tests {
     fn every_fetch_reads_without_marking_seen() {
         for items in [
             FETCH_META.to_string(),
+            FETCH_FLAGS.to_string(),
             FETCH_FULL.to_string(),
             FETCH_STRUCTURE.to_string(),
             fetch_part_items(&[2, 1], 4096),

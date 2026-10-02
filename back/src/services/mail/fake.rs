@@ -33,6 +33,9 @@ struct FakeMessage {
     /// from `raw`, so a test can reproduce a server that returns, say,
     /// non-UTF-8 bytes in a field the client cannot parse.
     structure: Option<Vec<u8>>,
+    /// `\Seen`: read in the real mailbox (set by a test, never by a
+    /// command: the fake refuses every write).
+    seen: bool,
 }
 
 struct FakeFolder {
@@ -183,8 +186,23 @@ impl FakeMailbox {
             internal,
             raw: raw.into(),
             structure: None,
+            seen: false,
         });
         uid
+    }
+
+    /// Mark a message read or unread "in the real mailbox", as another
+    /// client would.
+    pub fn set_seen(&self, folder: &str, uid: u32, seen: bool) {
+        let mut s = self.state.lock().expect("fake state");
+        if let Some(m) = s
+            .folders
+            .iter_mut()
+            .find(|f| f.name == folder)
+            .and_then(|f| f.messages.iter_mut().find(|m| m.uid == uid))
+        {
+            m.seen = seen;
+        }
     }
 
     /// Answer a given UID's BODYSTRUCTURE with these raw bytes, verbatim
@@ -543,6 +561,12 @@ fn fetch_one(seq: usize, m: &FakeMessage, items: &[String]) -> Vec<u8> {
         out.push(b' ');
         if upper == "RFC822.SIZE" {
             out.extend_from_slice(format!("RFC822.SIZE {}", m.raw.len()).as_bytes());
+        } else if upper == "FLAGS" {
+            out.extend_from_slice(if m.seen {
+                b"FLAGS (\\Seen)"
+            } else {
+                b"FLAGS ()"
+            });
         } else if upper == "INTERNALDATE" {
             out.extend_from_slice(
                 format!(

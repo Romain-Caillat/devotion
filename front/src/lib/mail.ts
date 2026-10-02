@@ -92,6 +92,9 @@ export interface MailSummary {
   date: string | null
   snippet: string
   has_attachments: boolean
+  /** capture/mark-mails-read — read, in Devotion (never told to the real
+   *  mailbox). */
+  seen: boolean
 }
 
 export interface MailAttachment {
@@ -224,6 +227,25 @@ export async function getAttachment(id: string, index: number): Promise<Blob> {
 
 /** What may open under the app's origin: never HTML, SVG or XML. */
 const SAFE_TO_OPEN = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+
+/** Fired when a screen marks a mail read or unread (the sidebar badge
+ *  asks again). */
+export const MAILS_CHANGED_EVENT = 'devotion:mails-changed'
+
+/** Read or unread, in Devotion only. */
+export async function setMailSeen(id: string, seen: boolean): Promise<{ seen: boolean }> {
+  const out = await apiRequest<{ seen: boolean }>(`/mails/${encodeURIComponent(id)}/seen`, {
+    method: 'PUT',
+    body: { seen },
+  })
+  window.dispatchEvent(new Event(MAILS_CHANGED_EVENT))
+  return out
+}
+
+/** Unread mails in the person's inboxes. */
+export async function unreadMailCount(): Promise<number> {
+  return (await apiRequest<{ count: number }>('/mails/unread-count')).count
+}
 
 /** Show (or stop showing) this mail's sender's remote images without asking. */
 export function setSenderImages(id: string, allowed: boolean): Promise<{ allowed: boolean }> {

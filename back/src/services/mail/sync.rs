@@ -45,6 +45,8 @@ const AUTH_FAILED_BACKOFF: Duration = Duration::from_secs(60 * 60);
 const SCHEDULER_TICK: Duration = Duration::from_secs(60);
 const DUE_PER_TICK: i64 = 20;
 const CONCURRENT_COPIES: usize = 3;
+/// Unread mails whose flags each pass reads again, newest first.
+const SEEN_REFRESH_MAX: i64 = 500;
 
 enum Progress {
     Done,
@@ -252,7 +254,37 @@ async fn copy_folder(
             return Ok(Progress::OutOfTime);
         }
     }
+    refresh_seen(session, pool, id, folder, uidvalidity).await?;
     Ok(Progress::Done)
+}
+
+/// Mails read elsewhere (a phone, a webmail) since the last look become
+/// read: among the most recent ones still unread in the mailbox, once the
+/// folder is up to date. A mail the person marked unread in Devotion
+/// stays so. Flags are only read; Devotion never writes `\Seen`.
+async fn refresh_seen(
+    session: &mut ReadOnlySession,
+    pool: &PgPool,
+    id: Uuid,
+    folder: &'static str,
+    uidvalidity: i64,
+) -> Result<(), Stop> {
+    let unseen = db::server_unseen_uids(pool, id, folder, uidvalidity, SEEN_REFRESH_MAX).await?;
+    let uids: Vec<u32> = unseen
+        .iter()
+        .filter_map(|u| u32::try_from(*u).ok())
+        .collect();
+    if uids.is_empty() {
+        return Ok(());
+    }
+    let seen: Vec<i64> = session
+        .fetch_seen(&uids)
+        .await?
+        .into_iter()
+        .map(i64::from)
+        .collect();
+    db::mark_seen_uids(pool, id, folder, uidvalidity, &seen).await?;
+    Ok(())
 }
 
 /// What one batch yielded, and — when a message could not be read — the
@@ -356,6 +388,11 @@ async fn fetch_batch(
             m.uid,
             m.internal_date,
         ));
+    }
+    let seen: std::collections::HashSet<u32> =
+        metas.iter().filter(|m| m.seen).map(|m| m.uid).collect();
+    for mail in &mut out {
+        mail.seen = u32::try_from(mail.uid).is_ok_and(|u| seen.contains(&u));
     }
     out.sort_by_key(|m| m.uid);
     Ok(Batch {

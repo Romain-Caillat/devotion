@@ -19,7 +19,10 @@
     "calendar": "Agenda",
     "trash": "Corbeille",
     "mail": "Mails",
-    "tasks": "Tâches"
+    "tasks": "Tâches",
+    "mailUnread_one": "{{count, number}} mail non lu",
+    "mailUnread_other": "{{count, number}} mails non lus",
+    "mailUnread_many": "{{count, number}} mails non lus"
   },
   "section": {
     "favorites": "Favoris",

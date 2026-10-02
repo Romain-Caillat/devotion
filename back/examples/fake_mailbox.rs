@@ -12,11 +12,12 @@
 //! the system temp directory), so restarting the fake keeps the same
 //! authority. `--drip 60` delivers a new inbox mail every minute.
 //!
-//! capture/read-mails-as-sent: the newsletter's remote images are served
-//! over plain HTTP on 127.0.0.1 (`--images-port`, default the IMAP port
-//! + 1), and every request is printed, so it shows whether anything was
-//! fetched before the person said so.
 //! Examples are never part of a release build or the Docker image.
+//!
+//! capture/read-mails-as-sent: the newsletter's remote images are served
+//! over plain HTTP on 127.0.0.1 (`--images-port`, by default the port
+//! after the IMAP one), and every request is printed, so it shows
+//! whether anything was fetched before the person said so.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -74,7 +75,11 @@ fn png(w: u32, h: u32, pixel: impl Fn(u32, u32) -> [u8; 3]) -> Vec<u8> {
         for b in bytes {
             c ^= u32::from(*b);
             for _ in 0..8 {
-                c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+                c = if c & 1 == 1 {
+                    0xEDB8_8320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
             }
         }
         !c
@@ -120,11 +125,15 @@ fn png(w: u32, h: u32, pixel: impl Fn(u32, u32) -> [u8; 3]) -> Vec<u8> {
 }
 
 fn banner() -> Vec<u8> {
-    png(600, 120, |x, y| [(20 + x * 200 / 600) as u8, (60 + y) as u8, 140])
+    png(600, 120, |x, y| {
+        [(20 + x * 200 / 600) as u8, (60 + y) as u8, 140]
+    })
 }
 
 fn photo() -> Vec<u8> {
-    png(280, 160, |x, y| [(200 - y / 2) as u8, (120 + x / 4) as u8, 60])
+    png(280, 160, |x, y| {
+        [(200 - y / 2) as u8, (120 + x / 4) as u8, 60]
+    })
 }
 
 fn logo() -> Vec<u8> {
@@ -154,7 +163,10 @@ fn pdf() -> Vec<u8> {
         out.push_str(&format!("{} 0 obj\n{o}\nendobj\n", i + 1));
     }
     let xref = out.len();
-    out.push_str(&format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1));
+    out.push_str(&format!(
+        "xref\n0 {}\n0000000000 65535 f \n",
+        objects.len() + 1
+    ));
     for off in offsets {
         out.push_str(&format!("{off:010} 00000 n \n"));
     }
@@ -244,7 +256,10 @@ async fn serve_images(port: u16) -> std::io::Result<u16> {
                         "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         b.len()
                     ),
-                    None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+                    None => {
+                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_string()
+                    }
                 };
                 let _ = sock.write_all(head.as_bytes()).await;
                 if let Some(b) = body {

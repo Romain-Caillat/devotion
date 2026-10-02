@@ -66,6 +66,8 @@ interface SidebarProps {
   /** global-query/build-global-calendar — opens the calendar of every
    *  database; the row is shown only when provided. */
   onOpenCalendar?: () => void
+  /** capture/mark-mails-read — unread mails, the Mails row's badge. */
+  mailsUnread?: number
   /** capture/sync-mailboxes — opens the person's mails; the row is shown
    *  only when provided (never on a restricted device). */
   onOpenMails?: () => void
@@ -116,6 +118,7 @@ export function Sidebar({
   onOpenTrash,
   onOpenCalendar,
   onOpenMails,
+  mailsUnread = 0,
   onOpenTasks,
   tasksWaiting = 0,
   onGoHome,
@@ -326,7 +329,16 @@ export function Sidebar({
             }`}
           >
             <Mail size={14} />
-            {t('nav.mail')}
+            <span className="flex-1 text-left">{t('nav.mail')}</span>
+            {mailsUnread > 0 && (
+              <span
+                className="rounded-full bg-primary px-1.5 text-[10px] font-medium text-primary-foreground"
+                aria-label={t('nav.mailUnread', { count: mailsUnread })}
+                title={t('nav.mailUnread', { count: mailsUnread })}
+              >
+                {mailsUnread > 99 ? '99+' : mailsUnread}
+              </span>
+            )}
           </button>
         )}
         {onOpenTasks && (

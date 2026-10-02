@@ -95,6 +95,8 @@ pub(crate) struct NewMail {
     /// Remote image addresses, by `cid:devotion-remote-<n>`.
     pub remote_images: serde_json::Value,
     pub attachments: serde_json::Value,
+    /// capture/mark-mails-read — `\Seen` in the real mailbox at copy time.
+    pub seen: bool,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -116,18 +118,19 @@ pub(crate) struct MailRow {
     pub html_truncated: bool,
     pub remote_images: serde_json::Value,
     pub attachments: serde_json::Value,
+    pub seen: bool,
 }
 
 /// A listing reads everything but the text and the layout.
 const SUMMARY_COLUMNS: &str = "x.id, x.mailbox_id, x.folder, x.from_name, x.from_address,
     x.to_addrs, x.cc_addrs, x.subject, x.sent_at, x.sort_at, x.snippet,
     '' AS body_text, false AS text_truncated, NULL::text AS body_html,
-    false AS html_truncated, '[]'::jsonb AS remote_images, x.attachments";
+    false AS html_truncated, '[]'::jsonb AS remote_images, x.attachments, x.seen";
 
 const MAIL_COLUMNS: &str = "x.id, x.mailbox_id, x.folder, x.from_name, x.from_address,
     x.to_addrs, x.cc_addrs, x.subject, x.sent_at, x.sort_at, x.snippet,
     x.body_text, x.text_truncated, x.body_html, x.html_truncated, x.remote_images,
-    x.attachments";
+    x.attachments, x.seen";
 
 // ---------------------------------------------------------------- owner
 
@@ -437,9 +440,10 @@ pub(crate) async fn store_batch(
         sqlx::query(
             "INSERT INTO mails (mailbox_id, folder, uidvalidity, uid, message_id, from_name,
                  from_address, to_addrs, cc_addrs, subject, sent_at, sort_at, snippet, body_text,
-                 text_truncated, attachments, body_html, html_truncated, remote_images)
+                 text_truncated, attachments, body_html, html_truncated, remote_images, seen,
+                 server_seen)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                 $17, $18, $19)
+                 $17, $18, $19, $20, $20)
              ON CONFLICT (mailbox_id, folder, uidvalidity, uid) DO UPDATE SET
                  message_id = EXCLUDED.message_id, from_name = EXCLUDED.from_name,
                  from_address = EXCLUDED.from_address, to_addrs = EXCLUDED.to_addrs,
@@ -448,7 +452,12 @@ pub(crate) async fn store_batch(
                  snippet = EXCLUDED.snippet, body_text = EXCLUDED.body_text,
                  text_truncated = EXCLUDED.text_truncated, attachments = EXCLUDED.attachments,
                  body_html = EXCLUDED.body_html, html_truncated = EXCLUDED.html_truncated,
-                 remote_images = EXCLUDED.remote_images",
+                 remote_images = EXCLUDED.remote_images,
+                 -- Read state is the person's: a copy turns a mail read
+                 -- only when the mailbox's flag went from unread to read,
+                 -- and never makes it unread.
+                 seen = mails.seen OR (EXCLUDED.server_seen AND NOT mails.server_seen),
+                 server_seen = mails.server_seen OR EXCLUDED.server_seen",
         )
         .bind(mailbox_id)
         .bind(folder)
@@ -469,6 +478,7 @@ pub(crate) async fn store_batch(
         .bind(&m.body_html)
         .bind(m.html_truncated)
         .bind(&m.remote_images)
+        .bind(m.seen)
         .execute(&mut *tx)
         .await
         .map_err(db_err("insert mail"))?;
@@ -544,6 +554,91 @@ pub(crate) async fn list_mails(
         query = query.bind(escaped);
     }
     query.fetch_all(pool).await.map_err(db_err("list mails"))
+}
+
+// ------------------------------------------- capture/mark-mails-read
+
+/// The most recent UIDs of a folder last read as unread in the mailbox.
+pub(crate) async fn server_unseen_uids(
+    pool: &PgPool,
+    mailbox_id: Uuid,
+    folder: &str,
+    uidvalidity: i64,
+    limit: i64,
+) -> Result<Vec<i64>, AppError> {
+    sqlx::query_scalar(
+        "SELECT uid FROM mails
+         WHERE mailbox_id = $1 AND folder = $2 AND uidvalidity = $3 AND NOT server_seen
+         ORDER BY uid DESC LIMIT $4",
+    )
+    .bind(mailbox_id)
+    .bind(folder)
+    .bind(uidvalidity)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err("list unread mails"))
+}
+
+/// Read elsewhere since the last look: these mails become read. Never
+/// the other way.
+pub(crate) async fn mark_seen_uids(
+    pool: &PgPool,
+    mailbox_id: Uuid,
+    folder: &str,
+    uidvalidity: i64,
+    uids: &[i64],
+) -> Result<(), AppError> {
+    if uids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE mails SET seen = true, server_seen = true
+         WHERE mailbox_id = $1 AND folder = $2 AND uidvalidity = $3 AND uid = ANY($4)
+           AND NOT server_seen",
+    )
+    .bind(mailbox_id)
+    .bind(folder)
+    .bind(uidvalidity)
+    .bind(uids)
+    .execute(pool)
+    .await
+    .map_err(db_err("mark mails read"))?;
+    Ok(())
+}
+
+/// The person marks one of their mails read or unread. `false`: no such
+/// mail of theirs.
+pub(crate) async fn set_seen(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+    seen: bool,
+) -> Result<bool, AppError> {
+    let done = sqlx::query(
+        "UPDATE mails x SET seen = $3
+         FROM mailboxes m
+         WHERE x.id = $1 AND m.id = x.mailbox_id AND m.user_id = $2",
+    )
+    .bind(id)
+    .bind(user_id)
+    .bind(seen)
+    .execute(pool)
+    .await
+    .map_err(db_err("mark mail"))?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Unread mails in the person's inboxes.
+pub(crate) async fn unread_count(pool: &PgPool, user_id: Uuid) -> Result<i64, AppError> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM mails x JOIN mailboxes m ON m.id = x.mailbox_id
+         WHERE m.user_id = $1 AND x.folder = 'inbox' AND NOT x.seen",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err("count unread mails"))
 }
 
 /// Where a mail comes from, to read its parts from the mailbox: the

@@ -104,7 +104,8 @@
     "pick": "Pick a mail to read it.",
     "search": "Search mail",
     "searchPlaceholder": "Search: subject, sender, text…",
-    "noMatch": "No mail matches “{{query}}”."
+    "noMatch": "No mail matches “{{query}}”.",
+    "unread": "Unread"
   },
   "empty": {
     "title": "No mailbox connected",
@@ -139,6 +140,9 @@
     "openLabel": "Open {{name}}",
     "downloadLabel": "Download {{name}}",
     "attachmentFailed": "Could not read this attachment: {{error}}",
-    "attachmentFailedUnknown": "Could not read this attachment"
+    "attachmentFailedUnknown": "Could not read this attachment",
+    "markUnread": "Mark as unread",
+    "markRead": "Mark as read",
+    "seenFailed": "Could not change this mail's state"
   }
 }

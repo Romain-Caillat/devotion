@@ -101,6 +101,14 @@ fn app(pool: PgPool, cfg: MailConfig) -> Router {
         .route("/api/mailboxes/{id}", delete(rest::mailboxes::delete))
         .route("/api/mailboxes/{id}/sync", post(rest::mailboxes::sync))
         .route("/api/mails", get(rest::mailboxes::list_mails))
+        .route(
+            "/api/mails/unread-count",
+            get(rest::mailboxes::unread_count),
+        )
+        .route(
+            "/api/mails/{id}/seen",
+            axum::routing::put(rest::mailboxes::set_seen),
+        )
         .route("/api/mails/{id}", get(rest::mailboxes::get_mail))
         .route(
             "/api/mails/{id}/inline-images",
@@ -1236,6 +1244,155 @@ async fn mails_are_found_by_any_word_without_case_or_accents() {
     assert!(search(other, "facture").await.is_empty());
 }
 
+/// capture/mark-mails-read — read state starts from the real mailbox,
+/// is the person's afterwards, may turn read when read elsewhere, never
+/// unread again by a copy, and never reaches the real mailbox.
+#[tokio::test]
+async fn read_state_comes_from_the_mailbox_then_stays_the_persons() {
+    capture_logs();
+    let Some(pool) = connect_pool("mailboxes_test").await else {
+        return;
+    };
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let h = Harness {
+        cfg: config(&fake, true, true),
+        pool,
+    };
+    let owner = seed_user(&h.pool).await;
+    let other = seed_user(&h.pool).await;
+    let mut uids = Vec::new();
+    for n in 0..3 {
+        uids.push(fake.deliver(
+            "INBOX",
+            fake::message(
+                "a@example.org",
+                USERNAME,
+                &format!("Lu {n}"),
+                days_ago(3 - n),
+                "x",
+            ),
+            days_ago(3 - n),
+        ));
+    }
+    fake.set_seen("INBOX", uids[0], true);
+    let id = add_mailbox(&h, owner, &fake).await;
+    assert_eq!(sync(&h, owner, &id).await["message_count"], 3);
+
+    let state = |user: Uuid| {
+        let h = &h;
+        async move {
+            let (_, list) = h
+                .call(user, Method::GET, "/api/mails?folder=inbox", None)
+                .await;
+            let mut out: Vec<(String, bool)> = list["data"]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| {
+                    (
+                        m["subject"].as_str().unwrap().to_string(),
+                        m["seen"] == true,
+                    )
+                })
+                .collect();
+            out.sort();
+            out
+        }
+    };
+    let count = |user: Uuid| {
+        let h = &h;
+        async move {
+            h.call(user, Method::GET, "/api/mails/unread-count", None)
+                .await
+                .1["data"]["count"]
+                .as_i64()
+                .unwrap()
+        }
+    };
+    assert_eq!(
+        state(owner).await,
+        vec![
+            ("Lu 0".into(), true),
+            ("Lu 1".into(), false),
+            ("Lu 2".into(), false)
+        ]
+    );
+    assert_eq!(count(owner).await, 2);
+
+    // Opened in Devotion: read.
+    let (_, list) = h
+        .call(owner, Method::GET, "/api/mails?folder=inbox", None)
+        .await;
+    let id_of = |subject: &str| {
+        list["data"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["subject"] == subject)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let (status, _) = h
+        .call(
+            owner,
+            Method::PUT,
+            &format!("/api/mails/{}/seen", id_of("Lu 1")),
+            Some(json!({ "seen": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    // Read elsewhere: read at the next copy.
+    fake.set_seen("INBOX", uids[2], true);
+    // Marked unread in Devotion, though read in the mailbox: stays unread.
+    let (status, _) = h
+        .call(
+            owner,
+            Method::PUT,
+            &format!("/api/mails/{}/seen", id_of("Lu 0")),
+            Some(json!({ "seen": false })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    sync(&h, owner, &id).await;
+    assert_eq!(
+        state(owner).await,
+        vec![
+            ("Lu 0".into(), false),
+            ("Lu 1".into(), true),
+            ("Lu 2".into(), true)
+        ]
+    );
+    // A copy from the start keeps every choice.
+    sqlx::query("UPDATE mailbox_folders SET last_uid = 0 WHERE mailbox_id = $1::uuid")
+        .bind(&id)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    sync(&h, owner, &id).await;
+    assert_eq!(count(owner).await, 1);
+    assert_eq!(state(owner).await[1], ("Lu 1".into(), true));
+
+    // Another person: 404, and their count is theirs.
+    let (status, _) = h
+        .call(
+            other,
+            Method::PUT,
+            &format!("/api/mails/{}/seen", id_of("Lu 1")),
+            Some(json!({ "seen": false })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(count(other).await, 0);
+    assert_eq!(fake.writes(), Vec::<String>::new());
+    assert!(
+        fake.commands()
+            .iter()
+            .all(|c| !c.to_ascii_uppercase().contains("STORE"))
+    );
+}
+
 #[tokio::test]
 async fn private_addresses_and_untrusted_certificates_are_refused() {
     capture_logs();
@@ -1720,6 +1877,8 @@ fn restricted_devices_never_reach_mailboxes_or_mails() {
         (Method::GET, format!("/api/mails/{id}/remote-images/0")),
         (Method::GET, format!("/api/mails/{id}/attachments/0")),
         (Method::PUT, format!("/api/mails/{id}/sender-images")),
+        (Method::PUT, format!("/api/mails/{id}/seen")),
+        (Method::GET, "/api/mails/unread-count".to_string()),
     ] {
         assert_eq!(
             device_route(&method, &path),

@@ -336,6 +336,8 @@ pub struct MailSummary {
     pub date: Option<DateTime<Utc>>,
     pub snippet: String,
     pub has_attachments: bool,
+    /// capture/mark-mails-read — read, in Devotion.
+    pub seen: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -430,6 +432,7 @@ fn summary(r: &MailRow) -> MailSummary {
             .attachments
             .as_array()
             .is_some_and(|a| a.iter().any(|x| !is_inline(x))),
+        seen: r.seen,
     }
 }
 
@@ -812,6 +815,26 @@ pub async fn get_mail(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<Mail, Ap
         images_allowed,
         attachments: attachments(&r.attachments),
     })
+}
+
+/// Mark one of the person's mails read or unread, in Devotion only: the
+/// real mailbox is never told.
+pub async fn set_seen(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+    seen: bool,
+) -> Result<bool, AppError> {
+    if db::set_seen(pool, user_id, id, seen).await? {
+        Ok(seen)
+    } else {
+        Err(AppError::NotFound("Mail not found".into()))
+    }
+}
+
+/// Unread mails in the person's inboxes.
+pub async fn unread_count(pool: &PgPool, user_id: Uuid) -> Result<i64, AppError> {
+    db::unread_count(pool, user_id).await
 }
 
 pub use sync::spawn_scheduler;

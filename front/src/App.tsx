@@ -45,6 +45,7 @@ import { useRecentPages } from '@/lib/useRecentPages'
 import { SearchPalette } from '@/features/search'
 import { AnswerPanel } from '@/features/questions/AnswerPanel'
 import { useWaitingTasks } from '@/features/tasks/useWaitingTasks'
+import { useUnreadMails } from '@/features/mail/useUnreadMails'
 import { AskBar } from '@/features/questions/AskBar'
 import { useQuestionModel } from '@/features/questions/useQuestionModel'
 import { citationPath } from '@/lib/questions'
@@ -169,6 +170,7 @@ function Layout() {
   const { user } = useAuth()
   // intelligence/work-in-my-space — the badge of tasks waiting for an answer.
   const tasksWaiting = useWaitingTasks(onOwnDevice(user))
+  const mailsUnread = useUnreadMails(onOwnDevice(user))
   const { favorites, toggleFavorite, isFavorite, removeFavorite } = useFavorites(user?.id ?? null)
   const { recent, track: trackRecent } = useRecentPages(user?.id ?? null)
   const homeDashboard = findHomeDashboard(pages, user?.id)
@@ -708,6 +710,7 @@ function Layout() {
             : undefined
         }
         tasksWaiting={tasksWaiting}
+        mailsUnread={mailsUnread}
         onGoHome={handleSidebarGoHome}
         homeId={homeDashboard?.id}
         onToggleCollapse={isMobile ? closeDrawer : handleToggleCollapse}

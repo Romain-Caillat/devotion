@@ -6,6 +6,7 @@ import {
   getMail,
   listMailboxes,
   listMails,
+  setMailSeen,
   setSenderImages,
   type Mail,
   type Mailbox,
@@ -26,6 +27,7 @@ vi.mock('@/lib/mail', async (importOriginal) => {
     getRemoteImage: vi.fn(),
     getAttachment: vi.fn(),
     setSenderImages: vi.fn(),
+    setMailSeen: vi.fn().mockResolvedValue({ seen: true }),
   }
 })
 
@@ -59,6 +61,7 @@ function summary(id: string, over: Partial<MailSummary> = {}): MailSummary {
     date: '2026-09-30T09:00:00Z',
     snippet: `Snippet ${id}`,
     has_attachments: false,
+    seen: true,
     ...over,
   }
 }
@@ -163,6 +166,27 @@ describe('MailView', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Sent' }))
     expect(await screen.findByText('To: Carol')).toBeInTheDocument()
     expect(listMails).toHaveBeenLastCalledWith({ mailboxId: 'mb1', folder: 'sent' })
+  })
+
+  it('shows unread mails apart, marks one read when opened, and unread on request', async () => {
+    vi.mocked(listMailboxes).mockResolvedValue([BOX])
+    vi.mocked(listMails).mockResolvedValue({
+      items: [summary('m1', { seen: false }), summary('m2')],
+      next_before: null,
+    })
+    vi.mocked(getMail).mockResolvedValue({ ...FULL, seen: false })
+    vi.mocked(setMailSeen).mockClear()
+    renderView()
+
+    const list = await screen.findByRole('list', { name: 'Mail list' })
+    expect(within(list).getAllByText('Unread')).toHaveLength(1)
+    fireEvent.click(within(list).getAllByRole('button')[0])
+    await waitFor(() => expect(setMailSeen).toHaveBeenCalledWith('m1', true))
+    await waitFor(() => expect(within(list).queryByText('Unread')).toBeNull())
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark as unread' }))
+    await waitFor(() => expect(setMailSeen).toHaveBeenLastCalledWith('m1', false))
+    expect(await within(list).findByText('Unread')).toBeInTheDocument()
   })
 
   it('searches the mails by words, after a pause in typing', async () => {

@@ -284,6 +284,35 @@ pub async fn attachment(
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct SeenBody {
+    pub seen: bool,
+}
+
+/// `PUT /api/mails/{id}/seen` `{seen}` — capture/mark-mails-read: read or
+/// unread, in Devotion only.
+pub async fn set_seen(
+    State(pool): State<PgPool>,
+    access: Access,
+    Path(id): Path<Uuid>,
+    body: Result<Json<SeenBody>, JsonRejection>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    let Json(body) = body.map_err(|e| AppError::ValidationError(e.body_text()))?;
+    let seen = mail::set_seen(&pool, user_id, id, body.seen).await?;
+    Ok(ok(json!({ "seen": seen })).into_response())
+}
+
+/// `GET /api/mails/unread-count` — unread mails in the person's inboxes.
+pub async fn unread_count(
+    State(pool): State<PgPool>,
+    access: Access,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    Ok(ok(json!({ "count": mail::unread_count(&pool, user_id).await? })).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SenderImagesBody {
     pub allowed: bool,
 }

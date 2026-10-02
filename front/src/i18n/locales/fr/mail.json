@@ -105,7 +105,8 @@
     "pick": "Choisissez un mail pour le lire.",
     "search": "Rechercher dans les mails",
     "searchPlaceholder": "Rechercher : objet, expéditeur, texte…",
-    "noMatch": "Aucun mail ne correspond à « {{query}} »."
+    "noMatch": "Aucun mail ne correspond à « {{query}} ».",
+    "unread": "Non lu"
   },
   "empty": {
     "title": "Aucune boîte mail branchée",
@@ -140,6 +141,9 @@
     "openLabel": "Ouvrir {{name}}",
     "downloadLabel": "Télécharger {{name}}",
     "attachmentFailed": "Impossible de lire cette pièce jointe : {{error}}",
-    "attachmentFailedUnknown": "Impossible de lire cette pièce jointe"
+    "attachmentFailedUnknown": "Impossible de lire cette pièce jointe",
+    "markUnread": "Marquer comme non lu",
+    "markRead": "Marquer comme lu",
+    "seenFailed": "Impossible de changer l'état de ce mail"
   }
 }

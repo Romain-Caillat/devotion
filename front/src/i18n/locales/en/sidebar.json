@@ -19,7 +19,9 @@
     "calendar": "Calendar",
     "trash": "Trash",
     "mail": "Mail",
-    "tasks": "Tasks"
+    "tasks": "Tasks",
+    "mailUnread_one": "{{count, number}} unread mail",
+    "mailUnread_other": "{{count, number}} unread mails"
   },
   "section": {
     "favorites": "Favorites",
