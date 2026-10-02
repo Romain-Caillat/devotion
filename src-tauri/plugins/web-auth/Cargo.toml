@@ -1,0 +1,13 @@
+[package]
+name = "tauri-plugin-web-auth"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Devotion's system sign-in sheet (ASWebAuthenticationSession) for the iOS app"
+links = "tauri-plugin-web-auth"
+
+[dependencies]
+tauri = { version = "2" }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

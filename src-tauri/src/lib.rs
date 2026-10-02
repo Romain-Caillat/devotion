@@ -29,6 +29,9 @@ pub fn run() {
         // access/enforce-encryption-tiers — `devotion://open/<kind>/<id>`
         // opens that page here (app_link.rs: navigate only, never act).
         .plugin(tauri_plugin_deep_link::init())
+        // access/sign-in-from-app — the iPhone app signs in with a
+        // passkey through the system sheet (plugins/web-auth).
+        .plugin(tauri_plugin_web_auth::init())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(

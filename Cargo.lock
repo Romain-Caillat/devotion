@@ -1838,6 +1838,7 @@ dependencies = [
  "tauri-plugin-deep-link",
  "tauri-plugin-log",
  "tauri-plugin-single-instance",
+ "tauri-plugin-web-auth",
  "tempfile",
 ]
 
@@ -7284,6 +7285,14 @@ dependencies = [
  "tracing",
  "windows-sys 0.60.2",
  "zbus 5.19.0",
+]
+
+[[package]]
+name = "tauri-plugin-web-auth"
+version = "0.1.0"
+dependencies = [
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

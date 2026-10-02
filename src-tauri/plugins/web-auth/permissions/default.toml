@@ -1,0 +1,4 @@
+"$schema" = "schemas/schema.json"
+[default]
+description = "Allows opening the system sign-in sheet"
+permissions = ["allow-authenticate"]
