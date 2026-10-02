@@ -29,6 +29,11 @@ export const MAIL_ERROR_CODES = [
   'invalid_address',
   'gone',
   'too_large',
+  'recipient_refused',
+  'message_refused',
+  'outcome_unknown',
+  'too_many_sends',
+  'send_not_configured',
   'other',
 ] as const
 
@@ -52,6 +57,16 @@ export interface Mailbox {
   last_synced_at: string | null
   last_error: MailErrorCode | null
   created_at: string
+  /** capture/send-mails — where this mailbox sends; null: not set. */
+  smtp: SmtpSettings | null
+}
+
+export interface SmtpSettings {
+  host: string
+  port: number
+  security: 'tls' | 'starttls'
+  /** Sending has its own password (not the reading one). */
+  own_password: boolean
 }
 
 export interface MailboxGuess {
@@ -291,4 +306,128 @@ export function mailErrorCode(err: unknown): MailErrorCode | null {
  *  address (`MAILBOX_INVALID_ADDRESS` with reason `already_added`). */
 export function isAlreadyAdded(err: unknown): boolean {
   return err instanceof ApiError && err.params?.reason === 'already_added'
+}
+
+// ------------------------------------------------ capture/send-mails
+
+export type DraftKind = 'new' | 'reply' | 'reply_all' | 'forward'
+
+/** `queued`: leaving at `send_after` unless undone; `unknown`: the
+ *  connection dropped after the message was handed over, it may have
+ *  left. */
+export type DraftStatus = 'draft' | 'queued' | 'sending' | 'failed' | 'unknown'
+
+export interface DraftFile {
+  id: string
+  name: string
+  size: number
+  mime: string
+}
+
+/** An attachment of the source mail that a forward carries. */
+export interface ForwardPart {
+  index: number
+  name: string | null
+  size: number | null
+  mime: string | null
+}
+
+export interface Draft {
+  id: string
+  mailbox_id: string
+  kind: DraftKind
+  source_mail_id: string | null
+  to: MailPerson[]
+  cc: MailPerson[]
+  bcc: MailPerson[]
+  subject: string
+  body: string
+  files: DraftFile[]
+  forward: ForwardPart[]
+  status: DraftStatus
+  send_after: string | null
+  last_error: MailErrorCode | null
+  updated_at: string
+}
+
+export interface DraftEdit {
+  mailbox_id: string
+  to: MailPerson[]
+  cc: MailPerson[]
+  bcc: MailPerson[]
+  subject: string
+  body: string
+  /** The forwarded attachments kept, by `index`. */
+  forward: number[]
+}
+
+/** Files added and forwarded attachments, together. */
+export const ATTACHMENTS_MAX = 25 * 1024 * 1024
+
+/** A new mail, or a reply, reply-all or forward of `source_mail_id`: the
+ *  server prepares the recipients and the thread; the screen gives the
+ *  subject and the quoted text, in the person's language. */
+export function createDraft(input: {
+  kind: DraftKind
+  source_mail_id?: string
+  mailbox_id?: string
+  subject?: string
+  body?: string
+}): Promise<Draft> {
+  return apiRequest<Draft>('/mail-drafts', { method: 'POST', body: { ...input } })
+}
+
+export function getDraft(id: string): Promise<Draft> {
+  return apiRequest<Draft>(`/mail-drafts/${encodeURIComponent(id)}`)
+}
+
+/** Refused while the mail waits its ten seconds or is sending. */
+export function saveDraft(id: string, edit: DraftEdit): Promise<Draft> {
+  return apiRequest<Draft>(`/mail-drafts/${encodeURIComponent(id)}`, { method: 'PUT', body: { ...edit } })
+}
+
+/** Throws the draft away, in Devotion only. */
+export function deleteDraft(id: string): Promise<void> {
+  return apiRequest<void>(`/mail-drafts/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export function addDraftFile(id: string, file: File): Promise<DraftFile> {
+  return apiRequest<DraftFile>(`/mail-drafts/${encodeURIComponent(id)}/files`, {
+    method: 'POST',
+    body: file,
+    headers: {
+      'content-type': file.type || 'application/octet-stream',
+      'x-file-name': encodeURIComponent(file.name),
+    },
+  })
+}
+
+export function removeDraftFile(id: string, fileId: string): Promise<void> {
+  return apiRequest<void>(`/mail-drafts/${encodeURIComponent(id)}/files/${encodeURIComponent(fileId)}`, {
+    method: 'DELETE',
+  })
+}
+
+/** Leaves in ten seconds unless `cancelSend` is called. */
+export function sendDraft(id: string): Promise<Draft> {
+  return apiRequest<Draft>(`/mail-drafts/${encodeURIComponent(id)}/send`, { method: 'POST' })
+}
+
+export function cancelSend(id: string): Promise<Draft> {
+  return apiRequest<Draft>(`/mail-drafts/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
+}
+
+/** People the person exchanged mail with, for the recipient fields. */
+export function knownPeople(q: string): Promise<MailPerson[]> {
+  return apiRequest<MailPerson[]>(`/mail-recipients?q=${encodeURIComponent(q)}`)
+}
+
+/** Where a mailbox sends; tested (sign-in, nothing sent) before stored.
+ *  `password`: absent keeps the current one, empty goes back to the
+ *  reading one. */
+export function setMailboxSmtp(
+  id: string,
+  input: { host: string; port: number; security: 'tls' | 'starttls'; password?: string },
+): Promise<Mailbox> {
+  return apiRequest<Mailbox>(`/mailboxes/${encodeURIComponent(id)}/smtp`, { method: 'PUT', body: { ...input } })
 }

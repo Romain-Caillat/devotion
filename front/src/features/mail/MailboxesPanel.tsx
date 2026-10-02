@@ -13,6 +13,14 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { ItemMenuItem } from '@/components/ui/item-menu'
 import { SettingsItemRow } from '@/features/settings/SettingsItemRow'
@@ -24,6 +32,7 @@ import {
   isAlreadyAdded,
   listMailboxes,
   mailErrorCode,
+  setMailboxSmtp,
   syncMailbox,
   testMailbox,
   type Mailbox,
@@ -51,6 +60,8 @@ export function MailboxesPanel() {
   const [adding, setAdding] = useState(false)
   const [syncing, setSyncing] = useState<string | null>(null)
   const [pendingRemove, setPendingRemove] = useState<Mailbox | null>(null)
+  // capture/send-mails — the mailbox whose sending is being set.
+  const [smtpFor, setSmtpFor] = useState<Mailbox | null>(null)
   const [removing, setRemoving] = useState(false)
 
   useEffect(() => {
@@ -156,6 +167,15 @@ export function MailboxesPanel() {
                     type="button"
                     variant="ghost"
                     size="sm"
+                    aria-label={t('smtp.openLabel', { address: m.address })}
+                    onClick={() => setSmtpFor(m)}
+                  >
+                    {t('smtp.open')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
                     aria-label={t('list.removeLabel', { address: m.address })}
                     onClick={() => setPendingRemove(m)}
                   >
@@ -168,6 +188,7 @@ export function MailboxesPanel() {
                   <ItemMenuItem disabled={syncing === m.id} onClick={() => void handleSync(m)}>
                     {t('list.sync')}
                   </ItemMenuItem>
+                  <ItemMenuItem onClick={() => setSmtpFor(m)}>{t('smtp.open')}</ItemMenuItem>
                   <ItemMenuItem variant="destructive" onClick={() => setPendingRemove(m)}>
                     {t('list.remove')}
                   </ItemMenuItem>
@@ -192,6 +213,17 @@ export function MailboxesPanel() {
             {t('add.open')}
           </Button>
         </div>
+      )}
+
+      {smtpFor && (
+        <SmtpDialog
+          mailbox={smtpFor}
+          onClose={() => setSmtpFor(null)}
+          onSaved={(updated) => {
+            setMailboxes((prev) => (prev ?? []).map((m) => (m.id === updated.id ? updated : m)))
+            setSmtpFor(null)
+          }}
+        />
       )}
 
       <AlertDialog
@@ -229,12 +261,133 @@ function MailboxStatusLine({ mailbox: m }: { mailbox: Mailbox }) {
   return (
     <>
       {parts.join(' · ')}
+      <span className="block">
+        {m.smtp
+          ? t('smtp.line', { host: m.smtp.host, port: m.smtp.port })
+          : t('smtp.notSet')}
+      </span>
       {m.last_error && m.status !== 'syncing' && (
         <span role="alert" className="block text-destructive">
           {t('list.lastError', { error: mailErrorText(m.last_error) })}
         </span>
       )}
     </>
+  )
+}
+
+/** capture/send-mails — where a mailbox sends. Tested (sign-in, nothing
+ *  sent) before it is stored. The password field stays empty to keep the
+ *  current one; "the reading password" is the usual case. */
+function SmtpDialog({
+  mailbox,
+  onClose,
+  onSaved,
+}: {
+  mailbox: Mailbox
+  onClose: () => void
+  onSaved: (m: Mailbox) => void
+}) {
+  const { t } = useTranslation('mail')
+  const formId = useId()
+  const [host, setHost] = useState(mailbox.smtp?.host ?? '')
+  const [port, setPort] = useState(String(mailbox.smtp?.port ?? 465))
+  const [security, setSecurity] = useState<'tls' | 'starttls'>(mailbox.smtp?.security ?? 'tls')
+  const [password, setPassword] = useState('')
+  const [ownPassword, setOwnPassword] = useState(mailbox.smtp?.own_password ?? false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    const n = Number(port)
+    if (!Number.isInteger(n) || n < 1 || n > 65535) {
+      setError(t('add.invalidPort'))
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const updated = await setMailboxSmtp(mailbox.id, {
+        host: host.trim(),
+        port: n,
+        security,
+        // Own password: the one typed (or kept when left empty); else back
+        // to the reading one.
+        ...(ownPassword ? (password ? { password } : {}) : { password: '' }),
+      })
+      toast.success(t('smtp.saved'))
+      onSaved(updated)
+    } catch (err) {
+      const code = mailErrorCode(err)
+      setError(code ? t('smtp.failed', { error: mailErrorText(code) }) : t('smtp.failedUnknown'))
+    } finally {
+      setBusy(false)
+      setPassword('')
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t('smtp.title', { address: mailbox.address })}</DialogTitle>
+          <DialogDescription>{t('smtp.description')}</DialogDescription>
+        </DialogHeader>
+        <form id={formId} className="flex flex-col gap-3" onSubmit={(e) => void submit(e)}>
+          <label className="flex flex-col gap-1 text-sm">
+            {t('smtp.host')}
+            <Input value={host} onChange={(e) => setHost(e.target.value)} placeholder={t('smtp.hostPlaceholder')} required />
+          </label>
+          <div className="flex gap-3">
+            <label className="flex w-24 flex-col gap-1 text-sm">
+              {t('add.port')}
+              <Input value={port} inputMode="numeric" onChange={(e) => setPort(e.target.value)} required />
+            </label>
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
+              {t('smtp.security')}
+              <select
+                value={security}
+                onChange={(e) => setSecurity(e.target.value as 'tls' | 'starttls')}
+                className="rounded-md border border-input bg-background px-2 py-1.5 text-sm pointer-coarse:min-h-11"
+              >
+                <option value="tls">{t('smtp.tls')}</option>
+                <option value="starttls">{t('smtp.starttls')}</option>
+              </select>
+            </label>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={ownPassword} onChange={(e) => setOwnPassword(e.target.checked)} />
+            {t('smtp.ownPassword')}
+          </label>
+          {ownPassword && (
+            <label className="flex flex-col gap-1 text-sm">
+              {t('smtp.password')}
+              <Input
+                type="password"
+                autoComplete="off"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={mailbox.smtp?.own_password ? t('smtp.keepPassword') : ''}
+                required={!mailbox.smtp?.own_password}
+              />
+            </label>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+        </form>
+        <DialogFooter>
+          <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
+            {t('add.cancel')}
+          </Button>
+          <Button type="submit" form={formId} disabled={busy}>
+            {busy ? t('smtp.testing') : t('smtp.submit')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

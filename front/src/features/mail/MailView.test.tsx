@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  createDraft,
   getAttachment,
   getMail,
   listMailboxes,
@@ -28,6 +29,7 @@ vi.mock('@/lib/mail', async (importOriginal) => {
     getAttachment: vi.fn(),
     setSenderImages: vi.fn(),
     setMailSeen: vi.fn().mockResolvedValue({ seen: true }),
+    createDraft: vi.fn(),
   }
 })
 
@@ -47,6 +49,7 @@ const BOX: Mailbox = {
   last_synced_at: '2026-10-01T12:05:00Z',
   last_error: null,
   created_at: '2026-10-01T12:00:00Z',
+  smtp: { host: 'smtp.gmail.com', port: 465, security: 'tls', own_password: false },
 }
 
 function summary(id: string, over: Partial<MailSummary> = {}): MailSummary {
@@ -188,6 +191,21 @@ describe('MailView', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Mark as unread' }))
     await waitFor(() => expect(setMailSeen).toHaveBeenLastCalledWith('m1', false))
     expect(await within(list).findByText('Unread')).toBeInTheDocument()
+  })
+
+  it('a reply starts a draft with its subject and the quoted text, then opens it', async () => {
+    vi.mocked(listMailboxes).mockResolvedValue([BOX])
+    vi.mocked(listMails).mockResolvedValue({ items: [summary('m1')], next_before: null })
+    vi.mocked(getMail).mockResolvedValue({ ...FULL, subject: 'Compromis', text: 'Le compromis est prêt.\nÀ lundi.' })
+    vi.mocked(createDraft).mockResolvedValue({ id: 'd1' } as Awaited<ReturnType<typeof createDraft>>)
+    renderView('/mails/m1')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reply' }))
+    await waitFor(() => expect(createDraft).toHaveBeenCalled())
+    const input = vi.mocked(createDraft).mock.calls[0][0]
+    expect(input).toMatchObject({ kind: 'reply', source_mail_id: 'm1', subject: 'Re: Compromis' })
+    expect(input.body).toMatch(/^\n\nOn .*, Alice Martin <alice@example.com> wrote:\n> Le compromis est prêt.\n> À lundi.$/)
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/mails/draft/d1'))
   })
 
   it('searches the mails by words, after a pause in typing', async () => {

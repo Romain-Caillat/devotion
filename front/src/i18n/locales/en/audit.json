@@ -150,6 +150,7 @@
     "recoveryCardRemoved": "removed the recovery card, confirming with the passkey {{by}}",
     "columnProtectionLowered": "made the column {{column}} of {{object}} ordinary, protected until then as {{from}}, confirming with the passkey {{by}}: what is written there next is readable",
     "columnProtectionLoweredToSecret": "moved the column {{column}} of {{object}} from YubiKey to Secret, confirming with the passkey {{by}}",
-    "passkeyRemovedNamedWithCopies": "removed the passkey {{name}}, and with it its copy of {{levels}}"
+    "passkeyRemovedNamedWithCopies": "removed the passkey {{name}}, and with it its copy of {{levels}}",
+    "mailSent": "sent a mail"
   }
 }

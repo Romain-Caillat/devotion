@@ -46,6 +46,7 @@ const GMAIL: Mailbox = {
   message_count: 1234,
   last_synced_at: '2026-10-01T12:05:00Z',
   last_error: null,
+  smtp: null,
   created_at: '2026-10-01T12:00:00Z',
 }
 

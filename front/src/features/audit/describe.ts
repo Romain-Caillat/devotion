@@ -336,6 +336,9 @@ export function describeEvent(entry: AuditEntry): string {
       return str(d.address)
         ? t('events.mailboxRemovedNamed', { address: str(d.address) })
         : t('events.mailboxRemoved')
+    // capture/send-mails — never recipients or subject.
+    case 'mail_sent':
+      return t('events.mailSent')
     // intelligence/cap-model-spending — amounts are micro-euros.
     case 'model_spending_cap_changed':
       return t('events.spendingCapChanged', { from: euros(d.fromMicros), to: euros(d.toMicros) })

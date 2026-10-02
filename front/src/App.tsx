@@ -926,6 +926,15 @@ function Layout() {
                 </RequireAuth>
               }
             />
+            {/* capture/send-mails — writing a mail. */}
+            <Route
+              path="mails/draft/:draftId"
+              element={
+                <RequireAuth>
+                  {onOwnDevice(user) ? <MailView /> : <Navigate to="/" replace />}
+                </RequireAuth>
+              }
+            />
             <Route
               path="tasks/:id?"
               element={

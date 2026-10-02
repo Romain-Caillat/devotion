@@ -6,11 +6,15 @@ import {
   ArrowLeft,
   Download,
   ExternalLink,
+  Forward,
   ImageOff,
   Mail as MailIcon,
   MailOpen,
   Paperclip,
+  Reply,
+  ReplyAll,
   Search,
+  SquarePen,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -18,6 +22,7 @@ import { useIsMobile } from '@/hooks/use-is-mobile'
 import { errorText } from '@/features/settings/errorText'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import {
+  createDraft,
   getAttachment,
   getMail,
   listMailboxes,
@@ -25,12 +30,15 @@ import {
   mailErrorCode,
   setMailSeen,
   setSenderImages,
+  type DraftKind,
   type Mail,
   type MailAttachment,
   type Mailbox,
   type MailFolder,
   type MailSummary,
 } from '@/lib/mail'
+import { forwardSubject, replySubject, startingBody } from './compose'
+import { MailComposer } from './MailComposer'
 import { MailFrame } from './MailFrame'
 import { formatListDate, formatPerson, mailErrorText, shortPerson } from './mailText'
 
@@ -54,7 +62,7 @@ interface Page {
  */
 export function MailView() {
   const { t } = useTranslation('mail')
-  const { id: openId } = useParams<{ id?: string }>()
+  const { id: openId, draftId } = useParams<{ id?: string; draftId?: string }>()
   const navigate = useNavigate()
   const location = useLocation()
   const isMobile = useIsMobile()
@@ -135,6 +143,28 @@ export function MailView() {
     setPage((prev) => prev && { ...prev, items: prev.items.map((m) => (m.id === id ? { ...m, seen } : m)) })
   }, [])
 
+  // capture/send-mails — writing: from where the composer was opened,
+  // so closing it returns there.
+  const startDraft = useCallback(
+    async (input: Parameters<typeof createDraft>[0]) => {
+      try {
+        const d = await createDraft(input)
+        navigate(`/mails/draft/${encodeURIComponent(d.id)}`, {
+          state: { from: location.pathname },
+        })
+      } catch {
+        toast.error(t('compose.failed'))
+      }
+    },
+    [navigate, location.pathname, t],
+  )
+  const composerFrom = (location.state as { from?: string } | null)?.from
+  const closeComposer = useCallback(
+    (sent: boolean) => navigate(composerFrom && !sent ? composerFrom : '/mails', { replace: true }),
+    [navigate, composerFrom],
+  )
+  const composer = draftId && <MailComposer draftId={draftId} onClose={closeComposer} />
+
   const openMail = (id: string) =>
     navigate(`/mails/${encodeURIComponent(id)}`, { state: { fromMailList: true } })
   // Opened from the list: step back, so the system Back gesture does not
@@ -185,11 +215,16 @@ export function MailView() {
     )
   }
 
+  // Phone: writing takes the whole screen.
+  if (isMobile && composer) {
+    return <div className="relative flex min-w-0 flex-1 flex-col overflow-y-auto px-4 py-4">{composer}</div>
+  }
+
   // Phone: the open mail takes the whole screen.
   if (isMobile && openId) {
     return (
       <div className="relative flex min-w-0 flex-1 flex-col overflow-y-auto px-4 py-4">
-        <MailReader id={openId} onBack={backToList} onSeen={onSeen} />
+        <MailReader id={openId} onBack={backToList} onSeen={onSeen} onWrite={startDraft} />
       </div>
     )
   }
@@ -197,7 +232,17 @@ export function MailView() {
   const list = (
     <div className="flex min-h-0 flex-col">
       <div className="flex flex-col gap-3 border-b border-border px-4 pb-3 pt-6 md:pt-8">
-        {title}
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">{title}</div>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => void startDraft({ kind: 'new', ...(mailboxFilter ? { mailbox_id: mailboxFilter } : {}) })}
+          >
+            <SquarePen size={14} aria-hidden />
+            {t('compose.new')}
+          </Button>
+        </div>
         <div className="relative">
           <label htmlFor={searchId} className="sr-only">
             {t('view.search')}
@@ -288,8 +333,10 @@ export function MailView() {
     <div className="flex min-h-0 min-w-0 flex-1">
       <div className="flex w-96 shrink-0 flex-col border-r border-border">{list}</div>
       <div className="relative min-w-0 flex-1 overflow-y-auto px-8 py-8">
-        {openId ? (
-          <MailReader id={openId} onSeen={onSeen} />
+        {composer ? (
+          composer
+        ) : openId ? (
+          <MailReader id={openId} onSeen={onSeen} onWrite={startDraft} />
         ) : (
           <p className="text-sm text-muted-foreground">{t('view.pick')}</p>
         )}
@@ -357,10 +404,13 @@ function MailReader({
   id,
   onBack,
   onSeen,
+  onWrite,
 }: {
   id: string
   onBack?: () => void
   onSeen?: (id: string, seen: boolean) => void
+  /** capture/send-mails — reply, reply all, forward. */
+  onWrite?: (input: { kind: DraftKind; source_mail_id: string; subject: string; body: string }) => void
 }) {
   const { t } = useTranslation('mail')
   const headingId = useId()
@@ -498,6 +548,35 @@ function MailReader({
           </>
         )}
       </dl>
+      {onWrite && (
+        <div className="flex flex-wrap gap-1">
+          {(['reply', 'reply_all', 'forward'] as const).map((kind) => (
+            <Button
+              key={kind}
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                onWrite({
+                  kind,
+                  source_mail_id: mail.id,
+                  subject: kind === 'forward' ? forwardSubject(mail.subject) : replySubject(mail.subject),
+                  body: startingBody(kind, mail),
+                })
+              }
+            >
+              {kind === 'reply' ? (
+                <Reply size={14} aria-hidden />
+              ) : kind === 'reply_all' ? (
+                <ReplyAll size={14} aria-hidden />
+              ) : (
+                <Forward size={14} aria-hidden />
+              )}
+              {t(`compose.${kind}`)}
+            </Button>
+          ))}
+        </div>
+      )}
       {hasLayout && (
         <Tabs value={view} onValueChange={(v) => setView(v as 'layout' | 'text')}>
           <TabsList aria-label={t('mail.viewMode')}>
