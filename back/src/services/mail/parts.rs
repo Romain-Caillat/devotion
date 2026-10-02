@@ -303,6 +303,73 @@ pub async fn attachment(
     })
 }
 
+/// capture/send-mails — attachments of a mail, by their place, read in
+/// one login: what a forward carries. A part that cannot be read stops
+/// the send (`Gone`): a forward never leaves without what it announced.
+pub(crate) async fn read_parts(
+    pool: &PgPool,
+    cfg: &MailConfig,
+    user_id: Uuid,
+    id: Uuid,
+    indices: &[usize],
+) -> Result<Vec<(Option<String>, Option<String>, Vec<u8>)>, ErrorCode> {
+    let src = db::mail_source(pool, user_id, id)
+        .await
+        .map_err(|_| ErrorCode::Other)?
+        .ok_or(ErrorCode::Gone)?;
+    let stored = stored_parts(&src.attachments);
+    let wanted: Vec<StoredPart> = indices
+        .iter()
+        .map(|i| {
+            stored
+                .get(*i)
+                .cloned()
+                .filter(|p| !p.path.is_empty())
+                .ok_or(ErrorCode::Gone)
+        })
+        .collect::<Result<_, _>>()?;
+    let uid = u32::try_from(src.uid).map_err(|_| ErrorCode::Gone)?;
+    let mut session = open_folder(pool, cfg, &src)
+        .await
+        .map_err(|e| code_of(&e))?;
+    let mut out = Vec::new();
+    for part in wanted {
+        match session.fetch_part(uid, &part.path, ATTACHMENT_MAX).await {
+            Ok(Some(b)) if b.len() < ATTACHMENT_MAX as usize => {
+                out.push((part.name, part.mime, decode(&part.encoding, &b)));
+            }
+            Ok(Some(_)) => {
+                session.logout().await;
+                return Err(ErrorCode::TooLarge);
+            }
+            Ok(None) => {
+                session.logout().await;
+                return Err(ErrorCode::Gone);
+            }
+            Err(e) => {
+                session.logout().await;
+                return Err(e);
+            }
+        }
+    }
+    session.logout().await;
+    Ok(out)
+}
+
+/// The mail error code a refusal carries, else `Other`.
+fn code_of(e: &AppError) -> ErrorCode {
+    match e {
+        AppError::Refused(r) => r
+            .params
+            .get("error")
+            .and_then(Value::as_str)
+            .map(ErrorCode::from_wire)
+            .unwrap_or(ErrorCode::Other),
+        AppError::NotFound(_) => ErrorCode::Gone,
+        _ => ErrorCode::Other,
+    }
+}
+
 /// A remote image of the mail, by its number, fetched by the server.
 pub async fn remote_image(
     pool: &PgPool,

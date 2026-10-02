@@ -104,6 +104,9 @@ pub enum AuditEvent {
     /// the password.
     MailboxAdded,
     MailboxRemoved,
+    /// capture/send-mails — a mail left one of the person's mailboxes:
+    /// who and which mailbox (by id), never recipients or subject.
+    MailSent,
     /// intelligence/cap-model-spending — the owner changed the
     /// household's monthly cap (from, to); the month's total reached it
     /// (once per month and cap value).
@@ -117,7 +120,7 @@ pub enum AuditEvent {
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 46] = [
+    pub const ALL: [AuditEvent; 47] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -160,6 +163,7 @@ impl AuditEvent {
         Self::ColumnProtectionLowered,
         Self::MailboxAdded,
         Self::MailboxRemoved,
+        Self::MailSent,
         Self::ModelSpendingCapChanged,
         Self::ModelSpendingCapReached,
         Self::AssistantActed,
@@ -210,6 +214,7 @@ impl AuditEvent {
             Self::ColumnProtectionLowered => "column_protection_lowered",
             Self::MailboxAdded => "mailbox_added",
             Self::MailboxRemoved => "mailbox_removed",
+            Self::MailSent => "mail_sent",
             Self::ModelSpendingCapChanged => "model_spending_cap_changed",
             Self::ModelSpendingCapReached => "model_spending_cap_reached",
             Self::AssistantActed => "assistant_acted",
@@ -254,6 +259,7 @@ impl AuditEvent {
             | Self::ColumnProtectionLowered
             | Self::MailboxAdded
             | Self::MailboxRemoved
+            | Self::MailSent
             | Self::ModelSpendingCapChanged
             | Self::ModelSpendingCapReached
             | Self::AssistantActed

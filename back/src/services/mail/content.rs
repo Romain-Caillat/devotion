@@ -184,7 +184,7 @@ fn finish_text(text: &str) -> (String, bool) {
     (out, truncated)
 }
 
-fn snippet(text: &str) -> String {
+pub(crate) fn snippet(text: &str) -> String {
     let mut out = String::new();
     for word in text.split_whitespace() {
         if !out.is_empty() {

@@ -29,11 +29,18 @@ pub(crate) struct MailboxRow {
     pub last_synced_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
     pub created_at: DateTime<Utc>,
+    /// capture/send-mails — where to send; `None`: not set.
+    pub smtp_host: Option<String>,
+    pub smtp_port: Option<i32>,
+    pub smtp_security: Option<String>,
+    /// Sending has its own password (the sealed value is never read here).
+    pub smtp_own_password: bool,
 }
 
 const MAILBOX_COLUMNS: &str = "m.id, m.address, m.username, m.host, m.port, m.status,
     (SELECT count(*) FROM mails x WHERE x.mailbox_id = m.id) AS message_count,
-    m.last_synced_at, m.last_error, m.created_at";
+    m.last_synced_at, m.last_error, m.created_at, m.smtp_host, m.smtp_port, m.smtp_security,
+    m.smtp_password_sealed IS NOT NULL AS smtp_own_password";
 
 pub(crate) struct NewMailbox<'a> {
     pub id: Uuid,
@@ -382,7 +389,9 @@ pub(crate) async fn reset_folder(
     if exists.is_none() {
         return Ok(false);
     }
-    sqlx::query("DELETE FROM mails WHERE mailbox_id = $1 AND folder = $2")
+    // Devotion's own copies of what it sent are not the folder's: they
+    // stay until the provider's copy replaces them.
+    sqlx::query("DELETE FROM mails WHERE mailbox_id = $1 AND folder = $2 AND NOT sent_by_devotion")
         .bind(mailbox_id)
         .bind(folder)
         .execute(&mut *tx)
@@ -483,6 +492,24 @@ pub(crate) async fn store_batch(
         .await
         .map_err(db_err("insert mail"))?;
     }
+    // capture/send-mails — the provider filed a mail Devotion sent: its
+    // copy replaces Devotion's own (same Message-ID).
+    if folder == "sent" {
+        let ids: Vec<&str> = mails
+            .iter()
+            .filter_map(|m| m.message_id.as_deref())
+            .collect();
+        if !ids.is_empty() {
+            sqlx::query(
+                "DELETE FROM mails WHERE mailbox_id = $1 AND sent_by_devotion AND message_id = ANY($2)",
+            )
+            .bind(mailbox_id)
+            .bind(&ids)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err("replace sent copies"))?;
+        }
+    }
     sqlx::query(
         "UPDATE mailbox_folders SET last_uid = GREATEST(last_uid, $3)
          WHERE mailbox_id = $1 AND folder = $2",
@@ -554,6 +581,171 @@ pub(crate) async fn list_mails(
         query = query.bind(escaped);
     }
     query.fetch_all(pool).await.map_err(db_err("list mails"))
+}
+
+// ------------------------------------------- capture/send-mails
+
+/// What sending needs: where, as whom, and the sealed passwords (the
+/// reading one, and the sending one when it differs).
+#[derive(Clone, sqlx::FromRow)]
+pub(crate) struct SmtpTargetRow {
+    pub id: Uuid,
+    pub address: String,
+    pub username: String,
+    pub smtp_host: Option<String>,
+    pub smtp_port: Option<i32>,
+    pub smtp_security: Option<String>,
+    pub password_sealed: String,
+    pub smtp_password_sealed: Option<String>,
+}
+
+// Not derived: even sealed, the passwords stay out of logs.
+impl std::fmt::Debug for SmtpTargetRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SmtpTargetRow")
+            .field("id", &self.id)
+            .field("smtp_host", &self.smtp_host)
+            .finish_non_exhaustive()
+    }
+}
+
+pub(crate) async fn smtp_target(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<Option<SmtpTargetRow>, AppError> {
+    sqlx::query_as::<_, SmtpTargetRow>(
+        "SELECT id, address, username, smtp_host, smtp_port, smtp_security,
+                password_sealed, smtp_password_sealed
+         FROM mailboxes WHERE id = $1 AND user_id = $2",
+    )
+    .bind(id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err("read sending target"))
+}
+
+/// Set where a mailbox sends. `password`: `None` keeps the current one,
+/// `Some(None)` drops it (the reading password serves), `Some(Some)`
+/// stores this sealed value. `false`: no such mailbox of the person.
+pub(crate) async fn set_smtp(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+    host: &str,
+    port: i32,
+    security: &str,
+    password: Option<Option<&str>>,
+) -> Result<bool, AppError> {
+    let done = sqlx::query(
+        "UPDATE mailboxes SET smtp_host = $3, smtp_port = $4, smtp_security = $5,
+             smtp_password_sealed = CASE WHEN $6 THEN $7 ELSE smtp_password_sealed END
+         WHERE id = $1 AND user_id = $2",
+    )
+    .bind(id)
+    .bind(user_id)
+    .bind(host)
+    .bind(port)
+    .bind(security)
+    .bind(password.is_some())
+    .bind(password.flatten())
+    .execute(pool)
+    .await
+    .map_err(db_err("set sending server"))?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// The addresses of all the person's mailboxes, lowercase.
+pub(crate) async fn own_addresses(pool: &PgPool, user_id: Uuid) -> Result<Vec<String>, AppError> {
+    sqlx::query_scalar("SELECT lower(address) FROM mailboxes WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_all(pool)
+        .await
+        .map_err(db_err("list own addresses"))
+}
+
+/// People the person has exchanged mail with, matching `q` (case and
+/// accents aside), most frequent first. Never their own addresses.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub(crate) struct KnownPerson {
+    pub address: String,
+    pub name: Option<String>,
+}
+
+pub(crate) async fn known_people(
+    pool: &PgPool,
+    user_id: Uuid,
+    q: &str,
+    own: &[String],
+    limit: i64,
+) -> Result<Vec<KnownPerson>, AppError> {
+    let escaped = q
+        .replace('\\', r"\\")
+        .replace('%', r"\%")
+        .replace('_', r"\_");
+    sqlx::query_as::<_, KnownPerson>(
+        "WITH people AS (
+           SELECT lower(x.from_address) AS address, x.from_name AS name, x.sort_at
+           FROM mails x JOIN mailboxes m ON m.id = x.mailbox_id
+           WHERE m.user_id = $1 AND x.from_address IS NOT NULL
+           UNION ALL
+           SELECT lower(p->>'address'), p->>'name', x.sort_at
+           FROM mails x JOIN mailboxes m ON m.id = x.mailbox_id,
+                jsonb_array_elements(x.to_addrs || x.cc_addrs) p
+           WHERE m.user_id = $1 AND p->>'address' IS NOT NULL
+         )
+         SELECT address,
+                (array_agg(name ORDER BY sort_at DESC) FILTER (WHERE name IS NOT NULL AND name <> ''))[1] AS name
+         FROM people
+         WHERE address <> ALL($3)
+           AND devotion_fold(address || ' ' || coalesce(name, '')) LIKE '%' || devotion_fold($2) || '%' ESCAPE '\\'
+         GROUP BY address
+         ORDER BY count(*) DESC, max(sort_at) DESC
+         LIMIT $4",
+    )
+    .bind(user_id)
+    .bind(escaped)
+    .bind(own)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err("list known people"))
+}
+
+/// Devotion's own copy of a mail it sent, in the mailbox's Sent folder.
+/// Skipped when the provider's copy is already there (same Message-ID).
+pub(crate) async fn insert_sent_copy(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    mailbox_id: Uuid,
+    m: &NewMail,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO mails (mailbox_id, folder, uidvalidity, uid, message_id, from_name,
+             from_address, to_addrs, cc_addrs, subject, sent_at, sort_at, snippet, body_text,
+             text_truncated, attachments, seen, server_seen, sent_by_devotion)
+         SELECT $1, 'sent', 0, nextval('mail_local_uid'), $2, $3, $4, $5, $6, $7, $8, $9, $10,
+             $11, false, $12, true, true, true
+         WHERE NOT EXISTS (
+           SELECT 1 FROM mails WHERE mailbox_id = $1 AND folder = 'sent' AND message_id = $2
+         )",
+    )
+    .bind(mailbox_id)
+    .bind(&m.message_id)
+    .bind(&m.from_name)
+    .bind(&m.from_address)
+    .bind(&m.to)
+    .bind(&m.cc)
+    .bind(&m.subject)
+    .bind(m.sent_at)
+    .bind(m.sort_at)
+    .bind(&m.snippet)
+    .bind(&m.body_text)
+    .bind(&m.attachments)
+    .execute(&mut **tx)
+    .await
+    .map_err(db_err("store sent copy"))?;
+    Ok(())
 }
 
 // ------------------------------------------- capture/mark-mails-read
@@ -653,6 +845,8 @@ pub(crate) struct MailSource {
     pub from_address: Option<String>,
     pub attachments: serde_json::Value,
     pub remote_images: serde_json::Value,
+    /// The Message-ID (no angle brackets): what a reply refers to.
+    pub message_id: Option<String>,
 }
 
 pub(crate) async fn mail_source(
@@ -662,7 +856,7 @@ pub(crate) async fn mail_source(
 ) -> Result<Option<MailSource>, AppError> {
     sqlx::query_as::<_, MailSource>(
         "SELECT x.mailbox_id, x.uid, x.uidvalidity, f.remote_name, x.from_address,
-                x.attachments, x.remote_images
+                x.attachments, x.remote_images, x.message_id
          FROM mails x
          JOIN mailboxes m ON m.id = x.mailbox_id
          LEFT JOIN mailbox_folders f ON f.mailbox_id = x.mailbox_id AND f.folder = x.folder

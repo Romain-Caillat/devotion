@@ -330,3 +330,247 @@ pub async fn sender_images(
     let allowed = mail::parts::set_sender_images(&pool, user_id, id, body.allowed).await?;
     Ok(ok(json!({ "allowed": allowed })).into_response())
 }
+
+// ------------------------------------------------ capture/send-mails
+
+use crate::services::mail::send::{
+    self as sending, DraftInput, NewDraftInput, PersonInput, SmtpInput,
+};
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewDraftBody {
+    pub kind: String,
+    #[serde(default)]
+    pub source_mail_id: Option<Uuid>,
+    #[serde(default)]
+    pub mailbox_id: Option<Uuid>,
+    #[serde(default)]
+    pub subject: Option<String>,
+    #[serde(default)]
+    pub body: Option<String>,
+}
+
+/// `POST /api/mail-drafts` — a new mail, or a reply, reply-all or forward
+/// of one of the person's mails (recipients and thread prepared here).
+pub async fn create_draft(
+    State(pool): State<PgPool>,
+    access: Access,
+    body: Result<Json<NewDraftBody>, JsonRejection>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    let Json(b) = body.map_err(|e| AppError::ValidationError(e.body_text()))?;
+    let draft = sending::create_draft(
+        &pool,
+        user_id,
+        NewDraftInput {
+            kind: b.kind,
+            source_mail_id: b.source_mail_id,
+            mailbox_id: b.mailbox_id,
+            subject: b.subject,
+            body: b.body,
+        },
+    )
+    .await?;
+    Ok(created(draft).into_response())
+}
+
+/// `GET /api/mail-drafts/{id}`
+pub async fn get_draft(
+    State(pool): State<PgPool>,
+    access: Access,
+    Path(id): Path<Uuid>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    Ok(ok(sending::get_draft(&pool, user_id, id).await?).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DraftBody {
+    pub mailbox_id: Uuid,
+    #[serde(default)]
+    pub to: Vec<PersonInput>,
+    #[serde(default)]
+    pub cc: Vec<PersonInput>,
+    #[serde(default)]
+    pub bcc: Vec<PersonInput>,
+    #[serde(default)]
+    pub subject: String,
+    #[serde(default)]
+    pub body: String,
+    /// The forwarded attachments kept, by `index`.
+    #[serde(default)]
+    pub forward: Vec<usize>,
+}
+
+/// `PUT /api/mail-drafts/{id}` — save; refused while waiting or sending.
+pub async fn update_draft(
+    State(pool): State<PgPool>,
+    access: Access,
+    Path(id): Path<Uuid>,
+    body: Result<Json<DraftBody>, JsonRejection>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    let Json(b) = body.map_err(|e| AppError::ValidationError(e.body_text()))?;
+    let draft = sending::update_draft(
+        &pool,
+        user_id,
+        id,
+        DraftInput {
+            mailbox_id: b.mailbox_id,
+            to: b.to,
+            cc: b.cc,
+            bcc: b.bcc,
+            subject: b.subject,
+            body: b.body,
+            forward: b.forward,
+        },
+    )
+    .await?;
+    Ok(ok(draft).into_response())
+}
+
+/// `DELETE /api/mail-drafts/{id}` — throw the draft away (in Devotion;
+/// nothing is ever deleted in the mailbox).
+pub async fn delete_draft(
+    State(pool): State<PgPool>,
+    access: Access,
+    Path(id): Path<Uuid>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    sending::delete_draft(&pool, user_id, id).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// `POST /api/mail-drafts/{id}/files` — a file from the device, as the
+/// body; its name in `x-file-name` (percent-encoded), its type in
+/// `content-type`.
+pub async fn add_draft_file(
+    State(pool): State<PgPool>,
+    access: Access,
+    Path(id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    let name = headers
+        .get("x-file-name")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| {
+            url::form_urlencoded::parse(format!("n={v}").as_bytes())
+                .next()
+                .map(|(_, n)| n.into_owned())
+                .unwrap_or_default()
+        })
+        .unwrap_or_default();
+    let mime = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/octet-stream");
+    let file = sending::add_file(&pool, user_id, id, &name, mime, &body).await?;
+    Ok(created(file).into_response())
+}
+
+/// `DELETE /api/mail-drafts/{id}/files/{file_id}`
+pub async fn remove_draft_file(
+    State(pool): State<PgPool>,
+    access: Access,
+    Path((id, file_id)): Path<(Uuid, Uuid)>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    sending::remove_file(&pool, user_id, id, file_id).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// `POST /api/mail-drafts/{id}/send` — leaves in ten seconds unless
+/// undone.
+pub async fn send_draft(
+    State(pool): State<PgPool>,
+    access: Access,
+    Path(id): Path<Uuid>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    Ok(ok(sending::send_draft(&pool, user_id, id).await?).into_response())
+}
+
+/// `POST /api/mail-drafts/{id}/cancel` — undo, within the ten seconds.
+pub async fn cancel_send(
+    State(pool): State<PgPool>,
+    access: Access,
+    Path(id): Path<Uuid>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    Ok(ok(sending::cancel_send(&pool, user_id, id).await?).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PeopleParams {
+    #[serde(default)]
+    pub q: String,
+}
+
+/// `GET /api/mail-recipients?q=` — people the person exchanged mail with.
+pub async fn known_people(
+    State(pool): State<PgPool>,
+    access: Access,
+    params: Result<Query<PeopleParams>, QueryRejection>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    let Query(p) = params.map_err(|e| AppError::ValidationError(e.body_text()))?;
+    Ok(ok(sending::known_people(&pool, user_id, &p.q).await?).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SmtpBody {
+    pub host: String,
+    pub port: i64,
+    pub security: String,
+    /// Absent: keep; empty: the reading password; else a sending password.
+    #[serde(default)]
+    pub password: Option<String>,
+}
+
+// Not derived: it may carry a password.
+impl std::fmt::Debug for SmtpBody {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SmtpBody")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .finish_non_exhaustive()
+    }
+}
+
+/// `PUT /api/mailboxes/{id}/smtp` — where the mailbox sends; tested
+/// (connect and sign in, nothing sent) before it is stored.
+pub async fn set_smtp(
+    State(pool): State<PgPool>,
+    Extension(cfg): Extension<MailConfig>,
+    access: Access,
+    Path(id): Path<Uuid>,
+    body: Result<Json<SmtpBody>, JsonRejection>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    let Json(b) = body.map_err(|_| bad_body())?;
+    sending::set_smtp(
+        &pool,
+        &cfg,
+        user_id,
+        id,
+        SmtpInput {
+            host: b.host,
+            port: b.port,
+            security: b.security,
+            password: b.password,
+        },
+    )
+    .await?;
+    let mailbox = mail::list(&pool, user_id)
+        .await?
+        .into_iter()
+        .find(|m| m.id == id)
+        .ok_or_else(|| AppError::NotFound("Mailbox not found".into()))?;
+    Ok(ok(mailbox).into_response())
+}

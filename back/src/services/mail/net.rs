@@ -90,26 +90,42 @@ pub(crate) async fn connect(
     port: u16,
     cfg: &MailConfig,
 ) -> Result<MailStream, ErrorCode> {
-    let server_name =
-        ServerName::try_from(host.to_string()).map_err(|_| ErrorCode::InvalidAddress)?;
-    let addrs = checked_addresses(host, port, cfg.allow_private).await?;
+    let (tcp, peer) = connect_tcp(host, port, cfg).await?;
+    start_tls(tcp, peer, host, cfg).await
+}
 
+/// A plain TCP connection to `host:port` under the guard: resolved once,
+/// every address checked, the socket opened only to those addresses.
+/// For a protocol that starts in clear and upgrades (SMTP STARTTLS).
+pub(crate) async fn connect_tcp(
+    host: &str,
+    port: u16,
+    cfg: &MailConfig,
+) -> Result<(TcpStream, SocketAddr), ErrorCode> {
+    ServerName::try_from(host.to_string()).map_err(|_| ErrorCode::InvalidAddress)?;
+    let addrs = checked_addresses(host, port, cfg.allow_private).await?;
     let mut failure = ErrorCode::Unreachable;
-    let mut connected = None;
     for addr in addrs {
         match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
-            Ok(Ok(stream)) => {
-                connected = Some((stream, addr));
-                break;
-            }
+            Ok(Ok(stream)) => return Ok((stream, addr)),
             Ok(Err(_)) => failure = ErrorCode::Unreachable,
             Err(_) => failure = ErrorCode::Timeout,
         }
     }
-    let Some((tcp, peer)) = connected else {
-        return Err(failure);
-    };
+    Err(failure)
+}
 
+/// The TLS handshake on an open connection, the certificate checked for
+/// `host` (the development authority only for a loopback peer, with
+/// private addresses allowed).
+pub(crate) async fn start_tls(
+    tcp: TcpStream,
+    peer: SocketAddr,
+    host: &str,
+    cfg: &MailConfig,
+) -> Result<MailStream, ErrorCode> {
+    let server_name =
+        ServerName::try_from(host.to_string()).map_err(|_| ErrorCode::InvalidAddress)?;
     let config = if cfg.allow_private && peer.ip().is_loopback() && !cfg.dev_roots.is_empty() {
         tls_config(&cfg.dev_roots)?
     } else {

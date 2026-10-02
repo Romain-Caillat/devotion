@@ -23,7 +23,8 @@ use devotion_back::api::rest;
 use devotion_back::middleware::auth::{DeviceRoute, device_route};
 use devotion_back::services::auth::{CallerIdentity, SubjectType};
 use devotion_back::services::mail::MailConfig;
-use devotion_back::services::mail::fake::{self, FakeMailbox};
+use devotion_back::services::mail::fake::{self, FakeMailbox, FakeSmtp, SmtpMode, SmtpQuirks};
+use devotion_back::services::mail::send::run_outbox_once;
 use devotion_back::services::permission_service::{PermissionGraph, PermissionGraphExt};
 
 const HMAC_KEY: [u8; 32] = [7u8; 32];
@@ -126,6 +127,34 @@ fn app(pool: PgPool, cfg: MailConfig) -> Router {
             "/api/mails/{id}/sender-images",
             axum::routing::put(rest::mailboxes::sender_images),
         )
+        .route("/api/mail-drafts", post(rest::mailboxes::create_draft))
+        .route(
+            "/api/mail-drafts/{id}",
+            get(rest::mailboxes::get_draft)
+                .put(rest::mailboxes::update_draft)
+                .delete(rest::mailboxes::delete_draft),
+        )
+        .route(
+            "/api/mail-drafts/{id}/files",
+            post(rest::mailboxes::add_draft_file),
+        )
+        .route(
+            "/api/mail-drafts/{id}/files/{file_id}",
+            delete(rest::mailboxes::remove_draft_file),
+        )
+        .route(
+            "/api/mail-drafts/{id}/send",
+            post(rest::mailboxes::send_draft),
+        )
+        .route(
+            "/api/mail-drafts/{id}/cancel",
+            post(rest::mailboxes::cancel_send),
+        )
+        .route("/api/mail-recipients", get(rest::mailboxes::known_people))
+        .route(
+            "/api/mailboxes/{id}/smtp",
+            axum::routing::put(rest::mailboxes::set_smtp),
+        )
         .with_state(pool)
         .layer(axum::Extension(cfg))
         .layer(axum::middleware::from_fn(
@@ -170,6 +199,13 @@ struct Harness {
 }
 
 impl Harness {
+    fn clone_ref(&self) -> Harness {
+        Harness {
+            pool: self.pool.clone(),
+            cfg: self.cfg.clone(),
+        }
+    }
+
     async fn call_as(
         &self,
         caller: Caller,
@@ -1438,6 +1474,572 @@ async fn read_state_comes_from_the_mailbox_then_stays_the_persons() {
     );
 }
 
+// ------------------------------------------------ capture/send-mails
+
+/// The fake mailbox, a fake sending server trusted alongside it, a
+/// person with a mailbox whose sending is set.
+async fn sending_setup(mode: SmtpMode) -> Option<(Harness, FakeMailbox, FakeSmtp, Uuid, String)> {
+    let pool = connect_pool("mailboxes_test").await?;
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let smtp = FakeSmtp::start(mode, USERNAME, PASSWORD).await.unwrap();
+    let mut cfg = config(&fake, true, true);
+    cfg.dev_roots.push(smtp.ca_der());
+    let h = Harness { cfg, pool };
+    let owner = seed_user(&h.pool).await;
+    Some((h, fake, smtp, owner, String::new()))
+}
+
+async fn set_smtp(
+    h: &Harness,
+    owner: Uuid,
+    id: &str,
+    smtp: &FakeSmtp,
+    security: &str,
+) -> (StatusCode, Value) {
+    h.call(
+        owner,
+        Method::PUT,
+        &format!("/api/mailboxes/{id}/smtp"),
+        Some(json!({ "host": "127.0.0.1", "port": smtp.port(), "security": security })),
+    )
+    .await
+}
+
+/// Make a queued draft due now and run the outbox once.
+async fn flush_outbox(h: &Harness) {
+    sqlx::query("UPDATE mail_drafts SET send_after = now() WHERE status = 'queued'")
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    run_outbox_once(&h.pool, &h.cfg).await;
+}
+
+fn raw_mail(from: &str, to: &str, cc: &str, subject: &str, message_id: &str) -> Vec<u8> {
+    format!(
+        "From: {from}\r\nTo: {to}\r\nCc: {cc}\r\nSubject: {subject}\r\nMessage-ID: <{message_id}>\r\n\
+Date: {}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nLe compromis est prêt.\r\n",
+        days_ago(1).to_rfc2822()
+    )
+    .into_bytes()
+}
+
+/// A reply leaves once, after its ten seconds, from the person's
+/// mailbox, in the thread, Bcc out of the headers; Devotion keeps its
+/// copy until the provider files its own.
+#[tokio::test]
+async fn a_reply_leaves_once_in_its_thread_and_is_kept_in_sent() {
+    capture_logs();
+    let Some((h, fake, smtp, owner, _)) = sending_setup(SmtpMode::StartTls).await else {
+        return;
+    };
+    fake.deliver(
+        "INBOX",
+        raw_mail(
+            "Marie Dupont <marie@notaire.example>",
+            USERNAME,
+            "",
+            "Compromis",
+            "orig@notaire.example",
+        ),
+        days_ago(1),
+    );
+    let id = add_mailbox(&h, owner, &fake).await;
+    sync(&h, owner, &id).await;
+    let (status, mailbox) = set_smtp(&h, owner, &id, &smtp, "starttls").await;
+    assert_eq!(status, StatusCode::OK, "{mailbox}");
+    assert_eq!(mailbox["data"]["smtp"]["security"], "starttls");
+    let (_, list) = h
+        .call(owner, Method::GET, "/api/mails?folder=inbox", None)
+        .await;
+    let source = list["data"]["items"][0]["id"].as_str().unwrap().to_string();
+
+    let (status, draft) = h
+        .call(
+            owner,
+            Method::POST,
+            "/api/mail-drafts",
+            Some(json!({ "kind": "reply", "source_mail_id": source, "subject": "RE: Compromis",
+                         "body": "Merci, c'est noté.\n.\nLe 1 oct., Marie a écrit :\n> Le compromis est prêt." })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{draft}");
+    let d = &draft["data"];
+    assert_eq!(d["to"][0]["address"], "marie@notaire.example");
+    assert_eq!(d["to"][0]["name"], "Marie Dupont");
+    let draft_id = d["id"].as_str().unwrap().to_string();
+    let mut edit = d.clone();
+    edit["bcc"] = json!([{ "address": "archive@example.org" }]);
+    let body = json!({
+        "mailbox_id": edit["mailbox_id"], "to": edit["to"], "cc": edit["cc"], "bcc": edit["bcc"],
+        "subject": edit["subject"], "body": edit["body"], "forward": []
+    });
+    let (status, _) = h
+        .call(
+            owner,
+            Method::PUT,
+            &format!("/api/mail-drafts/{draft_id}"),
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Queued: not due yet, then undone, then queued again.
+    let (_, queued) = h
+        .call(
+            owner,
+            Method::POST,
+            &format!("/api/mail-drafts/{draft_id}/send"),
+            None,
+        )
+        .await;
+    assert_eq!(queued["data"]["status"], "queued", "{queued}");
+    run_outbox_once(&h.pool, &h.cfg).await;
+    assert!(
+        smtp.sent().is_empty(),
+        "nothing leaves before its ten seconds"
+    );
+    let (status, busy) = h
+        .call(
+            owner,
+            Method::PUT,
+            &format!("/api/mail-drafts/{draft_id}"),
+            Some(body),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "a waiting draft is not edited: {busy}"
+    );
+    let (_, undone) = h
+        .call(
+            owner,
+            Method::POST,
+            &format!("/api/mail-drafts/{draft_id}/cancel"),
+            None,
+        )
+        .await;
+    assert_eq!(undone["data"]["status"], "draft");
+    flush_outbox(&h).await;
+    assert!(smtp.sent().is_empty(), "an undone mail does not leave");
+    h.call(
+        owner,
+        Method::POST,
+        &format!("/api/mail-drafts/{draft_id}/send"),
+        None,
+    )
+    .await;
+    flush_outbox(&h).await;
+    run_outbox_once(&h.pool, &h.cfg).await;
+
+    let sent = smtp.sent();
+    assert_eq!(sent.len(), 1, "exactly once");
+    let m = &sent[0];
+    assert!(
+        m.from.starts_with("owner-") && m.from.ends_with("@example.org"),
+        "{}",
+        m.from
+    );
+    assert_eq!(
+        m.to,
+        vec![
+            "marie@notaire.example".to_string(),
+            "archive@example.org".to_string()
+        ]
+    );
+    let data = String::from_utf8_lossy(&m.data);
+    assert!(
+        data.contains("In-Reply-To: <orig@notaire.example>"),
+        "{data}"
+    );
+    assert!(
+        data.contains("References: <orig@notaire.example>"),
+        "{data}"
+    );
+    assert!(!data.to_ascii_lowercase().contains("bcc:"), "{data}");
+    assert!(data.contains("Subject: RE: Compromis"), "{data}");
+    // The lone dot line went through dot-stuffing and came back intact.
+    let parsed = mail_parser::MessageParser::default()
+        .parse(&m.data)
+        .unwrap();
+    let text = parsed.body_text(0).unwrap().replace("\r\n", "\n");
+    assert!(text.contains("noté.\n.\nLe 1 oct."), "{text:?}");
+
+    let (status, _) = h
+        .call(
+            owner,
+            Method::GET,
+            &format!("/api/mail-drafts/{draft_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "a sent draft is gone");
+    let sent_list = |h: &Harness| {
+        let h = h.clone_ref();
+        async move {
+            let (_, l) = h
+                .call(owner, Method::GET, "/api/mails?folder=sent", None)
+                .await;
+            l["data"]["items"].as_array().unwrap().clone()
+        }
+    };
+    let copies = sent_list(&h).await;
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0]["subject"], "RE: Compromis");
+    assert_eq!(copies[0]["seen"], true);
+
+    // The provider files its own copy (same Message-ID): one mail stays.
+    fake.deliver("Sent", m.data.clone(), Utc::now());
+    sync(&h, owner, &id).await;
+    let copies = sent_list(&h).await;
+    assert_eq!(copies.len(), 1, "{copies:?}");
+    let local: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM mails WHERE mailbox_id = $1::uuid AND sent_by_devotion",
+    )
+    .bind(&id)
+    .fetch_one(&h.pool)
+    .await
+    .unwrap();
+    assert_eq!(local, 0, "the provider's copy replaced Devotion's");
+
+    let journal: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE event = 'mail_sent' AND actor_id = $1",
+    )
+    .bind(owner)
+    .fetch_one(&h.pool)
+    .await
+    .unwrap();
+    assert_eq!(journal, 1);
+    assert!(
+        smtp.commands().iter().any(|c| c == "AUTH PLAIN <redacted>"),
+        "{:?}",
+        smtp.commands()
+    );
+    assert!(!logs_text().contains(PASSWORD));
+    assert_eq!(fake.writes(), Vec::<String>::new());
+}
+
+/// Sending never goes in clear, never trusts bytes pushed before TLS,
+/// says why it failed, and never sends twice a mail that may have left.
+#[tokio::test]
+async fn sending_refuses_cleartext_and_tells_why_it_failed() {
+    capture_logs();
+    let Some((h, fake, smtp, owner, _)) = sending_setup(SmtpMode::StartTls).await else {
+        return;
+    };
+    let id = add_mailbox(&h, owner, &fake).await;
+    let code = |v: &Value| {
+        v["error"]["details"]["params"]["error"]
+            .as_str()
+            .unwrap_or("")
+            .to_string()
+    };
+
+    smtp.set_quirks(SmtpQuirks {
+        no_starttls: true,
+        ..Default::default()
+    });
+    let (status, r) = set_smtp(&h, owner, &id, &smtp, "starttls").await;
+    assert_eq!(
+        (status, code(&r)),
+        (StatusCode::BAD_REQUEST, "tls".into()),
+        "{r}"
+    );
+    smtp.set_quirks(SmtpQuirks {
+        inject_after_starttls: true,
+        ..Default::default()
+    });
+    let (status, r) = set_smtp(&h, owner, &id, &smtp, "starttls").await;
+    assert_eq!(
+        (status, code(&r)),
+        (StatusCode::BAD_REQUEST, "protocol".into()),
+        "{r}"
+    );
+    assert!(
+        !smtp.commands().iter().any(|c| c.starts_with("AUTH")),
+        "no sign-in ever travelled in clear: {:?}",
+        smtp.commands()
+    );
+    smtp.set_quirks(SmtpQuirks::default());
+    smtp.set_password(WRONG_PASSWORD);
+    let (status, r) = set_smtp(&h, owner, &id, &smtp, "starttls").await;
+    assert_eq!(
+        (status, code(&r)),
+        (StatusCode::BAD_REQUEST, "auth_failed".into()),
+        "{r}"
+    );
+    assert!(!r.to_string().contains(PASSWORD));
+    smtp.set_password(PASSWORD);
+    assert_eq!(
+        set_smtp(&h, owner, &id, &smtp, "starttls").await.0,
+        StatusCode::OK
+    );
+
+    let new_draft = |to: &'static str| {
+        let h = h.clone_ref();
+        let id = id.clone();
+        async move {
+            let (_, d) = h
+                .call(
+                    owner,
+                    Method::POST,
+                    "/api/mail-drafts",
+                    Some(json!({ "kind": "new", "mailbox_id": id })),
+                )
+                .await;
+            let draft_id = d["data"]["id"].as_str().unwrap().to_string();
+            let body = json!({ "mailbox_id": id, "to": [{ "address": to }], "subject": "Bonjour", "body": "Texte" });
+            h.call(
+                owner,
+                Method::PUT,
+                &format!("/api/mail-drafts/{draft_id}"),
+                Some(body),
+            )
+            .await;
+            h.call(
+                owner,
+                Method::POST,
+                &format!("/api/mail-drafts/{draft_id}/send"),
+                None,
+            )
+            .await;
+            draft_id
+        }
+    };
+
+    smtp.set_quirks(SmtpQuirks {
+        refuse_recipient: Some("nobody@example.org".into()),
+        ..Default::default()
+    });
+    let refused = new_draft("nobody@example.org").await;
+    flush_outbox(&h).await;
+    let (_, d) = h
+        .call(
+            owner,
+            Method::GET,
+            &format!("/api/mail-drafts/{refused}"),
+            None,
+        )
+        .await;
+    assert_eq!(d["data"]["status"], "failed");
+    assert_eq!(d["data"]["last_error"], "recipient_refused");
+
+    smtp.set_quirks(SmtpQuirks {
+        drop_after_data: true,
+        ..Default::default()
+    });
+    let lost = new_draft("paul@example.org").await;
+    flush_outbox(&h).await;
+    let (_, d) = h
+        .call(
+            owner,
+            Method::GET,
+            &format!("/api/mail-drafts/{lost}"),
+            None,
+        )
+        .await;
+    assert_eq!(d["data"]["status"], "unknown", "{d}");
+    assert_eq!(d["data"]["last_error"], "outcome_unknown");
+    smtp.set_quirks(SmtpQuirks::default());
+    flush_outbox(&h).await;
+    assert!(
+        smtp.sent().is_empty(),
+        "a mail that may have left is never sent again on its own"
+    );
+
+    // A send cut by a stop: unknown after its lease, never resent.
+    let cut = new_draft("lea@example.org").await;
+    sqlx::query("UPDATE mail_drafts SET status = 'sending', claimed_at = now() - interval '10 minutes' WHERE id = $1::uuid")
+        .bind(&cut)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    run_outbox_once(&h.pool, &h.cfg).await;
+    let (_, d) = h
+        .call(owner, Method::GET, &format!("/api/mail-drafts/{cut}"), None)
+        .await;
+    assert_eq!(d["data"]["status"], "unknown");
+    assert!(smtp.sent().is_empty());
+
+    // The daily cap.
+    for _ in 0..100 {
+        sqlx::query("INSERT INTO mail_sends (user_id, mailbox_id) VALUES ($1, $2::uuid)")
+            .bind(owner)
+            .bind(&id)
+            .execute(&h.pool)
+            .await
+            .unwrap();
+    }
+    let capped = new_draft("max@example.org").await;
+    flush_outbox(&h).await;
+    let (_, d) = h
+        .call(
+            owner,
+            Method::GET,
+            &format!("/api/mail-drafts/{capped}"),
+            None,
+        )
+        .await;
+    assert_eq!(d["data"]["last_error"], "too_many_sends");
+    assert!(smtp.sent().is_empty());
+    assert_eq!(fake.writes(), Vec::<String>::new());
+}
+
+/// Direct TLS (Gmail's way); reply-all leaves out the person's own
+/// addresses; a forward carries the original attachment, read from the
+/// mailbox; another person reaches none of it.
+#[tokio::test]
+async fn reply_all_and_forward_over_direct_tls() {
+    use mail_parser::MimeHeaders;
+    capture_logs();
+    let Some((h, fake, smtp, owner, _)) = sending_setup(SmtpMode::Tls).await else {
+        return;
+    };
+    let other = seed_user(&h.pool).await;
+    let id = add_mailbox(&h, owner, &fake).await;
+    let (_, mb) = h.call(owner, Method::GET, "/api/mailboxes", None).await;
+    let own = mb["data"][0]["address"].as_str().unwrap().to_string();
+    fake.deliver(
+        "INBOX",
+        raw_mail(
+            "Marie <marie@notaire.example>",
+            &format!("{own}, Bob <bob@example.org>"),
+            &format!("carol@example.org, {}", own.to_uppercase()),
+            "Signature",
+            "sig@notaire.example",
+        ),
+        days_ago(1),
+    );
+    fake.deliver(
+        "INBOX",
+        fake::message_with_attachment(
+            "Marie <marie@notaire.example>",
+            USERNAME,
+            "Le PDF",
+            days_ago(1),
+            "Ci-joint.",
+            "acte.pdf",
+            3000,
+        ),
+        days_ago(1),
+    );
+    sync(&h, owner, &id).await;
+    assert_eq!(
+        set_smtp(&h, owner, &id, &smtp, "tls").await.0,
+        StatusCode::OK
+    );
+    let (_, list) = h
+        .call(owner, Method::GET, "/api/mails?folder=inbox", None)
+        .await;
+    let pick = |subject: &str| {
+        list["data"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["subject"] == subject)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+
+    let (_, d) = h
+        .call(
+            owner,
+            Method::POST,
+            "/api/mail-drafts",
+            Some(json!({ "kind": "reply_all", "source_mail_id": pick("Signature") })),
+        )
+        .await;
+    let to: Vec<&str> = d["data"]["to"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["address"].as_str().unwrap())
+        .collect();
+    let cc: Vec<&str> = d["data"]["cc"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["address"].as_str().unwrap())
+        .collect();
+    assert_eq!(to, vec!["marie@notaire.example", "bob@example.org"]);
+    assert_eq!(cc, vec!["carol@example.org"]);
+
+    let (_, d) = h
+        .call(owner, Method::POST, "/api/mail-drafts", Some(json!({ "kind": "forward", "source_mail_id": pick("Le PDF"), "subject": "TR: Le PDF" })))
+        .await;
+    let fwd = d["data"].clone();
+    assert_eq!(fwd["forward"][0]["name"], "acte.pdf");
+    assert!(fwd["to"].as_array().unwrap().is_empty());
+    let draft_id = fwd["id"].as_str().unwrap().to_string();
+    let body = json!({
+        "mailbox_id": id, "to": [{ "name": "Notaire", "address": "etude@notaire.example" }],
+        "subject": "TR: Le PDF", "body": "Voici l'acte.", "forward": [fwd["forward"][0]["index"]]
+    });
+    assert_eq!(
+        h.call(
+            owner,
+            Method::PUT,
+            &format!("/api/mail-drafts/{draft_id}"),
+            Some(body)
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+
+    // Another person: nothing.
+    for (method, uri) in [
+        (Method::GET, format!("/api/mail-drafts/{draft_id}")),
+        (Method::POST, format!("/api/mail-drafts/{draft_id}/send")),
+        (Method::POST, format!("/api/mail-drafts/{draft_id}/cancel")),
+        (Method::DELETE, format!("/api/mail-drafts/{draft_id}")),
+    ] {
+        assert_eq!(
+            h.call(other, method.clone(), &uri, None).await.0,
+            StatusCode::NOT_FOUND,
+            "{method} {uri}"
+        );
+    }
+    let (status, _) = h
+        .call(
+            other,
+            Method::POST,
+            "/api/mail-drafts",
+            Some(json!({ "kind": "reply", "source_mail_id": pick("Le PDF") })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, people) = h
+        .call(other, Method::GET, "/api/mail-recipients?q=marie", None)
+        .await;
+    assert_eq!(people["data"], json!([]));
+    let (_, people) = h
+        .call(owner, Method::GET, "/api/mail-recipients?q=MARIE", None)
+        .await;
+    assert_eq!(people["data"][0]["address"], "marie@notaire.example");
+
+    h.call(
+        owner,
+        Method::POST,
+        &format!("/api/mail-drafts/{draft_id}/send"),
+        None,
+    )
+    .await;
+    flush_outbox(&h).await;
+    let sent = smtp.sent();
+    assert_eq!(sent.len(), 1);
+    let parsed = mail_parser::MessageParser::default()
+        .parse(&sent[0].data)
+        .unwrap();
+    let att = parsed.attachments().next().expect("the PDF is attached");
+    assert_eq!(att.attachment_name(), Some("acte.pdf"));
+    let expected: Vec<u8> = (0..3000).map(|i| (i % 251) as u8).collect();
+    assert_eq!(att.contents(), expected.as_slice());
+    assert_eq!(fake.writes(), Vec::<String>::new());
+}
+
 #[tokio::test]
 async fn private_addresses_and_untrusted_certificates_are_refused() {
     capture_logs();
@@ -1924,6 +2526,16 @@ fn restricted_devices_never_reach_mailboxes_or_mails() {
         (Method::PUT, format!("/api/mails/{id}/sender-images")),
         (Method::PUT, format!("/api/mails/{id}/seen")),
         (Method::GET, "/api/mails/unread-count".to_string()),
+        (Method::POST, "/api/mail-drafts".to_string()),
+        (Method::GET, format!("/api/mail-drafts/{id}")),
+        (Method::PUT, format!("/api/mail-drafts/{id}")),
+        (Method::DELETE, format!("/api/mail-drafts/{id}")),
+        (Method::POST, format!("/api/mail-drafts/{id}/files")),
+        (Method::DELETE, format!("/api/mail-drafts/{id}/files/{id}")),
+        (Method::POST, format!("/api/mail-drafts/{id}/send")),
+        (Method::POST, format!("/api/mail-drafts/{id}/cancel")),
+        (Method::GET, "/api/mail-recipients".to_string()),
+        (Method::PUT, format!("/api/mailboxes/{id}/smtp")),
     ] {
         assert_eq!(
             device_route(&method, &path),

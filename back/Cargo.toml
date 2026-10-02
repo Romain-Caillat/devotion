@@ -68,6 +68,7 @@ hickory-resolver = { version = "0.25", default-features = false, features = ["sy
 # Only for the `fake-imap` feature (the test mailbox's certificate).
 rcgen = { version = "0.14", optional = true, default-features = false, features = ["crypto", "pem", "ring"] }
 ammonia = "4.1"
+lettre = { version = "0.11", default-features = false, features = ["builder"] }
 
 [features]
 # intelligence/configure-models — the scripted `FakeProvider` of

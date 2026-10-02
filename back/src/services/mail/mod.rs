@@ -31,6 +31,8 @@ pub mod html;
 pub mod imap;
 pub mod net;
 pub mod parts;
+pub mod send;
+pub mod smtp;
 pub mod sync;
 pub mod utf7;
 
@@ -78,11 +80,22 @@ pub enum ErrorCode {
     Gone,
     /// A part too large to be served.
     TooLarge,
+    /// capture/send-mails — the sending server refused a recipient.
+    RecipientRefused,
+    /// The sending server refused the message.
+    MessageRefused,
+    /// The connection dropped after the message was handed over: it may
+    /// have left. Never sent again on its own.
+    OutcomeUnknown,
+    /// The daily cap of sends is reached.
+    TooManySends,
+    /// No sending server is set for this mailbox.
+    SendNotConfigured,
     Other,
 }
 
 impl ErrorCode {
-    pub const ALL: [ErrorCode; 11] = [
+    pub const ALL: [ErrorCode; 16] = [
         Self::AuthFailed,
         Self::Unreachable,
         Self::Timeout,
@@ -93,6 +106,11 @@ impl ErrorCode {
         Self::InvalidAddress,
         Self::Gone,
         Self::TooLarge,
+        Self::RecipientRefused,
+        Self::MessageRefused,
+        Self::OutcomeUnknown,
+        Self::TooManySends,
+        Self::SendNotConfigured,
         Self::Other,
     ];
 
@@ -108,6 +126,11 @@ impl ErrorCode {
             Self::InvalidAddress => "invalid_address",
             Self::Gone => "gone",
             Self::TooLarge => "too_large",
+            Self::RecipientRefused => "recipient_refused",
+            Self::MessageRefused => "message_refused",
+            Self::OutcomeUnknown => "outcome_unknown",
+            Self::TooManySends => "too_many_sends",
+            Self::SendNotConfigured => "send_not_configured",
             Self::Other => "other",
         }
     }
@@ -135,6 +158,11 @@ impl ErrorCode {
             Self::InvalidAddress => "MAILBOX_INVALID_ADDRESS",
             Self::Gone => "MAILBOX_GONE",
             Self::TooLarge => "MAILBOX_TOO_LARGE",
+            Self::RecipientRefused => "MAILBOX_RECIPIENT_REFUSED",
+            Self::MessageRefused => "MAILBOX_MESSAGE_REFUSED",
+            Self::OutcomeUnknown => "MAILBOX_OUTCOME_UNKNOWN",
+            Self::TooManySends => "MAILBOX_TOO_MANY_SENDS",
+            Self::SendNotConfigured => "MAILBOX_SEND_NOT_CONFIGURED",
             Self::Other => "MAILBOX_OTHER",
         }
     }
@@ -154,6 +182,11 @@ impl ErrorCode {
             Self::InvalidAddress => "This address or server is not valid",
             Self::Gone => "This mail is no longer in the mailbox",
             Self::TooLarge => "This part is too large to open here",
+            Self::RecipientRefused => "The mail server refused a recipient",
+            Self::MessageRefused => "The mail server refused the message",
+            Self::OutcomeUnknown => "The connection dropped while sending: the mail may have left",
+            Self::TooManySends => "Too many mails sent today",
+            Self::SendNotConfigured => "No sending server is set for this mailbox",
             Self::Other => "The mailbox could not be used",
         }
     }
@@ -186,6 +219,9 @@ pub struct MailConfig {
     /// Under the configured HMAC key only; `None`: no mailbox can be
     /// added.
     pub sealing: Option<SealingKey>,
+    /// capture/send-mails — a sending password that is not the reading
+    /// one, under its own purpose.
+    pub smtp_sealing: Option<SealingKey>,
     /// Wakes the scheduler (a mailbox was just added).
     pub wake: Arc<Notify>,
 }
@@ -212,6 +248,7 @@ impl MailConfig {
             pass_budget: Duration::from_secs(4 * 60),
             manual_budget: Duration::from_secs(25),
             sealing: hmac_key.map(|k| SealingKey::derive(k, SealPurpose::MailboxPassword)),
+            smtp_sealing: hmac_key.map(|k| SealingKey::derive(k, SealPurpose::MailboxSmtpPassword)),
             wake: Arc::new(Notify::new()),
         }
     }
@@ -287,6 +324,19 @@ pub struct Mailbox {
     pub last_synced_at: Option<DateTime<Utc>>,
     pub last_error: Option<ErrorCode>,
     pub created_at: DateTime<Utc>,
+    /// capture/send-mails — where this mailbox sends (`None`: not set,
+    /// sending refused until it is).
+    pub smtp: Option<SmtpSettings>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SmtpSettings {
+    pub host: String,
+    pub port: i32,
+    /// `tls` or `starttls`.
+    pub security: String,
+    /// Sending uses its own password, not the reading one.
+    pub own_password: bool,
 }
 
 impl From<MailboxRow> for Mailbox {
@@ -302,6 +352,15 @@ impl From<MailboxRow> for Mailbox {
             last_synced_at: r.last_synced_at,
             last_error: r.last_error.as_deref().map(ErrorCode::from_wire),
             created_at: r.created_at,
+            smtp: match (r.smtp_host, r.smtp_port, r.smtp_security) {
+                (Some(host), Some(port), Some(security)) => Some(SmtpSettings {
+                    host,
+                    port,
+                    security,
+                    own_password: r.smtp_own_password,
+                }),
+                _ => None,
+            },
         }
     }
 }
@@ -627,6 +686,14 @@ pub async fn create(
     )
     .await?
     .ok_or_else(already)?;
+    // capture/send-mails — a known provider: sending is set at once.
+    let row = match guess::smtp_for(&c.host) {
+        Some((host, port, security)) => {
+            db::set_smtp(pool, user_id, id, host, i32::from(port), security, None).await?;
+            db::get_for_user(pool, user_id, id).await?.unwrap_or(row)
+        }
+        None => row,
+    };
     cfg.wake.notify_one();
     Ok(row.into())
 }

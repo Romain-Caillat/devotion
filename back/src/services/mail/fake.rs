@@ -853,3 +853,353 @@ pub fn message_with_attachment(
     )
     .into_bytes()
 }
+
+// ------------------------------------------------ capture/send-mails
+
+/// How the fake sending server opens: TLS from the first byte (Gmail,
+/// 465) or in clear then STARTTLS (iCloud, 587).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SmtpMode {
+    Tls,
+    StartTls,
+}
+
+/// Misbehaviours a test can ask for.
+#[derive(Clone, Debug, Default)]
+pub struct SmtpQuirks {
+    /// STARTTLS mode: never offer STARTTLS.
+    pub no_starttls: bool,
+    /// STARTTLS mode: push a plaintext reply right after "220 go ahead",
+    /// as a man in the middle would.
+    pub inject_after_starttls: bool,
+    /// Refuse this recipient (550).
+    pub refuse_recipient: Option<String>,
+    /// Close the connection after the message, without answering.
+    pub drop_after_data: bool,
+}
+
+/// One message the fake accepted: envelope and DATA, unstuffed.
+#[derive(Clone, Debug)]
+pub struct SentMessage {
+    pub from: String,
+    pub to: Vec<String>,
+    pub data: Vec<u8>,
+}
+
+type OnSent = Arc<dyn Fn(&SentMessage) + Send + Sync>;
+
+struct SmtpState {
+    username: String,
+    password: String,
+    mode: SmtpMode,
+    quirks: SmtpQuirks,
+    /// Every command line, AUTH payloads redacted.
+    commands: Vec<String>,
+    sent: Vec<SentMessage>,
+    on_sent: Option<OnSent>,
+}
+
+/// A fake SMTP submission server in memory, over real TLS, for the tests
+/// and the development example.
+#[derive(Clone)]
+pub struct FakeSmtp {
+    state: Arc<Mutex<SmtpState>>,
+    addr: SocketAddr,
+    ca: CertificateDer<'static>,
+}
+
+impl FakeSmtp {
+    pub async fn start(mode: SmtpMode, username: &str, password: &str) -> std::io::Result<Self> {
+        Self::start_with(
+            "127.0.0.1:0".parse().expect("address"),
+            mode,
+            username,
+            password,
+            &Identity::generate(),
+        )
+        .await
+    }
+
+    pub async fn start_with(
+        addr: SocketAddr,
+        mode: SmtpMode,
+        username: &str,
+        password: &str,
+        identity: &Identity,
+    ) -> std::io::Result<Self> {
+        let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .map_err(std::io::Error::other)?
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![identity.cert_der.clone()],
+            identity.key_der.clone_key(),
+        )
+        .map_err(std::io::Error::other)?;
+        let acceptor = TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind(addr).await?;
+        let addr = listener.local_addr()?;
+        let state = Arc::new(Mutex::new(SmtpState {
+            username: username.to_string(),
+            password: password.to_string(),
+            mode,
+            quirks: SmtpQuirks::default(),
+            commands: Vec::new(),
+            sent: Vec::new(),
+            on_sent: None,
+        }));
+        let shared = state.clone();
+        tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let (state, acceptor) = (shared.clone(), acceptor.clone());
+                tokio::spawn(async move {
+                    let _ = smtp_connection(tcp, acceptor, state).await;
+                });
+            }
+        });
+        Ok(Self {
+            state,
+            addr,
+            ca: identity.ca_der.clone(),
+        })
+    }
+
+    pub fn port(&self) -> u16 {
+        self.addr.port()
+    }
+
+    pub fn ca_der(&self) -> CertificateDer<'static> {
+        self.ca.clone()
+    }
+
+    pub fn set_quirks(&self, quirks: SmtpQuirks) {
+        self.state.lock().expect("fake smtp").quirks = quirks;
+    }
+
+    pub fn set_password(&self, password: &str) {
+        self.state.lock().expect("fake smtp").password = password.to_string();
+    }
+
+    /// Called with each accepted message (the example files it in the
+    /// fake mailbox's Sent folder, as Gmail does).
+    pub fn on_sent(&self, f: impl Fn(&SentMessage) + Send + Sync + 'static) {
+        self.state.lock().expect("fake smtp").on_sent = Some(Arc::new(f));
+    }
+
+    pub fn sent(&self) -> Vec<SentMessage> {
+        self.state.lock().expect("fake smtp").sent.clone()
+    }
+
+    pub fn commands(&self) -> Vec<String> {
+        self.state.lock().expect("fake smtp").commands.clone()
+    }
+}
+
+enum SmtpNext {
+    Done,
+    Upgrade,
+}
+
+async fn smtp_connection(
+    tcp: tokio::net::TcpStream,
+    acceptor: TlsAcceptor,
+    state: Arc<Mutex<SmtpState>>,
+) -> std::io::Result<()> {
+    let mode = state.lock().expect("fake smtp").mode;
+    match mode {
+        SmtpMode::Tls => {
+            let tls = acceptor.accept(tcp).await?;
+            let mut io = BufReader::new(tls);
+            io.get_mut()
+                .write_all(b"220 fake.devotion.test ESMTP\r\n")
+                .await?;
+            io.get_mut().flush().await?;
+            smtp_session(&mut io, &state, true).await.map(|_| ())
+        }
+        SmtpMode::StartTls => {
+            let mut io = BufReader::new(tcp);
+            io.get_mut()
+                .write_all(b"220 fake.devotion.test ESMTP\r\n")
+                .await?;
+            io.get_mut().flush().await?;
+            if let SmtpNext::Upgrade = smtp_session(&mut io, &state, false).await? {
+                let tls = acceptor.accept(io.into_inner()).await?;
+                let mut io = BufReader::new(tls);
+                smtp_session(&mut io, &state, true).await?;
+            }
+            Ok(())
+        }
+    }
+}
+
+async fn smtp_session<S>(
+    io: &mut BufReader<S>,
+    state: &Arc<Mutex<SmtpState>>,
+    secure: bool,
+) -> std::io::Result<SmtpNext>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let mut authed = false;
+    let mut from = String::new();
+    let mut to: Vec<String> = Vec::new();
+    loop {
+        let mut line = String::new();
+        if io.read_line(&mut line).await? == 0 {
+            return Ok(SmtpNext::Done);
+        }
+        let line = line.trim_end_matches(['\r', '\n']).to_string();
+        let upper = line.to_ascii_uppercase();
+        let logged = if upper.starts_with("AUTH ") {
+            format!(
+                "{} <redacted>",
+                line.split_whitespace()
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        } else {
+            line.clone()
+        };
+        let quirks = {
+            let mut s = state.lock().expect("fake smtp");
+            s.commands.push(logged);
+            s.quirks.clone()
+        };
+        let mode = state.lock().expect("fake smtp").mode;
+        let reply: Vec<u8> = if upper.starts_with("EHLO") || upper.starts_with("HELO") {
+            let mut r = String::from("250-fake.devotion.test\r\n250-8BITMIME\r\n");
+            if secure {
+                r.push_str("250 AUTH PLAIN LOGIN\r\n");
+            } else if mode == SmtpMode::StartTls && !quirks.no_starttls {
+                r.push_str("250 STARTTLS\r\n");
+            } else {
+                r.push_str("250 SIZE 35882577\r\n");
+            }
+            r.into_bytes()
+        } else if upper == "STARTTLS"
+            && !secure
+            && mode == SmtpMode::StartTls
+            && !quirks.no_starttls
+        {
+            let mut r = b"220 go ahead\r\n".to_vec();
+            if quirks.inject_after_starttls {
+                r.extend_from_slice(b"250 injected in clear\r\n");
+            }
+            io.get_mut().write_all(&r).await?;
+            io.get_mut().flush().await?;
+            return Ok(SmtpNext::Upgrade);
+        } else if let Some(token) = upper.strip_prefix("AUTH PLAIN ").map(|_| &line[11..]) {
+            let decoded = b64.decode(token.trim()).unwrap_or_default();
+            let parts: Vec<&[u8]> = decoded.split(|b| *b == 0).collect();
+            let s = state.lock().expect("fake smtp");
+            authed = secure
+                && parts.len() == 3
+                && parts[1] == s.username.as_bytes()
+                && parts[2] == s.password.as_bytes();
+            if authed {
+                b"235 ok\r\n".to_vec()
+            } else {
+                b"535 bad credentials\r\n".to_vec()
+            }
+        } else if upper == "AUTH LOGIN" {
+            io.get_mut().write_all(b"334 VXNlcm5hbWU6\r\n").await?;
+            io.get_mut().flush().await?;
+            let mut user = String::new();
+            io.read_line(&mut user).await?;
+            io.get_mut().write_all(b"334 UGFzc3dvcmQ6\r\n").await?;
+            io.get_mut().flush().await?;
+            let mut pass = String::new();
+            io.read_line(&mut pass).await?;
+            state
+                .lock()
+                .expect("fake smtp")
+                .commands
+                .push("<redacted>".into());
+            let s = state.lock().expect("fake smtp");
+            authed = secure
+                && b64.decode(user.trim()).unwrap_or_default() == s.username.as_bytes()
+                && b64.decode(pass.trim()).unwrap_or_default() == s.password.as_bytes();
+            if authed {
+                b"235 ok\r\n".to_vec()
+            } else {
+                b"535 bad credentials\r\n".to_vec()
+            }
+        } else if let Some(rest) = upper.strip_prefix("MAIL FROM:") {
+            if !authed {
+                b"530 authentication required\r\n".to_vec()
+            } else {
+                from = line[10..]
+                    .trim()
+                    .trim_start_matches('<')
+                    .trim_end_matches('>')
+                    .to_string();
+                let _ = rest;
+                to.clear();
+                b"250 ok\r\n".to_vec()
+            }
+        } else if upper.starts_with("RCPT TO:") {
+            let rcpt = line[8..]
+                .trim()
+                .trim_start_matches('<')
+                .trim_end_matches('>')
+                .to_string();
+            if quirks.refuse_recipient.as_deref() == Some(rcpt.as_str()) {
+                b"550 no such user\r\n".to_vec()
+            } else {
+                to.push(rcpt);
+                b"250 ok\r\n".to_vec()
+            }
+        } else if upper == "DATA" {
+            io.get_mut().write_all(b"354 go\r\n").await?;
+            io.get_mut().flush().await?;
+            let mut data = Vec::new();
+            loop {
+                let mut l = Vec::new();
+                if io.read_until(b'\n', &mut l).await? == 0 {
+                    return Ok(SmtpNext::Done);
+                }
+                if l == b".\r\n" {
+                    break;
+                }
+                let l = if l.starts_with(b"..") {
+                    l[1..].to_vec()
+                } else {
+                    l
+                };
+                data.extend_from_slice(&l);
+            }
+            if quirks.drop_after_data {
+                return Ok(SmtpNext::Done);
+            }
+            let message = SentMessage {
+                from: from.clone(),
+                to: to.clone(),
+                data,
+            };
+            let hook = {
+                let mut s = state.lock().expect("fake smtp");
+                s.sent.push(message.clone());
+                s.on_sent.clone()
+            };
+            if let Some(hook) = hook {
+                hook(&message);
+            }
+            b"250 queued\r\n".to_vec()
+        } else if upper == "QUIT" {
+            io.get_mut().write_all(b"221 bye\r\n").await?;
+            io.get_mut().flush().await?;
+            return Ok(SmtpNext::Done);
+        } else if upper == "RSET" || upper == "NOOP" {
+            b"250 ok\r\n".to_vec()
+        } else {
+            b"500 unknown command\r\n".to_vec()
+        };
+        io.get_mut().write_all(&reply).await?;
+        io.get_mut().flush().await?;
+    }
+}

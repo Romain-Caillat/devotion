@@ -177,6 +177,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::warn!("DEVOTION_TOKEN_HMAC_KEY is not set: no mailbox can be connected");
     }
     services::mail::spawn_scheduler(pool.clone(), mail_config.clone());
+    // capture/send-mails — drafts whose ten seconds are over leave.
+    services::mail::send::spawn_outbox(pool.clone(), mail_config.clone());
 
     // Spawn PostgreSQL LISTEN background task and get the broadcast sender
     let event_sender = events::spawn_block_change_listener(pool.clone());
@@ -912,6 +914,45 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/mails/{id}/attachments/{index}",
             get(api::rest::mailboxes::attachment),
+        )
+        // capture/send-mails — owner only, trusted devices only.
+        .route(
+            "/api/mail-drafts",
+            post(api::rest::mailboxes::create_draft)
+                .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024)),
+        )
+        .route(
+            "/api/mail-drafts/{id}",
+            get(api::rest::mailboxes::get_draft)
+                .put(api::rest::mailboxes::update_draft)
+                .delete(api::rest::mailboxes::delete_draft)
+                .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024)),
+        )
+        .route(
+            "/api/mail-drafts/{id}/files",
+            post(api::rest::mailboxes::add_draft_file)
+                .layer(axum::extract::DefaultBodyLimit::max(26 * 1024 * 1024)),
+        )
+        .route(
+            "/api/mail-drafts/{id}/files/{file_id}",
+            axum::routing::delete(api::rest::mailboxes::remove_draft_file),
+        )
+        .route(
+            "/api/mail-drafts/{id}/send",
+            post(api::rest::mailboxes::send_draft),
+        )
+        .route(
+            "/api/mail-drafts/{id}/cancel",
+            post(api::rest::mailboxes::cancel_send),
+        )
+        .route(
+            "/api/mail-recipients",
+            get(api::rest::mailboxes::known_people),
+        )
+        .route(
+            "/api/mailboxes/{id}/smtp",
+            axum::routing::put(api::rest::mailboxes::set_smtp)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
         )
         .route(
             "/api/mails/{id}/sender-images",

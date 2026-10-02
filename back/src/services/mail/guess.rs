@@ -55,6 +55,19 @@ const PROVIDERS: &[Provider] = &[
     },
 ];
 
+/// capture/send-mails — where a known provider's mailboxes send, from
+/// their IMAP server: host, port and `tls` (from the first byte) or
+/// `starttls` (iCloud accepts only 587 with STARTTLS).
+pub(crate) fn smtp_for(imap_host: &str) -> Option<(&'static str, u16, &'static str)> {
+    match imap_host {
+        "imap.gmail.com" => Some(("smtp.gmail.com", 465, "tls")),
+        "imap.mail.me.com" => Some(("smtp.mail.me.com", 587, "starttls")),
+        "imap.fastmail.com" => Some(("smtp.fastmail.com", 465, "tls")),
+        "imap.mail.ovh.net" | "ssl0.ovh.net" => Some(("ssl0.ovh.net", 465, "tls")),
+        _ => None,
+    }
+}
+
 /// Domains whose mailboxes are not connected: no guess, no MX lookup.
 const NOT_GUESSED: &[&str] = &["free.fr", "freesbee.fr", "libertysurf.fr", "aliceadsl.fr"];
 

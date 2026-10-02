@@ -32,6 +32,9 @@ const VERSION: &str = "v1";
 pub enum SealPurpose {
     LlmProviderKey,
     MailboxPassword,
+    /// capture/send-mails — a mailbox's sending password, when it is not
+    /// the reading one.
+    MailboxSmtpPassword,
 }
 
 impl SealPurpose {
@@ -39,6 +42,7 @@ impl SealPurpose {
         match self {
             Self::LlmProviderKey => b"devotion/llm-provider-key/v1",
             Self::MailboxPassword => b"devotion/mailbox-password/v1",
+            Self::MailboxSmtpPassword => b"devotion/mailbox-smtp-password/v1",
         }
     }
 }
