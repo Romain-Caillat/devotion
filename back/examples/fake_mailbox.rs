@@ -33,14 +33,23 @@ fn ago(days: i64, hours: i64) -> chrono::DateTime<Utc> {
     Utc::now() - chrono::Duration::days(days) - chrono::Duration::hours(hours)
 }
 
+/// Built like a real newsletter: a style sheet in the body, preview text
+/// padded with invisible characters, layout tables with spacer cells.
 fn html_newsletter(at: chrono::DateTime<Utc>) -> Vec<u8> {
+    let padding = "&zwnj;&nbsp;".repeat(60);
     format!(
         "From: La Gazette <news@gazette.example>\r\nTo: {USERNAME}\r\n\
          Subject: Les nouvelles de la semaine\r\nDate: {}\r\nMIME-Version: 1.0\r\n\
          Content-Type: text/html; charset=utf-8\r\n\r\n\
          <html><head><style>h1{{color:#c00}}</style></head><body>\
-         <h1>Cette semaine</h1><p>Le march&eacute; de No&euml;l ouvre <b>samedi</b>.</p>\
-         <p>Lire la suite sur le site.</p>\
+         <style type=\"text/css\">@media only screen and (max-width:600px){{.col{{width:100%!important}}}}</style>\
+         <div style=\"display:none;max-height:0;overflow:hidden\">Le march&eacute; de No&euml;l, \
+         la f&ecirc;te du quartier {padding}</div>\
+         <table width=\"600\" class=\"col\"><tr><td height=\"20\">&nbsp;</td></tr>\
+         <tr><td><h1>Cette semaine</h1><p>Le march&eacute; de No&euml;l ouvre <b>samedi</b>.</p></td></tr>\
+         <tr><td height=\"20\">&nbsp;</td></tr><tr><td>&nbsp;</td></tr>\
+         <tr><td><p>Lire la suite sur le site.<br class=\"hide\">\
+         <a href=\"https://gazette.example/desinscription\">Se d&eacute;sinscrire</a></p></td></tr></table>\
          <img src=\"https://tracker.gazette.example/open.gif?id=42\" width=\"1\" height=\"1\">\
          </body></html>\r\n",
         at.to_rfc2822()

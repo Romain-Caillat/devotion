@@ -182,6 +182,7 @@ check "Mail: text, cc, attachments, text_truncated" '.data | (.text | contains("
 NEWS=$(echo "$INBOX" | jq -r '.data.items[] | select(.subject == "Les nouvelles de la semaine") | .id')
 r=$(call "$A" GET "/mails/$NEWS")
 check "HTML newsletter read as plain text, no tracker" '.data.text | (contains("Cette semaine") and (contains("<") | not) and (contains("tracker") | not))' "$(js "$r")"
+check "newsletter: no CSS, no invisible padding, no blank run" '.data | (.text | (contains("@media") | not) and (contains("‌") | not) and (contains("\n\n\n") | not)) and (.snippet // "" | startswith("Le marché de Noël"))' "$(js "$r")"
 LATIN=$(echo "$INBOX" | jq -r '.data.items[] | select(.subject | startswith("Ça marche")) | .id')
 r=$(call "$A" GET "/mails/$LATIN")
 check "ISO-8859-1 mail decoded" '.data.text | contains("gâteau")' "$(js "$r")"
