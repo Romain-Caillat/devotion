@@ -496,6 +496,9 @@ pub(crate) struct MailFilter {
     /// Breaks a tie at the page boundary: with it, the next page keeps
     /// rows with the same `sort_at` but a smaller id (newest-first order).
     pub before_id: Option<Uuid>,
+    /// capture/search-mails — every word must appear (case and accents
+    /// aside); LIKE wildcards in them are taken literally.
+    pub words: Vec<String>,
     pub limit: i64,
 }
 
@@ -505,26 +508,42 @@ pub(crate) async fn list_mails(
     user_id: Uuid,
     f: &MailFilter,
 ) -> Result<Vec<MailRow>, AppError> {
-    sqlx::query_as::<_, MailRow>(&format!(
+    // One clause per word, each its own parameter, so the trigram index
+    // serves every one of them.
+    let words: String = (0..f.words.len())
+        .map(|i| {
+            format!(
+                " AND x.search_text LIKE '%' || devotion_fold(${}) || '%' ESCAPE '\\'",
+                i + 7
+            )
+        })
+        .collect();
+    let sql = format!(
         "SELECT {SUMMARY_COLUMNS} FROM mails x
          JOIN mailboxes m ON m.id = x.mailbox_id
          WHERE m.user_id = $1
            AND ($2::uuid IS NULL OR x.mailbox_id = $2)
            AND ($3::text IS NULL OR x.folder = $3)
            AND ($4::timestamptz IS NULL OR x.sort_at < $4
-                OR ($5::uuid IS NOT NULL AND x.sort_at = $4 AND x.id < $5))
+                OR ($5::uuid IS NOT NULL AND x.sort_at = $4 AND x.id < $5)){words}
          ORDER BY x.sort_at DESC, x.id DESC
          LIMIT $6"
-    ))
-    .bind(user_id)
-    .bind(f.mailbox_id)
-    .bind(f.folder)
-    .bind(f.before)
-    .bind(f.before_id)
-    .bind(f.limit)
-    .fetch_all(pool)
-    .await
-    .map_err(db_err("list mails"))
+    );
+    let mut query = sqlx::query_as::<_, MailRow>(&sql)
+        .bind(user_id)
+        .bind(f.mailbox_id)
+        .bind(f.folder)
+        .bind(f.before)
+        .bind(f.before_id)
+        .bind(f.limit);
+    for word in &f.words {
+        let escaped = word
+            .replace('\\', r"\\")
+            .replace('%', r"\%")
+            .replace('_', r"\_");
+        query = query.bind(escaped);
+    }
+    query.fetch_all(pool).await.map_err(db_err("list mails"))
 }
 
 /// Where a mail comes from, to read its parts from the mailbox: the

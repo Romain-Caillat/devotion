@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { ArrowLeft, Download, ExternalLink, ImageOff, Mail as MailIcon, Paperclip } from 'lucide-react'
+import { ArrowLeft, Download, ExternalLink, ImageOff, Mail as MailIcon, Paperclip, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useIsMobile } from '@/hooks/use-is-mobile'
@@ -57,6 +57,15 @@ export function MailView() {
   const [page, setPage] = useState<Page | null>(null)
   const [listFailed, setListFailed] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
+  // capture/search-mails — what is typed, and what is searched (a pause
+  // after the last key).
+  const [typed, setTyped] = useState('')
+  const [query, setQuery] = useState('')
+  const searchId = useId()
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(typed.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [typed])
   // Bumped whenever the question changes (folder, mailbox): an answer to
   // an older question is dropped.
   const generation = useRef(0)
@@ -81,21 +90,21 @@ export function MailView() {
     const current = ++generation.current
     setPage(null)
     setListFailed(false)
-    listMails({ mailboxId, folder })
+    listMails({ mailboxId, folder, ...(query ? { q: query } : {}) })
       .then((p) => {
         if (generation.current === current) setPage({ items: p.items, next: p.next_before })
       })
       .catch(() => {
         if (generation.current === current) setListFailed(true)
       })
-  }, [hasMailboxes, mailboxId, folder])
+  }, [hasMailboxes, mailboxId, folder, query])
 
   const loadMore = async () => {
     if (!page?.next || loadingMore) return
     const current = generation.current
     setLoadingMore(true)
     try {
-      const next = await listMails({ mailboxId, folder, before: page.next })
+      const next = await listMails({ mailboxId, folder, before: page.next, ...(query ? { q: query } : {}) })
       if (generation.current !== current) return
       setPage((prev) => {
         if (!prev) return prev
@@ -173,6 +182,24 @@ export function MailView() {
     <div className="flex min-h-0 flex-col">
       <div className="flex flex-col gap-3 border-b border-border px-4 pb-3 pt-6 md:pt-8">
         {title}
+        <div className="relative">
+          <label htmlFor={searchId} className="sr-only">
+            {t('view.search')}
+          </label>
+          <Search
+            size={14}
+            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <input
+            id={searchId}
+            type="search"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            placeholder={t('view.searchPlaceholder')}
+            className="w-full rounded-md border border-input bg-background py-1.5 pl-8 pr-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring pointer-coarse:min-h-11"
+          />
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <Tabs value={folder} onValueChange={(v) => setFolder(v as MailFolder)}>
             <TabsList aria-label={t('view.folders')}>
@@ -214,7 +241,9 @@ export function MailView() {
             {t('view.loading')}
           </p>
         ) : page.items.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-muted-foreground">{t('view.emptyFolder')}</p>
+          <p className="px-4 py-6 text-sm text-muted-foreground">
+            {query ? t('view.noMatch', { query }) : t('view.emptyFolder')}
+          </p>
         ) : (
           <>
             <ul aria-label={t('view.listLabel')} className="divide-y divide-border">

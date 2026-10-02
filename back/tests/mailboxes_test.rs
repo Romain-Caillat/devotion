@@ -1155,6 +1155,87 @@ async fn a_mail_shows_its_layout_logo_attachment_and_remote_image_on_request() {
     assert_eq!(fake.writes(), Vec::<String>::new());
 }
 
+/// capture/search-mails — every word must appear, in the subject, the
+/// people or the text, case and accents aside; the owner's mails only.
+#[tokio::test]
+async fn mails_are_found_by_any_word_without_case_or_accents() {
+    capture_logs();
+    let Some(pool) = connect_pool("mailboxes_test").await else {
+        return;
+    };
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let h = Harness {
+        cfg: config(&fake, true, true),
+        pool,
+    };
+    let owner = seed_user(&h.pool).await;
+    let other = seed_user(&h.pool).await;
+    for (from, subject, text) in [
+        (
+            "EDF <facture@edf.example>",
+            "Votre facture d'Électricité",
+            "Montant : 84,20 EUR.",
+        ),
+        (
+            "Cabinet Martin <rdv@dentiste.example>",
+            "Rendez-vous",
+            "Mardi 13 octobre à 10 h.",
+        ),
+        (
+            "Paul <paul@example.org>",
+            "Remise 100%",
+            "Une réduction de 100% sur_tout.",
+        ),
+    ] {
+        fake.deliver(
+            "INBOX",
+            fake::message(from, USERNAME, subject, days_ago(2), text),
+            days_ago(2),
+        );
+    }
+    let id = add_mailbox(&h, owner, &fake).await;
+    assert_eq!(sync(&h, owner, &id).await["message_count"], 3);
+
+    let search = |user: Uuid, q: &str| {
+        let uri = format!(
+            "/api/mails?folder=inbox&q={}",
+            url::form_urlencoded::byte_serialize(q.as_bytes()).collect::<String>()
+        );
+        let h = &h;
+        async move {
+            let (status, body) = h.call(user, Method::GET, &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            body["data"]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| m["subject"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(
+        search(owner, "electricite").await,
+        vec!["Votre facture d'Électricité"]
+    );
+    assert_eq!(
+        search(owner, "FACTURE edf").await,
+        vec!["Votre facture d'Électricité"]
+    );
+    assert_eq!(search(owner, "martin octobre").await, vec!["Rendez-vous"]);
+    assert_eq!(search(owner, "dentiste.example").await, vec!["Rendez-vous"]);
+    assert!(
+        search(owner, "facture octobre").await.is_empty(),
+        "every word must appear"
+    );
+    // Wildcards are literal.
+    assert_eq!(search(owner, "100%").await, vec!["Remise 100%"]);
+    assert_eq!(search(owner, "sur_tout").await, vec!["Remise 100%"]);
+    assert!(search(owner, "%").await.len() == 1);
+    assert!(search(owner, "s_r").await.is_empty());
+    assert_eq!(search(owner, "  ").await.len(), 3, "no word: everything");
+    assert!(search(other, "facture").await.is_empty());
+}
+
 #[tokio::test]
 async fn private_addresses_and_untrusted_certificates_are_refused() {
     capture_logs();

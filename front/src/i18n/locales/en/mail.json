@@ -101,7 +101,10 @@
     "unknownSender": "Unknown sender",
     "toList": "To: {{names}}",
     "hasAttachments": "Has attachments",
-    "pick": "Pick a mail to read it."
+    "pick": "Pick a mail to read it.",
+    "search": "Search mail",
+    "searchPlaceholder": "Search: subject, sender, text…",
+    "noMatch": "No mail matches “{{query}}”."
   },
   "empty": {
     "title": "No mailbox connected",

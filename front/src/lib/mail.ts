@@ -182,6 +182,9 @@ export interface MailQuery {
   folder: MailFolder
   before?: string
   limit?: number
+  /** capture/search-mails — words that must all appear (subject, people,
+   *  text), case and accents aside. */
+  q?: string
 }
 
 /** Newest first. */
@@ -190,6 +193,7 @@ export function listMails(query: MailQuery): Promise<MailPage> {
   if (query.mailboxId) qs.set('mailbox_id', query.mailboxId)
   qs.set('folder', query.folder)
   if (query.before) qs.set('before', query.before)
+  if (query.q?.trim()) qs.set('q', query.q.trim())
   qs.set('limit', String(Math.min(query.limit ?? 50, MAIL_PAGE_LIMIT)))
   return apiRequest<MailPage>(`/mails?${qs.toString()}`)
 }

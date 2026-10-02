@@ -163,13 +163,15 @@ pub struct MailsParams {
     pub folder: Option<String>,
     pub before: Option<String>,
     pub limit: Option<String>,
+    /// capture/search-mails — words that must all appear.
+    pub q: Option<String>,
 }
 
 fn given(v: Option<String>) -> Option<String> {
     v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-/// `GET /api/mails?mailbox_id=&folder=&before=&limit=`
+/// `GET /api/mails?mailbox_id=&folder=&before=&limit=&q=`
 pub async fn list_mails(
     State(pool): State<PgPool>,
     access: Access,
@@ -193,6 +195,7 @@ pub async fn list_mails(
             folder: given(p.folder),
             before: given(p.before),
             limit,
+            q: given(p.q),
         },
     )
     .await?;

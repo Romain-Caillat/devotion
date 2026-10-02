@@ -165,6 +165,23 @@ describe('MailView', () => {
     expect(listMails).toHaveBeenLastCalledWith({ mailboxId: 'mb1', folder: 'sent' })
   })
 
+  it('searches the mails by words, after a pause in typing', async () => {
+    vi.mocked(listMailboxes).mockResolvedValue([BOX])
+    vi.mocked(listMails).mockImplementation(async ({ q }) =>
+      q ? { items: [], next_before: null } : { items: [summary('m1')], next_before: null },
+    )
+    renderView()
+
+    const field = await screen.findByLabelText('Search mail')
+    fireEvent.change(field, { target: { value: '  facture edf ' } })
+    await waitFor(() =>
+      expect(listMails).toHaveBeenLastCalledWith({ mailboxId: 'mb1', folder: 'inbox', q: 'facture edf' }),
+    )
+    expect(await screen.findByText('No mail matches “facture edf”.')).toBeInTheDocument()
+    fireEvent.change(field, { target: { value: '' } })
+    expect(await screen.findByRole('button', { name: /Subject m1/ })).toBeInTheDocument()
+  })
+
   it('filters by mailbox when there are several', async () => {
     vi.mocked(listMailboxes).mockResolvedValue([BOX, { ...BOX, id: 'mb2', address: 'me@icloud.com' }])
     vi.mocked(listMails).mockResolvedValue({ items: [summary('m1')], next_before: null })

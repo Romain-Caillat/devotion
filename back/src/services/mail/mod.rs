@@ -677,6 +677,26 @@ pub struct MailQuery {
     pub folder: Option<String>,
     pub before: Option<String>,
     pub limit: Option<i64>,
+    /// capture/search-mails — words that must all appear.
+    pub q: Option<String>,
+}
+
+/// Words searched at most, and characters kept per word.
+const MAX_SEARCH_WORDS: usize = 8;
+const MAX_SEARCH_WORD_CHARS: usize = 100;
+
+fn search_words(q: Option<&str>) -> Vec<String> {
+    q.unwrap_or("")
+        .split_whitespace()
+        .take(MAX_SEARCH_WORDS)
+        .map(|w| {
+            w.chars()
+                .filter(|c| *c != '\0')
+                .take(MAX_SEARCH_WORD_CHARS)
+                .collect()
+        })
+        .filter(|w: &String| !w.is_empty())
+        .collect()
 }
 
 /// A paging cursor: the sort instant, and — for a cursor we handed back —
@@ -741,6 +761,7 @@ pub async fn list_mails(pool: &PgPool, user_id: Uuid, q: MailQuery) -> Result<Ma
             folder,
             before,
             before_id,
+            words: search_words(q.q.as_deref()),
             limit: limit + 1,
         },
     )

@@ -102,7 +102,10 @@
     "unknownSender": "Expéditeur inconnu",
     "toList": "À : {{names}}",
     "hasAttachments": "Contient des pièces jointes",
-    "pick": "Choisissez un mail pour le lire."
+    "pick": "Choisissez un mail pour le lire.",
+    "search": "Rechercher dans les mails",
+    "searchPlaceholder": "Rechercher : objet, expéditeur, texte…",
+    "noMatch": "Aucun mail ne correspond à « {{query}} »."
   },
   "empty": {
     "title": "Aucune boîte mail branchée",
