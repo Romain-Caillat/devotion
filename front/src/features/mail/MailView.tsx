@@ -157,7 +157,7 @@ export function MailView() {
   // Phone: the open mail takes the whole screen.
   if (isMobile && openId) {
     return (
-      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto px-4 py-4">
+      <div className="relative flex min-w-0 flex-1 flex-col overflow-y-auto px-4 py-4">
         <MailReader id={openId} onBack={backToList} />
       </div>
     )
@@ -196,7 +196,9 @@ export function MailView() {
           )}
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* `relative`: the rows' screen-reader labels are positioned, and
+          outside a positioned scroll area they stretched the whole page. */}
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
         {listFailed ? (
           <p role="alert" className="px-4 py-6 text-sm text-destructive">
             {t('view.loadFailed')}
@@ -234,7 +236,7 @@ export function MailView() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <div className="flex w-96 shrink-0 flex-col border-r border-border">{list}</div>
-      <div className="min-w-0 flex-1 overflow-y-auto px-8 py-8">
+      <div className="relative min-w-0 flex-1 overflow-y-auto px-8 py-8">
         {openId ? (
           <MailReader id={openId} />
         ) : (
