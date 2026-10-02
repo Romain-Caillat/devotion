@@ -330,9 +330,28 @@ async fn fetch_batch(
             },
             None => None,
         };
+        let html = match content::html_part(&parts) {
+            Some(part) => match session
+                .fetch_part(m.uid, &part.path, content::HTML_PART_MAX)
+                .await
+            {
+                Ok(bytes) => bytes.map(|b| (part, b)),
+                Err(ErrorCode::Protocol) => {
+                    tracing::warn!(
+                        mailbox_id = %id, folder, uid = m.uid,
+                        "mail skipped: its HTML part could not be read"
+                    );
+                    skip_at = Some(m.uid);
+                    break;
+                }
+                Err(e) => return Err(e.into()),
+            },
+            None => None,
+        };
         out.push(content::from_parts(
             &header,
             text.as_ref().map(|(p, b)| (*p, b.as_slice())),
+            html.as_ref().map(|(p, b)| (*p, b.as_slice())),
             &parts,
             m.uid,
             m.internal_date,

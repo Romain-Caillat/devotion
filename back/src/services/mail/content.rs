@@ -16,6 +16,7 @@
 //!   them: one such mail would otherwise block its folder for good) and
 //!   capped in length.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use chrono::{DateTime, TimeZone, Utc};
@@ -24,6 +25,7 @@ use mail_parser::{Address, Message, MessageParser, MimeHeaders, PartType};
 use regex::Regex;
 use serde_json::{Value, json};
 
+use super::html;
 use super::imap::Part;
 use crate::db::mailboxes::NewMail;
 
@@ -32,6 +34,8 @@ pub(crate) const MAX_TEXT_CHARS: usize = 100_000;
 /// Bytes read of the text part of a message too large to fetch whole.
 /// Beyond this the text is cut, and the mail is marked truncated.
 pub(crate) const TEXT_PART_MAX: u32 = 256 * 1024;
+/// Bytes read of the HTML part of a message too large to fetch whole.
+pub(crate) const HTML_PART_MAX: u32 = 512 * 1024;
 const SNIPPET_CHARS: usize = 200;
 const MAX_SUBJECT_CHARS: usize = 998;
 const MAX_NAME_CHARS: usize = 300;
@@ -228,19 +232,45 @@ fn sort_key(
     second + chrono::Duration::microseconds(i64::from(uid % 1_000_000))
 }
 
+/// A part kept by name: an attachment, or an image the HTML embeds. Its
+/// IMAP section and transfer encoding let the server read it from the
+/// mailbox when the person opens it; nothing of its content is stored.
 struct Attachment {
     name: Option<String>,
     size: Option<i64>,
     mime: Option<String>,
+    /// IMAP section path, numbered like `imap::flatten`.
+    part: Vec<u32>,
+    encoding: String,
+    cid: Option<String>,
 }
 
-fn attachments_json(list: &[Attachment]) -> Value {
+/// `inline`: an image the HTML shows in place, not an attachment (no
+/// paperclip, not in the attachments list).
+fn attachments_json(list: &[Attachment], shown_inline: &HashSet<String>) -> Value {
     Value::Array(
         list.iter()
             .take(MAX_ATTACHMENTS)
-            .map(|a| json!({ "name": a.name, "size": a.size, "mime": a.mime }))
+            .map(|a| {
+                let part: Vec<String> = a.part.iter().map(u32::to_string).collect();
+                json!({
+                    "name": a.name,
+                    "size": a.size,
+                    "mime": a.mime,
+                    "part": part.join("."),
+                    "enc": a.encoding,
+                    "cid": a.cid,
+                    "inline": a.cid.as_ref().is_some_and(|c| shown_inline.contains(c)),
+                })
+            })
             .collect(),
     )
+}
+
+/// The HTML part, raw, and whether only its start was read.
+pub(crate) struct RawHtml {
+    pub html: String,
+    pub cut: bool,
 }
 
 fn assemble(
@@ -249,8 +279,14 @@ fn assemble(
     internal: Option<DateTime<Utc>>,
     text: &str,
     cut_before_decode: bool,
+    html: Option<RawHtml>,
     attachments: &[Attachment],
 ) -> NewMail {
+    let (layout, html_cut) = match html {
+        Some(raw) => (html::clean(&raw.html), raw.cut),
+        None => (None, false),
+    };
+    let shown_inline = layout.as_ref().map(|l| l.cids.clone()).unwrap_or_default();
     let from = people(msg.and_then(|m| m.from()));
     let (from_name, from_address) = match from.into_iter().next() {
         Some((name, address)) => (name, Some(address)),
@@ -274,25 +310,71 @@ fn assemble(
         snippet: snippet(&body_text),
         body_text,
         text_truncated,
-        attachments: attachments_json(attachments),
+        html_truncated: layout.is_some() && html_cut,
+        remote_images: Value::Array(
+            layout
+                .as_ref()
+                .map(|l| l.remote.iter().cloned().map(Value::String).collect())
+                .unwrap_or_default(),
+        ),
+        body_html: layout.map(|l| l.html),
+        attachments: attachments_json(attachments, &shown_inline),
     }
+}
+
+/// The IMAP section path of every part of a parsed message, numbered as
+/// `imap::flatten` numbers a BODYSTRUCTURE: a single-part message is 1,
+/// the children of a multipart its number plus `.1`, `.2`…; an attached
+/// message is one leaf.
+fn part_paths(msg: &Message<'_>) -> HashMap<u32, Vec<u32>> {
+    let mut out = HashMap::new();
+    let mut stack: Vec<(u32, Vec<u32>)> = vec![(0, Vec::new())];
+    while let Some((id, prefix)) = stack.pop() {
+        let Some(part) = msg.parts.get(id as usize) else {
+            continue;
+        };
+        match &part.body {
+            PartType::Multipart(children) => {
+                for (i, child) in children.iter().enumerate() {
+                    let mut path = prefix.clone();
+                    path.push(i as u32 + 1);
+                    stack.push((*child, path));
+                }
+            }
+            _ => {
+                out.insert(id, if prefix.is_empty() { vec![1] } else { prefix });
+            }
+        }
+    }
+    out
 }
 
 /// A whole message (small enough to have been fetched at once).
 pub(crate) fn from_full(raw: &[u8], uid: u32, internal: Option<DateTime<Utc>>) -> NewMail {
     let parser = MessageParser::default();
     let Some(msg) = parser.parse(raw) else {
-        return assemble(None, uid, internal, "", false, &[]);
+        return assemble(None, uid, internal, "", false, None, &[]);
     };
     let text = body_text(&msg);
+    let html = msg.html_part(0).and_then(|p| match &p.body {
+        PartType::Html(h) => Some(RawHtml {
+            html: h.to_string(),
+            cut: false,
+        }),
+        _ => None,
+    });
+    let paths = part_paths(&msg);
     let attachments: Vec<Attachment> = msg
-        .attachments()
-        .filter(|p| {
+        .attachments
+        .iter()
+        .filter_map(|id| Some((msg.parts.get(*id as usize)?, paths.get(id)?)))
+        .filter(|(p, _)| {
             p.attachment_name().is_some()
+                || p.content_id().is_some()
                 || p.content_disposition()
                     .is_some_and(|d| d.c_type.eq_ignore_ascii_case("attachment"))
         })
-        .map(|p| Attachment {
+        .map(|(p, path)| Attachment {
             name: clean_opt(p.attachment_name(), MAX_NAME_CHARS),
             size: Some(p.len() as i64),
             mime: p.content_type().map(|ct| {
@@ -305,9 +387,18 @@ pub(crate) fn from_full(raw: &[u8], uid: u32, internal: Option<DateTime<Utc>>) -
                     MAX_NAME_CHARS,
                 )
             }),
+            part: path.clone(),
+            encoding: p
+                .content_transfer_encoding()
+                .map(|e| e.trim().to_ascii_lowercase())
+                .unwrap_or_else(|| "7bit".to_string()),
+            cid: p
+                .content_id()
+                .map(html::normalize_cid)
+                .filter(|c| !c.is_empty()),
         })
         .collect();
-    assemble(Some(&msg), uid, internal, &text, false, &attachments)
+    assemble(Some(&msg), uid, internal, &text, false, html, &attachments)
 }
 
 /// The decoded size of a part from the encoded octets BODYSTRUCTURE
@@ -322,6 +413,13 @@ fn decoded_size(encoding: &str, octets: u32) -> i64 {
     }
 }
 
+/// The HTML part to read from a BODYSTRUCTURE, for the layout.
+pub(crate) fn html_part(parts: &[Part]) -> Option<&Part> {
+    parts
+        .iter()
+        .find(|p| p.mime == "text/html" && !p.attachment && p.name.is_none())
+}
+
 /// The text part to read from a BODYSTRUCTURE: the first plain text
 /// that is not an attachment, else the first such HTML.
 pub(crate) fn text_part(parts: &[Part]) -> Option<&Part> {
@@ -333,11 +431,12 @@ pub(crate) fn text_part(parts: &[Part]) -> Option<&Part> {
     body("text/plain").or_else(|| body("text/html"))
 }
 
-/// A large message: its header, the start of its text part (still
-/// transfer-encoded) and its MIME tree.
+/// A large message: its header, the start of its text part and of its
+/// HTML part (still transfer-encoded) and its MIME tree.
 pub(crate) fn from_parts(
     header: &[u8],
     text: Option<(&Part, &[u8])>,
+    html: Option<(&Part, &[u8])>,
     parts: &[Part],
     uid: u32,
     internal: Option<DateTime<Utc>>,
@@ -350,13 +449,22 @@ pub(crate) fn from_parts(
     // Only the first bytes of a large text part are read, so its text is
     // cut even when, reduced from HTML, it stays under the character cap.
     let cut_before_decode = text.is_some_and(|(part, _)| part.size > TEXT_PART_MAX);
+    let html = html.map(|(part, bytes)| RawHtml {
+        html: decode_html(part, bytes, HTML_PART_MAX),
+        cut: part.size > HTML_PART_MAX,
+    });
     let attachments: Vec<Attachment> = parts
         .iter()
-        .filter(|p| p.attachment || p.name.is_some())
+        .filter(|p| {
+            p.attachment || p.name.is_some() || (p.cid.is_some() && !p.mime.starts_with("text/"))
+        })
         .map(|p| Attachment {
             name: clean_opt(p.name.as_deref(), MAX_NAME_CHARS),
             size: Some(decoded_size(&p.encoding, p.size)),
             mime: Some(clean(&p.mime, MAX_NAME_CHARS)),
+            part: p.path.clone(),
+            encoding: p.encoding.clone(),
+            cid: p.cid.clone(),
         })
         .collect();
     assemble(
@@ -365,14 +473,37 @@ pub(crate) fn from_parts(
         internal,
         &decoded,
         cut_before_decode,
+        html,
         &attachments,
     )
+}
+
+/// The start of a large HTML part, decoded to a string (no reduction).
+fn decode_html(part: &Part, bytes: &[u8], read_max: u32) -> String {
+    let entity = part_entity(part, bytes, read_max);
+    MessageParser::default()
+        .parse(&entity)
+        .and_then(|m| match m.html_part(0).map(|p| &p.body) {
+            Some(PartType::Html(h)) => Some(h.to_string()),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 /// Decode one part's bytes by wrapping them in a minimal MIME entity,
 /// so mail-parser applies its transfer and charset decoders (and its
 /// HTML-to-text reduction).
 fn decode_part(part: &Part, bytes: &[u8]) -> String {
+    let entity = part_entity(part, bytes, TEXT_PART_MAX);
+    MessageParser::default()
+        .parse(&entity)
+        .map(|m| body_text(&m))
+        .unwrap_or_default()
+}
+
+/// A minimal MIME entity around one text part's bytes; `read_max` is how
+/// much of the part was read.
+fn part_entity(part: &Part, bytes: &[u8], read_max: u32) -> Vec<u8> {
     let charset = part
         .charset
         .as_deref()
@@ -398,7 +529,7 @@ fn decode_part(part: &Part, bytes: &[u8]) -> String {
     // A base64 part read only in part may end mid-quantum, which decodes
     // to nothing useful; drop the trailing incomplete line so whole
     // quanta remain.
-    let bytes = if encoding.eq_ignore_ascii_case("base64") && part.size > TEXT_PART_MAX {
+    let bytes = if encoding.eq_ignore_ascii_case("base64") && part.size > read_max {
         match bytes.iter().rposition(|b| *b == b'\n') {
             Some(nl) => &bytes[..=nl],
             None => &bytes[..bytes.len() - bytes.len() % 4],
@@ -411,10 +542,7 @@ fn decode_part(part: &Part, bytes: &[u8]) -> String {
     )
     .into_bytes();
     entity.extend_from_slice(bytes);
-    MessageParser::default()
-        .parse(&entity)
-        .map(|m| body_text(&m))
-        .unwrap_or_default()
+    entity
 }
 
 #[cfg(test)]
@@ -561,6 +689,7 @@ Total   84,20\r\nBonne soir\u{e9}e \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\r
             size: 12,
             name: None,
             attachment: false,
+            cid: None,
         };
         let scan = Part {
             path: vec![2],
@@ -570,11 +699,19 @@ Total   84,20\r\nBonne soir\u{e9}e \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\r
             size: 4_000_000,
             name: Some("scan.jpg".into()),
             attachment: true,
+            cid: None,
         };
         let parts = vec![text.clone(), scan];
         assert_eq!(text_part(&parts), Some(&text));
         // "Ci-joint é" in windows-1252, base64.
-        let m = from_parts(header, Some((&text, b"Q2ktam9pbnQg6Q==")), &parts, 3, None);
+        let m = from_parts(
+            header,
+            Some((&text, b"Q2ktam9pbnQg6Q==")),
+            None,
+            &parts,
+            3,
+            None,
+        );
         assert_eq!(m.body_text, "Ci-joint é");
         assert_eq!(m.subject.as_deref(), Some("Scan"));
         assert_eq!(m.attachments[0]["name"], "scan.jpg");
@@ -596,9 +733,17 @@ Total   84,20\r\nBonne soir\u{e9}e \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\r
             size: TEXT_PART_MAX + 1,
             name: None,
             attachment: false,
+            cid: None,
         };
         let parts = vec![text.clone()];
-        let m = from_parts(header, Some((&text, b"<p>hello</p>")), &parts, 1, None);
+        let m = from_parts(
+            header,
+            Some((&text, b"<p>hello</p>")),
+            None,
+            &parts,
+            1,
+            None,
+        );
         assert!(m.body_text.contains("hello"));
         assert!(m.text_truncated);
     }

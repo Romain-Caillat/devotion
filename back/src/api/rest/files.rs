@@ -220,7 +220,7 @@ pub async fn get_file(
 
 /// Replace characters that could break Content-Disposition or enable
 /// injection: quotes, backslashes, CR/LF, and path separators.
-fn sanitize_filename_for_header(name: &str) -> String {
+pub(crate) fn sanitize_filename_for_header(name: &str) -> String {
     name.chars()
         .map(|c| match c {
             '"' | '\\' | '\r' | '\n' | '/' => '_',
@@ -235,7 +235,7 @@ fn sanitize_filename_for_header(name: &str) -> String {
 
 /// Percent-encode for the RFC 5987 `filename*=UTF-8''...` format.
 /// Only unreserved characters per RFC 3986 stay unencoded.
-fn percent_encode_for_header(name: &str) -> String {
+pub(crate) fn percent_encode_for_header(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for byte in name.bytes() {
         match byte {

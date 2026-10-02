@@ -89,6 +89,11 @@ pub(crate) struct NewMail {
     pub snippet: String,
     pub body_text: String,
     pub text_truncated: bool,
+    /// The cleaned layout (`services::mail::html`), when the mail has one.
+    pub body_html: Option<String>,
+    pub html_truncated: bool,
+    /// Remote image addresses, by `cid:devotion-remote-<n>`.
+    pub remote_images: serde_json::Value,
     pub attachments: serde_json::Value,
 }
 
@@ -107,17 +112,22 @@ pub(crate) struct MailRow {
     pub snippet: String,
     pub body_text: String,
     pub text_truncated: bool,
+    pub body_html: Option<String>,
+    pub html_truncated: bool,
+    pub remote_images: serde_json::Value,
     pub attachments: serde_json::Value,
 }
 
-/// A listing reads everything but the text.
+/// A listing reads everything but the text and the layout.
 const SUMMARY_COLUMNS: &str = "x.id, x.mailbox_id, x.folder, x.from_name, x.from_address,
     x.to_addrs, x.cc_addrs, x.subject, x.sent_at, x.sort_at, x.snippet,
-    '' AS body_text, false AS text_truncated, x.attachments";
+    '' AS body_text, false AS text_truncated, NULL::text AS body_html,
+    false AS html_truncated, '[]'::jsonb AS remote_images, x.attachments";
 
 const MAIL_COLUMNS: &str = "x.id, x.mailbox_id, x.folder, x.from_name, x.from_address,
     x.to_addrs, x.cc_addrs, x.subject, x.sent_at, x.sort_at, x.snippet,
-    x.body_text, x.text_truncated, x.attachments";
+    x.body_text, x.text_truncated, x.body_html, x.html_truncated, x.remote_images,
+    x.attachments";
 
 // ---------------------------------------------------------------- owner
 
@@ -427,15 +437,18 @@ pub(crate) async fn store_batch(
         sqlx::query(
             "INSERT INTO mails (mailbox_id, folder, uidvalidity, uid, message_id, from_name,
                  from_address, to_addrs, cc_addrs, subject, sent_at, sort_at, snippet, body_text,
-                 text_truncated, attachments)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+                 text_truncated, attachments, body_html, html_truncated, remote_images)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+                 $17, $18, $19)
              ON CONFLICT (mailbox_id, folder, uidvalidity, uid) DO UPDATE SET
                  message_id = EXCLUDED.message_id, from_name = EXCLUDED.from_name,
                  from_address = EXCLUDED.from_address, to_addrs = EXCLUDED.to_addrs,
                  cc_addrs = EXCLUDED.cc_addrs, subject = EXCLUDED.subject,
                  sent_at = EXCLUDED.sent_at, sort_at = EXCLUDED.sort_at,
                  snippet = EXCLUDED.snippet, body_text = EXCLUDED.body_text,
-                 text_truncated = EXCLUDED.text_truncated, attachments = EXCLUDED.attachments",
+                 text_truncated = EXCLUDED.text_truncated, attachments = EXCLUDED.attachments,
+                 body_html = EXCLUDED.body_html, html_truncated = EXCLUDED.html_truncated,
+                 remote_images = EXCLUDED.remote_images",
         )
         .bind(mailbox_id)
         .bind(folder)
@@ -453,6 +466,9 @@ pub(crate) async fn store_batch(
         .bind(&m.body_text)
         .bind(m.text_truncated)
         .bind(&m.attachments)
+        .bind(&m.body_html)
+        .bind(m.html_truncated)
+        .bind(&m.remote_images)
         .execute(&mut *tx)
         .await
         .map_err(db_err("insert mail"))?;
@@ -509,6 +525,76 @@ pub(crate) async fn list_mails(
     .fetch_all(pool)
     .await
     .map_err(db_err("list mails"))
+}
+
+/// Where a mail comes from, to read its parts from the mailbox: the
+/// owner's only.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub(crate) struct MailSource {
+    pub mailbox_id: Uuid,
+    pub uid: i64,
+    pub uidvalidity: i64,
+    /// The folder's name on the server, when its state is known.
+    pub remote_name: Option<String>,
+    pub from_address: Option<String>,
+    pub attachments: serde_json::Value,
+    pub remote_images: serde_json::Value,
+}
+
+pub(crate) async fn mail_source(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<Option<MailSource>, AppError> {
+    sqlx::query_as::<_, MailSource>(
+        "SELECT x.mailbox_id, x.uid, x.uidvalidity, f.remote_name, x.from_address,
+                x.attachments, x.remote_images
+         FROM mails x
+         JOIN mailboxes m ON m.id = x.mailbox_id
+         LEFT JOIN mailbox_folders f ON f.mailbox_id = x.mailbox_id AND f.folder = x.folder
+         WHERE x.id = $1 AND m.user_id = $2",
+    )
+    .bind(id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err("read mail source"))
+}
+
+/// Whether the person shows this sender's remote images without asking.
+pub(crate) async fn images_allowed(
+    pool: &PgPool,
+    user_id: Uuid,
+    address: &str,
+) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM mail_image_senders WHERE user_id = $1 AND address = $2)",
+    )
+    .bind(user_id)
+    .bind(address)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err("read image senders"))
+}
+
+pub(crate) async fn set_images_allowed(
+    pool: &PgPool,
+    user_id: Uuid,
+    address: &str,
+    allowed: bool,
+) -> Result<(), AppError> {
+    let query = if allowed {
+        "INSERT INTO mail_image_senders (user_id, address) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+    } else {
+        "DELETE FROM mail_image_senders WHERE user_id = $1 AND address = $2"
+    };
+    sqlx::query(query)
+        .bind(user_id)
+        .bind(address)
+        .execute(pool)
+        .await
+        .map_err(db_err("write image senders"))?;
+    Ok(())
 }
 
 pub(crate) async fn get_mail(

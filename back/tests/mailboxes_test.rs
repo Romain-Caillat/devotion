@@ -102,6 +102,22 @@ fn app(pool: PgPool, cfg: MailConfig) -> Router {
         .route("/api/mailboxes/{id}/sync", post(rest::mailboxes::sync))
         .route("/api/mails", get(rest::mailboxes::list_mails))
         .route("/api/mails/{id}", get(rest::mailboxes::get_mail))
+        .route(
+            "/api/mails/{id}/inline-images",
+            get(rest::mailboxes::inline_images),
+        )
+        .route(
+            "/api/mails/{id}/remote-images/{n}",
+            get(rest::mailboxes::remote_image),
+        )
+        .route(
+            "/api/mails/{id}/attachments/{index}",
+            get(rest::mailboxes::attachment),
+        )
+        .route(
+            "/api/mails/{id}/sender-images",
+            axum::routing::put(rest::mailboxes::sender_images),
+        )
         .with_state(pool)
         .layer(axum::Extension(cfg))
         .layer(axum::middleware::from_fn(
@@ -190,6 +206,30 @@ impl Harness {
         body: Option<Value>,
     ) -> (StatusCode, Value) {
         self.call_as(Caller::User(user), method, uri, body).await
+    }
+
+    /// A GET whose answer is bytes, not JSON: status, headers, body.
+    async fn get_bytes(
+        &self,
+        user: Uuid,
+        uri: &str,
+    ) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri(uri)
+            .header("x-test-user", user.to_string())
+            .body(Body::empty())
+            .unwrap();
+        let res = app(self.pool.clone(), self.cfg.clone())
+            .oneshot(req)
+            .await
+            .unwrap();
+        let status = res.status();
+        let headers = res.headers().clone();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 26)
+            .await
+            .unwrap();
+        (status, headers, bytes.to_vec())
     }
 }
 
@@ -848,6 +888,273 @@ async fn a_folder_copied_again_rewrites_its_mails_in_place() {
     assert_eq!(fake.writes(), Vec::<String>::new());
 }
 
+// ------------------------------------------- capture/read-mails-as-sent
+
+/// A tiny but real PNG header, then filler: enough for the type check.
+fn png_bytes(tag: u8) -> Vec<u8> {
+    let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+    b.extend(std::iter::repeat_n(tag, 64));
+    b
+}
+
+fn wrap_base64(bytes: &[u8]) -> String {
+    use base64::Engine;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    encoded
+        .as_bytes()
+        .chunks(76)
+        .map(|c| std::str::from_utf8(c).unwrap())
+        .collect::<Vec<_>>()
+        .join("\r\n")
+}
+
+/// mixed { related { alternative { text, html }, logo (cid) }, pdf }:
+/// the logo is part 1.2, the PDF part 2, whichever way the copy reads it.
+fn layout_mail(subject: &str, remote: &str, pdf: &[u8]) -> Vec<u8> {
+    format!(
+        "From: Notaire <clerc@notaire.example>\r\nTo: {USERNAME}\r\nSubject: {subject}\r\n\
+Date: {}\r\nMIME-Version: 1.0\r\n\
+Content-Type: multipart/mixed; boundary=\"m\"\r\n\r\n\
+--m\r\nContent-Type: multipart/related; boundary=\"r\"\r\n\r\n\
+--r\r\nContent-Type: multipart/alternative; boundary=\"a\"\r\n\r\n\
+--a\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nBonjour, voici le compromis.\r\n\
+--a\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+<html><head><style>.sig{{color:#036}}</style></head><body>\
+<p>Bonjour, voici le <b>compromis</b>.</p>\
+<img src=\"{remote}\" alt=\"banniere\"><p class=\"sig\"><img src=\"cid:logo@corp\"></p>\
+<script>alert(1)</script></body></html>\r\n--a--\r\n\
+--r\r\nContent-Type: image/png; name=\"image001.png\"\r\nContent-ID: <logo@corp>\r\n\
+Content-Disposition: inline; filename=\"image001.png\"\r\n\
+Content-Transfer-Encoding: base64\r\n\r\n{}\r\n--r--\r\n\
+--m\r\nContent-Type: application/pdf; name=\"compromis.pdf\"\r\n\
+Content-Disposition: attachment; filename=\"compromis.pdf\"\r\n\
+Content-Transfer-Encoding: base64\r\n\r\n{}\r\n--m--\r\n",
+        days_ago(1).to_rfc2822(),
+        wrap_base64(&png_bytes(7)),
+        wrap_base64(pdf),
+    )
+    .into_bytes()
+}
+
+/// One remote image, served on loopback; counts the requests it gets.
+async fn image_server() -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = hits.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                return;
+            };
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let _ = sock.read(&mut buf).await;
+                let body = png_bytes(9);
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = sock.write_all(head.as_bytes()).await;
+                let _ = sock.write_all(&body).await;
+            });
+        }
+    });
+    (format!("http://{addr}/banner.png?u=42"), hits)
+}
+
+/// A mail opens with its layout (cleaned), its embedded logo read from
+/// the mailbox, its PDF to open; a remote image only on request, only by
+/// its number, fetched by the server. Small and large mails agree.
+#[tokio::test]
+async fn a_mail_shows_its_layout_logo_attachment_and_remote_image_on_request() {
+    use base64::Engine;
+    capture_logs();
+    let Some(pool) = connect_pool("mailboxes_test").await else {
+        return;
+    };
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let h = Harness {
+        cfg: config(&fake, true, true),
+        pool,
+    };
+    let owner = seed_user(&h.pool).await;
+    let other = seed_user(&h.pool).await;
+    let (remote, hits) = image_server().await;
+    let small_pdf = b"%PDF-1.4 petit".to_vec();
+    // Over the whole-fetch cap: read by structure and parts.
+    let mut large_pdf = b"%PDF-1.4 ".to_vec();
+    large_pdf.extend((0..400 * 1024).map(|i| (i % 251) as u8));
+    fake.deliver(
+        "INBOX",
+        layout_mail("Petit", &remote, &small_pdf),
+        days_ago(1),
+    );
+    fake.deliver(
+        "INBOX",
+        layout_mail("Grand", &remote, &large_pdf),
+        days_ago(1),
+    );
+    let mailbox = add_mailbox(&h, owner, &fake).await;
+    assert_eq!(sync(&h, owner, &mailbox).await["message_count"], 2);
+
+    let (_, list) = h
+        .call(owner, Method::GET, "/api/mails?folder=inbox", None)
+        .await;
+    for (subject, pdf) in [("Petit", &small_pdf), ("Grand", &large_pdf)] {
+        let item = list["data"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["subject"] == subject)
+            .unwrap();
+        assert_eq!(item["has_attachments"], true, "{subject}");
+        let id = item["id"].as_str().unwrap();
+
+        let paths: Value = sqlx::query_scalar("SELECT attachments FROM mails WHERE id = $1::uuid")
+            .bind(id)
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+        let parts: Vec<(String, bool)> = paths
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| (a["part"].as_str().unwrap().to_string(), a["inline"] == true))
+            .collect();
+        assert_eq!(
+            parts,
+            vec![("1.2".into(), true), ("2".into(), false)],
+            "{subject}"
+        );
+
+        let (status, mail) = h
+            .call(owner, Method::GET, &format!("/api/mails/{id}"), None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let m = &mail["data"];
+        let html = m["html"].as_str().unwrap();
+        assert!(
+            html.contains("<b>compromis</b>") && html.contains(".sig{color:#036}"),
+            "{html}"
+        );
+        assert!(html.contains(r#"src="cid:logo@corp""#), "{html}");
+        assert!(html.contains(r#"src="cid:devotion-remote-0""#), "{html}");
+        assert!(
+            !html.contains("127.0.0.1") && !html.contains("<script"),
+            "{html}"
+        );
+        assert_eq!(m["remote_images"], 1);
+        assert_eq!(m["inline_images"], 1);
+        assert_eq!(m["images_allowed"], false);
+        let att = m["attachments"].as_array().unwrap();
+        assert_eq!(att.len(), 1, "the logo is no attachment: {att:?}");
+        assert_eq!(att[0]["name"], "compromis.pdf");
+        assert_eq!(att[0]["previewable"], true);
+        assert!(m["text"].as_str().unwrap().contains("voici le compromis"));
+
+        let (status, inline) = h
+            .call(
+                owner,
+                Method::GET,
+                &format!("/api/mails/{id}/inline-images"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{inline}");
+        let images = inline["data"].as_array().unwrap();
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0]["cid"], "logo@corp");
+        assert_eq!(images[0]["mime"], "image/png");
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(images[0]["data"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(data, png_bytes(7));
+
+        let index = att[0]["index"].as_u64().unwrap();
+        let (status, headers, bytes) = h
+            .get_bytes(owner, &format!("/api/mails/{id}/attachments/{index}"))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(&bytes, pdf, "{subject}");
+        assert_eq!(headers["content-type"], "application/pdf");
+        assert!(
+            headers["content-disposition"]
+                .to_str()
+                .unwrap()
+                .starts_with("attachment;")
+        );
+        assert_eq!(headers["x-content-type-options"], "nosniff");
+
+        // Copying and opening fetched nothing remote.
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        // Another person: 404 everywhere.
+        for uri in [
+            format!("/api/mails/{id}/inline-images"),
+            format!("/api/mails/{id}/remote-images/0"),
+            format!("/api/mails/{id}/attachments/{index}"),
+        ] {
+            assert_eq!(
+                h.get_bytes(other, &uri).await.0,
+                StatusCode::NOT_FOUND,
+                "{uri}"
+            );
+        }
+        let (status, _) = h
+            .call(
+                other,
+                Method::PUT,
+                &format!("/api/mails/{id}/sender-images"),
+                Some(json!({ "allowed": true })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    // On request: by its number only, fetched by the server.
+    let id = list["data"]["items"][0]["id"].as_str().unwrap().to_string();
+    let (status, headers, bytes) = h
+        .get_bytes(owner, &format!("/api/mails/{id}/remote-images/0"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "image/png");
+    assert_eq!(bytes, png_bytes(9));
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(
+        h.get_bytes(owner, &format!("/api/mails/{id}/remote-images/1"))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    // "Toujours pour cet expéditeur".
+    let (status, _) = h
+        .call(
+            owner,
+            Method::PUT,
+            &format!("/api/mails/{id}/sender-images"),
+            Some(json!({ "allowed": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    for item in list["data"]["items"].as_array().unwrap() {
+        let (_, mail) = h
+            .call(
+                owner,
+                Method::GET,
+                &format!("/api/mails/{}", item["id"].as_str().unwrap()),
+                None,
+            )
+            .await;
+        assert_eq!(mail["data"]["images_allowed"], true);
+    }
+
+    assert_eq!(fake.writes(), Vec::<String>::new());
+}
+
 #[tokio::test]
 async fn private_addresses_and_untrusted_certificates_are_refused() {
     capture_logs();
@@ -1328,6 +1635,10 @@ fn restricted_devices_never_reach_mailboxes_or_mails() {
         (Method::DELETE, format!("/api/mailboxes/{id}")),
         (Method::GET, "/api/mails".to_string()),
         (Method::GET, format!("/api/mails/{id}")),
+        (Method::GET, format!("/api/mails/{id}/inline-images")),
+        (Method::GET, format!("/api/mails/{id}/remote-images/0")),
+        (Method::GET, format!("/api/mails/{id}/attachments/0")),
+        (Method::PUT, format!("/api/mails/{id}/sender-images")),
     ] {
         assert_eq!(
             device_route(&method, &path),

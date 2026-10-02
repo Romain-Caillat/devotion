@@ -890,6 +890,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/mailboxes/{id}/sync", post(api::rest::mailboxes::sync))
         .route("/api/mails", get(api::rest::mailboxes::list_mails))
         .route("/api/mails/{id}", get(api::rest::mailboxes::get_mail))
+        // capture/read-mails-as-sent — what a mail shows on request.
+        .route(
+            "/api/mails/{id}/inline-images",
+            get(api::rest::mailboxes::inline_images),
+        )
+        .route(
+            "/api/mails/{id}/remote-images/{n}",
+            get(api::rest::mailboxes::remote_image),
+        )
+        .route(
+            "/api/mails/{id}/attachments/{index}",
+            get(api::rest::mailboxes::attachment),
+        )
+        .route(
+            "/api/mails/{id}/sender-images",
+            axum::routing::put(api::rest::mailboxes::sender_images)
+                .layer(axum::extract::DefaultBodyLimit::max(1024)),
+        )
         .with_state(pool)
         .merge(collab_router)
         .layer(axum::Extension(schema))

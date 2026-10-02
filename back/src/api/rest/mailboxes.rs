@@ -10,7 +10,7 @@
 
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::Deserialize;
@@ -207,4 +207,94 @@ pub async fn get_mail(
 ) -> Result<Response, AppError> {
     let user_id = access.user_id()?;
     Ok(ok(mail::get_mail(&pool, user_id, id).await?).into_response())
+}
+
+// ------------------------------------------- capture/read-mails-as-sent
+
+/// Headers of every part served: never sniffed, never framed, never
+/// shared, and run as nothing if opened on its own.
+fn part_headers(content_type: &str) -> [(header::HeaderName, String); 5] {
+    [
+        (header::CONTENT_TYPE, content_type.to_string()),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+        (header::X_FRAME_OPTIONS, "DENY".to_string()),
+        (
+            header::CONTENT_SECURITY_POLICY,
+            "sandbox; default-src 'none'".to_string(),
+        ),
+        (header::CACHE_CONTROL, "private, no-store".to_string()),
+    ]
+}
+
+/// `GET /api/mails/{id}/inline-images` — the images the layout embeds,
+/// read from the mailbox in one login: `[{cid, mime, data}]` (base64).
+pub async fn inline_images(
+    State(pool): State<PgPool>,
+    Extension(cfg): Extension<MailConfig>,
+    access: Access,
+    Path(id): Path<Uuid>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    Ok(ok(mail::parts::inline_images(&pool, &cfg, user_id, id).await?).into_response())
+}
+
+/// `GET /api/mails/{id}/remote-images/{n}` — the mail's `n`-th remote
+/// image, fetched by the server. Only an address of that mail.
+pub async fn remote_image(
+    State(pool): State<PgPool>,
+    Extension(cfg): Extension<MailConfig>,
+    access: Access,
+    Path((id, n)): Path<(Uuid, usize)>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    let (mime, bytes) = mail::parts::remote_image(&pool, &cfg, user_id, id, n).await?;
+    Ok((StatusCode::OK, part_headers(mime), bytes).into_response())
+}
+
+/// `GET /api/mails/{id}/attachments/{index}` — one attachment, read from
+/// the mailbox now. Always `attachment`: the screen decides whether a PDF
+/// or an image opens; anything else is only ever saved.
+pub async fn attachment(
+    State(pool): State<PgPool>,
+    Extension(cfg): Extension<MailConfig>,
+    access: Access,
+    Path((id, index)): Path<(Uuid, usize)>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    let d = mail::parts::attachment(&pool, &cfg, user_id, id, index).await?;
+    let name = d.name.as_deref().unwrap_or("piece-jointe");
+    let disposition = format!(
+        "attachment; filename=\"{}\"; filename*=UTF-8''{}",
+        super::files::sanitize_filename_for_header(name),
+        super::files::percent_encode_for_header(name)
+    );
+    let mut headers = part_headers(d.preview.unwrap_or("application/octet-stream")).to_vec();
+    headers.push((header::CONTENT_DISPOSITION, disposition));
+    let mut response = (StatusCode::OK, d.bytes).into_response();
+    for (k, v) in headers {
+        if let Ok(v) = v.parse() {
+            response.headers_mut().insert(k, v);
+        }
+    }
+    Ok(response)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SenderImagesBody {
+    pub allowed: bool,
+}
+
+/// `PUT /api/mails/{id}/sender-images` `{allowed}` — show (or stop
+/// showing) this mail's sender's remote images without asking.
+pub async fn sender_images(
+    State(pool): State<PgPool>,
+    access: Access,
+    Path(id): Path<Uuid>,
+    body: Result<Json<SenderImagesBody>, JsonRejection>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    let Json(body) = body.map_err(|e| AppError::ValidationError(e.body_text()))?;
+    let allowed = mail::parts::set_sender_images(&pool, user_id, id, body.allowed).await?;
+    Ok(ok(json!({ "allowed": allowed })).into_response())
 }

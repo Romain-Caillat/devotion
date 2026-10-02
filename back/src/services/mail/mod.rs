@@ -27,8 +27,10 @@ pub mod content;
 pub mod fake;
 mod guard;
 pub mod guess;
+pub mod html;
 pub mod imap;
 pub mod net;
+pub mod parts;
 pub mod sync;
 pub mod utf7;
 
@@ -71,11 +73,16 @@ pub enum ErrorCode {
     Protocol,
     TooManyMailboxes,
     InvalidAddress,
+    /// The message is no longer where it was copied from (moved, deleted
+    /// or the folder renumbered): its parts cannot be read any more.
+    Gone,
+    /// A part too large to be served.
+    TooLarge,
     Other,
 }
 
 impl ErrorCode {
-    pub const ALL: [ErrorCode; 9] = [
+    pub const ALL: [ErrorCode; 11] = [
         Self::AuthFailed,
         Self::Unreachable,
         Self::Timeout,
@@ -84,6 +91,8 @@ impl ErrorCode {
         Self::Protocol,
         Self::TooManyMailboxes,
         Self::InvalidAddress,
+        Self::Gone,
+        Self::TooLarge,
         Self::Other,
     ];
 
@@ -97,6 +106,8 @@ impl ErrorCode {
             Self::Protocol => "protocol",
             Self::TooManyMailboxes => "too_many_mailboxes",
             Self::InvalidAddress => "invalid_address",
+            Self::Gone => "gone",
+            Self::TooLarge => "too_large",
             Self::Other => "other",
         }
     }
@@ -122,6 +133,8 @@ impl ErrorCode {
             Self::Protocol => "MAILBOX_PROTOCOL",
             Self::TooManyMailboxes => "MAILBOX_TOO_MANY_MAILBOXES",
             Self::InvalidAddress => "MAILBOX_INVALID_ADDRESS",
+            Self::Gone => "MAILBOX_GONE",
+            Self::TooLarge => "MAILBOX_TOO_LARGE",
             Self::Other => "MAILBOX_OTHER",
         }
     }
@@ -139,6 +152,8 @@ impl ErrorCode {
             Self::Protocol => "The mail server answered in an unexpected way",
             Self::TooManyMailboxes => "Too many mailboxes; remove one first",
             Self::InvalidAddress => "This address or server is not valid",
+            Self::Gone => "This mail is no longer in the mailbox",
+            Self::TooLarge => "This part is too large to open here",
             Self::Other => "The mailbox could not be used",
         }
     }
@@ -299,9 +314,14 @@ pub struct Person {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AttachmentInfo {
+    /// Its place in the mail's parts: `GET /api/mails/{id}/attachments/{index}`.
+    pub index: usize,
     pub name: Option<String>,
     pub size: Option<i64>,
     pub mime: Option<String>,
+    /// Whether it may open in place (a PDF, a raster image); otherwise
+    /// it is saved.
+    pub previewable: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -325,6 +345,19 @@ pub struct Mail {
     pub cc: Vec<Person>,
     pub text: String,
     pub text_truncated: bool,
+    /// The cleaned layout (`html`), when the mail has one. Its images are
+    /// `cid:` references: embedded ones by Content-ID
+    /// (`GET …/inline-images`), remote ones as `cid:devotion-remote-<n>`
+    /// (`GET …/remote-images/{n}`).
+    pub html: Option<String>,
+    pub html_truncated: bool,
+    /// How many remote images the layout holds.
+    pub remote_images: usize,
+    /// How many embedded images the layout shows.
+    pub inline_images: usize,
+    /// The person shows this sender's remote images without asking.
+    pub images_allowed: bool,
+    /// The attachments, embedded images left out.
     pub attachments: Vec<AttachmentInfo>,
 }
 
@@ -356,14 +389,26 @@ fn people(v: &Value) -> Vec<Person> {
         .unwrap_or_default()
 }
 
+/// An entry of `mails.attachments` that is an image the layout shows.
+fn is_inline(a: &Value) -> bool {
+    a.get("inline").and_then(Value::as_bool).unwrap_or(false)
+}
+
 fn attachments(v: &Value) -> Vec<AttachmentInfo> {
     v.as_array()
         .map(|list| {
             list.iter()
-                .map(|a| AttachmentInfo {
-                    name: a.get("name").and_then(Value::as_str).map(str::to_string),
-                    size: a.get("size").and_then(Value::as_i64),
-                    mime: a.get("mime").and_then(Value::as_str).map(str::to_string),
+                .enumerate()
+                .filter(|(_, a)| !is_inline(a))
+                .map(|(index, a)| {
+                    let mime = a.get("mime").and_then(Value::as_str).map(str::to_string);
+                    AttachmentInfo {
+                        index,
+                        name: a.get("name").and_then(Value::as_str).map(str::to_string),
+                        size: a.get("size").and_then(Value::as_i64),
+                        previewable: mime.as_deref().and_then(parts::previewable).is_some(),
+                        mime,
+                    }
                 })
                 .collect()
         })
@@ -381,7 +426,10 @@ fn summary(r: &MailRow) -> MailSummary {
         subject: r.subject.clone(),
         date: r.sent_at,
         snippet: r.snippet.clone(),
-        has_attachments: r.attachments.as_array().is_some_and(|a| !a.is_empty()),
+        has_attachments: r
+            .attachments
+            .as_array()
+            .is_some_and(|a| a.iter().any(|x| !is_inline(x))),
     }
 }
 
@@ -722,11 +770,25 @@ pub async fn get_mail(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<Mail, Ap
     let r = db::get_mail(pool, user_id, id)
         .await?
         .ok_or_else(|| AppError::NotFound("Mail not found".into()))?;
+    let images_allowed = match r.from_address.as_deref() {
+        Some(address) if r.body_html.is_some() => {
+            db::images_allowed(pool, user_id, &address.to_lowercase()).await?
+        }
+        _ => false,
+    };
     Ok(Mail {
         summary: summary(&r),
         cc: people(&r.cc_addrs),
         text: r.body_text.clone(),
         text_truncated: r.text_truncated,
+        remote_images: r.remote_images.as_array().map_or(0, Vec::len),
+        inline_images: r
+            .attachments
+            .as_array()
+            .map_or(0, |a| a.iter().filter(|x| is_inline(x)).count()),
+        html: r.body_html.clone(),
+        html_truncated: r.html_truncated,
+        images_allowed,
         attachments: attachments(&r.attachments),
     })
 }

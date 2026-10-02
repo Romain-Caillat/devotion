@@ -37,6 +37,10 @@ pub(crate) const OPEN_RESPONSE_MAX: usize = 64 * 1024;
 /// in one response, so this is generous — but far below the half-gigabyte
 /// a hostile server could otherwise make the client buffer.
 pub(crate) const COPY_RESPONSE_MAX: usize = 16 * 1024 * 1024;
+/// While reading one part on the person's request (an attachment, the
+/// embedded images of a mail): room for the largest part served,
+/// transfer-encoded.
+pub(crate) const PART_RESPONSE_MAX: usize = 48 * 1024 * 1024;
 
 /// The fetch items, in one place. All of them leave `\Seen` alone.
 pub(crate) const FETCH_META: &str = "(UID RFC822.SIZE INTERNALDATE)";
@@ -80,6 +84,9 @@ pub(crate) struct Part {
     pub size: u32,
     pub name: Option<String>,
     pub attachment: bool,
+    /// Content-ID, normalised (`html::normalize_cid`): how the HTML refers
+    /// to an embedded image.
+    pub cid: Option<String>,
 }
 
 fn imap_error(e: async_imap::error::Error) -> ErrorCode {
@@ -376,6 +383,11 @@ pub(crate) fn flatten(bs: &BodyStructure<'_>, prefix: &[u32], out: &mut Vec<Part
         size: other.octets,
         name,
         attachment: disposition.is_some_and(|d| d.ty.eq_ignore_ascii_case("attachment")),
+        cid: other
+            .id
+            .as_deref()
+            .map(super::html::normalize_cid)
+            .filter(|c| !c.is_empty()),
     });
 }
 

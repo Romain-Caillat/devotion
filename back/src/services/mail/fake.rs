@@ -494,8 +494,13 @@ fn structure(msg: &mail_parser::Message<'_>, raw: &[u8], part_id: usize) -> Stri
     } else {
         String::new()
     };
+    // body-fld-id: the Content-ID, angle brackets included, as servers
+    // give it.
+    let id = part
+        .content_id()
+        .map_or_else(|| "NIL".to_string(), |c| quote(&format!("<{c}>")));
     format!(
-        "({} {} {} NIL NIL {} {}{lines} NIL {disposition} NIL)",
+        "({} {} {} {id} NIL {} {}{lines} NIL {disposition} NIL)",
         quote(&ty),
         quote(&sub),
         param_list(params),
