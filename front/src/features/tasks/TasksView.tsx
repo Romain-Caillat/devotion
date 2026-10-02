@@ -41,8 +41,9 @@ export function taskLinkPath(link: Pick<TaskLink, 'id' | 'kind'>): string {
  * (its menu) or all of them.
  */
 export function TasksView() {
-  const { t } = useTranslation('tasks')
-  useDocumentTitle(t('screen.title'))
+  const { t } = useTranslation(['tasks', 'sidebar'])
+  // The tab says what the sidebar says (owner's choice).
+  useDocumentTitle(t('sidebar:nav.tasks'))
   const { id } = useParams<{ id?: string }>()
   const navigate = useNavigate()
   const [tasks, setTasks] = useState<TaskSummary[] | null>(null)

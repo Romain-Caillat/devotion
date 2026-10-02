@@ -91,8 +91,9 @@ interface CreateTarget {
  * gives one colour per source for free.
  */
 export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) {
-  const { t, i18n: i18nInstance } = useTranslation(['globalCalendar', 'common'])
-  useDocumentTitle(t('title'))
+  const { t, i18n: i18nInstance } = useTranslation(['globalCalendar', 'common', 'sidebar'])
+  // The tab says what the sidebar says (owner's choice).
+  useDocumentTitle(t('sidebar:nav.calendar'))
   const navigate = useNavigate()
   const isMobile = useIsMobile()
   const [month, setMonth] = useState<Date>(() => utcStartOfCurrentMonth())
