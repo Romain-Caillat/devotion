@@ -1500,7 +1500,24 @@ aucune commande d'écriture.
 
 **Origine** — Demande du propriétaire, 2 octobre 2026.
 
-### `capture/send-mails` · doing (livré, essai réel sur Gmail et iCloud restant)
+### `capture/send-mails` · doing (rangement iCloud en cours, essai réel restant)
+
+**🔧 En cours, 2 oct. 2026 — iCloud ne range pas la copie dans Envoyés**
+(MESURÉ par le propriétaire sur l'iPhone). Devotion la range lui-même,
+pour iCloud seulement : le mail exact qui est parti (pièces jointes et
+Cci compris) est gardé jusqu'au rangement ; à chaque essai Devotion
+vérifie d'abord qu'Envoyés ne le contient pas déjà (même identifiant),
+sinon l'y ajoute, marqué lu ; nouvel essai toutes les 5 minutes,
+abandon après 7 jours (la copie de Devotion reste dans tous les cas).
+La session de lecture reste incapable d'écrire ; le rangement a sa
+propre session, qui ne sait que vérifier et ajouter dans Envoyés.
+Hypothèses : iCloud reconnu à son serveur (`imap.mail.me.com`) ; les
+mails envoyés avant ce changement ne sont pas rangés après coup (seul
+leur texte est gardé). **Fini quand** : contre la fausse boîte réglée
+comme iCloud, un envoi apparaît une fois dans son Envoyés, la boîte n'a
+reçu que cet ajout ; une réponse perdue après l'ajout ne donne pas de
+second exemplaire ; Gmail inchangé ; puis l'essai sur l'iPhone.
+
 
 **✅ Livré le 2026-10-02** — Répondre, Répondre à tous, Transférer
 (pièces jointes d'origine comprises) et Nouveau message, en texte
@@ -1643,6 +1660,10 @@ archiver ni marquer lu dans la vraie boîte.
 - 2 oct. 2026 — Le rangement dans « Envoyés » est laissé au fournisseur :
   aucune écriture IMAP (pas d'APPEND), la session de lecture reste
   incapable d'écrire. Devotion garde sa propre copie de ce qu'il envoie.
+- 2 oct. 2026, après l'essai réel — **Exception iCloud** : iCloud ne
+  range rien ; Devotion y ajoute lui-même la copie dans Envoyés (une
+  écriture IMAP, l'ajout d'un message, jamais une suppression ni un
+  changement d'un mail existant). Gmail reste laissé au fournisseur.
 
 **Origine** — Demande du propriétaire, 2 octobre 2026.
 
