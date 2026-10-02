@@ -261,6 +261,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(api::rest::passkeys::sign_in_options),
         )
         .route("/api/auth/passkey", post(api::rest::passkeys::sign_in))
+        // access/sign-in-from-app — the installed app signs in through
+        // the system sheet: a passkey there gives a code, the app trades
+        // it with its secret for a session.
+        .route(
+            "/api/auth/app-sign-in",
+            post(api::rest::passkeys::app_sign_in),
+        )
+        .route(
+            "/api/auth/app-sign-in/exchange",
+            post(api::rest::passkeys::app_sign_in_exchange),
+        )
         .route(
             "/api/auth/device-requests",
             post(api::rest::device_requests::create),

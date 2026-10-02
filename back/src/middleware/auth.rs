@@ -221,7 +221,9 @@ fn device_cookie(req: &Request) -> Option<String> {
 ///   server's command line (access/sign-in-without-password); and
 ///   joining the household with an invitation code the administrator
 ///   handed over, then collecting the approval with the request's
-///   secret (access/manage-household);
+///   secret (access/manage-household); and signing in for the
+///   installed app from the system sheet, then trading its one-time
+///   code with the app's secret (access/sign-in-from-app);
 /// - health probes;
 /// - first-start setup (`platform/deploy-self-hosted`): no account
 ///   exists yet, so nobody can hold an identity; the one-time setup
@@ -243,6 +245,8 @@ fn is_public(method: &axum::http::Method, path: &str) -> bool {
             &Method::POST,
             "/api/auth/passkey/options"
             | "/api/auth/passkey"
+            | "/api/auth/app-sign-in"
+            | "/api/auth/app-sign-in/exchange"
             | "/api/auth/device-requests"
             | "/api/auth/device-requests/collect"
             | "/api/auth/recover/options"

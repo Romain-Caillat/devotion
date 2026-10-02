@@ -3,7 +3,12 @@
 //! Public (no identity yet):
 //! - `POST /api/auth/passkey/options` → a sign-in challenge;
 //! - `POST /api/auth/passkey` → `{ ceremonyId, credential }`: a session
-//!   (same response and refresh cookie as a password sign-in).
+//!   (same response and refresh cookie as a password sign-in);
+//! - `POST /api/auth/app-sign-in` → `{ ceremonyId, credential,
+//!   challenge }`: the same sign-in made in the system sheet for the
+//!   installed app, answered with `{ code }` (access/sign-in-from-app);
+//! - `POST /api/auth/app-sign-in/exchange` → `{ code, verifier }`: the
+//!   app's session (no cookie: the app keeps its token in the keychain).
 //!
 //! The signed-in user's own passkeys (user only: a device or a guest
 //! never reaches them; the middleware hides them from devices):
@@ -48,6 +53,49 @@ pub struct SignInBody {
     pub credential: PublicKeyCredential,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AppSignInBody {
+    pub ceremony_id: String,
+    pub credential: PublicKeyCredential,
+    pub challenge: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AppCodeBody {
+    pub code: String,
+    pub verifier: String,
+}
+
+// Not derived: the code and the secret stay out of logs.
+impl std::fmt::Debug for AppCodeBody {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppCodeBody").finish_non_exhaustive()
+    }
+}
+
+async fn record_failed_sign_in(
+    auth_state: &AuthState,
+    lockouts: Vec<throttle_service::Lockout>,
+    via_app: bool,
+) {
+    let details = if via_app {
+        serde_json::json!({ "method": "passkey", "via": "app" })
+    } else {
+        serde_json::json!({ "method": "passkey" })
+    };
+    audit_service::record(
+        &auth_state.pool,
+        AuditEvent::SignInFailed,
+        Actor::anonymous(""),
+        None,
+        details,
+    )
+    .await;
+    throttle_service::record_lockouts(&auth_state.pool, lockouts).await;
+}
+
 // POST /api/auth/passkey/options — public.
 pub async fn sign_in_options(
     Extension(passkeys): Extension<PasskeyState>,
@@ -79,16 +127,7 @@ pub async fn sign_in(
             out
         }
         Err(AppError::Unauthorized(code)) => {
-            let lockouts = ticket.failed();
-            audit_service::record(
-                &auth_state.pool,
-                AuditEvent::SignInFailed,
-                Actor::anonymous(""),
-                None,
-                serde_json::json!({ "method": "passkey" }),
-            )
-            .await;
-            throttle_service::record_lockouts(&auth_state.pool, lockouts).await;
+            record_failed_sign_in(&auth_state, ticket.failed(), false).await;
             return Err(AppError::Unauthorized(code));
         }
         Err(other) => return Err(other),
@@ -108,6 +147,75 @@ pub async fn sign_in(
         Json(LoginResponse::from(login)),
     )
         .into_response())
+}
+
+// POST /api/auth/app-sign-in — public. A passkey sign-in in the system
+// sheet, for the installed app: the answer is a one-time code.
+pub async fn app_sign_in(
+    Extension(auth_state): Extension<AuthState>,
+    Extension(passkeys): Extension<PasskeyState>,
+    throttle: Throttle,
+    Json(body): Json<AppSignInBody>,
+) -> Result<Response, AppError> {
+    let ticket = throttle.begin(Surface::Passkey, None)?;
+    match passkey_service::finish_app_sign_in(
+        &auth_state.pool,
+        &passkeys,
+        &body.ceremony_id,
+        &body.credential,
+        &body.challenge,
+    )
+    .await
+    {
+        Ok(code) => {
+            ticket.succeeded();
+            Ok(ok(serde_json::json!({ "code": code })).into_response())
+        }
+        Err(AppError::Unauthorized(code)) => {
+            record_failed_sign_in(&auth_state, ticket.failed(), true).await;
+            Err(AppError::Unauthorized(code))
+        }
+        Err(other) => Err(other),
+    }
+}
+
+// POST /api/auth/app-sign-in/exchange — public. The app's code and
+// secret for its session.
+pub async fn app_sign_in_exchange(
+    Extension(auth_state): Extension<AuthState>,
+    Extension(passkeys): Extension<PasskeyState>,
+    throttle: Throttle,
+    Json(body): Json<AppCodeBody>,
+) -> Result<Response, AppError> {
+    let ticket = throttle.begin(Surface::Passkey, None)?;
+    let (login, passkey_name) = match passkey_service::exchange_app_code(
+        &auth_state.pool,
+        &auth_state.hmac_key,
+        &passkeys,
+        &body.code,
+        &body.verifier,
+    )
+    .await
+    {
+        Ok(out) => {
+            ticket.succeeded();
+            out
+        }
+        Err(AppError::Unauthorized(code)) => {
+            record_failed_sign_in(&auth_state, ticket.failed(), true).await;
+            return Err(AppError::Unauthorized(code));
+        }
+        Err(other) => return Err(other),
+    };
+    audit_service::record(
+        &auth_state.pool,
+        AuditEvent::SignIn,
+        Actor::user(login.user.id),
+        None,
+        serde_json::json!({ "method": "passkey", "passkey": passkey_name, "via": "app" }),
+    )
+    .await;
+    Ok(Json(LoginResponse::from(login)).into_response())
 }
 
 // GET /api/passkeys

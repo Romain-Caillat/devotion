@@ -57,6 +57,11 @@ async fn setup() -> Option<Env> {
             post(rest::passkeys::sign_in_options),
         )
         .route("/api/auth/passkey", post(rest::passkeys::sign_in))
+        .route("/api/auth/app-sign-in", post(rest::passkeys::app_sign_in))
+        .route(
+            "/api/auth/app-sign-in/exchange",
+            post(rest::passkeys::app_sign_in_exchange),
+        )
         .route(
             "/api/auth/device-requests",
             post(rest::device_requests::create),
@@ -499,6 +504,84 @@ async fn a_passkey_signs_in_without_an_email_and_each_answer_works_once() {
     .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
     assert_eq!(r.body["error"]["code"], "STEP_UP_FAILED");
+}
+
+/// access/sign-in-from-app — a passkey sign-in in the system sheet, for
+/// the installed app: its one-time code, then the app's trade.
+async fn sheet_sign_in(env: &Env, p: &mut Person, challenge: &str) -> Reply {
+    let r = call(env, As::Nobody, "POST", "/api/auth/passkey/options", None).await;
+    let options = r.body["data"]["options"].clone();
+    let body = json!({ "ceremonyId": r.body["data"]["ceremonyId"],
+                       "credential": p.key.get(&options), "challenge": challenge });
+    call(env, As::Nobody, "POST", "/api/auth/app-sign-in", Some(body)).await
+}
+
+async fn trade(env: &Env, code: &str, verifier: &str) -> Reply {
+    call(
+        env,
+        As::Nobody,
+        "POST",
+        "/api/auth/app-sign-in/exchange",
+        Some(json!({ "code": code, "verifier": verifier })),
+    )
+    .await
+}
+
+/// The installed app gets a session only with the code the sheet gave
+/// AND the secret behind its challenge; a code works once, a wrong
+/// secret spends it, and the sheet itself never gets a session.
+#[tokio::test]
+async fn the_app_trades_the_sheets_code_and_its_secret_for_a_session_once() {
+    let Some(env) = setup().await else { return };
+    let mut p = person(&env).await;
+    // RFC 7636, appendix B.
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    let challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+    let r = sheet_sign_in(&env, &mut p, "not-a-challenge").await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert_eq!(r.body["error"]["code"], "VALIDATION_ERROR_APP_CHALLENGE");
+
+    // A wrong secret spends the code: the right one comes too late.
+    let r = sheet_sign_in(&env, &mut p, challenge).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.set_cookie.is_none(), "the sheet gets no session");
+    assert!(r.body["data"].get("access_token").is_none(), "{}", r.body);
+    let code = r.body["data"]["code"].as_str().unwrap().to_string();
+    let other = "x".repeat(43);
+    let r = trade(&env, &code, &other).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
+    assert_eq!(r.body["error"]["code"], "INVALID_APP_SIGN_IN");
+    let r = trade(&env, &code, verifier).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(audit_count(&env.pool, "sign_in", p.id).await, 0);
+
+    // The right secret: a session for the app, no cookie; then never again.
+    let code = sheet_sign_in(&env, &mut p, challenge).await.body["data"]["code"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = trade(&env, &code, verifier).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["user"]["id"], p.id.to_string());
+    assert!(r.body["refresh_token"].is_string());
+    assert!(r.set_cookie.is_none(), "the app keeps its token itself");
+    let token = r.body["access_token"].as_str().unwrap().to_string();
+    let r = call(&env, As::User(&token), "GET", "/api/passkeys", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(audit_count(&env.pool, "sign_in", p.id).await, 1);
+    let r = trade(&env, &code, verifier).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "a code works once");
+
+    // An unknown code, a malformed secret: nothing.
+    let r = trade(&env, "unknown", verifier).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    let code = sheet_sign_in(&env, &mut p, challenge).await.body["data"]["code"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = trade(&env, &code, "short").await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

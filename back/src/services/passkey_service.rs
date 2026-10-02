@@ -105,6 +105,14 @@ enum CeremonyKind {
         purpose: StepUpPurpose,
         state: PasskeyAuthentication,
     },
+    /// access/sign-in-from-app — a passkey sign-in made in the system
+    /// sheet for the installed app: its one-time code, bound to the
+    /// SHA-256 of a secret only the app holds.
+    AppCode {
+        user_id: Uuid,
+        passkey_name: String,
+        challenge: String,
+    },
 }
 
 struct Ceremony {
@@ -389,6 +397,10 @@ impl PasskeyState {
     }
 
     fn put(&self, kind: CeremonyKind) -> Result<String, AppError> {
+        self.put_for(kind, CEREMONY_TTL)
+    }
+
+    fn put_for(&self, kind: CeremonyKind, ttl: Duration) -> Result<String, AppError> {
         let now = Instant::now();
         let mut map = self.inner.ceremonies.lock().expect("ceremony lock");
         if map.len() >= MAX_CEREMONIES {
@@ -405,7 +417,7 @@ impl PasskeyState {
             id.clone(),
             Ceremony {
                 kind,
-                expires: now + CEREMONY_TTL,
+                expires: now + ttl,
             },
         );
         Ok(id)
@@ -909,6 +921,27 @@ pub async fn finish_sign_in(
     ceremony_id: &str,
     credential: &PublicKeyCredential,
 ) -> Result<(LoginOutput, String), AppError> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
+    let (user_id, passkey_name) =
+        verify_sign_in_in_tx(&mut tx, state, ceremony_id, credential).await?;
+    let login = login_in_tx(&mut tx, hmac_key, user_id).await?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
+    Ok((login, passkey_name))
+}
+
+/// The sign-in ceremony `ceremony_id` answered by `credential`: whose
+/// passkey signed it, and its name.
+async fn verify_sign_in_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    state: &PasskeyState,
+    ceremony_id: &str,
+    credential: &PublicKeyCredential,
+) -> Result<(Uuid, String), AppError> {
     let webauthn = state.webauthn()?;
     let auth_state = match state.take(ceremony_id) {
         Some(CeremonyKind::SignIn { state }) => state,
@@ -917,35 +950,141 @@ pub async fn finish_sign_in(
     let (user_id, _) = webauthn
         .identify_discoverable_authentication(credential)
         .map_err(|_| invalid_passkey())?;
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|e| AppError::internal("begin tx", e))?;
-    let (_, passkey_name) = verify_in_tx(&mut tx, user_id, credential, |keys| {
+    let (_, passkey_name) = verify_in_tx(tx, user_id, credential, |keys| {
         let keys: Vec<DiscoverableKey> = keys.iter().map(DiscoverableKey::from).collect();
         webauthn
             .finish_discoverable_authentication(credential, auth_state, &keys)
             .map_err(|e| e.to_string())
     })
     .await?;
+    Ok((user_id, passkey_name))
+}
+
+/// A new session for `user_id`, as every sign-in gives.
+async fn login_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    hmac_key: &[u8],
+    user_id: Uuid,
+) -> Result<LoginOutput, AppError> {
     let (access_token, refresh_token, access_expires_at, refresh_expires_at) =
-        auth::issue_session(&mut tx, hmac_key, user_id, None).await?;
-    let user = auth::user_public(&mut tx, user_id)
+        auth::issue_session(tx, hmac_key, user_id, None).await?;
+    let user = auth::user_public(tx, user_id)
         .await?
         .ok_or_else(|| AppError::InternalError("user lookup: no such user".into()))?;
+    Ok(LoginOutput {
+        user,
+        access_token,
+        refresh_token,
+        access_expires_at,
+        refresh_expires_at,
+    })
+}
+
+// -------------------------------------------------------- app sign-in
+
+/// access/sign-in-from-app — the installed iPhone app cannot run
+/// WebAuthn itself: its page is not on the server's domain, so the
+/// system refuses the passkeys bound to it. It opens the system sheet
+/// on `/app-sign-in` instead, where the person signs in with a passkey,
+/// and gets a code back, never a session:
+/// - bound to the SHA-256 of a secret only the app holds (PKCE, S256),
+///   so a code caught by another app is useless without it;
+/// - single use and short-lived, kept in memory like a ceremony; a
+///   wrong secret spends it too.
+const APP_CODE_TTL: Duration = Duration::from_secs(60);
+
+/// base64url (no padding) of a SHA-256: 43 characters.
+fn is_challenge(s: &str) -> bool {
+    s.len() == 43
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// RFC 7636 code verifier: 43 to 128 unreserved characters.
+fn is_verifier(s: &str) -> bool {
+    (43..=128).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~'))
+}
+
+fn challenge_of(verifier: &str) -> String {
+    use sha2::Digest;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier))
+}
+
+fn invalid_app_code() -> AppError {
+    AppError::Unauthorized("INVALID_APP_SIGN_IN".into())
+}
+
+/// A passkey sign-in for the installed app: verified like any sign-in,
+/// answered with a one-time code bound to `challenge`.
+pub async fn finish_app_sign_in(
+    pool: &PgPool,
+    state: &PasskeyState,
+    ceremony_id: &str,
+    credential: &PublicKeyCredential,
+    challenge: &str,
+) -> Result<String, AppError> {
+    if !is_challenge(challenge) {
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_APP_CHALLENGE",
+            "The app's challenge must be a base64url SHA-256",
+        ));
+    }
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
+    let (user_id, passkey_name) =
+        verify_sign_in_in_tx(&mut tx, state, ceremony_id, credential).await?;
     tx.commit()
         .await
         .map_err(|e| AppError::internal("commit tx", e))?;
-    Ok((
-        LoginOutput {
-            user,
-            access_token,
-            refresh_token,
-            access_expires_at,
-            refresh_expires_at,
+    state.put_for(
+        CeremonyKind::AppCode {
+            user_id,
+            passkey_name,
+            challenge: challenge.to_string(),
         },
+        APP_CODE_TTL,
+    )
+}
+
+/// The app's code and secret for a session (and the passkey's name, for
+/// the journal). Unknown, spent, expired or with the wrong secret: 401
+/// `INVALID_APP_SIGN_IN`, and the code is gone either way.
+pub async fn exchange_app_code(
+    pool: &PgPool,
+    hmac_key: &[u8],
+    state: &PasskeyState,
+    code: &str,
+    verifier: &str,
+) -> Result<(LoginOutput, String), AppError> {
+    let taken = state.take(code);
+    let Some(CeremonyKind::AppCode {
+        user_id,
         passkey_name,
-    ))
+        challenge,
+    }) = taken
+    else {
+        return Err(invalid_app_code());
+    };
+    // A plain comparison: the challenge is no secret (it travelled in
+    // the sheet's address); only the verifier's preimage would help.
+    let matches = is_verifier(verifier) && challenge_of(verifier) == challenge;
+    if !matches {
+        tracing::info!("app sign-in code refused: wrong secret");
+        return Err(invalid_app_code());
+    }
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| AppError::internal("begin tx", e))?;
+    let login = login_in_tx(&mut tx, hmac_key, user_id).await?;
+    tx.commit()
+        .await
+        .map_err(|e| AppError::internal("commit tx", e))?;
+    Ok((login, passkey_name))
 }
 
 // ------------------------------------------------------------ step-up
@@ -1035,6 +1174,20 @@ pub async fn verify_step_up_signer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_apps_challenge_is_the_s256_of_its_secret() {
+        // RFC 7636, appendix B.
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        assert_eq!(
+            challenge_of(verifier),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+        assert!(is_verifier(verifier) && is_challenge(&challenge_of(verifier)));
+        assert!(!is_verifier(&"a".repeat(42)) && !is_verifier(&"a".repeat(129)));
+        assert!(!is_verifier(&format!("{}+", "a".repeat(43))));
+        assert!(!is_challenge("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-c="));
+    }
 
     fn connection(
         attachment: Option<&str>,
