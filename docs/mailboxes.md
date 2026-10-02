@@ -24,6 +24,9 @@ raster images) or save, read from the mailbox on click. Opening a mail
 marks it read in Devotion; "Marquer comme non lu" undoes it. The
 sidebar's Mails row counts the unread inbox mails.
 
+From a mail: Répondre, Répondre à tous, Transférer; from the Mails
+screen: Nouveau message (`capture/send-mails`, see *Sending*).
+
 ## The layout, and what can run in it
 
 Three walls, none enough alone:
@@ -85,7 +88,8 @@ The MX lookup has a 4 s budget; without an answer the server is typed.
 
 ## Read-only, strictly
 
-`services/mail/imap.rs` is the only IMAP code, and its session can send
+Sending (SMTP, see *Sending*) is the only write Devotion makes, and it
+never goes through IMAP. `services/mail/imap.rs` is the only IMAP code, and its session can send
 LOGIN, LIST, EXAMINE, UID SEARCH, UID FETCH and LOGOUT, nothing else:
 
 - folders are opened with **EXAMINE**, never SELECT: the server itself
@@ -227,8 +231,9 @@ database is shared, a mailbox never is.
   `DEVOTION_MAILBOXES_ALLOW_PRIVATE=true`;
 - the connection goes to one of those checked addresses (no second
   resolution, no DNS rebinding);
-- TLS from the first byte (implicit TLS, port 993 style), never
-  STARTTLS or clear text; the host name is the SNI and the name the
+- reading: TLS from the first byte (implicit TLS, port 993 style),
+  never STARTTLS or clear text; sending: direct TLS or a required
+  STARTTLS (see *Sending*), never clear text; the host name is the SNI and the name the
   certificate must carry; roots are the Mozilla bundle.
 
 ## Settings
@@ -242,6 +247,79 @@ database is shared, a mailbox never is.
 Nothing turns the certificate check off. The development authority is
 added to the trusted roots, and only when the address connected to is
 a loopback one, so it can never vouch for a real mail server.
+
+## Sending
+
+`capture/send-mails` — the person writes, replies, replies to all or
+forwards from their own mailbox. Plain text only.
+
+**The composer.** A reply quotes the original under "Le …, … a écrit :"
+with `>` lines and takes "RE:"; a forward takes "TR:", carries the
+original's attachments (read from the mailbox when the mail leaves)
+and starts with no recipient. Reply to all drops the person's own
+addresses; a reply from Sent goes back to the original recipients.
+Recipients get suggestions from the people of the person's own copied
+mails only. Files added from the device: 25 MB in all.
+
+**Drafts** live in Devotion only, never in the mailbox
+(`mail_drafts`, `mail_draft_files`). The composer saves as the person
+types and comes back on reopening.
+
+**The send.** "Envoyer" queues the draft for 10 s; "Annuler" in that
+window puts it back to a draft and nothing leaves. A worker
+(`send::spawn_outbox`, a tick every 2 s) then claims due drafts one by
+one (`FOR UPDATE SKIP LOCKED`) and sends:
+
+```
+draft ──Envoyer──▶ queued ──10 s──▶ sending ──▶ sent: Devotion's copy in Sent, draft gone
+  ▲                  │                 ├──▶ failed  (readable reason, draft kept)
+  └────Annuler───────┘                 └──▶ unknown (answer lost after the content left)
+```
+
+- **Never sent twice by itself.** When the connection breaks after the
+  content went out, or a send stays `sending` over 5 minutes (a
+  restart), the draft becomes `unknown`: the composer says the mail may
+  have left and offers "Envoyer quand même"; Devotion never retries on
+  its own.
+- 100 sends per person per 24 h, counted when a mail is claimed; 100
+  recipients per mail.
+- The journal notes `mail_sent` (who, which mailbox), never the
+  recipients nor the subject.
+
+**SMTP** (`services/mail/smtp.rs`, written in house; `lettre` builds the
+message only). Same address guard and certificate check as reading
+(see *The address guard*), plus:
+
+- direct TLS (port 465, Gmail) or STARTTLS (port 587, iCloud). Over
+  STARTTLS the upgrade is required: a server that does not offer it, or
+  sends bytes before the upgrade, is refused. Credentials only ever
+  travel encrypted.
+- AUTH PLAIN, or LOGIN when PLAIN is not offered. Replies are bounded
+  (line length, line count) and every step has a timeout.
+- Bcc is in the envelope, never in the headers. The `Message-ID` is
+  Devotion's own; `In-Reply-To` and `References` keep the thread at the
+  recipient's.
+
+The server is guessed for Gmail (`smtp.gmail.com` 465), iCloud
+(`smtp.mail.me.com` 587), Fastmail and OVH; otherwise Settings › Mails ›
+Envoi takes host, port and security, tested before saving. The
+reading password is used unless the person gives a sending one, sealed
+apart (`SealPurpose::MailboxSmtpPassword`).
+
+**Sent.** The provider files the mail in its Sent folder, or not:
+Devotion never writes it there (no IMAP APPEND, owner's decision of
+2 Oct. 2026). Devotion keeps its own copy in its Sent list right away
+(`sent_by_devotion`, a local uid, never reset by a re-copy). When the
+copy of the mailbox's Sent brings a mail with the same `Message-ID`,
+Devotion's copy is dropped: one mail, not two.
+
+**Who.** The owner of the mailbox from a trusted device; restricted
+devices, guest links and the assistant get no sending route, another
+person gets 404.
+
+🔴 Not measured: that Gmail and iCloud keep Devotion's `Message-ID`
+(otherwise Sent shows the mail twice), that iCloud files the mail in
+Sent, and that the production server reaches ports 465 and 587.
 
 ## The fake mailbox (development)
 
@@ -269,6 +347,12 @@ DEVOTION_MAILBOXES_ALLOW_PRIVATE=true
 DEVOTION_MAILBOXES_DEV_CA_FILE=<dir>/fake-mailbox-ca.pem
 ```
 
+A fake sending server listens on `--smtp-port` (default 1587,
+STARTTLS, password checked like the mailbox's). Each mail it receives
+is printed and filed in the fake Sent folder with its `Message-ID`, as
+Gmail does; `--smtp-keeps-sent false` files nothing, as iCloud is said
+to.
+
 Then Settings › Mails: address `demo@devotion.test`, server `127.0.0.1`
 (or `localhost`), port `1993`, user `demo@devotion.test`, password
 `devotion-demo-password` (a value of this fake only).
@@ -291,6 +375,7 @@ server or the dev database.
 ## Limits
 
 10 mailboxes per person; pages of 100 mails at most (50 by default).
+Sending: plain text only, 25 MB of attachments, 100 mails a day.
 Mails are searched in the Mails screen only: not in the global search,
 the semantic index, the export or the offline cache, and the assistant
 does not read them yet. CSS background images are not shown. Remote

@@ -479,6 +479,13 @@ when broken:
   it never goes through IMAP: no APPEND to Sent, the provider files it
   or not (Gmail does, iCloud and OVH reportedly not); Devotion keeps its
   own copy of what it sends, merged with the provider's by Message-ID.
+- **A mail leaves at most once by Devotion's own doing.** The outbox
+  claims a draft (`queued` → `sending`, `FOR UPDATE SKIP LOCKED`) before
+  any byte goes out; a lost answer after DATA, or a `sending` older than
+  the lease (a restart), becomes `unknown`, never `queued` again. Only
+  the person's "Envoyer quand même" sends it anew. Devotion's Sent copies
+  (`sent_by_devotion`) are excluded from `reset_folder`, else a re-copy
+  loses the mails the provider never filed (iCloud).
 - **The text is computed once, at copy time; the message is not kept.**
   A change to the reduction (`content.rs`) reaches copied mails only by a
   new copy: a migration sets every `mailbox_folders.last_uid` to 0 (050

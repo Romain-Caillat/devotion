@@ -1500,7 +1500,31 @@ aucune commande d'écriture.
 
 **Origine** — Demande du propriétaire, 2 octobre 2026.
 
-### `capture/send-mails` · todo · spécifié
+### `capture/send-mails` · doing (livré, essai réel sur Gmail et iCloud restant)
+
+**✅ Livré le 2026-10-02** — Répondre, Répondre à tous, Transférer
+(pièces jointes d'origine comprises) et Nouveau message, en texte
+simple, citation et « RE: »/« TR: » préparés, en-têtes de fil posés ;
+pièces ajoutées depuis l'appareil (25 Mo) ; brouillon enregistré au fil
+de la frappe, dans Devotion seulement ; « Annuler » pendant 10 s.
+L'envoi passe en TLS direct (Gmail) ou en STARTTLS exigé (iCloud), refuse
+un serveur qui ne chiffre pas, se teste dans Réglages › Mails › Envoi
+avant d'être gardé. Le mail figure aussitôt dans Envoyés de Devotion,
+puis se confond avec la copie du fournisseur. Échec lisible, brouillon
+gardé ; si la réponse du serveur se perd après l'envoi du contenu,
+Devotion dit que le mail est peut-être parti et ne renvoie jamais seul.
+MESURÉ contre le faux serveur d'envoi (tests d'intégration et
+navigateur) : une réponse annulée ne part pas, puis part une seule fois
+dans son fil, Cci absent des en-têtes ; un transfert part avec sa pièce
+jointe d'origine et une pièce ajoutée ; un serveur sans chiffrement est
+refusé ; un mauvais mot de passe donne une erreur sans le mot de passe ;
+Envoyés montre un seul mail une fois la copie du fournisseur arrivée ;
+une autre personne et un appareil restreint obtiennent 404 ; la fausse
+boîte de lecture n'a reçu aucune commande d'écriture.
+🔴 NON MESURÉ : l'essai réel sur Gmail et iCloud, dont la conservation
+de l'identifiant de message par le fournisseur (sinon Envoyés montre le
+mail deux fois) et le rangement dans Envoyés sur le téléphone côté
+iCloud ; les ports 465 et 587 sortants depuis le serveur de production.
 
 **Pourquoi** — Répondre à un mail sans quitter Devotion : la facture qui
 demande une confirmation, le notaire qui attend une pièce. Aujourd'hui il
