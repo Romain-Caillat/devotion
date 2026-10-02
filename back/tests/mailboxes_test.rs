@@ -1061,6 +1061,7 @@ async fn a_mail_shows_its_layout_logo_attachment_and_remote_image_on_request() {
         assert_eq!(att.len(), 1, "the logo is no attachment: {att:?}");
         assert_eq!(att[0]["name"], "compromis.pdf");
         assert_eq!(att[0]["previewable"], true);
+        assert_eq!(att[0]["readable"], true);
         assert!(m["text"].as_str().unwrap().contains("voici le compromis"));
 
         let (status, inline) = h
@@ -1373,6 +1374,50 @@ async fn read_state_comes_from_the_mailbox_then_stays_the_persons() {
     sync(&h, owner, &id).await;
     assert_eq!(count(owner).await, 1);
     assert_eq!(state(owner).await[1], ("Lu 1".into(), true));
+
+    // Mails copied before the read state existed (both flags unread):
+    // a pass that runs out of time on new mail still gives them the
+    // mailbox's state first.
+    for n in 0..30i64 {
+        fake.deliver(
+            "INBOX",
+            fake::message(
+                "b@example.org",
+                USERNAME,
+                &format!("Neuf {n:02}"),
+                days_ago(1),
+                "y",
+            ),
+            days_ago(1),
+        );
+    }
+    sqlx::query("UPDATE mails SET seen = false, server_seen = false WHERE mailbox_id = $1::uuid")
+        .bind(&id)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    let mut short = h.cfg.clone();
+    short.manual_budget = std::time::Duration::ZERO;
+    let hurried = Harness {
+        cfg: short,
+        pool: h.pool.clone(),
+    };
+    assert_eq!(sync(&hurried, owner, &id).await["status"], "pending");
+    let read: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT subject, seen FROM mails WHERE mailbox_id = $1::uuid AND subject LIKE 'Lu %' ORDER BY subject",
+    )
+    .bind(&id)
+    .fetch_all(&h.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        read,
+        vec![
+            ("Lu 0".into(), true),
+            ("Lu 1".into(), false),
+            ("Lu 2".into(), true)
+        ]
+    );
 
     // Another person: 404, and their count is theirs.
     let (status, _) = h

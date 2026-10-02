@@ -144,6 +144,7 @@
     "attachmentFailedUnknown": "Impossible de lire cette pièce jointe",
     "markUnread": "Marquer comme non lu",
     "markRead": "Marquer comme lu",
-    "seenFailed": "Impossible de changer l'état de ce mail"
+    "seenFailed": "Impossible de changer l'état de ce mail",
+    "attachmentPending": "Disponible après la prochaine copie"
   }
 }

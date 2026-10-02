@@ -105,6 +105,9 @@ export interface MailAttachment {
   mime: string | null
   /** A PDF or a raster image: may open in place. Anything else is saved. */
   previewable: boolean
+  /** Its place in the message is known; false until the mail is copied
+   *  again after capture/read-mails-as-sent. */
+  readable: boolean
 }
 
 export interface Mail extends MailSummary {

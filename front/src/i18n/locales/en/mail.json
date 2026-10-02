@@ -143,6 +143,7 @@
     "attachmentFailedUnknown": "Could not read this attachment",
     "markUnread": "Mark as unread",
     "markRead": "Mark as read",
-    "seenFailed": "Could not change this mail's state"
+    "seenFailed": "Could not change this mail's state",
+    "attachmentPending": "Available after the next copy"
   }
 }

@@ -235,6 +235,10 @@ async fn copy_folder(
             (0, since)
         }
     };
+    // Before the batches: mails copied by earlier passes (or before the
+    // read state existed) get their state from the mailbox even when this
+    // pass runs out of time, newest first.
+    refresh_seen(session, pool, id, folder, uidvalidity).await?;
     let last = u32::try_from(last_uid).unwrap_or(u32::MAX);
     let uids = session.search_uids(last, copy_since).await?;
     for chunk in uids.chunks(BATCH) {
@@ -254,14 +258,14 @@ async fn copy_folder(
             return Ok(Progress::OutOfTime);
         }
     }
-    refresh_seen(session, pool, id, folder, uidvalidity).await?;
     Ok(Progress::Done)
 }
 
 /// Mails read elsewhere (a phone, a webmail) since the last look become
-/// read: among the most recent ones still unread in the mailbox, once the
-/// folder is up to date. A mail the person marked unread in Devotion
-/// stays so. Flags are only read; Devotion never writes `\Seen`.
+/// read: among the most recent ones still unread in the mailbox, at the
+/// start of each pass. Mails copied in this pass carry their flag already.
+/// A mail the person marked unread in Devotion stays so. Flags are only
+/// read; Devotion never writes `\Seen`.
 async fn refresh_seen(
     session: &mut ReadOnlySession,
     pool: &PgPool,

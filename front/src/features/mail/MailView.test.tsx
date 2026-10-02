@@ -80,8 +80,9 @@ const FULL: Mail = {
   inline_images: 0,
   images_allowed: false,
   attachments: [
-    { index: 0, name: 'facture.pdf', size: 123456, mime: 'application/pdf', previewable: true },
-    { index: 2, name: null, size: null, mime: null, previewable: false },
+    { index: 0, name: 'facture.pdf', size: 123456, mime: 'application/pdf', previewable: true, readable: true },
+    { index: 2, name: null, size: null, mime: null, previewable: false, readable: true },
+    { index: 3, name: 'ancien.pdf', size: 10, mime: 'application/pdf', previewable: true, readable: false },
   ],
 }
 
@@ -246,6 +247,9 @@ describe('MailView', () => {
     expect(within(article).getByRole('button', { name: 'Open facture.pdf' })).toBeInTheDocument()
     expect(within(article).queryByRole('button', { name: 'Open Unnamed attachment' })).toBeNull()
     expect(within(article).queryByRole('tab', { name: 'Layout' })).toBeNull()
+    // Copied before parts were located: no button that would fail.
+    expect(within(article).queryByRole('button', { name: 'Download ancien.pdf' })).toBeNull()
+    expect(within(article).getByText('Available after the next copy')).toBeInTheDocument()
 
     // Nothing in the mail became markup: no image, script, frame or link.
     expect(container.querySelector('img, script, iframe, a')).toBeNull()

@@ -596,15 +596,15 @@ function AttachmentRow({ mailId, attachment: a }: { mailId: string; attachment: 
     if (tab) {
       tab.opener = null
       tab.location.href = url
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
     } else {
-      window.location.assign(url)
+      // No new tab (blocked, or the desktop app): save rather than
+      // replace the application with the file.
+      saveUrl(url)
     }
-    setTimeout(() => URL.revokeObjectURL(url), 60_000)
   }
 
-  const save = async () => {
-    const url = await fetchIt()
-    if (!url) return
+  const saveUrl = (url: string) => {
     const link = document.createElement('a')
     link.href = url
     link.download = a.name || 'piece-jointe'
@@ -614,37 +614,46 @@ function AttachmentRow({ mailId, attachment: a }: { mailId: string; attachment: 
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
   }
 
+  const save = async () => {
+    const url = await fetchIt()
+    if (url) saveUrl(url)
+  }
+
   return (
     <li className="flex min-w-0 flex-wrap items-center gap-2">
       <Paperclip size={14} className="shrink-0 text-muted-foreground" aria-hidden />
       <span className="min-w-0 flex-1 truncate">{name}</span>
       {a.size !== null && <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(a.size)}</span>}
-      <span className="flex shrink-0 gap-1">
-        {a.previewable && (
+      {/* Copied before parts were located: readable after the next copy. */}
+      {!a.readable && <span className="shrink-0 text-xs text-muted-foreground">{t('mail.attachmentPending')}</span>}
+      {a.readable && (
+        <span className="flex shrink-0 gap-1">
+          {a.previewable && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              aria-label={t('mail.openLabel', { name })}
+              onClick={() => void open()}
+            >
+              <ExternalLink size={14} aria-hidden />
+              {t('mail.open')}
+            </Button>
+          )}
           <Button
             type="button"
             size="sm"
             variant="ghost"
             disabled={busy}
-            aria-label={t('mail.openLabel', { name })}
-            onClick={() => void open()}
+            aria-label={t('mail.downloadLabel', { name })}
+            onClick={() => void save()}
           >
-            <ExternalLink size={14} aria-hidden />
-            {t('mail.open')}
+            <Download size={14} aria-hidden />
+            {t('mail.download')}
           </Button>
-        )}
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          aria-label={t('mail.downloadLabel', { name })}
-          onClick={() => void save()}
-        >
-          <Download size={14} aria-hidden />
-          {t('mail.download')}
-        </Button>
-      </span>
+        </span>
+      )}
     </li>
   )
 }

@@ -322,6 +322,9 @@ pub struct AttachmentInfo {
     /// Whether it may open in place (a PDF, a raster image); otherwise
     /// it is saved.
     pub previewable: bool,
+    /// Whether its place in the message is known (copied since
+    /// capture/read-mails-as-sent): until the next copy, it cannot be read.
+    pub readable: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -409,6 +412,10 @@ fn attachments(v: &Value) -> Vec<AttachmentInfo> {
                         name: a.get("name").and_then(Value::as_str).map(str::to_string),
                         size: a.get("size").and_then(Value::as_i64),
                         previewable: mime.as_deref().and_then(parts::previewable).is_some(),
+                        readable: a
+                            .get("part")
+                            .and_then(Value::as_str)
+                            .is_some_and(|p| !p.is_empty()),
                         mime,
                     }
                 })
