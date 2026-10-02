@@ -28,7 +28,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `access` | 5 | Connexion sans mot de passe, foyer, niveaux de chiffrement, menu du compte |
 | `global-query` | 0 | Terminé : chercher et voir à travers toutes les bases |
 | `calendar-server` | 2 | Devotion vu comme un serveur d'agenda et de contacts |
-| `capture` | 5 | Photo, voix, mail : la saisie sans saisie |
+| `capture` | 9 | Photo, voix, mail (lecture, recherche, lu/non lu, envoi) : la saisie sans saisie |
 | `intelligence` | 7 | Questions, assistant qui agit dans l'espace, plafond de dépense, automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
 | `platform` | 8 | Installation (fin), hors-ligne, mobile (fin), menus, réglages, signalement |
@@ -1348,9 +1348,137 @@ non un mot de passe d'application (🔴 NON MESURÉ).
   boîte mail jamais. L'assistant aura un accès dédié.
 - 1er oct. 2026 — Mails lus en texte seul, pièces jointes réduites à
   leur nom et leur taille, écran Mails dans la barre latérale ; Free
-  n'est pas branché.
+  n'est pas branché. *Remplacé le 2 oct. 2026 par
+  `capture/read-mails-as-sent` : le mail s'affiche avec sa mise en page,
+  le texte seul reste à un clic.*
 
 **Origine** — Demande du propriétaire, 1er octobre 2026.
+
+### `capture/read-mails-as-sent` · doing
+
+**Pourquoi** — Après le premier essai réel, le propriétaire n'est pas
+convaincu : réduit au texte, un mail perd sa mise en page, ses images et
+ses pièces jointes. L'écran Mails sert à retrouver un mail, pas à le
+lire. Lire un mail tel qu'il a été envoyé, sans perdre la prudence du
+texte seul (pas de pistage, pas de code qui s'exécute).
+
+**Périmètre**
+- Un mail s'ouvre **avec sa mise en page** (couleurs, colonnes, polices)
+  dans un cadre étanche : aucun script ne s'y exécute, aucun formulaire,
+  un lien s'ouvre dans un nouvel onglet. **Texte seul** reste à un clic.
+- Le serveur garde, à la copie, la mise en page **nettoyée** de tout
+  script, gestionnaire d'événement, formulaire, cadre et objet ; seuls
+  les liens web, `mailto:` et les images intégrées au mail restent.
+- **Images intégrées** au mail (logos, signatures) : visibles d'office,
+  lues dans la boîte au moment de l'ouverture, en une seule connexion.
+  Une image intégrée n'est pas une pièce jointe : ni trombone dans la
+  liste, ni ligne dans les pièces jointes.
+- **Images distantes** : bloquées par défaut ; un bandeau propose
+  « Afficher » et « Toujours pour cet expéditeur ». Elles passent par le
+  serveur Devotion : l'expéditeur ne voit ni l'appareil ni son adresse.
+  Le serveur ne va chercher que les images citées dans ce mail.
+- **Pièces jointes** : « Ouvrir » (aperçu des PDF et des images) et
+  « Télécharger », lues dans la boîte au moment du clic. Tout autre type
+  se télécharge, rien ne s'ouvre dans l'application.
+- Ordinateur et téléphone : sur un écran étroit, un mail plus large que
+  l'écran est réduit pour tenir en largeur.
+- Les mails déjà copiés sont recopiés une fois d'eux-mêmes pour gagner
+  leur mise en page.
+- Toujours en lecture seule : rien n'est envoyé, supprimé, déplacé ni
+  marqué lu dans la vraie boîte.
+
+**Fini quand**
+- Contre la fausse boîte, au navigateur, ordinateur et téléphone : une
+  newsletter s'ouvre avec sa mise en page et **aucune** requête vers un
+  serveur distant tant que « Afficher » n'est pas cliqué ; après,
+  ses images s'affichent ; « Toujours pour cet expéditeur » vaut pour
+  les mails suivants de la même adresse.
+- Une signature Outlook montre son logo, qui n'apparaît pas en pièce
+  jointe ; un PDF joint s'ouvre et se télécharge.
+- Un mail hostile (script, `onerror`, lien `javascript:`, formulaire,
+  redirection automatique, SVG avec script) s'affiche sans rien exécuter.
+- La page ne défile toujours pas en entier.
+
+**Hors périmètre** — Les images de fond (CSS) ; ranger une pièce jointe
+dans Devotion ; l'application de bureau (🔴 NON MESURÉ, essayée au
+navigateur seulement).
+
+**Risques**
+- ⚠️ La mise en page d'un mail est la porte d'entrée du hameçonnage :
+  nettoyage côté serveur, cadre sans script, rien de distant sans
+  accord. Le cadre partage l'origine de l'application pour mesurer sa
+  hauteur : sa sûreté repose entièrement sur l'interdiction des scripts.
+- ⚠️ Cliquer « Afficher » apprend à l'expéditeur que le mail a été
+  ouvert, et quand, mais ni l'appareil ni l'adresse de la personne.
+- ⚠️ Ouvrir une pièce jointe ou une image intégrée demande que la boîte
+  réponde à ce moment-là : pas d'ouverture hors ligne.
+- 🔴 NON MESURÉ : la place disque en plus (la mise en page pèse bien plus
+  lourd que le texte).
+
+**Décisions**
+- 2 oct. 2026 — Le texte seul n'est plus la seule lecture : la mise en
+  page s'affiche, nettoyée, dans un cadre sans script ; images distantes
+  sur accord, par le serveur.
+
+**Origine** — Demande du propriétaire, 2 octobre 2026.
+
+### `capture/search-mails` · todo
+
+**Pourquoi** — Retrouver un mail (une facture, un rendez-vous) sans
+faire défiler des mois de courrier.
+
+**Périmètre**
+- Un champ de recherche dans l'écran Mails : chaque mot doit se trouver
+  dans l'objet, l'expéditeur, les destinataires ou le texte. Majuscules
+  et accents ne comptent pas (« electricite » trouve « Électricité »).
+- Les résultats gardent l'ordre du plus récent au plus ancien, le choix
+  du dossier et de la boîte, et se chargent par pages.
+- Seulement les mails de la personne.
+
+**Fini quand** — Contre la fausse boîte : un mot de l'objet, un nom
+d'expéditeur, un mot du texte sans ses accents trouvent le bon mail ;
+une autre personne ne trouve rien.
+
+**Hors périmètre** — Les mails dans la recherche globale et dans l'index
+sémantique (décision à part) ; les opérateurs (`de:`, `pièce jointe`).
+
+**Origine** — Demande du propriétaire, 2 octobre 2026.
+
+### `capture/mark-mails-read` · todo
+
+**Pourquoi** — Voir d'un coup d'œil ce qui n'a pas encore été lu.
+
+**Périmètre**
+- Un mail non lu se distingue dans la liste ; l'ouvrir le marque lu ;
+  « Marquer comme non lu » depuis le mail.
+- L'état de départ vient de la vraie boîte (un mail déjà lu ailleurs
+  arrive lu). Ensuite, un mail lu ailleurs passe lu dans Devotion à la
+  copie suivante ; l'inverse jamais, et Devotion n'écrit jamais l'état
+  lu dans la vraie boîte.
+- Le nombre de non lus à côté de « Mails » dans la barre latérale.
+
+**Fini quand** — Contre la fausse boîte : un mail marqué lu sur le
+serveur arrive lu, un autre arrive non lu, l'ouvrir le marque lu, une
+recopie ne remet pas un mail lu à non lu, et la fausse boîte n'a reçu
+aucune commande d'écriture.
+
+**Origine** — Demande du propriétaire, 2 octobre 2026.
+
+### `capture/send-mails` · todo · à spécifier
+
+**Pourquoi** — Répondre à un mail sans quitter Devotion.
+
+**Règle posée par le propriétaire** — **Jamais de suppression** : ni
+suppression, ni déplacement, ni corbeille, ni effacement dans la vraie
+boîte, même une fois l'envoi là. Envoyer est la seule écriture admise.
+
+**À trancher** — Certains fournisseurs rangent eux-mêmes dans
+« Envoyés » un mail parti par SMTP, d'autres non. Le ranger soi-même
+demande d'ajouter un message à la boîte (IMAP APPEND) : ce serait la
+première écriture IMAP, alors que la session ne peut rien écrire
+aujourd'hui. Choix du propriétaire.
+
+**Origine** — Demande du propriétaire, 2 octobre 2026.
 
 ---
 

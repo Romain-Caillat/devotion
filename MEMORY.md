@@ -461,6 +461,9 @@ when broken:
   else the HTML reduced to text; no HTML and no remote image is ever kept
   for display, and the screen renders the text as a child, never as
   markup.
+- **Never delete in the real mailbox, even once sending exists.** The
+  owner's rule (2 Oct 2026): no delete, move, trash or expunge, ever.
+  Sending (`capture/send-mails`) is the only write admitted.
 - **The text is computed once, at copy time; the message is not kept.**
   A change to the reduction (`content.rs`) reaches copied mails only by a
   new copy: a migration sets every `mailbox_folders.last_uid` to 0 (050
