@@ -778,6 +778,76 @@ async fn a_refused_password_is_told_without_the_password_anywhere() {
     assert!(!logs_text().contains("Invalid credentials"));
 }
 
+/// A folder whose mark is set back to 0 (migration 050, after a change to
+/// what is kept of a message) is copied again: each mail is rewritten in
+/// place, same id, no duplicate, nothing written to the real mailbox.
+#[tokio::test]
+async fn a_folder_copied_again_rewrites_its_mails_in_place() {
+    capture_logs();
+    let Some(pool) = connect_pool("mailboxes_test").await else {
+        return;
+    };
+    let fake = FakeMailbox::start(USERNAME, PASSWORD).await.unwrap();
+    let h = Harness {
+        cfg: config(&fake, true, true),
+        pool,
+    };
+    let owner = seed_user(&h.pool).await;
+    for n in 0..3 {
+        fake.deliver(
+            "INBOX",
+            fake::message(
+                "a@example.org",
+                USERNAME,
+                &format!("Mail {n}"),
+                days_ago(5 - n),
+                &format!("texte {n}"),
+            ),
+            days_ago(5 - n),
+        );
+    }
+    let id = add_mailbox(&h, owner, &fake).await;
+    assert_eq!(sync(&h, owner, &id).await["message_count"], 3);
+    let before: Vec<(Uuid, i64)> =
+        sqlx::query_as("SELECT id, uid FROM mails WHERE mailbox_id = $1::uuid ORDER BY uid")
+            .bind(&id)
+            .fetch_all(&h.pool)
+            .await
+            .unwrap();
+
+    // Text kept by an older reduction, then the migration's reset.
+    sqlx::query(
+        "UPDATE mails SET body_text = 'stale', snippet = 'stale' WHERE mailbox_id = $1::uuid",
+    )
+    .bind(&id)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE mailbox_folders SET last_uid = 0 WHERE mailbox_id = $1::uuid")
+        .bind(&id)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+
+    assert_eq!(sync(&h, owner, &id).await["message_count"], 3);
+    let after: Vec<(Uuid, i64, String, String)> = sqlx::query_as(
+        "SELECT id, uid, body_text, snippet FROM mails WHERE mailbox_id = $1::uuid ORDER BY uid",
+    )
+    .bind(&id)
+    .fetch_all(&h.pool)
+    .await
+    .unwrap();
+    assert_eq!(after.len(), 3);
+    for (n, ((id_before, uid_before), (id_after, uid_after, text, snippet))) in
+        before.iter().zip(&after).enumerate()
+    {
+        assert_eq!((id_before, uid_before), (id_after, uid_after));
+        assert_eq!(text, &format!("texte {n}"));
+        assert_eq!(snippet, &format!("texte {n}"));
+    }
+    assert_eq!(fake.writes(), Vec::<String>::new());
+}
+
 #[tokio::test]
 async fn private_addresses_and_untrusted_certificates_are_refused() {
     capture_logs();

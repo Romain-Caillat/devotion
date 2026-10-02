@@ -397,6 +397,10 @@ pub(crate) async fn reset_folder(
 /// Store one batch and move the folder's mark to `last_uid`, in one
 /// transaction under the folder row's lock. `false` when the folder was
 /// reset or the mailbox removed meanwhile (nothing is stored then).
+///
+/// A message copied again (its folder's mark set back to 0 by a
+/// migration, after a change to what is kept of a message) replaces its
+/// row in place: same id, so a link to it still opens it.
 pub(crate) async fn store_batch(
     pool: &PgPool,
     mailbox_id: Uuid,
@@ -425,7 +429,13 @@ pub(crate) async fn store_batch(
                  from_address, to_addrs, cc_addrs, subject, sent_at, sort_at, snippet, body_text,
                  text_truncated, attachments)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-             ON CONFLICT (mailbox_id, folder, uidvalidity, uid) DO NOTHING",
+             ON CONFLICT (mailbox_id, folder, uidvalidity, uid) DO UPDATE SET
+                 message_id = EXCLUDED.message_id, from_name = EXCLUDED.from_name,
+                 from_address = EXCLUDED.from_address, to_addrs = EXCLUDED.to_addrs,
+                 cc_addrs = EXCLUDED.cc_addrs, subject = EXCLUDED.subject,
+                 sent_at = EXCLUDED.sent_at, sort_at = EXCLUDED.sort_at,
+                 snippet = EXCLUDED.snippet, body_text = EXCLUDED.body_text,
+                 text_truncated = EXCLUDED.text_truncated, attachments = EXCLUDED.attachments",
         )
         .bind(mailbox_id)
         .bind(folder)
