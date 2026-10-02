@@ -4,6 +4,12 @@
 //! - The text is the `text/plain` part, or else the HTML part reduced to
 //!   text (no markup, no image, no remote content is ever stored for
 //!   display). Character sets are decoded (mail-parser, full encodings).
+//!   Invisible padding and runs of blank lines are dropped.
+//! - The text is computed once, at copy time; the message itself is not
+//!   kept. A change to this reduction reaches mails already copied only
+//!   through a new copy (a migration that sets every folder's `last_uid`
+//!   back to 0: the copy rewrites each mail in place, see
+//!   `db::mailboxes::store_batch`).
 //! - The text is capped (`text_truncated`); attachments are listed by
 //!   name, size and type only, their content is never read.
 //! - Every string is cleared of NUL characters (PostgreSQL text refuses
@@ -63,21 +69,82 @@ fn people_json(list: &[(Option<String>, String)]) -> Value {
     )
 }
 
-/// Normalised text and whether it was cut.
-// mail-parser reduces HTML breaking lines only at `<br>` and `</p>`: a
-// heading, a list item or a table row runs into what follows ("Cette
-// semaineLe marché…"). End those blocks with a line break, and table
-// cells with a space, before the reduction.
+// mail-parser skips `<head>`, `<style>` and `<script>`, and breaks a line
+// at `<br>`, only when the tag carries no attribute: a newsletter's
+// `<style type="text/css">` in the body put its CSS at the top of the
+// text, and `<br class="…">` broke no line. Drop those elements whatever
+// their attributes, and strip the attributes of `<br>`.
+static HIDDEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?is)<head\b[^>]*>.*?</head\s*>|<style\b[^>]*>.*?</style\s*>|<script\b[^>]*>.*?</script\s*>|<title\b[^>]*>.*?</title\s*>|<template\b[^>]*>.*?</template\s*>",
+    )
+    .expect("static regex")
+});
+static BREAK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)<br\b[^>]*>").expect("static regex"));
+// mail-parser also breaks lines only at `<br>` and `</p>`: a heading, a
+// list item or a table row runs into what follows ("Cette semaineLe
+// marché…"). End those blocks with a line break before the reduction.
 static BLOCK_END: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)</(?:h[1-6]|div|li|tr|table|ul|ol|blockquote|section|article|header|footer|dt|dd)\s*>",
     )
     .expect("static regex")
 });
+// Table cells end with a space. A plain space after the tag is lost when
+// the cell starts a line ("Voiture 12Place 45"); a character reference is
+// always written out.
 static CELL_END: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)</t[dh]\s*>").expect("static regex"));
-static BLANK_RUN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\n[ \t]*(?:\n[ \t]*){2,}").expect("static regex"));
+
+/// Characters that show nothing. Newsletters pad their preview text with
+/// hundreds of them so that a mail client's preview stops there; kept,
+/// they made long blank runs in the text and the list's snippet. The zero
+/// width joiner stays: it holds emoji sequences together.
+fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200b}' | '\u{200c}' | '\u{2060}' | '\u{feff}' | '\u{034f}' | '\u{00ad}' | '\u{180e}'
+    )
+}
+
+/// One blank line at most between two lines of text, and no line that
+/// only holds spaces (non-breaking ones included). Text reduced from HTML
+/// also loses its indentation and its runs of spaces, which come from the
+/// markup's layout; a plain text part keeps both (quotes, aligned tables).
+fn tidy(text: &str, from_html: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut gap = false;
+    for line in text.lines() {
+        let line: String = line.chars().filter(|c| !is_invisible(*c)).collect();
+        let line = if from_html {
+            line.trim()
+        } else {
+            line.trim_end()
+        };
+        if line.is_empty() {
+            gap = !out.is_empty();
+            continue;
+        }
+        if !out.is_empty() {
+            out.push_str(if gap { "\n\n" } else { "\n" });
+        }
+        gap = false;
+        if from_html {
+            let mut last_space = false;
+            for c in line.chars() {
+                let space = c == ' ' || c == '\t';
+                if !(space && last_space) {
+                    out.push(if space { ' ' } else { c });
+                }
+                last_space = space;
+            }
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
 
 /// The text of a message's first text body, HTML reduced to text.
 fn body_text(msg: &Message) -> String {
@@ -85,18 +152,19 @@ fn body_text(msg: &Message) -> String {
         return String::new();
     };
     match &part.body {
-        PartType::Text(text) => text.to_string(),
+        PartType::Text(text) => tidy(text, false),
         PartType::Html(html) => {
-            let html = BLOCK_END.replace_all(html, "$0<br>");
-            let html = CELL_END.replace_all(&html, "$0 ");
-            BLANK_RUN
-                .replace_all(&html_to_text(&html), "\n\n")
-                .into_owned()
+            let html = HIDDEN.replace_all(html, "");
+            let html = BREAK.replace_all(&html, "<br>");
+            let html = BLOCK_END.replace_all(&html, "$0<br>");
+            let html = CELL_END.replace_all(&html, "$0&#32;");
+            tidy(&html_to_text(&html), true)
         }
         _ => String::new(),
     }
 }
 
+/// Normalised text and whether it was cut.
 fn finish_text(text: &str) -> (String, bool) {
     let text = text.replace("\r\n", "\n").replace('\0', "");
     let text = text.trim();
@@ -413,6 +481,62 @@ Content-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQK\r\n--b1--\r\n";
         assert!(t.contains("un\ndeux"), "{t}");
         assert!(!t.contains("\n\n\n"), "{t}");
         assert!(t.ends_with("fin"), "{t}");
+    }
+
+    #[test]
+    fn styles_with_attributes_never_reach_the_text_or_the_snippet() {
+        let raw = "Subject: La matinale\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+<html><head lang=\"fr\"><title>La matinale</title><style type=\"text/css\">body{margin:0}</style></head>\
+<body><style type=\"text/css\">@media only screen and (max-width:600px){.col{width:100%!important}}</style>\
+<script type=\"text/javascript\">track()</script>\
+<p>Bonjour,</p></body></html>\r\n";
+        let m = from_full(raw.as_bytes(), 1, None);
+        assert_eq!(m.body_text, "Bonjour,");
+        assert_eq!(m.snippet, "Bonjour,");
+    }
+
+    #[test]
+    fn preview_padding_and_blank_layout_lines_are_dropped() {
+        let padding = "&zwnj;&nbsp;&#847;&shy;&#8203;".repeat(80);
+        let raw = format!(
+            "Subject: News\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+<div style=\"display:none\">L'essentiel du jour {padding}</div>\
+<table><tr><td height=\"20\">&nbsp;</td></tr>\
+<tr><td>\n   <h1>Bonjour,</h1>\n   <p>Voici   la suite.<br class=\"hide\">Fin de ligne</p></td></tr>\
+<tr><td>&nbsp;</td></tr><tr><td>&nbsp;</td></tr>\
+<tr><td>Se d&eacute;sinscrire</td></tr></table>\r\n"
+        );
+        let m = from_full(raw.as_bytes(), 1, None);
+        assert_eq!(
+            m.body_text,
+            "L'essentiel du jour\n\nBonjour,\nVoici la suite.\nFin de ligne\n\nSe désinscrire"
+        );
+        assert!(
+            m.snippet.starts_with("L'essentiel du jour Bonjour,"),
+            "{}",
+            m.snippet
+        );
+    }
+
+    #[test]
+    fn a_cell_starting_a_line_is_still_spaced_from_the_next() {
+        let raw = "Subject: Voyage\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+<table><tr><td>D&eacute;part</td><td></td><td>Arriv&eacute;e</td></tr>\n\
+<tr><td>Voiture</td><td>12</td><td>Place 45</td></tr></table>\r\n";
+        let m = from_full(raw.as_bytes(), 1, None);
+        assert_eq!(m.body_text, "Départ Arrivée\nVoiture 12 Place 45");
+    }
+
+    #[test]
+    fn a_plain_text_part_keeps_its_indentation_and_loses_its_padding() {
+        let raw = "Subject: Re: dossier\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n\
+Merci \u{200c}\u{200c}\u{200c}\r\n\r\n\r\n\r\n\u{a0}\r\n  > le dossier est complet   \r\n\
+Total   84,20\r\nBonne soir\u{e9}e \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\r\n";
+        let m = from_full(raw.as_bytes(), 1, None);
+        assert_eq!(
+            m.body_text,
+            "Merci\n\n  > le dossier est complet\nTotal   84,20\nBonne soirée \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}"
+        );
     }
 
     #[test]
