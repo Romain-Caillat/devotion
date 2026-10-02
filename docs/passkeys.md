@@ -42,6 +42,28 @@ verification** (the biometric or the key's PIN, not a mere touch).
   device nothing, and it cannot tell which. Restricted devices never
   see or approve requests. Asking is throttled per account and per
   address; every request, approval and denial is journaled.
+- **In the iPhone app** (`access/sign-in-from-app`). The app's own
+  page is not on the server's domain, so iOS will not offer the
+  passkeys bound to it there. *Use a passkey* opens the system sign-in
+  sheet (`ASWebAuthenticationSession`, ephemeral: no Safari cookie) on
+  the server's `/app-sign-in`, where the passkey works:
+  1. the app makes a secret and sends only its SHA-256
+     (`challenge`, PKCE S256) plus a random `state`;
+  2. the page signs in with the passkey through
+     `POST /api/auth/app-sign-in`, which answers with a one-time code
+     instead of a session (60 s, in memory, bound to the challenge);
+  3. the page sends `devotion://app-sign-in?code=…&state=…`, an address
+     it builds itself; only the sheet catches it (the app's
+     `devotion://` link handler still accepts `open/…` only);
+  4. the app checks `state` and trades code and secret at
+     `POST /api/auth/app-sign-in/exchange` for its session (no cookie;
+     the token goes to the keychain). A wrong secret spends the code.
+  Same throttle as a passkey sign-in; the journal's `sign_in` says
+  `"via": "app"`. The native side is `src-tauri/plugins/web-auth`.
+  Another app on the phone could open the same page and catch a code:
+  without the secret it is worth nothing, and the sheet names the app
+  that asks. A native passkey inside the app would need Apple's paid
+  developer program (Associated Domains) and a server Apple can reach.
 - **Managing passkeys.** Sidebar → Passkeys: list, rename, remove, add.
   Adding a second passkey needs a fresh check with an existing one. The
   last passkey of an account cannot be removed.

@@ -125,6 +125,17 @@ The approving device never receives the new device's number: it types
 it to get the step-up challenge (four digits, three misses per request,
 counted under the row lock). Sending it back would make typing theatre.
 
+### The installed app never runs WebAuthn in its own page
+
+Its page is `tauri://localhost`, not the server's domain: the platform
+refuses the passkeys bound to that domain there (access/sign-in-from-app).
+The iPhone app signs in through the system sheet on `/app-sign-in` and a
+one-time code bound to the app's secret (PKCE S256), traded at
+`/api/auth/app-sign-in/exchange`. Never widen the `devotion://` link
+handler for it (the sheet catches its own return; `app_link.rs` keeps
+accepting `open/…` only), and never keep the code anywhere but the
+in-memory ceremony table.
+
 ### Refresh tokens are single-use
 
 Refresh rotates under one transaction: revoke old + insert new.
