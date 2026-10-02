@@ -28,7 +28,7 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 use super::types::{
-    ChatEvent, ChatRequest, EventStream, LlmError, LlmErrorCode, StopReason, ToolCall,
+    ChatEvent, ChatRequest, EventStream, LlmError, LlmErrorCode, StopReason, ToolCall, Usage,
 };
 use super::{ChatProvider, Connector, ProviderConfig, ProviderKind};
 
@@ -42,11 +42,21 @@ pub enum FakeStep {
     Stop(StopReason),
     /// Fail the stream with this code.
     Fail(LlmErrorCode),
+    /// Report what the call consumed, like a provider's usage chunk.
+    Usage(Usage),
 }
 
 impl FakeStep {
     pub fn text(s: impl Into<String>) -> Self {
         FakeStep::Text(s.into())
+    }
+
+    /// Report `input` and `output` tokens consumed so far.
+    pub fn usage(input: u64, output: u64) -> Self {
+        FakeStep::Usage(Usage {
+            input_tokens: Some(input),
+            output_tokens: Some(output),
+        })
     }
 
     pub fn tool_call(id: &str, name: &str, arguments: Value) -> Self {
@@ -152,6 +162,9 @@ impl ChatProvider for Bound {
                             Some(FakeStep::Delay(d)) => tokio::time::sleep(d).await,
                             Some(FakeStep::Text(t)) => {
                                 return Some((Ok(ChatEvent::Text(t)), (steps, called, false)));
+                            }
+                            Some(FakeStep::Usage(u)) => {
+                                return Some((Ok(ChatEvent::Usage(u)), (steps, called, false)));
                             }
                             Some(FakeStep::ToolCall(c)) => {
                                 return Some((Ok(ChatEvent::ToolCall(c)), (steps, true, false)));

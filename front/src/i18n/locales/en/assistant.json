@@ -27,6 +27,24 @@
     "answer": "The model's answer",
     "failed": "The model did not answer."
   },
+  "spending": {
+    "title": "This month's spending",
+    "household": "{{total}} of {{cap}} this month for the whole household.",
+    "mine": "Your share: {{total}}.",
+    "reached": "The household's cap is reached: paid models no longer answer until next month, or until the owner raises it.",
+    "reachedOwner": "The cap is reached: no paid model answers until next month. Raise it to resume.",
+    "byPerson": "Each person's share",
+    "person": "{{who}}: {{total}}",
+    "removedMember": "Person removed from the household",
+    "unreported_one": "{{count, number}} call did not report its consumption: it counts 0.",
+    "unreported_other": "{{count, number}} calls did not report their consumption: they count 0.",
+    "cap": "Household monthly cap (euros)",
+    "capSave": "Save the cap",
+    "capSaved": "The cap is set to {{cap}}.",
+    "capFailed": "The cap could not be saved.",
+    "capInvalid": "The cap is an amount in euros, to the cent, for example 10 or 12.50.",
+    "hint": "Counted from the consumption each provider reports and the prices entered: it may differ from their bill. Models that stay at home are free."
+  },
   "providers": {
     "title": "Providers",
     "intro": "Only you see this. Keys stay encrypted on the server and are never shown again.",
@@ -37,6 +55,8 @@
     "keyHint": "•••• ends with {{last4}}",
     "keySaved": "key saved",
     "noKey": "no key",
+    "unpriced_one": "{{count, number}} model without a price, offered to nobody",
+    "unpriced_other": "{{count, number}} models without a price, offered to nobody",
     "test": "Test",
     "testOk": "{{name}} answers.",
     "testFailed": "{{name}} does not answer: {{reason}}",
@@ -81,6 +101,10 @@
     "egressLocal": "local",
     "addModel": "Add a model",
     "removeModel": "Remove the model {{name}}",
+    "priceInput": "Input price",
+    "priceOutput": "Output price",
+    "priceHint": "In euros per million tokens, as the provider shows it. A model that sends excerpts out is offered to nobody without a price; a model that stays at home is free.",
+    "priceInvalid": "The price of the model {{name}} must be a number, for example 0.25.",
     "save": "Save",
     "cancel": "Cancel",
     "saved": "{{name}} is saved.",
@@ -93,6 +117,8 @@
     "VALIDATION_ERROR_LLM_PROVIDER_MODELS": "The model list is invalid: an identifier is missing or appears twice.",
     "VALIDATION_ERROR_LLM_MODEL_UNKNOWN": "This model no longer exists.",
     "VALIDATION_ERROR_LLM_PROMPT": "The question must be 1 to {{max, number}} characters.",
+    "VALIDATION_ERROR_LLM_SPENDING_CAP": "The cap is between 0 and {{max, number}} €, to the cent.",
+    "LLM_MODEL_UNPRICED": "This model sends excerpts out: give it a price first.",
     "LLM_SERVER_SECRET_MISSING": "The server has no secret configured (DEVOTION_TOKEN_HMAC_KEY): no key can be saved."
   }
 }

@@ -9,7 +9,7 @@
   },
   "panel": {
     "title": "Demander à Devotion",
-    "intro": "Devotion cherche dans les bases que vous pouvez lire, sans rien modifier. Les champs protégés ne lui sont jamais envoyés.",
+    "intro": "Devotion répond à vos questions et peut agir dans votre espace : créer une base, ranger des fiches, écrire une page. Il ne supprime jamais rien, demande avant de modifier ce qui existe, et tout se défait d'un clic. Les champs protégés ne lui sont jamais envoyés.",
     "placeholder": "Posez une question sur vos données…",
     "followUp": "Poser une autre question…",
     "inputLabel": "Votre question",

@@ -1,4 +1,5 @@
 pub mod app_passwords;
+pub mod assistant;
 pub mod audit;
 pub mod blocks;
 pub mod debug_reports;
@@ -11,6 +12,7 @@ pub mod household;
 pub mod imports;
 pub mod live_docs;
 pub mod llm;
+pub mod llm_spending;
 pub mod mailboxes;
 pub mod passkeys;
 pub mod permissions;

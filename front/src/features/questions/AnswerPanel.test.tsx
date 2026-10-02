@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
 import * as questions from '@/lib/questions'
 import type { Citation, QuestionEvent } from '@/lib/questions'
+import * as assistant from '@/lib/assistant'
+import type { Task } from '@/lib/assistant'
 import { AnswerPanel } from './AnswerPanel'
 
 vi.mock('@/lib/questions', async (importOriginal) => {
@@ -13,9 +15,30 @@ vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return { ...actual, addWidget: vi.fn() }
 })
+vi.mock('@/lib/assistant', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/assistant')>()
+  return { ...actual, startTask: vi.fn(), getTask: vi.fn() }
+})
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const ask = vi.mocked(questions.askDevotion)
+const startTask = vi.mocked(assistant.startTask)
+
+const RUNNING: Task = {
+  id: 't1',
+  request: 'Crée une page Courses',
+  status: 'done',
+  model: null,
+  plan: ['Créer la page'],
+  steps: [],
+  pending: null,
+  errorCode: null,
+  undoReport: null,
+  attachments: [],
+  canUndo: false,
+  createdAt: '2026-10-01T10:00:00Z',
+  updatedAt: '2026-10-01T10:00:00Z',
+}
 const A = '0f8fad5b-d9cb-469f-a165-70867728950e'
 const invoice: Citation = { id: A, title: 'Facture EDF', kind: 'entry', databaseId: 'db' }
 
@@ -115,5 +138,40 @@ describe('AnswerPanel', () => {
     expect(await screen.findByText('Answer stopped.')).toBeInTheDocument()
     expect(screen.getByText('Je cherche')).toBeInTheDocument()
     release()
+  })
+
+  it('starts a task when the answer is a request for an action, and shows it', async () => {
+    startTask.mockResolvedValue(RUNNING)
+    ask.mockReturnValue(
+      frames([
+        { type: 'task', request: 'Crée une page Courses avec pain et lait' },
+        { type: 'done', stop: 'task' },
+      ]),
+    )
+    renderPanel()
+    typeAndAsk('Fais-moi une page de courses')
+    await waitFor(() => expect(startTask).toHaveBeenCalledWith('Crée une page Courses avec pain et lait', []))
+    expect(await screen.findByRole('article', { name: 'Task' })).toHaveTextContent('Créer la page')
+  })
+
+  it('sends a request with a photo straight to a task', async () => {
+    startTask.mockResolvedValue(RUNNING)
+    const { container } = render(
+      <AnswerPanel
+        open
+        onOpenChange={vi.fn()}
+        model={{ kind: 'none' }}
+        dashboards={[]}
+        onOpenCitation={vi.fn()}
+        onOpenSettings={vi.fn()}
+      />,
+    )
+    const photo = new File(['x'], 'carnet.jpg', { type: 'image/jpeg' })
+    const input = (container.ownerDocument.querySelector('input[type="file"]') as HTMLInputElement)
+    fireEvent.change(input, { target: { files: [photo] } })
+    expect(screen.getByRole('button', { name: 'Remove carnet.jpg' })).toBeInTheDocument()
+    typeAndAsk('Range ces dépenses')
+    await waitFor(() => expect(startTask).toHaveBeenCalledWith('Range ces dépenses', [photo]))
+    expect(ask).not.toHaveBeenCalled()
   })
 })

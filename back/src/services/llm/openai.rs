@@ -13,6 +13,7 @@ use super::http::{self, WireParser};
 use super::sse::SseEvent;
 use super::types::{
     ChatEvent, ChatMessage, ChatRequest, ContentPart, EventStream, LlmError, StopReason, ToolCall,
+    Usage,
 };
 use super::{ChatProvider, ProviderConfig};
 
@@ -111,7 +112,14 @@ pub fn request_body(model: &str, req: &ChatRequest) -> Value {
             }
         });
     }
-    let mut body = json!({ "model": model, "stream": true, "messages": messages });
+    // `include_usage`: the last chunk carries the tokens consumed, which
+    // the spending cap counts (intelligence/cap-model-spending).
+    let mut body = json!({
+        "model": model,
+        "stream": true,
+        "stream_options": { "include_usage": true },
+        "messages": messages,
+    });
     if !req.tools.is_empty() {
         body["tools"] = req
             .tools
@@ -201,6 +209,12 @@ impl WireParser for StreamState {
             return Err(http::unreadable("provider sent an error in the stream"));
         }
         let mut out = Vec::new();
+        if let Some(usage) = v.get("usage").filter(|u| u.is_object()) {
+            out.push(ChatEvent::Usage(Usage {
+                input_tokens: usage.get("prompt_tokens").and_then(Value::as_u64),
+                output_tokens: usage.get("completion_tokens").and_then(Value::as_u64),
+            }));
+        }
         for choice in v
             .get("choices")
             .and_then(Value::as_array)
@@ -293,6 +307,29 @@ mod tests {
                 }),
                 ChatEvent::Done {
                     stop: StopReason::ToolUse
+                },
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_usage_chunk_after_the_finish_reason_is_reported() {
+        let out = run(vec![
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Oui\"},\"finish_reason\":\"stop\"}],\"usage\":null}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1200,\"completion_tokens\":34,\"total_tokens\":1234}}\n\ndata: [DONE]\n\n",
+        ])
+        .await;
+        let out: Vec<ChatEvent> = out.into_iter().map(Result::unwrap).collect();
+        assert_eq!(
+            out,
+            vec![
+                ChatEvent::Text("Oui".into()),
+                ChatEvent::Usage(Usage {
+                    input_tokens: Some(1200),
+                    output_tokens: Some(34)
+                }),
+                ChatEvent::Done {
+                    stop: StopReason::EndTurn
                 },
             ]
         );

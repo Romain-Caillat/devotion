@@ -29,6 +29,9 @@ export type QuestionEvent =
   | { type: 'token'; text: string }
   | { type: 'step'; tool: string }
   | { type: 'citation'; citation: Citation }
+  /** intelligence/work-in-my-space — the person asked for an action:
+   *  start a task with this request (then `done`, stop `task`). */
+  | { type: 'task'; request: string }
   | { type: 'done'; stop: string }
   | { type: 'error'; code: string }
 
@@ -78,6 +81,9 @@ export async function* askDevotion(
         if (ev.event === 'step') {
           const d = (ev.data ?? {}) as Record<string, unknown>
           yield { type: 'step', tool: typeof d.tool === 'string' ? d.tool : '' }
+        } else if (ev.event === 'task') {
+          const d = (ev.data ?? {}) as Record<string, unknown>
+          if (typeof d.request === 'string' && d.request.trim()) yield { type: 'task', request: d.request }
         } else if (ev.event === 'citation') {
           const citation = asCitation(ev.data)
           if (citation) yield { type: 'citation', citation }

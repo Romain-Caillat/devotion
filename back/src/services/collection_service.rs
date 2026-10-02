@@ -85,6 +85,81 @@ pub async fn create_database(
     Ok(block)
 }
 
+/// intelligence/work-in-my-space — `create_database` under a chosen id,
+/// idempotent for the same author and parent (a task resumed after a
+/// restart creates its database once). Returns the database and whether
+/// this call created it. An id taken by anything else is the same 404
+/// as a missing parent. The caller has checked it may write under
+/// `parent_id`.
+pub async fn create_database_as(
+    pool: &PgPool,
+    ident: blocks::NewBlockIdentity,
+    permission_graph: &PermissionGraph,
+    parent_id: Option<Uuid>,
+) -> Result<(BlockRow, bool), AppError> {
+    let created_by = ident
+        .created_by
+        .ok_or_else(|| AppError::internal("create_database_as without author", "caller bug"))?;
+    let replayed = |existing: BlockRow| {
+        let same = existing.alive
+            && existing.block_type == BlockType::Collection
+            && existing.parent_id == parent_id
+            && existing.created_by == Some(created_by);
+        if same {
+            Ok((existing, false))
+        } else {
+            Err(block_service::replay_refused())
+        }
+    };
+    if let Some(id) = ident.id
+        && let Some(existing) = blocks::block_by_id_any_state(pool, id).await?
+    {
+        return replayed(existing);
+    }
+    if let Some(pid) = parent_id {
+        let parent = blocks::get_block(pool, pid).await?;
+        if parent.block_type != BlockType::Page {
+            return Err(AppError::NotFound(format!("Block {pid} not found")));
+        }
+    }
+    let mut tx = pool.begin().await?;
+    let inserted = blocks::create_block_as_in_tx(
+        &mut tx,
+        ident,
+        "collection",
+        parent_id,
+        BlockType::Collection.default_properties(),
+    )
+    .await?;
+    let Some(block) = inserted else {
+        drop(tx);
+        let id = ident
+            .id
+            .ok_or_else(|| AppError::internal("insert returned no row", "no id"))?;
+        return match blocks::block_by_id_any_state(pool, id).await? {
+            Some(existing) => replayed(existing),
+            None => Err(block_service::replay_refused()),
+        };
+    };
+    tx.commit().await?;
+    if let Err(e) = permission_service::set_owner_on_create(
+        pool,
+        permission_graph,
+        block.id,
+        block.parent_id,
+        created_by,
+    )
+    .await
+    {
+        tracing::error!(
+            "permission_service::set_owner_on_create failed for collection {} \
+             (collection created without owner tuple — recoverable): {e:?}",
+            block.id
+        );
+    }
+    Ok((block, true))
+}
+
 /// Append a property to a collection's schema.
 ///
 /// Contract:

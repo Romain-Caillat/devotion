@@ -32,6 +32,7 @@ import assistant from './assistant.json'
 import questions from './questions.json'
 import documents from './documents.json'
 import mail from './mail.json'
+import tasks from './tasks.json'
 
 export default {
   common,
@@ -65,4 +66,5 @@ export default {
   questions,
   documents,
   mail,
+  tasks,
 }

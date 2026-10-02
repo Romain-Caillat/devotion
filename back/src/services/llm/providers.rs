@@ -25,6 +25,8 @@ pub const MAX_KEY_CHARS: usize = 4096;
 pub const MAX_MODELS: usize = 50;
 pub const MAX_MODEL_ID_CHARS: usize = 200;
 pub const MAX_LABEL_CHARS: usize = 120;
+/// Highest price accepted, in euros per million tokens.
+pub const MAX_PRICE: f64 = 10_000.0;
 /// A key shorter than this shows no characters at all.
 const MIN_KEY_CHARS_FOR_HINT: usize = 12;
 
@@ -47,12 +49,29 @@ pub struct ModelSpec {
     /// The owner's override of the derived egress label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub egress: Option<String>,
+    /// What the provider charges (intelligence/cap-model-spending).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<ModelPrice>,
+}
+
+/// Euros per million tokens, as the provider shows them.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelPrice {
+    pub input: f64,
+    pub output: f64,
 }
 
 impl ModelSpec {
     fn label(&self) -> String {
         self.label.clone().unwrap_or_else(|| self.id.clone())
     }
+}
+
+/// Whether a model may be chosen and called: one that stays home is
+/// free, a remote one needs a price.
+fn usable(row: &ProviderRow, model: &ModelSpec) -> bool {
+    effective_egress(row, model) == egress::LOCAL || model.price.is_some()
 }
 
 /// A provider as the owner sees it. No key: `apiKeyLast4` only.
@@ -79,6 +98,9 @@ pub struct ModelView {
     /// Effective label: the override, else the derived one.
     pub egress: String,
     pub egress_override: Option<String>,
+    pub price: Option<ModelPrice>,
+    /// A remote model without a price: offered to nobody until priced.
+    pub needs_price: bool,
 }
 
 #[derive(Deserialize)]
@@ -205,6 +227,11 @@ pub(super) fn resolved(row: &ProviderRow, model: &ModelSpec) -> ResolvedModel {
         label: model.label(),
         capabilities: model.capabilities.clone(),
         egress: effective_egress(row, model),
+        price: if effective_egress(row, model) == egress::LOCAL {
+            None
+        } else {
+            model.price
+        },
     }
 }
 
@@ -226,6 +253,8 @@ fn view(row: &ProviderRow) -> ProviderView {
                 capabilities: m.capabilities.clone(),
                 egress: effective_egress(row, m),
                 egress_override: m.egress.clone(),
+                price: m.price,
+                needs_price: !usable(row, m),
             })
             .collect(),
     }
@@ -327,6 +356,13 @@ fn check_models(models: Vec<ModelSpec>) -> Result<Vec<ModelSpec>, AppError> {
         {
             return Err(bad("egress label too long"));
         }
+        let price = match m.price {
+            None => None,
+            Some(p) => Some(ModelPrice {
+                input: check_price(p.input).ok_or_else(|| bad("price"))?,
+                output: check_price(p.output).ok_or_else(|| bad("price"))?,
+            }),
+        };
         let mut capabilities = Vec::new();
         for c in [Capability::Text, Capability::Vision] {
             if m.capabilities.contains(&c) {
@@ -341,9 +377,15 @@ fn check_models(models: Vec<ModelSpec>) -> Result<Vec<ModelSpec>, AppError> {
             label,
             capabilities,
             egress,
+            price,
         });
     }
     Ok(out)
+}
+
+/// A price between 0 and `MAX_PRICE`, kept to four decimals.
+fn check_price(p: f64) -> Option<f64> {
+    (p.is_finite() && (0.0..=MAX_PRICE).contains(&p)).then(|| (p * 10_000.0).round() / 10_000.0)
 }
 
 /// Last four characters, only for keys long enough that four do not
@@ -498,6 +540,9 @@ pub async fn available_models(pool: &PgPool) -> Result<Vec<AvailableModel>, AppE
     let mut out = Vec::new();
     for row in db::llm::list(pool).await? {
         for m in stored_models(&row) {
+            if !usable(&row, &m) {
+                continue;
+            }
             out.push(AvailableModel {
                 provider_id: row.id,
                 provider_name: row.name.clone(),
@@ -562,15 +607,27 @@ pub async fn set_my_models(
     // Check every choice before writing any.
     for (_, change) in &changes {
         if let Some(Some(r)) = change {
-            let known = match db::llm::get(pool, r.provider_id).await? {
-                Some(row) => stored_models(&row).iter().any(|m| m.id == r.model_id),
-                None => false,
+            let found = match db::llm::get(pool, r.provider_id).await? {
+                Some(row) => stored_models(&row)
+                    .into_iter()
+                    .find(|m| m.id == r.model_id)
+                    .map(|m| usable(&row, &m)),
+                None => None,
             };
-            if !known {
-                return Err(AppError::refused(
-                    "VALIDATION_ERROR_LLM_MODEL_UNKNOWN",
-                    "no such model",
-                ));
+            match found {
+                None => {
+                    return Err(AppError::refused(
+                        "VALIDATION_ERROR_LLM_MODEL_UNKNOWN",
+                        "no such model",
+                    ));
+                }
+                Some(false) => {
+                    return Err(AppError::refused(
+                        "LLM_MODEL_UNPRICED",
+                        "a remote model needs a price before it can be chosen",
+                    ));
+                }
+                Some(true) => {}
             }
         }
     }

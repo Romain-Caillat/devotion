@@ -143,6 +143,8 @@
     "mailboxAdded": "a branché une boîte mail",
     "mailboxAddedNamed": "a branché la boîte mail {{address}}",
     "mailboxRemoved": "a retiré une boîte mail et les mails copiés",
+    "spendingCapChanged": "a fixé le plafond mensuel des modèles à {{to}} (au lieu de {{from}})",
+    "spendingCapReached": "plafond mensuel des modèles atteint ({{cap}})",
     "mailboxRemovedNamed": "a retiré la boîte mail {{address}} et les mails copiés",
     "documentRead": "a fait lire un document, proposé pour {{object}}",
     "documentReadFiled": "a fait lire un document, classé seul dans {{object}}",

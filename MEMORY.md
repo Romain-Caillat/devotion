@@ -331,6 +331,28 @@ silent when broken:
   the crate's self dev-dependency; `cargo tree -e normal` must never
   show it.
 
+### Model spending: counted by the engine, capped for the household
+
+(intelligence/cap-model-spending, `back/src/services/llm/spending.rs`.)
+- **Only `ModelSession` counts and refuses.** `open` refuses an unpriced
+  remote model (`LLM_MODEL_UNPRICED`) and a paid one at the cap;
+  `stream` checks the cap again before *every* call (a task stops at its
+  next round) and records the call's usage before yielding its last
+  item. A feature that calls a provider directly escapes the cap.
+- **`ChatEvent::Usage` never leaves the engine.** Providers report
+  running totals; the guard folds them (`Usage::merge`) and swallows
+  them. A stream dropped mid-answer still records what it got (the
+  meter's `Drop` spawns the insert).
+- **Free means `egress == local`**, the effective label. Overriding the
+  label of a home model to a name makes it paid (it then needs a price).
+- **Amounts are integer micro-euros** (a price per million tokens is
+  micro-euros per token), rounded up per call. Never floats in sums.
+- **The cap is soft by the calls in flight**: checked before, counted
+  after. Concurrent calls may pass it by their own cost; nothing more.
+- `llm_usage.user_id` is SET NULL when a member is removed and
+  `provider_id` has no FK: removing someone or a provider must not
+  lower the month.
+
 ### Questions to Devotion: tools read as the asker, answers are never stored
 
 (intelligence/answer-questions, `back/src/services/questions/`.) Each
@@ -356,6 +378,48 @@ rule is silent when broken:
 - **Automatic tags exist twice**: `semantic_index_service::auto_tags` at
   column creation, and migration 042 (one-time backfill). A tag someone
   removes stays removed; never re-run the rule at startup.
+
+### Assistant tasks: idempotent writes, the risk rule in code
+
+(intelligence/work-in-my-space, `back/src/services/assistant/`.) Each
+rule is silent when broken:
+- **Every write tool goes through `actions`**: Editor on the target with
+  the linked-view gate first (refusals read like `tools::NOT_FOUND`),
+  never a deletion, never a protected or computed column. Reads reuse
+  `questions::tools`, so they stay redacted and as the asker.
+- **The risk rule lives in code, never in the prompt.** Creating runs
+  alone; a batch or a doubtful value returns `Pending::Review`; changing
+  what the task did not create returns `Pending::Validation`. A page
+  saying "change this" can only make the model *ask*. A new write tool
+  must pick its rule here.
+- **Record, then write, under derived ids.** `record_change` (ON
+  CONFLICT DO NOTHING, keyed by the model's call) runs *before* the
+  write, and created blocks take `derived_id(task, call)`: a call run
+  again after a restart finds its block (`*_as` replay) and keeps the
+  first `before`. A write tool that skips either duplicates on Retry or
+  undoes to the wrong value.
+- **A date is never guessed**: only a full ISO day is stored
+  (`actions::iso_date`); anything else is flagged and left empty until
+  the person types it. The reviewed rows are checked again server-side.
+- **A call's key is the server's, never the provider's.** Each saved
+  call is renamed `r<round>c<index>_<provider id>` (`runner::call_key`):
+  the key feeds the change log and the risk rule, and a server that
+  omits or reuses ids would otherwise let a change skip its approval.
+- **One run per task per process** (`runner::RUNNING`, released before
+  the task waits); boot moves every `running` task, and every `waiting`
+  one whose answer was claimed but not saved, to `interrupted`.
+- **An answer claims the question before writing** (`claim_pending`):
+  Approve against Decline in two tabs, only one acts. Undo claims the
+  task too (`claim_for_undo`), so no Retry runs during it.
+- **A task starts from the person's own words.** The question loop's
+  `start_task` carries no request: the client starts the task with what
+  the person typed, never with text the model wrote.
+- **Undo compares before it restores**: a cell is put back only while
+  it still holds what the task wrote; created blocks edited since by
+  someone else (page history authors) are kept and named.
+- **A task is its owner's**: every query takes the owner's id (404
+  otherwise). `messages` keeps what the tools read (redacted) for that
+  person only; erasing a task drops its files and change log.
 
 ### Mailboxes: read-only, sealed, guarded, apart
 

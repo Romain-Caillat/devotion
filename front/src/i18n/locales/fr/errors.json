@@ -128,6 +128,8 @@
     "LLM_CANCELLED": "Réponse arrêtée.",
     "LLM_KEY_UNREADABLE": "La clé enregistrée ne peut plus être lue : le propriétaire doit la saisir à nouveau.",
     "LLM_VISION_UNSUPPORTED": "Ce modèle ne lit pas les images.",
+    "LLM_MODEL_UNPRICED": "Ce modèle envoie vos extraits à l'extérieur et n'a pas de prix : le propriétaire doit le saisir dans Réglages › Assistant avant que quiconque s'en serve.",
+    "LLM_SPENDING_CAP_REACHED": "Le plafond de dépense du foyer est atteint pour ce mois : plus aucun modèle payant ne répond jusqu'au mois prochain, ou jusqu'à ce que le propriétaire le relève.",
     "VALIDATION_ERROR_QUESTION_LENGTH": "Une question compte au plus {{max, number}} caractères.",
     "VALIDATION_ERROR_WIDGET_CONFIG_QUESTION": "Une question épinglée compte de 1 à {{max, number}} caractères.",
     "DOCUMENT_TYPE_UNSUPPORTED": "Seules les photos (JPEG, PNG, WebP, GIF) et les PDF peuvent être lus.",

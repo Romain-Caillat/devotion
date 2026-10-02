@@ -18,6 +18,9 @@ vi.mock('@/lib/llm', async (importOriginal) => {
     deleteProvider: vi.fn(),
     testProvider: vi.fn(),
     tryModel: vi.fn(),
+    getMySpending: vi.fn(),
+    getHouseholdSpending: vi.fn(),
+    setSpendingCap: vi.fn(),
   }
 })
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
@@ -45,7 +48,15 @@ const OPENROUTER: Provider = {
   apiKeyLast4: '4f2a',
   derivedEgress: 'OpenRouter',
   models: [
-    { id: 'qwen/vl', label: 'Qwen VL', capabilities: ['text', 'vision'], egress: 'OpenRouter', egressOverride: null },
+    {
+      id: 'qwen/vl',
+      label: 'Qwen VL',
+      capabilities: ['text', 'vision'],
+      egress: 'OpenRouter',
+      egressOverride: null,
+      price: { input: 0.5, output: 1.5 },
+      needsPrice: false,
+    },
   ],
 }
 
@@ -61,6 +72,8 @@ describe('AssistantPanel', () => {
     api.listAvailableModels.mockResolvedValue(MODELS)
     api.getMyModels.mockResolvedValue({ questionsModel: null, documentsModel: null })
     api.listProviders.mockRejectedValue(notFound())
+    api.getMySpending.mockResolvedValue({ monthTotalMicros: 0, capReached: false })
+    api.getHouseholdSpending.mockRejectedValue(notFound())
   })
 
   it('lets a member choose a model per use, each option saying where it sends excerpts', async () => {
@@ -172,5 +185,59 @@ describe('AssistantPanel', () => {
         models: [{ id: 'llava', capabilities: ['text', 'vision'] }],
       }),
     )
+  })
+
+  it("prices a remote model and flags the ones nobody can use without a price", async () => {
+    api.listProviders.mockResolvedValue([
+      { ...OPENROUTER, models: [{ ...OPENROUTER.models[0], price: null, needsPrice: true }] },
+    ])
+    api.getHouseholdSpending.mockResolvedValue({
+      capMicros: 10_000_000,
+      monthTotalMicros: 0,
+      capReached: false,
+      unreportedCalls: 0,
+      byPerson: [],
+    })
+    api.updateProvider.mockResolvedValue(OPENROUTER)
+    render(<AssistantPanel />)
+
+    expect(await screen.findByText(/1 model without a price, offered to nobody/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const form = screen.getByRole('form', { name: 'Edit OpenRouter' })
+    fireEvent.change(within(form).getByLabelText('Input price'), { target: { value: '0,25' } })
+    fireEvent.change(within(form).getByLabelText('Output price'), { target: { value: '2' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.updateProvider).toHaveBeenCalled())
+    expect(api.updateProvider.mock.calls[0][1]).toMatchObject({
+      models: [{ id: 'qwen/vl', price: { input: 0.25, output: 2 } }],
+    })
+  })
+
+  it('shows the owner the month against the cap and lets them change it', async () => {
+    api.listProviders.mockResolvedValue([OPENROUTER])
+    const month = {
+      capMicros: 10_000_000,
+      monthTotalMicros: 3_200_000,
+      capReached: false,
+      unreportedCalls: 0,
+      byPerson: [{ userId: 'u2', email: 'lina@example.test', monthTotalMicros: 3_200_000 }],
+    }
+    api.getHouseholdSpending.mockResolvedValue(month)
+    api.setSpendingCap.mockResolvedValue({ ...month, capMicros: 12_500_000 })
+    render(<AssistantPanel />)
+
+    expect(await screen.findByText('€3.20 of €10.00 this month for the whole household.')).toBeInTheDocument()
+    expect(screen.getByText('lina@example.test: €3.20')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Household monthly cap (euros)'), { target: { value: '12,50' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save the cap' }))
+    await waitFor(() => expect(api.setSpendingCap).toHaveBeenCalledWith(12.5))
+  })
+
+  it('tells a member their share, and why paid models stopped at the cap', async () => {
+    api.getMySpending.mockResolvedValue({ monthTotalMicros: 1_200_000, capReached: true })
+    render(<AssistantPanel />)
+    expect(await screen.findByText('Your share: €1.20.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent("The household's cap is reached")
+    expect(screen.queryByLabelText('Household monthly cap (euros)')).not.toBeInTheDocument()
   })
 })

@@ -13,6 +13,7 @@ use super::http::{self, WireParser};
 use super::sse::SseEvent;
 use super::types::{
     ChatEvent, ChatMessage, ChatRequest, ContentPart, EventStream, LlmError, StopReason, ToolCall,
+    Usage,
 };
 use super::{ChatProvider, ProviderConfig};
 
@@ -151,6 +152,27 @@ fn stop_reason(s: &str) -> StopReason {
     }
 }
 
+/// A `usage` object of `message_start` or `message_delta` (running
+/// totals). Cache writes and reads are billed input too.
+fn usage(u: &Value) -> Option<ChatEvent> {
+    if !u.is_object() {
+        return None;
+    }
+    let input = [
+        "input_tokens",
+        "cache_creation_input_tokens",
+        "cache_read_input_tokens",
+    ]
+    .iter()
+    .filter_map(|k| u.get(*k).and_then(Value::as_u64))
+    .reduce(|a, b| a + b);
+    let usage = Usage {
+        input_tokens: input,
+        output_tokens: u.get("output_tokens").and_then(Value::as_u64),
+    };
+    usage.is_reported().then_some(ChatEvent::Usage(usage))
+}
+
 impl WireParser for StreamState {
     fn on_event(&mut self, event: SseEvent) -> Result<Vec<ChatEvent>, LlmError> {
         if self.done {
@@ -221,11 +243,12 @@ impl WireParser for StreamState {
                     })]
                 })
                 .unwrap_or_default()),
+            "message_start" => Ok(usage(&v["message"]["usage"]).into_iter().collect()),
             "message_delta" => {
                 if let Some(reason) = v["delta"]["stop_reason"].as_str() {
                     self.stop = Some(stop_reason(reason));
                 }
-                Ok(vec![])
+                Ok(usage(&v["usage"]).into_iter().collect())
             }
             "message_stop" => {
                 self.done = true;
@@ -255,7 +278,7 @@ mod tests {
     #[tokio::test]
     async fn tool_use_blocks_map_to_the_same_tool_calls_as_function_calling() {
         let sse = concat!(
-            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\"}}\n\n",
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"usage\":{\"input_tokens\":900,\"cache_read_input_tokens\":100,\"output_tokens\":1}}}\n\n",
             "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
             "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Je cherche\"}}\n\n",
             "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
@@ -264,7 +287,7 @@ mod tests {
             "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"q\\\": \\\"fac\"}}\n\n",
             "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"tures\\\"}\"}}\n\n",
             "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
-            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"}}\n\n",
+            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":57}}\n\n",
             "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
         );
         let (a, b) = sse.split_at(sse.len() / 2);
@@ -279,11 +302,19 @@ mod tests {
         assert_eq!(
             out,
             vec![
+                ChatEvent::Usage(Usage {
+                    input_tokens: Some(1000),
+                    output_tokens: Some(1)
+                }),
                 ChatEvent::Text("Je cherche".into()),
                 ChatEvent::ToolCall(ToolCall {
                     id: "toolu_1".into(),
                     name: "search".into(),
                     arguments: json!({ "q": "factures" })
+                }),
+                ChatEvent::Usage(Usage {
+                    input_tokens: None,
+                    output_tokens: Some(57)
                 }),
                 ChatEvent::Done {
                     stop: StopReason::ToolUse

@@ -1,0 +1,132 @@
+{
+  "nav": {
+    "title": "Tasks",
+    "waiting_one": "{{count, number}} task is waiting for your answer",
+    "waiting_other": "{{count, number}} tasks are waiting for your answer"
+  },
+  "screen": {
+    "title": "Assistant tasks",
+    "intro": "What the assistant did or is doing in your space. Only you see your tasks; they stay until you erase them.",
+    "empty": "No task yet. Ask Devotion to create or sort something.",
+    "loadFailed": "The tasks could not be loaded.",
+    "retry": "Try again",
+    "eraseAll": "Erase the history",
+    "eraseAllTitle": "Erase the task history?",
+    "eraseAllDescription": "Finished tasks are erased with their conversation and attachments; what they created stays in your space, but can no longer be undone at once. Tasks running or waiting for your answer are kept.",
+    "eraseAllConfirm": "Erase",
+    "erased": "History erased.",
+    "erase": "Erase this task",
+    "eraseFailed": "The task could not be erased.",
+    "back": "All tasks",
+    "startedAt": "Asked {{when}}"
+  },
+  "status": {
+    "running": "Running",
+    "waiting": "Waiting for you",
+    "paused": "Paused",
+    "interrupted": "Interrupted",
+    "stopped": "Stopped",
+    "failed": "Failed",
+    "done": "Done",
+    "undone": "Undone"
+  },
+  "task": {
+    "label": "Task",
+    "plan": "Plan",
+    "steps": "Steps",
+    "model": "With {{label}} — {{egress}}",
+    "attachments": "Attachments: {{names}}",
+    "working": "The assistant is working… You can close this window: the task goes on on the server.",
+    "paused": "The household's spending cap is reached: the task is paused. Retry it once the cap is raised or next month.",
+    "interrupted": "The server restarted during the task. Retry it: nothing already done will be done twice.",
+    "failed": "The task stopped: {{reason}}",
+    "failedGeneric": "The task stopped on an error.",
+    "stopped": "Task stopped. What it already did stays, and can be undone.",
+    "done": "Task done.",
+    "stop": "Stop",
+    "retry": "Retry",
+    "undo": "Undo everything",
+    "undoTitle": "Undo everything?",
+    "undoDescription": "What the task created goes to the trash and what it changed gets its previous version back. What someone else changed since is kept.",
+    "undoConfirm": "Undo everything",
+    "undone_one": "{{count, number}} change undone.",
+    "undone_other": "{{count, number}} changes undone.",
+    "keptEdited": "“{{title}}” changed since by {{by}}, kept.",
+    "keptEditedNobody": "“{{title}}” changed since, kept.",
+    "keptEntriesAdded": "The database “{{title}}” holds entries added since: kept.",
+    "keptColumnInUse": "The columns added to “{{title}}” hold values: kept.",
+    "keptNoAccess": "“{{title}}”: you no longer have access, nothing was touched.",
+    "actionFailed": "The action did not go through.",
+    "untitled": "Untitled"
+  },
+  "tool": {
+    "share_plan": "Plan",
+    "list_databases": "Databases listed",
+    "search": "Search",
+    "search_titles": "Title search",
+    "read_entries": "Database read",
+    "read_block": "Read",
+    "create_database": "Database created",
+    "add_columns": "Columns added",
+    "create_entries": "Entries created",
+    "update_entries": "Entries changed",
+    "create_page": "Page created",
+    "other": "{{tool}}"
+  },
+  "stepStatus": {
+    "done": "done",
+    "waiting": "waiting for you",
+    "declined": "declined",
+    "failed": "failed"
+  },
+  "link": {
+    "read": "read",
+    "created": "created",
+    "modified": "changed",
+    "open": "Open {{title}}"
+  },
+  "validation": {
+    "title": "The assistant asks for your approval",
+    "intro": "Nothing changes until you approve.",
+    "change": "{{column}}: {{before}} → {{after}}",
+    "newColumn": "New column {{column}}",
+    "empty": "empty",
+    "title_column": "Title",
+    "approve": "Approve",
+    "decline": "Decline"
+  },
+  "review": {
+    "title": "Check before creating",
+    "intro_one": "{{count, number}} entry to create in “{{database}}”. Coloured cells need checking: a date is never guessed.",
+    "intro_other": "{{count, number}} entries to create in “{{database}}”. Coloured cells need checking: a date is never guessed.",
+    "titleColumn": "Title",
+    "read": "Read: “{{text}}”",
+    "flag_doubtful": "Doubtful value",
+    "flag_ambiguous_date": "Ambiguous date: type it",
+    "flag_invalid_number": "Not a number",
+    "flag_new_option": "New choice",
+    "removeRow": "Remove row {{n}}",
+    "cell": "Row {{n}}, {{column}}",
+    "create_one": "Create {{count, number}} entry",
+    "create_other": "Create {{count, number}} entries",
+    "decline": "Decline",
+    "noRows": "Every row is removed: decline, or reload the task to get them back."
+  },
+  "composer": {
+    "attach": "Attach photos or files",
+    "remove": "Remove {{name}}",
+    "tooMany": "At most {{max, number}} files.",
+    "startFailed": "The task could not start."
+  },
+  "errors": {
+    "VALIDATION_ERROR_TASK_REVIEW_CELL": "Row {{row}}, {{column}}: the value is not valid (a date is written in full: day, month and year).",
+    "VALIDATION_ERROR_TASK_REVIEW": "Between 1 and 200 rows are needed.",
+    "VALIDATION_ERROR_TASK_REQUEST": "A request is 1 to {{max, number}} characters.",
+    "VALIDATION_ERROR_TASK_FILES": "At most {{max, number}} files per request.",
+    "TASK_NOT_WAITING": "This task no longer waits for that answer: it was reloaded.",
+    "TASK_ALREADY_RUNNING": "The task is running: stop it first.",
+    "TASK_NOT_RESUMABLE": "This task cannot be retried.",
+    "TASK_ALREADY_UNDONE": "This task is already undone.",
+    "TASK_INTERNAL_ERROR": "An internal error stopped the task."
+  }
+}

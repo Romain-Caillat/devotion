@@ -93,8 +93,14 @@ pub enum Event {
         tool: String,
     },
     Citation(Citation),
-    /// `end_turn`, `max_tokens`, `other`, or `round_cap` when the model
-    /// still wanted tools after the last round.
+    /// intelligence/work-in-my-space — the person asked for an action:
+    /// the screen starts a task with this request. Followed by
+    /// `Done { stop: "task" }`.
+    Task {
+        request: String,
+    },
+    /// `end_turn`, `max_tokens`, `other`, `task`, or `round_cap` when the
+    /// model still wanted tools after the last round.
     Done {
         stop: String,
     },
@@ -112,7 +118,8 @@ Today is {today}. Start with list_databases or search when you do not know where
 Right after each fact, cite the entry, page or database it comes from by writing its id in double brackets, like [[0f8fad5b-d9cb-469f-a165-70867728950e]]. \
 Cite only ids returned by the tools. When a question spans several databases, cite each one you used. \
 If the tools find nothing, say so plainly. Values marked protected are never available. \
-Answer in the language of the question, briefly."
+Answer in the language of the question, briefly. \
+When the person asks you to create, change, sort or write something in their space, call start_task instead of answering."
     )
 }
 
@@ -245,7 +252,8 @@ async fn tool_loop(
     tally: &mut Tally,
 ) -> Result<&'static str, &'static str> {
     let mut tools = tools::Tools::new(pool, viewer);
-    let specs = tools::specs();
+    let mut specs = tools::specs();
+    specs.push(tools::start_task_spec());
     let mut messages = history_messages(q);
     let mut answer = String::new();
     let mut stop = "end_turn";
@@ -274,6 +282,7 @@ async fn tool_loop(
                     tx.send(Event::Token(t)).await.map_err(|_| GONE)?;
                 }
                 Ok(ChatEvent::ToolCall(c)) => calls.push(c),
+                Ok(ChatEvent::Usage(_)) => {} // counted by the engine
                 Ok(ChatEvent::Done { stop }) => {
                     round_stop = stop;
                     break;
@@ -291,6 +300,17 @@ async fn tool_loop(
             // is ignored, and the answer is what it wrote.
             stop = "round_cap";
             break;
+        }
+        if calls.iter().any(|c| c.name == tools::START_TASK) {
+            // The person's own words, never the model's restatement.
+            let request = q
+                .question
+                .trim()
+                .chars()
+                .take(crate::services::assistant::MAX_REQUEST_CHARS)
+                .collect();
+            tx.send(Event::Task { request }).await.map_err(|_| GONE)?;
+            return Ok("task");
         }
         calls.truncate(MAX_CALLS_PER_ROUND);
         messages.push(ChatMessage::Assistant {

@@ -9,7 +9,7 @@
   },
   "panel": {
     "title": "Ask Devotion",
-    "intro": "Devotion searches the databases you can read, without changing anything. Protected fields are never sent to it.",
+    "intro": "Devotion answers your questions and can act in your space: create a database, sort entries, write a page. It never deletes anything, asks before changing what exists, and everything undoes in one click. Protected fields are never sent to it.",
     "placeholder": "Ask a question about your data…",
     "followUp": "Ask another question…",
     "inputLabel": "Your question",

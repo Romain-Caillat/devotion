@@ -73,6 +73,8 @@ export function ProvidersEditor({ providers, onChanged }: { providers: Provider[
     }
   }
 
+  const unpriced = (p: Provider) => p.models.filter((m) => m.needsPrice).length
+
   const keyText = (p: Provider) =>
     p.apiKeyLast4
       ? t('providers.keyHint', { last4: p.apiKeyLast4 })
@@ -94,11 +96,14 @@ export function ProvidersEditor({ providers, onChanged }: { providers: Provider[
             <li key={p.id}>
               <SettingsItemRow
                 name={p.name}
-                detail={t('providers.detail', {
-                  kind: t(`kindsShort.${p.kind}`),
-                  count: p.models.length,
-                  key: keyText(p),
-                })}
+                detail={[
+                  t('providers.detail', {
+                    kind: t(`kindsShort.${p.kind}`),
+                    count: p.models.length,
+                    key: keyText(p),
+                  }),
+                  ...(unpriced(p) > 0 ? [t('providers.unpriced', { count: unpriced(p) })] : []),
+                ].join(' · ')}
                 busy={testing === p.id}
                 primary={
                   <>
@@ -168,6 +173,18 @@ interface ModelDraft {
   text: boolean
   vision: boolean
   egress: string
+  /** Euros per million tokens, as typed ("0,25"); both empty: no price. */
+  priceIn: string
+  priceOut: string
+}
+
+const priceText = (n: number | undefined) => (n === undefined ? '' : String(n))
+
+/** A typed price ("0,25" or "0.25"); `null` when it is not a number. */
+function parsePrice(text: string): number | null {
+  const t = text.trim().replace(',', '.')
+  if (!/^\d+(\.\d+)?$/.test(t)) return null
+  return Number(t)
 }
 
 let nextDraftKey = 0
@@ -180,6 +197,8 @@ function draftsOf(p: Provider | null): ModelDraft[] {
     text: m.capabilities.includes('text'),
     vision: m.capabilities.includes('vision'),
     egress: m.egressOverride ?? '',
+    priceIn: priceText(m.price?.input),
+    priceOut: priceText(m.price?.output),
   }))
 }
 
@@ -210,20 +229,34 @@ function ProviderForm({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    const named = models.filter((m) => m.id.trim())
+    const prices = new Map<number, { input: number; output: number }>()
+    for (const m of named) {
+      if (!m.priceIn.trim() && !m.priceOut.trim()) continue
+      const input = m.priceIn.trim() ? parsePrice(m.priceIn) : 0
+      const output = m.priceOut.trim() ? parsePrice(m.priceOut) : 0
+      if (input === null || output === null) {
+        setError(t('form.priceInvalid', { name: m.id.trim() }))
+        return
+      }
+      prices.set(m.key, { input, output })
+    }
     setBusy(true)
     setError(null)
     const input: ProviderInput = {
       name: name.trim(),
       kind,
       baseUrl: baseUrl.trim(),
-      models: models
-        .filter((m) => m.id.trim())
-        .map((m) => ({
+      models: named.map((m) => {
+        const price = prices.get(m.key)
+        return {
           id: m.id.trim(),
           ...(m.label.trim() ? { label: m.label.trim() } : {}),
           capabilities: [...(m.text ? ['text'] : []), ...(m.vision ? ['vision'] : [])] as Capability[],
           ...(m.egress.trim() ? { egress: m.egress.trim() } : {}),
-        })),
+          ...(price ? { price } : {}),
+        }
+      }),
     }
     if (apiKey.trim()) input.apiKey = apiKey.trim()
     else if (provider && removeKey) input.apiKey = null
@@ -321,7 +354,10 @@ function ProviderForm({
             variant="outline"
             size="sm"
             onClick={() =>
-              setModels((l) => [...l, { key: nextDraftKey++, id: '', label: '', text: true, vision: false, egress: '' }])
+              setModels((l) => [
+                ...l,
+                { key: nextDraftKey++, id: '', label: '', text: true, vision: false, egress: '', priceIn: '', priceOut: '' },
+              ])
             }
           >
             {t('form.addModel')}
@@ -402,6 +438,29 @@ function ModelRow({
         </label>
       </div>
       <p className="text-xs text-muted-foreground">{t('form.egressHint', { derived })}</p>
+      <div className="flex flex-wrap items-center gap-4">
+        <label className="flex items-center gap-2">
+          <span className="shrink-0">{t('form.priceInput')}</span>
+          <Input
+            value={model.priceIn}
+            onChange={(e) => onChange({ priceIn: e.target.value })}
+            inputMode="decimal"
+            className="w-24"
+            placeholder="0"
+          />
+        </label>
+        <label className="flex items-center gap-2">
+          <span className="shrink-0">{t('form.priceOutput')}</span>
+          <Input
+            value={model.priceOut}
+            onChange={(e) => onChange({ priceOut: e.target.value })}
+            inputMode="decimal"
+            className="w-24"
+            placeholder="0"
+          />
+        </label>
+      </div>
+      <p className="text-xs text-muted-foreground">{t('form.priceHint')}</p>
     </div>
   )
 }

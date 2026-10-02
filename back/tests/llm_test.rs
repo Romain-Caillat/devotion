@@ -144,8 +144,10 @@ fn openrouter() -> Value {
         "baseUrl": "https://openrouter.ai/api/v1/",
         "apiKey": API_KEY,
         "models": [
-            { "id": "mistral/small", "label": "Mistral Small", "capabilities": ["text"] },
-            { "id": "qwen/vl", "capabilities": ["text", "vision"], "egress": "Qwen Cloud" }
+            { "id": "mistral/small", "label": "Mistral Small", "capabilities": ["text"],
+              "price": { "input": 0.2, "output": 0.6 } },
+            { "id": "qwen/vl", "capabilities": ["text", "vision"], "egress": "Qwen Cloud",
+              "price": { "input": 0.5, "output": 1.5 } }
         ]
     })
 }
@@ -444,6 +446,75 @@ async fn a_test_question_streams_through_the_chosen_model_and_is_journaled() {
     assert_eq!(details["egress"], "OpenRouter");
     assert_eq!(details["purpose"], "questions");
     assert!(!details.to_string().contains("bonjour"), "{details}");
+}
+
+#[tokio::test]
+async fn a_remote_model_without_a_price_is_neither_offered_nor_chosen_nor_called() {
+    let Some(pool) = connect_pool("llm").await else {
+        return;
+    };
+    let fake = FakeProvider::new();
+    let app = app(pool.clone(), LlmEngine::with_fake(fake.clone(), Some(KEY)));
+    let h = household(&pool).await;
+    let p = add_provider(
+        &app,
+        &h.owner,
+        json!({
+            "name": "Unpriced", "kind": "openai_compatible", "baseUrl": "https://unpriced.example.com/v1",
+            "apiKey": API_KEY,
+            "models": [ { "id": "free-lunch" }, { "id": "priced", "price": { "input": 1, "output": 2 } } ]
+        }),
+    )
+    .await;
+    let provider_id = p["id"].as_str().unwrap().to_string();
+    assert_eq!(p["models"][0]["needsPrice"], true);
+    assert_eq!(p["models"][1]["needsPrice"], false);
+
+    let (_, models) = raw(&app, Method::GET, "/api/llm/models", &h.member, None).await;
+    assert!(
+        models.contains("\"priced\"") && !models.contains("free-lunch"),
+        "{models}"
+    );
+    let (status, refused) = call(
+        &app,
+        Method::PUT,
+        "/api/me/models",
+        &h.member,
+        Some(json!({ "questionsModel": { "providerId": provider_id, "modelId": "free-lunch" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused["error"]["code"], "LLM_MODEL_UNPRICED");
+
+    // A choice made while it had a price stops working once it loses it.
+    call(
+        &app,
+        Method::PUT,
+        "/api/me/models",
+        &h.member,
+        Some(json!({ "questionsModel": { "providerId": provider_id, "modelId": "priced" } })),
+    )
+    .await;
+    call(
+        &app,
+        Method::PATCH,
+        &format!("/api/llm/providers/{provider_id}"),
+        &h.owner,
+        Some(json!({ "models": [{ "id": "priced" }] })),
+    )
+    .await;
+    let calls_before = fake.requests().len();
+    let (status, refused) = call(
+        &app,
+        Method::POST,
+        "/api/llm/try",
+        &h.member,
+        Some(json!({ "purpose": "questions", "prompt": "Bonjour" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused["error"]["code"], "LLM_MODEL_UNPRICED");
+    assert_eq!(fake.requests().len(), calls_before, "nothing left");
 }
 
 #[tokio::test]
