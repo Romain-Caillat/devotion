@@ -7,9 +7,10 @@
 //!   on its own; the person decides.
 //! - **Undo** works while the draft is `queued` (ten seconds), in the
 //!   same guarded style; a draft waiting or sending cannot be edited.
-//! - **Nothing through IMAP.** The provider files the mail in its Sent
-//!   folder or not (the owner's decision); Devotion keeps its own copy,
-//!   replaced by the provider's when it comes (same Message-ID).
+//! - **Sent.** Devotion keeps its own copy, replaced by the provider's
+//!   when it comes (same Message-ID). The provider files the mail in its
+//!   Sent folder (Gmail); for a mailbox that files nothing (iCloud),
+//!   Devotion appends the message there itself (`filing`), never more.
 //! - **Who**: the mailbox's owner only, from a trusted device (routes
 //!   hidden otherwise); at most `DAILY_SENDS_MAX` a day, counted when a
 //!   draft is taken for sending.
@@ -18,7 +19,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use lettre::message::header::ContentType;
+use lettre::message::header::{self, ContentType};
 use lettre::message::{Attachment, Mailbox as Address, MultiPart, SinglePart};
 use lettre::{Address as Bare, Message};
 use serde::{Deserialize, Serialize};
@@ -538,6 +539,7 @@ pub async fn known_people(
 /// Every couple of seconds: drafts whose ten seconds are over are sent,
 /// one at a time; drafts left `sending` by a stop become `unknown`.
 pub fn spawn_outbox(pool: PgPool, cfg: MailConfig) {
+    super::filing::spawn_filer(pool.clone(), cfg.clone());
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(OUTBOX_TICK);
         loop {
@@ -567,8 +569,8 @@ pub async fn run_outbox_once(pool: &PgPool, cfg: &MailConfig) {
 async fn deliver_one(pool: &PgPool, cfg: &MailConfig, draft: DraftRow) {
     let outcome = deliver(pool, cfg, &draft).await;
     let recorded = match outcome {
-        Ok(copy) => {
-            let done = drafts::finish_sent(pool, &draft, &copy).await;
+        Ok(Sent { copy, to_file }) => {
+            let done = drafts::finish_sent(pool, &draft, &copy, to_file.as_deref()).await;
             if done.is_ok() {
                 audit_service::record(
                     pool,
@@ -608,8 +610,15 @@ fn mailbox_of(p: &Person) -> Result<Address, ErrorCode> {
     Ok(Address::new(clean_name(p.name.as_deref()), address))
 }
 
-/// Build and hand over one message; Devotion's copy of it.
-async fn deliver(pool: &PgPool, cfg: &MailConfig, d: &DraftRow) -> Result<NewMail, ErrorCode> {
+/// What a send leaves: Devotion's copy, and the message as it left
+/// (Bcc kept) when Devotion files it in the mailbox's Sent.
+struct Sent {
+    copy: NewMail,
+    to_file: Option<Vec<u8>>,
+}
+
+/// Build and hand over one message.
+async fn deliver(pool: &PgPool, cfg: &MailConfig, d: &DraftRow) -> Result<Sent, ErrorCode> {
     let since = Utc::now() - chrono::Duration::hours(24);
     if drafts::sends_since(pool, d.user_id, since)
         .await
@@ -658,7 +667,10 @@ async fn deliver(pool: &PgPool, cfg: &MailConfig, d: &DraftRow) -> Result<NewMai
         people(&d.cc_addrs),
         people(&d.bcc_addrs),
     );
+    // Bcc stays in the built message for the filed copy (the sender's own
+    // record); it is removed before the message leaves.
     let mut b = Message::builder()
+        .keep_bcc()
         .from(from)
         .subject(d.subject.clone())
         .date_now()
@@ -699,7 +711,7 @@ async fn deliver(pool: &PgPool, cfg: &MailConfig, d: &DraftRow) -> Result<NewMai
             json!({ "name": name, "size": bytes.len(), "mime": mime, "part": "", "enc": "", "cid": null, "inline": false })
         })
         .collect();
-    let message = if attachments.is_empty() {
+    let mut message = if attachments.is_empty() {
         b.header(ContentType::TEXT_PLAIN).body(d.body.clone())
     } else {
         let mut mixed = MultiPart::mixed().singlepart(SinglePart::plain(d.body.clone()));
@@ -719,6 +731,8 @@ async fn deliver(pool: &PgPool, cfg: &MailConfig, d: &DraftRow) -> Result<NewMai
         .map(ToString::to_string)
         .ok_or(ErrorCode::InvalidAddress)?;
     let rcpts: Vec<String> = envelope.to().iter().map(ToString::to_string).collect();
+    let to_file = t.files_sent.then(|| message.formatted());
+    message.headers_mut().remove::<header::Bcc>();
     let data = message.formatted();
     smtp::send(
         cfg,
@@ -746,7 +760,7 @@ async fn deliver(pool: &PgPool, cfg: &MailConfig, d: &DraftRow) -> Result<NewMai
                 .collect(),
         )
     };
-    Ok(NewMail {
+    let copy = NewMail {
         uid: 0,
         message_id: Some(message_id),
         from_name: clean_name(name.as_deref()),
@@ -764,7 +778,8 @@ async fn deliver(pool: &PgPool, cfg: &MailConfig, d: &DraftRow) -> Result<NewMai
         remote_images: Value::Array(Vec::new()),
         attachments: Value::Array(listed),
         seen: true,
-    })
+    };
+    Ok(Sent { copy, to_file })
 }
 
 // ------------------------------------------------------- settings

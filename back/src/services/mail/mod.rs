@@ -25,6 +25,7 @@ pub mod content;
 #[cfg(feature = "fake-imap")]
 #[allow(dead_code)] // used by the tests and the example, never by the binary
 pub mod fake;
+pub mod filing;
 mod guard;
 pub mod guess;
 pub mod html;
@@ -687,6 +688,9 @@ pub async fn create(
     .await?
     .ok_or_else(already)?;
     // capture/send-mails — a known provider: sending is set at once.
+    if guess::files_sent_for(&c.host) {
+        db::set_files_sent(pool, user_id, id, true).await?;
+    }
     let row = match guess::smtp_for(&c.host) {
         Some((host, port, security)) => {
             db::set_smtp(pool, user_id, id, host, i32::from(port), security, None).await?;

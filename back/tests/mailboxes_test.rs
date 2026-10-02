@@ -24,6 +24,7 @@ use devotion_back::middleware::auth::{DeviceRoute, device_route};
 use devotion_back::services::auth::{CallerIdentity, SubjectType};
 use devotion_back::services::mail::MailConfig;
 use devotion_back::services::mail::fake::{self, FakeMailbox, FakeSmtp, SmtpMode, SmtpQuirks};
+use devotion_back::services::mail::filing::run_filings_once;
 use devotion_back::services::mail::send::run_outbox_once;
 use devotion_back::services::permission_service::{PermissionGraph, PermissionGraphExt};
 
@@ -1715,8 +1716,127 @@ async fn a_reply_leaves_once_in_its_thread_and_is_kept_in_sent() {
         "{:?}",
         smtp.commands()
     );
+    // A provider that files its own (Gmail): Devotion files nothing.
+    run_filings_once(&h.pool, &h.cfg).await;
+    let filings: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM mail_sent_filings WHERE mailbox_id = $1::uuid")
+            .bind(&id)
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+    assert_eq!(filings, 0);
     assert!(!logs_text().contains(PASSWORD));
     assert_eq!(fake.writes(), Vec::<String>::new());
+}
+
+/// A mailbox whose provider files nothing in Sent (iCloud): Devotion
+/// appends the message as it left, Bcc kept, marked read, once — even
+/// when the answer to its append is lost — and nothing else is written.
+#[tokio::test]
+async fn icloud_gets_its_sent_mail_filed_once_even_after_a_lost_answer() {
+    let Some((h, fake, smtp, owner, _)) = sending_setup(SmtpMode::StartTls).await else {
+        return;
+    };
+    fake.accept_appends(true);
+    let id = add_mailbox(&h, owner, &fake).await;
+    sync(&h, owner, &id).await;
+    // The fake is on 127.0.0.1: mark it as a mailbox Devotion files for.
+    sqlx::query("UPDATE mailboxes SET files_sent = true WHERE id = $1::uuid")
+        .bind(&id)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    set_smtp(&h, owner, &id, &smtp, "starttls").await;
+
+    let (_, d) = h
+        .call(
+            owner,
+            Method::POST,
+            "/api/mail-drafts",
+            Some(json!({ "kind": "new", "mailbox_id": id })),
+        )
+        .await;
+    let draft_id = d["data"]["id"].as_str().unwrap().to_string();
+    let body = json!({ "mailbox_id": id, "to": [{ "address": "marie@notaire.example" }],
+                       "bcc": [{ "address": "archive@example.org" }],
+                       "subject": "Compromis signé", "body": "Ci-joint." });
+    h.call(
+        owner,
+        Method::PUT,
+        &format!("/api/mail-drafts/{draft_id}"),
+        Some(body),
+    )
+    .await;
+    h.call(
+        owner,
+        Method::POST,
+        &format!("/api/mail-drafts/{draft_id}/send"),
+        None,
+    )
+    .await;
+    flush_outbox(&h).await;
+    let sent = smtp.sent();
+    assert_eq!(sent.len(), 1);
+    let left = String::from_utf8_lossy(&sent[0].data).to_string();
+    assert!(!left.to_ascii_lowercase().contains("bcc:"), "{left}");
+
+    // First attempt: appended, but the answer never comes.
+    fake.drop_next_append_answer();
+    run_filings_once(&h.pool, &h.cfg).await;
+    let filed = fake.messages("Sent");
+    assert_eq!(filed.len(), 1);
+    let (raw, seen) = &filed[0];
+    assert!(*seen, "filed as read");
+    let parsed = mail_parser::MessageParser::default().parse(raw).unwrap();
+    assert_eq!(parsed.subject(), Some("Compromis signé"));
+    let raw = String::from_utf8_lossy(raw).to_string();
+    assert!(raw.contains("Bcc: archive@example.org"), "{raw}");
+    let last_error: Option<String> =
+        sqlx::query_scalar("SELECT last_error FROM mail_sent_filings WHERE mailbox_id = $1::uuid")
+            .bind(&id)
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+    assert!(last_error.is_some(), "a lost answer is tried again");
+
+    // Second attempt: the search finds it, nothing is appended again.
+    sqlx::query("UPDATE mail_sent_filings SET next_attempt_at = now()")
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    run_filings_once(&h.pool, &h.cfg).await;
+    assert_eq!(fake.messages("Sent").len(), 1, "never two copies");
+    let left_to_file: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM mail_sent_filings WHERE mailbox_id = $1::uuid")
+            .bind(&id)
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+    assert_eq!(left_to_file, 0);
+    let writes = fake.writes();
+    assert_eq!(writes.len(), 1, "{writes:?}");
+    assert!(
+        writes[0].contains(" APPEND \"Sent\" (\\Seen) "),
+        "{writes:?}"
+    );
+
+    // The next copy brings the filed mail: one mail in Sent, read.
+    sync(&h, owner, &id).await;
+    let (_, l) = h
+        .call(owner, Method::GET, "/api/mails?folder=sent", None)
+        .await;
+    let items = l["data"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert_eq!(items[0]["subject"], "Compromis signé");
+    assert_eq!(items[0]["seen"], true);
+    let local: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM mails WHERE mailbox_id = $1::uuid AND sent_by_devotion",
+    )
+    .bind(&id)
+    .fetch_one(&h.pool)
+    .await
+    .unwrap();
+    assert_eq!(local, 0, "the filed copy replaced Devotion's");
 }
 
 /// Sending never goes in clear, never trusts bytes pushed before TLS,

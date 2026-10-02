@@ -17,7 +17,9 @@
 //! capture/send-mails: a fake sending server listens too (`--smtp-port`,
 //! by default 1587, STARTTLS like iCloud), with the same user and
 //! password, and files every mail it accepts in the fake Sent folder, as
-//! Gmail does (`--smtp-keeps-sent false` to behave like iCloud).
+//! Gmail does. `--smtp-keeps-sent false` behaves like iCloud: nothing is
+//! filed, and the fake IMAP accepts the APPEND Devotion then makes to
+//! file its copy (for a mailbox marked `files_sent`, as iCloud ones are).
 //!
 //! capture/read-mails-as-sent: the newsletter's remote images are served
 //! over plain HTTP on 127.0.0.1 (`--images-port`, by default the port
@@ -412,7 +414,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(fake.port().saturating_add(1));
     let images_port = serve_images(images_port).await?;
     seed(&fake, images_port);
-    let smtp_port: u16 = arg(&args, "--smtp-port").and_then(|p| p.parse().ok()).unwrap_or(1587);
+    let smtp_port: u16 = arg(&args, "--smtp-port")
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(1587);
     let smtp = FakeSmtp::start_with(
         format!("127.0.0.1:{smtp_port}").parse()?,
         SmtpMode::StartTls,
@@ -421,16 +425,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         &identity,
     )
     .await?;
-    if arg(&args, "--smtp-keeps-sent").as_deref() != Some("false") {
+    let like_icloud = arg(&args, "--smtp-keeps-sent").as_deref() == Some("false");
+    if like_icloud {
+        fake.accept_appends(true);
+    } else {
         let filed = fake.clone();
         smtp.on_sent(move |m| {
             filed.deliver("Sent", m.data.clone(), Utc::now());
         });
     }
     {
-        let log = smtp.clone();
+        let (log, log_fake) = (smtp.clone(), fake.clone());
         tokio::spawn(async move {
-            let mut seen = 0;
+            let (mut seen, mut appends) = (0, 0);
             loop {
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 let sent = log.sent();
@@ -438,6 +445,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     println!("mail sent by {} to {}", m.from, m.to.join(", "));
                 }
                 seen = sent.len();
+                let commands = log_fake.commands();
+                for line in &commands[appends..] {
+                    if line.contains(" APPEND ") {
+                        println!("filed by Devotion in Sent: {line}");
+                    }
+                }
+                appends = commands.len();
             }
         });
     }
@@ -450,6 +464,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("  DEVOTION_MAILBOXES_DEV_CA_FILE={}", ca_file.display());
     println!();
     println!("Sending (STARTTLS) on 127.0.0.1:{}", smtp.port());
+    if like_icloud {
+        println!("Like iCloud: nothing filed in Sent. For Devotion to file its copy,");
+        println!("  UPDATE mailboxes SET files_sent = true WHERE address = '{USERNAME}';");
+    }
     println!();
     println!("Then in Settings › Mails:");
     println!("  address   {USERNAME}");

@@ -68,6 +68,13 @@ pub(crate) fn smtp_for(imap_host: &str) -> Option<(&'static str, u16, &'static s
     }
 }
 
+/// capture/send-mails — providers that file nothing in Sent for a mail
+/// sent over their SMTP, so Devotion files it (iCloud, measured 2 Oct
+/// 2026). Gmail files its own; Fastmail and OVH are left as they are.
+pub(crate) fn files_sent_for(imap_host: &str) -> bool {
+    imap_host == "imap.mail.me.com"
+}
+
 /// Domains whose mailboxes are not connected: no guess, no MX lookup.
 const NOT_GUESSED: &[&str] = &["free.fr", "freesbee.fr", "libertysurf.fr", "aliceadsl.fr"];
 
@@ -162,6 +169,19 @@ mod tests {
         assert_eq!(by_domain("fastmail.fm").unwrap().provider, Some("fastmail"));
         assert_eq!(by_domain("free.fr"), Some(unknown()));
         assert_eq!(by_domain("example.org"), None);
+    }
+
+    #[test]
+    fn only_icloud_has_its_sent_mails_filed_by_devotion() {
+        assert!(files_sent_for("imap.mail.me.com"));
+        for host in [
+            "imap.gmail.com",
+            "imap.fastmail.com",
+            "ssl0.ovh.net",
+            "127.0.0.1",
+        ] {
+            assert!(!files_sent_for(host), "{host}");
+        }
     }
 
     #[test]

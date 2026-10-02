@@ -597,6 +597,8 @@ pub(crate) struct SmtpTargetRow {
     pub smtp_security: Option<String>,
     pub password_sealed: String,
     pub smtp_password_sealed: Option<String>,
+    /// Devotion files what it sends in the mailbox's Sent (iCloud).
+    pub files_sent: bool,
 }
 
 // Not derived: even sealed, the passwords stay out of logs.
@@ -616,7 +618,7 @@ pub(crate) async fn smtp_target(
 ) -> Result<Option<SmtpTargetRow>, AppError> {
     sqlx::query_as::<_, SmtpTargetRow>(
         "SELECT id, address, username, smtp_host, smtp_port, smtp_security,
-                password_sealed, smtp_password_sealed
+                password_sealed, smtp_password_sealed, files_sent
          FROM mailboxes WHERE id = $1 AND user_id = $2",
     )
     .bind(id)
@@ -624,6 +626,23 @@ pub(crate) async fn smtp_target(
     .fetch_optional(pool)
     .await
     .map_err(db_err("read sending target"))
+}
+
+/// Whether Devotion files the mailbox's sent mails in its Sent folder.
+pub(crate) async fn set_files_sent(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+    files_sent: bool,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE mailboxes SET files_sent = $3 WHERE id = $1 AND user_id = $2")
+        .bind(id)
+        .bind(user_id)
+        .bind(files_sent)
+        .execute(pool)
+        .await
+        .map(|_| ())
+        .map_err(db_err("set files_sent"))
 }
 
 /// Set where a mailbox sends. `password`: `None` keeps the current one,

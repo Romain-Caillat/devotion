@@ -250,9 +250,16 @@ pub(crate) async fn finish_sent(
     pool: &PgPool,
     draft: &DraftRow,
     copy: &NewMail,
+    to_file: Option<&[u8]>,
 ) -> Result<(), AppError> {
     let mut tx = pool.begin().await.map_err(db_err("begin sent"))?;
     crate::db::mailboxes::insert_sent_copy(&mut tx, draft.mailbox_id, copy).await?;
+    if let (Some(message), Some(message_id), Some(sent_at)) =
+        (to_file, copy.message_id.as_deref(), copy.sent_at)
+    {
+        crate::db::mail_filings::insert(&mut tx, draft.mailbox_id, message_id, message, sent_at)
+            .await?;
+    }
     sqlx::query("INSERT INTO mail_sends (user_id, mailbox_id) VALUES ($1, $2)")
         .bind(draft.user_id)
         .bind(draft.mailbox_id)

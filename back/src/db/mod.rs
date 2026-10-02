@@ -14,6 +14,7 @@ pub mod live_docs;
 pub mod llm;
 pub mod llm_spending;
 pub mod mail_drafts;
+pub mod mail_filings;
 pub mod mailboxes;
 pub mod passkeys;
 pub mod permissions;

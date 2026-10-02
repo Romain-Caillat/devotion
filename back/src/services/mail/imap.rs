@@ -1,13 +1,18 @@
-//! A strictly read-only IMAP session.
+//! A strictly read-only IMAP session, and the one session that files a
+//! sent mail.
 //!
-//! The only commands this type can send are LOGIN, LIST, EXAMINE,
-//! UID SEARCH, UID FETCH and LOGOUT:
+//! The only commands `ReadOnlySession` can send are LOGIN, LIST,
+//! EXAMINE, UID SEARCH, UID FETCH and LOGOUT:
 //! - EXAMINE, never SELECT: the folder is opened read-only, so the
 //!   server itself refuses any change (RFC 3501 §6.3.2);
 //! - every FETCH reads with `BODY.PEEK[…]`, `RFC822.SIZE`,
 //!   `INTERNALDATE` or `BODYSTRUCTURE`, none of which sets `\Seen`;
 //! - there is no way to send STORE, EXPUNGE, MOVE, COPY, APPEND,
 //!   DELETE or anything else: the async-imap session is private here.
+//!
+//! `SentFiler` (capture/send-mails, iCloud only: the owner's exception
+//! of 2 Oct 2026) adds exactly one write, APPEND of a whole new message
+//! to the Sent folder it was opened on; it cannot change or remove one.
 //!
 //! Errors are `ErrorCode`s only: the server's own text (which may echo
 //! what was sent) is dropped, never stored or logged.
@@ -126,8 +131,35 @@ async fn timed<T>(
     }
 }
 
+type RawSession = async_imap::Session<Guarded<MailStream>>;
+
+/// Connect under the guard, read the greeting, log in.
+async fn login(
+    host: &str,
+    port: u16,
+    username: &str,
+    password: &str,
+    cfg: &MailConfig,
+    max_response: usize,
+) -> Result<RawSession, ErrorCode> {
+    let stream = net::connect(host, port, cfg).await?;
+    let mut client = async_imap::Client::new(Guarded::new(stream, max_response));
+    match tokio::time::timeout(LOGIN_TIMEOUT, client.read_response()).await {
+        Err(_) => return Err(ErrorCode::Timeout),
+        Ok(Err(_)) | Ok(Ok(None)) => return Err(ErrorCode::Unreachable),
+        Ok(Ok(Some(_greeting))) => {}
+    }
+    match tokio::time::timeout(LOGIN_TIMEOUT, client.login(username, password)).await {
+        Err(_) => Err(ErrorCode::Timeout),
+        Ok(Ok(session)) => Ok(session),
+        // NO to LOGIN: the server refused these credentials.
+        Ok(Err((async_imap::error::Error::No(_), _))) => Err(ErrorCode::AuthFailed),
+        Ok(Err((e, _))) => Err(imap_error(e)),
+    }
+}
+
 pub(crate) struct ReadOnlySession {
-    session: async_imap::Session<Guarded<MailStream>>,
+    session: RawSession,
 }
 
 impl ReadOnlySession {
@@ -142,20 +174,8 @@ impl ReadOnlySession {
         cfg: &MailConfig,
         max_response: usize,
     ) -> Result<Self, ErrorCode> {
-        let stream = net::connect(host, port, cfg).await?;
-        let mut client = async_imap::Client::new(Guarded::new(stream, max_response));
-        match tokio::time::timeout(LOGIN_TIMEOUT, client.read_response()).await {
-            Err(_) => return Err(ErrorCode::Timeout),
-            Ok(Err(_)) | Ok(Ok(None)) => return Err(ErrorCode::Unreachable),
-            Ok(Ok(Some(_greeting))) => {}
-        }
-        match tokio::time::timeout(LOGIN_TIMEOUT, client.login(username, password)).await {
-            Err(_) => Err(ErrorCode::Timeout),
-            Ok(Ok(session)) => Ok(Self { session }),
-            // NO to LOGIN: the server refused these credentials.
-            Ok(Err((async_imap::error::Error::No(_), _))) => Err(ErrorCode::AuthFailed),
-            Ok(Err((e, _))) => Err(imap_error(e)),
-        }
+        let session = login(host, port, username, password, cfg, max_response).await?;
+        Ok(Self { session })
     }
 
     pub(crate) async fn folders(&mut self) -> Result<Vec<RemoteFolder>, ErrorCode> {
@@ -294,6 +314,80 @@ impl ReadOnlySession {
             .find(|f| f.uid == Some(uid))
             .and_then(|f| f.section(&section))
             .map(<[u8]>::to_vec))
+    }
+
+    pub(crate) async fn logout(mut self) {
+        let _ = tokio::time::timeout(Duration::from_secs(5), self.session.logout()).await;
+    }
+}
+
+/// Sending a whole message, attachments included, may take a while.
+const APPEND_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// A Message-ID Devotion made (`<uuid>@<domain>`), safe inside a quoted
+/// search string.
+fn searchable_id(message_id: &str) -> Option<&str> {
+    let ok = !message_id.is_empty()
+        && message_id.len() <= 255
+        && message_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"@.-_+".contains(&b));
+    ok.then_some(message_id)
+}
+
+/// capture/send-mails — files a mail Devotion sent in the Sent folder of
+/// a mailbox whose provider does not (iCloud). Its commands: LOGIN,
+/// EXAMINE and UID SEARCH on that folder, APPEND to it, LOGOUT.
+pub(crate) struct SentFiler {
+    session: RawSession,
+    folder: String,
+}
+
+impl SentFiler {
+    /// Log in and open `folder` read-only, for the search.
+    pub(crate) async fn open(
+        host: &str,
+        port: u16,
+        username: &str,
+        password: &str,
+        cfg: &MailConfig,
+        folder: &str,
+    ) -> Result<Self, ErrorCode> {
+        let session = login(host, port, username, password, cfg, OPEN_RESPONSE_MAX).await?;
+        let mut filer = Self {
+            session,
+            folder: folder.to_string(),
+        };
+        timed(COMMAND_TIMEOUT, filer.session.examine(folder)).await?;
+        Ok(filer)
+    }
+
+    /// Whether the folder already holds a message with this Message-ID
+    /// (a previous attempt whose answer was lost).
+    pub(crate) async fn holds(&mut self, message_id: &str) -> Result<bool, ErrorCode> {
+        let id = searchable_id(message_id).ok_or(ErrorCode::Protocol)?;
+        let found = timed(
+            COMMAND_TIMEOUT,
+            self.session
+                .uid_search(format!("HEADER Message-ID \"{id}\"")),
+        )
+        .await?;
+        Ok(!found.is_empty())
+    }
+
+    /// Add `message`, marked read, dated when it was sent.
+    pub(crate) async fn append(
+        &mut self,
+        message: &[u8],
+        sent_at: DateTime<Utc>,
+    ) -> Result<(), ErrorCode> {
+        let date = format!("\"{}\"", sent_at.format("%d-%b-%Y %H:%M:%S +0000"));
+        timed(
+            APPEND_TIMEOUT,
+            self.session
+                .append(&self.folder, Some("(\\Seen)"), Some(&date), message),
+        )
+        .await
     }
 
     pub(crate) async fn logout(mut self) {

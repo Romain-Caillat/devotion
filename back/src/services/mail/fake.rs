@@ -7,7 +7,9 @@
 //! FETCH (UID, RFC822.SIZE, INTERNALDATE, BODYSTRUCTURE, BODY.PEEK[…]
 //! with partial ranges), NOOP and LOGOUT. Every command line is recorded
 //! (LOGIN arguments redacted) so a test can assert that nothing that
-//! writes was ever sent; anything else is answered NO or BAD.
+//! writes was ever sent; anything else is answered NO or BAD. APPEND
+//! (and `UID SEARCH HEADER`) for the mailbox that plays iCloud, only
+//! once a test turns it on (`accept_appends`).
 //!
 //! The certificate is issued at start by a throwaway authority for
 //! `localhost` and `127.0.0.1`; the server trusts that authority only
@@ -20,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use chrono::{DateTime, NaiveDate, Utc};
 use mail_parser::{MessageParser, MimeHeaders, PartType};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
@@ -46,11 +48,21 @@ struct FakeFolder {
     messages: Vec<FakeMessage>,
 }
 
+/// What the fake does with an APPEND.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Appends {
+    Refuse,
+    Accept,
+    /// Store the next one, then close without answering (a lost answer).
+    AcceptThenDrop,
+}
+
 struct State {
     username: String,
     password: String,
     folders: Vec<FakeFolder>,
     commands: Vec<String>,
+    appends: Appends,
 }
 
 /// A running fake mailbox. It stops when the process does.
@@ -135,6 +147,7 @@ impl FakeMailbox {
                 },
             ],
             commands: Vec::new(),
+            appends: Appends::Refuse,
         }));
         let served = state.clone();
         tokio::spawn(async move {
@@ -189,6 +202,32 @@ impl FakeMailbox {
             seen: false,
         });
         uid
+    }
+
+    /// capture/send-mails — accept APPEND, as a mailbox Devotion files
+    /// its sent mails in (iCloud) must. Refused by default.
+    pub fn accept_appends(&self, accept: bool) {
+        self.state.lock().expect("fake state").appends = if accept {
+            Appends::Accept
+        } else {
+            Appends::Refuse
+        };
+    }
+
+    /// Store the next APPEND, then close the connection without the
+    /// answer.
+    pub fn drop_next_append_answer(&self) {
+        self.state.lock().expect("fake state").appends = Appends::AcceptThenDrop;
+    }
+
+    /// A folder's messages: raw bytes and whether read.
+    pub fn messages(&self, folder: &str) -> Vec<(Vec<u8>, bool)> {
+        let s = self.state.lock().expect("fake state");
+        s.folders
+            .iter()
+            .find(|f| f.name == folder)
+            .map(|f| f.messages.iter().map(|m| (m.raw.clone(), m.seen)).collect())
+            .unwrap_or_default()
     }
 
     /// Mark a message read or unread "in the real mailbox", as another
@@ -759,6 +798,22 @@ where
                                     found.retain(|u| keep.contains(u));
                                     i += 2;
                                 }
+                                "HEADER" if i + 2 < t.len() => {
+                                    let (name, value) = (&t[i + 1], t[i + 2].to_ascii_lowercase());
+                                    found.retain(|u| {
+                                        f.messages.iter().any(|m| {
+                                            m.uid == *u
+                                                && MessageParser::default()
+                                                    .parse_headers(&m.raw[..])
+                                                    .and_then(|p| {
+                                                        p.header_raw(name.as_str())
+                                                            .map(str::to_ascii_lowercase)
+                                                    })
+                                                    .is_some_and(|v| v.contains(&value))
+                                        })
+                                    });
+                                    i += 3;
+                                }
                                 "SINCE" if i + 1 < t.len() => {
                                     if let Some(d) = since(&t[i + 1]) {
                                         found.retain(|u| {
@@ -796,6 +851,63 @@ where
                         }
                         out.extend_from_slice(format!("{tag} OK FETCH completed\r\n").as_bytes());
                         out
+                    }
+                    _ => format!("{tag} NO Not allowed on the fake mailbox\r\n").into_bytes(),
+                }
+            }
+            "APPEND" => {
+                let t = tokens(&args);
+                let size = t
+                    .last()
+                    .and_then(|l| l.strip_prefix('{'))
+                    .and_then(|l| l.strip_suffix('}'))
+                    .and_then(|n| n.parse::<usize>().ok());
+                let mode = state.lock().expect("fake state").appends;
+                match (mode, size, t.first()) {
+                    (Appends::Accept | Appends::AcceptThenDrop, Some(size), Some(folder)) => {
+                        writer.write_all(b"+ Ready for literal data\r\n").await?;
+                        writer.flush().await?;
+                        let mut raw = vec![0; size];
+                        reader.read_exact(&mut raw).await?;
+                        let mut end = String::new();
+                        reader.read_line(&mut end).await?;
+                        let seen = t.iter().any(|x| x.eq_ignore_ascii_case("(\\Seen)"));
+                        let internal = t
+                            .get(2)
+                            .and_then(|d| DateTime::parse_from_str(d, "%d-%b-%Y %H:%M:%S %z").ok())
+                            .map_or_else(Utc::now, |d| d.with_timezone(&Utc));
+                        let filed = {
+                            let mut s = state.lock().expect("fake state");
+                            if mode == Appends::AcceptThenDrop {
+                                s.appends = Appends::Accept;
+                            }
+                            s.folders
+                                .iter_mut()
+                                .find(|f| f.name.eq_ignore_ascii_case(folder))
+                                .map(|f| {
+                                    let uid = f.next_uid;
+                                    f.next_uid += 1;
+                                    f.messages.push(FakeMessage {
+                                        uid,
+                                        internal,
+                                        raw,
+                                        structure: None,
+                                        seen,
+                                    });
+                                    (f.uidvalidity, uid)
+                                })
+                        };
+                        match filed {
+                            Some(_) if mode == Appends::AcceptThenDrop => {
+                                let _ = writer.shutdown().await;
+                                return Ok(());
+                            }
+                            Some((validity, uid)) => format!(
+                                "{tag} OK [APPENDUID {validity} {uid}] APPEND completed\r\n"
+                            )
+                            .into_bytes(),
+                            None => format!("{tag} NO [TRYCREATE] No such folder\r\n").into_bytes(),
+                        }
                     }
                     _ => format!("{tag} NO Not allowed on the fake mailbox\r\n").into_bytes(),
                 }
