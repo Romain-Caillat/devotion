@@ -1546,6 +1546,12 @@ puis, 10 s : « Envoyé · Annuler »
   serveur à adresse privée refusé comme pour la lecture, avec le mot de
   passe d'application déjà gardé chiffré ; serveur SMTP deviné pour
   Gmail, iCloud, Fastmail et OVH, sinon saisi dans Réglages › Mails.
+  **Gmail et iCloud d'abord** : ce sont les boîtes que le propriétaire
+  branchera (2 oct. 2026). Gmail envoie par `smtp.gmail.com` (465, TLS
+  direct) ; iCloud par `smtp.mail.me.com` sur le seul port 587, en
+  STARTTLS : l'envoi doit savoir passer en chiffré sur une connexion
+  ouverte en clair, et refuser de continuer si le serveur ne le propose
+  pas.
 - **Après l'envoi** : le mail figure aussitôt dans « Envoyés » de
   Devotion (Devotion garde sa propre copie de ce qu'il envoie) ; quand
   le fournisseur en range une dans sa boîte, les deux se confondent (même
@@ -1572,10 +1578,13 @@ puis, 10 s : « Envoyé · Annuler »
 - Essai réel : le propriétaire répond à un mail depuis Devotion ; la
   réponse arrive chez le destinataire, dans le même fil.
 
-**Étapes** — 1. l'envoi côté serveur (SMTP, envoi différé, copie gardée
-par Devotion, faux serveur d'envoi) ; 2. la rédaction (répondre,
-répondre à tous, nouveau, brouillon) ; 3. les pièces jointes (ajout,
-transfert) ; 4. Réglages › Mails (serveur d'envoi, test) et l'essai réel.
+**Étapes** — 1. l'envoi côté serveur (SMTP en TLS direct et en
+STARTTLS, envoi différé, copie gardée par Devotion, faux serveur
+d'envoi) ; 2. la rédaction (répondre, répondre à tous, nouveau,
+brouillon) ; 3. les pièces jointes (ajout, transfert) ; 4. Réglages ›
+Mails (serveur d'envoi, test) et l'essai réel, **sur Gmail et sur
+iCloud**, en regardant à chaque fois si le mail apparaît dans
+« Envoyés » sur le téléphone.
 
 **Hors périmètre** — Mise en forme riche (gras, liens, images dans le
 texte) ; envoi programmé ; accusé de lecture ; signature ; envoi par
@@ -1589,7 +1598,10 @@ archiver ni marquer lu dans la vraie boîte.
   réglages ; iCloud et OVH, d'après les retours d'utilisateurs, non
   (🔴 NON MESURÉ). Pour ces boîtes, un mail envoyé depuis Devotion
   n'apparaîtra pas dans Envoyés sur le téléphone ; il figure dans
-  Devotion.
+  Devotion. **iCloud étant une boîte principale du propriétaire**, l'essai
+  réel tranche : si iCloud ne range rien, le propriétaire décide s'il
+  admet, pour iCloud seulement, que Devotion range lui-même la copie
+  (une écriture IMAP, l'ajout d'un message, jamais une suppression).
 - ⚠️ Envoyer est un geste sortant, sans retour après les 10 s.
 - ⚠️ Une session volée pourrait écrire au nom de la personne : appareil
   de confiance seulement, plafond quotidien, journal.
