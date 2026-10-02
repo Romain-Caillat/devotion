@@ -88,8 +88,9 @@ The MX lookup has a 4 s budget; without an answer the server is typed.
 
 ## Read-only, strictly
 
-Sending (SMTP, see *Sending*) is the only write Devotion makes, and it
-never goes through IMAP. `services/mail/imap.rs` is the only IMAP code, and its session can send
+Sending (SMTP, see *Sending*) is the only write Devotion makes, with
+one IMAP exception: for iCloud, appending the mail it sent to Sent
+(`SentFiler`, see *Sending*). `services/mail/imap.rs` is the only IMAP code, and its session can send
 LOGIN, LIST, EXAMINE, UID SEARCH, UID FETCH and LOGOUT, nothing else:
 
 - folders are opened with **EXAMINE**, never SELECT: the server itself
@@ -306,20 +307,38 @@ Envoi takes host, port and security, tested before saving. The
 reading password is used unless the person gives a sending one, sealed
 apart (`SealPurpose::MailboxSmtpPassword`).
 
-**Sent.** The provider files the mail in its Sent folder, or not:
-Devotion never writes it there (no IMAP APPEND, owner's decision of
-2 Oct. 2026). Devotion keeps its own copy in its Sent list right away
+**Sent.** Devotion keeps its own copy in its Sent list right away
 (`sent_by_devotion`, a local uid, never reset by a re-copy). When the
 copy of the mailbox's Sent brings a mail with the same `Message-ID`,
-Devotion's copy is dropped: one mail, not two.
+Devotion's copy is dropped: one mail, not two. Gmail files the mail in
+its Sent folder itself. **iCloud files nothing** (measured by the owner,
+2 Oct. 2026), so for a mailbox marked `files_sent` (guessed for
+`imap.mail.me.com`) Devotion files it (`services/mail/filing.rs`):
+
+- the message as it left, Bcc kept (the sender's own record, as a phone
+  files it), waits in `mail_sent_filings`;
+- a filer (every 5 s) claims due filings and opens `imap::SentFiler`, a
+  session apart from the read-only one that can only EXAMINE the Sent
+  folder, search it and APPEND to it: no flag change, no delete, no
+  move (owner's exception of 2 Oct. 2026);
+- each attempt first searches for the `Message-ID`; only when absent is
+  the message appended, marked `\Seen`, dated when sent. An answer lost
+  after the append is found by the next search: never two copies;
+- a failure (network, password, Sent not yet found) is tried again
+  5 minutes later, for 7 days; then the filing is dropped and logged.
+  The mail stays in Devotion's Sent whatever happens.
+
+Mails sent before this existed are not filed afterwards: only their
+text was kept.
 
 **Who.** The owner of the mailbox from a trusted device; restricted
 devices, guest links and the assistant get no sending route, another
 person gets 404.
 
 🔴 Not measured: that Gmail and iCloud keep Devotion's `Message-ID`
-(otherwise Sent shows the mail twice), that iCloud files the mail in
-Sent, and that the production server reaches ports 465 and 587.
+(otherwise Sent shows the mail twice), that iCloud accepts the append
+and finds it by `HEADER Message-ID` at once, and that the production
+server reaches ports 465 and 587.
 
 ## The fake mailbox (development)
 
@@ -350,8 +369,9 @@ DEVOTION_MAILBOXES_DEV_CA_FILE=<dir>/fake-mailbox-ca.pem
 A fake sending server listens on `--smtp-port` (default 1587,
 STARTTLS, password checked like the mailbox's). Each mail it receives
 is printed and filed in the fake Sent folder with its `Message-ID`, as
-Gmail does; `--smtp-keeps-sent false` files nothing, as iCloud is said
-to.
+Gmail does; `--smtp-keeps-sent false` files nothing, as iCloud does, and
+lets the fake accept the APPEND Devotion then makes (each one printed)
+once the mailbox is marked `files_sent` (the command is printed).
 
 Then Settings › Mails: address `demo@devotion.test`, server `127.0.0.1`
 (or `localhost`), port `1993`, user `demo@devotion.test`, password

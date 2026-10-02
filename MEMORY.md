@@ -475,10 +475,13 @@ when broken:
   per-person state never does.
 - **Never delete in the real mailbox, even once sending exists.** The
   owner's rule (2 Oct 2026): no delete, move, trash or expunge, ever.
-  Sending (`capture/send-mails`, SMTP) is the only write admitted, and
-  it never goes through IMAP: no APPEND to Sent, the provider files it
-  or not (Gmail does, iCloud and OVH reportedly not); Devotion keeps its
-  own copy of what it sends, merged with the provider's by Message-ID.
+  Sending (`capture/send-mails`, SMTP) is the only write admitted, plus
+  one IMAP exception: for mailboxes marked `files_sent` (iCloud, which
+  files nothing), APPEND of the sent message to Sent, by `SentFiler`
+  only (EXAMINE, search, APPEND), searched by Message-ID first so a lost
+  answer never doubles it. Never STORE, never a delete. Devotion keeps
+  its own copy of what it sends, merged with the provider's by
+  Message-ID.
 - **A mail leaves at most once by Devotion's own doing.** The outbox
   claims a draft (`queued` → `sending`, `FOR UPDATE SKIP LOCKED`) before
   any byte goes out; a lost answer after DATA, or a `sending` older than

@@ -1500,9 +1500,9 @@ aucune commande d'écriture.
 
 **Origine** — Demande du propriétaire, 2 octobre 2026.
 
-### `capture/send-mails` · doing (rangement iCloud en cours, essai réel restant)
+### `capture/send-mails` · doing (livré, rangement iCloud à essayer sur l'iPhone)
 
-**🔧 En cours, 2 oct. 2026 — iCloud ne range pas la copie dans Envoyés**
+**✅ Livré, 2 oct. 2026 — iCloud ne range pas la copie dans Envoyés**
 (MESURÉ par le propriétaire sur l'iPhone). Devotion la range lui-même,
 pour iCloud seulement : le mail exact qui est parti (pièces jointes et
 Cci compris) est gardé jusqu'au rangement ; à chaque essai Devotion
@@ -1517,6 +1517,11 @@ leur texte est gardé). **Fini quand** : contre la fausse boîte réglée
 comme iCloud, un envoi apparaît une fois dans son Envoyés, la boîte n'a
 reçu que cet ajout ; une réponse perdue après l'ajout ne donne pas de
 second exemplaire ; Gmail inchangé ; puis l'essai sur l'iPhone.
+MESURÉ contre la fausse boîte (test d'intégration) : le mail est rangé
+une fois, lu, Cci compris ; une réponse perdue après l'ajout puis un
+nouvel essai laissent un seul exemplaire ; la boîte n'a reçu que cet
+ajout ; la copie suivante le fond avec celle de Devotion ; une boîte
+type Gmail ne reçoit rien. 🔴 NON MESURÉ : sur le vrai iCloud.
 
 
 **✅ Livré le 2026-10-02** — Répondre, Répondre à tous, Transférer
