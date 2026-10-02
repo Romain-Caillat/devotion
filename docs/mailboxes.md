@@ -388,7 +388,9 @@ lists page by page, opens and removes a mailbox through the real
 routes, checks the layouts (no image address, no remote request before
 asking, the logo, the PDF, the hostile mail), that another person gets
 404 and that the password is in no response, no log line and no clear
-database column. It stops
+database column. It also sends one mail from the mailbox playing iCloud
+(the fake files nothing in Sent) and checks that the running server
+files it there once, read, and that Sent then lists it once. It stops
 everything and drops its database on exit; it never touches the dev
 server or the dev database.
 

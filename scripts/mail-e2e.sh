@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # capture/sync-mailboxes — end-to-end check against the development fake
-# mailbox, through the real routes of a throwaway backend instance.
+# mailbox, through the real routes of a throwaway backend instance; and
+# capture/send-mails — one mail sent from a mailbox that plays iCloud
+# (the fake files nothing in Sent; the running server files its copy).
 # Never touches port 5432, port 3333 or the dev database: its own
 # database (devotion_e2e_mail on :5436), its own port (3343), its own
 # HMAC key, every write under $S. Everything it starts is stopped and
@@ -19,6 +21,7 @@ APIPORT=3343
 API=http://127.0.0.1:$APIPORT/api
 FAKE_PORT=1993
 IMAGES_PORT=1994
+SMTP_PORT=1995
 ADDR=demo@devotion.test
 PW=devotion-demo-password # the fake's own test value (back/examples/fake_mailbox.rs)
 
@@ -38,7 +41,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for p in $APIPORT $FAKE_PORT $IMAGES_PORT; do
+for p in $APIPORT $FAKE_PORT $IMAGES_PORT $SMTP_PORT; do
   lsof -nP -iTCP:$p -sTCP:LISTEN >/dev/null && { echo "port $p is busy, stop what listens there first"; trap - EXIT; exit 1; }
 done
 rm -rf "$S" && mkdir -p "$S"/{fake,uploads,backups,debug}
@@ -52,7 +55,8 @@ echo "== database $DB on :5436"
 "$PSQL" "$PGBASE/postgres" -v ON_ERROR_STOP=1 -qc "DROP DATABASE IF EXISTS $DB WITH (FORCE)" -c "CREATE DATABASE $DB" || exit 1
 
 echo "== fake mailbox on 127.0.0.1:$FAKE_PORT"
-"$S/fake_mailbox" --port "$FAKE_PORT" --images-port "$IMAGES_PORT" --dir "$S/fake" >"$S/fake.log" 2>&1 &
+"$S/fake_mailbox" --port "$FAKE_PORT" --images-port "$IMAGES_PORT" --smtp-port "$SMTP_PORT" \
+  --smtp-keeps-sent false --dir "$S/fake" >"$S/fake.log" 2>&1 &
 echo $! >"$S/fake.pid"
 for _ in $(seq 1 50); do grep -q "listening" "$S/fake.log" && break; sleep 0.2; done
 grep -q "listening" "$S/fake.log" || { cat "$S/fake.log"; exit 1; }
@@ -205,6 +209,35 @@ check "hostile mail: nothing that runs or fetches" '.data.html | (contains("<scr
 LATIN=$(echo "$INBOX" | jq -r '.data.items[] | select(.subject | startswith("Ça marche")) | .id')
 r=$(call "$A" GET "/mails/$LATIN")
 check "ISO-8859-1 mail decoded" '.data.text | contains("gâteau")' "$(js "$r")"
+
+echo "== send, like iCloud: the provider files nothing, Devotion files its copy"
+r=$(call "$A" PUT "/mailboxes/$MB/smtp" "{\"host\":\"127.0.0.1\",\"port\":$SMTP_PORT,\"security\":\"starttls\"}")
+check "sending server tested then set (STARTTLS)" '.data.smtp.host == "127.0.0.1" and .data.smtp.security == "starttls"' "$(js "$r")"
+"$PSQL" "$PGBASE/$DB" -qc "UPDATE mailboxes SET files_sent = true WHERE id = '$MB'" # what an iCloud mailbox gets on adding
+r=$(call "$A" POST /mail-drafts "{\"kind\":\"new\",\"mailbox_id\":\"$MB\"}")
+DRAFT=$(js "$r" | jq -r .data.id)
+r=$(call "$A" PUT "/mail-drafts/$DRAFT" "{\"mailbox_id\":\"$MB\",\"to\":[{\"address\":\"marie@notaire.example\"}],\"cc\":[],\"bcc\":[{\"address\":\"archive@example.org\"}],\"subject\":\"Compromis signé\",\"body\":\"Ci-joint.\",\"forward\":[]}")
+check "draft saved" '.data.subject == "Compromis signé"' "$(js "$r")"
+r=$(call "$A" POST "/mail-drafts/$DRAFT/send")
+check "queued for its ten seconds" '.data.status == "queued"' "$(js "$r")"
+for _ in $(seq 1 45); do grep -q "filed by Devotion in Sent" "$S/fake.log" && break; sleep 1; done
+[ "$(grep -c "mail sent by $ADDR to marie@notaire.example, archive@example.org" "$S/fake.log")" = 1 ] && ok "the mail left once, Bcc in the envelope" || ko "sent: $(grep 'mail sent' "$S/fake.log")"
+[ "$(grep -cF 'filed by Devotion in Sent' "$S/fake.log")" = 1 ] && grep -qF 'APPEND "Sent" (\Seen)' "$S/fake.log" && ok "filed once in the mailbox's Sent, marked read, by the running server" || ko "filed: $(grep -F 'filed by' "$S/fake.log")"
+LEFT=$("$PSQL" "$PGBASE/$DB" -qtAc "SELECT count(*) FROM mail_sent_filings")
+[ "$LEFT" = 0 ] && ok "nothing left to file" || ko "$LEFT filing(s) left"
+LAST=$(js "$(call "$A" GET /mailboxes)" | jq -r '.data[0].last_synced_at')
+call "$A" POST "/mailboxes/$MB/sync" >/dev/null
+for _ in $(seq 1 60); do
+  r=$(call "$A" GET /mailboxes)
+  [ "$(js "$r" | jq -r '.data[0].status')" = ok ] && [ "$(js "$r" | jq -r '.data[0].last_synced_at')" != "$LAST" ] && break
+  sleep 1
+done
+r=$(call "$A" GET "/mails?mailbox_id=$MB&folder=sent")
+check "Sent: the 2 copied and the one sent, once, read" '.data.items | length == 3 and (map(select(.subject == "Compromis signé")) | length == 1 and .[0].seen == true)' "$(js "$r")"
+LOCAL=$("$PSQL" "$PGBASE/$DB" -qtAc "SELECT count(*) FROM mails WHERE sent_by_devotion")
+[ "$LOCAL" = 0 ] && ok "the filed copy replaced Devotion's own" || ko "$LOCAL own copies left"
+SENT_EV=$("$PSQL" "$PGBASE/$DB" -qtAc "SELECT count(*) FROM audit_events WHERE event = 'mail_sent'")
+[ "$SENT_EV" = 1 ] && ok "journal: mail_sent once" || ko "journal: $SENT_EV mail_sent"
 
 echo "== another person sees nothing"
 r=$(call "$B" GET /mailboxes); check "B's mailbox list is empty" '.data == []' "$(js "$r")"
