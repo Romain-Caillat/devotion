@@ -22,6 +22,7 @@ import { restorableColumnNames, valuesRestorePatch } from './pageHistory'
 import { blockContent, blockCover, blockIcon, blockPageWidth, type Block } from '@/lib/types'
 import { EntryPropertiesHeader } from '@/features/database/EntryPropertiesHeader'
 import { blockTitle, toastError } from '@/lib/utils'
+import { useDocumentTitle } from '@/lib/documentTitle'
 import { PlateEditor, type PlateEditorHandle } from './PlateEditor'
 import { PagePicker } from './PagePicker'
 import { PageSkeleton } from './PageSkeleton'
@@ -486,6 +487,13 @@ export function PageView({
     },
     [page, parentCollection, onPageUpdated, t],
   )
+
+  // The tab names the page as its title field shows it, live while it
+  // is typed; nothing of a page still loading or that could not open.
+  const shownPage = loading || error ? null : page
+  useDocumentTitle(shownPage ? title || t('common:untitled') : null, {
+    icon: shownPage ? blockIcon(shownPage) : null,
+  })
 
   if (loading) {
     return <PageSkeleton />

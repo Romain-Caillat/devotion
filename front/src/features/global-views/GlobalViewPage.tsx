@@ -14,7 +14,8 @@ import {
   type GlobalQuery,
   type GlobalQueryResult,
 } from '@/lib/api'
-import { ALL_SEMANTIC_TAGS, effectiveAtLeast, type Block } from '@/lib/types'
+import { ALL_SEMANTIC_TAGS, blockIcon, effectiveAtLeast, type Block } from '@/lib/types'
+import { useDocumentTitle } from '@/lib/documentTitle'
 import { semanticTagTexts } from '@/features/database/labels'
 import { blockTitle } from '@/lib/utils'
 import { useTranslation } from 'react-i18next'
@@ -340,6 +341,12 @@ export function GlobalViewPage({ onPageUpdated }: GlobalViewPageProps) {
       matches,
     }))
   }, [result, t])
+
+  // The tab names the view as its title field shows it.
+  const shownView = loadError || !draft ? null : block
+  useDocumentTitle(shownView ? title || t('titlePlaceholder') : null, {
+    icon: shownView ? blockIcon(shownView) : null,
+  })
 
   if (loadError) {
     return (

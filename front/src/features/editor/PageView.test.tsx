@@ -148,6 +148,33 @@ describe('PageView', () => {
     expect(await screen.findByText('Failed to load page')).toBeInTheDocument()
   })
 
+  it('names the browser tab after the page, live while its title is typed', async () => {
+    renderPageView()
+    const input = await screen.findByDisplayValue('My Test Page')
+    expect(document.title).toBe('My Test Page · Devotion')
+    fireEvent.change(input, { target: { value: 'Renamed' } })
+    expect(document.title).toBe('Renamed · Devotion')
+    // An emptied title reads as the placeholder the field shows.
+    fireEvent.change(input, { target: { value: '' } })
+    expect(document.title).toBe('Untitled · Devotion')
+  })
+
+  it("shows the page's emoji as the tab icon", async () => {
+    mockGetPage.mockResolvedValue({ ...testPage, properties: { ...testPage.properties, icon: '🌱' } })
+    renderPageView()
+    await screen.findByDisplayValue('My Test Page')
+    const icon = document.head.querySelector<HTMLLinkElement>('link[rel="icon"]')
+    expect(icon?.href).toContain(encodeURIComponent('🌱'))
+  })
+
+  it('keeps the tab generic for a page that cannot open', async () => {
+    document.title = 'Somewhere else · Devotion'
+    mockGetPage.mockRejectedValue(new Error('Network error'))
+    renderPageView()
+    await screen.findByText('Failed to load page')
+    expect(document.title).toBe('Devotion')
+  })
+
   it('mounts Plate editor after page loads', async () => {
     renderPageView()
     await screen.findByDisplayValue('My Test Page')

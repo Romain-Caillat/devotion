@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
+import { useDocumentTitle } from '@/lib/documentTitle'
 import { toast } from 'sonner'
 import { ArrowLeft } from 'lucide-react'
 import {
@@ -41,6 +42,7 @@ export function taskLinkPath(link: Pick<TaskLink, 'id' | 'kind'>): string {
  */
 export function TasksView() {
   const { t } = useTranslation('tasks')
+  useDocumentTitle(t('screen.title'))
   const { id } = useParams<{ id?: string }>()
   const navigate = useNavigate()
   const [tasks, setTasks] = useState<TaskSummary[] | null>(null)

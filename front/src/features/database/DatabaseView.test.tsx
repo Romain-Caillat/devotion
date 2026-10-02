@@ -303,6 +303,30 @@ describe('DatabaseView — named views', () => {
   })
 })
 
+describe('the browser tab', () => {
+  it('names a database opened as its own screen', async () => {
+    render(withRouter('table'))
+    await screen.findByRole('heading', { name: 'Tasks' })
+    expect(document.title).toBe('Tasks · Devotion')
+  })
+
+  it('leaves the tab to the page a database is embedded in', async () => {
+    document.title = 'Groceries · Devotion'
+    vi.mocked(getBlockGql).mockResolvedValue(makeCollection())
+    vi.mocked(getCollectionViews).mockResolvedValue([makeView('table')])
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/page/host-page']}>
+        <DatabaseView blockId="collection-uuid-1" embedded />
+      </MemoryRouter>,
+    )
+    await screen.findByRole('heading', { name: 'Tasks' })
+    expect(document.title).toBe('Groceries · Devotion')
+    unmount()
+    expect(document.title).toBe('Groceries · Devotion')
+  })
+})
+
 /**
  * `databases/nest-in-pages` — a database marker left in a page body
  * after its collection was deleted must show "Database deleted" in

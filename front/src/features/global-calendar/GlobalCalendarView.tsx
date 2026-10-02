@@ -24,6 +24,7 @@ import {
   type SemanticTag,
 } from '@/lib/types'
 import { useTranslation } from 'react-i18next'
+import { useDocumentTitle } from '@/lib/documentTitle'
 import { i18n } from '@/i18n'
 import { formatDate, formatTime } from '@/lib/format'
 import { layoutErrorMessage } from '@/features/database/layoutErrors'
@@ -91,6 +92,7 @@ interface CreateTarget {
  */
 export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) {
   const { t, i18n: i18nInstance } = useTranslation(['globalCalendar', 'common'])
+  useDocumentTitle(t('title'))
   const navigate = useNavigate()
   const isMobile = useIsMobile()
   const [month, setMonth] = useState<Date>(() => utcStartOfCurrentMonth())

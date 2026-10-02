@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useDocumentTitle } from '@/lib/documentTitle'
 import {
   ApiError,
   listAuditEvents,
@@ -94,6 +95,9 @@ export function AuditLogView() {
       .then(setUsers)
       .catch(() => setUsers([]))
   }, [])
+
+  // Someone who may not read the log sees no heading: the tab names nothing.
+  useDocumentTitle(unavailable ? null : t('view.title'))
 
   if (unavailable) {
     return (

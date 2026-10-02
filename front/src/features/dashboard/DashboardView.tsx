@@ -19,7 +19,8 @@ import { EditLayoutToolbar } from './EditLayoutToolbar'
 import { WidgetPicker } from './WidgetPicker'
 import { ShareDialog, useEffectiveRole } from '@/features/permissions'
 import { Button } from '@/components/ui/button'
-import { effectiveAtLeast } from '@/lib/types'
+import { blockIcon, effectiveAtLeast } from '@/lib/types'
+import { useDocumentTitle } from '@/lib/documentTitle'
 
 const TITLE_AUTOSAVE_DELAY = 500
 
@@ -424,6 +425,12 @@ export function DashboardView({
   }, [applyServerBlock, block, editingDraft, refetchDashboard, savingLayout, t])
 
   const handleBack = useCallback(() => navigate('/'), [navigate])
+
+  // The tab names the dashboard as its title shows it, the wall's too.
+  const shownDashboard = !loading && error === null && block?.type === 'dashboard' ? block : null
+  useDocumentTitle(shownDashboard ? title || t('view.untitled') : null, {
+    icon: shownDashboard ? blockIcon(shownDashboard) : null,
+  })
 
   if (loading) {
     return (

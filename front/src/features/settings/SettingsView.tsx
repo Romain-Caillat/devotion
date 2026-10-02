@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
+import { useDocumentTitle } from '@/lib/documentTitle'
 import { ScrollText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { listAuditEvents } from '@/lib/api'
@@ -42,6 +43,7 @@ interface Group {
  */
 export function SettingsView({ pages }: { pages: Block[] }) {
   const { t } = useTranslation(['settings', 'household'])
+  useDocumentTitle(t('title'))
   const navigate = useNavigate()
   const { hash } = useLocation()
   const isMobile = useIsMobile()

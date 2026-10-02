@@ -64,5 +64,9 @@
   },
   "dateChip": {
     "empty": "Choisir une date"
+  },
+  "tab": {
+    "app": "Devotion",
+    "screen": "{{name}} · Devotion"
   }
 }

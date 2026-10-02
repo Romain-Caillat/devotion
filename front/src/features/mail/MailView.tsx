@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
+import { useDocumentTitle } from '@/lib/documentTitle'
 import { toast } from 'sonner'
 import {
   ArrowLeft,
@@ -62,6 +63,7 @@ interface Page {
  */
 export function MailView() {
   const { t } = useTranslation('mail')
+  useDocumentTitle(t('view.title'))
   const { id: openId, draftId } = useParams<{ id?: string; draftId?: string }>()
   const navigate = useNavigate()
   const location = useLocation()

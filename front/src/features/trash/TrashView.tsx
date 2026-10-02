@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { RotateCcw, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
+import { useDocumentTitle } from '@/lib/documentTitle'
 import { listTrashedPages, permanentDeleteBlock, restorePage } from '@/lib/api'
 import type { Block } from '@/lib/types'
 import { blockKind, blockTitle } from '@/lib/utils'
@@ -27,6 +28,7 @@ interface TrashViewProps {
 
 export function TrashView({ onRestored }: TrashViewProps) {
   const { t } = useTranslation(['trash', 'common'])
+  useDocumentTitle(t('view.title'))
   const [items, setItems] = useState<Block[]>([])
   const [loading, setLoading] = useState(true)
   const [pendingDelete, setPendingDelete] = useState<Block | null>(null)

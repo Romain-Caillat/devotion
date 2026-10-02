@@ -16,7 +16,9 @@ import {
   setActiveView,
   updateLinkedViewConfig,
 } from '@/lib/api'
-import { parseActiveViewId, parseViewConfig, type Block } from '@/lib/types'
+import { blockIcon, parseActiveViewId, parseViewConfig, type Block } from '@/lib/types'
+import { blockTitle } from '@/lib/utils'
+import { useDocumentTitle } from '@/lib/documentTitle'
 import { databaseErrorText } from './errorText'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TableView } from './TableView'
@@ -449,6 +451,14 @@ export function DatabaseView({
   }, [])
 
   const currentView = views.find((v) => v.id === activeViewId) ?? views[0] ?? null
+
+  // The tab names a database opened as its own screen, as its header
+  // does; one embedded in a page leaves the tab to that page.
+  const shownCollection = loading || error ? null : collection
+  useDocumentTitle(
+    shownCollection ? blockTitle(shownCollection, t('common:untitledDatabase')) : null,
+    { icon: shownCollection ? blockIcon(shownCollection) : null, skip: embedded || !!linkedViewId },
+  )
 
   if (loading) {
     return (
