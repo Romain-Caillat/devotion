@@ -31,7 +31,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `capture` | 9 | Photo, voix, mail (lecture, recherche, lu/non lu, envoi) : la saisie sans saisie |
 | `intelligence` | 7 | Questions, assistant qui agit dans l'espace, plafond de dépense, automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
-| `platform` | 8 | Installation (fin), hors-ligne, mobile (fin), menus, réglages, signalement |
+| `platform` | 7 | Installation (fin), hors-ligne, mobile (fin), menus, signalement, démarrage avec la machine, tests instables |
 | `plugins` | 7 | Extension du produit par des modules métier |
 
 ---
@@ -2089,10 +2089,14 @@ sans mot de passe, vérification de santé, serveur sans droits
 d'administrateur, applications natives. Installé pour de vrai le 26
 septembre sur le serveur Proxmox, joignable par NetBird seulement, avec
 le certificat renouvelé par Traefik et copié chaque nuit
-(`docs/install.md`, « Behind NetBird »). **Reste** : créer le compte
-propriétaire avec Face ID sur cette installation, autoriser l'iPhone,
-et vérifier que la limitation des essais voit la vraie adresse des
-appareils NetBird.
+(`docs/install.md`, « Behind NetBird »). Le 2 octobre 2026, le
+propriétaire s'est connecté à l'appli iPhone avec sa clé d'accès iCloud
+et Face ID sur cette installation (`access/sign-in-from-app`) : compte
+propriétaire et iPhone sont en place. **Reste** : vérifier que la
+limitation des essais voit la vraie adresse des appareils NetBird. Le
+serveur sait lire l'adresse d'origine derrière un relais de confiance
+(`DEVOTION_TRUSTED_PROXIES`) ; 🔴 NON MESURÉ : que ce soit réglé sur
+l'installation du Proxmox.
 
 **Pourquoi** — Le produit s'installe aujourd'hui comme un projet de
 développement, pas comme un logiciel qu'on héberge chez soi. Pas de
@@ -2120,223 +2124,6 @@ nouvelle machine.
 accessible en HTTPS avec un compte protégé.
 
 **Origine** — Bilan du 10 septembre 2026
-
-### `platform/translate-the-interface` · done (hors deux tests instables)
-
-🟡 Fondations posées le 27 septembre 2026 : les écrans de connexion,
-d'installation et de récupération s'affichent en français (anglais au
-choix), la langue se choisit sous ces écrans et dans Réglages, et reste
-mémorisée sur l'appareil. Les messages de trop-plein de tentatives et
-d'erreur de clé d'accès sont traduits. Le reste de l'interface attend
-la vague de traduction décrite plus bas, à lancer après la fusion de
-`platform/unify-item-menus` (les menus d'éléments).
-
-✅ Livré le 27 septembre 2026 : la vague de traduction des six zones.
-Barre latérale, recherche, corbeille, écrans des liens invités ; bases
-(tableau, barre d'outils, éditeur de propriété, cellules, menus
-d'entrée, calendrier, frise, Kanban, galerie, agenda, calendrier
-global, calendriers externes, vues globales) ; éditeur (menu « / »,
-barres d'outils, menus de bloc, commentaires, écran de page, historique) ;
-tableaux de bord ; Réglages (appareils, clés d'accès, sauvegardes,
-import, export, index, applis d'agenda, journal d'activité, partage).
-Dates, nombres et pluriels suivent la langue choisie ; une erreur
-serveur s'affiche d'après son code. Vérifié au navigateur en français
-(barre latérale, base en tableau, Kanban et calendrier, page et menu
-« / », tableau de bord, Réglages y compris en largeur téléphone),
-bascule en anglais comprise. Les notifications disent aussi « Fermer »
-en français aux lecteurs d'écran.
-
-✅ Livré le 27 septembre 2026 (lot de finition A, branche à fusionner) :
-- les refus du serveur qui arrivaient en anglais s'affichent en
-  français ou en anglais selon la langue choisie, avec les noms
-  utiles dedans : filtre sans valeur, formules et agrégations mal
-  écrites, page qui contient une base et ne se duplique pas, fichiers
-  refusés à l'import, problèmes listés après un import, échec de la
-  dernière sauvegarde, échec de mise à jour d'un calendrier externe ;
-  un échec enregistré avant cette version s'affiche avec un texte
-  générique traduit, jamais en anglais brut ;
-- un filtre qu'on vient d'ajouter reste dans le panneau des filtres
-  tant qu'il n'a pas de valeur, au lieu d'être envoyé puis refusé
-  (les cinq vues) ; fermé sans valeur, il disparaît. Choix assumé :
-  un texte vide ou une liste vide comptent comme « pas de valeur » ;
-- la langue suit le compte : choisie dans Réglages, elle est
-  enregistrée sur le compte et appliquée dès la connexion sur tout
-  autre appareil ; avant la connexion, c'est celle de l'appareil qui
-  vaut (et l'appareil garde la dernière langue du compte).
-🔴 NON MESURÉ au navigateur : tests automatiques seulement.
-
-✅ Livré le 28 septembre 2026 : fusionné dans main. Vérifié au
-navigateur sur ordinateur, en français : un filtre ajouté sans valeur
-reste dans le panneau sans aucun message du serveur, et disparaît quand
-on ferme le panneau ; la langue passée en anglais dans Réglages revient
-en anglais après rechargement même quand l'appareil disait français, et
-le compte la garde. 🔴 NON MESURÉ : l'import et l'échec de sauvegarde
-au navigateur ; deux appareils réels l'un après l'autre.
-
-✅ Fin de vague livrée le 28 septembre 2026, fusionnée dans main :
-mots communs regroupés ; règle de lint qui interdit tout texte d'écran
-écrit dans le code, y compris dans les composants de l'éditeur ; noms
-de la bibliothèque de types traduits ; six barres d'outils inutilisées
-supprimées ; nombres des phrases au format de la langue ; raison d'une
-formule qui échoue traduite ; seize refus du serveur de plus avec code
-et limite ; plus aucun « Untitled » écrit dans les données (les anciens
-sont vidés à la mise à jour, ⚠️ y compris une page qu'une personne
-aurait nommée exprès « Untitled »), chaque lecteur voit « Sans titre »
-dans sa langue, agenda, contacts et export compris ; le curseur partagé
-porte le nom de la personne. Vérifié : tests serveur 1228/0, interface
-1120/0 après fusion ; « Sans titre » vu au navigateur. 🔴 NON MESURÉ :
-curseur nommé chez un autre lecteur, « Sans titre » dans une vraie appli
-d'agenda.
-
-**Reste** :
-- test instable « un appui court ouvre la fiche » du calendrier global
-  sur téléphone, et un test intermittent de la barre latérale.
-
-**Pourquoi** — Toute l'interface est en anglais, alors que l'outil est
-fait pour un usage personnel et familial francophone. Menus, corbeille,
-noms de blocs, messages d'erreur : tout est à traduire mentalement, y
-compris par les personnes du foyer avec qui les pages sont partagées.
-« Si c'est compliqué, ça meurt » — la langue est la première marche.
-MESURÉ : aucun dispositif de traduction dans le produit, les textes
-sont écrits en dur.
-
-**Périmètre**
-- Interface en français, avec l'anglais conservé en second.
-- Textes sortis du code, traduisibles sans y toucher.
-- Dates, heures, nombres et monnaies au format local.
-- La recherche dans les menus fonctionne dans la langue affichée.
-
-**Fini quand** — Le produit s'utilise de bout en bout en français,
-sans un mot d'anglais résiduel dans les écrans courants.
-
-**Choix de l'outil** — i18next + react-i18next.
-- Clés vérifiées à la compilation : le catalogue français sert de
-  référence de type, une clé mal tapée ne compile pas.
-- Pluriels natifs (`_one` / `_many` / `_other`, calculés par
-  `Intl.PluralRules`), sans moteur ICU embarqué.
-- Chargement paresseux : un paquet par langue (environ 5 ko chacun).
-  En français, seul le français est téléchargé ; en anglais, le
-  français vient aussi, comme filet si une clé manquait (MESURÉ dans
-  le navigateur). `main.tsx` attend la langue avant le premier
-  affichage (pas de Suspense, pas d'éclair dans la mauvaise langue).
-- Aucun plugin de compilation : rien à brancher dans Vite 8 ni dans
-  Tauri, fonctionne pareil dans le navigateur et dans l'application.
-- Écarté : Lingui (plus léger à l'exécution, ICU natif) — ses macros
-  exigent une transformation Babel/SWC par-dessus `@vitejs/plugin-react`
-  v6. Compromis assumé, pas un verdict : non essayé sur ce projet.
-
-**Ce qui est en place**
-- `front/src/i18n/` : configuration (langues, espaces de noms, règle
-  de détection), instance unique, catalogues `locales/{fr,en}/<ns>.json`.
-- Détection : choix fait sur l'appareil, sinon première langue du
-  navigateur ou du système que Devotion parle, sinon français.
-- Choix porté par le **compte** une fois connecté (appliqué à la
-  connexion, écrit par le sélecteur de Réglages) ; avant la connexion,
-  celui de l'appareil. Les sélecteurs des écrans de connexion ne
-  touchent que l'appareil.
-- `front/src/lib/format.ts` : dates, heures, nombres, monnaies (euro par
-  défaut), temps relatif et locale date-fns, dans la langue affichée.
-  L'anglais est britannique (jour avant le mois, 24 h). MESURÉ : `lib/`
-  ne contenait aucun appel `Intl` à remplacer ; les appels en dur sont
-  dans les écrans (liste plus bas).
-- `front/src/lib/errorMessages.ts` : `apiErrorMessage(err, ns?)` donne
-  le texte d'un code d'erreur serveur.
-- Un espace de noms vide par zone existe déjà, avec son entrée dans le
-  registre : les agents de la vague n'ont que leurs propres fichiers à
-  toucher.
-
-**Vague de traduction — six zones, aucun fichier en commun**
-
-Ne démarre qu'après la fusion de `platform/unify-item-menus`. Chaque
-zone ne modifie que ses fichiers et ses paires `fr`/`en` de catalogues.
-Gelés pendant la vague : `common.json`, `i18n/config.ts`,
-`locales/*/index.ts` (l'intégrateur seul) ; `errors.json` appartient à
-la zone Coque et navigation. Un besoin de mot commun se note dans le compte rendu de
-fin, l'intégrateur l'ajoute à `common`.
-
-- **Bases : structure** — espace `database`. Dans
-  `features/database/` : `TableView`, `TableFooter`, `DatabaseView`,
-  `DatabaseToolbar`, `ViewTabs`, `FilterPopover`, `SortPopover`,
-  `GroupPopover`, `ColumnsPopover`, `ActiveFilterChips`,
-  `PropertyEditor`, `SelectOptionsEditor`, `RelationTargetPicker`,
-  `ComputedPropertyFields`, `DatePropertyPicker`,
-  `EntryPropertiesHeader`, `TagChipField`, `TitleCell`,
-  `InlineNewRow`, `schema.ts`, `optionColors.ts`, tout `cells/`.
-- **Bases : dispositions et agendas** — espaces `databaseLayouts`,
-  `globalCalendar`, `globalViews`. Dans `features/database/` :
-  `Calendar*`, `Gallery*`, `Kanban*`, `Timeline*`, `EntryAgenda`,
-  `EntryCardList`, `InlineNewCard`, `cardPreviews.ts`,
-  `calendarDate.ts` ; plus `features/global-calendar/` et
-  `features/global-views/`.
-- **Éditeur** — espace `editor`. `features/editor/`,
-  `components/editor/`, et les fichiers Plate de `components/ui/`
-  (menu `/`, barres d'outils, menus de bloc, nœuds date, média,
-  commentaires…).
-- **Tableaux de bord** — espace `dashboard`. `features/dashboard/`.
-- **Coque et navigation** — espaces `shell`, `sidebar`, `search`,
-  `trash`, `guest`, `errors`. `App.tsx`, `components/ErrorBoundary`,
-  `RouteFallback`, `BlockIcon`, `hooks/`, les primitives shadcn
-  génériques de `components/ui/` (textes d'accessibilité « Close »,
-  calendrier), `features/sidebar/`, `search/`, `trash/`, `guest/`, et
-  les textes restants de `lib/`.
-- **Réglages et administration** — espaces `settings`, `devices`,
-  `backups`, `import`, `export`, `semanticIndex`, `audit`,
-  `permissions`, `calendarApps`, `auth`. `features/settings/`,
-  `devices/`, `backups/`, `import/`, `export/`, `semantic-index/`,
-  `audit/`, `permissions/`, `calendar-apps/`, et
-  `features/auth/PasskeysPanel` (les écrans de connexion sont faits).
-
-**Règles communes de la vague**
-- **Nommage des clés** — `espace:composantOuEcran.element`, en
-  camelCase anglais : `database:filter.addRule`,
-  `trash:empty.confirmTitle`. On range par écran ou composant, jamais
-  par mot. Suffixes usuels : `title`, `intro`, `label`, `hint`,
-  `placeholder`, `ariaLabel`, `confirm`. Les verbes génériques viennent
-  de `common:actions.*` (Annuler, Fermer, Supprimer…).
-- **Typographie française** — apostrophe droite `'`, points de
-  suspension `…`, espace ordinaire avant `? ! : ;` (choix de
-  simplicité, déjà suivi par `auth.json` et `errors.json` ; une espace
-  insécable fine pourra être posée d'un coup en fin de vague).
-- **Phrases entières** — jamais de phrase recollée par morceaux ; une
-  variable s'insère avec `{{nom}}` : `t('trash:restored', { title })`.
-- **Pluriels** — `t('trash:itemCount', { count })` avec `itemCount_one`
-  et `itemCount_other` en anglais, `itemCount_one`, `itemCount_many`,
-  `itemCount_other` en français (sans `_many`, i18next affiche la clé
-  brute pour un million). En français, 0 prend le singulier. Un test
-  vérifie les formes et la parité des deux catalogues. Référence :
-  `tooManyAttemptsMessage` dans `lib/api.ts`.
-- **Dates, nombres, monnaies** — plus aucun `Intl`, `toLocale*`,
-  `'en'`, `'fr-FR'` ni import de `date-fns/locale` dans un écran : tout
-  passe par `lib/format.ts`. À migrer (MESURÉ par recherche) :
-  `NumberCell`, `ComputedCell`, `CellRenderer`, `DateCell`,
-  `CalendarGrid`, `calendarDate` (Bases, structure ou dispositions selon le fichier),
-  `GlobalCalendarView`, `ExternalCalendarsDialog` (Bases : dispositions et agendas),
-  `PageHistoryDialog`, `date-node` (Éditeur), `WallClock`,
-  `MetricsWidgetBody` (Tableaux de bord), `TrashView`, `ui/calendar`,
-  `date-node-static` (Coque et navigation), `PasskeysPanel`, `RebuildIndexPanel`,
-  `AuditLogView`, `audit/describe`, `CalendarAppsPanel`,
-  `BackupStatusIndicator` (Réglages et administration).
-- **Messages d'erreur du serveur** — le serveur garde ses messages
-  anglais (pour les journaux) et ses codes stables ; le backend ne
-  bouge pas pendant la vague. L'écran affiche
-  `apiErrorMessage(err, 'monEspace')`, qui cherche
-  `monEspace:errors.<CODE>` puis `errors:codes.<CODE>`, et sinon son
-  propre texte de repli traduit. La phrase anglaise du serveur n'est
-  affichée qu'en dernier recours (refus de validation sans texte
-  connu) ; à supprimer une fois les codes couverts.
-- **Recherche dans les menus** — le filtre (cmdk, menu `/` de Plate)
-  doit porter sur le libellé affiché : passer le texte traduit en
-  `value` ou en mots-clés, garder le mot anglais en mot-clé
-  secondaire si utile.
-- **Tests** — ils tournent en anglais : garder les textes anglais
-  identiques à l'actuel, les tests existants passent sans retouche.
-  Un test en français seulement quand la langue change le comportement
-  (pluriel, format, recherche).
-- **Fin de vague** (intégrateur) — fusion des demandes de mots
-  communs, puis règle ESLint contre les chaînes en dur dans le JSX
-  pour empêcher le retour de l'anglais.
-
-**Origine** — Revue de l'éditeur du 10 septembre 2026
 
 ### `platform/work-offline` · doing (six étapes livrées sur le web ; application installée restante)
 
@@ -2846,6 +2633,12 @@ None of these touches the single-write-source rule for live bodies.
 **Pourquoi** — Un outil quotidien doit être là au démarrage, pas à
 chercher.
 
+**Déjà là** — Les liens directs : `devotion://open/<type>/<id>` ouvre
+la bonne page dans l'application installée (livré avec
+`access/enforce-encryption-tiers`, `src-tauri/src/app_link.rs`).
+**Reste** : lancement automatique et icône dans la barre système,
+absents du code.
+
 **Périmètre**
 - Lancement automatique, icône dans la barre système avec les gestes
   courants, liens profonds qui ouvrent directement le bon écran.
@@ -2854,6 +2647,18 @@ chercher.
 profond ouvre la bonne page.
 
 **Origine** — `epics.md` Story 10.4
+
+### `platform/stabilize-flaky-tests` · todo
+
+**Pourquoi** — Deux tests de l'interface échouent par moments, ce qui
+apprend à ignorer un échec.
+
+**Périmètre** — « Un appui court ouvre la fiche » du calendrier global
+en largeur téléphone, et un test intermittent de la barre latérale.
+
+**Fini quand** — Les deux passent sur vingt exécutions d'affilée.
+
+**Origine** — Reste de `platform/translate-the-interface`.
 
 ### `access/account-menu` · doing
 
@@ -3020,46 +2825,6 @@ le widget calendrier. Poignée de bloc à moitié hors de l'écran sur
 téléphone. Décisions : les widgets n'ont plus d'indice visible pour
 Configurer et Retirer ; Entrée sur un jour du calendrier qui a déjà des
 entrées en crée une nouvelle.
-
----
-
-### `platform/gather-settings` · doing
-
-✅ Livré le 27 septembre 2026 : un seul écran « Settings » qui défile,
-sommaire à gauche (bande horizontale en haut sur téléphone), un clic
-descend à la rubrique et l'adresse garde la rubrique pour y revenir
-directement. Le journal d'audit n'apparaît qu'aux administrateurs. La
-barre latérale n'a plus qu'une entrée « Settings », plus l'état des
-sauvegardes quand il y a un problème. Vérifié au navigateur, ordinateur
-et téléphone. Reste : rien.
-
-**Pourquoi** — Le bas de la barre latérale empile sept entrées
-d'administration (sauvegardes, import, export, appareils, clés
-d'accès, journal, index de recherche, applications agenda) au milieu
-des pages. La barre latérale doit rester aux pages.
-
-**Périmètre** — Un seul écran « Settings », une page qui défile, avec
-à gauche un sommaire : cliquer une entrée descend directement à sa
-rubrique. Rubriques : Account (clés d'accès, appareils), Data
-(sauvegardes, import, export, index de recherche), Calendars
-(applications agenda), Security (journal d'audit, réservé aux
-administrateurs). Le contenu des anciennes fenêtres s'affiche dans la
-page, sans changer ce qu'il sait faire. La barre latérale garde une
-seule entrée « Settings », plus l'état des sauvegardes seulement quand
-il y a un problème. Sur téléphone, le sommaire passe en haut.
-
-**Étapes** — Extraire le contenu de chaque fenêtre en bloc affichable
-dans la page · écrire l'écran et son sommaire · alléger la barre
-latérale · tests · vérification navigateur, ordinateur et téléphone.
-
-**Fini quand** — La barre latérale n'a plus d'entrée d'administration
-hormis « Settings », chaque rubrique est atteignable d'un clic dans le
-sommaire, et une sauvegarde ratée reste visible depuis n'importe quel
-écran.
-
-**Risques** — Des tests visent les anciens boutons de la barre
-latérale ; les fenêtres imbriquées (confirmation de suppression d'une
-clé, appairage) doivent rester des fenêtres.
 
 ---
 
