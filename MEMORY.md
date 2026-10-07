@@ -396,9 +396,10 @@ rule is silent when broken:
   store, wiped at sign-out), never in `queries` (the catch-up replays
   every record there), under a hashed id, and carries `blockIds` (cited
   blocks and their databases) so the store's chokepoint refuses it, and
-  `purgeNever` drops it, when one is "never". Gap: only *cited* blocks
-  are known to the client; an entry read but not cited escapes the
-  check (open in `intelligence/cache-model-calls`). Never in a wall's vault;
+  `purgeNever` drops it, when one is "never". The ids come from the
+  server's `sources` frame (every block a tool returned, cited or not,
+  and its database; sent before `done`), not only the citations: an
+  entry read but not cited must count too. Never in a wall's vault;
   without a vault, the tab's memory only.
 - **One loop, one `done`.** The SSE of a question frames several model
   rounds; only the very last frame is `done`/`error` (the client reader
