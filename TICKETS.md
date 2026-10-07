@@ -2019,11 +2019,9 @@ comptés par appel (100 jetons au prix d'entrée, 900 au prix du cache,
 20 en sortie).
 
 **Reste** — Essai réel sur OpenRouter (Mistral) pour voir la vraie part
-lue en cache, et un essai Claude direct. Relancer toute la suite de
-tests serveur : 790 passent, 13 tombés parce que la base de test s'est
-arrêtée en cours de route (machine virtuelle Docker abîmée par le disque
-plein), dont les tests des questions qui couvrent la liste de ce qui a
-été lu. Un test du format Claude pour l'écriture en cache.
+lue en cache, et un essai Claude direct. Un test du format Claude pour
+l'écriture en cache. Suite serveur complète au vert le 7 oct. 2026
+(1480/0), interface 1386/0.
 
 **Pourquoi** — Le propriétaire veut payer le moins possible ses modèles
 distants (Mistral sur OpenRouter : lecture en cache à 0,07 $ le million
