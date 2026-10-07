@@ -31,7 +31,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `capture` | 9 | Photo, voix, mail (lecture, recherche, lu/non lu, envoi) : la saisie sans saisie |
 | `intelligence` | 7 | Questions, assistant qui agit dans l'espace, plafond de dépense, automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
-| `platform` | 7 | Installation (fin), hors-ligne, mobile (fin), menus, signalement, démarrage avec la machine, tests instables |
+| `platform` | 7 | Applis natives (plus tard), hors-ligne, mobile (fin), menus, signalement, démarrage avec la machine, tests instables |
 | `plugins` | 7 | Extension du produit par des modules métier |
 
 ---
@@ -2082,48 +2082,12 @@ utilisable, sans réglage.
 
 ## Épic `platform`
 
-### `platform/deploy-self-hosted` · doing
+### `platform/ship-native-apps` · todo · plus tard
 
-✅ Livré les 25 et 26 septembre 2026 : installation, HTTPS, mise en route
-sans mot de passe, vérification de santé, serveur sans droits
-d'administrateur, applications natives. Installé pour de vrai le 26
-septembre sur le serveur Proxmox, joignable par NetBird seulement, avec
-le certificat renouvelé par Traefik et copié chaque nuit
-(`docs/install.md`, « Behind NetBird »). Le 2 octobre 2026, le
-propriétaire s'est connecté à l'appli iPhone avec sa clé d'accès iCloud
-et Face ID sur cette installation (`access/sign-in-from-app`) : compte
-propriétaire et iPhone sont en place. **Reste** : vérifier que la
-limitation des essais voit la vraie adresse des appareils NetBird. Le
-serveur sait lire l'adresse d'origine derrière un relais de confiance
-(`DEVOTION_TRUSTED_PROXIES`) ; 🔴 NON MESURÉ : que ce soit réglé sur
-l'installation du Proxmox.
+**Pourquoi** — L'installation chez soi est faite ; il manque encore les
+applications natives iPhone et Windows livrées comme telles.
 
-**Pourquoi** — Le produit s'installe aujourd'hui comme un projet de
-développement, pas comme un logiciel qu'on héberge chez soi. Pas de
-connexion sécurisée, pas de mise en route guidée, aucun mot de passe
-imposé au premier démarrage, et le serveur ne sait pas dire s'il est
-en bonne santé. « Si c'est compliqué, ça meurt » : c'est le premier
-mur devant quiconque voudrait s'en servir, soi-même compris sur une
-nouvelle machine.
-
-**Périmètre**
-- Une installation en une commande, avec connexion chiffrée et
-  certificat automatique.
-- Mise en route guidée au premier démarrage : création du compte
-  administrateur, mot de passe imposé, aucun accès par défaut.
-- Le serveur répond à une vérification de santé, et redémarre seul
-  s'il tombe.
-- Mise à jour vers une nouvelle version sans perte de données, avec
-  retour arrière possible.
-- Documentation d'installation destinée à quelqu'un qui n'a pas écrit
-  le code.
-- ⚠️ Aujourd'hui les identifiants de la base ont une valeur par défaut
-  faible et le port de la base est exposé : à fermer.
-
-**Fini quand** — Une machine neuve, une commande, et un produit
-accessible en HTTPS avec un compte protégé.
-
-**Origine** — Bilan du 10 septembre 2026
+**Origine** — Propriétaire, 7 oct. 2026 : « ça peut attendre ».
 
 ### `platform/work-offline` · doing (six étapes livrées sur le web ; application installée restante)
 
