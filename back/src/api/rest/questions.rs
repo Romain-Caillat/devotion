@@ -51,6 +51,7 @@ pub async fn ask(
             Event::Token(text) => frame("token", json!({ "text": text })),
             Event::Step { tool } => frame("step", json!({ "tool": tool })),
             Event::Citation(c) => frame("citation", serde_json::to_value(&c).unwrap_or_default()),
+            Event::Sources { block_ids } => frame("sources", json!({ "blockIds": block_ids })),
             Event::Task { request } => frame("task", json!({ "request": request })),
             Event::Done { stop } => frame("done", json!({ "stop": stop })),
             Event::Error { code } => frame("error", json!({ "code": code })),

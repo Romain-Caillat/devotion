@@ -129,6 +129,22 @@ describe('QuestionWidgetBody', () => {
       expect(await vault.list('meta')).toEqual([])
     })
 
+    it('a database read for the answer but not cited still keeps it off the device', async () => {
+      setStoragePolicyResolver((id) => (id === 'db-secret' ? 'never' : 'visited'))
+      ask.mockImplementation(() =>
+        frames([
+          { type: 'citation', citation: { id: 'e1', title: 'Facture EDF', kind: 'entry', databaseId: 'db-factures' } },
+          { type: 'token', text: 'Deux factures.' },
+          { type: 'sources', blockIds: ['e1', 'db-factures', 'e9', 'db-secret'] },
+          { type: 'done', stop: 'end_turn' },
+        ]),
+      )
+      renderBody()
+      expect(await screen.findByText('Deux factures.')).toBeInTheDocument()
+      await new Promise((r) => setTimeout(r, 20))
+      expect(await vault.list('meta')).toEqual([])
+    })
+
     it('a database set to keep nothing later purges the kept answer', async () => {
       ask.mockImplementation(() => answer('Deux factures.'))
       renderBody()

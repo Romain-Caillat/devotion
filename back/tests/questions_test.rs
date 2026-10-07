@@ -396,6 +396,21 @@ async fn a_question_across_three_databases_streams_an_answer_citing_all_three() 
         assert!(c.data["title"].as_str().unwrap().contains(&marker));
     }
 
+    // intelligence/cache-model-calls — every block read, cited or not,
+    // with its database, once, right before `done`.
+    let sources: Vec<&Frame> = frames.iter().filter(|f| f.event == "sources").collect();
+    assert_eq!(sources.len(), 1, "{raw}");
+    assert_eq!(frames[frames.len() - 2].event, "sources", "{raw}");
+    let read: Vec<&str> = sources[0].data["blockIds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    for id in entries.iter().chain(dbs.iter()) {
+        assert!(read.contains(&id.to_string().as_str()), "{raw}");
+    }
+
     // The model got the search result, then answered: two rounds.
     let calls = fake.requests();
     assert_eq!(calls.len(), 2);
@@ -475,6 +490,10 @@ async fn a_database_the_asker_cannot_read_never_reaches_the_model() {
     .await;
     assert_eq!(status, StatusCode::OK, "{raw}");
     assert!(!names(&frames).contains(&"citation"), "{raw}");
+    assert!(
+        !names(&frames).contains(&"sources"),
+        "an unreadable block is never named, not even by id: {raw}"
+    );
 
     let calls = fake.requests();
     let results: String = [

@@ -93,6 +93,14 @@ pub enum Event {
         tool: String,
     },
     Citation(Citation),
+    /// intelligence/cache-model-calls — every block a tool returned
+    /// during this question, cited or not, and the databases they sit in.
+    /// Ids only, all readable by the asker: the screen uses them to keep
+    /// an answer off a device where one of them must not be stored.
+    /// Sent once, after the citations, before `Done`.
+    Sources {
+        block_ids: Vec<Uuid>,
+    },
     /// intelligence/work-in-my-space — the person asked for an action:
     /// the screen starts a task with this request. Followed by
     /// `Done { stop: "task" }`.
@@ -342,6 +350,18 @@ async fn tool_loop(
                 .await
                 .map_err(|_| GONE)?;
         }
+    }
+    let mut block_ids: Vec<Uuid> = tools
+        .seen
+        .values()
+        .flat_map(|c| std::iter::once(c.id).chain(c.database_id))
+        .collect();
+    block_ids.sort();
+    block_ids.dedup();
+    if !block_ids.is_empty() {
+        tx.send(Event::Sources { block_ids })
+            .await
+            .map_err(|_| GONE)?;
     }
     Ok(stop)
 }

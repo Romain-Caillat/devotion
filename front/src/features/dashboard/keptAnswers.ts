@@ -10,9 +10,10 @@ import { currentVault, deviceSlotActive, whenVaultReady, type Vault } from '@/li
  *
  * - Only the account's vault: never a paired wall's, never without one
  *   (private window): the widget then keeps its answer for the tab only.
- * - The record names the blocks it was read from (`blockIds`): the
- *   vault refuses it, and purges it later, when one of their databases
- *   is set to keep nothing on this device. Sign-out wipes it with the
+ * - The record names every block read for it (`blockIds`: the server's
+ *   `sources`, cited or not, plus the citations): the vault refuses it,
+ *   and purges it later, when one of their databases is set to keep
+ *   nothing on this device. Sign-out wipes it with the
  *   rest of what was read (`meta` is a read-cache store).
  * - The id is a hash: the question never shows in clear among the ids.
  */
@@ -54,13 +55,19 @@ export async function readKeptAnswer(widgetId: string, question: string): Promis
   }
 }
 
-/** Keep a finished answer (never a partial or failed one). */
-export async function keepAnswer(widgetId: string, question: string, answer: KeptAnswer): Promise<void> {
+/** Keep a finished answer (never a partial or failed one). `sources`:
+ *  every block the server says was read for it. */
+export async function keepAnswer(
+  widgetId: string,
+  question: string,
+  answer: KeptAnswer,
+  sources: string[],
+): Promise<void> {
   try {
     const v = await vault()
     if (!v) return
     const blockIds = [
-      ...new Set(answer.citations.flatMap((c) => (c.databaseId ? [c.id, c.databaseId] : [c.id]))),
+      ...new Set([...sources, ...answer.citations.flatMap((c) => (c.databaseId ? [c.id, c.databaseId] : [c.id]))]),
     ]
     await v.put<KeptRecord>('meta', await recordId(widgetId, question), { ...answer, blockIds })
   } catch {

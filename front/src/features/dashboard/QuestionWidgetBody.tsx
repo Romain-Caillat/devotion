@@ -59,15 +59,17 @@ export function QuestionWidgetBody({ entry, unavailable = false }: { entry: Widg
       setAnswer(next)
     }
     update(current)
+    let sources: string[] = []
     try {
       for await (const ev of askDevotion(question, [], controller.signal)) {
         if (ev.type === 'token') update({ ...current, text: current.text + ev.text })
         else if (ev.type === 'citation') update({ ...current, citations: [...current.citations, ev.citation] })
+        else if (ev.type === 'sources') sources = ev.blockIds
         else if (ev.type === 'done') {
           update({ ...current, status: 'answered', at: new Date() })
           if (!controller.signal.aborted) {
             const { text, citations, at } = current
-            void keepAnswer(entry.id, question, { text, citations, at: at.getTime() })
+            void keepAnswer(entry.id, question, { text, citations, at: at.getTime() }, sources)
           }
         }
         else if (ev.type === 'error') update({ ...current, status: 'failed', code: ev.code })

@@ -29,6 +29,9 @@ export type QuestionEvent =
   | { type: 'token'; text: string }
   | { type: 'step'; tool: string }
   | { type: 'citation'; citation: Citation }
+  /** intelligence/cache-model-calls — every block read for this answer,
+   *  cited or not, with their databases (ids only). */
+  | { type: 'sources'; blockIds: string[] }
   /** intelligence/work-in-my-space — the person asked for an action:
    *  start a task with this request (then `done`, stop `task`). */
   | { type: 'task'; request: string }
@@ -87,6 +90,9 @@ export async function* askDevotion(
         } else if (ev.event === 'citation') {
           const citation = asCitation(ev.data)
           if (citation) yield { type: 'citation', citation }
+        } else if (ev.event === 'sources') {
+          const ids = ((ev.data ?? {}) as Record<string, unknown>).blockIds
+          if (Array.isArray(ids)) yield { type: 'sources', blockIds: ids.filter((b): b is string => typeof b === 'string') }
         }
         break
       default:
