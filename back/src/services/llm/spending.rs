@@ -37,11 +37,26 @@ const MICROS_PER_EURO: i64 = 1_000_000;
 
 /// What `usage` costs at `price`, in micro-euros (rounded up). A price
 /// per million tokens is exactly a cost in micro-euros per token.
+/// Input read from the provider's cache costs its cache-read price, input
+/// written to it its cache-write price (`ModelPrice` says what an
+/// unpriced cache costs); the rest of the input costs the input price.
 pub fn cost_micros(price: ModelPrice, usage: Usage) -> i64 {
     let per_token = |p: f64| Decimal::from_f64(p).unwrap_or_default().round_dp(4);
-    let tokens = |t: Option<u64>| Decimal::from(t.unwrap_or(0));
-    let cost = tokens(usage.input_tokens) * per_token(price.input)
-        + tokens(usage.output_tokens) * per_token(price.output);
+    let input = per_token(price.input);
+    let read_price = price.cache_read.map(per_token).unwrap_or(input);
+    let write_price = price
+        .cache_write
+        .map(per_token)
+        .unwrap_or(input * Decimal::new(125, 2));
+    let all_input = usage.input_tokens.unwrap_or(0);
+    // A provider's parts never exceed its total; if one did, the total wins.
+    let read = usage.cache_read_tokens.unwrap_or(0).min(all_input);
+    let write = usage.cache_write_tokens.unwrap_or(0).min(all_input - read);
+    let plain = all_input - read - write;
+    let cost = Decimal::from(plain) * input
+        + Decimal::from(read) * read_price
+        + Decimal::from(write) * write_price
+        + Decimal::from(usage.output_tokens.unwrap_or(0)) * per_token(price.output);
     cost.ceil().to_i64().unwrap_or(i64::MAX)
 }
 
@@ -100,6 +115,8 @@ pub async fn record(
         model_id,
         input_tokens: as_i64(usage.input_tokens),
         output_tokens: as_i64(usage.output_tokens),
+        cache_read_tokens: as_i64(usage.cache_read_tokens),
+        cache_write_tokens: as_i64(usage.cache_write_tokens),
         reported,
         cost_micros: cost_micros(price, usage),
     };
@@ -123,6 +140,10 @@ pub struct HouseholdSpending {
     pub cap_reached: bool,
     /// Paid calls whose provider reported no consumption (counted 0).
     pub unreported_calls: i64,
+    /// Input tokens of the month's paid calls, and the part of them the
+    /// providers read from their cache (intelligence/cache-model-calls).
+    pub month_input_tokens: i64,
+    pub month_cache_read_tokens: i64,
     pub by_person: Vec<PersonShare>,
 }
 
@@ -160,6 +181,8 @@ pub async fn household(pool: &PgPool) -> Result<HouseholdSpending, AppError> {
         month_total_micros: totals.total_micros,
         cap_reached: totals.total_micros >= cap,
         unreported_calls: totals.unreported_calls,
+        month_input_tokens: totals.input_tokens,
+        month_cache_read_tokens: totals.cache_read_tokens,
         by_person,
     })
 }
@@ -223,20 +246,25 @@ mod tests {
         let price = ModelPrice {
             input: 3.0,
             output: 15.0,
+            cache_read: None,
+            cache_write: None,
         };
         let usage = Usage {
             input_tokens: Some(1_000_000),
             output_tokens: Some(1_000),
+            ..Default::default()
         };
         // 3 € + 0.015 €
         assert_eq!(cost_micros(price, usage), 3_015_000);
         let tiny = ModelPrice {
             input: 0.0001,
             output: 0.0,
+            cache_read: None,
+            cache_write: None,
         };
         let one = Usage {
             input_tokens: Some(1),
-            output_tokens: None,
+            ..Default::default()
         };
         assert_eq!(
             cost_micros(tiny, one),
@@ -244,5 +272,63 @@ mod tests {
             "a fraction of a micro-euro still counts"
         );
         assert_eq!(cost_micros(price, Usage::default()), 0);
+    }
+
+    #[test]
+    fn cached_input_costs_the_cache_prices_and_the_rest_the_input_price() {
+        let price = ModelPrice {
+            input: 0.68,
+            output: 2.09,
+            cache_read: Some(0.07),
+            cache_write: Some(0.85),
+        };
+        // 1M input: 600k read, 100k written, 300k plain; 10k output.
+        let usage = Usage {
+            input_tokens: Some(1_000_000),
+            output_tokens: Some(10_000),
+            cache_read_tokens: Some(600_000),
+            cache_write_tokens: Some(100_000),
+        };
+        // 300k × 0.68 + 600k × 0.07 + 100k × 0.85 + 10k × 2.09
+        assert_eq!(
+            cost_micros(price, usage),
+            204_000 + 42_000 + 85_000 + 20_900
+        );
+    }
+
+    #[test]
+    fn an_unpriced_cache_reads_at_the_input_price_and_writes_above_it() {
+        let price = ModelPrice {
+            input: 1.0,
+            output: 0.0,
+            cache_read: None,
+            cache_write: None,
+        };
+        let usage = Usage {
+            input_tokens: Some(1_000),
+            cache_read_tokens: Some(400),
+            cache_write_tokens: Some(400),
+            ..Default::default()
+        };
+        // 200 plain + 400 read at 1 + 400 written at 1.25
+        assert_eq!(cost_micros(price, usage), 200 + 400 + 500);
+    }
+
+    #[test]
+    fn cache_parts_larger_than_the_input_are_held_to_it() {
+        let price = ModelPrice {
+            input: 1.0,
+            output: 0.0,
+            cache_read: Some(0.0),
+            cache_write: None,
+        };
+        let usage = Usage {
+            input_tokens: Some(100),
+            cache_read_tokens: Some(80),
+            cache_write_tokens: Some(80),
+            ..Default::default()
+        };
+        // 80 read for free, the 20 left written at 1.25.
+        assert_eq!(cost_micros(price, usage), 25);
     }
 }

@@ -56,6 +56,18 @@ impl FakeStep {
         FakeStep::Usage(Usage {
             input_tokens: Some(input),
             output_tokens: Some(output),
+            ..Default::default()
+        })
+    }
+
+    /// Report `input` tokens of which `cache_read` were read from and
+    /// `cache_write` written to the provider's cache, and `output`.
+    pub fn cached_usage(input: u64, cache_read: u64, cache_write: u64, output: u64) -> Self {
+        FakeStep::Usage(Usage {
+            input_tokens: Some(input),
+            output_tokens: Some(output),
+            cache_read_tokens: Some(cache_read),
+            cache_write_tokens: Some(cache_write),
         })
     }
 

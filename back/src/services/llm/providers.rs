@@ -54,12 +54,19 @@ pub struct ModelSpec {
     pub price: Option<ModelPrice>,
 }
 
-/// Euros per million tokens, as the provider shows them.
+/// Euros per million tokens, as the provider shows them. The cache
+/// prices are optional (intelligence/cache-model-calls): without one, a
+/// token read from the cache costs the input price and a token written
+/// to it 1.25 times that, the higher rate providers charge for writes.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelPrice {
     pub input: f64,
     pub output: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write: Option<f64>,
 }
 
 impl ModelSpec {
@@ -358,10 +365,18 @@ fn check_models(models: Vec<ModelSpec>) -> Result<Vec<ModelSpec>, AppError> {
         }
         let price = match m.price {
             None => None,
-            Some(p) => Some(ModelPrice {
-                input: check_price(p.input).ok_or_else(|| bad("price"))?,
-                output: check_price(p.output).ok_or_else(|| bad("price"))?,
-            }),
+            Some(p) => {
+                let optional = |p: Option<f64>| match p {
+                    None => Ok(None),
+                    Some(p) => check_price(p).map(Some).ok_or_else(|| bad("price")),
+                };
+                Some(ModelPrice {
+                    input: check_price(p.input).ok_or_else(|| bad("price"))?,
+                    output: check_price(p.output).ok_or_else(|| bad("price"))?,
+                    cache_read: optional(p.cache_read)?,
+                    cache_write: optional(p.cache_write)?,
+                })
+            }
         };
         let mut capabilities = Vec::new();
         for c in [Capability::Text, Capability::Vision] {

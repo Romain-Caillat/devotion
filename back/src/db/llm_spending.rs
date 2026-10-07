@@ -42,6 +42,8 @@ pub struct UsageWrite<'a> {
     pub model_id: &'a str,
     pub input_tokens: i64,
     pub output_tokens: i64,
+    pub cache_read_tokens: i64,
+    pub cache_write_tokens: i64,
     pub reported: bool,
     pub cost_micros: i64,
 }
@@ -49,8 +51,9 @@ pub struct UsageWrite<'a> {
 pub async fn insert_usage(pool: &PgPool, w: UsageWrite<'_>) -> Result<(), AppError> {
     sqlx::query(
         "INSERT INTO llm_usage
-             (user_id, purpose, provider_id, model_id, input_tokens, output_tokens, reported, cost_micros)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+             (user_id, purpose, provider_id, model_id, input_tokens, output_tokens,
+              cache_read_tokens, cache_write_tokens, reported, cost_micros)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(w.user_id)
     .bind(w.purpose)
@@ -58,6 +61,8 @@ pub async fn insert_usage(pool: &PgPool, w: UsageWrite<'_>) -> Result<(), AppErr
     .bind(w.model_id)
     .bind(w.input_tokens)
     .bind(w.output_tokens)
+    .bind(w.cache_read_tokens)
+    .bind(w.cache_write_tokens)
     .bind(w.reported)
     .bind(w.cost_micros)
     .execute(pool)
@@ -70,13 +75,17 @@ pub async fn insert_usage(pool: &PgPool, w: UsageWrite<'_>) -> Result<(), AppErr
 pub struct MonthTotals {
     pub total_micros: i64,
     pub unreported_calls: i64,
+    pub input_tokens: i64,
+    pub cache_read_tokens: i64,
 }
 
 /// The household's month, or one person's when `user_id` is given.
 pub async fn month_totals(pool: &PgPool, user_id: Option<Uuid>) -> Result<MonthTotals, AppError> {
     let row = sqlx::query_as::<_, MonthTotals>(
         "SELECT COALESCE(SUM(cost_micros), 0)::BIGINT AS total_micros,
-                COUNT(*) FILTER (WHERE NOT reported) AS unreported_calls
+                COUNT(*) FILTER (WHERE NOT reported) AS unreported_calls,
+                COALESCE(SUM(input_tokens), 0)::BIGINT AS input_tokens,
+                COALESCE(SUM(cache_read_tokens), 0)::BIGINT AS cache_read_tokens
          FROM llm_usage
          WHERE created_at >= date_trunc('month', now())
            AND ($1::uuid IS NULL OR user_id = $1)",

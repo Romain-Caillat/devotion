@@ -210,9 +210,15 @@ impl WireParser for StreamState {
         }
         let mut out = Vec::new();
         if let Some(usage) = v.get("usage").filter(|u| u.is_object()) {
+            // `prompt_tokens` counts the cached part too; the details say
+            // how much of it came from (or went to) the provider's cache.
+            let details = usage.get("prompt_tokens_details");
+            let detail = |k: &str| details.and_then(|d| d.get(k)).and_then(Value::as_u64);
             out.push(ChatEvent::Usage(Usage {
                 input_tokens: usage.get("prompt_tokens").and_then(Value::as_u64),
                 output_tokens: usage.get("completion_tokens").and_then(Value::as_u64),
+                cache_read_tokens: detail("cached_tokens"),
+                cache_write_tokens: detail("cache_write_tokens"),
             }));
         }
         for choice in v
@@ -326,7 +332,8 @@ mod tests {
                 ChatEvent::Text("Oui".into()),
                 ChatEvent::Usage(Usage {
                     input_tokens: Some(1200),
-                    output_tokens: Some(34)
+                    output_tokens: Some(34),
+                    ..Default::default()
                 }),
                 ChatEvent::Done {
                     stop: StopReason::EndTurn
@@ -402,5 +409,31 @@ mod tests {
         );
         assert_eq!(body["tools"][0]["function"]["name"], "search");
         assert_eq!(body["max_tokens"], 100);
+    }
+
+    #[tokio::test]
+    async fn the_cached_part_of_the_prompt_is_reported_apart() {
+        let out = run(vec![
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Oui\"},\"finish_reason\":\"stop\"}]}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1200,\"completion_tokens\":34,\"prompt_tokens_details\":{\"cached_tokens\":1000,\"cache_write_tokens\":150}}}\n\ndata: [DONE]\n\n",
+        ])
+        .await;
+        let usage = out
+            .into_iter()
+            .map(Result::unwrap)
+            .find_map(|e| match e {
+                ChatEvent::Usage(u) => Some(u),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            usage,
+            Usage {
+                input_tokens: Some(1200),
+                output_tokens: Some(34),
+                cache_read_tokens: Some(1000),
+                cache_write_tokens: Some(150),
+            }
+        );
     }
 }

@@ -107,14 +107,27 @@ pub fn request_body(model: &str, req: &ChatRequest) -> Value {
             ),
         }
     }
+    // intelligence/cache-model-calls — mark the last block of the
+    // conversation reusable: the next round of a task (or the next
+    // question of a conversation) sends the same beginning and reads it
+    // back at the cache price.
+    if let Some(last) = messages
+        .last_mut()
+        .and_then(|m| m["content"].as_array_mut())
+        .and_then(|c| c.last_mut())
+    {
+        last["cache_control"] = cache_mark();
+    }
     let mut body = json!({
         "model": model,
         "stream": true,
         "max_tokens": req.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS),
         "messages": messages,
     });
+    // Tools come first in the prompt, then the system text: a mark on
+    // the system text keeps both, shared by every question of the day.
     if let Some(system) = &req.system {
-        body["system"] = json!(system);
+        body["system"] = json!([{ "type": "text", "text": system, "cache_control": cache_mark() }]);
     }
     if !req.tools.is_empty() {
         body["tools"] = req
@@ -127,6 +140,13 @@ pub fn request_body(model: &str, req: &ChatRequest) -> Value {
         body["temperature"] = json!(t);
     }
     body
+}
+
+/// Anthropic's short-lived prompt cache. A prefix shorter than the
+/// model's minimum is silently not cached; a write costs more than plain
+/// input, which `ModelPrice::cache_write` accounts for.
+fn cache_mark() -> Value {
+    json!({ "type": "ephemeral" })
 }
 
 struct ToolBlock {
@@ -153,7 +173,8 @@ fn stop_reason(s: &str) -> StopReason {
 }
 
 /// A `usage` object of `message_start` or `message_delta` (running
-/// totals). Cache writes and reads are billed input too.
+/// totals). Cache writes and reads come on top of `input_tokens`: the
+/// engine's input is their sum, with both parts kept apart.
 fn usage(u: &Value) -> Option<ChatEvent> {
     if !u.is_object() {
         return None;
@@ -169,6 +190,8 @@ fn usage(u: &Value) -> Option<ChatEvent> {
     let usage = Usage {
         input_tokens: input,
         output_tokens: u.get("output_tokens").and_then(Value::as_u64),
+        cache_read_tokens: u.get("cache_read_input_tokens").and_then(Value::as_u64),
+        cache_write_tokens: u.get("cache_creation_input_tokens").and_then(Value::as_u64),
     };
     usage.is_reported().then_some(ChatEvent::Usage(usage))
 }
@@ -304,7 +327,9 @@ mod tests {
             vec![
                 ChatEvent::Usage(Usage {
                     input_tokens: Some(1000),
-                    output_tokens: Some(1)
+                    output_tokens: Some(1),
+                    cache_read_tokens: Some(100),
+                    cache_write_tokens: None,
                 }),
                 ChatEvent::Text("Je cherche".into()),
                 ChatEvent::ToolCall(ToolCall {
@@ -313,8 +338,8 @@ mod tests {
                     arguments: json!({ "q": "factures" })
                 }),
                 ChatEvent::Usage(Usage {
-                    input_tokens: None,
-                    output_tokens: Some(57)
+                    output_tokens: Some(57),
+                    ..Default::default()
                 }),
                 ChatEvent::Done {
                     stop: StopReason::ToolUse
@@ -351,7 +376,8 @@ mod tests {
             ..Default::default()
         };
         let body = request_body("claude", &req);
-        assert_eq!(body["system"], "sys");
+        assert_eq!(body["system"][0]["text"], "sys");
+        assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
         assert_eq!(body["max_tokens"], DEFAULT_MAX_TOKENS);
         let msgs = body["messages"].as_array().unwrap();
         assert_eq!(msgs.len(), 3);
@@ -361,5 +387,9 @@ mod tests {
         );
         assert_eq!(msgs[2]["content"][0]["type"], "tool_result");
         assert_eq!(msgs[2]["content"][1]["source"]["media_type"], "image/jpeg");
+        // Only the very last block of the conversation carries the mark.
+        assert_eq!(msgs[2]["content"][1]["cache_control"]["type"], "ephemeral");
+        assert!(msgs[2]["content"][0].get("cache_control").is_none());
+        assert!(msgs[1]["content"][0].get("cache_control").is_none());
     }
 }

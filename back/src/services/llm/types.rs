@@ -114,10 +114,15 @@ pub enum ChatEvent {
 }
 
 /// Tokens a provider reported for one call; `None`: not in this report.
+/// `input_tokens` is every input token billed, cache included;
+/// `cache_read_tokens` and `cache_write_tokens` are the parts of it the
+/// provider read from or wrote to its prompt cache.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Usage {
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
+    pub cache_read_tokens: Option<u64>,
+    pub cache_write_tokens: Option<u64>,
 }
 
 impl Usage {
@@ -128,6 +133,12 @@ impl Usage {
         }
         if later.output_tokens.is_some() {
             self.output_tokens = later.output_tokens;
+        }
+        if later.cache_read_tokens.is_some() {
+            self.cache_read_tokens = later.cache_read_tokens;
+        }
+        if later.cache_write_tokens.is_some() {
+            self.cache_write_tokens = later.cache_write_tokens;
         }
     }
 

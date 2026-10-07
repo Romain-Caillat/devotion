@@ -442,5 +442,60 @@ async fn the_month_counts_reported_usage_and_the_cap_stops_every_paid_call() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(bad["error"]["code"], "VALIDATION_ERROR_LLM_SPENDING_CAP");
 
+    // intelligence/cache-model-calls — input read from the provider's
+    // cache costs its cache-read price, input written to it its
+    // cache-write price, and the owner sees the share read from cache.
+    let (status, created) = json_call(
+        &app,
+        Method::POST,
+        "/api/llm/providers",
+        &owner,
+        Some(json!({
+            "name": "Cached", "kind": "openai_compatible", "baseUrl": "https://cached.example.com/v1",
+            "apiKey": "sk-test-0123456789abcdef",
+            "models": [ { "id": "cached", "price": { "input": 1, "output": 2, "cacheRead": 0.1, "cacheWrite": 1.5 } } ]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["data"]["models"][0]["price"]["cacheRead"], 0.1);
+    let cached_provider = created["data"]["id"].as_str().unwrap().to_string();
+    let (status, _) = json_call(
+        &app,
+        Method::PUT,
+        "/api/me/models",
+        &member,
+        Some(json!({
+            "questionsModel": { "providerId": cached_provider, "modelId": "cached" },
+            "documentsModel": { "providerId": home_provider, "modelId": "llama" }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, before) = json_call(&app, Method::GET, "/api/llm/spending", &owner, None).await;
+    fake.push(vec![
+        FakeStep::cached_usage(1_000_000, 800_000, 100_000, 0),
+        FakeStep::text("Oui"),
+    ]);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/api/llm/try",
+        &member,
+        Some(json!({ "purpose": "questions", "prompt": "?" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, after) = json_call(&app, Method::GET, "/api/llm/spending", &owner, None).await;
+    let delta = |k: &str| after["data"][k].as_i64().unwrap() - before["data"][k].as_i64().unwrap();
+    // 100k plain × 1 € + 800k read × 0.10 € + 100k written × 1.50 €
+    assert_eq!(
+        delta("monthTotalMicros"),
+        100_000 + 80_000 + 150_000,
+        "{after}"
+    );
+    assert_eq!(delta("monthInputTokens"), 1_000_000);
+    assert_eq!(delta("monthCacheReadTokens"), 800_000);
+
     reset(&pool).await;
 }
