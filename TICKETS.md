@@ -2003,7 +2003,26 @@ les notifications (épic `alerts`) ; ouvrir Devotion à un agent extérieur.
 **Quand** — Après `intelligence/cap-model-spending`, ou en parallèle si
 la pause au plafond se branche à la fin.
 
-### `intelligence/cache-model-calls` · doing
+### `intelligence/cache-model-calls` · doing (livré, essai réel restant)
+
+**Livré (2026-10-07)** — Une question épinglée garde sa réponse du jour
+sur l'appareil, dans le coffre chiffré de la personne : rouvrir
+l'application l'affiche avec son heure, sans nouvel appel ; le premier
+affichage d'un nouveau jour ou « Actualiser » la repose. Réglages ›
+Assistant : prix « Lecture en cache » et « Écriture en cache » par
+modèle ; le compteur sépare la part en cache (format standard et Claude
+direct) et le propriétaire voit « 90 % des jetons envoyés ce mois-ci ont
+été lus en cache ». Claude direct : consignes, outils et conversation
+marqués réutilisables. Vérifié au navigateur avec un modèle local
+scénarisé : rechargement sans appel, « Actualiser » rappelle, 230 µ€
+comptés par appel (100 jetons au prix d'entrée, 900 au prix du cache,
+20 en sortie).
+
+**Reste** — Essai réel sur OpenRouter (Mistral) pour voir la vraie part
+lue en cache, et un essai Claude direct. Relancer toute la suite de
+tests serveur (interrompue faute de place sur le disque ; les suites
+modèles, plafond, questions et assistant passent). Un test du format
+Claude pour l'écriture en cache.
 
 **Pourquoi** — Le propriétaire veut payer le moins possible ses modèles
 distants (Mistral sur OpenRouter : lecture en cache à 0,07 $ le million
@@ -2046,6 +2065,10 @@ repose la question.
   done ») : il ne profite pas du cache des outils. Assumé.
 - ⚠️ Une réponse gardée peut survivre un jour à un droit retiré, comme
   le reste du coffre local ; la déconnexion l'efface.
+- ⚠️ Le refus « ne rien garder sur cet appareil » ne voit que les fiches
+  que la réponse cite. Une réponse qui s'appuie sur une fiche lue mais
+  non citée d'une telle base est gardée quand même. À fermer : le
+  serveur enverrait la liste de tout ce qui a été lu.
 
 **Décisions**
 - 7 oct. 2026 — Go du propriétaire. Hypothèse retenue : une
