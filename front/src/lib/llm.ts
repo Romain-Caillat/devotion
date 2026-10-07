@@ -42,6 +42,10 @@ export interface MyModels {
 export interface ModelPrice {
   input: number
   output: number
+  /** Input read from the provider's cache; absent: the input price. */
+  cacheRead?: number
+  /** Input written to the provider's cache; absent: 1.25 × input. */
+  cacheWrite?: number
 }
 
 export interface ProviderModel {
@@ -138,6 +142,9 @@ export interface HouseholdSpending {
   capReached: boolean
   /** Paid calls whose provider reported no consumption (counted 0). */
   unreportedCalls: number
+  /** Input tokens of the month's paid calls, and the part read from cache. */
+  monthInputTokens: number
+  monthCacheReadTokens: number
   byPerson: { userId: string | null; email: string | null; monthTotalMicros: number }[]
 }
 

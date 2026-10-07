@@ -196,6 +196,8 @@ describe('AssistantPanel', () => {
       monthTotalMicros: 0,
       capReached: false,
       unreportedCalls: 0,
+      monthInputTokens: 0,
+      monthCacheReadTokens: 0,
       byPerson: [],
     })
     api.updateProvider.mockResolvedValue(OPENROUTER)
@@ -206,11 +208,11 @@ describe('AssistantPanel', () => {
     const form = screen.getByRole('form', { name: 'Edit OpenRouter' })
     fireEvent.change(within(form).getByLabelText('Input price'), { target: { value: '0,25' } })
     fireEvent.change(within(form).getByLabelText('Output price'), { target: { value: '2' } })
+    fireEvent.change(within(form).getByLabelText('Cache read'), { target: { value: '0,025' } })
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(api.updateProvider).toHaveBeenCalled())
-    expect(api.updateProvider.mock.calls[0][1]).toMatchObject({
-      models: [{ id: 'qwen/vl', price: { input: 0.25, output: 2 } }],
-    })
+    // An empty cache-write price is left out: the server's default applies.
+    expect(api.updateProvider.mock.calls[0][1].models?.[0]?.price).toEqual({ input: 0.25, output: 2, cacheRead: 0.025 })
   })
 
   it('shows the owner the month against the cap and lets them change it', async () => {
@@ -220,6 +222,8 @@ describe('AssistantPanel', () => {
       monthTotalMicros: 3_200_000,
       capReached: false,
       unreportedCalls: 0,
+      monthInputTokens: 2_000_000,
+      monthCacheReadTokens: 1_500_000,
       byPerson: [{ userId: 'u2', email: 'lina@example.test', monthTotalMicros: 3_200_000 }],
     }
     api.getHouseholdSpending.mockResolvedValue(month)
@@ -228,6 +232,7 @@ describe('AssistantPanel', () => {
 
     expect(await screen.findByText('€3.20 of €10.00 this month for the whole household.')).toBeInTheDocument()
     expect(screen.getByText('lina@example.test: €3.20')).toBeInTheDocument()
+    expect(screen.getByText('75% of the tokens sent this month were read from cache, at the lower price.')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Household monthly cap (euros)'), { target: { value: '12,50' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save the cap' }))
     await waitFor(() => expect(api.setSpendingCap).toHaveBeenCalledWith(12.5))

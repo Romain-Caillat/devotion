@@ -22,6 +22,7 @@ import {
   testProvider,
   updateProvider,
   type Capability,
+  type ModelPrice,
   type Provider,
   type ProviderInput,
   type ProviderKind,
@@ -173,9 +174,12 @@ interface ModelDraft {
   text: boolean
   vision: boolean
   egress: string
-  /** Euros per million tokens, as typed ("0,25"); both empty: no price. */
+  /** Euros per million tokens, as typed ("0,25"); all empty: no price. */
   priceIn: string
   priceOut: string
+  /** Optional cache prices; empty: the server's default. */
+  priceCacheRead: string
+  priceCacheWrite: string
 }
 
 const priceText = (n: number | undefined) => (n === undefined ? '' : String(n))
@@ -199,6 +203,8 @@ function draftsOf(p: Provider | null): ModelDraft[] {
     egress: m.egressOverride ?? '',
     priceIn: priceText(m.price?.input),
     priceOut: priceText(m.price?.output),
+    priceCacheRead: priceText(m.price?.cacheRead),
+    priceCacheWrite: priceText(m.price?.cacheWrite),
   }))
 }
 
@@ -230,16 +236,24 @@ function ProviderForm({
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const named = models.filter((m) => m.id.trim())
-    const prices = new Map<number, { input: number; output: number }>()
+    const prices = new Map<number, ModelPrice>()
     for (const m of named) {
-      if (!m.priceIn.trim() && !m.priceOut.trim()) continue
+      const typed = [m.priceIn, m.priceOut, m.priceCacheRead, m.priceCacheWrite]
+      if (typed.every((p) => !p.trim())) continue
       const input = m.priceIn.trim() ? parsePrice(m.priceIn) : 0
       const output = m.priceOut.trim() ? parsePrice(m.priceOut) : 0
-      if (input === null || output === null) {
+      const cacheRead = m.priceCacheRead.trim() ? parsePrice(m.priceCacheRead) : undefined
+      const cacheWrite = m.priceCacheWrite.trim() ? parsePrice(m.priceCacheWrite) : undefined
+      if (input === null || output === null || cacheRead === null || cacheWrite === null) {
         setError(t('form.priceInvalid', { name: m.id.trim() }))
         return
       }
-      prices.set(m.key, { input, output })
+      prices.set(m.key, {
+        input,
+        output,
+        ...(cacheRead !== undefined ? { cacheRead } : {}),
+        ...(cacheWrite !== undefined ? { cacheWrite } : {}),
+      })
     }
     setBusy(true)
     setError(null)
@@ -356,7 +370,7 @@ function ProviderForm({
             onClick={() =>
               setModels((l) => [
                 ...l,
-                { key: nextDraftKey++, id: '', label: '', text: true, vision: false, egress: '', priceIn: '', priceOut: '' },
+                { key: nextDraftKey++, id: '', label: '', text: true, vision: false, egress: '', priceIn: '', priceOut: '', priceCacheRead: '', priceCacheWrite: '' },
               ])
             }
           >
@@ -459,8 +473,27 @@ function ModelRow({
             placeholder="0"
           />
         </label>
+        <label className="flex items-center gap-2">
+          <span className="shrink-0">{t('form.priceCacheRead')}</span>
+          <Input
+            value={model.priceCacheRead}
+            onChange={(e) => onChange({ priceCacheRead: e.target.value })}
+            inputMode="decimal"
+            className="w-24"
+          />
+        </label>
+        <label className="flex items-center gap-2">
+          <span className="shrink-0">{t('form.priceCacheWrite')}</span>
+          <Input
+            value={model.priceCacheWrite}
+            onChange={(e) => onChange({ priceCacheWrite: e.target.value })}
+            inputMode="decimal"
+            className="w-24"
+          />
+        </label>
       </div>
       <p className="text-xs text-muted-foreground">{t('form.priceHint')}</p>
+      <p className="text-xs text-muted-foreground">{t('form.priceCacheHint')}</p>
     </div>
   )
 }

@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { apiErrorMessage } from '@/lib/errorMessages'
-import { formatCurrency } from '@/lib/format'
+import { formatCurrency, formatNumber } from '@/lib/format'
 import {
   getHouseholdSpending,
   getMySpending,
@@ -67,6 +67,16 @@ export function SpendingSection({ isOwner }: { isOwner: boolean }) {
             </li>
           ))}
         </ul>
+      )}
+      {household && household.monthCacheReadTokens > 0 && household.monthInputTokens > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {t('spending.cacheShare', {
+            share: formatNumber(household.monthCacheReadTokens / household.monthInputTokens, {
+              style: 'percent',
+              maximumFractionDigits: 0,
+            }),
+          })}
+        </p>
       )}
       {household && household.unreportedCalls > 0 && (
         <p className="text-xs text-muted-foreground">{t('spending.unreported', { count: household.unreportedCalls })}</p>
