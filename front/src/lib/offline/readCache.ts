@@ -227,6 +227,14 @@ export async function purgeNever(vault: Vault): Promise<void> {
   for (const { id, value } of docs) {
     if (!value.pending && storagePolicyOf(id) === 'never') await vault.delete('live_docs', id)
   }
+  // Pinned questions' answers (features/dashboard/keptAnswers.ts).
+  const meta = await vault.list<{ blockIds?: unknown }>('meta')
+  for (const { id, value } of meta) {
+    const ids = value?.blockIds
+    if (Array.isArray(ids) && ids.some((b) => typeof b === 'string' && storagePolicyOf(b) === 'never')) {
+      await vault.delete('meta', id)
+    }
+  }
 }
 
 // ----- records -----

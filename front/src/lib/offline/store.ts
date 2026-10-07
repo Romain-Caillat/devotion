@@ -81,7 +81,9 @@ function refused(store: StoreName, id: string, value: unknown): boolean {
     const pending = !!(value && typeof value === 'object' && (value as { pending?: unknown }).pending)
     return !pending && policyOf(id) === 'never'
   }
-  if (store === 'queries') {
+  // A kept answer (`queries`) or a pinned question's answer (`meta`)
+  // names the blocks it was read from: one "never" among them refuses it.
+  if (store === 'queries' || store === 'meta') {
     const ids = (value as { blockIds?: unknown } | null)?.blockIds
     return Array.isArray(ids) && ids.some((b) => typeof b === 'string' && policyOf(b) === 'never')
   }

@@ -358,13 +358,20 @@ silent when broken:
   label of a home model to a name makes it paid (it then needs a price).
 - **Amounts are integer micro-euros** (a price per million tokens is
   micro-euros per token), rounded up per call. Never floats in sums.
+- **`Usage::input_tokens` is all billed input, cache included**; the
+  cache read and write parts are subsets (intelligence/cache-model-calls).
+  The two wire formats differ: the standard format's `prompt_tokens`
+  already includes `cached_tokens`, Anthropic's `input_tokens` does not
+  include `cache_read_input_tokens` / `cache_creation_input_tokens`
+  (the parser sums them). An unpriced cache read costs the input price,
+  an unpriced cache write 1.25 × input: never cheaper than the bill.
 - **The cap is soft by the calls in flight**: checked before, counted
   after. Concurrent calls may pass it by their own cost; nothing more.
 - `llm_usage.user_id` is SET NULL when a member is removed and
   `provider_id` has no FK: removing someone or a provider must not
   lower the month.
 
-### Questions to Devotion: tools read as the asker, answers are never stored
+### Questions to Devotion: tools read as the asker, answers kept only in the reader's vault
 
 (intelligence/answer-questions, `back/src/services/questions/`.) Each
 rule is silent when broken:
@@ -380,9 +387,17 @@ rule is silent when broken:
   id the model writes is never looked up: resolving it would hand out the
   title of a block the asker cannot read.
 - **A pinned question stores the question only** (`question` widget,
-  `{question}`). A dashboard is shared; an answer is its reader's. The
-  widget asks again per reader and keeps the last answer in memory for
-  the tab, never in the layout or in storage.
+  `{question}`). A dashboard is shared; an answer is its reader's: never
+  in the layout, never on the server. Since intelligence/cache-model-calls
+  (owner's go, 7 Oct 2026) a finished answer is also kept in the
+  reader's own sealed vault (`features/dashboard/keptAnswers.ts`), so
+  opening the app again does not pay the model again; the first display
+  of a new day, or Refresh, asks again. It goes in `meta` (a read-cache
+  store, wiped at sign-out), never in `queries` (the catch-up replays
+  every record there), under a hashed id, and carries `blockIds` (cited
+  blocks and their databases) so the store's chokepoint refuses it, and
+  `purgeNever` drops it, when one is "never". Never in a wall's vault;
+  without a vault, the tab's memory only.
 - **One loop, one `done`.** The SSE of a question frames several model
   rounds; only the very last frame is `done`/`error` (the client reader
   stops at the first). The last round is sent without tools.

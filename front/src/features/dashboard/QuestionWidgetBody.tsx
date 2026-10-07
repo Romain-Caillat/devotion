@@ -8,6 +8,7 @@ import { codeText } from '@/lib/errorMessages'
 import { formatDateTime } from '@/lib/format'
 import { askDevotion, citationPath, type Citation } from '@/lib/questions'
 import { parseQuestionConfig, type WidgetLayoutEntry } from '@/lib/types'
+import { answeredToday, keepAnswer, readKeptAnswer } from './keptAnswers'
 
 interface Answer {
   text: string
@@ -18,8 +19,9 @@ interface Answer {
 }
 
 /**
- * The last answer of each pinned question, for this tab only: never
- * stored anywhere (a dashboard is shared, an answer is its reader's).
+ * The last answer of each pinned question in this tab. A finished one
+ * is also kept in the reader's own vault (`keptAnswers.ts`), never in
+ * the layout: a dashboard is shared, an answer is its reader's.
  */
 const answers = new Map<string, Answer>()
 
@@ -29,9 +31,11 @@ export function clearQuestionAnswers() {
 }
 
 /**
- * intelligence/answer-questions — a pinned question. Asked on first
- * display with the reader's own rights, then shown with its date and a
- * refresh button. A wall or a restricted device (no personal model, no
+ * intelligence/answer-questions — a pinned question. Asked with the
+ * reader's own rights on the first display of the day, then shown with
+ * its date and a refresh button (intelligence/cache-model-calls: an
+ * answer from earlier today, in this tab or in the vault, is not paid
+ * for again). A wall or a restricted device (no personal model, no
  * access to questions) shows a neutral line instead.
  */
 export function QuestionWidgetBody({ entry, unavailable = false }: { entry: WidgetLayoutEntry; unavailable?: boolean }) {
@@ -59,7 +63,13 @@ export function QuestionWidgetBody({ entry, unavailable = false }: { entry: Widg
       for await (const ev of askDevotion(question, [], controller.signal)) {
         if (ev.type === 'token') update({ ...current, text: current.text + ev.text })
         else if (ev.type === 'citation') update({ ...current, citations: [...current.citations, ev.citation] })
-        else if (ev.type === 'done') update({ ...current, status: 'answered', at: new Date() })
+        else if (ev.type === 'done') {
+          update({ ...current, status: 'answered', at: new Date() })
+          if (!controller.signal.aborted) {
+            const { text, citations, at } = current
+            void keepAnswer(entry.id, question, { text, citations, at: at.getTime() })
+          }
+        }
         else if (ev.type === 'error') update({ ...current, status: 'failed', code: ev.code })
       }
     } catch (err) {
@@ -69,12 +79,28 @@ export function QuestionWidgetBody({ entry, unavailable = false }: { entry: Widg
     } finally {
       if (abortRef.current === controller) abortRef.current = null
     }
-  }, [key, question])
+  }, [entry.id, key, question])
 
   useEffect(() => {
-    if (unavailable || answers.has(key)) return
-    void run()
-  }, [key, run, unavailable])
+    if (unavailable) return
+    const inTab = answers.get(key)
+    if (inTab && (inTab.status !== 'answered' || answeredToday(inTab.at.getTime()))) return
+    let cancelled = false
+    void (async () => {
+      const kept = inTab ? null : await readKeptAnswer(entry.id, question)
+      if (cancelled) return
+      if (kept && answeredToday(kept.at)) {
+        const next: Answer = { text: kept.text, citations: kept.citations, status: 'answered', at: new Date(kept.at) }
+        answers.set(key, next)
+        setAnswer(next)
+        return
+      }
+      void run()
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [entry.id, key, question, run, unavailable])
   // Leaving the dashboard stops a running answer; the next visit asks again.
   useEffect(
     () => () => {
