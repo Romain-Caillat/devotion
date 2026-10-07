@@ -29,7 +29,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `global-query` | 0 | Terminé : chercher et voir à travers toutes les bases |
 | `calendar-server` | 2 | Devotion vu comme un serveur d'agenda et de contacts |
 | `capture` | 9 | Photo, voix, mail (lecture, recherche, lu/non lu, envoi) : la saisie sans saisie |
-| `intelligence` | 7 | Questions, assistant qui agit dans l'espace, plafond de dépense, automatisations |
+| `intelligence` | 8 | Questions, assistant qui agit dans l'espace, plafond de dépense, cache des modèles, automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
 | `platform` | 7 | Applis natives (plus tard), hors-ligne, mobile (fin), menus, signalement, démarrage avec la machine, tests instables |
 | `plugins` | 7 | Extension du produit par des modules métier |
@@ -2002,6 +2002,57 @@ les notifications (épic `alerts`) ; ouvrir Devotion à un agent extérieur.
 
 **Quand** — Après `intelligence/cap-model-spending`, ou en parallèle si
 la pause au plafond se branche à la fin.
+
+### `intelligence/cache-model-calls` · doing
+
+**Pourquoi** — Le propriétaire veut payer le moins possible ses modèles
+distants (Mistral sur OpenRouter : lecture en cache à 0,07 $ le million
+au lieu de 0,68 $). Deux fuites : une question épinglée au tableau de
+bord est reposée au modèle à chaque ouverture de l'application, et le
+compteur du plafond compte au prix plein ce que le fournisseur facture
+au prix du cache.
+
+**Périmètre**
+- Une question épinglée garde sa dernière réponse sur l'appareil, dans
+  le coffre local chiffré de la personne, et l'affiche avec son heure.
+  Elle n'est reposée qu'au premier affichage d'une nouvelle journée ou
+  sur « Actualiser ». Rien n'est gardé si une base citée est réglée sur
+  « ne rien garder sur cet appareil », ni sur un écran mural, ni sans
+  coffre (fenêtre privée) : on retombe sur la mémoire de l'onglet.
+- Réglages › Assistant : chaque modèle reçoit un prix « lecture en
+  cache » et un prix « écriture en cache », facultatifs. Vides : la
+  lecture compte au prix d'entrée, l'écriture à 1,25 fois ce prix.
+- Le compteur sépare ce qui a été lu et écrit en cache, pour les deux
+  formats (standard et Claude direct), et le propriétaire voit la part
+  lue en cache dans le mois.
+- Claude en accès direct : Devotion marque les consignes, les outils et
+  la conversation comme réutilisables, pour que chaque tour d'une tâche
+  relise le précédent au prix du cache.
+
+**Étapes** — Compteur et prix côté serveur · marquage Claude · écran
+des prix et part en cache · réponse épinglée gardée · tests · essai au
+navigateur avec le modèle local scénarisé.
+
+**Fini quand** — Avec le faux fournisseur qui déclare une part en cache,
+le mois monte du bon montant dans les deux formats ; un tableau de bord
+rechargé affiche « répondu à … » sans nouvel appel ; « Actualiser »
+repose la question.
+
+**Risques**
+- 🔴 NON MESURÉ : que Mistral via OpenRouter mette en cache tout seul,
+  et que Claude n'ignore pas une marque posée sur un préfixe trop court
+  (il le fait sans erreur sous un minimum de longueur).
+- ⚠️ Le dernier tour d'une question part sans outils (règle « un seul
+  done ») : il ne profite pas du cache des outils. Assumé.
+- ⚠️ Une réponse gardée peut survivre un jour à un droit retiré, comme
+  le reste du coffre local ; la déconnexion l'efface.
+
+**Décisions**
+- 7 oct. 2026 — Go du propriétaire. Hypothèse retenue : une
+  actualisation automatique par jour au plus, réglable plus tard.
+
+**Origine** — Question du propriétaire, 7 oct. 2026, sur le prix de
+Mistral chez OpenRouter.
 
 ---
 
