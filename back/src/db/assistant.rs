@@ -23,12 +23,14 @@ pub struct TaskRow {
     pub pending: Option<Value>,
     pub error_code: Option<String>,
     pub undo_report: Option<Value>,
+    /// `model` (Devotion's loop) or `agent` (an MCP client drives it).
+    pub driver: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
 const COLUMNS: &str = "id, user_id, request, status, model, plan, messages, steps, pending, \
-                       error_code, undo_report, created_at, updated_at";
+                       error_code, undo_report, driver, created_at, updated_at";
 
 pub async fn insert(
     pool: &PgPool,
@@ -36,16 +38,18 @@ pub async fn insert(
     user_id: Uuid,
     request: &str,
     model: &Value,
+    driver: &str,
 ) -> Result<TaskRow, AppError> {
     let row = sqlx::query_as::<_, TaskRow>(&format!(
-        "INSERT INTO assistant_tasks (id, user_id, request, status, model)
-         VALUES ($1, $2, $3, 'running', $4)
+        "INSERT INTO assistant_tasks (id, user_id, request, status, model, driver)
+         VALUES ($1, $2, $3, 'running', $4, $5)
          RETURNING {COLUMNS}"
     ))
     .bind(id)
     .bind(user_id)
     .bind(request)
     .bind(model)
+    .bind(driver)
     .fetch_one(pool)
     .await?;
     Ok(row)
@@ -262,12 +266,13 @@ pub async fn set_undo_report(pool: &PgPool, id: Uuid, report: &Value) -> Result<
 }
 
 /// Every task a stopped process left running, or left waiting with its
-/// answer claimed but not saved (`claim_pending`). `owner`: only that
+/// answer claimed but not saved (`claim_pending`). An open agent task is
+/// `running` without any loop in a process: a restart leaves it as it is. `owner`: only that
 /// person's (tests); `None`: all of them (boot).
 pub async fn interrupt_running(pool: &PgPool, owner: Option<Uuid>) -> Result<u64, AppError> {
     let res = sqlx::query(
         "UPDATE assistant_tasks SET status = 'interrupted', updated_at = now()
-         WHERE (status = 'running' OR (status = 'waiting' AND pending IS NULL))
+         WHERE ((status = 'running' AND driver = 'model') OR (status = 'waiting' AND pending IS NULL))
            AND ($1::uuid IS NULL OR user_id = $1)",
     )
     .bind(owner)

@@ -67,6 +67,7 @@ export const NAMESPACES = [
   'documents',
   'mail',
   'tasks',
+  'agents',
 ] as const
 export type Namespace = (typeof NAMESPACES)[number]
 

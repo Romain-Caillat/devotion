@@ -857,6 +857,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/app-passwords/{id}",
             axum::routing::delete(api::rest::app_passwords::revoke),
         )
+        // intelligence/open-to-external-agents — tokens for MCP clients
+        // (private, user-only; an agent token never reaches them).
+        .route(
+            "/api/agent-tokens",
+            post(api::rest::agent_tokens::create)
+                .get(api::rest::agent_tokens::list)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/agent-tokens/{id}",
+            axum::routing::delete(api::rest::agent_tokens::revoke),
+        )
         // calendar-server/ingest-external-calendars — read-only
         // subscriptions to external calendars (private, user-only, owner
         // only; hidden from restricted devices).
@@ -970,8 +982,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::routing::put(api::rest::mailboxes::sender_images)
                 .layer(axum::extract::DefaultBodyLimit::max(1024)),
         )
-        .with_state(pool)
+        .with_state(pool.clone())
         .merge(collab_router)
+        // intelligence/open-to-external-agents — the MCP endpoint. Merged
+        // inside the caller-identity layer below, which accepts an agent
+        // token on this path and nothing else.
+        .merge(api::mcp::router(pool, config.resolve_mcp_allowed_hosts()))
         .layer(axum::Extension(schema))
         // Story 4.1 — `CallerIdentity` extraction layer. LOOSE by
         // default (no Authorization header → request proceeds without

@@ -17,6 +17,7 @@ use axum::middleware::Next;
 use axum::response::Response;
 
 use crate::error::AppError;
+use crate::services::agent_token_service;
 use crate::services::auth::{self, AuthState, CallerIdentity};
 use crate::services::device_service;
 use crate::services::file_url_service;
@@ -33,6 +34,34 @@ pub async fn caller_identity_middleware(
     //    here would 401 every calendar app, so they go straight through.
     if is_self_authenticated(req.uri().path()) {
         return Ok(next.run(req).await);
+    }
+
+    // 0b. intelligence/open-to-external-agents — `/api/mcp` takes an agent
+    //     token and nothing else; an agent token opens nothing else. The
+    //     token spaces never cross, so a leaked session cannot drive an
+    //     agent, and a leaked agent token cannot reach REST (nor mint its
+    //     successor).
+    let agent_token = match req.headers().get(header::AUTHORIZATION) {
+        Some(h) => h
+            .to_str()
+            .ok()
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .filter(|t| t.starts_with(agent_token_service::PREFIX))
+            .map(str::to_string),
+        None => None,
+    };
+    if req.uri().path() == MCP_PATH {
+        let raw = agent_token.unwrap_or_default();
+        let (identity, agent) =
+            agent_token_service::identity_for_token(&state.pool, &state.hmac_key, &raw)
+                .await?
+                .ok_or_else(|| AppError::Unauthorized("INVALID_AGENT_TOKEN".into()))?;
+        req.extensions_mut().insert(identity);
+        req.extensions_mut().insert(agent);
+        return Ok(next.run(req).await);
+    }
+    if agent_token.is_some() {
+        return Err(AppError::Unauthorized("INVALID_ACCESS_TOKEN".into()));
     }
 
     // 1. Bearer User token wins (Story 4.1). A logged-in user opening a
@@ -106,6 +135,10 @@ pub async fn caller_identity_middleware(
     }
     Err(AppError::Unauthorized("INVALID_ACCESS_TOKEN".into()))
 }
+
+/// intelligence/open-to-external-agents — the MCP endpoint, reachable
+/// with an agent token only.
+pub const MCP_PATH: &str = "/api/mcp";
 
 /// Name of the cookie holding a restricted device's permanent token.
 pub const DEVICE_COOKIE: &str = "devotion_device";

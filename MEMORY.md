@@ -450,6 +450,31 @@ rule is silent when broken:
   otherwise). `messages` keeps what the tools read (redacted) for that
   person only; erasing a task drops its files and change log.
 
+### External agents (MCP): the assistant's tools, a task, its own token
+
+(intelligence/open-to-external-agents, `api/mcp.rs`,
+`services/assistant/agent.rs`.) Each rule is silent when broken:
+- **No second set of tools.** `/api/mcp` lists `questions::tools::specs()`
+  and `actions::specs()` (plus `start_task`, `task_status`, `finish_task`)
+  and runs them through `Tools::run` / `actions::run`. A tool added to the
+  assistant reaches agents with it; a write tool that bypasses `actions`
+  bypasses the risk rule, the change log and undo.
+- **An agent writes only inside an agent task** (`driver = 'agent'`),
+  never inside a task of the household's model (404). Only the person
+  answers a review or an approval, in the Tasks screen; `decide` does not
+  spawn the runner for an agent task, the agent reads the outcome.
+- **No loop runs for an agent task.** It stays `running` between calls:
+  `interrupt_running` skips it, `retry` refuses it (it would start
+  Devotion's model on it). Each call takes the task's run slot
+  (`runner::hold`), so calls never interleave and undo/erase wait.
+- **Token spaces never cross.** `/api/mcp` takes an agent token (`dva_…`)
+  and nothing else; an agent token opens nothing else (the middleware,
+  before the session path). So a leaked token cannot mint its successor
+  or reach REST. Agent tokens always expire (≤ 365 days).
+- The MCP transport is stateless (one JSON answer per POST) and checks
+  `Host` (`DEVOTION_MCP_ALLOWED_HOSTS`, else loopback and the frontend
+  hosts): a public address the front is not served from must be listed.
+
 ### Mailboxes: read-only, sealed, guarded, apart
 
 (capture/sync-mailboxes, `back/src/services/mail/`.) Each rule is silent

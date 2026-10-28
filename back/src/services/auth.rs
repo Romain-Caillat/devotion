@@ -580,6 +580,7 @@ mod tests {
             frontend_origin: None,
             webauthn_origins: Vec::new(),
             webauthn_rp_id: None,
+            mcp_allowed_hosts: Vec::new(),
         }
     }
 

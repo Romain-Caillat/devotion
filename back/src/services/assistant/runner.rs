@@ -66,6 +66,32 @@ fn release(id: Uuid, run: u64) {
     RUNNING.remove_if(&id, |_, (n, _)| *n == run);
 }
 
+/// The run slot of task `id`, taken without a loop: an agent's call
+/// (`agent`). While it is held, a second call, undo and erase refuse,
+/// exactly as for a running loop. Released when dropped.
+pub(super) struct Hold {
+    id: Uuid,
+    run: u64,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        release(self.id, self.run);
+    }
+}
+
+/// `None` when the task already runs or is held in this process.
+pub(super) fn hold(id: Uuid) -> Option<Hold> {
+    let run = RUN_NUMBERS.fetch_add(1, Ordering::Relaxed);
+    match RUNNING.entry(id) {
+        dashmap::Entry::Occupied(_) => None,
+        dashmap::Entry::Vacant(v) => {
+            v.insert((run, CancellationToken::new()));
+            Some(Hold { id, run })
+        }
+    }
+}
+
 /// Run task `id` in the background, unless it already runs here.
 pub fn spawn(pool: PgPool, engine: LlmEngine, viewer: Viewer, id: Uuid) {
     let token = CancellationToken::new();
@@ -169,7 +195,7 @@ fn call_key(round: usize, index: usize, provider_id: &str) -> String {
     format!("r{round}c{index}_{suffix}")
 }
 
-fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Vec<T> {
+pub(super) fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Vec<T> {
     serde_json::from_value(v.clone()).unwrap_or_default()
 }
 
@@ -212,7 +238,7 @@ pub(super) fn call_by_id(row: &TaskRow, call_id: &str) -> Option<ToolCall> {
 }
 
 /// Put a step in place: the one of the same call is replaced.
-fn set_step(steps: &mut Vec<Step>, step: Step) {
+pub(super) fn set_step(steps: &mut Vec<Step>, step: Step) {
     if let Step::Tool { call_id, .. } = &step
         && let Some(existing) = steps
             .iter_mut()
@@ -224,7 +250,7 @@ fn set_step(steps: &mut Vec<Step>, step: Step) {
     steps.push(step);
 }
 
-fn tool_step(call: &ToolCall, status: &str, links: Vec<Link>) -> Step {
+pub(super) fn tool_step(call: &ToolCall, status: &str, links: Vec<Link>) -> Step {
     Step::Tool {
         call_id: call.id.clone(),
         tool: call.name.clone(),
@@ -233,7 +259,7 @@ fn tool_step(call: &ToolCall, status: &str, links: Vec<Link>) -> Step {
     }
 }
 
-fn status_of(content: &str) -> &'static str {
+pub(super) fn status_of(content: &str) -> &'static str {
     match serde_json::from_str::<Value>(content) {
         Ok(v) if v.get("error").is_some() => "failed",
         _ => "done",

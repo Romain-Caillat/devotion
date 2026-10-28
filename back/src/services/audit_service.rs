@@ -53,6 +53,9 @@ pub enum AuditEvent {
     DeviceRevoked,
     AppPasswordCreated,
     AppPasswordRevoked,
+    /// intelligence/open-to-external-agents — a token for an MCP client.
+    AgentTokenCreated,
+    AgentTokenRevoked,
     PasskeyAdded,
     PasskeyRemoved,
     DeviceRequested,
@@ -120,7 +123,7 @@ pub enum AuditEvent {
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 47] = [
+    pub const ALL: [AuditEvent; 49] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -140,6 +143,8 @@ impl AuditEvent {
         Self::DeviceRevoked,
         Self::AppPasswordCreated,
         Self::AppPasswordRevoked,
+        Self::AgentTokenCreated,
+        Self::AgentTokenRevoked,
         Self::PasskeyAdded,
         Self::PasskeyRemoved,
         Self::DeviceRequested,
@@ -191,6 +196,8 @@ impl AuditEvent {
             Self::DeviceRevoked => "device_revoked",
             Self::AppPasswordCreated => "app_password_created",
             Self::AppPasswordRevoked => "app_password_revoked",
+            Self::AgentTokenCreated => "agent_token_created",
+            Self::AgentTokenRevoked => "agent_token_revoked",
             Self::PasskeyAdded => "passkey_added",
             Self::PasskeyRemoved => "passkey_removed",
             Self::DeviceRequested => "device_requested",
@@ -270,6 +277,8 @@ impl AuditEvent {
             | Self::DeviceRevoked
             | Self::AppPasswordCreated
             | Self::AppPasswordRevoked
+            | Self::AgentTokenCreated
+            | Self::AgentTokenRevoked
             | Self::DeviceRequested
             | Self::DeviceRequestApproved
             | Self::DeviceRequestDenied => "devices",

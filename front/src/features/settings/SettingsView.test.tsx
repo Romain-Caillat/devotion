@@ -16,6 +16,7 @@ vi.mock('@/features/protection/ProtectionPanel', () => ({ ProtectionPanel: () =>
 vi.mock('@/features/devices/DevicesPanel', () => ({ DevicesPanel: () => <p>devices panel</p> }))
 vi.mock('@/features/household/HouseholdPanel', () => ({ HouseholdPanel: () => <p>household panel</p> }))
 vi.mock('@/features/assistant/AssistantPanel', () => ({ AssistantPanel: () => <p>assistant panel</p> }))
+vi.mock('@/features/agents/AgentsPanel', () => ({ AgentsPanel: () => <p>agents panel</p> }))
 vi.mock('@/features/backups/BackupPanel', () => ({ BackupPanel: () => <p>backup panel</p> }))
 vi.mock('@/features/import/ImportDataPanel', () => ({ ImportDataPanel: () => <p>import panel</p> }))
 vi.mock('@/features/export/ExportDataPanel', () => ({ ExportDataPanel: () => <p>export panel</p> }))
@@ -61,6 +62,7 @@ describe('SettingsView', () => {
       'passkeys panel',
       'devices panel',
       'household panel',
+      'agents panel',
       'backup panel',
       'import panel',
       'export panel',

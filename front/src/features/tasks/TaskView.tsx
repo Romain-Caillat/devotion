@@ -84,7 +84,10 @@ export function TaskView({
     }
   }
 
-  const resumable = task.status === 'interrupted' || task.status === 'paused' || task.status === 'failed'
+  // An agent drives its task itself: Devotion's model never resumes it.
+  const resumable =
+    task.driver !== 'agent' &&
+    (task.status === 'interrupted' || task.status === 'paused' || task.status === 'failed')
   const stoppable = task.status === 'running' || task.status === 'waiting'
 
   return (
@@ -98,7 +101,9 @@ export function TaskView({
           {task.model && (
             <>
               {' · '}
-              {t('task.model', { label: task.model.label, egress: egressText(task.model.egress) })}
+              {task.driver === 'agent'
+                ? t('task.agent', { label: task.model.label })
+                : t('task.model', { label: task.model.label, egress: egressText(task.model.egress) })}
             </>
           )}
         </p>
@@ -199,7 +204,7 @@ function StatusLine({ task }: { task: Task }) {
       return (
         <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
           <Loader2 size={12} aria-hidden className="animate-spin" />
-          {t('task.working')}
+          {task.driver === 'agent' ? t('task.agentWorking') : t('task.working')}
         </p>
       )
     case 'paused':

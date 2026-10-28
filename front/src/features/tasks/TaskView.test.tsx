@@ -24,6 +24,7 @@ function task(patch: Partial<Task>): Task {
     request: 'Range mon carnet',
     status: 'running',
     model: { label: 'Llama', egress: 'local' },
+    driver: 'model',
     plan: [],
     steps: [],
     pending: null,

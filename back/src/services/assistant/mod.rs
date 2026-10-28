@@ -29,6 +29,7 @@
 //!   their own tasks (404 otherwise).
 
 pub mod actions;
+pub mod agent;
 mod runner;
 mod undo;
 
@@ -61,6 +62,11 @@ pub const MAX_FILE_TEXT_CHARS: usize = 30_000;
 pub const MAX_LISTED: i64 = 200;
 
 pub const TASK_NOT_FOUND: &str = "Task not found";
+
+/// Who drives a task (`assistant_tasks.driver`): Devotion's own loop
+/// calling the household's model, or an external agent over MCP.
+pub const DRIVER_MODEL: &str = "model";
+pub const DRIVER_AGENT: &str = "agent";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -239,6 +245,8 @@ pub struct TaskView {
     pub pending: Option<Value>,
     pub error_code: Option<String>,
     pub undo_report: Option<Value>,
+    /// `model` or `agent` (`DRIVER_*`).
+    pub driver: String,
     pub attachments: Vec<Attachment>,
     /// Something to undo (it wrote, and is not undone yet).
     pub can_undo: bool,
@@ -286,6 +294,7 @@ async fn view(pool: &PgPool, row: TaskRow) -> Result<TaskView, AppError> {
         pending: row.pending,
         error_code: row.error_code,
         undo_report: row.undo_report,
+        driver: row.driver,
         attachments,
         can_undo,
         created_at: row.created_at,
@@ -385,7 +394,7 @@ pub async fn start(
         "egress": session.model.egress,
         "modelId": session.model.model_id,
     });
-    let row = store::insert(pool, id, user_id, request, &model).await?;
+    let row = store::insert(pool, id, user_id, request, &model, DRIVER_MODEL).await?;
     for (i, f) in files.iter().enumerate() {
         store::insert_file(pool, id, i as i32, f).await?;
     }
@@ -476,8 +485,12 @@ pub async fn decide(
         ));
     };
     match decide_claimed(pool, &viewer, &row, &pending, decision).await {
-        Ok(true) => runner::spawn(pool.clone(), engine.clone(), viewer, id),
-        Ok(false) => {}
+        // An agent task has no loop to resume: the agent reads the
+        // answer with its next call (`agent::status`).
+        Ok(true) if row.driver == DRIVER_MODEL => {
+            runner::spawn(pool.clone(), engine.clone(), viewer, id)
+        }
+        Ok(_) => {}
         Err(e) => {
             // Nothing was answered: the question is put back.
             store::transition(
@@ -578,7 +591,14 @@ pub async fn retry(
     id: Uuid,
 ) -> Result<TaskView, AppError> {
     let user_id = viewer.caller.subject_id;
-    store::get(pool, user_id, id).await?.ok_or_else(not_found)?;
+    let row = store::get(pool, user_id, id).await?.ok_or_else(not_found)?;
+    // Retry runs Devotion's own model: never on a task an agent drives.
+    if row.driver != DRIVER_MODEL {
+        return Err(conflict(
+            "TASK_NOT_RESUMABLE",
+            "this task cannot be resumed",
+        ));
+    }
     if runner::is_running(id) {
         return Err(conflict("TASK_ALREADY_RUNNING", "this task is running"));
     }

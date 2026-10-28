@@ -2929,6 +2929,35 @@ export function revokeAppPassword(id: string): Promise<void> {
 }
 
 // =====================================================================
+// intelligence/open-to-external-agents — tokens for MCP clients.
+// =====================================================================
+
+export interface AgentToken {
+  id: string
+  name: string
+  expiresAt: string
+  createdAt: string
+  lastUsedAt: string | null
+}
+
+/** Returned once at creation: `token` cannot be read again. */
+export interface CreatedAgentToken extends AgentToken {
+  token: string
+}
+
+export function listAgentTokens(): Promise<AgentToken[]> {
+  return request<AgentToken[]>('/agent-tokens')
+}
+
+export function createAgentToken(name: string): Promise<CreatedAgentToken> {
+  return request<CreatedAgentToken>('/agent-tokens', { method: 'POST', body: { name } })
+}
+
+export function revokeAgentToken(id: string): Promise<void> {
+  return request<void>(`/agent-tokens/${id}`, { method: 'DELETE' })
+}
+
+// =====================================================================
 // calendar-server/ingest-external-calendars — read-only subscriptions.
 // =====================================================================
 

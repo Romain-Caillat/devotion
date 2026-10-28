@@ -29,7 +29,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `global-query` | 0 | Terminé : chercher et voir à travers toutes les bases |
 | `calendar-server` | 2 | Devotion vu comme un serveur d'agenda et de contacts |
 | `capture` | 9 | Photo, voix, mail (lecture, recherche, lu/non lu, envoi) : la saisie sans saisie |
-| `intelligence` | 8 | Questions, assistant qui agit dans l'espace, plafond de dépense, cache des modèles, automatisations |
+| `intelligence` | 9 | Questions, assistant qui agit dans l'espace, agents extérieurs (MCP), plafond de dépense, cache des modèles, automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
 | `platform` | 7 | Applis natives (plus tard), hors-ligne, mobile (fin), menus, signalement, démarrage avec la machine, tests instables |
 | `plugins` | 7 | Extension du produit par des modules métier |
@@ -2002,6 +2002,40 @@ les notifications (épic `alerts`) ; ouvrir Devotion à un agent extérieur.
 
 **Quand** — Après `intelligence/cap-model-spending`, ou en parallèle si
 la pause au plafond se branche à la fin.
+
+### `intelligence/open-to-external-agents` · doing (livré, jamais essayé avec un vrai client MCP)
+
+**Livré (2026-10-28)** — `/api/mcp` : un agent extérieur (Claude Code, un
+connecteur, un script) travaille dans l'espace d'une personne avec
+exactement ses droits, par les outils de l'assistant eux-mêmes. Lectures :
+celles des questions (caviardées, ce qui ne se lit pas répond comme ce qui
+n'existe pas). Écritures : celles de l'assistant, dans une tâche que
+l'agent ouvre (`start_task`) — créer passe seul, un lot ou une valeur
+douteuse attend le tableau de relecture, modifier l'existant attend
+« Valider », dans l'écran Tâches ; l'agent lit la réponse avec
+`task_status`. « Tout annuler » et le journal couvrent son travail. Jamais
+de suppression. Jetons d'agent (`dva_…`, 1 à 365 jours, 90 par défaut)
+créés et révoqués dans Réglages › Agents (MCP), avec la commande
+Claude Code prête à copier ; un jeton d'agent n'ouvre que `/api/mcp`, et
+rien d'autre n'ouvre `/api/mcp`. Une tâche d'agent est marquée « Par
+l'agent … », ni « Relancer » ni redémarrage ne la touchent.
+
+**Reste** — L'essai réel avec Claude Code contre le serveur du foyer
+(`DEVOTION_MCP_ALLOWED_HOSTS` si l'adresse publique n'est pas celle du
+front). Les connecteurs claude.ai demandent l'autorisation OAuth de MCP,
+pas un jeton fixe : non fait.
+
+**Pourquoi** — Le propriétaire veut aussi piloter son espace depuis
+Claude (conversation du 28 oct. 2026), sans recopier entre deux outils.
+
+**Décisions**
+- 1er oct. 2026 — « Devotion ouvert à un agent extérieur » écarté pour
+  l'assistant, faute d'interface native et avec deux systèmes de droits.
+- 28 oct. 2026 (propriétaire) — Ouvert quand même, mais **sans second
+  système** : l'agent n'a que les outils de l'assistant, sa règle de risque
+  et ses écrans ; il est un autre « modèle » qui pilote une tâche. Jetons
+  à part (ni session, ni mot de passe d'application). Pas de réécriture de
+  page existante, comme l'assistant.
 
 ### `intelligence/cache-model-calls` · doing (livré, essai réel restant)
 

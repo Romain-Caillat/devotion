@@ -29,6 +29,7 @@ const RUNNING: Task = {
   request: 'Crée une page Courses',
   status: 'done',
   model: null,
+  driver: 'model',
   plan: ['Créer la page'],
   steps: [],
   pending: null,

@@ -22,6 +22,7 @@ import { ThemePicker } from '@/components/ThemePicker'
 import { HouseholdPanel } from '@/features/household/HouseholdPanel'
 import { DebugModeToggle } from '@/features/debug/DebugModeToggle'
 import { AssistantPanel } from '@/features/assistant/AssistantPanel'
+import { AgentsPanel } from '@/features/agents/AgentsPanel'
 import { MailboxesPanel } from '@/features/mail/MailboxesPanel'
 
 interface Section {
@@ -73,6 +74,7 @@ export function SettingsView({ pages }: { pages: Block[] }) {
         { id: 'devices', title: t('sections.devices'), render: () => <DevicesPanel pages={pages} /> },
         { id: 'household', title: t('household:section.title'), render: () => <HouseholdPanel /> },
         { id: 'assistant', title: t('sections.assistant'), render: () => <AssistantPanel /> },
+        { id: 'agents', title: t('sections.agents'), render: () => <AgentsPanel /> },
         { id: 'language', title: t('sections.language'), render: () => <LanguagePicker showHint saveToAccount /> },
         { id: 'theme', title: t('sections.theme'), render: () => <ThemePicker /> },
       ],

@@ -327,6 +327,12 @@ export function describeEvent(entry: AuditEntry): string {
         : t('events.appPasswordCreated')
     case 'app_password_revoked':
       return t('events.appPasswordRevoked')
+    case 'agent_token_created':
+      return str(d.name)
+        ? t('events.agentTokenCreatedNamed', { name: quoted(d.name) })
+        : t('events.agentTokenCreated')
+    case 'agent_token_revoked':
+      return t('events.agentTokenRevoked')
     // capture/sync-mailboxes — which address, never the password.
     case 'mailbox_added':
       return str(d.address)

@@ -35,6 +35,8 @@
     "plan": "Plan",
     "steps": "Steps",
     "model": "With {{label}} — {{egress}}",
+    "agent": "By the agent {{label}}",
+    "agentWorking": "An external agent is working in this task. \"Stop\" keeps it from writing in it.",
     "attachments": "Attachments: {{names}}",
     "working": "The assistant is working… You can close this window: the task goes on on the server.",
     "paused": "The household's spending cap is reached: the task is paused. Retry it once the cap is raised or next month.",

@@ -20,6 +20,10 @@ pub struct Config {
     /// host). See `docs/passkeys.md`.
     pub webauthn_origins: Vec<String>,
     pub webauthn_rp_id: Option<String>,
+    /// intelligence/open-to-external-agents — `Host` values `/api/mcp`
+    /// accepts (`DEVOTION_MCP_ALLOWED_HOSTS`, comma-separated, `host` or
+    /// `host:port`). Empty: see `resolve_mcp_allowed_hosts`.
+    pub mcp_allowed_hosts: Vec<String>,
 }
 
 impl Config {
@@ -54,6 +58,12 @@ impl Config {
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        let mcp_allowed_hosts = env::var("DEVOTION_MCP_ALLOWED_HOSTS")
+            .unwrap_or_default()
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
         Ok(Self {
             database_url,
             port,
@@ -62,6 +72,7 @@ impl Config {
             frontend_origin,
             webauthn_origins,
             webauthn_rp_id,
+            mcp_allowed_hosts,
         })
     }
 
@@ -83,5 +94,30 @@ impl Config {
         } else {
             self.webauthn_origins.clone()
         }
+    }
+
+    /// intelligence/open-to-external-agents — the hosts `/api/mcp`
+    /// answers on (the Streamable HTTP transport's DNS-rebinding guard).
+    /// `DEVOTION_MCP_ALLOWED_HOSTS` when set; otherwise loopback plus the
+    /// hosts of the frontend origin and `ALLOWED_ORIGINS`, which the API
+    /// is served behind.
+    pub fn resolve_mcp_allowed_hosts(&self) -> Vec<String> {
+        if !self.mcp_allowed_hosts.is_empty() {
+            return self.mcp_allowed_hosts.clone();
+        }
+        let mut hosts: Vec<String> = vec!["localhost".into(), "127.0.0.1".into(), "::1".into()];
+        let origins = self
+            .frontend_origin
+            .iter()
+            .chain(self.allowed_origins.iter());
+        for origin in origins {
+            if let Ok(url) = url::Url::parse(origin)
+                && let Some(host) = url.host_str()
+                && !hosts.iter().any(|h| h == host)
+            {
+                hosts.push(host.to_string());
+            }
+        }
+        hosts
     }
 }

@@ -36,6 +36,8 @@
     "plan": "Plan",
     "steps": "Étapes",
     "model": "Avec {{label}} — {{egress}}",
+    "agent": "Par l'agent {{label}}",
+    "agentWorking": "Un agent extérieur travaille dans cette tâche. « Arrêter » l'empêche d'y écrire.",
     "attachments": "Pièces jointes : {{names}}",
     "working": "L'assistant travaille… Vous pouvez fermer cette fenêtre : la tâche continue sur le serveur.",
     "paused": "Le plafond de dépense du foyer est atteint : la tâche est en pause. Relancez-la quand le plafond est relevé ou le mois suivant.",

@@ -23,6 +23,7 @@
     "debugMode": "Mode debug",
     "offline": "Hors ligne",
     "assistant": "Assistant",
+    "agents": "Agents (MCP)",
     "mailboxes": "Boîtes mail"
   },
   "auditLog": {

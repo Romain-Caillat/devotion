@@ -111,6 +111,8 @@ export interface Task {
   request: string
   status: TaskStatus
   model: { label: string; egress: string } | null
+  /** `agent`: an external agent drives it over MCP; `model`: Devotion's assistant. */
+  driver: 'model' | 'agent'
   plan: string[]
   steps: TaskStep[]
   pending: TaskPending | null

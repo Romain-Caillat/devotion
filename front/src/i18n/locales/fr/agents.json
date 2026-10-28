@@ -1,0 +1,44 @@
+{
+  "panel": {
+    "intro": "Laissez un agent extérieur comme Claude Code travailler dans votre espace : il lit ce que vous pouvez lire et écrit avec vos droits. Chaque agent a son propre jeton, montré une seule fois et révocable ici.",
+    "safety": "Ce que l'agent écrit devient une tâche, dans l'écran Tâches : créer passe seul, une série de fiches ou une modification attend votre réponse, et « Tout annuler » défait tout. Il ne peut rien supprimer. Ce qu'il lit part chez le fournisseur de cet agent.",
+    "loadFailed": "Impossible de charger les jetons d'agent.",
+    "createFailed": "Impossible de créer le jeton d'agent.",
+    "revokeFailed": "Impossible de révoquer le jeton d'agent."
+  },
+  "fields": {
+    "server": {
+      "label": "Adresse MCP",
+      "copy": "Copier l'adresse MCP",
+      "copied": "Adresse MCP copiée.",
+      "copyFailed": "Impossible de copier l'adresse MCP."
+    },
+    "token": {
+      "label": "Jeton",
+      "copy": "Copier le jeton",
+      "copied": "Jeton copié.",
+      "copyFailed": "Impossible de copier le jeton."
+    },
+    "command": {
+      "label": "Claude Code",
+      "copy": "Copier la commande Claude Code",
+      "copied": "Commande copiée.",
+      "copyFailed": "Impossible de copier la commande."
+    }
+  },
+  "created": {
+    "intro": "Jeton pour <strong>{{name}}</strong>, valable jusqu'au {{date}}. Copiez-le maintenant : il ne sera plus affiché."
+  },
+  "form": {
+    "namePlaceholder": "Nom de l'agent, par ex. Claude Code",
+    "nameLabel": "Nom de l'agent",
+    "create": "Créer un jeton",
+    "creating": "Création…"
+  },
+  "list": {
+    "empty": "Aucun agent connecté pour l'instant.",
+    "used": "utilisé le {{date}}, expire le {{expires}}",
+    "unused": "jamais utilisé, expire le {{expires}}",
+    "revokeLabel": "Révoquer {{name}}"
+  }
+}

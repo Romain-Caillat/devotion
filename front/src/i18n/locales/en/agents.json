@@ -1,0 +1,44 @@
+{
+  "panel": {
+    "intro": "Let an external agent such as Claude Code work in your space: it reads what you can read and writes with your rights. Each agent has its own token, shown once and revocable here.",
+    "safety": "What the agent writes becomes a task, on the Tasks screen: creating runs on its own, a batch of entries or a change waits for your answer, and \"Undo everything\" undoes it all. It cannot delete anything. What it reads goes to that agent's provider.",
+    "loadFailed": "Could not load the agent tokens.",
+    "createFailed": "Could not create the agent token.",
+    "revokeFailed": "Could not revoke the agent token."
+  },
+  "fields": {
+    "server": {
+      "label": "MCP address",
+      "copy": "Copy the MCP address",
+      "copied": "MCP address copied.",
+      "copyFailed": "Could not copy the MCP address."
+    },
+    "token": {
+      "label": "Token",
+      "copy": "Copy the token",
+      "copied": "Token copied.",
+      "copyFailed": "Could not copy the token."
+    },
+    "command": {
+      "label": "Claude Code",
+      "copy": "Copy the Claude Code command",
+      "copied": "Command copied.",
+      "copyFailed": "Could not copy the command."
+    }
+  },
+  "created": {
+    "intro": "Token for <strong>{{name}}</strong>, valid until {{date}}. Copy it now: it will not be shown again."
+  },
+  "form": {
+    "namePlaceholder": "Agent name, e.g. Claude Code",
+    "nameLabel": "Agent name",
+    "create": "Create token",
+    "creating": "Creating…"
+  },
+  "list": {
+    "empty": "No agent connected yet.",
+    "used": "used on {{date}}, expires on {{expires}}",
+    "unused": "never used, expires on {{expires}}",
+    "revokeLabel": "Revoke {{name}}"
+  }
+}
