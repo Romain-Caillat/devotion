@@ -143,6 +143,7 @@
     "agentTokenCreated": "a créé un jeton d'agent",
     "agentTokenCreatedNamed": "a créé le jeton d'agent {{name}}",
     "agentTokenRevoked": "a révoqué un jeton d'agent",
+    "agentCalled": "a appelé l’outil {{tool}} par l’agent {{agent}}",
     "mailboxAdded": "a branché une boîte mail",
     "mailboxAddedNamed": "a branché la boîte mail {{address}}",
     "mailboxRemoved": "a retiré une boîte mail et les mails copiés",

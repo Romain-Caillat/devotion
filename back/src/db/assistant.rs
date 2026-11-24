@@ -436,6 +436,73 @@ pub async fn created_ids(pool: &PgPool, task_id: Uuid) -> Result<Vec<Uuid>, AppE
     Ok(ids)
 }
 
+/// intelligence/let-agents-continue-their-work — implicit tasks. Closes
+/// (`done`) the agent's running tasks idle for `idle_minutes`, then
+/// returns its most recent running one, if any.
+pub async fn current_agent_task(
+    pool: &PgPool,
+    user_id: Uuid,
+    model_id: &str,
+    idle_minutes: i32,
+) -> Result<Option<Uuid>, AppError> {
+    sqlx::query(
+        "UPDATE assistant_tasks SET status = 'done', updated_at = now()
+         WHERE user_id = $1 AND driver = 'agent' AND status = 'running'
+           AND model->>'modelId' = $2
+           AND updated_at < now() - make_interval(mins => $3)",
+    )
+    .bind(user_id)
+    .bind(model_id)
+    .bind(idle_minutes)
+    .execute(pool)
+    .await?;
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM assistant_tasks
+         WHERE user_id = $1 AND driver = 'agent' AND status = 'running'
+           AND model->>'modelId' = $2
+         ORDER BY updated_at DESC LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(model_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(id)
+}
+
+/// intelligence/let-agents-continue-their-work — of `ids`, the blocks an
+/// agent of `user_id` created in any of their agent tasks and that were
+/// not touched since an agent last wrote them: what the person's agents
+/// may go on changing freely, from any conversation or device. Only for
+/// an agent task (`current`): Devotion's own assistant keeps its rule.
+/// Agent changes are recorded just before they are written, hence the
+/// few seconds of slack; anything later is the person's (or someone
+/// else's) hand, and the block is "existing" again.
+pub async fn agent_owned(
+    pool: &PgPool,
+    user_id: Uuid,
+    current: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<Uuid>, AppError> {
+    let owned: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT c.block_id
+         FROM assistant_task_changes c
+         JOIN assistant_tasks t ON t.id = c.task_id
+         JOIN blocks b ON b.id = c.block_id
+         WHERE t.user_id = $1 AND t.driver = 'agent' AND c.block_id = ANY($3) AND b.alive
+           AND EXISTS (SELECT 1 FROM assistant_tasks cur
+                       WHERE cur.id = $2 AND cur.user_id = $1 AND cur.driver = 'agent')
+         GROUP BY c.block_id, b.updated_at
+         HAVING bool_or(c.kind LIKE 'created_%')
+            AND b.updated_at <= max(c.created_at) + interval '10 seconds'",
+    )
+    .bind(user_id)
+    .bind(current)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(owned)
+}
+
 /// Who changed `block_id`'s title, body or values after `since`, other
 /// than `except` (page history authors), with a name to show.
 pub async fn edited_since_by_others(

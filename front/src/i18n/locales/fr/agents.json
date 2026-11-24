@@ -4,7 +4,8 @@
     "safety": "Ce que l'agent écrit devient une tâche, dans l'écran Tâches : créer passe seul, une série de fiches ou une modification attend votre réponse, et « Tout annuler » défait tout. Il ne peut rien supprimer. Ce qu'il lit part chez le fournisseur de cet agent.",
     "loadFailed": "Impossible de charger les jetons d'agent.",
     "createFailed": "Impossible de créer le jeton d'agent.",
-    "revokeFailed": "Impossible de révoquer le jeton d'agent."
+    "revokeFailed": "Impossible de révoquer le jeton d'agent.",
+    "connector": "Claude sur le téléphone, l'ordinateur et le web : dans claude.ai, Réglages › Connecteurs, ajoutez un connecteur personnalisé avec l'adresse MCP ci-dessous. Devotion vous demandera votre accord une fois ; l'accès se renouvelle seul et apparaît dans la liste."
   },
   "fields": {
     "server": {
@@ -39,6 +40,15 @@
     "empty": "Aucun agent connecté pour l'instant.",
     "used": "utilisé le {{date}}, expire le {{expires}}",
     "unused": "jamais utilisé, expire le {{expires}}",
-    "revokeLabel": "Révoquer {{name}}"
+    "revokeLabel": "Révoquer {{name}}",
+    "connector": "connecteur, utilisé le {{date}}, expire le {{expires}} sans usage"
+  },
+  "consent": {
+    "title": "Connecter un agent à Devotion",
+    "ask": "<strong>{{name}}</strong> demande à lire et écrire dans votre espace, avec vos droits.",
+    "revoke": "Vous pourrez retirer cet accès à tout moment dans Réglages › Agents.",
+    "allow": "Autoriser",
+    "deny": "Refuser",
+    "invalid": "Cette demande de connexion n'est pas valable. Relancez la connexion depuis l'agent."
   }
 }

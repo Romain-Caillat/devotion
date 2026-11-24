@@ -13,6 +13,7 @@ import { useIsMobile } from '@/hooks/use-is-mobile'
 import { EmptyState } from '@/features/editor/EmptyState'
 import { AppSignInRoute, LoginRoute, RecoverRoute, RequireAuth, SetupRoute } from '@/features/auth'
 import { JoinRoute } from '@/features/household/JoinRoute'
+import { OAuthAuthorizeRoute } from '@/features/agents/OAuthAuthorizeRoute'
 import { AUTH_REDIRECT_EVENT, useAuth } from '@/lib/auth'
 import {
   createDashboard,
@@ -1035,6 +1036,16 @@ function App() {
         {/* access/manage-household — an invitation link, opened on the
          *  invited person's own device; chromeless like /login. */}
         <Route path="/join" element={<JoinRoute />} />
+        {/* intelligence/connect-claude-everywhere — OAuth consent for an
+         *  MCP client (a claude.ai connector); chromeless like /login. */}
+        <Route
+          path="/oauth/authorize"
+          element={
+            <RequireAuth>
+              <OAuthAuthorizeRoute />
+            </RequireAuth>
+          }
+        />
         {/* Story 3.6 — sibling route bypasses <Layout> entirely so
          *  <Sidebar> / <SearchPalette> / Cmd+/+K key handlers never
          *  mount on the wall surface. Route specificity wins; the

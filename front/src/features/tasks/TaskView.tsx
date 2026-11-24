@@ -32,6 +32,9 @@ const KNOWN_TOOLS = new Set([
   'create_entries',
   'update_entries',
   'create_page',
+  'create_view',
+  'add_images',
+  'deposit',
 ])
 
 /**

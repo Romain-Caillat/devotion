@@ -75,6 +75,9 @@
     "create_entries": "Création de fiches",
     "update_entries": "Modification de fiches",
     "create_page": "Création d'une page",
+    "create_view": "Ajout de vues",
+    "add_images": "Ajout d'images",
+    "deposit": "Dépôt d'une réflexion",
     "other": "{{tool}}"
   },
   "stepStatus": {

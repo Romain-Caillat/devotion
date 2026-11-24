@@ -25,6 +25,7 @@ pub mod keys;
 pub mod linked_views;
 pub mod llm;
 pub mod mailboxes;
+pub mod oauth;
 pub mod passkeys;
 pub mod permissions;
 pub mod questions;

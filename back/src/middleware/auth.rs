@@ -14,7 +14,7 @@ use axum::Extension;
 use axum::extract::Request;
 use axum::http::header;
 use axum::middleware::Next;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 
 use crate::error::AppError;
 use crate::services::agent_token_service;
@@ -52,10 +52,23 @@ pub async fn caller_identity_middleware(
     };
     if req.uri().path() == MCP_PATH {
         let raw = agent_token.unwrap_or_default();
-        let (identity, agent) =
-            agent_token_service::identity_for_token(&state.pool, &state.hmac_key, &raw)
-                .await?
-                .ok_or_else(|| AppError::Unauthorized("INVALID_AGENT_TOKEN".into()))?;
+        let Some((identity, agent)) =
+            agent_token_service::identity_for_token(&state.pool, &state.hmac_key, &raw).await?
+        else {
+            // intelligence/connect-claude-everywhere — the 401 tells an
+            // MCP client where to start OAuth (RFC 9728): a connector
+            // that never had a token, or whose access token expired,
+            // finds the authorization server from here.
+            let mut res = AppError::Unauthorized("INVALID_AGENT_TOKEN".into()).into_response();
+            let challenge = format!(
+                "Bearer resource_metadata=\"{}\"",
+                crate::api::rest::oauth::resource_metadata_url(req.headers())
+            );
+            if let Ok(value) = header::HeaderValue::from_str(&challenge) {
+                res.headers_mut().insert(header::WWW_AUTHENTICATE, value);
+            }
+            return Ok(res);
+        };
         req.extensions_mut().insert(identity);
         req.extensions_mut().insert(agent);
         return Ok(next.run(req).await);
@@ -290,6 +303,17 @@ fn is_public(method: &axum::http::Method, path: &str) -> bool {
         ) => true,
         (&Method::POST, "/api/devices/pair" | "/api/devices/unpair") => true,
         (&Method::GET, "/api/health" | "/api/ready") => true,
+        // intelligence/connect-claude-everywhere — OAuth discovery,
+        // client registration and the token endpoint: the MCP client
+        // has no Devotion identity, the code + PKCE (or the refresh
+        // token) in the body is the grant.
+        (
+            &Method::GET,
+            "/.well-known/oauth-protected-resource"
+            | "/.well-known/oauth-protected-resource/api/mcp"
+            | "/.well-known/oauth-authorization-server",
+        ) => true,
+        (&Method::POST, "/api/oauth/register" | "/api/oauth/token") => true,
         (&Method::GET | &Method::POST, "/api/setup") => true,
         (&Method::POST, "/api/setup/options") => true,
         #[cfg(debug_assertions)]

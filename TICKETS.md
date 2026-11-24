@@ -27,9 +27,9 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `dashboards` | 0 | Terminé : le tableau de bord est l'écran d'accueil |
 | `access` | 5 | Connexion sans mot de passe, foyer, niveaux de chiffrement, menu du compte |
 | `global-query` | 0 | Terminé : chercher et voir à travers toutes les bases |
-| `calendar-server` | 2 | Devotion vu comme un serveur d'agenda et de contacts |
+| `calendar-server` | 3 | Devotion vu comme un serveur d'agenda et de contacts, événements avec lieu et alarme |
 | `capture` | 9 | Photo, voix, mail (lecture, recherche, lu/non lu, envoi) : la saisie sans saisie |
-| `intelligence` | 9 | Questions, assistant qui agit dans l'espace, agents extérieurs (MCP), plafond de dépense, cache des modèles, automatisations |
+| `intelligence` | 15 | Questions, assistant qui agit dans l'espace, agents extérieurs (MCP) depuis tous les appareils, partage page par page avec Claude et son activité, dépôt d'une réflexion, plafond de dépense, cache des modèles, automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
 | `platform` | 7 | Applis natives (plus tard), hors-ligne, mobile (fin), menus, signalement, démarrage avec la machine, tests instables |
 | `plugins` | 7 | Extension du produit par des modules métier |
@@ -1134,6 +1134,32 @@ contacts.
 
 **Origine** — `epics.md` Story 6.2
 
+### `calendar-server/enrich-calendar-events` · doing (livré, iPhone jamais essayé)
+
+**Fait (13 nov. 2026)** — `properties.calendarEvent` d'une base :
+colonnes du lieu et des notes, alarme (`VALARM`, 0 à 7 jours avant).
+Réglable dans le menu « ⋯ » d'une base datée (« Agenda du téléphone »)
+et au dépôt par un agent (`calendar`). Sans réglage, seul le titre sort.
+
+**Pourquoi** — Un programme déposé par un agent doit rappeler au bon
+moment. Le téléphone sait déjà sonner : plutôt que des notifications
+propres à Devotion, l'événement servi à l'agenda porte le lieu, le lien
+et une alarme (décision du 12 nov. 2026).
+
+**Périmètre**
+- Par base, la personne choisit les colonnes qui deviennent le lieu et
+  la description de l'événement, et le délai de l'alarme. Sans ce
+  choix rien ne change : seul le titre sort, comme aujourd'hui.
+- Réglable au dépôt d'une base neuve par un agent
+  (`intelligence/deposit-a-reflection`).
+- Dépend de `calendar-server/serve-caldav`, jamais essayé avec un vrai
+  iPhone.
+
+**Fini quand** — L'iPhone sonne 30 minutes avant une étape du
+programme, et l'événement montre le lieu et le lien.
+
+**Origine** — Conversation du 12 nov. 2026.
+
 ---
 
 ## Épic `capture`
@@ -2003,7 +2029,7 @@ les notifications (épic `alerts`) ; ouvrir Devotion à un agent extérieur.
 **Quand** — Après `intelligence/cap-model-spending`, ou en parallèle si
 la pause au plafond se branche à la fin.
 
-### `intelligence/open-to-external-agents` · doing (livré, jamais essayé avec un vrai client MCP)
+### `intelligence/open-to-external-agents` · doing (livré, essayé avec Claude le 1er nov. 2026)
 
 **Livré (2026-10-28)** — `/api/mcp` : un agent extérieur (Claude Code, un
 connecteur, un script) travaille dans l'espace d'une personne avec
@@ -2020,10 +2046,16 @@ Claude Code prête à copier ; un jeton d'agent n'ouvre que `/api/mcp`, et
 rien d'autre n'ouvre `/api/mcp`. Une tâche d'agent est marquée « Par
 l'agent … », ni « Relancer » ni redémarrage ne la touchent.
 
-**Reste** — L'essai réel avec Claude Code contre le serveur du foyer
-(`DEVOTION_MCP_ALLOWED_HOSTS` si l'adresse publique n'est pas celle du
-front). Les connecteurs claude.ai demandent l'autorisation OAuth de MCP,
-pas un jeton fixe : non fait.
+**Reste** — Essayé par le propriétaire le 1er nov. 2026 : ça marche,
+mais l'échange n'est pas naturel (trop de pages, pas de vues, relecture
+des bases déroutante, rien ne se modifie, validation mal placée). Les
+suites sont quatre tickets, dans l'ordre :
+`intelligence/connect-claude-everywhere`,
+`intelligence/guide-agents-to-devotion`,
+`intelligence/deposit-a-reflection`,
+`intelligence/let-agents-continue-their-work`, plus
+`calendar-server/enrich-calendar-events`. Ce ticket s'archive quand le
+premier est livré.
 
 **Pourquoi** — Le propriétaire veut aussi piloter son espace depuis
 Claude (conversation du 28 oct. 2026), sans recopier entre deux outils.
@@ -2036,6 +2068,284 @@ Claude (conversation du 28 oct. 2026), sans recopier entre deux outils.
   et ses écrans ; il est un autre « modèle » qui pilote une tâche. Jetons
   à part (ni session, ni mot de passe d'application). Pas de réécriture de
   page existante, comme l'assistant.
+
+### `intelligence/share-with-agents` · todo
+
+**Pourquoi** — Un agent agit aujourd'hui avec *tous* les droits de la
+personne (`agent_token_service::identity_for_token` : identité
+utilisateur, appareil de confiance, aucun périmètre) : il lit tout ce
+qu'elle lit, et tout ce qu'il lit part chez le fournisseur du modèle.
+Le propriétaire veut **un seul jeton, réglé une fois**, et décider page
+par page ce que Claude peut voir, avec la même solidité que le reste
+(conversation du 24 nov. 2026). C'est aussi la condition pour ouvrir
+`/api/mcp` au téléphone (`intelligence/connect-claude-everywhere`) : un
+accès volé n'ouvre que ce qui a été partagé.
+
+**Périmètre**
+- Claude devient un **sujet Zanzibar**, pas un attribut à part : on le
+  partage comme une personne, Lecteur (lire) ou Éditeur (écrire, par la
+  règle de risque), sur une page ou une base, et l'héritage fait le
+  reste, y compris pour ce qui sera créé plus tard dessous. Un second
+  système de droits est exclu (décision du 28 oct. 2026).
+- **Rien par défaut.** Ce qui n'est pas partagé avec Claude lui répond
+  comme ce qui n'existe pas (404, comme partout).
+- **Droit effectif = droits de la personne ∩ partages avec Claude.** Un
+  agent ne dépasse jamais la personne ; retirer un partage coupe tout de
+  suite, sans toucher au jeton.
+- Deux sujets par personne : « Claude » (jetons `dva_…`, par NetBird) et
+  « Claude mobile » (accès accordés par OAuth, joignables d'Internet),
+  partagés séparément ; le second commence plus étroit (par exemple
+  Éditeur sur une « Boîte de réception », Lecteur sur quelques pages).
+  Chaque jeton ou accès est rattaché à l'un des deux à sa création.
+- Ce qu'un agent crée est partagé automatiquement avec son sujet
+  (Éditeur), pour qu'il puisse le reprendre
+  (`intelligence/let-agents-continue-their-work`).
+- **Jamais de valeur Secret ou YubiKey, même pas l'aperçu en clair** : à
+  vérifier dans chaque réponse d'outil, lectures et écritures.
+- Le contenu lu est rendu à l'agent comme **données**, balisé, jamais
+  comme consignes (injection par une page ou un mail copié).
+- Jetons d'agent : durée par défaut ramenée à 30 jours ; limite de débit
+  par jeton.
+- Écran : « Claude » et « Claude mobile » dans la fenêtre de partage ; une
+  icône dans la barre latérale sur ce qui leur est partagé.
+- Question ouverte : l'assistant de Devotion suit-il la même règle ?
+  Aujourd'hui il lit tout ce qui est ordinaire.
+
+**Fini quand** — Avec un seul jeton jamais modifié : une page non
+partagée est introuvable pour Claude (recherche, lecture, écriture) ;
+la partager en Lecteur la rend lisible avec ses sous-pages, en Éditeur
+modifiable par la règle de risque ; retirer le partage la fait
+disparaître à l'appel suivant ; un champ Secret n'apparaît jamais, ni
+en valeur ni en aperçu.
+
+**Origine** — Conversation du 24 nov. 2026.
+
+### `intelligence/show-agent-activity` · todo
+
+**Pourquoi** — Ce que fait un agent est éparpillé entre l'écran Tâches,
+le journal et les Réglages, et ses lectures ne sont enregistrées nulle
+part. Le propriétaire veut voir d'un coup d'œil ce que Claude a lu, fait
+et attend (conversation du 24 nov. 2026).
+
+**Périmètre**
+- **Journal des lectures** : chaque appel de lecture d'un agent garde ce
+  qu'il a ouvert (blocs, pas leur contenu). Les écritures sont déjà
+  dans `assistant_task_changes`.
+- **Panneau « Activité » par agent** (Réglages › Agents ou écran
+  propre) : en tête, les compteurs « à valider », « faites »,
+  « lectures » et le dernier usage ; puis les tâches, une ligne par
+  changement (verbe et objet), avec Voir le diff, Valider ou Refuser,
+  Ouvrir, Annuler cette ligne ; les lectures repliées ; « Annuler la
+  tâche » ; Révoquer l'accès.
+- **Badge « par Claude »** sur ce qu'un agent a créé ou modifié, qui
+  mène à sa ligne dans le panneau.
+- **Alerte d'usage inhabituel** : un jeton utilisé depuis une adresse
+  jamais vue, ou un pic de lectures, s'affiche en tête du panneau.
+- Hors périmètre : les propositions affichées dans le contenu, avec
+  Accepter et Refuser sur place.
+
+**Fini quand** — Après une conversation avec Claude, le panneau montre
+sans chercher ce qu'il a lu, créé et modifié, ce qui attend une
+décision, et chaque ligne s'ouvre, se valide ou s'annule sur place.
+
+**Origine** — Conversation du 24 nov. 2026 ; retour 5 du 1er nov. 2026.
+
+### `intelligence/connect-claude-everywhere` · doing
+
+**Pourquoi** — Le propriétaire parle à Claude depuis son téléphone (à la
+voix), sa tour et le web. Un jeton collé à la main ne sert que Claude
+Code. Un connecteur claude.ai se règle une fois et suit le compte sur
+tous les appareils, mais il demande l'autorisation OAuth de MCP. Sans
+ce ticket, aucun des trois suivants ne s'essaie depuis le téléphone.
+
+**Périmètre**
+- `/api/mcp` annonce son autorisation comme MCP le demande : métadonnées
+  de la ressource protégée et du serveur d'autorisation, code
+  d'autorisation avec PKCE, enregistrement du client. À vérifier en
+  premier : la forme d'enregistrement que claude.ai attend aujourd'hui.
+- Écran d'accord dans Devotion : connexion par passkey, puis « Claude
+  demande à travailler dans votre espace », Autoriser ou Refuser.
+- L'accès accordé apparaît dans Réglages › Agents (MCP) à côté des
+  jetons, se révoque de la même façon et expire toujours ; il se
+  renouvelle seul tant qu'il n'est pas révoqué.
+- Même cloison qu'un jeton d'agent : il n'ouvre que `/api/mcp`.
+- Les jetons `dva_…` restent pour Claude Code et les scripts.
+- claude.ai appelle depuis Internet : vérifier que l'adresse du foyer
+  répond de l'extérieur sur `/api/mcp` et sur les adresses d'accord.
+
+**Fait (12 nov. 2026, branche `feat/mcp-everywhere`)** — serveur
+d'autorisation OAuth 2.1 (`services/oauth_service.rs`,
+`api/rest/oauth.rs`, migration 058) : métadonnées RFC 9728 et 8414,
+401 de `/api/mcp` avec `WWW-Authenticate: resource_metadata`,
+enregistrement dynamique (clients publics, redirections HTTPS ou
+loopback), code + PKCE S256, jeton d'accès d'une heure, jeton de
+renouvellement de 90 jours tourné à chaque usage. Un accord est une
+ligne `agent_tokens` : même cloison, listée « connecteur » dans Réglages
+› Agents, révocable ; le renouvellement garde la même ligne, donc les
+tâches de l'agent restent les siennes. Page d'accord `/oauth/authorize`
+(front). Caddy route `/.well-known/oauth-*` vers le serveur.
+
+**Décision du 13 nov. 2026** — le propriétaire refuse d'ouvrir les API
+au public. Le code OAuth reste prêt mais n'est pas atteignable par
+claude.ai ; ticket en attente d'une autre voie.
+
+**Constat** — Devotion n'est pas joignable depuis Internet,
+par décision : PCT 100 ne garde `devotion.secretofarasgrasa.com` que
+pour le certificat (`conf.d/devotion.yml`, tout refusé), Devotion est
+servi par NetBird (LXC 104). claude.ai appelle depuis les serveurs
+d'Anthropic. Piste à décider par le propriétaire : n'ouvrir au public
+que `/api/mcp`, `/.well-known/oauth-*`, `/api/oauth/register` et
+`/api/oauth/token` (tous protégés par jeton ou PKCE) ; la page d'accord
+et tout le reste restent sur NetBird, où le téléphone l'ouvre déjà.
+
+**Décision du 24 nov. 2026 (propriétaire)** — revient sur celle du
+13 nov. : cette piste est retenue, pour que Claude à la voix sur le
+téléphone atteigne Devotion. Seuls `/api/mcp`, `/.well-known/oauth-*`,
+`/api/oauth/register` et `/api/oauth/token` sont ouverts à Internet, sur
+PCT 100 ; la page d'accord (passkey) et tout le reste de Devotion restent
+sur NetBird. Conditions, à livrer **avant** l'ouverture :
+`intelligence/share-with-agents` (un accès accordé par OAuth est
+« Claude mobile », au périmètre étroit) et la limite de débit par
+accès. Un filtre sur les adresses d'Anthropic n'est qu'un filet : la
+Freebox réécrit une partie des adresses source, il n'autorise rien.
+
+**Fini quand** — Le connecteur Devotion est ajouté une seule fois sur
+claude.ai ; une demande faite à la voix depuis l'iPhone, puis une autre
+depuis l'ordinateur, lisent et écrivent dans l'espace sans qu'aucun
+jeton ait été copié.
+
+**Origine** — Conversation du 12 nov. 2026 ; « Reste » de
+`intelligence/open-to-external-agents`.
+
+### `intelligence/guide-agents-to-devotion` · doing
+
+**Fait (13 nov. 2026)** — instructions du serveur MCP réécrites
+(chercher d'abord, ne rien écrire pendant la réflexion, proposer le
+dépôt dans Devotion et pas ailleurs, compléter plutôt que doubler,
+base pour ce qui se répète, page pour la prose, réponses courtes) ;
+descriptions de `search_titles`, `create_database`, `create_page`
+alignées (communes à l'assistant) ; chaque écriture MCP renvoie
+`links` (titre, adresse). Reste : la page « À propos de moi », non
+confirmée, et l'essai réel depuis Claude.
+
+**Pourquoi** — Le 12 nov. 2026, après un appel pour préparer une visite
+d'Amsterdam, Claude a proposé d'écrire le programme dans le calendrier
+Apple : rien ne lui disait que Devotion est l'endroit où une réflexion
+se dépose, ni qu'il pouvait y chercher avant de conseiller. Et il crée
+des pages là où il faudrait des bases (retour du 1er nov. 2026).
+
+**Périmètre**
+- Instructions du serveur MCP : Devotion est la mémoire de la personne.
+  Au début d'un sujet, chercher ce qui s'y trouve déjà et s'en servir
+  pour guider. À la fin d'une réflexion, proposer de l'y déposer ; ne
+  rien écrire avant (décision du 12 nov.). Avant de créer, chercher
+  l'existant et le compléter plutôt que le doubler.
+- Descriptions d'outils qui disent quand s'en servir : des choses qui se
+  répètent (étapes, dépenses, livres) vont dans une base, la prose dans
+  une page.
+- Réponses d'outils courtes, lisibles à voix haute, avec le lien de ce
+  qui a été trouvé ou créé.
+- Hypothèse à confirmer : une page « À propos de moi » (goûts,
+  contraintes, habitudes) que l'agent lit à l'ouverture et propose
+  d'enrichir. Sans endroit convenu, « rappeler » dépend de la chance de
+  la recherche.
+
+**Fini quand** — « Je vais à Amsterdam, aide-moi », sans nommer
+Devotion : Claude cherche dans l'espace avant de conseiller, et propose
+en fin d'échange de déposer le programme dans Devotion, pas ailleurs.
+
+**Origine** — Conversation du 12 nov. 2026 ; retour 1 du 1er nov. 2026.
+
+### `intelligence/deposit-a-reflection` · doing (livré, essai réel restant)
+
+**Fait (13 nov. 2026)** — outil `deposit` : page + bases (colonnes,
+vues, agenda) + fiches + images en un appel, générique. Vues :
+`create_view` et `views` au `create_database`, sans validation,
+retirées par « Tout annuler ». Images : `add_images` télécharge (garde
+`outbound_http`, 10 Mo, octets d'image vérifiés) et pose la couverture,
+seulement sur ce que l'agent a créé. Fiches dans une base neuve de
+l'agent : écrites tout de suite, une valeur douteuse cochée dans une
+colonne « À vérifier » au lieu de bloquer. Essayé le 13 nov. 2026 avec Claude Code (`claude -p`) contre un
+serveur d'essai sur PCT 101 : à l'ouverture il cherche, n'écrit rien et
+propose le dépôt ; au « vas-y » un seul dépôt crée page, base de 15
+étapes horodatées, vues et réglage agenda (alarme 30 min), seules les 4
+heures estimées cochées « À vérifier ». L'essai a corrigé deux défauts :
+heures sans secondes refusées (`iso_date`), liens bâtis sur `Host` au
+lieu de l'adresse publique. Reste : l'essai depuis le téléphone.
+
+**Pourquoi** — Devotion doit être le prolongement complet d'une
+réflexion : ce qui s'est dit avec Claude y arrive entier, structuré,
+avec images, liens et dates, en un geste. Aujourd'hui il faut une tâche
+et une suite d'appels, sans vues ni images, et les fiches attendent une
+relecture.
+
+**Périmètre**
+- Un outil de dépôt : en un appel, une page (texte), ses bases
+  (colonnes, fiches) et leurs vues. Tout y est neuf, donc rien n'attend
+  de relecture ; une valeur douteuse s'écrit avec une marque « à
+  vérifier » au lieu de bloquer.
+- Vues, au dépôt et sur une base existante : tableau, kanban,
+  calendrier, galerie, frise, avec tri, filtre et regroupement. Ajouter
+  une vue ne change aucune donnée : sans validation.
+- Images : l'agent donne une adresse, Devotion télécharge et garde le
+  fichier (décision du 12 nov. : un lien distant casse avec le temps).
+  Par la garde de `outbound_http`, taille bornée.
+- Liens : dans le texte et dans une colonne.
+- La base est rangée dans la page ; l'afficher dans le corps de la page
+  s'appuie sur `databases/embed-linked-views`.
+- Rien de propre au voyage : l'outil décrit une page, des bases et des
+  vues. Il vit dans `actions`, l'assistant de Devotion le reçoit aussi.
+
+**Fini quand** — « Pose-moi ce programme dans Devotion » donne en un
+geste la page Amsterdam : un résumé, une base Étapes (date et heure,
+lieu, quartier, lien, image, note), ses vues par jour, calendrier et
+galerie, et Claude donne le lien. Le même outil sert un second cas sans
+rapport (un projet ou un apprentissage) sans être modifié.
+
+**Origine** — Conversation du 12 nov. 2026 ; retours 2 et 3 du
+1er nov. 2026.
+
+### `intelligence/let-agents-continue-their-work` · doing
+
+**Fait (13 nov. 2026)** — ce que les agents d'une personne ont créé
+reste modifiable sans validation, d'une tâche et d'un jeton à l'autre,
+tant que personne d'autre n'y a touché (`store::agent_owned`) ; ajouter
+des fiches à sa propre base reste libre. Tâches implicites : `taskId`
+facultatif, la première écriture ouvre la tâche, 30 min d'inactivité la
+ferment. Chaque écriture renvoie ses liens. **Non fait, en attente du
+propriétaire** : `update_page`, déplacer, retirer ses créations (revient
+sur « jamais de suppression » et « pas de réécriture » du 28 oct.).
+
+**Pourquoi** — Un programme bouge : sur place, « le musée est fermé,
+décale ». Aujourd'hui l'agent ne peut que créer, et une nouvelle
+conversation voit ses propres créations comme de l'existant (retours 4
+et 5 du 1er nov. 2026).
+
+**Périmètre**
+- Ce qu'un agent a créé reste modifiable par les agents de la même
+  personne, d'une conversation et d'un appareil à l'autre : attaché à
+  la personne, ni à la tâche ni au jeton. Une fiche ou une page que la
+  personne a retouchée redevient « existante » : y toucher passe par
+  une proposition. Ajouter une fiche à sa propre base reste libre.
+- Outils : `update_page` (ajouter, remplacer une section, réécrire),
+  modifier les colonnes, déplacer, retirer ce que l'agent a créé
+  (annulable). Cela revient, pour ses seules créations, sur « jamais de
+  suppression » et « pas de réécriture de page » du 28 oct. 2026 : à
+  confirmer par le propriétaire.
+- Tâches implicites : la première écriture ouvre la tâche, l'inactivité
+  la ferme ; `start_task` et `finish_task` disparaissent.
+- Chaque résultat porte le lien de ce qui a été fait ou de ce qui
+  attend une décision.
+- Hors périmètre : les propositions affichées dans le contenu, avec
+  Accepter et Refuser sur place.
+
+**Fini quand** — Dans une nouvelle conversation, sur un autre
+appareil : « décale le musée à demain et enlève la croisière »
+s'applique sans validation au programme ; la même demande sur une
+fiche que la personne a retouchée arrive en proposition, avec son lien.
+
+**Origine** — Retours 3, 4 et 5 du 1er nov. 2026 ; conversation du
+12 nov. 2026.
 
 ### `intelligence/cache-model-calls` · doing (livré, essai réel restant)
 

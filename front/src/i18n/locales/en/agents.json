@@ -4,7 +4,8 @@
     "safety": "What the agent writes becomes a task, on the Tasks screen: creating runs on its own, a batch of entries or a change waits for your answer, and \"Undo everything\" undoes it all. It cannot delete anything. What it reads goes to that agent's provider.",
     "loadFailed": "Could not load the agent tokens.",
     "createFailed": "Could not create the agent token.",
-    "revokeFailed": "Could not revoke the agent token."
+    "revokeFailed": "Could not revoke the agent token.",
+    "connector": "Claude on the phone, the computer and the web: in claude.ai, Settings › Connectors, add a custom connector with the MCP address below. Devotion asks for your consent once; access renews on its own and shows in the list."
   },
   "fields": {
     "server": {
@@ -39,6 +40,15 @@
     "empty": "No agent connected yet.",
     "used": "used on {{date}}, expires on {{expires}}",
     "unused": "never used, expires on {{expires}}",
-    "revokeLabel": "Revoke {{name}}"
+    "revokeLabel": "Revoke {{name}}",
+    "connector": "connector, used {{date}}, expires {{expires}} if unused"
+  },
+  "consent": {
+    "title": "Connect an agent to Devotion",
+    "ask": "<strong>{{name}}</strong> asks to read and write in your space, with your rights.",
+    "revoke": "You can remove this access at any time in Settings › Agents.",
+    "allow": "Allow",
+    "deny": "Deny",
+    "invalid": "This connection request is not valid. Start the connection again from the agent."
   }
 }

@@ -31,6 +31,7 @@ describe('AgentsPanel', () => {
       expiresAt: '2027-01-26T10:00:00Z',
       createdAt: '2026-10-28T10:00:00Z',
       lastUsedAt: null,
+      connector: false,
       token: 'dva_secret',
     })
     render(<AgentsPanel />)
@@ -57,6 +58,7 @@ describe('AgentsPanel', () => {
         expiresAt: '2027-01-26T10:00:00Z',
         createdAt: '2026-10-01T10:00:00Z',
         lastUsedAt: null,
+      connector: false,
       },
     ])
     vi.mocked(revokeAgentToken).mockResolvedValue(undefined)

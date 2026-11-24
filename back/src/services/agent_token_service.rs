@@ -38,6 +38,9 @@ pub struct AgentToken {
     pub expires_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
     pub last_used_at: Option<DateTime<Utc>>,
+    /// Granted by OAuth consent (a claude.ai connector), renewed on its
+    /// own; `expiresAt` is then when it dies if left unused.
+    pub connector: bool,
 }
 
 impl From<db::agent_tokens::AgentTokenRow> for AgentToken {
@@ -48,6 +51,7 @@ impl From<db::agent_tokens::AgentTokenRow> for AgentToken {
             expires_at: r.expires_at,
             created_at: r.created_at,
             last_used_at: r.last_used_at,
+            connector: r.connector,
         }
     }
 }

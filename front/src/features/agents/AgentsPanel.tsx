@@ -141,6 +141,7 @@ export function AgentsPanel() {
       <p className="text-sm text-muted-foreground">{t('panel.intro')}</p>
       <p className="text-xs text-muted-foreground">{t('panel.safety')}</p>
 
+      <p className="text-xs text-muted-foreground">{t('panel.connector')}</p>
       <CopyField texts={field('server')} value={mcpServerUrl()} />
 
       {created && (
@@ -185,7 +186,12 @@ export function AgentsPanel() {
               <li key={p.id} className="flex items-center gap-2 text-xs">
                 <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
                 <span className="text-muted-foreground">
-                  {p.lastUsedAt
+                  {p.connector
+                    ? t('list.connector', {
+                        date: formatDate(p.lastUsedAt ?? p.createdAt),
+                        expires: formatDate(p.expiresAt),
+                      })
+                    : p.lastUsedAt
                     ? t('list.used', { date: formatDate(p.lastUsedAt), expires: formatDate(p.expiresAt) })
                     : t('list.unused', { expires: formatDate(p.expiresAt) })}
                 </span>

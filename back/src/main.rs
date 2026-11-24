@@ -865,6 +865,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .get(api::rest::agent_tokens::list)
                 .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
         )
+        // intelligence/connect-claude-everywhere — OAuth for MCP clients.
+        .route(
+            "/.well-known/oauth-protected-resource",
+            get(api::rest::oauth::protected_resource),
+        )
+        .route(
+            "/.well-known/oauth-protected-resource/api/mcp",
+            get(api::rest::oauth::protected_resource),
+        )
+        .route(
+            "/.well-known/oauth-authorization-server",
+            get(api::rest::oauth::authorization_server),
+        )
+        .route(
+            "/api/oauth/register",
+            post(api::rest::oauth::register).layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/oauth/token",
+            post(api::rest::oauth::token).layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route("/api/oauth/client", get(api::rest::oauth::client))
+        .route("/api/oauth/approve", post(api::rest::oauth::approve))
         .route(
             "/api/agent-tokens/{id}",
             axum::routing::delete(api::rest::agent_tokens::revoke),
@@ -987,7 +1010,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // intelligence/open-to-external-agents — the MCP endpoint. Merged
         // inside the caller-identity layer below, which accepts an agent
         // token on this path and nothing else.
-        .merge(api::mcp::router(pool, config.resolve_mcp_allowed_hosts()))
+        .merge(api::mcp::router(
+            pool,
+            config.resolve_mcp_allowed_hosts(),
+            config.frontend_origin.clone(),
+        ))
         .layer(axum::Extension(schema))
         // Story 4.1 — `CallerIdentity` extraction layer. LOOSE by
         // default (no Authorization header → request proceeds without

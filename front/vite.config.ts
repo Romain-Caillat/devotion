@@ -72,6 +72,8 @@ export default defineConfig({
       '/dav': { target: 'http://localhost:3333', changeOrigin: true },
       '/.well-known/caldav': { target: 'http://localhost:3333', changeOrigin: true },
       '/.well-known/carddav': { target: 'http://localhost:3333', changeOrigin: true },
+      '/.well-known/oauth-protected-resource': { target: 'http://localhost:3333' },
+      '/.well-known/oauth-authorization-server': { target: 'http://localhost:3333' },
     },
   },
 })

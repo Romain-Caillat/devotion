@@ -73,6 +73,9 @@
     "create_entries": "Entries created",
     "update_entries": "Entries changed",
     "create_page": "Page created",
+    "create_view": "Views added",
+    "add_images": "Images added",
+    "deposit": "Reflection deposited",
     "other": "{{tool}}"
   },
   "stepStatus": {

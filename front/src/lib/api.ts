@@ -2938,6 +2938,10 @@ export interface AgentToken {
   expiresAt: string
   createdAt: string
   lastUsedAt: string | null
+  /** intelligence/connect-claude-everywhere — granted by OAuth consent
+   *  (a claude.ai connector), renewed on its own; `expiresAt` is when it
+   *  dies if left unused. */
+  connector: boolean
 }
 
 /** Returned once at creation: `token` cannot be read again. */
@@ -2955,6 +2959,27 @@ export function createAgentToken(name: string): Promise<CreatedAgentToken> {
 
 export function revokeAgentToken(id: string): Promise<void> {
   return request<void>(`/agent-tokens/${id}`, { method: 'DELETE' })
+}
+
+/** intelligence/connect-claude-everywhere — who asks for access, if the
+ *  redirect address is one the client registered. */
+export function getOAuthClient(clientId: string, redirectUri: string): Promise<{ name: string }> {
+  const q = new URLSearchParams({ clientId, redirectUri })
+  return request<{ name: string }>(`/oauth/client?${q}`)
+}
+
+export interface OAuthApproval {
+  clientId: string
+  redirectUri: string
+  codeChallenge: string
+  codeChallengeMethod?: string
+  state?: string
+  resource?: string
+}
+
+/** The person approved: where to send the browser, code included. */
+export function approveOAuth(body: OAuthApproval): Promise<{ redirectTo: string }> {
+  return request<{ redirectTo: string }>('/oauth/approve', { method: 'POST', body: { ...body } })
 }
 
 // =====================================================================

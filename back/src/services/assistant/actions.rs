@@ -3,7 +3,11 @@
 //!
 //! - **Creating runs alone**: a database and its columns, a page with
 //!   text, a single sure entry.
-//! - **A batch of entries waits for a review** (`Pending::Review`): every
+//! - **In a database the task created itself**, entries are written at
+//!   once (intelligence/deposit-a-reflection): nothing of the person's is
+//!   there yet. A doubtful value is ticked in a "to check" column instead
+//!   of blocking.
+//! - **Elsewhere, a batch of entries waits for a review** (`Pending::Review`): every
 //!   row in a table, doubtful values and ambiguous dates flagged; the
 //!   person corrects, then creates. A date the model was not sure of is
 //!   never stored as a guess: it stays empty until the person types it.
@@ -39,7 +43,8 @@ use crate::services::import_markdown::{self, Links, Target};
 use crate::services::llm::redact;
 use crate::services::llm::types::{ToolCall, ToolSpec};
 use crate::services::permission_service::{self, Relation};
-use crate::services::{block_service, collection_service, linked_view_service};
+use crate::services::{block_service, collection_service, linked_view_service, view_service};
+use devotion_shared::models::view::{Filter, Sort, ViewConfig, ViewType};
 
 pub const MAX_COLUMNS: usize = 30;
 pub const MAX_OPTIONS: usize = 50;
@@ -55,16 +60,49 @@ pub const ADD_COLUMNS: &str = "add_columns";
 pub const CREATE_ENTRIES: &str = "create_entries";
 pub const UPDATE_ENTRIES: &str = "update_entries";
 pub const CREATE_PAGE: &str = "create_page";
+pub const CREATE_VIEW: &str = "create_view";
+pub const ADD_IMAGES: &str = "add_images";
+pub const DEPOSIT: &str = "deposit";
+pub const MAX_DEPOSIT_DATABASES: usize = 5;
+pub const MAX_IMAGES: usize = 20;
+/// Largest image kept from the web.
+const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
+pub const MAX_VIEWS_AT_ONCE: usize = 6;
 
 pub fn is_write_tool(name: &str) -> bool {
     matches!(
         name,
-        SHARE_PLAN | CREATE_DATABASE | ADD_COLUMNS | CREATE_ENTRIES | UPDATE_ENTRIES | CREATE_PAGE
+        SHARE_PLAN
+            | CREATE_DATABASE
+            | ADD_COLUMNS
+            | CREATE_ENTRIES
+            | UPDATE_ENTRIES
+            | CREATE_PAGE
+            | CREATE_VIEW
+            | ADD_IMAGES
+            | DEPOSIT
     )
 }
 
 /// The column types the assistant may create.
 const TYPES: &str = "text, number, date, boolean, select, multi-select";
+
+/// intelligence/deposit-a-reflection — one view of a database, as the
+/// agent describes it.
+fn view_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "type": { "type": "string", "enum": ["table", "kanban", "calendar", "gallery", "timeline"] },
+            "name": { "type": "string" },
+            "groupBy": { "type": "string", "description": "kanban: the select column of the board; calendar and timeline: the date column; table: group rows by this column" },
+            "sorts": { "type": "array", "items": { "type": "object", "properties": { "property": { "type": "string" }, "direction": { "type": "string", "enum": ["asc", "desc"] } }, "required": ["property", "direction"] } },
+            "filters": { "type": "array", "items": { "type": "object" }, "description": "[{property, operator, value}], same operators as read_entries" }
+        },
+        "required": ["type"],
+        "additionalProperties": false
+    })
+}
 
 fn column_schema() -> Value {
     json!({
@@ -94,14 +132,16 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: CREATE_DATABASE.into(),
             description: format!(
-                "Create a new database with its columns (types: {TYPES}). Every entry has a title, which is not a column. parentPageId: put it inside that page (optional)."
+                "Create a new database with its columns (types: {TYPES}). Use it for things that repeat with the same fields (steps, expenses, books, appointments), one entry each. Check first that no database already holds them. Every entry has a title, which is not a column. parentPageId: put it inside that page (optional)."
             ),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "title": { "type": "string" },
                     "parentPageId": { "type": "string" },
-                    "columns": { "type": "array", "items": column_schema() }
+                    "columns": { "type": "array", "items": column_schema() },
+                    "views": { "type": "array", "items": view_schema(), "description": "ways to show it besides the default table: calendar by date, gallery, kanban by status…" },
+                    "calendar": { "type": "object", "description": "what each entry's event carries in the person's phone calendar (the database is served as a calendar by its date column): location and description name columns, alarmMinutes is how long before the start the phone alerts", "properties": { "location": { "type": "string" }, "description": { "type": "string" }, "alarmMinutes": { "type": "integer", "minimum": 0, "maximum": 10080 } }, "additionalProperties": false }
                 },
                 "required": ["title", "columns"],
                 "additionalProperties": false
@@ -123,7 +163,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: CREATE_ENTRIES.into(),
             description: format!(
-                "Create entries in a database (at most {MAX_ROWS}). values: column name → value (date: YYYY-MM-DD only when day, month AND year are certain; otherwise the text exactly as written, and the column listed in uncertain). uncertain: columns whose value you are not sure of. Several rows, or any uncertain value, are shown to the person to check before anything is created."
+                "Create entries in a database (at most {MAX_ROWS}). values: column name → value (date: YYYY-MM-DD only when day, month AND year are certain; with a time, add the place's UTC offset: 2026-12-03T08:25+01:00 — a time without offset is not a date; otherwise the text exactly as written, and the column listed in uncertain). uncertain: columns whose value you are not sure of. In a database this task created, everything is written at once and an entry with an uncertain value is ticked in a \"to check\" column. Elsewhere, several rows or any uncertain value are shown to the person to check before anything is created."
             ),
             parameters: json!({
                 "type": "object",
@@ -150,7 +190,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: UPDATE_ENTRIES.into(),
             description: format!(
-                "Change the title or values of existing entries (at most {MAX_UPDATES}). values: column name → new value (null empties it). The person approves before anything changes, except on entries this task created."
+                "Change the title or values of existing entries (at most {MAX_UPDATES}). values: column name → new value (null empties it). The person approves before anything changes, except on entries this task created, or that the person's agents created and the person has not changed since."
             ),
             parameters: json!({
                 "type": "object",
@@ -174,8 +214,81 @@ pub fn specs() -> Vec<ToolSpec> {
             }),
         },
         ToolSpec {
+            name: CREATE_VIEW.into(),
+            description: format!(
+                "Add ways to show a database (at most {MAX_VIEWS_AT_ONCE} at once): table, kanban (groupBy: a select column), calendar or timeline (groupBy: a date column), gallery (cards with each entry's cover image). sorts and filters as in read_entries. A view changes no data, so it runs at once, on any database the person can edit."
+            ),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "databaseId": { "type": "string" },
+                    "views": { "type": "array", "items": view_schema() }
+                },
+                "required": ["databaseId", "views"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: DEPOSIT.into(),
+            description: format!(
+                "Put a finished reflection in Devotion in one call: a page (title, Markdown text, optional image url) holding its databases (at most {MAX_DEPOSIT_DATABASES}), each with columns, views and entries (an entry may carry an image url). Everything is new, so it is written at once; an uncertain value is ticked \"to check\". Use it at the end of a conversation, once the person agreed, after checking nothing on the subject exists. Returns the page's link."
+            ),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string" },
+                    "markdown": { "type": "string" },
+                    "image": { "type": "string" },
+                    "parentPageId": { "type": "string" },
+                    "databases": { "type": "array", "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": { "type": "string" },
+                            "columns": { "type": "array", "items": column_schema() },
+                            "views": { "type": "array", "items": view_schema() },
+                            "calendar": { "type": "object", "description": "what each entry's event carries in the person's phone calendar (the database is served as a calendar by its date column): location and description name columns, alarmMinutes is how long before the start the phone alerts", "properties": { "location": { "type": "string" }, "description": { "type": "string" }, "alarmMinutes": { "type": "integer", "minimum": 0, "maximum": 10080 } }, "additionalProperties": false },
+                            "entries": { "type": "array", "items": {
+                                "type": "object",
+                                "properties": {
+                                    "title": { "type": "string" },
+                                    "values": { "type": "object" },
+                                    "uncertain": { "type": "array", "items": { "type": "string" } },
+                                    "image": { "type": "string" }
+                                },
+                                "required": ["values"],
+                                "additionalProperties": false
+                            } }
+                        },
+                        "required": ["title", "columns"],
+                        "additionalProperties": false
+                    } }
+                },
+                "required": ["title", "markdown"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: ADD_IMAGES.into(),
+            description: format!(
+                "Give pages or entries this task created an image (at most {MAX_IMAGES}): url is an image on the web; Devotion downloads and keeps it, so it never breaks later. It becomes the cover, shown at the top of the page and on gallery cards. Each image reports done or its error."
+            ),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "images": { "type": "array", "items": {
+                        "type": "object",
+                        "properties": { "blockId": { "type": "string" }, "url": { "type": "string" } },
+                        "required": ["blockId", "url"],
+                        "additionalProperties": false
+                    } }
+                },
+                "required": ["images"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
             name: CREATE_PAGE.into(),
-            description: "Create a new page with a title and a text written in Markdown. parentPageId: put it inside that page (optional).".into(),
+            description: "Create a new page with a title and a text written in Markdown, for prose: a summary, notes, a decision. A list of similar items belongs in a database instead. Check first that no page on the subject exists. parentPageId: put it inside that page (optional).".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -457,6 +570,10 @@ struct CreateDatabaseArgs {
     parent_page_id: Option<String>,
     #[serde(default)]
     columns: Vec<ColumnArg>,
+    #[serde(default)]
+    views: Vec<ViewArg>,
+    #[serde(default)]
+    calendar: Option<Value>,
 }
 
 async fn create_database(ctx: &Ctx<'_>, call: &ToolCall) -> Result<Outcome, AppError> {
@@ -517,10 +634,44 @@ async fn create_database(ctx: &Ctx<'_>, call: &ToolCall) -> Result<Outcome, AppE
     journal(ctx, CREATE_DATABASE, Some(row.id), &[row.id]).await;
     let schema =
         collection_service::parse_schema(&blocks::get_block(ctx.pool, row.id).await?.properties)?;
+    let views = add_views(ctx, &call.id, row.id, &schema, a.views).await?;
+    // calendar-server/enrich-calendar-events — place, notes and alarm of
+    // its events, on columns it has.
+    if let Some(mut cal) = a.calendar {
+        if let Value::Object(obj) = &mut cal {
+            for key in ["location", "description"] {
+                if let Some(Value::String(name)) = obj.get(key).cloned() {
+                    match schema
+                        .iter()
+                        .find(|p| p.name.eq_ignore_ascii_case(name.trim()))
+                    {
+                        Some(p) => {
+                            obj.insert(key.into(), json!(p.name));
+                        }
+                        None => {
+                            obj.remove(key);
+                        }
+                    }
+                }
+            }
+        }
+        if crate::services::caldav_service::EventDetails::from_json(&cal).is_some() {
+            block_service::update_block_properties(
+                ctx.pool,
+                row.id,
+                json!({ "calendarEvent": cal }),
+                ctx.user_id,
+            )
+            .await?;
+        }
+    }
     Ok(Outcome::Done {
-        result: result(
-            json!({ "databaseId": row.id, "title": title, "columns": describe_columns(&schema) }),
-        ),
+        result: result(json!({
+            "databaseId": row.id,
+            "title": title,
+            "columns": describe_columns(&schema),
+            "views": views,
+        })),
         links: vec![link(row.id, &title, "database", None, "created")],
     })
 }
@@ -608,6 +759,511 @@ async fn add_columns(ctx: &Ctx<'_>, call: &ToolCall, approved: bool) -> Result<O
     })
 }
 
+// ----------------------------------------------------------------- views
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ViewArg {
+    #[serde(rename = "type")]
+    view_type: ViewType,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    group_by: Option<String>,
+    #[serde(default)]
+    sorts: Vec<Sort>,
+    #[serde(default)]
+    filters: Vec<Filter>,
+}
+
+/// intelligence/deposit-a-reflection — add views to a database. A view
+/// changes no data: no review, no approval. Each is recorded so "Undo
+/// everything" removes it; a replayed call finds its record and adds
+/// nothing twice. Column names are matched without regard to case.
+async fn add_views(
+    ctx: &Ctx<'_>,
+    call_id: &str,
+    database_id: Uuid,
+    schema: &[Property],
+    views: Vec<ViewArg>,
+) -> Result<Vec<Value>, AppError> {
+    if views.len() > MAX_VIEWS_AT_ONCE {
+        return Err(AppError::ValidationError(format!(
+            "at most {MAX_VIEWS_AT_ONCE} views at once"
+        )));
+    }
+    let canonical = |name: &str| {
+        schema
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(name.trim()))
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| name.trim().to_string())
+    };
+    let mut made = Vec::new();
+    for (i, v) in views.into_iter().enumerate() {
+        let op = format!("{call_id}/view{i}");
+        if already_recorded(ctx, &op).await? {
+            continue;
+        }
+        let config = ViewConfig {
+            view_type: v.view_type,
+            filters: v
+                .filters
+                .into_iter()
+                .map(|mut f| {
+                    f.property = canonical(&f.property);
+                    f
+                })
+                .collect(),
+            sorts: v
+                .sorts
+                .into_iter()
+                .map(|mut s| {
+                    s.property = canonical(&s.property);
+                    s
+                })
+                .collect(),
+            group_by: v.group_by.as_deref().map(canonical),
+        };
+        // Validate before creating anything, so a bad view leaves no
+        // empty one behind.
+        view_service::config_partial(schema, &config, &view_service::Hidden::default())?;
+        let name = v.name.as_deref().map(str::trim).filter(|n| !n.is_empty());
+        let view =
+            view_service::create_view(ctx.pool, &ctx.viewer.graph, database_id, v.view_type, name)
+                .await?;
+        store::record_change(
+            ctx.pool,
+            ctx.task_id,
+            &op,
+            view.id,
+            "created_view",
+            None,
+            Some(&json!({ "databaseId": database_id })),
+        )
+        .await?;
+        let view = view_service::update_view_config(
+            ctx.pool,
+            view.id,
+            config,
+            view_service::Hidden::default(),
+        )
+        .await?;
+        made.push(json!({
+            "viewId": view.id,
+            "name": view.properties.get("name").cloned().unwrap_or(Value::Null),
+            "type": view.properties.get("viewType").cloned().unwrap_or(Value::Null),
+        }));
+    }
+    Ok(made)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CreateViewArgs {
+    database_id: String,
+    views: Vec<ViewArg>,
+}
+
+async fn create_view(ctx: &Ctx<'_>, call: &ToolCall) -> Result<Outcome, AppError> {
+    let a: CreateViewArgs = match serde_json::from_value(call.arguments.clone()) {
+        Ok(a) => a,
+        Err(e) => return Ok(invalid(e)),
+    };
+    let Ok(database_id) = Uuid::parse_str(a.database_id.trim()) else {
+        return Ok(not_found());
+    };
+    let Ok(row) = blocks::get_block(ctx.pool, database_id).await else {
+        return Ok(not_found());
+    };
+    if row.block_type != BlockType::Collection || !can_write(ctx, database_id).await {
+        return Ok(not_found());
+    }
+    if a.views.is_empty() {
+        return Ok(invalid("views: at least one"));
+    }
+    let schema = collection_service::parse_schema(&row.properties)?;
+    let views = match add_views(ctx, &call.id, database_id, &schema, a.views).await {
+        Ok(v) => v,
+        Err(AppError::ValidationError(e)) => return Ok(invalid(e)),
+        Err(e) => match e.as_refusal() {
+            Some(r) => return Ok(invalid(r.message.clone())),
+            None => return Err(e),
+        },
+    };
+    journal(ctx, CREATE_VIEW, Some(database_id), &[database_id]).await;
+    let title = title_of(&row);
+    Ok(Outcome::Done {
+        result: result(json!({ "databaseId": database_id, "views": views })),
+        links: vec![link(database_id, &title, "database", None, "modified")],
+    })
+}
+
+// ---------------------------------------------------------------- images
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ImageArg {
+    block_id: String,
+    url: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AddImagesArgs {
+    images: Vec<ImageArg>,
+}
+
+/// Download one image under the outbound guard (public addresses only,
+/// bounded size and time) and keep it as a Devotion file. Never returns
+/// the address in an error.
+async fn download_image(pool: &PgPool, raw: &str) -> Result<Uuid, String> {
+    use crate::services::outbound_http::{FetchLimits, fetch_public};
+    let url = url::Url::parse(raw.trim()).map_err(|_| "not a web address".to_string())?;
+    let limits = FetchLimits {
+        allow_private: false,
+        max_bytes: MAX_IMAGE_BYTES,
+        timeout: std::time::Duration::from_secs(20),
+        max_redirects: 3,
+        user_agent: "Devotion",
+    };
+    let bytes = fetch_public(&url, &limits)
+        .await
+        .map_err(|e| e.to_string())?;
+    let kind = infer::get(&bytes)
+        .filter(|k| k.mime_type().starts_with("image/"))
+        .ok_or_else(|| "not an image".to_string())?;
+    let file = crate::services::file_service::store_file(
+        pool,
+        &format!("image.{}", kind.extension()),
+        kind.mime_type(),
+        &bytes,
+    )
+    .await
+    .map_err(|_| "could not be kept".to_string())?;
+    Ok(file.id)
+}
+
+/// intelligence/deposit-a-reflection — images on what this task created
+/// (an image on someone's existing page is a change: not here). Each is
+/// recorded before it is written, so a replay never downloads twice.
+async fn add_images(ctx: &Ctx<'_>, call: &ToolCall) -> Result<Outcome, AppError> {
+    let a: AddImagesArgs = match serde_json::from_value(call.arguments.clone()) {
+        Ok(a) => a,
+        Err(e) => return Ok(invalid(e)),
+    };
+    if a.images.is_empty() || a.images.len() > MAX_IMAGES {
+        return Ok(invalid(format!("between 1 and {MAX_IMAGES} images")));
+    }
+    let changes = store::changes(ctx.pool, ctx.task_id).await?;
+    let asked: Vec<Uuid> = a
+        .images
+        .iter()
+        .filter_map(|i| Uuid::parse_str(i.block_id.trim()).ok())
+        .collect();
+    let owned: HashSet<Uuid> = store::agent_owned(ctx.pool, ctx.user_id, ctx.task_id, &asked)
+        .await?
+        .into_iter()
+        .collect();
+    let mut report = Vec::new();
+    let mut links = Vec::new();
+    for (i, img) in a.images.into_iter().enumerate() {
+        let id = Uuid::parse_str(img.block_id.trim()).ok();
+        let own = id.filter(|id| {
+            owned.contains(id)
+                || changes.iter().any(|c| {
+                    c.block_id == *id && matches!(c.kind.as_str(), "created_entry" | "created_page")
+                })
+        });
+        let Some(id) = own else {
+            report.push(json!({ "blockId": img.block_id, "error": "not_created_by_this_task" }));
+            continue;
+        };
+        let op = format!("{}/image{i}", call.id);
+        if already_recorded(ctx, &op).await? {
+            report.push(json!({ "blockId": id, "status": "done" }));
+            continue;
+        }
+        let Ok(row) = blocks::get_block(ctx.pool, id).await else {
+            report.push(json!({ "blockId": id, "error": "not_found" }));
+            continue;
+        };
+        match download_image(ctx.pool, &img.url).await {
+            Ok(file) => {
+                let cover = format!("/api/files/{file}");
+                store::record_change(
+                    ctx.pool,
+                    ctx.task_id,
+                    &op,
+                    id,
+                    "set_cover",
+                    row.properties.get("cover"),
+                    Some(&json!(cover)),
+                )
+                .await?;
+                block_service::update_block_properties(
+                    ctx.pool,
+                    id,
+                    json!({ "cover": cover }),
+                    ctx.user_id,
+                )
+                .await?;
+                let in_database = match row.parent_id {
+                    Some(p) => blocks::get_block(ctx.pool, p)
+                        .await
+                        .is_ok_and(|b| b.block_type == BlockType::Collection),
+                    None => false,
+                };
+                let kind = if in_database { "entry" } else { "page" };
+                let database = (kind == "entry").then_some(row.parent_id).flatten();
+                links.push(link(id, &title_of(&row), kind, database, "modified"));
+                report.push(json!({ "blockId": id, "status": "done" }));
+            }
+            Err(e) => report.push(json!({ "blockId": id, "error": e })),
+        }
+    }
+    if !links.is_empty() {
+        journal(ctx, ADD_IMAGES, None, &[]).await;
+    }
+    Ok(Outcome::Done {
+        result: result(json!({ "images": report })),
+        links,
+    })
+}
+
+// --------------------------------------------------------------- deposit
+
+/// One step of a deposit, run as the tool it stands for under a call id
+/// of its own (derived from the deposit's), so a replay finds each step
+/// recorded and makes nothing twice.
+async fn step(
+    ctx: &Ctx<'_>,
+    call: &ToolCall,
+    key: &str,
+    tool: &str,
+    args: Value,
+) -> Result<Value, String> {
+    let sub = ToolCall {
+        id: format!("{}/{key}", call.id),
+        name: tool.to_string(),
+        arguments: args,
+    };
+    let outcome = match tool {
+        CREATE_PAGE => create_page(ctx, &sub).await,
+        CREATE_DATABASE => create_database(ctx, &sub).await,
+        CREATE_ENTRIES => create_entries(ctx, &sub).await,
+        ADD_IMAGES => add_images(ctx, &sub).await,
+        _ => return Err("unknown step".into()),
+    }
+    .map_err(|e| format!("{tool}: {e:?}"))?;
+    match outcome {
+        Outcome::Done { result, .. } => {
+            let v: Value = serde_json::from_str(&result).unwrap_or(Value::Null);
+            match v.get("error") {
+                Some(e) => Err(format!(
+                    "{tool}: {e} {}",
+                    v.get("detail").unwrap_or(&Value::Null)
+                )),
+                None => Ok(v),
+            }
+        }
+        // Entries go into a database this deposit created: never asked.
+        Outcome::Ask(_) => Err(format!("{tool}: waits for the person")),
+    }
+}
+
+/// intelligence/deposit-a-reflection — a page, its databases (columns,
+/// views, entries) and images in one call. Generic: nothing in it knows
+/// about trips. It runs the existing tools, so the risk rule, the change
+/// log and "Undo everything" are theirs.
+async fn deposit(ctx: &Ctx<'_>, call: &ToolCall) -> Result<Outcome, AppError> {
+    let mut args = match call.arguments.clone() {
+        Value::Object(m) => m,
+        _ => return Ok(invalid("an object")),
+    };
+    let databases: Vec<Value> = match args.remove("databases") {
+        None => vec![],
+        Some(Value::Array(a)) if a.len() <= MAX_DEPOSIT_DATABASES => a,
+        Some(_) => {
+            return Ok(invalid(format!(
+                "at most {MAX_DEPOSIT_DATABASES} databases"
+            )));
+        }
+    };
+    let page_image = args
+        .remove("image")
+        .and_then(|v| v.as_str().map(str::to_string));
+    let page = match step(ctx, call, "page", CREATE_PAGE, Value::Object(args)).await {
+        Ok(v) => v,
+        Err(e) => return Ok(invalid(e)),
+    };
+    let Some(page_id) = page["pageId"].as_str().map(str::to_string) else {
+        return Ok(failed("unavailable"));
+    };
+    let page_title = page["title"].as_str().unwrap_or_default().to_string();
+    let mut images: Vec<Value> = Vec::new();
+    if let Some(url) = page_image {
+        images.push(json!({ "blockId": page_id, "url": url }));
+    }
+    let mut made = Vec::new();
+    let mut problems = Vec::new();
+    for (i, db) in databases.into_iter().enumerate() {
+        let Value::Object(mut db) = db else {
+            problems.push(format!("database {i}: not an object"));
+            continue;
+        };
+        let entries = db.remove("entries");
+        db.insert("parentPageId".into(), json!(page_id));
+        let created = match step(
+            ctx,
+            call,
+            &format!("db{i}"),
+            CREATE_DATABASE,
+            Value::Object(db),
+        )
+        .await
+        {
+            Ok(v) => v,
+            Err(e) => {
+                problems.push(e);
+                continue;
+            }
+        };
+        let database_id = created["databaseId"].clone();
+        let mut summary = json!({
+            "databaseId": database_id,
+            "title": created["title"],
+            "views": created["views"],
+        });
+        let mut rows: Vec<Value> = match entries {
+            Some(Value::Array(a)) => a,
+            _ => vec![],
+        };
+        let wanted: Vec<(String, String)> = rows
+            .iter_mut()
+            .filter_map(|r| {
+                let obj = r.as_object_mut()?;
+                let url = obj.remove("image")?.as_str()?.to_string();
+                let title = obj
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                Some((title, url))
+            })
+            .collect();
+        if !rows.is_empty() {
+            match step(
+                ctx,
+                call,
+                &format!("db{i}/entries"),
+                CREATE_ENTRIES,
+                json!({ "databaseId": database_id, "rows": rows }),
+            )
+            .await
+            {
+                Ok(v) => {
+                    summary["entries"] = v["created"].clone();
+                    if let Some(c) = v.get("toCheck") {
+                        summary["toCheck"] = c.clone();
+                    }
+                    let mut pool: Vec<(String, Value)> = v["entries"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|e| {
+                            (
+                                e["title"].as_str().unwrap_or("").to_string(),
+                                e["id"].clone(),
+                            )
+                        })
+                        .collect();
+                    for (title, url) in wanted {
+                        if let Some(pos) = pool.iter().position(|(t, _)| t.trim() == title.trim()) {
+                            let (_, id) = pool.remove(pos);
+                            images.push(json!({ "blockId": id, "url": url }));
+                        }
+                    }
+                }
+                Err(e) => problems.push(e),
+            }
+        }
+        made.push(summary);
+    }
+    let mut image_report = Value::Null;
+    for (n, chunk) in images.chunks(MAX_IMAGES).enumerate() {
+        match step(
+            ctx,
+            call,
+            &format!("images{n}"),
+            ADD_IMAGES,
+            json!({ "images": chunk }),
+        )
+        .await
+        {
+            Ok(v) => {
+                let failed: Vec<Value> = v["images"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|r| r.get("error").is_some())
+                    .cloned()
+                    .collect();
+                if !failed.is_empty() {
+                    image_report = json!(failed);
+                }
+            }
+            Err(e) => problems.push(e),
+        }
+    }
+    let Ok(page_uuid) = Uuid::parse_str(&page_id) else {
+        return Ok(failed("unavailable"));
+    };
+    let mut out = json!({ "pageId": page_id, "title": page_title, "databases": made });
+    if !problems.is_empty() {
+        out["problems"] = json!(problems);
+    }
+    if !image_report.is_null() {
+        out["imagesNotKept"] = image_report;
+    }
+    Ok(Outcome::Done {
+        result: result(out),
+        links: vec![link(page_uuid, &page_title, "page", None, "created")],
+    })
+}
+
+/// Whether this task created `database_id` itself, or (for an agent)
+/// one of the person's agents did and it was not retouched since.
+async fn task_created(ctx: &Ctx<'_>, database_id: Uuid) -> Result<bool, AppError> {
+    if store::changes(ctx.pool, ctx.task_id)
+        .await?
+        .iter()
+        .any(|c| c.block_id == database_id && c.kind == "created_database")
+    {
+        return Ok(true);
+    }
+    Ok(
+        !store::agent_owned(ctx.pool, ctx.user_id, ctx.task_id, &[database_id])
+            .await?
+            .is_empty(),
+    )
+}
+
+/// The "to check" column's name, in the person's language.
+async fn to_check_column(ctx: &Ctx<'_>) -> String {
+    let lang: Option<String> = sqlx::query_scalar("SELECT language FROM users WHERE id = $1")
+        .bind(ctx.user_id)
+        .fetch_optional(ctx.pool)
+        .await
+        .ok()
+        .flatten()
+        .flatten();
+    match lang.as_deref() {
+        Some(l) if l.starts_with("en") => "To check".into(),
+        _ => "À vérifier".into(),
+    }
+}
+
 async fn already_recorded(ctx: &Ctx<'_>, op_prefix: &str) -> Result<bool, AppError> {
     Ok(store::changes(ctx.pool, ctx.task_id)
         .await?
@@ -661,6 +1317,18 @@ pub fn iso_date(s: &str) -> Option<String> {
             d.with_timezone(&chrono::Utc)
                 .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         );
+    }
+    // A time without seconds, with its offset ("2026-12-03T08:25+01:00",
+    // "…Z"), as agents and people write it. Never a time without offset.
+    let with_z = s.strip_suffix('Z').map(|r| format!("{r}+00:00"));
+    let candidate = with_z.as_deref().unwrap_or(s);
+    for fmt in ["%Y-%m-%dT%H:%M%:z", "%Y-%m-%d %H:%M%:z"] {
+        if let Ok(d) = chrono::DateTime::parse_from_str(candidate, fmt) {
+            return Some(
+                d.with_timezone(&chrono::Utc)
+                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            );
+        }
     }
     NaiveDate::parse_from_str(s, "%Y-%m-%d")
         .ok()
@@ -841,6 +1509,39 @@ async fn create_entries(ctx: &Ctx<'_>, call: &ToolCall) -> Result<Outcome, AppEr
             values,
             flags,
             written,
+        });
+    }
+    // intelligence/deposit-a-reflection — a database this task created
+    // holds nothing of the person's yet: its entries are written at once.
+    // A doubtful value does not block: the entry is ticked in a "to
+    // check" column the person can filter on, and the agent is told.
+    if task_created(ctx, database_id).await? {
+        let mut to_check = Vec::new();
+        if flagged {
+            let column = to_check_column(ctx).await;
+            add_missing_columns(
+                ctx,
+                database_id,
+                &[(column.clone(), PropertyType::Boolean, vec![])],
+            )
+            .await?;
+            for row in rows.iter_mut().filter(|r| !r.flags.is_empty()) {
+                row.values.insert(column.clone(), Value::Bool(true));
+                to_check.push(json!({ "title": row.title, "asWritten": row.written }));
+            }
+        }
+        write_entries(ctx, &call.id, database_id, &rows).await?;
+        let outcome = created_result(ctx, call, database_id, &title_of(&database)).await?;
+        return Ok(match outcome {
+            Outcome::Done { result: r, links } if !to_check.is_empty() => {
+                let mut v: Value = serde_json::from_str(&r).unwrap_or(json!({}));
+                v["toCheck"] = json!(to_check);
+                Outcome::Done {
+                    result: result(v),
+                    links,
+                }
+            }
+            other => other,
         });
     }
     if rows.len() > 1 || flagged {
@@ -1233,10 +1934,14 @@ async fn update_entries(
         Ok(p) => p,
         Err(outcome) => return Ok(outcome),
     };
-    let ours: HashSet<Uuid> = store::created_ids(ctx.pool, ctx.task_id)
+    let mut ours: HashSet<Uuid> = store::created_ids(ctx.pool, ctx.task_id)
         .await?
         .into_iter()
         .collect();
+    // intelligence/let-agents-continue-their-work — what the person's
+    // agents made and the person has not retouched stays theirs.
+    let ids: Vec<Uuid> = planned.iter().map(|p| p.entry.id).collect();
+    ours.extend(store::agent_owned(ctx.pool, ctx.user_id, ctx.task_id, &ids).await?);
     let all_ours = planned.iter().all(|p| ours.contains(&p.entry.id));
     if !approved && !all_ours && !already_recorded(ctx, &call.id).await? {
         let items = planned
@@ -1445,6 +2150,9 @@ pub async fn run(ctx: &Ctx<'_>, call: &ToolCall, approved: bool) -> Outcome {
         CREATE_ENTRIES => create_entries(ctx, call).await,
         UPDATE_ENTRIES => update_entries(ctx, call, approved).await,
         CREATE_PAGE => create_page(ctx, call).await,
+        CREATE_VIEW => create_view(ctx, call).await,
+        ADD_IMAGES => add_images(ctx, call).await,
+        DEPOSIT => deposit(ctx, call).await,
         _ => Ok(failed("unknown_tool")),
     };
     outcome.unwrap_or_else(|e| {
@@ -1461,6 +2169,27 @@ pub async fn run(ctx: &Ctx<'_>, call: &ToolCall, approved: bool) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn iso_date_takes_a_time_with_its_offset_never_without() {
+        assert_eq!(
+            iso_date("2026-12-03T08:25+01:00").as_deref(),
+            Some("2026-12-03T07:25:00Z")
+        );
+        assert_eq!(
+            iso_date("2026-12-03T08:25Z").as_deref(),
+            Some("2026-12-03T08:25:00Z")
+        );
+        assert_eq!(
+            iso_date("2026-12-03T08:25:30+01:00").as_deref(),
+            Some("2026-12-03T07:25:30Z")
+        );
+        assert_eq!(iso_date("2026-12-03T08:25"), None);
+        assert_eq!(
+            iso_date("2026-12-03").as_deref(),
+            Some("2026-12-03T00:00:00Z")
+        );
+    }
 
     fn col(kind: PropertyType, options: &[&str]) -> Property {
         let mut p: Property =

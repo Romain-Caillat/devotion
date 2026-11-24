@@ -38,6 +38,7 @@ fn kind_of(change: &ChangeRow) -> &'static str {
     match change.kind.as_str() {
         "created_database" | "added_columns" => "database",
         "created_page" => "page",
+        "created_view" => "view",
         _ => "entry",
     }
 }
@@ -133,6 +134,19 @@ pub async fn run(pool: &PgPool, viewer: &Viewer, task: &TaskRow) -> Result<(), A
                     undone += 1;
                 }
             }
+            // intelligence/deposit-a-reflection — a view holds no data:
+            // it goes unless it is the database's last one.
+            "created_view" => {
+                if crate::services::view_service::delete_view(pool, row.id)
+                    .await
+                    .is_ok()
+                {
+                    undone += 1;
+                }
+            }
+            // The image goes with the block its task created (above);
+            // on its own it is nothing to undo.
+            "set_cover" => {}
             other => tracing::warn!(kind = other, "unknown assistant change; left as is"),
         }
     }

@@ -48,6 +48,13 @@
 		reverse_proxy server:3333
 	}
 
+	# intelligence/connect-claude-everywhere — OAuth discovery for MCP
+	# clients (RFC 9728, RFC 8414) lives at the root, like CalDAV's.
+	@oauth path /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/oauth-authorization-server
+	handle @oauth {
+		reverse_proxy server:3333
+	}
+
 	# Built files with a content hash in their name never change.
 	# A missing one is a plain 404, not the app shell.
 	handle /assets/* {
@@ -64,5 +71,32 @@
 		header Cache-Control "no-cache"
 		try_files {path} /index.html
 		file_server
+	}
+}
+
+# intelligence/connect-claude-everywhere — the MCP door for Claude's
+# cloud connectors (claude.ai, the phone app). PCT 100 terminates TLS
+# for devotion.<domain>, lets through only Anthropic's outbound ranges
+# on four paths, and forwards here in plain HTTP over the LAN.
+# This site serves exactly those paths and nothing else: the app, the
+# consent page (/oauth/authorize) and every other API stay NetBird-only.
+# Caddy listens on :8480 inside the container; the port is reachable
+# only where a compose override publishes it (compose.mcp.example.yml).
+:8480 {
+	# Only the parent proxy may speak here, whatever the port mapping.
+	@notproxy not remote_ip {$DEVOTION_MCP_PROXY:192.168.1.75}
+	respond @notproxy 403
+
+	@mcp path /api/mcp /api/mcp/* /api/oauth/register /api/oauth/token /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/oauth-authorization-server
+	handle @mcp {
+		reverse_proxy server:3333 {
+			# TLS ended at PCT 100: links and metadata must say https.
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-For {http.request.header.X-Forwarded-For}
+		}
+	}
+
+	handle {
+		respond 404
 	}
 }

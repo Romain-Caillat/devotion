@@ -117,7 +117,7 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "search_titles".into(),
-            description: "Find pages and database entries whose title contains a text.".into(),
+            description: "Find pages and database entries whose title contains a text. Use it first when a subject comes up, and before creating anything, to find what already exists.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": { "text": { "type": "string" } },

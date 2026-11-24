@@ -54,6 +54,9 @@ pub struct CallOutcome {
     pub status: String,
     /// The tool's result; for `waiting`, what the person is asked.
     pub result: Value,
+    /// intelligence/guide-agents-to-devotion — what the call created or
+    /// changed, so the agent can hand the person a link.
+    pub links: Vec<super::Link>,
 }
 
 /// Open a task for `agent`, from the person's request as the agent
@@ -91,6 +94,24 @@ pub async fn open(
         store::save_progress(pool, id, &json!(plan), &json!([]), &json!([])).await?;
     }
     super::get(pool, user_id, id).await
+}
+
+/// A task left without a call this long is closed on its own.
+const IDLE_MINUTES: i32 = 30;
+
+/// intelligence/let-agents-continue-their-work — the task a write goes
+/// into when the agent names none: its running one, or a new one. Idle
+/// ones are closed first, so a conversation that simply ended leaves a
+/// finished task, not an open one.
+pub async fn current(pool: &PgPool, viewer: &Viewer, agent: &AgentAuth) -> Result<Uuid, AppError> {
+    let model_id = format!("agent:{}", agent.token_id);
+    if let Some(id) =
+        store::current_agent_task(pool, viewer.caller.subject_id, &model_id, IDLE_MINUTES).await?
+    {
+        return Ok(id);
+    }
+    let request = format!("Travail de {}", agent.name);
+    Ok(open(pool, viewer, agent, &request, &[]).await?.id)
 }
 
 /// An agent task its owner can still act in. An interrupted one (a
@@ -189,7 +210,7 @@ pub async fn act(
     match actions::run(&ctx, &call, false).await {
         Outcome::Done { result, links } => {
             let status = status_of(&result);
-            set_step(&mut steps, tool_step(&call, status, links));
+            set_step(&mut steps, tool_step(&call, status, links.clone()));
             messages.push(StoredMessage::Tool {
                 call_id: call.id.clone(),
                 content: result.clone(),
@@ -200,6 +221,7 @@ pub async fn act(
                 call_id: call.id,
                 status: status.to_string(),
                 result: serde_json::from_str(&result).unwrap_or(Value::String(result)),
+                links,
             })
         }
         Outcome::Ask(pending) => {
@@ -220,6 +242,7 @@ pub async fn act(
                 call_id: call.id,
                 status: "waiting".into(),
                 result: waiting_for(&pending),
+                links: vec![],
             })
         }
     }

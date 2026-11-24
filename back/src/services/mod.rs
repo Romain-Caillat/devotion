@@ -34,6 +34,7 @@ pub mod live_doc_convert;
 pub mod live_doc_service;
 pub mod llm;
 pub mod mail;
+pub mod oauth_service;
 pub mod offline_service;
 pub mod outbound_http;
 pub mod pagination;

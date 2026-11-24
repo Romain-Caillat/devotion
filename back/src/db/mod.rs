@@ -17,6 +17,7 @@ pub mod llm_spending;
 pub mod mail_drafts;
 pub mod mail_filings;
 pub mod mailboxes;
+pub mod oauth;
 pub mod passkeys;
 pub mod permissions;
 pub mod recovery_links;

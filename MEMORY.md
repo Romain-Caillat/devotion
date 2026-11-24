@@ -474,6 +474,32 @@ rule is silent when broken:
 - The MCP transport is stateless (one JSON answer per POST) and checks
   `Host` (`DEVOTION_MCP_ALLOWED_HOSTS`, else loopback and the frontend
   hosts): a public address the front is not served from must be listed.
+- **A connector's grant is an agent token row** (connect-claude-everywhere,
+  `oauth_service.rs`): OAuth refresh rotates both hashes on the *same*
+  row, so `AgentAuth.token_id` and the tasks it drives survive renewal.
+  A new row per refresh would orphan the agent's open task. Refresh
+  tokens (`dvr_…`) never open `/api/mcp`. Not reachable by claude.ai:
+  the owner refused (2026-11-13) to expose any API to the Internet.
+- **Implicit tasks** (let-agents-continue-their-work): a write without
+  `taskId` goes into the agent's running task (same token), opened on the
+  first write; tasks idle 30 min are closed `done` on the next call.
+- **What a person's agents made stays theirs** until someone else's hand:
+  `store::agent_owned` = created in an agent task of the same person, and
+  `blocks.updated_at` ≤ the last agent change + 10 s (changes are
+  recorded *before* the write). Agent-only: Devotion's own assistant
+  keeps "this task's creations". `blocks.updated_at` is set by the store,
+  so tests age the change log instead.
+- **Risk rule, new databases** (deposit-a-reflection): entries into a
+  database the task (or an agent of the person, see above) created are
+  written at once; doubtful rows are ticked in a boolean "À vérifier" /
+  "To check" column, never stored as a guess. Elsewhere the review stays.
+- **Images are downloaded, never linked** (`add_images`, through
+  `outbound_http::fetch_public`, 10 MB, image magic bytes), only onto
+  blocks the agent owns; the address never appears in an error.
+- **Calendar events carry only the title unless the database says so**
+  (`properties.calendarEvent` = {location?, description?, alarmMinutes?},
+  enrich-calendar-events): columns are named, read through
+  `protected_value::cleartext`.
 
 ### Mailboxes: read-only, sealed, guarded, apart
 

@@ -56,6 +56,7 @@ fn app(pool: PgPool) -> Router {
         .merge(devotion_back::api::mcp::router(
             pool.clone(),
             vec!["localhost".into()],
+            None,
         ))
         .layer(axum::middleware::from_fn(
             devotion_back::middleware::auth::caller_identity_middleware,
@@ -254,18 +255,67 @@ async fn the_tools_are_the_assistants_and_writes_need_a_task() {
         assert_eq!(t["annotations"]["readOnlyHint"], true, "{read}");
     }
     let create = find("create_entries").expect("create_entries");
-    assert_eq!(create["inputSchema"]["required"][0], "taskId");
+    // intelligence/let-agents-continue-their-work — taskId is optional.
+    assert!(create["inputSchema"]["properties"]["taskId"].is_object());
+    assert_ne!(create["inputSchema"]["required"][0], "taskId");
     assert!(find("share_plan").is_none(), "the plan is start_task's");
 
-    let (is_error, v) = tool(
+    // Without a task, the first write opens one; the next joins it.
+    let a = ok_tool(
         &app,
         &me.agent,
         "create_page",
         json!({ "title": "x", "markdown": "y" }),
     )
     .await;
-    assert!(is_error);
-    assert_eq!(v["error"], "invalid_arguments");
+    let b = ok_tool(
+        &app,
+        &me.agent,
+        "create_page",
+        json!({ "title": "z", "markdown": "y" }),
+    )
+    .await;
+    assert_eq!(a["status"], "done", "{a}");
+    assert_eq!(a["taskId"], b["taskId"]);
+
+    // Every call is journaled: the tool, never its arguments.
+    let journaled: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT details FROM audit_events WHERE event = 'agent_called' AND actor_id = $1",
+    )
+    .bind(me.id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(
+        journaled.iter().any(|d| d["tool"] == "create_page"),
+        "{journaled:?}"
+    );
+    assert!(
+        journaled
+            .iter()
+            .all(|d| !d.to_string().contains("markdown"))
+    );
+
+    // Left idle, it closes on its own; the next write opens another.
+    sqlx::query("UPDATE assistant_tasks SET updated_at = now() - interval '1 hour' WHERE id = $1")
+        .bind(uuid_of(&a["taskId"]))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let c = ok_tool(
+        &app,
+        &me.agent,
+        "create_page",
+        json!({ "title": "w", "markdown": "y" }),
+    )
+    .await;
+    assert_ne!(c["taskId"], a["taskId"]);
+    let status: String = sqlx::query_scalar("SELECT status FROM assistant_tasks WHERE id = $1")
+        .bind(uuid_of(&a["taskId"]))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(status, "done");
 }
 
 // =====================================================================
@@ -297,6 +347,12 @@ async fn an_agent_reads_and_writes_only_what_its_person_can() {
     .await;
     assert_eq!(made["status"], "done", "{made}");
     let db = uuid_of(&made["result"]["databaseId"]);
+    // intelligence/guide-agents-to-devotion — the result links to it.
+    assert_eq!(made["links"][0]["title"], "Lectures", "{made}");
+    assert_eq!(
+        made["links"][0]["url"],
+        format!("http://localhost/database/{db}").as_str()
+    );
 
     let (is_error, v) = tool(&app, &bob.agent, "read_block", json!({ "id": db })).await;
     assert!(is_error);
@@ -370,6 +426,10 @@ async fn changing_what_exists_waits_for_the_person_and_undo_puts_it_back() {
         json!({ "taskId": first["taskId"], "summary": "Base créée." }),
     )
     .await;
+
+    // The person retouched it since (intelligence/let-agents-continue-
+    // their-work: until then it would stay the agent's to change).
+    retouched_by_the_person(&pool, &entry_id).await;
 
     // A second task changes that entry: it is not its own, so it waits.
     let second = ok_tool(
@@ -516,4 +576,370 @@ async fn an_agent_never_acts_inside_a_task_of_the_model() {
     )
     .await;
     assert_eq!(v["error"], "not_found", "{v}");
+}
+
+// =====================================================================
+// intelligence/deposit-a-reflection — views
+// =====================================================================
+
+#[tokio::test]
+async fn an_agent_shows_a_database_in_views_without_waiting() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "views").await;
+    let task = ok_tool(
+        &app,
+        &me.agent,
+        "start_task",
+        json!({ "request": "Plan Amsterdam" }),
+    )
+    .await;
+    let made = ok_tool(
+        &app,
+        &me.agent,
+        "create_database",
+        json!({
+            "taskId": task["taskId"],
+            "title": "Étapes",
+            "columns": [
+                { "name": "Quand", "type": "date" },
+                { "name": "Quartier", "type": "select", "options": ["Jordaan", "De Pijp"] }
+            ],
+            "views": [
+                { "type": "calendar", "name": "Calendrier", "groupBy": "quand" },
+                { "type": "table", "name": "Par jour", "sorts": [{ "property": "Quand", "direction": "asc" }] }
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(made["status"], "done", "{made}");
+    let views = made["result"]["views"].as_array().unwrap();
+    assert_eq!(views.len(), 2, "{made}");
+    assert_eq!(views[0]["type"], "calendar");
+    let db = made["result"]["databaseId"].clone();
+
+    // On an existing database too, at once.
+    let more = ok_tool(
+        &app,
+        &me.agent,
+        "create_view",
+        json!({ "taskId": task["taskId"], "databaseId": db, "views": [
+            { "type": "gallery", "name": "Galerie" },
+            { "type": "kanban", "groupBy": "Quartier" }
+        ] }),
+    )
+    .await;
+    assert_eq!(more["status"], "done", "{more}");
+    assert_eq!(more["result"]["views"].as_array().unwrap().len(), 2);
+
+    let views_now = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM blocks WHERE parent_id = $1 AND type = 'collection-view' AND alive",
+        )
+        .bind(uuid_of(&db))
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = views_now().await;
+    assert!(before >= 4, "{before}");
+    // A view on a column that does not exist is refused, nothing made.
+    let (is_error, bad) = tool(
+        &app,
+        &me.agent,
+        "create_view",
+        json!({ "taskId": task["taskId"], "databaseId": db, "views": [
+            { "type": "kanban", "groupBy": "Nope" }
+        ] }),
+    )
+    .await;
+    assert!(is_error || bad["result"]["error"].is_string(), "{bad}");
+    assert_eq!(views_now().await, before);
+}
+
+#[tokio::test]
+async fn images_go_only_on_what_the_task_created_and_only_from_the_web() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "images").await;
+    let task = ok_tool(&app, &me.agent, "start_task", json!({ "request": "Plan" })).await;
+    let page = ok_tool(
+        &app,
+        &me.agent,
+        "create_page",
+        json!({ "taskId": task["taskId"], "title": "Amsterdam", "markdown": "Résumé" }),
+    )
+    .await;
+    let page_id = page["result"]["pageId"].clone();
+    assert!(page_id.is_string(), "{page}");
+
+    let other = ok_tool(&app, &me.agent, "start_task", json!({ "request": "Autre" })).await;
+    let v = ok_tool(
+        &app,
+        &me.agent,
+        "add_images",
+        json!({ "taskId": other["taskId"], "images": [
+            { "blockId": Uuid::new_v4(), "url": "https://example.com/a.jpg" }
+        ] }),
+    )
+    .await;
+    assert_eq!(
+        v["result"]["images"][0]["error"], "not_created_by_this_task",
+        "{v}"
+    );
+
+    // A private address is refused by the outbound guard, never fetched.
+    let v = ok_tool(
+        &app,
+        &me.agent,
+        "add_images",
+        json!({ "taskId": task["taskId"], "images": [
+            { "blockId": page_id, "url": "http://127.0.0.1/a.jpg" }
+        ] }),
+    )
+    .await;
+    let err = v["result"]["images"][0]["error"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(err.contains("private"), "{v}");
+    assert!(!err.contains("127.0.0.1"));
+}
+
+#[tokio::test]
+async fn entries_in_a_database_the_task_made_are_written_at_once_doubts_ticked() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "deposit").await;
+    let task = ok_tool(&app, &me.agent, "start_task", json!({ "request": "Plan" })).await;
+    let db = ok_tool(
+        &app,
+        &me.agent,
+        "create_database",
+        json!({ "taskId": task["taskId"], "title": "Étapes",
+                "columns": [{ "name": "Quand", "type": "date" }, { "name": "Lieu", "type": "text" }] }),
+    )
+    .await["result"]["databaseId"]
+        .clone();
+    let made = ok_tool(
+        &app,
+        &me.agent,
+        "create_entries",
+        json!({ "taskId": task["taskId"], "databaseId": db, "rows": [
+            { "title": "Rijksmuseum", "values": { "Quand": "2026-12-03", "Lieu": "Museumplein" } },
+            { "title": "Croisière", "values": { "Quand": "mardi", "Lieu": "Centraal" } }
+        ] }),
+    )
+    .await;
+    assert_eq!(made["status"], "done", "{made}");
+    assert_eq!(made["result"]["toCheck"][0]["title"], "Croisière", "{made}");
+    let read = ok_tool(&app, &me.agent, "read_entries", json!({ "databaseId": db })).await;
+    let text = read.to_string();
+    assert!(text.contains("À vérifier"), "{read}");
+    let entries = read["entries"].as_array().cloned().unwrap_or_default();
+    let ticked = entries
+        .iter()
+        .filter(|e| e.to_string().contains("\"À vérifier\":true"))
+        .count();
+    assert_eq!(ticked, 1, "{read}");
+}
+
+#[tokio::test]
+async fn a_reflection_is_deposited_in_one_call() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "oneshot").await;
+    let task = ok_tool(
+        &app,
+        &me.agent,
+        "start_task",
+        json!({ "request": "Dépose le plan" }),
+    )
+    .await;
+    let args = json!({
+        "taskId": task["taskId"],
+        "title": "Amsterdam",
+        "markdown": "Trois jours, musées et canaux.",
+        "databases": [{
+            "title": "Étapes",
+            "columns": [{ "name": "Quand", "type": "date" }, { "name": "Lien", "type": "text" }],
+            "views": [{ "type": "calendar", "groupBy": "Quand" }, { "type": "gallery" }],
+            "entries": [
+                { "title": "Rijksmuseum", "values": { "Quand": "2026-12-03", "Lien": "https://www.rijksmuseum.nl" },
+                  "image": "http://127.0.0.1/r.jpg" },
+                { "title": "Vondelpark", "values": { "Quand": "jeudi" } }
+            ]
+        }]
+    });
+    let done = ok_tool(&app, &me.agent, "deposit", args.clone()).await;
+    assert_eq!(done["status"], "done", "{done}");
+    let r = &done["result"];
+    assert_eq!(r["title"], "Amsterdam");
+    assert!(r.get("problems").is_none(), "{done}");
+    assert_eq!(r["databases"][0]["entries"], 2, "{done}");
+    assert_eq!(r["databases"][0]["views"].as_array().unwrap().len(), 2);
+    assert_eq!(r["databases"][0]["toCheck"][0]["title"], "Vondelpark");
+    // The image from a private address was not kept, and said so.
+    assert!(r["imagesNotKept"].is_array(), "{done}");
+    assert!(done["links"][0]["url"].as_str().unwrap().contains("/page/"));
+
+    // The database sits inside the page.
+    let db = uuid_of(&r["databases"][0]["databaseId"]);
+    let parent: Option<Uuid> = sqlx::query_scalar("SELECT parent_id FROM blocks WHERE id = $1")
+        .bind(db)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(parent, Some(uuid_of(&r["pageId"])));
+}
+
+#[tokio::test]
+async fn an_agent_goes_on_changing_its_own_work_until_the_person_retouches_it() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "continue").await;
+    let first = ok_tool(&app, &me.agent, "start_task", json!({ "request": "Plan" })).await;
+    let done = ok_tool(
+        &app,
+        &me.agent,
+        "deposit",
+        json!({ "taskId": first["taskId"], "title": "Rome", "markdown": "x",
+                "databases": [{ "title": "Étapes", "columns": [{ "name": "Quand", "type": "date" }],
+                                "entries": [{ "title": "Colisée", "values": { "Quand": "2027-01-10" } }] }] }),
+    )
+    .await;
+    let db = done["result"]["databases"][0]["databaseId"].clone();
+    let read = ok_tool(&app, &me.agent, "read_entries", json!({ "databaseId": db })).await;
+    let entry = read["entries"][0]["id"].clone();
+    assert!(entry.is_string(), "{read}");
+    ok_tool(
+        &app,
+        &me.agent,
+        "finish_task",
+        json!({ "taskId": first["taskId"] }),
+    )
+    .await;
+
+    // Another conversation: its own work, changed at once; more entries too.
+    let second = ok_tool(
+        &app,
+        &me.agent,
+        "start_task",
+        json!({ "request": "Décale" }),
+    )
+    .await;
+    let moved = ok_tool(
+        &app,
+        &me.agent,
+        "update_entries",
+        json!({ "taskId": second["taskId"], "updates": [{ "entryId": entry, "values": { "Quand": "2027-01-11" } }] }),
+    )
+    .await;
+    assert_eq!(moved["status"], "done", "{moved}");
+    let added = ok_tool(
+        &app,
+        &me.agent,
+        "create_entries",
+        json!({ "taskId": second["taskId"], "databaseId": db, "rows": [
+            { "title": "Forum", "values": {} }, { "title": "Panthéon", "values": {} }
+        ] }),
+    )
+    .await;
+    assert_eq!(added["status"], "done", "{added}");
+    ok_tool(
+        &app,
+        &me.agent,
+        "finish_task",
+        json!({ "taskId": second["taskId"] }),
+    )
+    .await;
+
+    // The person retouches the entry: it is theirs again, a change waits.
+    retouched_by_the_person(&pool, &entry).await;
+    let third = ok_tool(
+        &app,
+        &me.agent,
+        "start_task",
+        json!({ "request": "Re-décale" }),
+    )
+    .await;
+    let asked = ok_tool(
+        &app,
+        &me.agent,
+        "update_entries",
+        json!({ "taskId": third["taskId"], "updates": [{ "entryId": entry, "values": { "Quand": "2027-01-12" } }] }),
+    )
+    .await;
+    assert_eq!(asked["status"], "waiting", "{asked}");
+}
+
+/// The agent's writes look older than the block's last change: someone's
+/// hand came after them. (`blocks.updated_at` is the store's own clock,
+/// so the agent's record is moved back instead.)
+async fn retouched_by_the_person(pool: &PgPool, id: &Value) {
+    sqlx::query(
+        "UPDATE assistant_task_changes SET created_at = created_at - interval '1 hour'
+         WHERE block_id = $1",
+    )
+    .bind(uuid_of(id))
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+// calendar-server/enrich-calendar-events — a deposited plan rings.
+#[tokio::test]
+async fn a_deposited_plan_carries_place_notes_and_alarm_to_the_calendar() {
+    use devotion_back::services::caldav_service;
+    use devotion_back::services::wording::Language;
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "calendar").await;
+    let done = ok_tool(
+        &app,
+        &me.agent,
+        "deposit",
+        json!({ "title": "Lisbonne", "markdown": "x", "databases": [{
+            "title": "Étapes",
+            "columns": [{ "name": "Quand", "type": "date" }, { "name": "Lieu", "type": "text" },
+                        { "name": "Lien", "type": "text" }],
+            "calendar": { "location": "lieu", "description": "Lien", "alarmMinutes": 30 },
+            "entries": [{ "title": "Belém", "values": {
+                "Quand": "2027-02-01", "Lieu": "Torre de Belém", "Lien": "https://example.org/belem" } }]
+        }] }),
+    )
+    .await;
+    assert!(done["result"].get("problems").is_none(), "{done}");
+    let db = uuid_of(&done["result"]["databases"][0]["databaseId"]);
+    let collection = devotion_back::db::blocks::get_block(&pool, db)
+        .await
+        .unwrap();
+    let calendar = caldav_service::calendars_of(&collection, Language::Fr)
+        .into_iter()
+        .next()
+        .expect("a calendar for the date column");
+    let entries = caldav_service::entries_of(&pool, &calendar).await.unwrap();
+    let event = caldav_service::event_of(&calendar, &entries[0]).expect("an event");
+    assert!(
+        event.ics.contains("LOCATION:Torre de Belém"),
+        "{}",
+        event.ics
+    );
+    assert!(
+        event.ics.contains("DESCRIPTION:https://example.org/belem"),
+        "{}",
+        event.ics
+    );
+    assert!(event.ics.contains("TRIGGER:-PT30M"), "{}", event.ics);
 }

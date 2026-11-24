@@ -333,6 +333,10 @@ export function describeEvent(entry: AuditEntry): string {
         : t('events.agentTokenCreated')
     case 'agent_token_revoked':
       return t('events.agentTokenRevoked')
+    // intelligence/connect-claude-everywhere — the tool and the agent,
+    // never what it read or wrote.
+    case 'agent_called':
+      return t('events.agentCalled', { tool: str(d.tool) ?? '', agent: quoted(d.agent) })
     // capture/sync-mailboxes — which address, never the password.
     case 'mailbox_added':
       return str(d.address)

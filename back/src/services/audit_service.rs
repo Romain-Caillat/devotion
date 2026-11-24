@@ -56,6 +56,9 @@ pub enum AuditEvent {
     /// intelligence/open-to-external-agents — a token for an MCP client.
     AgentTokenCreated,
     AgentTokenRevoked,
+    /// intelligence/connect-claude-everywhere — one MCP tool call: which
+    /// tool, from where; never its arguments or result.
+    AgentCalled,
     PasskeyAdded,
     PasskeyRemoved,
     DeviceRequested,
@@ -123,7 +126,7 @@ pub enum AuditEvent {
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 49] = [
+    pub const ALL: [AuditEvent; 50] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -145,6 +148,7 @@ impl AuditEvent {
         Self::AppPasswordRevoked,
         Self::AgentTokenCreated,
         Self::AgentTokenRevoked,
+        Self::AgentCalled,
         Self::PasskeyAdded,
         Self::PasskeyRemoved,
         Self::DeviceRequested,
@@ -198,6 +202,7 @@ impl AuditEvent {
             Self::AppPasswordRevoked => "app_password_revoked",
             Self::AgentTokenCreated => "agent_token_created",
             Self::AgentTokenRevoked => "agent_token_revoked",
+            Self::AgentCalled => "agent_called",
             Self::PasskeyAdded => "passkey_added",
             Self::PasskeyRemoved => "passkey_removed",
             Self::DeviceRequested => "device_requested",
@@ -279,6 +284,7 @@ impl AuditEvent {
             | Self::AppPasswordRevoked
             | Self::AgentTokenCreated
             | Self::AgentTokenRevoked
+            | Self::AgentCalled
             | Self::DeviceRequested
             | Self::DeviceRequestApproved
             | Self::DeviceRequestDenied => "devices",

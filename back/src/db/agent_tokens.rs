@@ -16,9 +16,15 @@ pub(crate) struct AgentTokenRow {
     pub expires_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
     pub last_used_at: Option<DateTime<Utc>>,
+    /// intelligence/connect-claude-everywhere — granted through OAuth
+    /// (a connector) rather than minted by hand.
+    pub connector: bool,
 }
 
-const COLUMNS: &str = "id, name, expires_at, created_at, last_used_at";
+/// A connector's grant lives as long as its refresh token: that is the
+/// date the person sees, not the hour-long access token's.
+const COLUMNS: &str = "id, name, COALESCE(refresh_expires_at, expires_at) AS expires_at, \
+    created_at, last_used_at, oauth_client_id IS NOT NULL AS connector";
 
 pub(crate) async fn insert(
     pool: &PgPool,
@@ -47,7 +53,8 @@ pub(crate) async fn list_active_for_user(
 ) -> Result<Vec<AgentTokenRow>, AppError> {
     sqlx::query_as::<_, AgentTokenRow>(&format!(
         "SELECT {COLUMNS} FROM agent_tokens
-         WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
+         WHERE user_id = $1 AND revoked_at IS NULL
+           AND COALESCE(refresh_expires_at, expires_at) > now()
          ORDER BY created_at DESC"
     ))
     .bind(user_id)
