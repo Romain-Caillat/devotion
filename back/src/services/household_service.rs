@@ -60,7 +60,8 @@ use crate::services::passkey_service::{
     self, Challenge, Connection, NewCredential, PasskeyState, StepUpProof, StepUpPurpose,
 };
 use crate::services::permission_service::{
-    HOUSEHOLD_GROUP_NAME, PermissionGraph, PermissionSubjectType, PermissionTuple, Relation,
+    AgentChannel, HOUSEHOLD_GROUP_NAME, PermissionGraph, PermissionSubjectType, PermissionTuple,
+    Relation, agent_subject_id,
 };
 
 pub const CODE_TTL_DAYS: i64 = 7;
@@ -648,7 +649,18 @@ pub async fn remove(
     let inherited =
         db::household::copy_tuples_to_in_tx(&mut tx, user, owner, member, admin_id).await?;
     let regranted = db::household::reassign_grantor_in_tx(&mut tx, user, member, admin_id).await?;
-    let deleted = db::household::delete_subject_tuples_in_tx(&mut tx, user, member).await?;
+    let mut deleted = db::household::delete_subject_tuples_in_tx(&mut tx, user, member).await?;
+    // intelligence/share-with-agents — what they shared with their agents.
+    for channel in AgentChannel::ALL {
+        deleted.extend(
+            db::household::delete_subject_tuples_in_tx(
+                &mut tx,
+                PermissionSubjectType::Agent.as_wire_str(),
+                agent_subject_id(member, channel),
+            )
+            .await?,
+        );
+    }
     let links = db::household::revoke_share_tokens_of_in_tx(&mut tx, member).await?;
     db::household::delete_user_in_tx(&mut tx, member).await?;
     tx.commit()

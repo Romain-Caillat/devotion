@@ -16,9 +16,9 @@ use uuid::Uuid;
 
 use crate::api::rest::access::Access;
 use crate::error::AppError;
-use crate::services::agent_token_service;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::AuthState;
+use crate::services::{agent_token_service, permission_service};
 
 use super::response::{created, ok};
 
@@ -78,4 +78,12 @@ pub async fn revoke(
     )
     .await;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// intelligence/share-with-agents — `GET /api/agent-access`: the
+/// person's two agents (to share with them like with someone) and what
+/// is shared with them directly.
+pub async fn access(State(pool): State<PgPool>, access: Access) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    Ok(ok(permission_service::agent_access(&pool, user_id).await?).into_response())
 }

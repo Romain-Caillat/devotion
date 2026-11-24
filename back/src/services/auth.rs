@@ -80,6 +80,12 @@ pub struct CallerIdentity {
     pub allowed_actions: Option<Vec<String>>,
     pub scoped_blocks: Option<Vec<Uuid>>,
     pub expires_at: Option<DateTime<Utc>>,
+    /// intelligence/share-with-agents — set when an agent acts for the
+    /// user (`/api/mcp`): its Zanzibar subject. Every check then needs
+    /// both the user's relation and this subject's, so the agent sees
+    /// only what the person shared with it (`permission_service`).
+    #[serde(default)]
+    pub agent: Option<Uuid>,
 }
 
 /// Auth state held in `axum::Extension` for the middleware + handlers.
@@ -532,6 +538,7 @@ pub async fn caller_identity_for_access_token(
         allowed_actions: None,
         scoped_blocks: None,
         expires_at: Some(access_expires_at),
+        agent: None,
     }))
 }
 
@@ -564,6 +571,7 @@ pub async fn caller_identity_for_share_token(
         allowed_actions: None,
         scoped_blocks: Some(ctx.scoped_blocks),
         expires_at: Some(ctx.expires_at),
+        agent: None,
     }))
 }
 

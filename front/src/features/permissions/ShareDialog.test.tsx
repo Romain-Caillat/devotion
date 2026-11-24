@@ -18,6 +18,13 @@ vi.mock('@/lib/api', async (importOriginal) => ({
     .mockResolvedValue({ id: 'link-1', url: 'http://localhost:3334/share/raw-tok', expiresAt: '2026-06-01T10:00:00Z' }),
   listShareLinks: vi.fn().mockResolvedValue([]),
   revokeShareLink: vi.fn().mockResolvedValue(undefined),
+  getAgentAccess: vi.fn().mockResolvedValue({
+    subjects: [
+      { id: 'agent-local', channel: 'local' },
+      { id: 'agent-mobile', channel: 'mobile' },
+    ],
+    shared: [],
+  }),
 }))
 
 import {
@@ -30,11 +37,13 @@ import {
   revokeShareLink,
 } from '@/lib/api'
 import type { ShareLink } from '@/lib/types'
+import { resetAgentAccess } from '@/features/agents/agentAccess'
 
 const OBJECT_ID = '00000000-0000-0000-0000-000000000001'
 
 beforeEach(() => {
   vi.clearAllMocks()
+  resetAgentAccess()
   vi.mocked(listPermissionsByObjectGql).mockResolvedValue([])
   vi.mocked(listShareLinks).mockResolvedValue([])
   vi.mocked(createShareLink).mockResolvedValue({
@@ -224,5 +233,48 @@ describe('ShareDialog', () => {
     await waitFor(() => {
       expect(revokeShareLink).toHaveBeenCalledWith('link-9')
     })
+  })
+
+  // intelligence/share-with-agents
+  it('shares with the person\'s own Claude, and names it in the access list', async () => {
+    render(
+      <Harness
+        initialData={[
+          {
+            id: 't-agent',
+            relation: 'viewer',
+            subjectType: 'agent',
+            subjectId: 'agent-local',
+            subjectLabel: 'local:me@example.test',
+            grantedBy: null,
+            createdAt: '2026-11-24T10:00:00Z',
+          },
+          {
+            id: 't-other',
+            relation: 'viewer',
+            subjectType: 'agent',
+            subjectId: 'agent-of-bob',
+            subjectLabel: 'mobile:bob@example.test',
+            grantedBy: null,
+            createdAt: '2026-11-24T10:00:00Z',
+          },
+        ]}
+      />,
+    )
+    const shareLocal = await screen.findByRole('button', { name: 'Share with Claude' })
+    expect(screen.getByRole('button', { name: 'Share with Claude mobile' })).toBeInTheDocument()
+    fireEvent.click(shareLocal)
+    await waitFor(() =>
+      expect(grantPermission).toHaveBeenCalledWith({
+        objectId: OBJECT_ID,
+        relation: 'viewer',
+        subjectType: 'agent',
+        subjectId: 'agent-local',
+      }),
+    )
+    const list = await screen.findByTestId('share-access-list')
+    expect(list).toHaveTextContent('Claude')
+    expect(list).toHaveTextContent('Claude mobile of bob@example.test')
+    expect(list).not.toHaveTextContent('local:me@example.test')
   })
 })

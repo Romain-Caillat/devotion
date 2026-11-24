@@ -544,6 +544,7 @@ pub async fn identity_for_device_token(
         allowed_actions: Some(row.allowed_actions),
         scoped_blocks: Some(readable),
         expires_at: None,
+        agent: None,
     }))
 }
 

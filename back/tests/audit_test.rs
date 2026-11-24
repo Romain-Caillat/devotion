@@ -218,6 +218,7 @@ async fn only_administrators_read_the_journal() {
         allowed_actions: None,
         scoped_blocks: Some(vec![]),
         expires_at: None,
+        agent: None,
     };
     let (status, _) = get_audit(&pool, &graph, guest, "").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);

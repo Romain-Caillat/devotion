@@ -45,6 +45,9 @@ import { errorText } from '@/features/settings/errorText'
 import { formatRelativeTime } from '@/lib/format'
 import type { PermissionTuple, Relation, ShareLink } from '@/lib/types'
 
+import { AgentShareSection, accessRowName } from '@/features/agents/AgentShareSection'
+import { refreshAgentAccess, useAgentAccess } from '@/features/agents/agentAccess'
+
 import { RoleBadge, roleName, roleWithAbility } from './RoleBadge'
 import { useShareDialogPermissions } from './useShareDialogPermissions'
 
@@ -110,7 +113,11 @@ export function ShareDialog({
   objectKindLabel = 'page',
 }: ShareDialogProps) {
   const { t } = useTranslation(['permissions', 'common'])
+  const { t: ta } = useTranslation('agents')
   const { data, loading, error, refetch } = useShareDialogPermissions(objectId, open)
+  // intelligence/share-with-agents — the person's two Claudes.
+  const agents = useAgentAccess()
+  const nameOf = (row: PermissionTuple) => accessRowName(row, agents, ta)
   const object = thisObject(objectKindLabel, t)
 
   const [householdLoading, setHouseholdLoading] = useState(false)
@@ -249,15 +256,16 @@ export function ShareDialog({
     setRevokeLoading(true)
     try {
       await revokePermission(pendingRevoke.id)
-      toast.success(t('access.removed', { name: pendingRevoke.subjectLabel, object }))
+      toast.success(t('access.removed', { name: accessRowName(pendingRevoke, agents, ta), object }))
       setPendingRevoke(null)
       void refetch()
+      if (pendingRevoke.subjectType === 'agent') void refreshAgentAccess()
     } catch (err) {
       toast.error(errorText(err, 'permissions', t('access.removeFailed')))
     } finally {
       setRevokeLoading(false)
     }
-  }, [pendingRevoke, object, refetch, t])
+  }, [pendingRevoke, object, refetch, t, agents, ta])
 
   return (
     <>
@@ -347,6 +355,8 @@ export function ShareDialog({
               </Button>
             </div>
           </section>
+
+          <AgentShareSection objectId={objectId} access={agents} onShared={() => void refetch()} />
 
           {/* Section 3 — Guest sharing link (Story 4.4) */}
           <section className="border-t border-border pt-3" data-testid="share-link-section">
@@ -469,7 +479,7 @@ export function ShareDialog({
                     className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2 py-1"
                   >
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-sm font-medium">{row.subjectLabel}</span>
+                      <span className="text-sm font-medium">{nameOf(row)}</span>
                       <RoleBadge relation={row.relation} />
                     </div>
                     <Button
@@ -500,7 +510,7 @@ export function ShareDialog({
             <AlertDialogDescription>
               {pendingRevoke
                 ? t('access.confirmBody', {
-                    name: pendingRevoke.subjectLabel,
+                    name: nameOf(pendingRevoke),
                     role: roleName(pendingRevoke.relation, t),
                     object,
                   })

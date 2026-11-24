@@ -41,10 +41,11 @@ use uuid::Uuid;
 
 use crate::error::AppError;
 use crate::middleware::auth::MCP_PATH;
-use crate::services::agent_token_service::AgentAuth;
+use crate::services::agent_token_service::{self, AgentAuth};
 use crate::services::assistant::{actions, agent};
 use crate::services::auth::{CallerIdentity, SubjectType};
 use crate::services::compute_service::Viewer;
+use crate::services::llm::redact;
 use crate::services::llm::types::{ToolCall, ToolSpec};
 use crate::services::permission_service::PermissionGraphExt;
 use crate::services::questions::tools::{self as read_tools, Tools};
@@ -430,7 +431,15 @@ impl ServerHandler for DevotionMcp {
             .and_then(|v| v.to_str().ok())
             .map(|v| v.chars().take(200).collect::<String>());
         let name = request.name.to_string();
-        let response = self.call(caller, &name, args).await;
+        let response = match agent_token_service::take_call(token) {
+            // intelligence/share-with-agents — never a protected value,
+            // not even its preview, for an external agent.
+            Ok(()) => redact::without_previews(self.call(caller, &name, args)).await,
+            Err(wait) => json_result(json!({
+                "error": "too_many_calls",
+                "retryAfterSeconds": wait,
+            })),
+        };
         let failed = matches!(&response, CallToolResponse::Complete(r) if r.is_error == Some(true));
         crate::services::audit_service::record(
             &self.pool,

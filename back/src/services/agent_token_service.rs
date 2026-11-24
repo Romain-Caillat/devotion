@@ -20,11 +20,12 @@ use uuid::Uuid;
 use crate::db;
 use crate::error::AppError;
 use crate::services::auth::{CallerIdentity, DeviceLevel, SubjectType, hmac_token, random_token};
+use crate::services::permission_service::{AgentChannel, agent_subject_id};
 
 /// Prefix of every raw agent token: the middleware routes on it, and a
 /// leaked token is recognisable in a log or a secret scanner.
 pub const PREFIX: &str = "dva_";
-pub const DEFAULT_LIFETIME_DAYS: i64 = 90;
+pub const DEFAULT_LIFETIME_DAYS: i64 = 30;
 pub const MAX_LIFETIME_DAYS: i64 = 365;
 const MAX_NAME_CHARS: usize = 100;
 /// Live tokens per user, like app passwords.
@@ -146,6 +147,49 @@ pub async fn revoke(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<(), AppErr
     }
 }
 
+/// intelligence/share-with-agents — calls an agent may make per minute,
+/// per token or grant: room for a real conversation, a ceiling for a
+/// runaway loop or a stolen token.
+pub const CALLS_PER_MINUTE: usize = 120;
+const CALL_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
+type CallLog = std::collections::HashMap<Uuid, std::collections::VecDeque<std::time::Instant>>;
+
+fn call_log() -> &'static std::sync::Mutex<CallLog> {
+    static LOG: std::sync::OnceLock<std::sync::Mutex<CallLog>> = std::sync::OnceLock::new();
+    LOG.get_or_init(Default::default)
+}
+
+/// Count one call of `token_id` (in memory, one server process). Past
+/// the budget, `Err` with the seconds to wait; the refused call is not
+/// counted.
+pub fn take_call(token_id: Uuid) -> Result<(), u64> {
+    let now = std::time::Instant::now();
+    let mut log = call_log().lock().unwrap_or_else(|p| p.into_inner());
+    // Forget tokens idle for a whole window, so the map stays small.
+    log.retain(|_, calls| {
+        calls
+            .back()
+            .is_some_and(|t| now.duration_since(*t) < CALL_WINDOW)
+    });
+    let calls = log.entry(token_id).or_default();
+    while calls
+        .front()
+        .is_some_and(|t| now.duration_since(*t) >= CALL_WINDOW)
+    {
+        calls.pop_front();
+    }
+    if calls.len() >= CALLS_PER_MINUTE {
+        let oldest = *calls.front().expect("non-empty past the budget");
+        return Err(CALL_WINDOW
+            .saturating_sub(now.duration_since(oldest))
+            .as_secs()
+            .max(1));
+    }
+    calls.push_back(now);
+    Ok(())
+}
+
 /// Resolve a raw agent token. `None` for anything that is not a live,
 /// unexpired token.
 pub async fn identity_for_token(
@@ -156,7 +200,7 @@ pub async fn identity_for_token(
     if !raw.starts_with(PREFIX) || raw.len() > 256 {
         return Ok(None);
     }
-    let Some((token_id, user_id, name, expires_at)) =
+    let Some((token_id, user_id, name, expires_at, oauth)) =
         db::agent_tokens::find_active_by_hash(pool, &hmac_token(hmac_key, raw)).await?
     else {
         return Ok(None);
@@ -164,6 +208,14 @@ pub async fn identity_for_token(
     if let Err(e) = db::agent_tokens::touch_last_used(pool, token_id).await {
         tracing::warn!("agent token last_used_at update failed: {e:?}");
     }
+    // intelligence/share-with-agents — a pasted token is the person's
+    // local Claude, an OAuth grant (reachable from the Internet) their
+    // mobile one: each sees only what was shared with it.
+    let channel = if oauth {
+        AgentChannel::Mobile
+    } else {
+        AgentChannel::Local
+    };
     let identity = CallerIdentity {
         subject_id: user_id,
         subject_type: SubjectType::User,
@@ -174,6 +226,7 @@ pub async fn identity_for_token(
         allowed_actions: None,
         scoped_blocks: None,
         expires_at: Some(expires_at),
+        agent: Some(agent_subject_id(user_id, channel)),
     };
     Ok(Some((identity, AgentAuth { token_id, name })))
 }

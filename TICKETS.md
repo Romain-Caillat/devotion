@@ -2069,7 +2069,25 @@ Claude (conversation du 28 oct. 2026), sans recopier entre deux outils.
   à part (ni session, ni mot de passe d'application). Pas de réécriture de
   page existante, comme l'assistant.
 
-### `intelligence/share-with-agents` · todo
+### `intelligence/share-with-agents` · doing (livré sur la branche, essai réel restant)
+
+**Fait (24 nov. 2026, branche `feat/mcp-everywhere`)** — sujet Zanzibar
+`agent` (`permission_service`) : deux sujets dérivés par personne
+(`local` pour les jetons `dva_…`, `mobile` pour les accès OAuth), rien
+par défaut, droit effectif = droits de la personne ∩ partage avec
+l'agent dans `ensure_can_read` / `ensure_role` / `ensure_can_write`. On
+partage avec son propre agent sans être administrateur, jamais au-delà
+de son rôle ni d'Éditeur ; l'agent d'un autre n'est jamais une cible ;
+on retire toujours ce qu'on a partagé avec le sien. Ce qu'un agent crée
+lui est partagé (Éditeur) aussitôt. Aucune valeur protégée, aperçu
+compris (`redact::without_previews` autour de chaque appel MCP).
+Jetons à 30 jours par défaut, 120 appels par minute et par jeton.
+`GET /api/agent-access` ; section « Partager avec Claude » dans la
+fenêtre de partage (Lecteur ou Éditeur, pour Claude et Claude mobile) ;
+icône 🤖 dans la barre latérale sur ce qui est partagé directement ; un
+membre retiré du foyer emporte ses partages d'agent. Reste : l'essai
+réel, et la question de l'assistant de Devotion. Les créations d'agent
+antérieures ne sont pas partagées rétroactivement : à repartager.
 
 **Pourquoi** — Un agent agit aujourd'hui avec *tous* les droits de la
 personne (`agent_token_service::identity_for_token` : identité

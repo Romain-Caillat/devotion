@@ -152,6 +152,7 @@ fn guest(scope: Vec<Uuid>) -> CallerIdentity {
         allowed_actions: None,
         scoped_blocks: Some(scope),
         expires_at: Some(chrono::Utc::now() + chrono::Duration::hours(1)),
+        agent: None,
     }
 }
 

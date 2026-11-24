@@ -39,6 +39,12 @@ fn app(pool: PgPool) -> Router {
             "/api/agent-tokens/{id}",
             axum::routing::delete(rest::agent_tokens::revoke),
         )
+        .route("/api/agent-access", get(rest::agent_tokens::access))
+        .route("/api/permissions", post(rest::permissions::grant))
+        .route(
+            "/api/permissions/{id}",
+            axum::routing::delete(rest::permissions::revoke),
+        )
         .route("/api/assistant/tasks/{id}", get(rest::assistant::get))
         .route(
             "/api/assistant/tasks/{id}/decide",
@@ -942,4 +948,262 @@ async fn a_deposited_plan_carries_place_notes_and_alarm_to_the_calendar() {
         event.ics
     );
     assert!(event.ics.contains("TRIGGER:-PT30M"), "{}", event.ics);
+}
+
+// =====================================================================
+// intelligence/share-with-agents — Claude sees what was shared with it
+// =====================================================================
+
+/// A page `me` makes in Devotion, titled, with nothing shared.
+async fn own_page(pool: &PgPool, me: &Person, parent: Option<Uuid>, title: &str) -> Uuid {
+    let graph = PermissionGraph::build_from_db(pool).await.unwrap();
+    let (page, _) =
+        devotion_back::services::block_service::create_page_as(pool, None, parent, me.id, &graph)
+            .await
+            .unwrap();
+    sqlx::query("UPDATE blocks SET properties = properties || jsonb_build_object('title', $2::text) WHERE id = $1")
+        .bind(page.id)
+        .bind(title)
+        .execute(pool)
+        .await
+        .unwrap();
+    page.id
+}
+
+/// `me`'s agent subject on `channel`, as the interface gets it.
+async fn agent_subject(app: &Router, me: &Person, channel: &str) -> String {
+    let (status, body) = rest(app, Method::GET, "/api/agent-access", &me.session, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["data"]["subjects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["channel"] == channel)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+async fn share(
+    app: &Router,
+    me: &Person,
+    object: Uuid,
+    subject_type: &str,
+    subject: &str,
+    relation: &str,
+) -> (StatusCode, Value) {
+    rest(
+        app,
+        Method::POST,
+        "/api/permissions",
+        &me.session,
+        Some(json!({ "objectId": object, "relation": relation,
+                     "subjectType": subject_type, "subjectId": subject })),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn an_agent_sees_only_what_its_person_shared_with_it() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "share").await;
+    let trip = own_page(&pool, &me, None, "Voyages").await;
+    let day = own_page(&pool, &me, Some(trip), "Jour 1").await;
+
+    // Nothing shared: the agent finds nothing, though its person can.
+    let (is_error, v) = tool(&app, &me.agent, "read_block", json!({ "id": day })).await;
+    assert!(is_error, "{v}");
+    assert_eq!(v["error"], "not_found");
+    let found = ok_tool(&app, &me.agent, "search_titles", json!({ "text": "Jour" })).await;
+    assert!(!found.to_string().contains(&day.to_string()), "{found}");
+
+    // Shared as Viewer: it reads the page and what lies below…
+    let claude = agent_subject(&app, &me, "local").await;
+    let (status, body) = share(&app, &me, trip, "agent", &claude, "viewer").await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let viewer_tuple = body["data"]["id"].as_str().unwrap().to_string();
+    let read = ok_tool(&app, &me.agent, "read_block", json!({ "id": day })).await;
+    assert_eq!(read["title"], "Jour 1", "{read}");
+    // …but writes nothing there.
+    let (_, v) = tool(
+        &app,
+        &me.agent,
+        "create_page",
+        json!({ "title": "Jour 2", "markdown": "x", "parentPageId": trip }),
+    )
+    .await;
+    assert_eq!(v["result"]["error"], "not_found", "{v}");
+
+    // Shared as Editor, it writes there.
+    let (status, body) = share(&app, &me, trip, "agent", &claude, "editor").await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let editor_tuple = body["data"]["id"].as_str().unwrap().to_string();
+    let made = ok_tool(
+        &app,
+        &me.agent,
+        "create_page",
+        json!({ "title": "Jour 2", "markdown": "x", "parentPageId": trip }),
+    )
+    .await;
+    assert_eq!(made["status"], "done", "{made}");
+
+    // What is shared shows in the interface's list.
+    let (_, access) = rest(&app, Method::GET, "/api/agent-access", &me.session, None).await;
+    assert!(
+        access["data"]["shared"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["blockId"] == trip.to_string().as_str() && s["channel"] == "local"),
+        "{access}"
+    );
+
+    // Taken back, the next call finds nothing again.
+    for t in [viewer_tuple, editor_tuple] {
+        let (status, body) = rest(
+            &app,
+            Method::DELETE,
+            &format!("/api/permissions/{t}"),
+            &me.session,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    }
+    let (is_error, v) = tool(&app, &me.agent, "read_block", json!({ "id": day })).await;
+    assert!(is_error, "{v}");
+}
+
+#[tokio::test]
+async fn what_an_agent_creates_is_its_own_and_the_mobile_one_starts_empty() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "own").await;
+    let made = ok_tool(
+        &app,
+        &me.agent,
+        "create_database",
+        json!({ "title": "Lectures", "columns": [{ "name": "Auteur", "type": "text" }] }),
+    )
+    .await;
+    assert_eq!(made["status"], "done", "{made}");
+    let db = uuid_of(&made["result"]["databaseId"]);
+    // It goes on working in it…
+    let rows = ok_tool(
+        &app,
+        &me.agent,
+        "create_entries",
+        json!({ "databaseId": db, "rows": [{ "title": "Dune", "values": { "Auteur": "Herbert" } }] }),
+    )
+    .await;
+    assert_eq!(rows["status"], "done", "{rows}");
+    let (_, access) = rest(&app, Method::GET, "/api/agent-access", &me.session, None).await;
+    let shared = access["data"]["shared"].as_array().unwrap().clone();
+    assert!(
+        shared
+            .iter()
+            .any(|s| s["blockId"] == db.to_string().as_str()
+                && s["channel"] == "local"
+                && s["relation"] == "editor"),
+        "{access}"
+    );
+
+    // …while the same person's mobile Claude (an OAuth grant) sees none
+    // of it: each channel is shared separately.
+    let client = format!("client-{}", Uuid::new_v4());
+    sqlx::query("INSERT INTO oauth_clients (id, name, redirect_uris) VALUES ($1, 'Claude', ARRAY['https://claude.ai/cb'])")
+        .bind(&client)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mobile = me.agent.clone();
+    sqlx::query("UPDATE agent_tokens SET oauth_client_id = $2 WHERE user_id = $1")
+        .bind(me.id)
+        .bind(&client)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (is_error, v) = tool(&app, &mobile, "read_block", json!({ "id": db })).await;
+    assert!(is_error, "{v}");
+    assert_eq!(v["error"], "not_found");
+}
+
+#[tokio::test]
+async fn a_person_shares_with_their_own_agent_never_beyond_themselves() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let alice = person(&app, &pool, "alice-share").await;
+    let bob = person(&app, &pool, "bob-share").await;
+    let notes = own_page(&pool, &alice, None, "Notes").await;
+
+    // Bob, a mere Viewer, may still let his own Claude read it…
+    let (status, body) = share(&app, &alice, notes, "user", &bob.id.to_string(), "viewer").await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let bobs_claude = agent_subject(&app, &bob, "local").await;
+    let (status, body) = share(&app, &bob, notes, "agent", &bobs_claude, "viewer").await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let read = ok_tool(&app, &bob.agent, "read_block", json!({ "id": notes })).await;
+    assert_eq!(read["title"], "Notes", "{read}");
+    // …never further than he goes himself,
+    let (status, _) = share(&app, &bob, notes, "agent", &bobs_claude, "editor").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // and an agent never above Editor.
+    let alices_claude = agent_subject(&app, &alice, "local").await;
+    let (status, _) = share(&app, &alice, notes, "agent", &alices_claude, "admin").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Someone else's agent is never a target, even for the owner.
+    let (status, _) = share(&app, &alice, notes, "agent", &bobs_claude, "editor").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_protected_value_never_reaches_an_agent_not_even_its_preview() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "secret").await;
+    let db = ok_tool(
+        &app,
+        &me.agent,
+        "create_database",
+        json!({ "title": "Comptes", "columns": [{ "name": "IBAN", "type": "text" }] }),
+    )
+    .await["result"]["databaseId"]
+        .clone();
+    ok_tool(
+        &app,
+        &me.agent,
+        "create_entries",
+        json!({ "databaseId": db, "rows": [{ "title": "Banque", "values": { "IBAN": "FR76 0000" } }] }),
+    )
+    .await;
+    // The person protects the cell (as the device would: an envelope
+    // with a clear preview).
+    let envelope = json!({ "v": 1, "level": "secret", "alg": "A256GCM", "kv": 1,
+                           "iv": "AAECAwQFBgcICQoL", "ct": "c2VjcmV0", "preview": "…0099" });
+    let protected = sqlx::query(
+        "UPDATE blocks SET properties = jsonb_set(properties, '{values}',
+           (SELECT jsonb_object_agg(k, $2::jsonb) FROM jsonb_object_keys(properties->'values') k))
+         WHERE parent_id = $1 AND properties ? 'values'",
+    )
+    .bind(uuid_of(&db))
+    .bind(&envelope)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(protected.rows_affected(), 1, "the cell was protected");
+    let read = ok_tool(&app, &me.agent, "read_entries", json!({ "databaseId": db })).await;
+    let text = read.to_string();
+    assert!(text.contains("Banque"), "{read}");
+    assert!(!text.contains("0099"), "the preview leaked: {read}");
+    assert!(!text.contains("c2VjcmV0"), "the ciphertext leaked: {read}");
 }

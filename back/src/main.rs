@@ -865,6 +865,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .get(api::rest::agent_tokens::list)
                 .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
         )
+        // intelligence/share-with-agents — the person's agents and what
+        // is shared with them.
+        .route("/api/agent-access", get(api::rest::agent_tokens::access))
         // intelligence/connect-claude-everywhere — OAuth for MCP clients.
         .route(
             "/.well-known/oauth-protected-resource",

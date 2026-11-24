@@ -277,6 +277,34 @@ pub(crate) async fn find_user_email_by_id(
     Ok(row.map(|(email,)| email))
 }
 
+/// Tuples held by any of `subject_ids` of one type: `(object_id,
+/// subject_id, relation)` (intelligence/share-with-agents — what a
+/// person shared with their agents).
+pub(crate) async fn list_tuples_by_subjects(
+    pool: &PgPool,
+    subject_type: &str,
+    subject_ids: &[Uuid],
+) -> Result<Vec<(Uuid, Uuid, String)>, AppError> {
+    sqlx::query_as(
+        "SELECT object_id, subject_id, relation FROM permissions \
+         WHERE subject_type = $1 AND subject_id = ANY($2) ORDER BY created_at",
+    )
+    .bind(subject_type)
+    .bind(subject_ids)
+    .fetch_all(pool)
+    .await
+    .map_err(|e| AppError::InternalError(format!("list_tuples_by_subjects: {e}")))
+}
+
+/// Every user id with its email: resolving whose agent a derived
+/// subject id is (`permission_service::agent_owner`).
+pub(crate) async fn list_user_emails(pool: &PgPool) -> Result<Vec<(Uuid, String)>, AppError> {
+    sqlx::query_as("SELECT id, email FROM users")
+        .fetch_all(pool)
+        .await
+        .map_err(|e| AppError::InternalError(format!("list_user_emails: {e}")))
+}
+
 /// Existence check for a group id. Mirror of `find_user_by_id` for
 /// `subject_type = 'group'` grants.
 pub(crate) async fn find_group_by_id(pool: &PgPool, group_id: Uuid) -> Result<bool, AppError> {

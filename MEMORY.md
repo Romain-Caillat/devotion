@@ -480,6 +480,23 @@ rule is silent when broken:
   A new row per refresh would orphan the agent's open task. Refresh
   tokens (`dvr_…`) never open `/api/mcp`. Not reachable by claude.ai:
   the owner refused (2026-11-13) to expose any API to the Internet.
+- **An agent sees only what was shared with it** (share-with-agents,
+  `permission_service`). A token sets `CallerIdentity.agent` to the
+  person's agent subject (`agent_subject_id`: UUID v5 under the user id,
+  `local` for `dva_…` tokens, `mobile` for OAuth grants), and
+  `ensure_can_read` / `ensure_role` / `ensure_can_write` require the
+  person's relation **and** that subject's (`agent_allows`). A path that
+  calls `graph.can_access(caller.subject_id, …)` directly skips the agent
+  half: everything reachable from `/api/mcp` must go through the
+  `ensure_*` gates. An agent tuple grants nothing alone (agent ids never
+  equal a user id). What an agent creates is shared with it
+  (`share_with_agent`) **right after creation, before any other write on
+  it**, or its own next step is refused. A person shares with their own
+  agent without being Admin, never above their own role nor Editor;
+  someone else's agent is never a target.
+- **No preview of a protected value for an agent**: `api::mcp` runs each
+  call inside `redact::without_previews` (a task-local). A write path
+  that spawns a task loses the flag and would send previews again.
 - **Implicit tasks** (let-agents-continue-their-work): a write without
   `taskId` goes into the agent's running task (same token), opened on the
   first write; tasks idle 30 min are closed `done` on the next call.

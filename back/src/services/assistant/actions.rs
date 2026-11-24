@@ -623,6 +623,11 @@ async fn create_database(ctx: &Ctx<'_>, call: &ToolCall) -> Result<Outcome, AppE
         parent,
     )
     .await?;
+    // intelligence/share-with-agents — before anything else touches it:
+    // what an agent creates is shared with it, or its own next steps
+    // would be refused.
+    permission_service::share_with_agent(ctx.pool, &ctx.viewer.graph, &ctx.viewer.caller, row.id)
+        .await?;
     block_service::update_block_properties(
         ctx.pool,
         row.id,
@@ -2108,6 +2113,8 @@ async fn create_page(ctx: &Ctx<'_>, call: &ToolCall) -> Result<Outcome, AppError
     let (page, fresh) =
         block_service::create_page_as(ctx.pool, Some(id), parent, ctx.user_id, &ctx.viewer.graph)
             .await?;
+    permission_service::share_with_agent(ctx.pool, &ctx.viewer.graph, &ctx.viewer.caller, page.id)
+        .await?;
     // A replay finds the page made but maybe not written (the process
     // stopped in between): it is written while it has no body yet.
     if fresh || page.properties.get("content").is_none() {

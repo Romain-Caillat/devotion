@@ -89,6 +89,7 @@ fn guest() -> CallerIdentity {
         allowed_actions: None,
         scoped_blocks: Some(vec![]),
         expires_at: Some(chrono::Utc::now() + chrono::Duration::hours(1)),
+        agent: None,
     }
 }
 

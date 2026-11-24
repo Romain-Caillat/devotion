@@ -90,12 +90,18 @@ impl Relation {
 /// Device / Guest for `CallerIdentity`). Devices are constrained via
 /// `CallerIdentity::allowed_databases` (Story 4.5/4.6); Guests are
 /// scope-encoded in the share token (Story 4.4). Neither shows up in
-/// the `permissions` table — only User and Group do.
+/// the `permissions` table — only User, Group and Agent do.
+///
+/// `Agent` (intelligence/share-with-agents) is a person's agents on one
+/// channel (`agent_subject_id`). Its tuples never grant anything on
+/// their own: they are the second half of an agent caller's check,
+/// intersected with the person's own relation (`agent_allows`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PermissionSubjectType {
     User,
     Group,
+    Agent,
 }
 
 impl PermissionSubjectType {
@@ -103,6 +109,7 @@ impl PermissionSubjectType {
         match self {
             PermissionSubjectType::User => "user",
             PermissionSubjectType::Group => "group",
+            PermissionSubjectType::Agent => "agent",
         }
     }
 
@@ -110,6 +117,7 @@ impl PermissionSubjectType {
         match s {
             "user" => Some(PermissionSubjectType::User),
             "group" => Some(PermissionSubjectType::Group),
+            "agent" => Some(PermissionSubjectType::Agent),
             _ => None,
         }
     }
@@ -239,7 +247,12 @@ impl PermissionGraph {
                         continue;
                     }
                     let subject_match = match t.subject_type {
-                        PermissionSubjectType::User => t.subject_id == user_id,
+                        // An agent subject id never equals a user id
+                        // (`agent_subject_id`): asked with one, only
+                        // that agent's tuples match.
+                        PermissionSubjectType::User | PermissionSubjectType::Agent => {
+                            t.subject_id == user_id
+                        }
                         PermissionSubjectType::Group => inner
                             .groups
                             .get(&t.subject_id)
@@ -492,7 +505,12 @@ impl PermissionGraph {
             if let Some(tuples) = inner.tuples.get(&b) {
                 for t in tuples {
                     let subject_match = match t.subject_type {
-                        PermissionSubjectType::User => t.subject_id == user_id,
+                        // An agent subject id never equals a user id
+                        // (`agent_subject_id`): asked with one, only
+                        // that agent's tuples match.
+                        PermissionSubjectType::User | PermissionSubjectType::Agent => {
+                            t.subject_id == user_id
+                        }
                         PermissionSubjectType::Group => inner
                             .groups
                             .get(&t.subject_id)
@@ -561,6 +579,169 @@ pub async fn set_owner_on_create(
 pub type PermissionGraphExt = Arc<PermissionGraph>;
 
 // =====================================================================
+// intelligence/share-with-agents — agents as Zanzibar subjects.
+// =====================================================================
+
+/// The two kinds of agent a person has, each its own subject, shared
+/// separately: `Local` for agent tokens pasted into a client on the
+/// person's machines (reached over NetBird), `Mobile` for connectors
+/// granted through OAuth (reached from the Internet), which start with
+/// a narrower share.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentChannel {
+    Local,
+    Mobile,
+}
+
+impl AgentChannel {
+    pub const ALL: [AgentChannel; 2] = [AgentChannel::Local, AgentChannel::Mobile];
+
+    pub fn as_wire_str(self) -> &'static str {
+        match self {
+            AgentChannel::Local => "local",
+            AgentChannel::Mobile => "mobile",
+        }
+    }
+}
+
+/// The subject id of `user_id`'s agents on `channel`. Derived, never
+/// stored: a UUID v5 under the user's id, so it collides with no user
+/// or group id and exists before anything is shared with it.
+pub fn agent_subject_id(user_id: Uuid, channel: AgentChannel) -> Uuid {
+    Uuid::new_v5(
+        &user_id,
+        format!("agent:{}", channel.as_wire_str()).as_bytes(),
+    )
+}
+
+/// Which of `user_id`'s channels `subject_id` is, if it is one of theirs.
+pub fn own_agent_channel(user_id: Uuid, subject_id: Uuid) -> Option<AgentChannel> {
+    AgentChannel::ALL
+        .into_iter()
+        .find(|c| agent_subject_id(user_id, *c) == subject_id)
+}
+
+/// Whose agent `subject_id` is: its owner's id and email, and channel.
+pub async fn agent_owner(
+    pool: &PgPool,
+    subject_id: Uuid,
+) -> Result<Option<(Uuid, String, AgentChannel)>, AppError> {
+    Ok(db::permissions::list_user_emails(pool)
+        .await?
+        .into_iter()
+        .find_map(|(id, email)| own_agent_channel(id, subject_id).map(|c| (id, email, c))))
+}
+
+/// One of a person's agents, as the interface needs it to share with it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSubject {
+    pub id: Uuid,
+    pub channel: AgentChannel,
+}
+
+/// One block shared directly with one of a person's agents.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentShare {
+    pub block_id: Uuid,
+    pub channel: AgentChannel,
+    pub relation: Relation,
+}
+
+/// A person's agents and what is shared with them directly (what lies
+/// below is shared by inheritance).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAccess {
+    pub subjects: Vec<AgentSubject>,
+    pub shared: Vec<AgentShare>,
+}
+
+pub async fn agent_access(pool: &PgPool, user_id: Uuid) -> Result<AgentAccess, AppError> {
+    let subjects: Vec<AgentSubject> = AgentChannel::ALL
+        .into_iter()
+        .map(|channel| AgentSubject {
+            id: agent_subject_id(user_id, channel),
+            channel,
+        })
+        .collect();
+    let ids: Vec<Uuid> = subjects.iter().map(|s| s.id).collect();
+    let shared = db::permissions::list_tuples_by_subjects(
+        pool,
+        PermissionSubjectType::Agent.as_wire_str(),
+        &ids,
+    )
+    .await?
+    .into_iter()
+    .filter_map(|(block_id, subject_id, relation)| {
+        Some(AgentShare {
+            block_id,
+            channel: own_agent_channel(user_id, subject_id)?,
+            relation: Relation::from_wire_str(&relation)?,
+        })
+    })
+    .collect();
+    Ok(AgentAccess { subjects, shared })
+}
+
+/// The agent half of a check: what the person shared with the agent
+/// acting for them. Always true for a caller that is not an agent.
+async fn agent_allows(
+    graph: &PermissionGraph,
+    caller: &CallerIdentity,
+    block_id: Uuid,
+    required: Relation,
+) -> bool {
+    match caller.agent {
+        None => true,
+        Some(agent) => graph.can_access(agent, block_id, required).await,
+    }
+}
+
+/// What an agent creates is shared with it as Editor, so it can take
+/// its own work up again, unless it already reaches it that far
+/// (created inside something shared with it). Nothing for a caller that
+/// is not an agent.
+pub async fn share_with_agent(
+    pool: &PgPool,
+    graph: &PermissionGraph,
+    caller: &CallerIdentity,
+    block_id: Uuid,
+) -> Result<(), AppError> {
+    let Some(agent) = caller.agent else {
+        return Ok(());
+    };
+    if graph.can_access(agent, block_id, Relation::Editor).await {
+        return Ok(());
+    }
+    let tuple_id = db::permissions::insert_tuple(
+        pool,
+        "block",
+        block_id,
+        Relation::Editor.as_wire_str(),
+        PermissionSubjectType::Agent.as_wire_str(),
+        agent,
+        Some(caller.subject_id),
+    )
+    .await?;
+    graph
+        .add_tuple(
+            block_id,
+            PermissionTuple {
+                id: tuple_id,
+                relation: Relation::Editor,
+                subject_type: PermissionSubjectType::Agent,
+                subject_id: agent,
+                granted_by: Some(caller.subject_id),
+            },
+        )
+        .await;
+    Ok(())
+}
+
+// =====================================================================
 // Story 4.3 — Grant / Revoke / List / Household / Backfill.
 // =====================================================================
 
@@ -613,13 +794,29 @@ pub async fn grant(
     let Some(caller_role) = caller_role else {
         return Err(AppError::NotFound("Block not found".into()));
     };
-    if caller_role < Relation::Admin {
+    // A person shares with their own agents what they can reach
+    // themselves, without being Admin: the agent's access is theirs
+    // intersected with this tuple, so it opens nothing new. Someone
+    // else's agent is never a grant target.
+    let own_agent = subject_type == PermissionSubjectType::Agent
+        && own_agent_channel(caller_id, subject_id).is_some();
+    if subject_type == PermissionSubjectType::Agent && !own_agent {
+        return Err(AppError::refused(
+            "VALIDATION_ERROR_GRANT_TARGET_NOT_FOUND",
+            "Grant target agent not found",
+        ));
+    }
+    if own_agent && relation > Relation::Editor {
+        return Err(AppError::Forbidden("AGENT_RELATION_TOO_HIGH".into()));
+    }
+    if !own_agent && caller_role < Relation::Admin {
         return Err(AppError::Forbidden("INSUFFICIENT_ROLE_TO_GRANT".into()));
     }
     if relation > caller_role {
         return Err(AppError::Forbidden("GRANT_RELATION_EXCEEDS_OWN".into()));
     }
     match subject_type {
+        PermissionSubjectType::Agent => {}
         PermissionSubjectType::User => {
             if !db::permissions::find_user_by_id(pool, subject_id).await? {
                 return Err(AppError::refused(
@@ -697,7 +894,10 @@ pub async fn revoke(
     let Some(caller_role) = caller_role else {
         return Err(AppError::NotFound("Permission not found".into()));
     };
-    if caller_role < Relation::Admin {
+    // A person always takes back what they shared with their own agent.
+    let own_agent = target.subject_type == PermissionSubjectType::Agent.as_wire_str()
+        && own_agent_channel(caller_id, target.subject_id).is_some();
+    if !own_agent && caller_role < Relation::Admin {
         return Err(AppError::Forbidden("INSUFFICIENT_ROLE_TO_REVOKE".into()));
     }
     // Mirror of grant's GRANT_RELATION_EXCEEDS_OWN: an Admin cannot
@@ -819,8 +1019,18 @@ async fn subject_label(
         PermissionSubjectType::Group => {
             db::permissions::find_group_name_by_id(pool, subject_id).await
         }
+        PermissionSubjectType::Agent => agent_owner(pool, subject_id)
+            .await
+            .map(|o| o.map(|(_, email, channel)| agent_label(channel, &email))),
     };
     found.ok().flatten()
+}
+
+/// An agent subject as the share list names it: `<channel>:<owner's
+/// email>`, which the interface turns into "Claude" / "Claude mobile"
+/// (and adds the owner when it is someone else's).
+fn agent_label(channel: AgentChannel, email: &str) -> String {
+    format!("{}:{email}", channel.as_wire_str())
 }
 
 // ---------------- List ----------------
@@ -866,6 +1076,10 @@ pub async fn list_by_object(
                     .await?
                     .unwrap_or_else(|| r.subject_id.to_string())
             }
+            PermissionSubjectType::Agent => match agent_owner(pool, r.subject_id).await? {
+                Some((_, email, channel)) => agent_label(channel, &email),
+                None => r.subject_id.to_string(),
+            },
         };
         out.push(PermissionRow {
             id: r.id,
@@ -1036,7 +1250,9 @@ pub async fn backfill_orphan_owners(
 // ---------------- Strict-auth gate helpers ----------------
 
 /// Read-side authorization gate. Branches on the caller's subject type:
-/// - `User` → the Zanzibar tuple walk (`can_access(.., Viewer)`).
+/// - `User` → the Zanzibar tuple walk (`can_access(.., Viewer)`); for
+///   an agent acting for the user (`caller.agent`), the same walk for
+///   the agent's subject too (intelligence/share-with-agents).
 /// - `Guest` (Story 4.4) → the share-token scope walk
 ///   (`can_guest_access`) AND a defence-in-depth expiry re-check (the
 ///   request could straddle the token's expiry boundary even though
@@ -1060,6 +1276,7 @@ pub async fn ensure_can_read(
             graph
                 .can_access(caller.subject_id, block_id, Relation::Viewer)
                 .await
+                && agent_allows(graph, caller, block_id, Relation::Viewer).await
         }
         SubjectType::Guest => {
             let in_scope = graph
@@ -1127,11 +1344,13 @@ pub async fn ensure_role(
             if graph
                 .can_access(caller.subject_id, block_id, required)
                 .await
+                && agent_allows(graph, caller, block_id, required).await
             {
                 Ok(())
             } else if graph
                 .can_access(caller.subject_id, block_id, Relation::Viewer)
                 .await
+                && agent_allows(graph, caller, block_id, Relation::Viewer).await
             {
                 Err(AppError::Forbidden("INSUFFICIENT_ROLE".into()))
             } else {
@@ -1167,6 +1386,7 @@ pub async fn ensure_can_write(
             graph
                 .can_access(caller.subject_id, block_id, Relation::Editor)
                 .await
+                && agent_allows(graph, caller, block_id, Relation::Editor).await
         }
         SubjectType::Guest => false,
         SubjectType::Device => device_can_write(graph, caller, block_id).await,

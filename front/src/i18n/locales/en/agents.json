@@ -1,6 +1,6 @@
 {
   "panel": {
-    "intro": "Let an external agent such as Claude Code work in your space: it reads what you can read and writes with your rights. Each agent has its own token, shown once and revocable here.",
+    "intro": "Let an external agent such as Claude Code work in your space. It only sees what you share with Claude (the Share button of a page or database), never more than you, and never a Secret or YubiKey value. Each agent has its own token, shown once and revocable here.",
     "safety": "What the agent writes becomes a task, on the Tasks screen: creating runs on its own, a batch of entries or a change waits for your answer, and \"Undo everything\" undoes it all. It cannot delete anything. What it reads goes to that agent's provider.",
     "loadFailed": "Could not load the agent tokens.",
     "createFailed": "Could not create the agent token.",
@@ -45,10 +45,29 @@
   },
   "consent": {
     "title": "Connect an agent to Devotion",
-    "ask": "<strong>{{name}}</strong> asks to read and write in your space, with your rights.",
+    "ask": "<strong>{{name}}</strong> asks to read and write in your space. It will only see what you share with \"Claude mobile\".",
     "revoke": "You can remove this access at any time in Settings › Agents.",
     "allow": "Allow",
     "deny": "Deny",
     "invalid": "This connection request is not valid. Start the connection again from the agent."
+  },
+  "share": {
+    "title": "Share with Claude",
+    "intro": "Claude only sees what you share with it, and what lies below. Never more than you, never a Secret or YubiKey value.",
+    "local": "Claude",
+    "mobile": "Claude mobile",
+    "localHint": "Claude Code and scripts, on your machines",
+    "mobileHint": "Claude on the phone and the web, reached from the Internet",
+    "roleLabel": "Role of {{name}}",
+    "share": "Share",
+    "shareLabel": "Share with {{name}}",
+    "shared": "Shared with {{name}} ({{role}})",
+    "failed": "Sharing with Claude failed.",
+    "someoneElse": "{{agent}} of {{owner}}"
+  },
+  "mark": {
+    "local": "Shared with Claude",
+    "mobile": "Shared with Claude mobile",
+    "both": "Shared with Claude and Claude mobile"
   }
 }

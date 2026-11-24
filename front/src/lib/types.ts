@@ -799,7 +799,7 @@ export type Relation = (typeof RELATION_LEVELS)[number]
 /** `'none'` is the "no access at all" arm of `effectiveRoleOnBlock`. */
 export type EffectiveRole = Relation | 'none'
 
-export type PermissionSubjectType = 'user' | 'group'
+export type PermissionSubjectType = 'user' | 'group' | 'agent'
 
 /**
  * Direct-attached permission tuple as returned by GraphQL
@@ -810,7 +810,8 @@ export interface PermissionTuple {
   relation: Relation
   subjectType: PermissionSubjectType
   subjectId: string
-  /** Server-resolved label — user email or group name (falls back to UUID). */
+  /** Server-resolved label — user email, group name, or for an agent
+   * `<channel>:<owner email>` (falls back to UUID). */
   subjectLabel: string
   grantedBy: string | null
   createdAt: string

@@ -18,15 +18,37 @@
 // capture lots are its first users.
 #![allow(dead_code)]
 
+use std::future::Future;
+
 use serde_json::{Map, Value};
 
 use crate::services::protected_value::{cleartext, is_envelope};
+
+tokio::task_local! {
+    /// intelligence/share-with-agents — set around an external agent's
+    /// call (`api::mcp`): there a protected value goes out as nothing,
+    /// not even its preview.
+    static WITHOUT_PREVIEWS: bool;
+}
+
+/// Run `f` with previews of protected values withheld from everything
+/// it hands to a model.
+pub async fn without_previews<F: Future>(f: F) -> F::Output {
+    WITHOUT_PREVIEWS.scope(true, f).await
+}
+
+fn previews_withheld() -> bool {
+    WITHOUT_PREVIEWS.try_with(|v| *v).unwrap_or(false)
+}
 
 /// A value made safe for a prompt: ordinary values as they are (nested
 /// objects and arrays cleaned the same way), a protected value as its
 /// preview. `None` when nothing of it may be sent.
 pub fn prompt_value(value: &Value) -> Option<Value> {
     if is_envelope(value) || is_redacted(value) {
+        if previews_withheld() {
+            return None;
+        }
         return cleartext(value).map(clean);
     }
     Some(clean(value))
@@ -80,6 +102,17 @@ mod tests {
             v["preview"] = json!(p);
         }
         v
+    }
+
+    #[tokio::test]
+    async fn an_external_agent_gets_no_preview() {
+        let v = envelope(Some("…99"));
+        assert_eq!(prompt_value(&v), Some(json!("…99")));
+        let withheld = without_previews(async { prompt_value(&v) }).await;
+        assert_eq!(withheld, None);
+        let props = json!({ "IBAN": envelope(Some("…99")), "Nom": "Banque" });
+        let kept = without_previews(async { prompt_properties(&props) }).await;
+        assert_eq!(kept, json!({ "Nom": "Banque" }));
     }
 
     #[test]

@@ -107,6 +107,7 @@ pub fn user_identity(id: uuid::Uuid) -> devotion_back::services::auth::CallerIde
         allowed_actions: None,
         scoped_blocks: None,
         expires_at: None,
+        agent: None,
     }
 }
 

@@ -27,6 +27,7 @@ import {
   type TreeNode,
 } from './pageTreeUtils'
 import { PendingMark } from '@/features/offline/PendingMark'
+import { AgentMark } from '@/features/agents/AgentMark'
 import { publicOrigin } from '@/lib/serverOrigin'
 import { TREE_ROOT_CLASS, treeIndent } from './sidebarIndent'
 
@@ -329,6 +330,7 @@ function DraggableTreeItem({
           >
             {title}
             <PendingMark id={page.id} />
+            <AgentMark id={page.id} />
           </button>
         </ContextMenuTrigger>
         <ContextMenuContent>

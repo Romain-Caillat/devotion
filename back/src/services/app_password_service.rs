@@ -147,6 +147,7 @@ pub async fn identity_for_basic(
         allowed_actions: None,
         scoped_blocks: None,
         expires_at: None,
+        agent: None,
     };
     Ok(Some((identity, email)))
 }

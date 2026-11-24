@@ -75,6 +75,7 @@
     "REVOKE_RELATION_EXCEEDS_OWN": "You cannot remove a role higher than your own.",
     "LAST_OWNER_PROTECTED": "This is the last owner: their access cannot be removed.",
     "VALIDATION_ERROR_SHARE_TTL_OUT_OF_RANGE": "This expiry is not accepted.",
-    "VALIDATION_ERROR_SHARE_SCOPE_ESCAPES_ANCHOR": "A link can only cover the shared item and what it contains."
+    "VALIDATION_ERROR_SHARE_SCOPE_ESCAPES_ANCHOR": "A link can only cover the shared item and what it contains.",
+    "AGENT_RELATION_TOO_HIGH": "An agent cannot get more than the Editor role."
   }
 }

@@ -1,6 +1,6 @@
 {
   "panel": {
-    "intro": "Laissez un agent extérieur comme Claude Code travailler dans votre espace : il lit ce que vous pouvez lire et écrit avec vos droits. Chaque agent a son propre jeton, montré une seule fois et révocable ici.",
+    "intro": "Laissez un agent extérieur comme Claude Code travailler dans votre espace. Il ne voit que ce que vous partagez avec Claude (bouton Partager d'une page ou d'une base), jamais plus que vous, et jamais une valeur Secret ou YubiKey. Chaque agent a son propre jeton, montré une seule fois et révocable ici.",
     "safety": "Ce que l'agent écrit devient une tâche, dans l'écran Tâches : créer passe seul, une série de fiches ou une modification attend votre réponse, et « Tout annuler » défait tout. Il ne peut rien supprimer. Ce qu'il lit part chez le fournisseur de cet agent.",
     "loadFailed": "Impossible de charger les jetons d'agent.",
     "createFailed": "Impossible de créer le jeton d'agent.",
@@ -45,10 +45,29 @@
   },
   "consent": {
     "title": "Connecter un agent à Devotion",
-    "ask": "<strong>{{name}}</strong> demande à lire et écrire dans votre espace, avec vos droits.",
+    "ask": "<strong>{{name}}</strong> demande à lire et écrire dans votre espace. Il ne verra que ce que vous partagez avec « Claude mobile ».",
     "revoke": "Vous pourrez retirer cet accès à tout moment dans Réglages › Agents.",
     "allow": "Autoriser",
     "deny": "Refuser",
     "invalid": "Cette demande de connexion n'est pas valable. Relancez la connexion depuis l'agent."
+  },
+  "share": {
+    "title": "Partager avec Claude",
+    "intro": "Claude ne voit que ce que vous lui partagez, avec ce qu'il y a dessous. Jamais plus que vous, jamais une valeur Secret ou YubiKey.",
+    "local": "Claude",
+    "mobile": "Claude mobile",
+    "localHint": "Claude Code et les scripts, sur vos machines",
+    "mobileHint": "Claude sur le téléphone et le web, joignable depuis Internet",
+    "roleLabel": "Rôle de {{name}}",
+    "share": "Partager",
+    "shareLabel": "Partager avec {{name}}",
+    "shared": "Partagé avec {{name}} ({{role}})",
+    "failed": "Le partage avec Claude a échoué.",
+    "someoneElse": "{{agent}} de {{owner}}"
+  },
+  "mark": {
+    "local": "Partagé avec Claude",
+    "mobile": "Partagé avec Claude mobile",
+    "both": "Partagé avec Claude et Claude mobile"
   }
 }

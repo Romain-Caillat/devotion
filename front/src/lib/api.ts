@@ -2961,6 +2961,21 @@ export function revokeAgentToken(id: string): Promise<void> {
   return request<void>(`/agent-tokens/${id}`, { method: 'DELETE' })
 }
 
+/** intelligence/share-with-agents — `local`: tokens pasted into a client
+ * on one's machines; `mobile`: connectors granted through OAuth. */
+export type AgentChannel = 'local' | 'mobile'
+
+export interface AgentAccess {
+  /** One's two agents, shared with like a person (`subjectType: 'agent'`). */
+  subjects: { id: string; channel: AgentChannel }[]
+  /** What is shared with them directly; what lies below inherits. */
+  shared: { blockId: string; channel: AgentChannel; relation: Relation }[]
+}
+
+export function getAgentAccess(): Promise<AgentAccess> {
+  return request<AgentAccess>('/agent-access')
+}
+
 /** intelligence/connect-claude-everywhere — who asks for access, if the
  *  redirect address is one the client registered. */
 export function getOAuthClient(clientId: string, redirectUri: string): Promise<{ name: string }> {

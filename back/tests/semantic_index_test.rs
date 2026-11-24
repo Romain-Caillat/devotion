@@ -777,6 +777,7 @@ fn guest(scope: Vec<Uuid>) -> devotion_back::services::auth::CallerIdentity {
         allowed_actions: None,
         scoped_blocks: Some(scope),
         expires_at: Some(Utc::now() + chrono::Duration::hours(1)),
+        agent: None,
     }
 }
 

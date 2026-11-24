@@ -547,6 +547,7 @@ fn guest_identity(token_id: Uuid, scope: Vec<Uuid>, expires_in: i64) -> CallerId
         allowed_actions: None,
         scoped_blocks: Some(scope),
         expires_at: Some(chrono::Utc::now() + chrono::Duration::seconds(expires_in)),
+        agent: None,
     }
 }
 

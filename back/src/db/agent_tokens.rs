@@ -79,13 +79,13 @@ pub(crate) async fn revoke(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<boo
 }
 
 /// Authentication hot path: the live, unexpired token with this hash.
-/// Returns `(token_id, user_id, name, expires_at)`.
+/// Returns `(token_id, user_id, name, expires_at, is_oauth_grant)`.
 pub(crate) async fn find_active_by_hash(
     pool: &PgPool,
     token_hash: &str,
-) -> Result<Option<(Uuid, Uuid, String, DateTime<Utc>)>, AppError> {
-    sqlx::query_as::<_, (Uuid, Uuid, String, DateTime<Utc>)>(
-        "SELECT id, user_id, name, expires_at FROM agent_tokens
+) -> Result<Option<(Uuid, Uuid, String, DateTime<Utc>, bool)>, AppError> {
+    sqlx::query_as::<_, (Uuid, Uuid, String, DateTime<Utc>, bool)>(
+        "SELECT id, user_id, name, expires_at, oauth_client_id IS NOT NULL FROM agent_tokens
          WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()",
     )
     .bind(token_hash)
