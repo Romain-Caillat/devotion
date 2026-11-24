@@ -420,5 +420,21 @@
     "needsNetwork": "Changer ce réglage demande le réseau.",
     "saveFailed": "Le réglage hors ligne n'a pas pu être enregistré.",
     "structureNeedsNetwork": "Modifier la structure d'une base demande le réseau"
+  },
+  "calendarEvent": {
+    "title": "Agenda du téléphone",
+    "location": "Lieu de l'événement",
+    "description": "Notes de l'événement",
+    "none": "Aucune colonne",
+    "alarm": "Alarme",
+    "noAlarm": "Pas d'alarme",
+    "alarmChoice": {
+      "0": "À l'heure",
+      "15": "15 minutes avant",
+      "30": "30 minutes avant",
+      "60": "1 heure avant",
+      "1440": "La veille"
+    },
+    "saveFailed": "Le réglage de l'agenda n'a pas pu être enregistré."
   }
 }

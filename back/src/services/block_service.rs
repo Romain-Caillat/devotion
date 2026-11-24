@@ -347,7 +347,8 @@ fn validate_property_keys(obj: &PropMap) -> Result<(), AppError> {
     for key in obj.keys() {
         match key.as_str() {
             "title" | "rich_text" | "level" | "language" | "icon" | "content" | "favoritedAt"
-            | "cover" | "layout" | "pageWidth" | "offline" | "documentAutoCreate" => {}
+            | "cover" | "layout" | "pageWidth" | "offline" | "documentAutoCreate"
+            | "calendarEvent" => {}
             "schema" => {
                 return Err(AppError::ValidationError(
                     "Schema cannot be updated through PATCH /api/blocks/{id}; use POST /api/blocks/{id}/properties".into(),
@@ -414,6 +415,8 @@ fn validate_type_constraints(obj: &PropMap, block: &BlockRow) -> Result<(), AppE
     check("offline", BlockType::Collection)?;
     // capture/photograph-documents — "create alone when everything is sure".
     check("documentAutoCreate", BlockType::Collection)?;
+    // calendar-server/enrich-calendar-events — what its events carry.
+    check("calendarEvent", BlockType::Collection)?;
     Ok(())
 }
 
@@ -441,6 +444,14 @@ fn validate_field_values(obj: &PropMap) -> Result<(), AppError> {
     {
         return Err(AppError::ValidationError(
             "documentAutoCreate must be a boolean".into(),
+        ));
+    }
+    if let Some(v) = obj.get("calendarEvent")
+        && !v.is_null()
+        && crate::services::caldav_service::EventDetails::from_json(v).is_none()
+    {
+        return Err(AppError::ValidationError(
+            "calendarEvent is {location?, description?, alarmMinutes? (0 to 10080)}".into(),
         ));
     }
     if let Some(title) = obj.get("title") {

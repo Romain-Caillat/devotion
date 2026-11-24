@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import type { Block } from '@/lib/types'
 import { documentAutoCreate, setDocumentAutoCreate } from '@/lib/documents'
+import { CalendarEventMenu } from './CalendarEventMenu'
 import { isInstalledApp } from '@/lib/crypto/session'
 import { OFFLINE_POLICIES, type OfflinePolicy } from '@/lib/offline/policy'
 import { useIsOffline } from '@/features/offline/useOffline'
@@ -108,6 +109,11 @@ export function DatabaseMenu({
             </span>
           </DropdownMenuCheckboxItem>
         </DropdownMenuGroup>
+        <CalendarEventMenu
+          collection={collection}
+          onCollectionUpdated={onCollectionUpdated}
+          disabled={offline}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   )

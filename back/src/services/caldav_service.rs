@@ -42,6 +42,84 @@ pub struct Calendar {
     pub language: Language,
 }
 
+/// calendar-server/enrich-calendar-events — what a database's events
+/// carry besides their title, as the person (or an agent depositing a
+/// new database) chose: `properties.calendarEvent` on the database.
+/// Absent, only the title leaves the server, as before.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EventDetails {
+    /// Column whose value becomes the event's place.
+    pub location: Option<String>,
+    /// Column whose value becomes the event's notes (a link, a note).
+    pub description: Option<String>,
+    /// Minutes before the start the phone alerts; `0` at the start.
+    pub alarm_minutes: Option<u32>,
+}
+
+/// At most a week ahead.
+pub const MAX_ALARM_MINUTES: u32 = 7 * 24 * 60;
+const MAX_COLUMN_NAME_CHARS: usize = 200;
+
+impl EventDetails {
+    /// The stored shape: `{location?, description?, alarmMinutes?}`.
+    /// `None` when it is not that shape.
+    pub fn from_json(v: &serde_json::Value) -> Option<Self> {
+        let obj = v.as_object()?;
+        if obj
+            .keys()
+            .any(|k| !matches!(k.as_str(), "location" | "description" | "alarmMinutes"))
+        {
+            return None;
+        }
+        let column = |key: &str| -> Option<Option<String>> {
+            match obj.get(key) {
+                None | Some(serde_json::Value::Null) => Some(None),
+                Some(serde_json::Value::String(s))
+                    if !s.trim().is_empty() && s.chars().count() <= MAX_COLUMN_NAME_CHARS =>
+                {
+                    Some(Some(s.trim().to_string()))
+                }
+                _ => None,
+            }
+        };
+        let alarm_minutes = match obj.get("alarmMinutes") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(n) => Some(n.as_u64().filter(|m| *m <= u64::from(MAX_ALARM_MINUTES))? as u32),
+        };
+        Some(Self {
+            location: column("location")?,
+            description: column("description")?,
+            alarm_minutes,
+        })
+    }
+
+    fn of(collection: &BlockRow) -> Self {
+        collection
+            .properties
+            .get("calendarEvent")
+            .and_then(Self::from_json)
+            .unwrap_or_default()
+    }
+}
+
+/// An entry's cell as plain text for an event, if it can be shown.
+fn cell_text(entry: &BlockRow, column: &str) -> Option<String> {
+    let raw = entry.properties.get("values")?.get(column)?;
+    let clear = crate::services::protected_value::cleartext(raw)?;
+    let text = match clear {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(a) => a
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
+        serde_json::Value::Null => return None,
+        other => other.to_string(),
+    };
+    let text = text.trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
 #[derive(Debug, Clone)]
 pub struct Event {
     pub entry_id: Uuid,
@@ -220,6 +298,21 @@ pub fn event_of(calendar: &Calendar, entry: &BlockRow) -> Option<Event> {
             ))
         ),
     ];
+    let details = EventDetails::of(&calendar.collection);
+    if let Some(place) = details
+        .location
+        .as_deref()
+        .and_then(|c| cell_text(entry, c))
+    {
+        lines.push(format!("LOCATION:{}", escape_text(&place)));
+    }
+    if let Some(notes) = details
+        .description
+        .as_deref()
+        .and_then(|c| cell_text(entry, c))
+    {
+        lines.push(format!("DESCRIPTION:{}", escape_text(&notes)));
+    }
     match start {
         EventStart::AllDay(d) => {
             lines.push(format!("DTSTART;VALUE=DATE:{}", ical_date(d)));
@@ -235,6 +328,19 @@ pub fn event_of(calendar: &Calendar, entry: &BlockRow) -> Option<Event> {
                 ical_utc(t + Duration::minutes(TIMED_EVENT_MINUTES))
             ));
         }
+    }
+    if let Some(minutes) = details.alarm_minutes {
+        lines.push("BEGIN:VALARM".to_string());
+        lines.push("ACTION:DISPLAY".to_string());
+        lines.push(format!(
+            "DESCRIPTION:{}",
+            escape_text(&title_of(
+                entry,
+                wording::untitled(calendar.language, Untitled::Page)
+            ))
+        ));
+        lines.push(format!("TRIGGER:-PT{minutes}M"));
+        lines.push("END:VALARM".to_string());
     }
     lines.push("END:VEVENT".to_string());
     lines.push("END:VCALENDAR".to_string());
@@ -371,6 +477,23 @@ mod tests {
         ));
         assert_eq!(parse_date_cell(&serde_json::json!(null)), None);
         assert_eq!(parse_date_cell(&serde_json::json!("soon")), None);
+    }
+
+    #[test]
+    fn event_details_parse_strictly() {
+        let ok = EventDetails::from_json(
+            &serde_json::json!({ "location": "Lieu", "description": "Lien", "alarmMinutes": 30 }),
+        )
+        .unwrap();
+        assert_eq!(ok.location.as_deref(), Some("Lieu"));
+        assert_eq!(ok.alarm_minutes, Some(30));
+        assert!(EventDetails::from_json(&serde_json::json!({ "other": 1 })).is_none());
+        assert!(EventDetails::from_json(&serde_json::json!({ "alarmMinutes": -5 })).is_none());
+        assert!(EventDetails::from_json(&serde_json::json!({ "alarmMinutes": 999_999 })).is_none());
+        assert_eq!(
+            EventDetails::from_json(&serde_json::json!({})),
+            Some(EventDetails::default())
+        );
     }
 
     #[test]

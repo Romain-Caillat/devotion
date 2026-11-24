@@ -4,11 +4,11 @@ import type { Block } from '@/lib/types'
 import { getPolicy, rememberCollections, resetPoliciesForTests } from '@/lib/offline/policy'
 import { DatabaseMenu } from './DatabaseMenu'
 
-vi.mock('@/lib/api', () => ({ setOfflinePolicy: vi.fn() }))
+vi.mock('@/lib/api', () => ({ setOfflinePolicy: vi.fn(), updateBlock: vi.fn() }))
 const net = vi.hoisted(() => ({ offline: false }))
 vi.mock('@/features/offline/useOffline', () => ({ useIsOffline: () => net.offline }))
 
-import { setOfflinePolicy } from '@/lib/api'
+import { setOfflinePolicy, updateBlock } from '@/lib/api'
 
 function collection(offline?: string): Block {
   return {
@@ -89,5 +89,43 @@ describe('DatabaseMenu (platform/work-offline)', () => {
     fireEvent.click(never)
     expect(setOfflinePolicy).not.toHaveBeenCalled()
     expect(screen.getByText('Changing this setting needs the network.')).toBeInTheDocument()
+  })
+})
+
+describe('DatabaseMenu (calendar-server/enrich-calendar-events)', () => {
+  beforeEach(() => {
+    net.offline = false
+    vi.mocked(updateBlock).mockReset()
+  })
+
+  it('shows nothing about calendars without a date column', () => {
+    render(<DatabaseMenu collection={collection()} onCollectionUpdated={() => {}} />)
+    openMenu()
+    expect(screen.queryByText('Phone calendar')).not.toBeInTheDocument()
+  })
+
+  it('sets the alert of a dated database, keeping the place', async () => {
+    const db = collection()
+    db.properties = {
+      ...db.properties,
+      schema: [
+        { name: 'When', type: 'date' },
+        { name: 'Place', type: 'text' },
+      ],
+      calendarEvent: { location: 'Place' },
+    }
+    const saved = { ...db }
+    vi.mocked(updateBlock).mockResolvedValue(saved)
+    const onUpdated = vi.fn()
+    render(<DatabaseMenu collection={db} onCollectionUpdated={onUpdated} />)
+    openMenu()
+    expect(await screen.findByText('Phone calendar')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '30 minutes before' }))
+    await waitFor(() =>
+      expect(updateBlock).toHaveBeenCalledWith('db-1', {
+        calendarEvent: { location: 'Place', alarmMinutes: 30 },
+      }),
+    )
+    await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(saved))
   })
 })

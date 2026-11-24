@@ -417,5 +417,21 @@
     "needsNetwork": "Changing this setting needs the network.",
     "saveFailed": "The offline setting could not be saved.",
     "structureNeedsNetwork": "Changing a database's structure needs the network"
+  },
+  "calendarEvent": {
+    "title": "Phone calendar",
+    "location": "Event place",
+    "description": "Event notes",
+    "none": "No column",
+    "alarm": "Alert",
+    "noAlarm": "No alert",
+    "alarmChoice": {
+      "0": "At the start",
+      "15": "15 minutes before",
+      "30": "30 minutes before",
+      "60": "1 hour before",
+      "1440": "The day before"
+    },
+    "saveFailed": "The calendar setting could not be saved."
   }
 }
