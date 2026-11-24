@@ -31,6 +31,7 @@ import { PageCover } from './PageCover'
 import { PageMenu } from './PageMenu'
 import type { DevotionEditor } from './plate-editor-kit'
 import type { PagePickerKind } from '@/components/ui/slash-node'
+import { AgentTouchMark } from '@/features/agents/AgentTouchMark'
 import { Breadcrumbs } from '@/features/sidebar/Breadcrumbs'
 import { ShareDialog, useEffectiveRole } from '@/features/permissions'
 import { Button } from '@/components/ui/button'
@@ -556,6 +557,7 @@ export function PageView({
         {id && onSelectPage && (
           <Breadcrumbs pageId={id} pages={pages} onSelectPage={onSelectPage} />
         )}
+        {id && <AgentTouchMark blockId={id} className="mb-1" />}
         <PageCover
           pageId={page.id}
           cover={blockCover(page)}

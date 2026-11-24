@@ -18,7 +18,7 @@ use crate::api::rest::access::Access;
 use crate::error::AppError;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::auth::AuthState;
-use crate::services::{agent_token_service, permission_service};
+use crate::services::{agent_activity_service, agent_token_service, permission_service};
 
 use super::response::{created, ok};
 
@@ -86,4 +86,29 @@ pub async fn revoke(
 pub async fn access(State(pool): State<PgPool>, access: Access) -> Result<Response, AppError> {
     let user_id = access.user_id()?;
     Ok(ok(permission_service::agent_access(&pool, user_id).await?).into_response())
+}
+
+/// intelligence/show-agent-activity — `GET /api/agent-tokens/{id}/activity`:
+/// what this agent read, did and waits for.
+pub async fn activity(
+    State(pool): State<PgPool>,
+    access: Access,
+    Path(id): Path<Uuid>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    Ok(ok(agent_activity_service::activity(&pool, user_id, id).await?).into_response())
+}
+
+/// intelligence/show-agent-activity — `GET /api/agent-touch/{block_id}`:
+/// what an agent of the person last did to this block (`null` when
+/// nothing), for its "by Claude" mark. A block the caller cannot read
+/// answers 404.
+pub async fn touch(
+    State(pool): State<PgPool>,
+    access: Access,
+    Path(block_id): Path<Uuid>,
+) -> Result<Response, AppError> {
+    let user_id = access.user_id()?;
+    permission_service::ensure_can_read(&access.graph, &access.caller, block_id).await?;
+    Ok(ok(agent_activity_service::touch(&pool, user_id, block_id).await?).into_response())
 }

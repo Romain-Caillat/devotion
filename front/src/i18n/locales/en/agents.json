@@ -69,5 +69,71 @@
     "local": "Shared with Claude",
     "mobile": "Shared with Claude mobile",
     "both": "Shared with Claude and Claude mobile"
+  },
+  "activity": {
+    "open": "Activity",
+    "openLabel": "See {{name}}'s activity",
+    "title": "Activity of {{name}}",
+    "lastUsed": "active {{when}}",
+    "neverUsed": "never used",
+    "revoked": "access revoked",
+    "loadFailed": "The activity could not be loaded.",
+    "counts": {
+      "waiting": "to approve",
+      "done": "done",
+      "reads": "reads (7 d)"
+    },
+    "alerts": {
+      "newAddress": "Used from an address never seen before: {{address}} ({{when}}). If it was not you, revoke the access.",
+      "manyReads": "{{count}} items read in the last hour. If this is unexpected, revoke the access."
+    },
+    "empty": "This agent has not done anything yet.",
+    "status": {
+      "running": "running",
+      "waiting": "waits for your answer",
+      "done": "done",
+      "failed": "failed",
+      "undone": "undone",
+      "interrupted": "interrupted",
+      "stopped": "stopped"
+    },
+    "kinds": {
+      "created_page": "Created the page",
+      "created_database": "Created the database",
+      "created_entry": "Added the entry",
+      "modified_entry": "Changed the entry",
+      "added_columns": "Added columns to",
+      "created_view": "Added the view",
+      "set_cover": "Set an image on"
+    },
+    "untitled": "Untitled",
+    "gone": "(deleted)",
+    "undoneMark": "undone",
+    "diff": "See the change",
+    "hideDiff": "Hide",
+    "before": "Before",
+    "after": "After",
+    "open_": "Open",
+    "undoLine": "Undo",
+    "undoLineLabel": "Undo: {{what}}",
+    "undoneLine": "Undone.",
+    "keptLine": "Kept: someone changed it since, or it holds other items.",
+    "undoLineFailed": "This change could not be undone.",
+    "approve": "Approve",
+    "decline": "Decline",
+    "review": "Review",
+    "decided": "Answer sent to the agent.",
+    "decideFailed": "The answer could not be sent.",
+    "undoTask": "Undo the task",
+    "undoTaskDone": "Task undone.",
+    "undoTaskFailed": "The task could not be undone.",
+    "reads_other": "Read {{count}} items",
+    "revoke": "Revoke access",
+    "reads_one": "Read {{count}} item"
+  },
+  "touch": {
+    "created": "Created by {{agent}}",
+    "modified": "Changed by {{agent}}",
+    "label": "{{what}} {{when}} — see in the activity"
   }
 }

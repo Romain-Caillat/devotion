@@ -69,5 +69,72 @@
     "local": "Partagé avec Claude",
     "mobile": "Partagé avec Claude mobile",
     "both": "Partagé avec Claude et Claude mobile"
+  },
+  "activity": {
+    "open": "Activité",
+    "openLabel": "Voir l'activité de {{name}}",
+    "title": "Activité de {{name}}",
+    "lastUsed": "actif {{when}}",
+    "neverUsed": "jamais utilisé",
+    "revoked": "accès révoqué",
+    "loadFailed": "Impossible de charger l'activité.",
+    "counts": {
+      "waiting": "à valider",
+      "done": "faites",
+      "reads": "lectures (7 j)"
+    },
+    "alerts": {
+      "newAddress": "Utilisé depuis une adresse jamais vue : {{address}} ({{when}}). Si ce n'est pas vous, révoquez l'accès.",
+      "manyReads": "{{count}} éléments lus dans la dernière heure. Si c'est inattendu, révoquez l'accès."
+    },
+    "empty": "Cet agent n'a encore rien fait.",
+    "status": {
+      "running": "en cours",
+      "waiting": "attend votre réponse",
+      "done": "terminée",
+      "failed": "échouée",
+      "undone": "annulée",
+      "interrupted": "interrompue",
+      "stopped": "arrêtée"
+    },
+    "kinds": {
+      "created_page": "A créé la page",
+      "created_database": "A créé la base",
+      "created_entry": "A ajouté la fiche",
+      "modified_entry": "A modifié la fiche",
+      "added_columns": "A ajouté des colonnes à",
+      "created_view": "A ajouté la vue",
+      "set_cover": "A posé une image sur"
+    },
+    "untitled": "Sans titre",
+    "gone": "(supprimé)",
+    "undoneMark": "annulé",
+    "diff": "Voir le changement",
+    "hideDiff": "Masquer",
+    "before": "Avant",
+    "after": "Après",
+    "open_": "Ouvrir",
+    "undoLine": "Annuler",
+    "undoLineLabel": "Annuler : {{what}}",
+    "undoneLine": "Annulé.",
+    "keptLine": "Gardé : quelqu'un l'a modifié depuis, ou il contient d'autres éléments.",
+    "undoLineFailed": "Impossible d'annuler ce changement.",
+    "approve": "Valider",
+    "decline": "Refuser",
+    "review": "Relire",
+    "decided": "Réponse envoyée à l'agent.",
+    "decideFailed": "Impossible d'envoyer la réponse.",
+    "undoTask": "Annuler la tâche",
+    "undoTaskDone": "Tâche annulée.",
+    "undoTaskFailed": "Impossible d'annuler la tâche.",
+    "reads_other": "A lu {{count}} éléments",
+    "revoke": "Révoquer l'accès",
+    "reads_one": "A lu {{count}} élément",
+    "reads_many": "A lu {{count}} éléments"
+  },
+  "touch": {
+    "created": "Créé par {{agent}}",
+    "modified": "Modifié par {{agent}}",
+    "label": "{{what}} {{when}} — voir dans l'activité"
   }
 }

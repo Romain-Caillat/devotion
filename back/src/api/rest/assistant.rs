@@ -14,10 +14,11 @@
 //! - `POST /api/assistant/tasks/{id}/decide` `{ callId, answer, rows? }`
 //! - `POST /api/assistant/tasks/{id}/retry` · `/stop` · `/undo`
 
-use axum::Extension;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Multipart, Path, State};
 use axum::response::IntoResponse;
+use axum::{Extension, Json};
+use serde::Deserialize;
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -174,4 +175,27 @@ pub async fn undo(
 ) -> Result<impl IntoResponse, AppError> {
     access.user_id()?;
     Ok(ok(assistant::undo(&pool, access.viewer(), id).await?))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct UndoChangeBody {
+    pub op_key: String,
+}
+
+/// intelligence/show-agent-activity — `POST /api/assistant/tasks/{id}/undo-change`.
+pub async fn undo_change(
+    State(pool): State<PgPool>,
+    access: Access,
+    Path(id): Path<Uuid>,
+    Json(body): Json<UndoChangeBody>,
+) -> Result<impl IntoResponse, AppError> {
+    access.user_id()?;
+    Ok(ok(assistant::undo_change(
+        &pool,
+        access.viewer(),
+        id,
+        &body.op_key,
+    )
+    .await?))
 }

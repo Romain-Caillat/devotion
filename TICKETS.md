@@ -2138,7 +2138,22 @@ en valeur ni en aperçu.
 
 **Origine** — Conversation du 24 nov. 2026.
 
-### `intelligence/show-agent-activity` · todo
+### `intelligence/show-agent-activity` · doing (livré sur la branche, essai réel restant)
+
+**Fait (24 nov. 2026)** — journal des lectures (`agent_reads`, migration
+059 : les blocs renvoyés par chaque outil de lecture, jamais leur
+contenu, gardés 90 jours). `GET /api/agent-tokens/{id}/activity` :
+compteurs (à valider, faites, lectures sur 7 jours), alertes (adresse
+jamais vue depuis 48 h à côté d'autres, plus de 150 éléments lus en une
+heure), tâches de l'agent avec une ligne par changement, lectures.
+Annulation d'un seul changement (`POST /api/assistant/tasks/{id}/undo-change`,
+mêmes règles que « Tout annuler », qui saute ensuite la ligne).
+Panneau « Activité » depuis chaque jeton de Réglages › Agents :
+compteurs, alerte, Ouvrir, Voir le changement, Annuler la ligne,
+Valider ou Refuser sur place (Relire mène à l'écran Tâches), Annuler la
+tâche, lectures repliées, Révoquer. Badge « Créé par … » / « Modifié
+par … » en tête des pages et des bases, qui ouvre ce panneau
+(`/settings?agent=<jeton>#agents`). Reste : l'essai réel.
 
 **Pourquoi** — Ce que fait un agent est éparpillé entre l'écran Tâches,
 le journal et les Réglages, et ses lectures ne sont enregistrées nulle

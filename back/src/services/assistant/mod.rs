@@ -660,6 +660,23 @@ pub async fn undo(pool: &PgPool, viewer: Viewer, id: Uuid) -> Result<TaskView, A
     get(pool, user_id, id).await
 }
 
+/// intelligence/show-agent-activity — undo one change of a task, from
+/// the Activity panel. Takes the task's run slot, so it never interleaves
+/// with a call of the task (an agent's, or the loop's).
+pub async fn undo_change(
+    pool: &PgPool,
+    viewer: Viewer,
+    id: Uuid,
+    op_key: &str,
+) -> Result<Value, AppError> {
+    let user_id = viewer.caller.subject_id;
+    let row = store::get(pool, user_id, id).await?.ok_or_else(not_found)?;
+    let _hold = runner::hold(id)
+        .ok_or_else(|| conflict("TASK_ALREADY_RUNNING", "the task is acting; try again"))?;
+    let out = undo::run_one(pool, &viewer, &row, op_key).await?;
+    Ok(json!({ "undone": out.undone, "kept": out.kept }))
+}
+
 /// Erase one finished task (`Some`) or all of them, with what they hold.
 /// Running and waiting tasks are kept.
 pub async fn erase(pool: &PgPool, user_id: Uuid, id: Option<Uuid>) -> Result<u64, AppError> {

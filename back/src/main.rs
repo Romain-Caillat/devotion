@@ -513,6 +513,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/assistant/tasks/{id}/undo",
             post(api::rest::assistant::undo),
         )
+        .route(
+            "/api/assistant/tasks/{id}/undo-change",
+            post(api::rest::assistant::undo_change),
+        )
         // intelligence/answer-questions — a question to Devotion, as SSE.
         .route(
             "/api/questions",
@@ -868,6 +872,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // intelligence/share-with-agents — the person's agents and what
         // is shared with them.
         .route("/api/agent-access", get(api::rest::agent_tokens::access))
+        // intelligence/show-agent-activity — the Activity panel and the
+        // "by Claude" mark.
+        .route(
+            "/api/agent-tokens/{id}/activity",
+            get(api::rest::agent_tokens::activity),
+        )
+        .route(
+            "/api/agent-touch/{block_id}",
+            get(api::rest::agent_tokens::touch),
+        )
         // intelligence/connect-claude-everywhere — OAuth for MCP clients.
         .route(
             "/.well-known/oauth-protected-resource",

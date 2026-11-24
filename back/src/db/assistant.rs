@@ -375,6 +375,9 @@ pub struct ChangeRow {
     pub before: Option<Value>,
     pub after: Option<Value>,
     pub created_at: DateTime<Utc>,
+    /// intelligence/show-agent-activity — undone on its own, from the
+    /// Activity panel; "Undo everything" skips it.
+    pub undone_at: Option<DateTime<Utc>>,
 }
 
 /// Record a write before it happens. An existing row (a replay) is kept
@@ -402,7 +405,7 @@ pub async fn record_change(
     .execute(pool)
     .await?;
     let row = sqlx::query_as::<_, ChangeRow>(
-        "SELECT op_key, block_id, kind, before, after, created_at
+        "SELECT op_key, block_id, kind, before, after, created_at, undone_at
          FROM assistant_task_changes WHERE task_id = $1 AND op_key = $2",
     )
     .bind(task_id)
@@ -415,13 +418,43 @@ pub async fn record_change(
 /// The task's writes, newest first (the order undo walks them).
 pub async fn changes(pool: &PgPool, task_id: Uuid) -> Result<Vec<ChangeRow>, AppError> {
     let rows = sqlx::query_as::<_, ChangeRow>(
-        "SELECT op_key, block_id, kind, before, after, created_at
+        "SELECT op_key, block_id, kind, before, after, created_at, undone_at
          FROM assistant_task_changes WHERE task_id = $1 ORDER BY seq DESC",
     )
     .bind(task_id)
     .fetch_all(pool)
     .await?;
     Ok(rows)
+}
+
+/// intelligence/show-agent-activity — one change of the task, by its key.
+pub async fn change(
+    pool: &PgPool,
+    task_id: Uuid,
+    op_key: &str,
+) -> Result<Option<ChangeRow>, AppError> {
+    let row = sqlx::query_as::<_, ChangeRow>(
+        "SELECT op_key, block_id, kind, before, after, created_at, undone_at
+         FROM assistant_task_changes WHERE task_id = $1 AND op_key = $2",
+    )
+    .bind(task_id)
+    .bind(op_key)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row)
+}
+
+/// Mark a change undone, once. `false` when it already was.
+pub async fn mark_undone(pool: &PgPool, task_id: Uuid, op_key: &str) -> Result<bool, AppError> {
+    let done = sqlx::query(
+        "UPDATE assistant_task_changes SET undone_at = now()
+         WHERE task_id = $1 AND op_key = $2 AND undone_at IS NULL",
+    )
+    .bind(task_id)
+    .bind(op_key)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 /// Blocks this task created (its own work, which it may change freely).

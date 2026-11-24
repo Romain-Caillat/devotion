@@ -41,6 +41,7 @@ use uuid::Uuid;
 
 use crate::error::AppError;
 use crate::middleware::auth::MCP_PATH;
+use crate::services::agent_activity_service;
 use crate::services::agent_token_service::{self, AgentAuth};
 use crate::services::assistant::{actions, agent};
 use crate::services::auth::{CallerIdentity, SubjectType};
@@ -313,9 +314,13 @@ impl DevotionMcp {
         };
         if read_tools::specs().iter().any(|s| s.name == name) {
             let text = Tools::new(&self.pool, &viewer).run(&call).await;
-            let failed = serde_json::from_str::<Value>(&text)
-                .ok()
-                .is_some_and(|v| v.get("error").is_some());
+            let parsed = serde_json::from_str::<Value>(&text).ok();
+            let failed = parsed.as_ref().is_some_and(|v| v.get("error").is_some());
+            // intelligence/show-agent-activity — which blocks went out.
+            if let (false, Some(v)) = (failed, &parsed) {
+                agent_activity_service::record_reads(&self.pool, agent.token_id, user_id, name, v)
+                    .await;
+            }
             return text_result(text, failed);
         }
         match name {

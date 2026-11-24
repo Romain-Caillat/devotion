@@ -40,6 +40,15 @@ fn app(pool: PgPool) -> Router {
             axum::routing::delete(rest::agent_tokens::revoke),
         )
         .route("/api/agent-access", get(rest::agent_tokens::access))
+        .route(
+            "/api/agent-tokens/{id}/activity",
+            get(rest::agent_tokens::activity),
+        )
+        .route("/api/agent-touch/{id}", get(rest::agent_tokens::touch))
+        .route(
+            "/api/assistant/tasks/{id}/undo-change",
+            post(rest::assistant::undo_change),
+        )
         .route("/api/permissions", post(rest::permissions::grant))
         .route(
             "/api/permissions/{id}",
@@ -1206,4 +1215,184 @@ async fn a_protected_value_never_reaches_an_agent_not_even_its_preview() {
     assert!(text.contains("Banque"), "{read}");
     assert!(!text.contains("0099"), "the preview leaked: {read}");
     assert!(!text.contains("c2VjcmV0"), "the ciphertext leaked: {read}");
+}
+
+// =====================================================================
+// intelligence/show-agent-activity — what an agent read, did, waits for
+// =====================================================================
+
+async fn token_id(app: &Router, me: &Person) -> String {
+    let (_, listed) = rest(app, Method::GET, "/api/agent-tokens", &me.session, None).await;
+    listed["data"][0]["id"].as_str().unwrap().to_string()
+}
+
+async fn activity(app: &Router, me: &Person, token: &str) -> Value {
+    let (status, body) = rest(
+        app,
+        Method::GET,
+        &format!("/api/agent-tokens/{token}/activity"),
+        &me.session,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["data"].clone()
+}
+
+#[tokio::test]
+async fn the_activity_panel_shows_reads_and_changes_one_undoable_at_a_time() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "activity").await;
+    let token = token_id(&app, &me).await;
+    let notes = own_page(&pool, &me, None, "Notes de voyage").await;
+    let claude = agent_subject(&app, &me, "local").await;
+    share(&app, &me, notes, "agent", &claude, "viewer").await;
+
+    ok_tool(&app, &me.agent, "read_block", json!({ "id": notes })).await;
+    let page = ok_tool(
+        &app,
+        &me.agent,
+        "create_page",
+        json!({ "title": "Programme", "markdown": "Lundi : musée" }),
+    )
+    .await;
+    let made = ok_tool(
+        &app,
+        &me.agent,
+        "create_database",
+        json!({ "title": "Étapes", "columns": [] }),
+    )
+    .await;
+    let page_id = page["result"]["pageId"].as_str().unwrap().to_string();
+    let db = made["result"]["databaseId"].as_str().unwrap().to_string();
+
+    let a = activity(&app, &me, &token).await;
+    assert_eq!(a["agent"]["name"], "Claude Code", "{a}");
+    assert_eq!(a["counts"]["reads"], 1, "the page it read: {a}");
+    assert_eq!(a["reads"][0]["block"]["title"], "Notes de voyage", "{a}");
+    assert_eq!(a["counts"]["done"], 2, "{a}");
+    let task = &a["tasks"][0];
+    let kinds: Vec<&str> = task["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["kind"].as_str().unwrap())
+        .collect();
+    assert!(
+        kinds.contains(&"created_page") && kinds.contains(&"created_database"),
+        "{a}"
+    );
+
+    // The mark on what it made.
+    let (status, touch) = rest(
+        &app,
+        Method::GET,
+        &format!("/api/agent-touch/{db}"),
+        &me.session,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{touch}");
+    assert_eq!(touch["data"]["kind"], "created", "{touch}");
+    assert_eq!(touch["data"]["tokenId"], token.as_str());
+    let (_, touch) = rest(
+        &app,
+        Method::GET,
+        &format!("/api/agent-touch/{notes}"),
+        &me.session,
+        None,
+    )
+    .await;
+    assert!(touch["data"].is_null(), "only read, not touched: {touch}");
+
+    // One line undone: the page goes, the database stays.
+    let op = task["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["kind"] == "created_page")
+        .unwrap()["opKey"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let task_id = task["id"].as_str().unwrap();
+    let (status, out) = rest(
+        &app,
+        Method::POST,
+        &format!("/api/assistant/tasks/{task_id}/undo-change"),
+        &me.session,
+        Some(json!({ "opKey": op })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(out["data"]["undone"], true, "{out}");
+    let alive = |id: &str| {
+        let pool = pool.clone();
+        let id = Uuid::parse_str(id).unwrap();
+        async move {
+            sqlx::query_scalar::<_, bool>("SELECT alive FROM blocks WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    assert!(!alive(&page_id).await, "the page went to the trash");
+    assert!(alive(&db).await, "the database stayed");
+    let (status, _) = rest(
+        &app,
+        Method::POST,
+        &format!("/api/assistant/tasks/{task_id}/undo-change"),
+        &me.session,
+        Some(json!({ "opKey": op })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "not twice");
+    let a = activity(&app, &me, &token).await;
+    assert_eq!(a["counts"]["done"], 1, "{a}");
+
+    // Someone else never sees this agent's activity.
+    let other = person(&app, &pool, "nosy").await;
+    let (status, _) = rest(
+        &app,
+        Method::GET,
+        &format!("/api/agent-tokens/{token}/activity"),
+        &other.session,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_call_from_a_new_address_raises_an_alert() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "alert").await;
+    let token = token_id(&app, &me).await;
+    let token_uuid = Uuid::parse_str(&token).unwrap();
+    for (from, ago) in [("100.100.1.2", "5 days"), ("203.0.113.9", "1 hour")] {
+        sqlx::query(
+            "INSERT INTO audit_events (occurred_at, event, actor_type, actor_id, object_id, details)
+             VALUES (now() - $4::interval, 'agent_called', 'user', $1, $2,
+                     jsonb_build_object('tool', 'search', 'from', $3::text))",
+        )
+        .bind(me.id)
+        .bind(token_uuid)
+        .bind(from)
+        .bind(ago)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let a = activity(&app, &me, &token).await;
+    let alerts = a["alerts"].as_array().unwrap();
+    assert_eq!(alerts.len(), 1, "{a}");
+    assert_eq!(alerts[0]["kind"], "newAddress");
+    assert_eq!(alerts[0]["address"], "203.0.113.9");
 }

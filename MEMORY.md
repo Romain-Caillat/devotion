@@ -497,6 +497,12 @@ rule is silent when broken:
 - **No preview of a protected value for an agent**: `api::mcp` runs each
   call inside `redact::without_previews` (a task-local). A write path
   that spawns a task loses the flag and would send previews again.
+- **Agent activity** (show-agent-activity): reads are journaled in
+  `api::mcp` from the read tool's *result* (`id` / `…Id` keys holding a
+  UUID), so a read tool whose result names blocks under another key is
+  invisible to the panel. One change undone alone gets `undone_at`;
+  "Undo everything" skips those, and `undo_change` takes the task's run
+  slot like an agent call.
 - **Implicit tasks** (let-agents-continue-their-work): a write without
   `taskId` goes into the agent's running task (same token), opened on the
   first write; tasks idle 30 min are closed `done` on the next call.

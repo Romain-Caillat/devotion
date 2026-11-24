@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AgentTouchMark } from '@/features/agents/AgentTouchMark'
 import { VaultVersionMarker } from '@/features/offline/VaultVersionMarker'
 import { ArrowUpRight } from 'lucide-react'
 import type { Block, Property, ViewConfig } from '@/lib/types'
@@ -97,6 +98,7 @@ export function DatabaseHeader({
         }
       >
         <VaultVersionMarker blockId={collection.id} />
+        {!embedded && <AgentTouchMark blockId={collection.id} />}
         {titleAction && <div className="flex shrink-0 items-center">{titleAction}</div>}
         {canEditConfig || structureLocked?.config ? (
           <DatabaseToolbar

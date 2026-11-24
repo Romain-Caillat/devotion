@@ -188,6 +188,14 @@ export function undoTask(id: string): Promise<Task> {
   return apiRequest<Task>(`/assistant/tasks/${id}/undo`, { method: 'POST' })
 }
 
+/** intelligence/show-agent-activity — undo one change of a task. */
+export function undoTaskChange(
+  id: string,
+  opKey: string,
+): Promise<{ undone: boolean; kept: unknown | null }> {
+  return apiRequest(`/assistant/tasks/${id}/undo-change`, { method: 'POST', body: { opKey } })
+}
+
 export function eraseTask(id: string): Promise<void> {
   return apiRequest<void>(`/assistant/tasks/${id}`, { method: 'DELETE' })
 }

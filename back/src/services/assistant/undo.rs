@@ -63,92 +63,28 @@ fn kept(row: &BlockRow, change: &ChangeRow, reason: &str, by: Vec<String>) -> Va
     })
 }
 
+/// What undoing one change came to.
+pub struct ChangeUndone {
+    /// Something was taken back.
+    pub undone: bool,
+    /// What was left, and why (shown to the person).
+    pub kept: Option<Value>,
+}
+
 pub async fn run(pool: &PgPool, viewer: &Viewer, task: &TaskRow) -> Result<(), AppError> {
     let user = task.user_id;
     let mut undone = 0usize;
     let mut kept_items: Vec<Value> = Vec::new();
     for change in store::changes(pool, task.id).await? {
-        let Some(row) = blocks::block_by_id_any_state(pool, change.block_id).await? else {
-            continue;
-        };
-        if !row.alive {
+        // Undone on its own already, from the Activity panel.
+        if change.undone_at.is_some() {
             continue;
         }
-        if !can_write(pool, viewer, &row).await {
-            kept_items.push(kept(&row, &change, "no_access", vec![]));
-            continue;
+        let out = undo_change(pool, viewer, user, &change).await?;
+        if out.undone {
+            undone += 1;
         }
-        match change.kind.as_str() {
-            "created_entry" | "created_page" => {
-                let others =
-                    store::edited_since_by_others(pool, row.id, change.created_at, user).await?;
-                if others.is_empty() {
-                    block_service::delete_block(pool, row.id).await?;
-                    undone += 1;
-                } else {
-                    kept_items.push(kept(&row, &change, "edited", others));
-                }
-            }
-            "created_database" => {
-                if store::alive_entries(pool, row.id).await? > 0 {
-                    kept_items.push(kept(&row, &change, "entries_added", vec![]));
-                } else {
-                    block_service::delete_block(pool, row.id).await?;
-                    undone += 1;
-                }
-            }
-            "modified_entry" => {
-                let (restored, changed) = restore_entry(pool, &row, &change, user).await?;
-                if restored {
-                    undone += 1;
-                }
-                if changed {
-                    let others =
-                        store::edited_since_by_others(pool, row.id, change.created_at, user)
-                            .await?;
-                    kept_items.push(kept(&row, &change, "edited", others));
-                }
-            }
-            "added_columns" => {
-                let names: Vec<String> = change
-                    .after
-                    .as_ref()
-                    .and_then(|a| a.get("columns"))
-                    .and_then(|c| serde_json::from_value(c.clone()).ok())
-                    .unwrap_or_default();
-                let schema = collection_service::parse_schema(&row.properties)?;
-                let mut in_use = false;
-                for name in names {
-                    if !schema.iter().any(|p| p.name == name) {
-                        continue;
-                    }
-                    if store::column_in_use(pool, row.id, &name).await? {
-                        in_use = true;
-                    } else {
-                        collection_service::delete_property(pool, row.id, &name).await?;
-                    }
-                }
-                if in_use {
-                    kept_items.push(kept(&row, &change, "column_in_use", vec![]));
-                } else {
-                    undone += 1;
-                }
-            }
-            // intelligence/deposit-a-reflection — a view holds no data:
-            // it goes unless it is the database's last one.
-            "created_view" => {
-                if crate::services::view_service::delete_view(pool, row.id)
-                    .await
-                    .is_ok()
-                {
-                    undone += 1;
-                }
-            }
-            // The image goes with the block its task created (above);
-            // on its own it is nothing to undo.
-            "set_cover" => {}
-            other => tracing::warn!(kind = other, "unknown assistant change; left as is"),
-        }
+        kept_items.extend(out.kept);
     }
     let report = json!({ "undone": undone, "kept": kept_items });
     store::set_undo_report(pool, task.id, &report).await?;
@@ -161,6 +97,136 @@ pub async fn run(pool: &PgPool, viewer: &Viewer, task: &TaskRow) -> Result<(), A
     )
     .await;
     Ok(())
+}
+
+/// intelligence/show-agent-activity — undo one change of a task, by the
+/// same rules as "Undo everything", and mark it so the whole-task undo
+/// skips it. A change already undone answers `TASK_CHANGE_ALREADY_UNDONE`.
+pub async fn run_one(
+    pool: &PgPool,
+    viewer: &Viewer,
+    task: &TaskRow,
+    op_key: &str,
+) -> Result<ChangeUndone, AppError> {
+    let change = store::change(pool, task.id, op_key)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Change not found".into()))?;
+    if change.undone_at.is_some() || task.status == "undone" {
+        return Err(AppError::refused(
+            "TASK_CHANGE_ALREADY_UNDONE",
+            "this change is already undone",
+        ));
+    }
+    let out = undo_change(pool, viewer, task.user_id, &change).await?;
+    if out.undone {
+        store::mark_undone(pool, task.id, op_key).await?;
+    }
+    audit_service::record(
+        pool,
+        AuditEvent::AssistantUndone,
+        Actor::user(task.user_id),
+        Some(change.block_id),
+        json!({ "taskId": task.id, "change": op_key, "undone": usize::from(out.undone),
+                "kept": usize::from(out.kept.is_some()) }),
+    )
+    .await;
+    Ok(out)
+}
+
+async fn undo_change(
+    pool: &PgPool,
+    viewer: &Viewer,
+    user: uuid::Uuid,
+    change: &ChangeRow,
+) -> Result<ChangeUndone, AppError> {
+    let none = ChangeUndone {
+        undone: false,
+        kept: None,
+    };
+    let Some(row) = blocks::block_by_id_any_state(pool, change.block_id).await? else {
+        return Ok(none);
+    };
+    if !row.alive {
+        return Ok(none);
+    }
+    if !can_write(pool, viewer, &row).await {
+        return Ok(ChangeUndone {
+            undone: false,
+            kept: Some(kept(&row, change, "no_access", vec![])),
+        });
+    }
+    let done = |undone: bool, kept: Option<Value>| Ok(ChangeUndone { undone, kept });
+    match change.kind.as_str() {
+        "created_entry" | "created_page" => {
+            let others =
+                store::edited_since_by_others(pool, row.id, change.created_at, user).await?;
+            if others.is_empty() {
+                block_service::delete_block(pool, row.id).await?;
+                done(true, None)
+            } else {
+                done(false, Some(kept(&row, change, "edited", others)))
+            }
+        }
+        "created_database" => {
+            if store::alive_entries(pool, row.id).await? > 0 {
+                done(false, Some(kept(&row, change, "entries_added", vec![])))
+            } else {
+                block_service::delete_block(pool, row.id).await?;
+                done(true, None)
+            }
+        }
+        "modified_entry" => {
+            let (restored, changed) = restore_entry(pool, &row, change, user).await?;
+            let kept_item = if changed {
+                let others =
+                    store::edited_since_by_others(pool, row.id, change.created_at, user).await?;
+                Some(kept(&row, change, "edited", others))
+            } else {
+                None
+            };
+            done(restored, kept_item)
+        }
+        "added_columns" => {
+            let names: Vec<String> = change
+                .after
+                .as_ref()
+                .and_then(|a| a.get("columns"))
+                .and_then(|c| serde_json::from_value(c.clone()).ok())
+                .unwrap_or_default();
+            let schema = collection_service::parse_schema(&row.properties)?;
+            let mut in_use = false;
+            for name in names {
+                if !schema.iter().any(|p| p.name == name) {
+                    continue;
+                }
+                if store::column_in_use(pool, row.id, &name).await? {
+                    in_use = true;
+                } else {
+                    collection_service::delete_property(pool, row.id, &name).await?;
+                }
+            }
+            if in_use {
+                done(false, Some(kept(&row, change, "column_in_use", vec![])))
+            } else {
+                done(true, None)
+            }
+        }
+        // intelligence/deposit-a-reflection — a view holds no data:
+        // it goes unless it is the database's last one.
+        "created_view" => done(
+            crate::services::view_service::delete_view(pool, row.id)
+                .await
+                .is_ok(),
+            None,
+        ),
+        // The image goes with the block its task created (above);
+        // on its own it is nothing to undo.
+        "set_cover" => Ok(none),
+        other => {
+            tracing::warn!(kind = other, "unknown assistant change; left as is");
+            Ok(none)
+        }
+    }
 }
 
 /// Put back the previous values of the cells that still hold what the

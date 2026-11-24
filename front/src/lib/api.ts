@@ -2976,6 +2976,80 @@ export function getAgentAccess(): Promise<AgentAccess> {
   return request<AgentAccess>('/agent-access')
 }
 
+/** intelligence/show-agent-activity — a block as the panel names it. */
+export interface ActivityBlock {
+  id: string
+  /** `page`, `collection`, `entry`…; `null` once erased for good. */
+  blockType: string | null
+  title: string
+  /** In the space: not in the trash, not erased. */
+  alive: boolean
+}
+
+export interface ActivityChange {
+  opKey: string
+  kind:
+    | 'created_page'
+    | 'created_database'
+    | 'created_entry'
+    | 'modified_entry'
+    | 'added_columns'
+    | 'created_view'
+    | 'set_cover'
+  block: ActivityBlock
+  before: Record<string, unknown> | null
+  after: Record<string, unknown> | null
+  at: string
+  undoneAt: string | null
+}
+
+export interface ActivityTask {
+  id: string
+  request: string
+  status: string
+  pending: { kind: 'validation' | 'review'; callId: string } | null
+  createdAt: string
+  updatedAt: string
+  changes: ActivityChange[]
+}
+
+export type ActivityAlert =
+  | { kind: 'newAddress'; address: string; since: string }
+  | { kind: 'manyReads'; count: number }
+
+export interface AgentActivity {
+  agent: {
+    id: string
+    name: string
+    connector: boolean
+    createdAt: string
+    expiresAt: string
+    lastUsedAt: string | null
+    revoked: boolean
+  }
+  counts: { waiting: number; done: number; reads: number }
+  alerts: ActivityAlert[]
+  tasks: ActivityTask[]
+  reads: { block: ActivityBlock; at: string }[]
+}
+
+export function getAgentActivity(tokenId: string): Promise<AgentActivity> {
+  return request<AgentActivity>(`/agent-tokens/${tokenId}/activity`)
+}
+
+/** What an agent of the person last did to a block; `null` when nothing. */
+export interface AgentTouch {
+  tokenId: string
+  agent: string
+  taskId: string
+  kind: 'created' | 'modified'
+  at: string
+}
+
+export function getAgentTouch(blockId: string): Promise<AgentTouch | null> {
+  return request<AgentTouch | null>(`/agent-touch/${blockId}`)
+}
+
 /** intelligence/connect-claude-everywhere — who asks for access, if the
  *  redirect address is one the client registered. */
 export function getOAuthClient(clientId: string, redirectUri: string): Promise<{ name: string }> {

@@ -14,6 +14,7 @@ import {
 import { errorText } from '@/features/settings/errorText'
 import { formatDate } from '@/lib/format'
 import { publicOrigin } from '@/lib/serverOrigin'
+import { AgentActivityDialog } from './AgentActivityDialog'
 
 /** The MCP address agents connect to (same origin as the API). */
 export function mcpServerUrl(): string {
@@ -60,8 +61,10 @@ function CopyField({ texts, value }: { texts: CopyTexts; value: string }) {
  * intelligence/open-to-external-agents — Settings section to let an
  * external agent (Claude Code, an MCP client) work in the space. Each
  * agent gets its own token, shown once and revocable here; it reads and
- * writes with the person's rights, and its writes are tasks the person
- * approves and can undo from the Tasks screen.
+ * writes only what the person shared with Claude, and its writes are
+ * tasks the person approves and can undo. Each token opens its Activity
+ * panel (intelligence/show-agent-activity); `?agent=<token id>` in the
+ * address opens it directly, as the "by Claude" mark does.
  */
 export function AgentsPanel() {
   const { t } = useTranslation(['agents', 'common'])
@@ -69,6 +72,13 @@ export function AgentsPanel() {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [created, setCreated] = useState<CreatedAgentToken | null>(null)
+  const [watched, setWatched] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('agent')
+    } catch {
+      return null
+    }
+  })
   const field = (which: 'server' | 'token' | 'command'): CopyTexts => {
     switch (which) {
       case 'server':
@@ -199,6 +209,15 @@ export function AgentsPanel() {
                   type="button"
                   variant="ghost"
                   size="sm"
+                  aria-label={t('activity.openLabel', { name: p.name })}
+                  onClick={() => setWatched(p.id)}
+                >
+                  {t('activity.open')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
                   aria-label={t('list.revokeLabel', { name: p.name })}
                   onClick={() => void handleRevoke(p.id)}
                 >
@@ -209,6 +228,20 @@ export function AgentsPanel() {
           </ul>
         )}
       </div>
+      {watched && (
+        <AgentActivityDialog
+          tokenId={watched}
+          open
+          onOpenChange={(o) => {
+            if (!o) setWatched(null)
+          }}
+          onRevoke={() => {
+            const id = watched
+            setWatched(null)
+            void handleRevoke(id)
+          }}
+        />
+      )}
     </div>
   )
 }
