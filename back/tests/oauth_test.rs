@@ -342,16 +342,8 @@ async fn a_connector_discovers_registers_gets_consent_and_renews() {
     assert_eq!(status, StatusCode::UNAUTHORIZED, "old access token is dead");
     let (status, _, _) = send(&app, mcp_list(Some(&access2))).await;
     assert_eq!(status, StatusCode::OK);
-    let (status, _, _) = send(
-        &app,
-        form_req(&[
-            ("grant_type", "refresh_token"),
-            ("client_id", &client_id),
-            ("refresh_token", &refresh),
-        ]),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "old refresh token is dead");
+    // (The old refresh token's grace and replay: see
+    // `a_lost_refresh_answer_is_retried_and_a_replay_revokes_the_grant`.)
     let (_, _, list) = send(
         &app,
         json_req(Method::GET, "/api/agent-tokens", Some(&session), None),
@@ -434,4 +426,163 @@ async fn registration_and_consent_refuse_what_they_must() {
             "{method} {resource}: {body}"
         );
     }
+}
+
+/// Code exchange for a fresh grant: `(access, refresh)`.
+async fn connect(app: &Router, session: &str, client_id: &str) -> (String, String) {
+    let code = consent(app, session, client_id).await;
+    let (status, _, tokens) = send(
+        app,
+        form_req(&[
+            ("grant_type", "authorization_code"),
+            ("client_id", client_id),
+            ("code", &code),
+            ("redirect_uri", REDIRECT),
+            ("code_verifier", VERIFIER),
+        ]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{tokens}");
+    (
+        tokens["access_token"].as_str().unwrap().to_string(),
+        tokens["refresh_token"].as_str().unwrap().to_string(),
+    )
+}
+
+async fn renew(app: &Router, client_id: &str, refresh: &str) -> (StatusCode, Value) {
+    let (status, _, body) = send(
+        app,
+        form_req(&[
+            ("grant_type", "refresh_token"),
+            ("client_id", client_id),
+            ("refresh_token", refresh),
+        ]),
+    )
+    .await;
+    (status, body)
+}
+
+#[tokio::test]
+async fn a_lost_refresh_answer_is_retried_and_a_replay_revokes_the_grant() {
+    let Some(pool) = connect_pool("oauth").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let user = create_user(&pool, &format!("oauth-{}@mcp.test", Uuid::new_v4()), false).await;
+    let session = session(&pool, KEY, user).await.access_token;
+    let client_id = register(&app).await;
+    let (_, refresh1) = connect(&app, &session, &client_id).await;
+
+    // The phone renews, but the answer is lost on the way.
+    let (status, lost) = renew(&app, &client_id, &refresh1).await;
+    assert_eq!(status, StatusCode::OK, "{lost}");
+    let lost_refresh = lost["refresh_token"].as_str().unwrap().to_string();
+
+    // It retries with the token it still holds: honoured within the grace.
+    let (status, retried) = renew(&app, &client_id, &refresh1).await;
+    assert_eq!(status, StatusCode::OK, "a retry within the grace: {retried}");
+    let access = retried["access_token"].as_str().unwrap().to_string();
+    let refresh2 = retried["refresh_token"].as_str().unwrap().to_string();
+    let (status, _, _) = send(&app, mcp_list(Some(&access))).await;
+    assert_eq!(status, StatusCode::OK);
+    // What the lost answer carried was replaced: refused, nothing revoked.
+    let (status, _) = renew(&app, &client_id, &lost_refresh).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _, _) = send(&app, mcp_list(Some(&access))).await;
+    assert_eq!(status, StatusCode::OK, "a dead token alone revokes nothing");
+
+    // Rotation goes on normally; then the grace of the token it replaced
+    // runs out, and that token comes back: someone else holds it.
+    let (status, renewed) = renew(&app, &client_id, &refresh2).await;
+    assert_eq!(status, StatusCode::OK, "{renewed}");
+    let access3 = renewed["access_token"].as_str().unwrap().to_string();
+    sqlx::query(
+        "UPDATE agent_tokens SET prev_refresh_until = now() - interval '1 second'
+         WHERE user_id = $1",
+    )
+    .bind(user)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (status, body) = renew(&app, &client_id, &refresh2).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "invalid_grant");
+
+    // The whole grant is revoked: the live tokens die with it.
+    let (status, _, _) = send(&app, mcp_list(Some(&access3))).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let refresh3 = renewed["refresh_token"].as_str().unwrap();
+    let (status, _) = renew(&app, &client_id, refresh3).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let revoked: bool = sqlx::query_scalar(
+        "SELECT revoked_at IS NOT NULL FROM agent_tokens WHERE user_id = $1",
+    )
+    .bind(user)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(revoked);
+}
+
+#[tokio::test]
+async fn a_configured_issuer_holds_whatever_address_the_consent_came_from() {
+    let Some(pool) = connect_pool("oauth").await else {
+        return;
+    };
+    // claude.ai discovers the public address; the person approves on the
+    // private one (NetBird). Both must speak of the same issuer.
+    let app = app(pool.clone()).layer(axum::Extension(rest::oauth::OAuthOrigins {
+        issuer: Some("https://public.example".into()),
+        consent: Some("https://home.example".into()),
+    }));
+    let user = create_user(&pool, &format!("oauth-{}@mcp.test", Uuid::new_v4()), false).await;
+    let session = session(&pool, KEY, user).await.access_token;
+
+    let (status, headers, _) = send(&app, mcp_list(None)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(
+        headers[header::WWW_AUTHENTICATE]
+            .to_str()
+            .unwrap()
+            .contains("https://public.example/.well-known/oauth-protected-resource/api/mcp")
+    );
+    let (_, _, prm) = send(
+        &app,
+        json_req(Method::GET, "/.well-known/oauth-protected-resource/api/mcp", None, None),
+    )
+    .await;
+    assert_eq!(prm["resource"], "https://public.example/api/mcp");
+    assert_eq!(prm["authorization_servers"][0], "https://public.example");
+    let (_, _, asm) = send(
+        &app,
+        json_req(Method::GET, "/.well-known/oauth-authorization-server", None, None),
+    )
+    .await;
+    assert_eq!(asm["issuer"], "https://public.example");
+    assert_eq!(asm["authorization_endpoint"], "https://home.example/oauth/authorize");
+    assert_eq!(asm["token_endpoint"], "https://public.example/api/oauth/token");
+
+    // The consent request reaches us at `localhost`: `iss` and the
+    // resource are still the public ones.
+    let client_id = register(&app).await;
+    let (status, _, body) = send(
+        &app,
+        json_req(
+            Method::POST,
+            "/api/oauth/approve",
+            Some(&session),
+            Some(json!({
+                "clientId": client_id,
+                "redirectUri": REDIRECT,
+                "codeChallenge": challenge(),
+                "codeChallengeMethod": "S256",
+                "resource": "https://public.example/api/mcp",
+            })),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let to = url::Url::parse(body["data"]["redirectTo"].as_str().unwrap()).unwrap();
+    let q: std::collections::HashMap<_, _> = to.query_pairs().into_owned().collect();
+    assert_eq!(q["iss"], "https://public.example");
 }

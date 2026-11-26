@@ -3,6 +3,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { approveOAuth, getOAuthClient } from '@/lib/api'
+import { useAgentAccess } from './agentAccess'
 
 /** The client's redirect address with an OAuth error, `state` kept. */
 export function deniedUrl(redirectUri: string, state: string | null): string {
@@ -30,6 +31,11 @@ export function OAuthAuthorizeRoute() {
   const [client, setClient] = useState<{ name: string } | null>(null)
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
+  // intelligence/share-with-agents — a connector is "Claude mobile",
+  // which sees nothing until something is shared with it: say so before
+  // the person allows, not after a first conversation that finds nothing.
+  const access = useAgentAccess()
+  const mobileShares = access?.shared.filter((s) => s.channel === 'mobile').length ?? null
 
   const validRequest =
     params.get('response_type') === 'code' && clientId !== '' && redirectUri !== ''
@@ -88,6 +94,20 @@ export function OAuthAuthorizeRoute() {
                 components={{ strong: <strong /> }}
               />
             </p>
+            {mobileShares !== null && (
+              <p
+                className={
+                  mobileShares === 0
+                    ? 'rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs'
+                    : 'text-xs text-muted-foreground'
+                }
+                data-testid="consent-shares"
+              >
+                {mobileShares === 0
+                  ? t('consent.nothingShared')
+                  : t('consent.shared', { count: mobileShares })}
+              </p>
+            )}
             <p className="text-xs text-muted-foreground">{t('panel.safety')}</p>
             <p className="text-xs text-muted-foreground">{t('consent.revoke')}</p>
             <div className="flex justify-end gap-2">

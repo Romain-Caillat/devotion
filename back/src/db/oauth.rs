@@ -137,9 +137,27 @@ pub(crate) async fn insert_grant(
     .map_err(internal("insert oauth grant"))
 }
 
-/// Rotate a live grant found by its current refresh hash: new access
-/// and refresh hashes on the same row. `None` when the refresh token is
-/// unknown, revoked, expired, or belongs to another client.
+/// How long a rotated-out refresh token is still honoured: room for a
+/// client that never received the answer to retry.
+pub const REFRESH_GRACE_SECS: i32 = 60;
+
+/// What presenting a refresh token came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rotation {
+    /// Rotated: new access and refresh hashes on the same row.
+    Rotated(Uuid),
+    /// The token was the previous one, past its grace: the grant was
+    /// revoked (`(token id, owner)`), the refresh refused.
+    Reused(Uuid, Uuid),
+    /// Unknown, revoked, expired, or another client's.
+    Refused,
+}
+
+/// Rotate a live grant found by its refresh hash. The current token
+/// rotates and the one it replaces is kept for [`REFRESH_GRACE_SECS`];
+/// the previous token within its grace rotates again (the client lost
+/// the answer); past it, the grant is revoked (a replay).
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn rotate_grant(
     pool: &PgPool,
     old_refresh_hash: &str,
@@ -148,11 +166,36 @@ pub(crate) async fn rotate_grant(
     expires_at: DateTime<Utc>,
     refresh_hash: &str,
     refresh_expires_at: DateTime<Utc>,
-) -> Result<Option<Uuid>, AppError> {
-    sqlx::query_scalar(
+) -> Result<Rotation, AppError> {
+    let rotated: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE agent_tokens
+         SET token_hash = $3, expires_at = $4, refresh_hash = $5, refresh_expires_at = $6,
+             prev_refresh_hash = $1,
+             prev_refresh_until = now() + make_interval(secs => $7)
+         WHERE refresh_hash = $1 AND oauth_client_id = $2
+           AND revoked_at IS NULL AND refresh_expires_at > now()
+         RETURNING id",
+    )
+    .bind(old_refresh_hash)
+    .bind(client_id)
+    .bind(token_hash)
+    .bind(expires_at)
+    .bind(refresh_hash)
+    .bind(refresh_expires_at)
+    .bind(f64::from(REFRESH_GRACE_SECS))
+    .fetch_optional(pool)
+    .await
+    .map_err(internal("rotate oauth grant"))?;
+    if let Some(id) = rotated {
+        return Ok(Rotation::Rotated(id));
+    }
+    // The previous token, within its grace: the client never got the
+    // answer. The token issued then is dropped for the new one.
+    let retried: Option<Uuid> = sqlx::query_scalar(
         "UPDATE agent_tokens
          SET token_hash = $3, expires_at = $4, refresh_hash = $5, refresh_expires_at = $6
-         WHERE refresh_hash = $1 AND oauth_client_id = $2
+         WHERE prev_refresh_hash = $1 AND oauth_client_id = $2
+           AND prev_refresh_until > now()
            AND revoked_at IS NULL AND refresh_expires_at > now()
          RETURNING id",
     )
@@ -164,5 +207,23 @@ pub(crate) async fn rotate_grant(
     .bind(refresh_expires_at)
     .fetch_optional(pool)
     .await
-    .map_err(internal("rotate oauth grant"))
+    .map_err(internal("retry oauth grant"))?;
+    if let Some(id) = retried {
+        return Ok(Rotation::Rotated(id));
+    }
+    // The previous token past its grace: someone else holds the grant.
+    let revoked: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "UPDATE agent_tokens SET revoked_at = now()
+         WHERE prev_refresh_hash = $1 AND oauth_client_id = $2 AND revoked_at IS NULL
+         RETURNING id, user_id",
+    )
+    .bind(old_refresh_hash)
+    .bind(client_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(internal("revoke replayed oauth grant"))?;
+    Ok(match revoked {
+        Some((id, user_id)) => Rotation::Reused(id, user_id),
+        None => Rotation::Refused,
+    })
 }

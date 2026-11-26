@@ -478,8 +478,24 @@ rule is silent when broken:
   `oauth_service.rs`): OAuth refresh rotates both hashes on the *same*
   row, so `AgentAuth.token_id` and the tasks it drives survive renewal.
   A new row per refresh would orphan the agent's open task. Refresh
-  tokens (`dvr_…`) never open `/api/mcp`. Not reachable by claude.ai:
-  the owner refused (2026-11-13) to expose any API to the Internet.
+  tokens (`dvr_…`) never open `/api/mcp`. Opening four paths to the
+  Internet was decided on 2026-11-24 (TICKETS.md).
+- **OAuth speaks of one issuer** (`api::rest::oauth::OAuthOrigins`):
+  metadata, the 401's `resource_metadata`, `iss` and the resource check
+  use `DEVOTION_OAUTH_ISSUER` when set, not the consent request's `Host`. The
+  consent page is opened on NetBird, claude.ai discovers the public
+  address: read per request, the two disagree and the client rejects
+  `iss`. `authorization_endpoint` is `DEVOTION_FRONTEND_ORIGIN`.
+- **Refresh: grace, then replay revokes** (`db::oauth::rotate_grant`).
+  The rotated-out refresh token is honoured once more for 60 s (a phone
+  that lost the answer retries); past it, presenting it revokes the
+  whole grant. Without the grace a lost answer silently kills the
+  connector.
+- **Agent tasks close themselves** (`assistant::agent::close_idle`): an
+  agent never says it left, so a sweep (every 5 min, and on opening the
+  Activity panel) marks `done` the agent tasks idle 30 min. A `running`
+  agent task can be undone between calls (`claim_for_undo` lets
+  `driver = 'agent'` through; `undo` holds its run slot first).
 - **An agent sees only what was shared with it** (share-with-agents,
   `permission_service`). A token sets `CallerIdentity.agent` to the
   person's agent subject (`agent_subject_id`: UUID v5 under the user id,

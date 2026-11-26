@@ -49,7 +49,11 @@
     "revoke": "Vous pourrez retirer cet accès à tout moment dans Réglages › Agents.",
     "allow": "Autoriser",
     "deny": "Refuser",
-    "invalid": "Cette demande de connexion n'est pas valable. Relancez la connexion depuis l'agent."
+    "invalid": "Cette demande de connexion n'est pas valable. Relancez la connexion depuis l'agent.",
+    "nothingShared": "Rien n'est encore partagé avec « Claude mobile » : après l'accord, il ne trouvera rien. Ouvrez une page ou une base › Partager › Claude mobile pour lui en donner l'accès.",
+    "shared_one": "{{count}} page ou base est partagée avec « Claude mobile ».",
+    "shared_other": "{{count}} pages ou bases sont partagées avec « Claude mobile ».",
+    "shared_many": "{{count}} de pages ou bases sont partagées avec « Claude mobile »."
   },
   "share": {
     "title": "Partager avec Claude",
@@ -136,5 +140,9 @@
     "created": "Créé par {{agent}}",
     "modified": "Modifié par {{agent}}",
     "label": "{{what}} {{when}} — voir dans l'activité"
+  },
+  "sees": {
+    "title": "Ce que Claude voit",
+    "empty": "Rien n'est partagé avec {{name}} : il ne trouvera rien. Ouvrez une page ou une base › Partager › {{name}}."
   }
 }

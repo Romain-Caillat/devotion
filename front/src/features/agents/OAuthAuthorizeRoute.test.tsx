@@ -1,12 +1,14 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { approveOAuth, getOAuthClient } from '@/lib/api'
+import { approveOAuth, getAgentAccess, getOAuthClient } from '@/lib/api'
 import { OAuthAuthorizeRoute, deniedUrl } from './OAuthAuthorizeRoute'
+import { resetAgentAccess } from './agentAccess'
 
 vi.mock('@/lib/api', () => ({
   getOAuthClient: vi.fn(),
   approveOAuth: vi.fn(),
+  getAgentAccess: vi.fn(),
 }))
 
 const query =
@@ -26,6 +28,8 @@ describe('OAuthAuthorizeRoute', () => {
   beforeEach(() => {
     vi.mocked(getOAuthClient).mockReset()
     vi.mocked(approveOAuth).mockReset()
+    resetAgentAccess()
+    vi.mocked(getAgentAccess).mockReset().mockResolvedValue({ subjects: [], shared: [] })
     assign.mockReset()
     vi.stubGlobal('location', { ...window.location, assign })
   })
@@ -48,6 +52,29 @@ describe('OAuthAuthorizeRoute', () => {
       state: 's1',
       resource: 'https://d.example/api/mcp',
     })
+  })
+
+  it('warns before allowing that nothing is shared with Claude mobile yet', async () => {
+    vi.mocked(getOAuthClient).mockResolvedValue({ name: 'Claude' })
+    renderAt(query)
+    expect(await screen.findByTestId('consent-shares')).toHaveTextContent(
+      /Nothing is shared with “Claude mobile” yet/,
+    )
+  })
+
+  it('counts what Claude mobile already sees', async () => {
+    vi.mocked(getOAuthClient).mockResolvedValue({ name: 'Claude' })
+    vi.mocked(getAgentAccess).mockResolvedValue({
+      subjects: [],
+      shared: [
+        { blockId: 'inbox', channel: 'mobile', relation: 'editor', title: 'Inbox', blockType: 'page' },
+        { blockId: 'trip', channel: 'local', relation: 'viewer', title: 'Trip', blockType: 'page' },
+      ],
+    })
+    renderAt(query)
+    expect(await screen.findByTestId('consent-shares')).toHaveTextContent(
+      '1 page or database is shared with “Claude mobile”.',
+    )
   })
 
   it('shows nothing to approve for an unknown client', async () => {

@@ -15,6 +15,8 @@ import { errorText } from '@/features/settings/errorText'
 import { formatDate } from '@/lib/format'
 import { publicOrigin } from '@/lib/serverOrigin'
 import { AgentActivityDialog } from './AgentActivityDialog'
+import { AgentSharedList } from './AgentSharedList'
+import { useAgentAccess } from './agentAccess'
 
 /** The MCP address agents connect to (same origin as the API). */
 export function mcpServerUrl(): string {
@@ -72,6 +74,7 @@ export function AgentsPanel() {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [created, setCreated] = useState<CreatedAgentToken | null>(null)
+  const access = useAgentAccess()
   const [watched, setWatched] = useState<string | null>(() => {
     try {
       return new URLSearchParams(window.location.search).get('agent')
@@ -228,6 +231,7 @@ export function AgentsPanel() {
           </ul>
         )}
       </div>
+      <AgentSharedList access={access} />
       {watched && (
         <AgentActivityDialog
           tokenId={watched}

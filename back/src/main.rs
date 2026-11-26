@@ -154,6 +154,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         services::history_service::HistoryConfig::from_env(),
     );
 
+    services::assistant::agent::spawn_close_idle(pool.clone());
+
     services::audit_service::spawn_purge(
         pool.clone(),
         services::audit_service::AuditConfig::from_env(),
@@ -1042,6 +1044,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             middleware::auth::caller_identity_middleware,
         ))
         .layer(axum::Extension(auth_state))
+        // intelligence/connect-claude-everywhere — the OAuth issuer and
+        // consent addresses, fixed rather than read from each request.
+        .layer(axum::Extension(api::rest::oauth::OAuthOrigins::from_env(
+            config.frontend_origin.clone(),
+        )))
         .layer(axum::Extension(sign_in_throttle))
         .layer(axum::Extension(setup_state))
         .layer(axum::Extension(passkey_state))

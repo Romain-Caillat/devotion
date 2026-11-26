@@ -2154,6 +2154,11 @@ Valider ou Refuser sur place (Relire mène à l'écran Tâches), Annuler la
 tâche, lectures repliées, Révoquer. Badge « Créé par … » / « Modifié
 par … » en tête des pages et des bases, qui ouvre ce panneau
 (`/settings?agent=<jeton>#agents`). Reste : l'essai réel.
+Revue du 26 nov. : une tâche d'agent inactive 30 min se ferme seule
+(balayage toutes les 5 min, et à l'ouverture du panneau) au lieu de
+rester « en cours » ; « Tout annuler » marche aussi sur une tâche
+d'agent ouverte ; une modification en attente s'affiche dans le panneau
+avant « Valider ». Réglages › Agents liste ce que voit chaque Claude.
 
 **Pourquoi** — Ce que fait un agent est éparpillé entre l'écran Tâches,
 le journal et les Réglages, et ses lectures ne sont enregistrées nulle
@@ -2241,6 +2246,15 @@ sur NetBird. Conditions, à livrer **avant** l'ouverture :
 « Claude mobile », au périmètre étroit) et la limite de débit par
 accès. Un filtre sur les adresses d'Anthropic n'est qu'un filet : la
 Freebox réécrit une partie des adresses source, il n'autorise rien.
+
+**Fait (26 nov. 2026, revue avant l'essai)** — émetteur OAuth fixé par
+`DEVOTION_OAUTH_ISSUER` (métadonnées, `iss`, ressource), page d'accord
+sur `DEVOTION_FRONTEND_ORIGIN` : l'accord donné sur NetBird reste valable
+pour claude.ai, qui découvre l'adresse publique. Jeton de renouvellement
+honoré 60 s après sa rotation (réponse perdue sur le téléphone), puis sa
+réutilisation révoque l'accès. La page d'accord prévient quand rien
+n'est encore partagé avec « Claude mobile ». À régler sur PCT 100 :
+`DEVOTION_OAUTH_ISSUER=https://devotion.secretofarasgrasa.com`.
 
 **Fini quand** — Le connecteur Devotion est ajouté une seule fois sur
 claude.ai ; une demande faite à la voix depuis l'iPhone, puis une autre

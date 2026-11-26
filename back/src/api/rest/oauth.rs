@@ -50,11 +50,66 @@ pub fn request_origin(headers: &HeaderMap) -> String {
     format!("{proto}://{host}")
 }
 
+/// intelligence/connect-claude-everywhere — the addresses OAuth speaks
+/// of, fixed by configuration rather than read from each request.
+///
+/// claude.ai discovers the server at its public address, while the
+/// consent page is opened at the address the person reaches Devotion at
+/// (NetBird): read from each request, the two disagree, and the `iss`
+/// and `resource` the client checks would not match its discovery.
+/// - `issuer` (`DEVOTION_OAUTH_ISSUER`): the public origin `/api/mcp` is
+///   reached at. Metadata, `iss`, the resource indicator and the 401's
+///   `resource_metadata` all use it.
+/// - `consent` (`DEVOTION_FRONTEND_ORIGIN`): where the browser is sent to
+///   approve (`authorization_endpoint`), which may differ (RFC 8414).
+///
+/// Unset, each falls back to the request's own origin (one address for
+/// everything, as on a laptop or in tests).
+#[derive(Debug, Clone, Default)]
+pub struct OAuthOrigins {
+    pub issuer: Option<String>,
+    pub consent: Option<String>,
+}
+
+impl OAuthOrigins {
+    pub fn from_env(frontend_origin: Option<String>) -> Self {
+        let clean = |v: String| {
+            let v = v.trim().trim_end_matches('/').to_string();
+            (!v.is_empty()).then_some(v)
+        };
+        Self {
+            issuer: std::env::var("DEVOTION_OAUTH_ISSUER").ok().and_then(clean),
+            consent: frontend_origin.and_then(clean),
+        }
+    }
+
+    /// The issuer: the configured one, else the request's origin.
+    pub fn issuer(&self, headers: &HeaderMap) -> String {
+        self.issuer
+            .clone()
+            .unwrap_or_else(|| request_origin(headers))
+    }
+
+    /// Where the consent page lives: the configured front origin, else
+    /// the issuer.
+    pub fn consent(&self, headers: &HeaderMap) -> String {
+        self.consent
+            .clone()
+            .unwrap_or_else(|| self.issuer(headers))
+    }
+}
+
+/// The origins a handler or the middleware works with: the configured
+/// ones when the server set them, else none (request origin).
+pub fn origins_of(extensions: &axum::http::Extensions) -> OAuthOrigins {
+    extensions.get::<OAuthOrigins>().cloned().unwrap_or_default()
+}
+
 /// Where `/api/mcp`'s `WWW-Authenticate` sends a client.
-pub fn resource_metadata_url(headers: &HeaderMap) -> String {
+pub fn resource_metadata_url(origins: &OAuthOrigins, headers: &HeaderMap) -> String {
     format!(
         "{}/.well-known/oauth-protected-resource/api/mcp",
-        request_origin(headers)
+        origins.issuer(headers)
     )
 }
 
@@ -72,8 +127,11 @@ fn failure(f: Failure) -> Response {
     }
 }
 
-pub async fn protected_resource(headers: HeaderMap) -> Response {
-    let origin = request_origin(&headers);
+pub async fn protected_resource(
+    origins: Option<Extension<OAuthOrigins>>,
+    headers: HeaderMap,
+) -> Response {
+    let origin = origins.map(|Extension(o)| o).unwrap_or_default().issuer(&headers);
     Json(json!({
         "resource": oauth_service::resource_url(&origin),
         "authorization_servers": [origin],
@@ -83,11 +141,16 @@ pub async fn protected_resource(headers: HeaderMap) -> Response {
     .into_response()
 }
 
-pub async fn authorization_server(headers: HeaderMap) -> Response {
-    let origin = request_origin(&headers);
+pub async fn authorization_server(
+    origins: Option<Extension<OAuthOrigins>>,
+    headers: HeaderMap,
+) -> Response {
+    let origins = origins.map(|Extension(o)| o).unwrap_or_default();
+    let origin = origins.issuer(&headers);
+    let consent = origins.consent(&headers);
     Json(json!({
         "issuer": origin,
-        "authorization_endpoint": format!("{origin}/oauth/authorize"),
+        "authorization_endpoint": format!("{consent}/oauth/authorize"),
         "token_endpoint": format!("{origin}/api/oauth/token"),
         "registration_endpoint": format!("{origin}/api/oauth/register"),
         "response_types_supported": ["code"],
@@ -159,7 +222,25 @@ pub async fn token(
             let Some(refresh) = form.refresh_token.as_deref() else {
                 return missing("refresh_token");
             };
-            oauth_service::refresh(&pool, key, client_id, refresh).await
+            match oauth_service::refresh(&pool, key, client_id, refresh).await {
+                Ok(issued) => Ok(issued),
+                Err(refused) => {
+                    if let Some((id, user_id)) = refused.revoked {
+                        // A refresh token used again past its grace: two
+                        // parties hold the grant, so it was revoked.
+                        tracing::warn!(token = %id, "oauth refresh token replayed; grant revoked");
+                        audit_service::record(
+                            &pool,
+                            AuditEvent::AgentTokenRevoked,
+                            Actor::user(user_id),
+                            Some(id),
+                            json!({ "reason": "refresh_token_replayed", "connector": true }),
+                        )
+                        .await;
+                    }
+                    Err(refused.failure)
+                }
+            }
         }
         _ => {
             return failure(Failure::OAuth(oauth_service::OAuthError {
@@ -224,6 +305,7 @@ pub struct ApproveBody {
 pub async fn approve(
     State(pool): State<PgPool>,
     Extension(auth_state): Extension<AuthState>,
+    origins: Option<Extension<OAuthOrigins>>,
     headers: HeaderMap,
     access: Access,
     Json(body): Json<ApproveBody>,
@@ -233,7 +315,9 @@ pub async fn approve(
         &pool,
         &auth_state.hmac_key,
         user_id,
-        &request_origin(&headers),
+        // The issuer, not the consent page's own address: `iss` and the
+        // resource must be what the client discovered.
+        &origins.map(|Extension(o)| o).unwrap_or_default().issuer(&headers),
         AuthorizeRequest {
             client_id: &body.client_id,
             redirect_uri: &body.redirect_uri,

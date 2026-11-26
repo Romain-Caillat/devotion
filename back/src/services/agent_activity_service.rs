@@ -144,7 +144,8 @@ pub struct TaskActivity {
     pub id: Uuid,
     pub request: String,
     pub status: String,
-    /// What the person is asked (`validation` or `review`) and the call.
+    /// What the person is asked (`validation` or `review`) and the call;
+    /// for `validation`, the change too (`tool`, `items`).
     pub pending: Option<Value>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -191,12 +192,30 @@ fn block_ref(
     }
 }
 
+/// What the panel shows of a pending question: for an approval, the
+/// change itself (tool and items, as the Tasks screen shows them), so
+/// the person never approves blind; for a review, only its kind (the
+/// table lives in the Tasks screen).
+fn pending_view(p: &Value) -> Value {
+    let mut out = serde_json::json!({ "kind": p.get("kind"), "callId": p.get("callId") });
+    if p.get("kind").and_then(Value::as_str) == Some("validation") {
+        out["tool"] = p.get("tool").cloned().unwrap_or(Value::Null);
+        out["items"] = p.get("items").cloned().unwrap_or_else(|| Value::Array(vec![]));
+    }
+    out
+}
+
 pub async fn activity(pool: &PgPool, user_id: Uuid, token_id: Uuid) -> Result<Activity, AppError> {
     let Some((name, connector, created_at, expires_at, last_used_at, revoked_at)) =
         store::token(pool, user_id, token_id).await?
     else {
         return Err(AppError::NotFound("Agent token not found".into()));
     };
+    // An agent that left without a word leaves a task `running`: close it
+    // before showing it as still working.
+    if let Err(e) = crate::services::assistant::agent::close_idle(pool, Some(user_id)).await {
+        tracing::warn!("closing idle agent tasks failed: {e:?}");
+    }
     if let Err(e) = store::prune_reads(pool).await {
         tracing::warn!("agent read journal prune failed: {e:?}");
     }
@@ -229,9 +248,7 @@ pub async fn activity(pool: &PgPool, user_id: Uuid, token_id: Uuid) -> Result<Ac
             id: t.id,
             request: t.request,
             status: t.status,
-            pending: t
-                .pending
-                .map(|p| serde_json::json!({ "kind": p.get("kind"), "callId": p.get("callId") })),
+            pending: t.pending.map(|p| pending_view(&p)),
             created_at: t.created_at,
             updated_at: t.updated_at,
             changes: lines,

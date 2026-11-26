@@ -259,6 +259,29 @@ pub struct Issued {
     pub created: Option<(Uuid, String, Uuid)>,
 }
 
+/// A refresh that did not issue: the protocol error, and the grant
+/// revoked on the way when its refresh token was replayed.
+pub struct RefreshRefused {
+    pub failure: Failure,
+    /// `Some((token_id, user_id))` when a replay revoked the grant.
+    pub revoked: Option<(Uuid, Uuid)>,
+}
+
+impl From<Failure> for RefreshRefused {
+    fn from(failure: Failure) -> Self {
+        Self {
+            failure,
+            revoked: None,
+        }
+    }
+}
+
+impl From<AppError> for RefreshRefused {
+    fn from(e: AppError) -> Self {
+        Failure::App(e).into()
+    }
+}
+
 fn pkce_matches(verifier: &str, challenge: &str) -> bool {
     if !(43..=128).contains(&verifier.len()) {
         return false;
@@ -332,17 +355,20 @@ pub async fn exchange_code(
     })
 }
 
+/// Rotate a grant's tokens. The refresh token just replaced is honoured
+/// once more for a short grace (a client that lost the answer retries);
+/// past it, presenting it revokes the grant (RFC 9700 §4.14.2).
 pub async fn refresh(
     pool: &PgPool,
     hmac_key: &[u8],
     client_id: &str,
     refresh_token: &str,
-) -> Result<Issued, Failure> {
+) -> Result<Issued, RefreshRefused> {
     if !refresh_token.starts_with(REFRESH_PREFIX) || refresh_token.len() > 256 {
-        return Err(invalid_grant());
+        return Err(invalid_grant().into());
     }
     let (access, refresh) = fresh_pair();
-    db::oauth::rotate_grant(
+    let rotation = db::oauth::rotate_grant(
         pool,
         &hmac_token(hmac_key, refresh_token),
         client_id,
@@ -351,8 +377,17 @@ pub async fn refresh(
         &hmac_token(hmac_key, &refresh),
         Utc::now() + Duration::days(REFRESH_LIFETIME_DAYS),
     )
-    .await?
-    .ok_or_else(invalid_grant)?;
+    .await?;
+    match rotation {
+        db::oauth::Rotation::Rotated(_) => {}
+        db::oauth::Rotation::Reused(id, user_id) => {
+            return Err(RefreshRefused {
+                failure: invalid_grant(),
+                revoked: Some((id, user_id)),
+            });
+        }
+        db::oauth::Rotation::Refused => return Err(invalid_grant().into()),
+    }
     Ok(Issued {
         response: TokenResponse {
             access_token: access,

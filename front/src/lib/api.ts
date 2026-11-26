@@ -16,6 +16,7 @@ import type {
   ViewType,
   WidgetType,
 } from './types'
+import type { ValidationItem } from './assistant'
 import { i18n } from '@/i18n'
 import { reportServerAnswer, reportServerUnreachable } from './offline/connectivity'
 import { overlayPending, pendingBlock, queuedOps } from './offline/overlay'
@@ -2969,7 +2970,15 @@ export interface AgentAccess {
   /** One's two agents, shared with like a person (`subjectType: 'agent'`). */
   subjects: { id: string; channel: AgentChannel }[]
   /** What is shared with them directly; what lies below inherits. */
-  shared: { blockId: string; channel: AgentChannel; relation: Relation }[]
+  shared: {
+    blockId: string
+    channel: AgentChannel
+    relation: Relation
+    /** As the person reads it; empty when untitled or protected. */
+    title: string
+    /** `page`, `collection`… */
+    blockType: string
+  }[]
 }
 
 export function getAgentAccess(): Promise<AgentAccess> {
@@ -3007,7 +3016,11 @@ export interface ActivityTask {
   id: string
   request: string
   status: string
-  pending: { kind: 'validation' | 'review'; callId: string } | null
+  /** For `validation`, the change itself (as the Tasks screen shows it). */
+  pending:
+    | { kind: 'validation'; callId: string; tool: string; items: ValidationItem[] }
+    | { kind: 'review'; callId: string }
+    | null
   createdAt: string
   updatedAt: string
   changes: ActivityChange[]

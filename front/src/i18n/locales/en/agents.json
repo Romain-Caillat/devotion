@@ -49,7 +49,10 @@
     "revoke": "You can remove this access at any time in Settings › Agents.",
     "allow": "Allow",
     "deny": "Deny",
-    "invalid": "This connection request is not valid. Start the connection again from the agent."
+    "invalid": "This connection request is not valid. Start the connection again from the agent.",
+    "nothingShared": "Nothing is shared with “Claude mobile” yet: once allowed, it will find nothing. Open a page or a database › Share › Claude mobile to give it access.",
+    "shared_one": "{{count}} page or database is shared with “Claude mobile”.",
+    "shared_other": "{{count}} pages or databases are shared with “Claude mobile”."
   },
   "share": {
     "title": "Share with Claude",
@@ -135,5 +138,9 @@
     "created": "Created by {{agent}}",
     "modified": "Changed by {{agent}}",
     "label": "{{what}} {{when}} — see in the activity"
+  },
+  "sees": {
+    "title": "What Claude sees",
+    "empty": "Nothing is shared with {{name}}: it will find nothing. Open a page or a database › Share › {{name}}."
   }
 }

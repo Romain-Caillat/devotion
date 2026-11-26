@@ -38,7 +38,20 @@ const ACTIVITY: AgentActivity = {
       id: 'task-1',
       request: 'Organiser mes dépenses',
       status: 'waiting',
-      pending: { kind: 'validation', callId: 'a2' },
+      pending: {
+        kind: 'validation',
+        callId: 'a2',
+        tool: 'update_entries',
+        items: [
+          {
+            id: 'e2',
+            title: 'Spotify',
+            kind: 'entry',
+            databaseTitle: 'Abonnements',
+            changes: [{ column: 'Prix', before: '10', after: '12' }],
+          },
+        ],
+      },
       createdAt: '2026-11-24T09:00:00Z',
       updatedAt: '2026-11-24T10:00:00Z',
       changes: [
@@ -103,6 +116,11 @@ describe('AgentActivityDialog', () => {
     await waitFor(() => expect(undoTaskChange).toHaveBeenCalledWith('task-1', 'a1'))
     expect(getAgentActivity).toHaveBeenCalledTimes(2)
 
+    // The change is shown before the person approves it.
+    const proposed = within(task).getByTestId('agent-pending-change')
+    expect(proposed).toHaveTextContent('Abonnements › Spotify')
+    expect(proposed).toHaveTextContent('10')
+    expect(proposed).toHaveTextContent('12')
     fireEvent.click(within(task).getByRole('button', { name: 'Approve' }))
     await waitFor(() => expect(decideTask).toHaveBeenCalledWith('task-1', 'a2', 'approve'))
   })

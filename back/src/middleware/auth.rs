@@ -62,7 +62,10 @@ pub async fn caller_identity_middleware(
             let mut res = AppError::Unauthorized("INVALID_AGENT_TOKEN".into()).into_response();
             let challenge = format!(
                 "Bearer resource_metadata=\"{}\"",
-                crate::api::rest::oauth::resource_metadata_url(req.headers())
+                crate::api::rest::oauth::resource_metadata_url(
+                    &crate::api::rest::oauth::origins_of(req.extensions()),
+                    req.headers(),
+                )
             );
             if let Ok(value) = header::HeaderValue::from_str(&challenge) {
                 res.headers_mut().insert(header::WWW_AUTHENTICATE, value);

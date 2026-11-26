@@ -213,9 +213,13 @@ pub async fn answer_pending(
 /// Retry can start it while it is undone. `false` when it runs (or is
 /// already undone).
 pub async fn claim_for_undo(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<bool, AppError> {
+    // A `running` agent task has no loop behind it, only calls that come
+    // and go (the caller holds its run slot): it can be undone between
+    // two calls. A running loop task cannot.
     let res = sqlx::query(
         "UPDATE assistant_tasks SET status = 'undone', pending = NULL, updated_at = now()
-         WHERE id = $1 AND user_id = $2 AND status NOT IN ('running', 'undone')",
+         WHERE id = $1 AND user_id = $2 AND status <> 'undone'
+           AND (status <> 'running' OR driver = 'agent')",
     )
     .bind(id)
     .bind(user_id)
@@ -472,6 +476,29 @@ pub async fn created_ids(pool: &PgPool, task_id: Uuid) -> Result<Vec<Uuid>, AppE
 /// intelligence/let-agents-continue-their-work — implicit tasks. Closes
 /// (`done`) the agent's running tasks idle for `idle_minutes`, then
 /// returns its most recent running one, if any.
+/// intelligence/let-agents-continue-their-work — close the agent tasks
+/// left `running` with no call for `idle_minutes`: of one person, or of
+/// everyone (`None`, the periodic sweep). An agent never says its
+/// conversation ended, so without this its last task would stay open
+/// for good. Returns how many were closed.
+pub async fn close_idle_agent_tasks(
+    pool: &PgPool,
+    user_id: Option<Uuid>,
+    idle_minutes: i32,
+) -> Result<u64, AppError> {
+    let res = sqlx::query(
+        "UPDATE assistant_tasks SET status = 'done', updated_at = now()
+         WHERE driver = 'agent' AND status = 'running'
+           AND ($1::uuid IS NULL OR user_id = $1)
+           AND updated_at < now() - make_interval(mins => $2)",
+    )
+    .bind(user_id)
+    .bind(idle_minutes)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected())
+}
+
 pub async fn current_agent_task(
     pool: &PgPool,
     user_id: Uuid,

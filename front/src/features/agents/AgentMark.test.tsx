@@ -12,9 +12,9 @@ describe('AgentMark', () => {
     vi.mocked(getAgentAccess).mockResolvedValue({
       subjects: [],
       shared: [
-        { blockId: 'trip', channel: 'local', relation: 'viewer' },
-        { blockId: 'inbox', channel: 'local', relation: 'editor' },
-        { blockId: 'inbox', channel: 'mobile', relation: 'editor' },
+        { blockId: 'trip', channel: 'local', relation: 'viewer', title: 'Trip', blockType: 'page' },
+        { blockId: 'inbox', channel: 'local', relation: 'editor', title: 'Inbox', blockType: 'page' },
+        { blockId: 'inbox', channel: 'mobile', relation: 'editor', title: 'Inbox', blockType: 'page' },
       ],
     })
   })

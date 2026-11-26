@@ -170,7 +170,7 @@ export function TaskView({
             {t('task.retry')}
           </Button>
         )}
-        {task.canUndo && task.status !== 'running' && (
+        {task.canUndo && (
           <Button type="button" size="sm" variant="outline" disabled={state.busy} onClick={() => setConfirmUndo(true)}>
             {t('task.undo')}
           </Button>
@@ -378,7 +378,8 @@ function PendingPanel({
   )
 }
 
-function ValidationLine({ item, tool }: { item: ValidationItem; tool: string }) {
+/** One block an approval would change, before → after per column. */
+export function ValidationLine({ item, tool }: { item: ValidationItem; tool: string }) {
   const { t } = useTranslation('tasks')
   const empty = t('validation.empty')
   const title = item.title.trim() || t('task.untitled')

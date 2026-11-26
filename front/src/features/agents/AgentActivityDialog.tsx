@@ -21,6 +21,7 @@ import {
 } from '@/lib/api'
 import { decideTask, TASKS_CHANGED_EVENT, undoTask, undoTaskChange } from '@/lib/assistant'
 import { errorText } from '@/features/settings/errorText'
+import { ValidationLine } from '@/features/tasks/TaskView'
 import { formatRelativeTime } from '@/lib/format'
 
 /** Where a block of the panel opens, when it can. */
@@ -150,6 +151,7 @@ function TaskBlock({ task, onChanged }: { task: ActivityTask; onChanged: () => v
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
   const live = task.changes.some((c) => c.undoneAt === null)
+  const pending = task.pending
 
   async function act(run: () => Promise<unknown>, ok: string, failed: string) {
     setBusy(true)
@@ -175,44 +177,54 @@ function TaskBlock({ task, onChanged }: { task: ActivityTask; onChanged: () => v
         </span>
       </header>
       {task.pending && (
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-sm">
-          <CircleAlert size={14} aria-hidden className="shrink-0" />
-          <span className="flex-1">{t(`activity.status.waiting`)}</span>
-          {task.pending.kind === 'validation' ? (
-            <>
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  void act(
-                    () => decideTask(task.id, task.pending!.callId, 'approve'),
-                    t('activity.decided'),
-                    t('activity.decideFailed'),
-                  )
-                }
-              >
-                {t('activity.approve')}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busy}
-                onClick={() =>
-                  void act(
-                    () => decideTask(task.id, task.pending!.callId, 'decline'),
-                    t('activity.decided'),
-                    t('activity.decideFailed'),
-                  )
-                }
-              >
-                {t('activity.decline')}
-              </Button>
-            </>
-          ) : (
-            <Button size="sm" onClick={() => void navigate(`/tasks/${task.id}`)}>
-              {t('activity.review')}
-            </Button>
+        <div className="flex flex-col gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-sm">
+          {pending?.kind === 'validation' && pending.items.length > 0 && (
+            // What "Approve" would write, shown before the buttons.
+            <ul className="flex flex-col gap-1.5" data-testid="agent-pending-change">
+              {pending.items.map((item) => (
+                <ValidationLine key={item.id} item={item} tool={pending.tool} />
+              ))}
+            </ul>
           )}
+          <div className="flex flex-wrap items-center gap-2">
+            <CircleAlert size={14} aria-hidden className="shrink-0" />
+            <span className="flex-1">{t(`activity.status.waiting`)}</span>
+            {task.pending.kind === 'validation' ? (
+              <>
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(
+                      () => decideTask(task.id, task.pending!.callId, 'approve'),
+                      t('activity.decided'),
+                      t('activity.decideFailed'),
+                    )
+                  }
+                >
+                  {t('activity.approve')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(
+                      () => decideTask(task.id, task.pending!.callId, 'decline'),
+                      t('activity.decided'),
+                      t('activity.decideFailed'),
+                    )
+                  }
+                >
+                  {t('activity.decline')}
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" onClick={() => void navigate(`/tasks/${task.id}`)}>
+                {t('activity.review')}
+              </Button>
+            )}
+          </div>
         </div>
       )}
       {task.changes.length > 0 && (
@@ -222,7 +234,7 @@ function TaskBlock({ task, onChanged }: { task: ActivityTask; onChanged: () => v
           ))}
         </ul>
       )}
-      {live && task.status !== 'undone' && task.status !== 'running' && (
+      {live && task.status !== 'undone' && (
         <div className="flex justify-end">
           <Button
             variant="ghost"

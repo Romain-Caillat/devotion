@@ -44,6 +44,9 @@ services:
       DEVOTION_WEBAUTHN_ORIGINS: ${DEVOTION_WEBAUTHN_ORIGINS:-}
       # MCP agents: the hosts /api/mcp answers on (default: DEVOTION_DOMAIN).
       DEVOTION_MCP_ALLOWED_HOSTS: ${DEVOTION_MCP_ALLOWED_HOSTS:-}
+      # MCP connectors (OAuth): the public origin /api/mcp is reached at,
+      # when it differs from the app's (default: each request's origin).
+      DEVOTION_OAUTH_ISSUER: ${DEVOTION_OAUTH_ISSUER:-}
       DEVOTION_TOKEN_HMAC_KEY: ${DEVOTION_TOKEN_HMAC_KEY:?set DEVOTION_TOKEN_HMAC_KEY in .env (openssl rand -base64 32)}
       # Optional: the code the setup screen asks for on first start.
       # Unset, the server makes one up and prints it in its log.

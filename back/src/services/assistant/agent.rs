@@ -97,7 +97,28 @@ pub async fn open(
 }
 
 /// A task left without a call this long is closed on its own.
-const IDLE_MINUTES: i32 = 30;
+pub const IDLE_MINUTES: i32 = 30;
+
+/// Close `user_id`'s idle agent tasks now (`None`: everyone's), so what
+/// the person sees is not an agent "working" long after it left.
+pub async fn close_idle(pool: &PgPool, user_id: Option<Uuid>) -> Result<u64, AppError> {
+    store::close_idle_agent_tasks(pool, user_id, IDLE_MINUTES).await
+}
+
+/// Sweep idle agent tasks shortly after boot, then every five minutes.
+pub fn spawn_close_idle(pool: PgPool) {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        loop {
+            match close_idle(&pool, None).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(closed = n, "closed idle agent tasks"),
+                Err(e) => tracing::warn!(error = ?e, "closing idle agent tasks failed"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+        }
+    });
+}
 
 /// intelligence/let-agents-continue-their-work — the task a write goes
 /// into when the agent names none: its running one, or a new one. Idle

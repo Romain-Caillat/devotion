@@ -281,7 +281,8 @@ async fn view(pool: &PgPool, row: TaskRow) -> Result<TaskView, AppError> {
         .into_iter()
         .map(|(name, kind)| Attachment { name, kind })
         .collect();
-    let can_undo = row.status != Status::Running.as_wire_str()
+    // An agent task stays `running` between its calls: undoable then too.
+    let can_undo = (row.status != Status::Running.as_wire_str() || row.driver == DRIVER_AGENT)
         && row.status != Status::Undone.as_wire_str()
         && !store::changes(pool, row.id).await?.is_empty();
     Ok(TaskView {
@@ -652,8 +653,19 @@ pub async fn undo(pool: &PgPool, viewer: Viewer, id: Uuid) -> Result<TaskView, A
             "this task is already undone",
         ));
     }
+    // An agent task stays `running` between its calls: hold its run
+    // slot so no call lands while it is undone (`agent::act` holds it).
+    let _hold = if row.driver == DRIVER_AGENT {
+        Some(runner::hold(id).ok_or_else(|| {
+            conflict("TASK_ALREADY_RUNNING", "the agent is acting; try again")
+        })?)
+    } else {
+        None
+    };
     // Taken first: no Retry can start it while it is undone.
-    if runner::is_running(id) || !store::claim_for_undo(pool, user_id, id).await? {
+    if (row.driver != DRIVER_AGENT && runner::is_running(id))
+        || !store::claim_for_undo(pool, user_id, id).await?
+    {
         return Err(conflict("TASK_ALREADY_RUNNING", "stop the task first"));
     }
     undo::run(pool, &viewer, &row).await?;

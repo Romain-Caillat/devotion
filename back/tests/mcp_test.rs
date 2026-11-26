@@ -1067,8 +1067,11 @@ async fn an_agent_sees_only_what_its_person_shared_with_it() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|s| s["blockId"] == trip.to_string().as_str() && s["channel"] == "local"),
-        "{access}"
+            .any(|s| s["blockId"] == trip.to_string().as_str()
+                && s["channel"] == "local"
+                && s["blockType"] == "page"
+                && s["title"].is_string()),
+        "titled, for Settings' list of what Claude sees: {access}"
     );
 
     // Taken back, the next call finds nothing again.
@@ -1395,4 +1398,66 @@ async fn a_call_from_a_new_address_raises_an_alert() {
     assert_eq!(alerts.len(), 1, "{a}");
     assert_eq!(alerts[0]["kind"], "newAddress");
     assert_eq!(alerts[0]["address"], "203.0.113.9");
+}
+
+#[tokio::test]
+async fn an_agent_task_left_open_is_closed_when_idle_and_undone_while_open() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "idle").await;
+    let token = token_id(&app, &me).await;
+
+    // The first write opens a task; the agent never says it is done.
+    let page = ok_tool(
+        &app,
+        &me.agent,
+        "create_page",
+        json!({ "title": "Brouillon", "markdown": "x" }),
+    )
+    .await;
+    let page_id = Uuid::parse_str(page["result"]["pageId"].as_str().unwrap()).unwrap();
+    let a = activity(&app, &me, &token).await;
+    let task_id = a["tasks"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(a["tasks"][0]["status"], "running", "{a}");
+
+    // Still open, the whole task is undone: no call of it is running.
+    let (status, body) = rest(
+        &app,
+        Method::POST,
+        &format!("/api/assistant/tasks/{task_id}/undo"),
+        &me.session,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["status"], "undone", "{body}");
+    let alive: bool = sqlx::query_scalar("SELECT alive FROM blocks WHERE id = $1")
+        .bind(page_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(!alive, "the page it made is gone");
+
+    // The next write opens a new task; left alone 31 minutes, the panel
+    // shows it finished rather than "running" for good.
+    ok_tool(
+        &app,
+        &me.agent,
+        "create_page",
+        json!({ "title": "Autre", "markdown": "y" }),
+    )
+    .await;
+    sqlx::query(
+        "UPDATE assistant_tasks SET updated_at = now() - interval '31 minutes'
+         WHERE user_id = $1 AND status = 'running'",
+    )
+    .bind(me.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let a = activity(&app, &me, &token).await;
+    assert_eq!(a["tasks"][0]["status"], "done", "{a}");
+    assert_eq!(a["tasks"][1]["status"], "undone", "{a}");
 }

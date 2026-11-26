@@ -648,6 +648,11 @@ pub struct AgentShare {
     pub block_id: Uuid,
     pub channel: AgentChannel,
     pub relation: Relation,
+    /// The block's title as the person reads it (empty when untitled or
+    /// protected), so Settings can list what each agent sees.
+    pub title: String,
+    /// `page`, `collection`… for the link to open it.
+    pub block_type: String,
 }
 
 /// A person's agents and what is shared with them directly (what lies
@@ -659,7 +664,14 @@ pub struct AgentAccess {
     pub shared: Vec<AgentShare>,
 }
 
-pub async fn agent_access(pool: &PgPool, user_id: Uuid) -> Result<AgentAccess, AppError> {
+/// The person's two agents and what is shared with them directly. Only
+/// blocks the person can still read are listed (a share outliving their
+/// own access names nothing).
+pub async fn agent_access(
+    pool: &PgPool,
+    graph: &PermissionGraph,
+    user_id: Uuid,
+) -> Result<AgentAccess, AppError> {
     let subjects: Vec<AgentSubject> = AgentChannel::ALL
         .into_iter()
         .map(|channel| AgentSubject {
@@ -668,21 +680,46 @@ pub async fn agent_access(pool: &PgPool, user_id: Uuid) -> Result<AgentAccess, A
         })
         .collect();
     let ids: Vec<Uuid> = subjects.iter().map(|s| s.id).collect();
-    let shared = db::permissions::list_tuples_by_subjects(
+    let tuples = db::permissions::list_tuples_by_subjects(
         pool,
         PermissionSubjectType::Agent.as_wire_str(),
         &ids,
     )
-    .await?
-    .into_iter()
-    .filter_map(|(block_id, subject_id, relation)| {
-        Some(AgentShare {
+    .await?;
+    let block_ids: Vec<Uuid> = tuples.iter().map(|(b, _, _)| *b).collect();
+    let blocks: std::collections::HashMap<Uuid, (String, String)> =
+        db::blocks::list_block_properties_by_ids(pool, &block_ids)
+            .await?
+            .into_iter()
+            .map(|(id, kind, props)| {
+                let title = props
+                    .get("title")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                (id, (kind, title))
+            })
+            .collect();
+    let mut shared = Vec::with_capacity(tuples.len());
+    for (block_id, subject_id, relation) in tuples {
+        let (Some(channel), Some(relation), Some((kind, title))) = (
+            own_agent_channel(user_id, subject_id),
+            Relation::from_wire_str(&relation),
+            blocks.get(&block_id),
+        ) else {
+            continue;
+        };
+        if !graph.can_access(user_id, block_id, Relation::Viewer).await {
+            continue;
+        }
+        shared.push(AgentShare {
             block_id,
-            channel: own_agent_channel(user_id, subject_id)?,
-            relation: Relation::from_wire_str(&relation)?,
-        })
-    })
-    .collect();
+            channel,
+            relation,
+            title: title.clone(),
+            block_type: kind.clone(),
+        });
+    }
     Ok(AgentAccess { subjects, shared })
 }
 
