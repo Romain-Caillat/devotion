@@ -3046,8 +3046,11 @@ export interface AgentTouch {
   at: string
 }
 
-export function getAgentTouch(blockId: string): Promise<AgentTouch | null> {
-  return request<AgentTouch | null>(`/agent-touch/${blockId}`)
+export async function getAgentTouch(blockId: string): Promise<AgentTouch | null> {
+  // Not `request`: its `data ?? envelope` would turn `{ data: null }`
+  // (nothing to say) into the envelope itself, a touch with no date.
+  const json = await requestJson(`/agent-touch/${blockId}`, {})
+  return (json?.data ?? null) as AgentTouch | null
 }
 
 /** intelligence/connect-claude-everywhere — who asks for access, if the

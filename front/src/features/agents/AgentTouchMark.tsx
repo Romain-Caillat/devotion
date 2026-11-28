@@ -35,7 +35,8 @@ function Mark({ blockId, className }: { blockId: string; className: string }) {
     }
   }, [blockId])
 
-  if (!touch) return null
+  // A mark must never take the page down: no date, no mark.
+  if (!touch || !Number.isFinite(Date.parse(touch.at))) return null
   const what = t(`touch.${touch.kind}`, { agent: touch.agent || 'Claude' })
   const when = formatRelativeTime(touch.at)
   return (
