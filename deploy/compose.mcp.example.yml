@@ -1,6 +1,7 @@
 # Opens the MCP door (Caddyfile, site :8480) on the LAN address of this
-# machine, for the parent proxy only (PCT 100, which filters Anthropic's
-# ranges). Merge into docker-compose.override.yml next to the NetBird
+# machine, for the parent proxy only (PCT 100, which routes only the
+# MCP and OAuth paths here; docs/install.md, "Claude's cloud
+# connectors"). Merge into docker-compose.override.yml next to the NetBird
 # ports; replace 192.168.1.159 with this machine's LAN address.
 services:
   web:

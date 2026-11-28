@@ -76,27 +76,30 @@
 
 # intelligence/connect-claude-everywhere — the MCP door for Claude's
 # cloud connectors (claude.ai, the phone app). PCT 100 terminates TLS
-# for devotion.<domain>, lets through only Anthropic's outbound ranges
-# on four paths, and forwards here in plain HTTP over the LAN.
+# for devotion.<domain>, lets through only these paths, rate-limited,
+# and forwards here in plain HTTP over the LAN. No filter on Anthropic's
+# addresses: the Freebox presents part of the inbound traffic as its own
+# address, so such a list would refuse real calls and authorize nothing;
+# every path below needs a token or PKCE.
 # This site serves exactly those paths and nothing else: the app, the
 # consent page (/oauth/authorize) and every other API stay NetBird-only.
 # Caddy listens on :8480 inside the container; the port is reachable
 # only where a compose override publishes it (compose.mcp.example.yml).
 :8480 {
-	# Only the parent proxy may speak here, whatever the port mapping.
-	@notproxy not remote_ip {$DEVOTION_MCP_PROXY:192.168.1.75}
-	respond @notproxy 403
+	# `route` keeps the order as written. Outside it Caddy runs `handle`
+	# before `respond`, and the address guard would never apply.
+	route {
+		# Only the parent proxy may speak here, whatever the port mapping.
+		@notproxy not remote_ip {$DEVOTION_MCP_PROXY:192.168.1.75}
+		respond @notproxy 403
 
-	@mcp path /api/mcp /api/mcp/* /api/oauth/register /api/oauth/token /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/oauth-authorization-server
-	handle @mcp {
-		reverse_proxy server:3333 {
+		@mcp path /api/mcp /api/mcp/* /api/oauth/register /api/oauth/token /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/oauth-authorization-server
+		reverse_proxy @mcp server:3333 {
 			# TLS ended at PCT 100: links and metadata must say https.
 			header_up X-Forwarded-Proto https
 			header_up X-Forwarded-For {http.request.header.X-Forwarded-For}
 		}
-	}
 
-	handle {
 		respond 404
 	}
 }

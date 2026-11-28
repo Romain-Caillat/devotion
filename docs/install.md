@@ -624,6 +624,29 @@ container on 443: nothing answers.
 documentation; the Traefik router, the script and the NetBird labels
 have not been run end to end from this repository.
 
+### 6. Optional: Claude's cloud connectors
+
+claude.ai and the Claude phone app call from Anthropic's servers, never
+from NetBird. To let them reach the MCP server, and nothing else:
+
+- Publish the MCP door of the front container on its **LAN** address
+  (`deploy/compose.mcp.example.yml`, merged into the override). Caddy
+  serves there only `/api/mcp`, `/api/oauth/register`,
+  `/api/oauth/token` and the `/.well-known/oauth-*` discovery documents,
+  and answers 403 to any source but Traefik (`DEVOTION_MCP_PROXY`).
+- In Traefik, a router on the same name limited to those paths, with a
+  higher priority than the certificate router, a rate limit, and the
+  container's LAN address `:8480` as service.
+- Do **not** filter on Anthropic's addresses when a box rewrites part of
+  the sources (a Freebox does): such a list refuses real calls and
+  authorizes nothing. Every opened path needs a token or PKCE.
+
+The consent page (`/oauth/authorize`) stays on NetBird: add the
+connector once, from a device on NetBird. Check from outside:
+`/api/mcp` answers 401 with a `WWW-Authenticate` header, `/` answers
+Traefik's 403. From the LAN, `http://<lan address>:8480/api/mcp`
+answers 403.
+
 ### Other ways to get the certificate
 
 - **Local authority** (`DEVOTION_TLS=internal`): Caddy's own

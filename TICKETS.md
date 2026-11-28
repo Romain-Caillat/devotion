@@ -2242,6 +2242,17 @@ sur NetBird. Conditions, à livrer **avant** l'ouverture :
 accès. Un filtre sur les adresses d'Anthropic n'est qu'un filet : la
 Freebox réécrit une partie des adresses source, il n'autorise rien.
 
+**Ouvert (28 nov. 2026)** — PCT 100, routeur `devotion-mcp` dans
+`conf.d/devotion.yml` (sauvegarde `/etc/traefik/devotion.yml.bak-2026-11-28`) :
+seuls ces chemins passent, limités en débit, vers le site Caddy `:8480`
+de LXC 104, publié sur l'adresse du réseau local seulement
+(`docker-compose.override.yml` de prod). Tout le reste répond 403 depuis
+Internet, la page d'accord comprise. La garde d'adresse du site `:8480`
+ne s'appliquait pas (Caddy exécute `handle` avant `respond`) : corrigée
+avec `route`. Pas de filtre sur les adresses d'Anthropic. Reste :
+ajouter le connecteur sur claude.ai depuis un appareil sur NetBird, puis
+l'essai à la voix depuis l'iPhone.
+
 **Fini quand** — Le connecteur Devotion est ajouté une seule fois sur
 claude.ai ; une demande faite à la voix depuis l'iPhone, puis une autre
 depuis l'ordinateur, lisent et écrivent dans l'espace sans qu'aucun

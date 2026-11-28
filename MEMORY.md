@@ -478,8 +478,16 @@ rule is silent when broken:
   `oauth_service.rs`): OAuth refresh rotates both hashes on the *same*
   row, so `AgentAuth.token_id` and the tasks it drives survive renewal.
   A new row per refresh would orphan the agent's open task. Refresh
-  tokens (`dvr_…`) never open `/api/mcp`. Not reachable by claude.ai:
-  the owner refused (2026-11-13) to expose any API to the Internet.
+  tokens (`dvr_…`) never open `/api/mcp`.
+- **Only the MCP door is public** (owner decision 2026-11-24, opened
+  2026-11-28): PCT 100's `devotion-mcp` router passes `/api/mcp`,
+  `/api/oauth/register|token` and `/.well-known/oauth-*` to Caddy's
+  `:8480` site on LXC 104 (published on the LAN address only, 403 to
+  any source but PCT 100); the consent page and the rest stay on
+  NetBird. In a Caddyfile, `handle` runs before `respond` unless both
+  sit in a `route`: the first `:8480` site's address guard never
+  applied. No allow list on Anthropic's addresses (the Freebox rewrites
+  sources).
 - **An agent sees only what was shared with it** (share-with-agents,
   `permission_service`). A token sets `CallerIdentity.agent` to the
   person's agent subject (`agent_subject_id`: UUID v5 under the user id,
