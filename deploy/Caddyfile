@@ -28,7 +28,10 @@
 		# carries its token) to sites they link to.
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Content-Type-Options nosniff
-		X-Frame-Options SAMEORIGIN
+		# Who may show Devotion in a frame: itself, plus the origins in
+		# DEVOTION_FRAME_ANCESTORS (space-separated, e.g. an apps portal
+		# https://apps.example.org). Empty = same as X-Frame-Options SAMEORIGIN.
+		Content-Security-Policy "frame-ancestors 'self' {$DEVOTION_FRAME_ANCESTORS:}"
 		-Server
 	}
 
