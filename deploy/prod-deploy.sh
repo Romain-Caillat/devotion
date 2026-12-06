@@ -14,7 +14,7 @@ set -euo pipefail
 
 CTID=104
 PROD_DIR=/opt/devotion
-REMOTE=git@github.com:Les-Best/devotion.git
+REMOTE=git@github.com:Romain-Caillat/devotion.git
 BRANCH=main
 MIRROR=/var/lib/devotion-deploy/mirror.git
 # A commit that failed to deploy is not retried: each try takes a backup,
