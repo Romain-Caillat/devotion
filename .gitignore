@@ -45,3 +45,4 @@ _bmad/
 
 # Debug reports from the in-app picker (docs/debug-reports.md)
 /debug-reports/
+/prod-backups/
