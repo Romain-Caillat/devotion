@@ -41,6 +41,9 @@ fn tls_config(extra_roots: &[CertificateDer<'static>]) -> Result<Arc<ClientConfi
     for cert in extra_roots {
         roots.add(cert.clone()).map_err(|_| ErrorCode::Tls)?;
     }
+    // rustls 0.23.48 deprecates the ring provider (no post-quantum key
+    // exchange); ring is the only provider this crate builds with.
+    #[allow(deprecated)]
     let config =
         ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
             .with_safe_default_protocol_versions()

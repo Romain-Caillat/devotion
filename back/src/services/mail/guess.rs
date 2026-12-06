@@ -139,14 +139,22 @@ async fn mx_hosts(domain: &str) -> Vec<String> {
     let mut builder = builder;
     builder.options_mut().timeout = Duration::from_secs(2);
     builder.options_mut().attempts = 1;
-    let resolver = builder.build();
+    let Ok(resolver) = builder.build() else {
+        return Vec::new();
+    };
     // A trailing dot: the domain is absolute, never a search-list suffix.
     let fqdn = format!("{domain}.");
     match tokio::time::timeout(Duration::from_secs(4), resolver.mx_lookup(fqdn)).await {
         Ok(Ok(lookup)) => {
             let mut records: Vec<(u16, String)> = lookup
+                .answers()
                 .iter()
-                .map(|mx| (mx.preference(), mx.exchange().to_ascii()))
+                .filter_map(|record| match &record.data {
+                    hickory_resolver::proto::rr::RData::MX(mx) => {
+                        Some((mx.preference, mx.exchange.to_ascii()))
+                    }
+                    _ => None,
+                })
                 .collect();
             records.sort();
             records.into_iter().map(|(_, host)| host).collect()

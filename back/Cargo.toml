@@ -64,7 +64,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 webpki-roots = "1"
 rustls-pemfile = "2"
 mail-parser = { version = "0.11", features = ["full_encoding"] }
-hickory-resolver = { version = "0.25", default-features = false, features = ["system-config", "tokio"] }
+hickory-resolver = { version = "0.26", default-features = false, features = ["system-config", "tokio"] }
 # Only for the `fake-imap` feature (the test mailbox's certificate).
 rcgen = { version = "0.14", optional = true, default-features = false, features = ["crypto", "pem", "ring"] }
 ammonia = "4.1"

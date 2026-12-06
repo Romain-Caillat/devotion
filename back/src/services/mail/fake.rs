@@ -113,6 +113,7 @@ impl FakeMailbox {
         identity: &Identity,
     ) -> std::io::Result<Self> {
         let (ca, ca_pem) = (identity.ca_der.clone(), identity.ca_pem.clone());
+        #[allow(deprecated)] // ring provider, see `net::tls_config`
         let config = rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
         ))
@@ -1039,6 +1040,7 @@ impl FakeSmtp {
         password: &str,
         identity: &Identity,
     ) -> std::io::Result<Self> {
+        #[allow(deprecated)] // ring provider, see `net::tls_config`
         let config = rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
         ))
