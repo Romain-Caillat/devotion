@@ -23,6 +23,7 @@
 //! (`derived_id`), and the change is recorded (`assistant_task_changes`)
 //! before it is made, keeping the first `before` on a replay.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDate;
@@ -34,8 +35,10 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{Link, Pending, ReviewColumn, ReviewRow, ValidationChange, ValidationItem};
+use crate::db::agent_uploads;
 use crate::db::assistant as store;
 use crate::db::blocks::{self, BlockRow, NewBlockIdentity};
+use crate::db::files::FileRow;
 use crate::error::AppError;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::compute_service::Viewer;
@@ -43,6 +46,7 @@ use crate::services::import_markdown::{self, Links, Target};
 use crate::services::llm::redact;
 use crate::services::llm::types::{ToolCall, ToolSpec};
 use crate::services::permission_service::{self, Relation};
+use crate::services::{agent_upload_service, file_service};
 use crate::services::{block_service, collection_service, linked_view_service, view_service};
 use devotion_shared::models::view::{Filter, Sort, ViewConfig, ViewType};
 
@@ -62,11 +66,13 @@ pub const UPDATE_ENTRIES: &str = "update_entries";
 pub const CREATE_PAGE: &str = "create_page";
 pub const CREATE_VIEW: &str = "create_view";
 pub const ADD_IMAGES: &str = "add_images";
+pub const ADD_FILES: &str = "add_files";
 pub const DEPOSIT: &str = "deposit";
 pub const MAX_DEPOSIT_DATABASES: usize = 5;
 pub const MAX_IMAGES: usize = 20;
-/// Largest image kept from the web.
-const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
+pub const MAX_FILES: usize = 10;
+/// Largest image or file kept from the web.
+const MAX_WEB_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_VIEWS_AT_ONCE: usize = 6;
 
 pub fn is_write_tool(name: &str) -> bool {
@@ -80,6 +86,7 @@ pub fn is_write_tool(name: &str) -> bool {
             | CREATE_PAGE
             | CREATE_VIEW
             | ADD_IMAGES
+            | ADD_FILES
             | DEPOSIT
     )
 }
@@ -270,19 +277,45 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: ADD_IMAGES.into(),
             description: format!(
-                "Give pages or entries this task created an image (at most {MAX_IMAGES}): url is an image on the web; Devotion downloads and keeps it, so it never breaks later. It becomes the cover, shown at the top of the page and on gallery cards. Each image reports done or its error."
+                "Give pages or entries this task created an image (at most {MAX_IMAGES}): url is an image on the web, which Devotion downloads and keeps, so it never breaks later; or uploadId, an image sent with request_upload. It becomes the cover, shown at the top of the page and on gallery cards. Each image reports done or its error."
             ),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "images": { "type": "array", "items": {
                         "type": "object",
-                        "properties": { "blockId": { "type": "string" }, "url": { "type": "string" } },
-                        "required": ["blockId", "url"],
+                        "properties": { "blockId": { "type": "string" }, "url": { "type": "string" }, "uploadId": { "type": "string" } },
+                        "required": ["blockId"],
                         "additionalProperties": false
                     } }
                 },
                 "required": ["images"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: ADD_FILES.into(),
+            description: format!(
+                "Put pictures or documents in the text of a page or an entry (at most {MAX_FILES}). Each has a pageId and either uploadId (a file sent with request_upload) or url (a public address Devotion downloads and keeps). An image shows in the page, with its caption; anything else shows as an attached file. underHeading: the text of a heading of the page, the file goes right under it; without it, at the end. name: the file's name, for a url. Runs at once on a page this task or the person's agents created and the person has not changed since; elsewhere the person approves first."
+            ),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "files": { "type": "array", "items": {
+                        "type": "object",
+                        "properties": {
+                            "pageId": { "type": "string" },
+                            "uploadId": { "type": "string" },
+                            "url": { "type": "string" },
+                            "name": { "type": "string" },
+                            "caption": { "type": "string" },
+                            "underHeading": { "type": "string" }
+                        },
+                        "required": ["pageId"],
+                        "additionalProperties": false
+                    } }
+                },
+                "required": ["files"],
                 "additionalProperties": false
             }),
         },
@@ -910,7 +943,10 @@ async fn create_view(ctx: &Ctx<'_>, call: &ToolCall) -> Result<Outcome, AppError
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ImageArg {
     block_id: String,
-    url: String,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    upload_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -919,15 +955,37 @@ struct AddImagesArgs {
     images: Vec<ImageArg>,
 }
 
-/// Download one image under the outbound guard (public addresses only,
-/// bounded size and time) and keep it as a Devotion file. Never returns
-/// the address in an error.
-async fn download_image(pool: &PgPool, raw: &str) -> Result<Uuid, String> {
+/// The file a call names: one an agent of this person sent
+/// (`agent_upload_service`), or one downloaded under the outbound guard
+/// (public addresses only, bounded size and time) and kept. Never a raw
+/// file id, and never the address in an error.
+async fn fetch_source(
+    ctx: &Ctx<'_>,
+    url: Option<&str>,
+    upload_id: Option<&str>,
+    name: Option<&str>,
+    images_only: bool,
+) -> Result<FileRow, String> {
     use crate::services::outbound_http::{FetchLimits, fetch_public};
+    let raw = match (url, upload_id) {
+        (None, Some(id)) => {
+            let id = Uuid::parse_str(id.trim()).map_err(|_| "upload_not_found".to_string())?;
+            let file = agent_uploads::file_of(ctx.pool, ctx.user_id, id)
+                .await
+                .map_err(|_| "unavailable".to_string())?
+                .ok_or_else(|| "upload_not_found".to_string())?;
+            if images_only && !file.mime_type.starts_with("image/") {
+                return Err("not an image".into());
+            }
+            return Ok(file);
+        }
+        (Some(url), None) => url,
+        _ => return Err("give either url or uploadId".into()),
+    };
     let url = url::Url::parse(raw.trim()).map_err(|_| "not a web address".to_string())?;
     let limits = FetchLimits {
         allow_private: false,
-        max_bytes: MAX_IMAGE_BYTES,
+        max_bytes: MAX_WEB_BYTES,
         timeout: std::time::Duration::from_secs(20),
         max_redirects: 3,
         user_agent: "Devotion",
@@ -935,18 +993,24 @@ async fn download_image(pool: &PgPool, raw: &str) -> Result<Uuid, String> {
     let bytes = fetch_public(&url, &limits)
         .await
         .map_err(|e| e.to_string())?;
-    let kind = infer::get(&bytes)
-        .filter(|k| k.mime_type().starts_with("image/"))
-        .ok_or_else(|| "not an image".to_string())?;
-    let file = crate::services::file_service::store_file(
-        pool,
-        &format!("image.{}", kind.extension()),
-        kind.mime_type(),
-        &bytes,
-    )
-    .await
-    .map_err(|_| "could not be kept".to_string())?;
-    Ok(file.id)
+    let kind = infer::get(&bytes);
+    if images_only && !kind.is_some_and(|k| k.mime_type().starts_with("image/")) {
+        return Err("not an image".into());
+    }
+    let filename = name
+        .or_else(|| url.path_segments().and_then(|mut s| s.next_back()))
+        .and_then(agent_upload_service::clean_filename)
+        .unwrap_or_else(|| format!("file.{}", kind.map_or("bin", |k| k.extension())));
+    let mime = kind.map_or_else(
+        || agent_upload_service::declared_mime(&filename),
+        |k| k.mime_type(),
+    );
+    file_service::store_file(ctx.pool, &filename, mime, &bytes)
+        .await
+        .map_err(|e| match e {
+            AppError::ValidationError(_) => "this type of file is not accepted".to_string(),
+            _ => "could not be kept".to_string(),
+        })
 }
 
 /// intelligence/deposit-a-reflection — images on what this task created
@@ -993,9 +1057,17 @@ async fn add_images(ctx: &Ctx<'_>, call: &ToolCall) -> Result<Outcome, AppError>
             report.push(json!({ "blockId": id, "error": "not_found" }));
             continue;
         };
-        match download_image(ctx.pool, &img.url).await {
+        match fetch_source(
+            ctx,
+            img.url.as_deref(),
+            img.upload_id.as_deref(),
+            None,
+            true,
+        )
+        .await
+        {
             Ok(file) => {
-                let cover = format!("/api/files/{file}");
+                let cover = format!("/api/files/{}", file.id);
                 store::record_change(
                     ctx.pool,
                     ctx.task_id,
@@ -1032,6 +1104,236 @@ async fn add_images(ctx: &Ctx<'_>, call: &ToolCall) -> Result<Outcome, AppError>
     }
     Ok(Outcome::Done {
         result: result(json!({ "images": report })),
+        links,
+    })
+}
+
+// ----------------------------------------------------------------- files
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FileArg {
+    page_id: String,
+    #[serde(default)]
+    upload_id: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    caption: Option<String>,
+    #[serde(default)]
+    under_heading: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AddFilesArgs {
+    files: Vec<FileArg>,
+}
+
+fn node_text(node: &Value, out: &mut String) {
+    if let Some(t) = node.get("text").and_then(Value::as_str) {
+        out.push_str(t);
+    }
+    for child in node
+        .get("children")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        node_text(child, out);
+    }
+}
+
+/// A heading as it is compared: case, spaces around and Markdown marks
+/// aside.
+fn heading_key(raw: &str) -> String {
+    raw.trim().trim_start_matches('#').trim().to_lowercase()
+}
+
+/// Where in `body` the heading reading `wanted` is.
+fn heading_at(body: &[Value], wanted: &str) -> Option<usize> {
+    let wanted = heading_key(wanted);
+    body.iter().position(|n| {
+        let mut text = String::new();
+        node_text(n, &mut text);
+        matches!(
+            n["type"].as_str(),
+            Some("h1" | "h2" | "h3" | "h4" | "h5" | "h6")
+        ) && heading_key(&text) == wanted
+    })
+}
+
+fn body_of(row: &BlockRow) -> Vec<Value> {
+    row.properties
+        .get("content")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// The block showing `file`: an image in the page, or an attachment.
+fn file_node(file: &FileRow, caption: Option<&str>) -> Value {
+    let url = format!("/api/files/{}", file.id);
+    let mut node = if file.mime_type.starts_with("image/") {
+        json!({ "type": "img", "url": url, "children": [{ "text": "" }] })
+    } else {
+        json!({ "type": "file", "url": url, "name": file.filename, "children": [{ "text": "" }] })
+    };
+    if let Some(c) = caption.map(str::trim).filter(|c| !c.is_empty()) {
+        node["caption"] = json!([{ "text": c }]);
+    }
+    node
+}
+
+/// intelligence/attach-files-from-agents — images and documents in the
+/// text of a page. On a page the agent owns it runs at once; elsewhere it
+/// changes what the person has, so it waits for "Approve". Each file is
+/// recorded before it is written and undone on its own.
+async fn add_files(ctx: &Ctx<'_>, call: &ToolCall, approved: bool) -> Result<Outcome, AppError> {
+    let a: AddFilesArgs = match serde_json::from_value(call.arguments.clone()) {
+        Ok(a) => a,
+        Err(e) => return Ok(invalid(e)),
+    };
+    if a.files.is_empty() || a.files.len() > MAX_FILES {
+        return Ok(invalid(format!("between 1 and {MAX_FILES} files")));
+    }
+    // Every page and heading is checked before anything is asked or
+    // written.
+    let mut pages: HashMap<Uuid, BlockRow> = HashMap::new();
+    let mut targets: Vec<Uuid> = Vec::new();
+    for f in &a.files {
+        if f.url.is_some() == f.upload_id.is_some() {
+            return Ok(invalid("each file has either url or uploadId"));
+        }
+        let Ok(id) = Uuid::parse_str(f.page_id.trim()) else {
+            return Ok(not_found());
+        };
+        if let Entry::Vacant(slot) = pages.entry(id) {
+            if !writable_page(ctx, id).await? {
+                return Ok(not_found());
+            }
+            slot.insert(blocks::get_block(ctx.pool, id).await?);
+        }
+        if let Some(h) = &f.under_heading
+            && heading_at(&body_of(&pages[&id]), h).is_none()
+        {
+            return Ok(invalid(format!("no heading '{h}' in the page")));
+        }
+        targets.push(id);
+    }
+    let asked: Vec<Uuid> = pages.keys().copied().collect();
+    let mut ours: HashSet<Uuid> = store::created_ids(ctx.pool, ctx.task_id)
+        .await?
+        .into_iter()
+        .collect();
+    ours.extend(store::agent_owned(ctx.pool, ctx.user_id, ctx.task_id, &asked).await?);
+    let all_ours = asked.iter().all(|id| ours.contains(id));
+    if !approved && !all_ours && !already_recorded(ctx, &call.id).await? {
+        let mut items: Vec<ValidationItem> = Vec::new();
+        for (f, id) in a.files.iter().zip(&targets) {
+            // The person sees what would come in: the sent file's own
+            // name, or the address it would be downloaded from.
+            let shown = match (&f.url, &f.upload_id) {
+                (Some(url), _) => url.clone(),
+                (_, Some(_)) => {
+                    match fetch_source(ctx, None, f.upload_id.as_deref(), None, false).await {
+                        Ok(file) => file.filename,
+                        Err(e) => return Ok(invalid(e)),
+                    }
+                }
+                _ => String::new(),
+            };
+            let change = ValidationChange {
+                column: shown,
+                before: Value::Null,
+                after: json!(f.under_heading),
+            };
+            match items.iter_mut().find(|i| i.id == *id) {
+                Some(item) => item.changes.push(change),
+                None => items.push(ValidationItem {
+                    id: *id,
+                    title: title_of(&pages[id]),
+                    kind: "page".into(),
+                    database_id: None,
+                    database_title: None,
+                    changes: vec![change],
+                }),
+            }
+        }
+        return Ok(Outcome::Ask(Pending::Validation {
+            call_id: call.id.clone(),
+            tool: ADD_FILES.into(),
+            items,
+        }));
+    }
+    let mut report = Vec::new();
+    let mut links: Vec<Link> = Vec::new();
+    // Files put under the same heading keep the order they were given in.
+    let mut placed: HashMap<(Uuid, String), usize> = HashMap::new();
+    for (i, (f, id)) in a.files.iter().zip(&targets).enumerate() {
+        let op = format!("{}/file{i}", call.id);
+        if already_recorded(ctx, &op).await? {
+            report.push(json!({ "pageId": id, "status": "done" }));
+            continue;
+        }
+        let file = match fetch_source(
+            ctx,
+            f.url.as_deref(),
+            f.upload_id.as_deref(),
+            f.name.as_deref(),
+            false,
+        )
+        .await
+        {
+            Ok(file) => file,
+            Err(e) => {
+                report.push(json!({ "pageId": id, "error": e }));
+                continue;
+            }
+        };
+        let row = blocks::get_block(ctx.pool, *id).await?;
+        let base = body_of(&row);
+        let mut body = base.clone();
+        let node = file_node(&file, f.caption.as_deref());
+        let at = f.under_heading.as_deref().and_then(|h| {
+            let rank = placed.entry((*id, heading_key(h))).or_insert(0);
+            let at = heading_at(&base, h)? + 1 + *rank;
+            *rank += 1;
+            Some(at)
+        });
+        body.insert(at.unwrap_or(base.len()).min(base.len()), node);
+        store::record_change(
+            ctx.pool,
+            ctx.task_id,
+            &op,
+            *id,
+            "added_file",
+            None,
+            Some(&json!({ "name": file.filename, "url": format!("/api/files/{}", file.id) })),
+        )
+        .await?;
+        // `base`: what someone types in the page meanwhile is kept.
+        block_service::update_block_properties_from(
+            ctx.pool,
+            *id,
+            json!({ "content": body }),
+            Some(base),
+            ctx.user_id,
+        )
+        .await?;
+        if !links.iter().any(|l| l.id == *id) {
+            links.push(link(*id, &title_of(&row), "page", None, "modified"));
+        }
+        report.push(json!({ "pageId": id, "name": file.filename, "status": "done" }));
+    }
+    if !links.is_empty() {
+        let ids: Vec<Uuid> = links.iter().map(|l| l.id).collect();
+        journal(ctx, ADD_FILES, ids.first().copied(), &ids).await;
+    }
+    Ok(Outcome::Done {
+        result: result(json!({ "files": report })),
         links,
     })
 }
@@ -2159,6 +2461,7 @@ pub async fn run(ctx: &Ctx<'_>, call: &ToolCall, approved: bool) -> Outcome {
         CREATE_PAGE => create_page(ctx, call).await,
         CREATE_VIEW => create_view(ctx, call).await,
         ADD_IMAGES => add_images(ctx, call).await,
+        ADD_FILES => add_files(ctx, call, approved).await,
         DEPOSIT => deposit(ctx, call).await,
         _ => Ok(failed("unknown_tool")),
     };

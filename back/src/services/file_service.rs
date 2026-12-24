@@ -33,7 +33,7 @@ pub(crate) fn leaves_enough_room(available: u64, size: u64) -> bool {
 }
 
 /// Maximum upload size — must match the Axum DefaultBodyLimit in main.rs.
-const MAX_SIZE: usize = 50 * 1024 * 1024;
+pub const MAX_SIZE: usize = 50 * 1024 * 1024;
 
 /// Allowed MIME type prefixes. Anything matching one of these is accepted
 /// (subject to further checks in `BLOCKED_MIME`).

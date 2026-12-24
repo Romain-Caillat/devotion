@@ -2996,6 +2996,7 @@ export interface ActivityChange {
     | 'added_columns'
     | 'created_view'
     | 'set_cover'
+    | 'added_file'
   block: ActivityBlock
   before: Record<string, unknown> | null
   after: Record<string, unknown> | null

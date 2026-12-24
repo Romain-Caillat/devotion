@@ -1,6 +1,7 @@
 pub mod action_service;
 pub mod agent_activity_service;
 pub mod agent_token_service;
+pub mod agent_upload_service;
 pub mod app_password_service;
 pub mod assistant;
 pub mod audit_service;

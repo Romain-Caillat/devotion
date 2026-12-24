@@ -75,6 +75,7 @@
     "create_page": "Page created",
     "create_view": "Views added",
     "add_images": "Images added",
+    "add_files": "Files added",
     "deposit": "Reflection deposited",
     "other": "{{tool}}"
   },
@@ -95,6 +96,8 @@
     "intro": "Nothing changes until you approve.",
     "change": "{{column}}: {{before}} → {{after}}",
     "newColumn": "New column {{column}}",
+    "newFile": "New file: {{file}}",
+    "newFileUnder": "New file under “{{heading}}”: {{file}}",
     "empty": "empty",
     "title_column": "Title",
     "approve": "Approve",

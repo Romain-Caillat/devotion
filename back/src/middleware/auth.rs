@@ -153,6 +153,10 @@ pub async fn caller_identity_middleware(
 /// with an agent token only.
 pub const MCP_PATH: &str = "/api/mcp";
 
+/// intelligence/attach-files-from-agents — one-time upload addresses,
+/// under the MCP door so that the proxies let them through with it.
+pub const MCP_UPLOADS_PREFIX: &str = "/api/mcp/uploads/";
+
 /// Name of the cookie holding a restricted device's permanent token.
 pub const DEVICE_COOKIE: &str = "devotion_device";
 
@@ -314,6 +318,10 @@ fn is_public(method: &axum::http::Method, path: &str) -> bool {
             | "/.well-known/oauth-authorization-server",
         ) => true,
         (&Method::POST, "/api/oauth/register" | "/api/oauth/token") => true,
+        // intelligence/attach-files-from-agents — the one-time token in
+        // the address is the grant; the handler checks it before it
+        // reads a single byte.
+        (&Method::PUT, p) if p.starts_with(MCP_UPLOADS_PREFIX) => true,
         (&Method::GET | &Method::POST, "/api/setup") => true,
         (&Method::POST, "/api/setup/options") => true,
         #[cfg(debug_assertions)]

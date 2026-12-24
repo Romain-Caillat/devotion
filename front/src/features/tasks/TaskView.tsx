@@ -34,6 +34,7 @@ const KNOWN_TOOLS = new Set([
   'create_page',
   'create_view',
   'add_images',
+  'add_files',
   'deposit',
 ])
 
@@ -388,15 +389,19 @@ function ValidationLine({ item, tool }: { item: ValidationItem; tool: string }) 
         {item.databaseTitle ? `${item.databaseTitle} › ${title}` : title}
       </p>
       <ul className="ml-3 text-xs">
-        {item.changes.map((c) => (
-          <li key={c.column}>
+        {item.changes.map((c, i) => (
+          <li key={`${i}-${c.column}`}>
             {tool === 'add_columns'
               ? t('validation.newColumn', { column: c.column })
-              : t('validation.change', {
-                  column: c.column === 'title' ? t('validation.title_column') : c.column,
-                  before: shown(c.before, empty),
-                  after: shown(c.after, empty),
-                })}
+              : tool === 'add_files'
+                ? c.after
+                  ? t('validation.newFileUnder', { file: c.column, heading: shown(c.after, empty) })
+                  : t('validation.newFile', { file: c.column })
+                : t('validation.change', {
+                    column: c.column === 'title' ? t('validation.title_column') : c.column,
+                    before: shown(c.before, empty),
+                    after: shown(c.after, empty),
+                  })}
           </li>
         ))}
       </ul>
