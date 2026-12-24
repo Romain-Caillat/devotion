@@ -1396,3 +1396,313 @@ async fn a_call_from_a_new_address_raises_an_alert() {
     assert_eq!(alerts[0]["kind"], "newAddress");
     assert_eq!(alerts[0]["address"], "203.0.113.9");
 }
+
+// =====================================================================
+// intelligence/attach-files-from-agents — an agent sends a file it has
+// =====================================================================
+
+/// The smallest bytes `infer` recognises as a PNG.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0";
+
+/// PUT `bytes` at the address `request_upload` answered, with no
+/// identity at all.
+async fn put_upload(app: &Router, asked: &Value, bytes: &[u8]) -> (StatusCode, Value) {
+    let url = asked["url"].as_str().expect("an address");
+    let path = url.strip_prefix("http://localhost").expect("our origin");
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(path)
+        .body(Body::from(bytes.to_vec()))
+        .unwrap();
+    send(app, req).await
+}
+
+async fn sent(app: &Router, me: &Person, name: &str, bytes: &[u8]) -> Value {
+    let asked = ok_tool(app, &me.agent, "request_upload", json!({ "name": name })).await;
+    let (status, body) = put_upload(app, &asked, bytes).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    asked["uploadId"].clone()
+}
+
+async fn body_types(pool: &PgPool, page: &Value) -> Vec<String> {
+    let row = devotion_back::db::blocks::get_block(pool, uuid_of(page))
+        .await
+        .unwrap();
+    row.properties["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["type"].as_str().unwrap_or("p").to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_file_sent_once_goes_under_its_heading_and_undo_takes_it_back() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "files").await;
+    let page = ok_tool(
+        &app,
+        &me.agent,
+        "create_page",
+        json!({ "title": "Serveur", "markdown": "Intro\n\n## Schéma\n\nTexte\n\n## Suite\n\nFin" }),
+    )
+    .await;
+    let page_id = page["result"]["pageId"].clone();
+    let before = body_types(&pool, &page_id).await;
+
+    let png = sent(&app, &me, "/home/x/schema.png", PNG).await;
+    let doc = sent(&app, &me, "notes.md", b"# Notes").await;
+    let pdf = sent(&app, &me, "plan.pdf", b"%PDF-1.7\n").await;
+    let v = ok_tool(
+        &app,
+        &me.agent,
+        "add_files",
+        json!({ "files": [
+            { "pageId": page_id, "uploadId": png, "underHeading": "schéma", "caption": "Le serveur" },
+            { "pageId": page_id, "uploadId": doc, "underHeading": "Schéma" },
+            { "pageId": page_id, "uploadId": pdf },
+        ] }),
+    )
+    .await;
+    assert_eq!(v["status"], "done", "{v}");
+    assert_eq!(v["result"]["files"][0]["name"], "schema.png", "{v}");
+    let row = devotion_back::db::blocks::get_block(&pool, uuid_of(&page_id))
+        .await
+        .unwrap();
+    let body = row.properties["content"].as_array().unwrap();
+    let at = body
+        .iter()
+        .position(|n| n["type"] == "h2")
+        .expect("the heading");
+    assert_eq!(body[at + 1]["type"], "img", "{body:?}");
+    assert_eq!(body[at + 1]["caption"][0]["text"], "Le serveur");
+    assert_eq!(body[at + 2]["type"], "file", "{body:?}");
+    assert_eq!(body[at + 2]["name"], "notes.md");
+    assert_eq!(body.last().unwrap()["name"], "plan.pdf");
+    assert_eq!(body.len(), before.len() + 3);
+
+    // Taken back: the files leave, the text stays.
+    let task = v["taskId"].as_str().unwrap();
+    let changes: Vec<String> = sqlx::query_scalar(
+        "SELECT op_key FROM assistant_task_changes WHERE task_id = $1 AND kind = 'added_file'",
+    )
+    .bind(uuid_of(&v["taskId"]))
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(changes.len(), 3);
+    for op in changes {
+        let (status, out) = rest(
+            &app,
+            Method::POST,
+            &format!("/api/assistant/tasks/{task}/undo-change"),
+            &me.session,
+            Some(json!({ "opKey": op })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{out}");
+    }
+    assert_eq!(body_types(&pool, &page_id).await, before);
+}
+
+#[tokio::test]
+async fn an_upload_address_takes_one_accepted_file_then_nothing() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "upload").await;
+    let asked = ok_tool(
+        &app,
+        &me.agent,
+        "request_upload",
+        json!({ "name": "a.png" }),
+    )
+    .await;
+    // Refused by its type: the address still serves for the right file.
+    let (status, body) = put_upload(&app, &asked, b"<html><script>1</script></html>").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, _) = put_upload(&app, &asked, PNG).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = put_upload(&app, &asked, PNG).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "used once");
+
+    // The token is stored hashed only.
+    let raw = asked["url"].as_str().unwrap().rsplit('/').next().unwrap();
+    let clear: i64 = sqlx::query_scalar("SELECT count(*) FROM agent_uploads WHERE token_hash = $1")
+        .bind(raw)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(clear, 0);
+
+    // Expired, or its agent revoked: gone.
+    let late = ok_tool(
+        &app,
+        &me.agent,
+        "request_upload",
+        json!({ "name": "b.png" }),
+    )
+    .await;
+    sqlx::query("UPDATE agent_uploads SET expires_at = now() - interval '1 minute' WHERE id = $1")
+        .bind(uuid_of(&late["uploadId"]))
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(put_upload(&app, &late, PNG).await.0, StatusCode::NOT_FOUND);
+    let last = ok_tool(
+        &app,
+        &me.agent,
+        "request_upload",
+        json!({ "name": "c.png" }),
+    )
+    .await;
+    let token = token_id(&app, &me).await;
+    let (status, _) = rest(
+        &app,
+        Method::DELETE,
+        &format!("/api/agent-tokens/{token}"),
+        &me.session,
+        None,
+    )
+    .await;
+    assert!(status.is_success());
+    assert_eq!(put_upload(&app, &last, PNG).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_file_waits_for_the_person_on_their_page_and_never_crosses_people() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "filesmine").await;
+    let other = person(&app, &pool, "filesother").await;
+    let page = ok_tool(
+        &app,
+        &me.agent,
+        "create_page",
+        json!({ "title": "Carnet", "markdown": "Texte" }),
+    )
+    .await;
+    let page_id = page["result"]["pageId"].clone();
+    let task_id = page["taskId"].as_str().unwrap().to_string();
+    let mine = sent(&app, &me, "a.png", PNG).await;
+
+    // Someone else's upload, a raw file id, someone else's page: nothing.
+    let theirs = sent(&app, &other, "b.png", PNG).await;
+    let raw_file: Uuid = sqlx::query_scalar("SELECT file_id FROM agent_uploads WHERE id = $1")
+        .bind(uuid_of(&theirs))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    for id in [theirs, json!(raw_file)] {
+        let v = ok_tool(
+            &app,
+            &me.agent,
+            "add_files",
+            json!({ "files": [{ "pageId": page_id, "uploadId": id }] }),
+        )
+        .await;
+        assert_eq!(v["result"]["files"][0]["error"], "upload_not_found", "{v}");
+    }
+    let (_, v) = tool(
+        &app,
+        &other.agent,
+        "add_files",
+        json!({ "files": [{ "pageId": page_id, "url": "https://example.com/a.png" }] }),
+    )
+    .await;
+    assert_eq!(v["result"]["error"], "not_found", "{v}");
+
+    // A private address is never fetched, a missing heading is said.
+    let v = ok_tool(
+        &app,
+        &me.agent,
+        "add_files",
+        json!({ "files": [{ "pageId": page_id, "url": "http://127.0.0.1/a.pdf" }] }),
+    )
+    .await;
+    let err = v["result"]["files"][0]["error"].as_str().unwrap();
+    assert!(err.contains("private") && !err.contains("127.0.0.1"), "{v}");
+    let (_, v) = tool(
+        &app,
+        &me.agent,
+        "add_files",
+        json!({ "files": [{ "pageId": page_id, "uploadId": mine, "underHeading": "Nope" }] }),
+    )
+    .await;
+    assert_eq!(v["result"]["error"], "invalid_arguments", "{v}");
+
+    // The person wrote in it since, in a task of its own: approval first.
+    ok_tool(&app, &me.agent, "finish_task", json!({ "taskId": task_id })).await;
+    retouched_by_the_person(&pool, &page_id).await;
+    let before = body_types(&pool, &page_id).await;
+    let asked = ok_tool(
+        &app,
+        &me.agent,
+        "add_files",
+        json!({ "files": [{ "pageId": page_id, "uploadId": mine }] }),
+    )
+    .await;
+    assert_eq!(asked["status"], "waiting", "{asked}");
+    assert_eq!(body_types(&pool, &page_id).await, before);
+    let task = asked["taskId"].as_str().unwrap();
+    let (_, view) = rest(
+        &app,
+        Method::GET,
+        &format!("/api/assistant/tasks/{task}"),
+        &me.session,
+        None,
+    )
+    .await;
+    let pending = &view["data"]["pending"];
+    assert_eq!(
+        pending["items"][0]["changes"][0]["column"], "a.png",
+        "{view}"
+    );
+    let (status, body) = rest(
+        &app,
+        Method::POST,
+        &format!("/api/assistant/tasks/{task}/decide"),
+        &me.session,
+        Some(json!({ "callId": pending["callId"], "answer": "approve" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body_types(&pool, &page_id).await.len(), before.len() + 1);
+}
+
+#[tokio::test]
+async fn an_uploaded_image_can_be_a_cover_a_document_cannot() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "cover").await;
+    let page = ok_tool(
+        &app,
+        &me.agent,
+        "create_page",
+        json!({ "title": "x", "markdown": "y" }),
+    )
+    .await;
+    let page_id = page["result"]["pageId"].clone();
+    let png = sent(&app, &me, "a.png", PNG).await;
+    let txt = sent(&app, &me, "a.txt", b"bonjour").await;
+    let v = ok_tool(
+        &app,
+        &me.agent,
+        "add_images",
+        json!({ "images": [
+            { "blockId": page_id, "uploadId": txt },
+            { "blockId": page_id, "uploadId": png },
+        ] }),
+    )
+    .await;
+    assert_eq!(v["result"]["images"][0]["error"], "not an image", "{v}");
+    assert_eq!(v["result"]["images"][1]["status"], "done", "{v}");
+}

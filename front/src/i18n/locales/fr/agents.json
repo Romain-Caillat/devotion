@@ -104,7 +104,8 @@
       "modified_entry": "A modifié la fiche",
       "added_columns": "A ajouté des colonnes à",
       "created_view": "A ajouté la vue",
-      "set_cover": "A posé une image sur"
+      "set_cover": "A posé une image sur",
+      "added_file": "A ajouté un fichier à"
     },
     "untitled": "Sans titre",
     "gone": "(supprimé)",

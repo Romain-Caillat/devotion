@@ -115,6 +115,32 @@ describe('TaskView', () => {
     await waitFor(() => expect(api.decideTask).toHaveBeenCalledWith('t1', 'u1', 'decline'))
   })
 
+  it('names each file an agent wants to add, and where it goes', () => {
+    const waiting = task({
+      status: 'waiting',
+      pending: {
+        kind: 'validation',
+        callId: 'f1',
+        tool: 'add_files',
+        items: [
+          {
+            id: 'p1',
+            title: 'Serveur',
+            kind: 'page',
+            changes: [
+              { column: 'schema.png', before: null, after: 'Schéma' },
+              { column: 'plan.pdf', before: null, after: null },
+            ],
+          },
+        ],
+      },
+    })
+    render(<TaskView taskId="t1" initial={waiting} onOpenLink={vi.fn()} />)
+    const panel = screen.getByRole('region', { name: 'The assistant asks for your approval' })
+    expect(within(panel).getByText('New file under “Schéma”: schema.png')).toBeInTheDocument()
+    expect(within(panel).getByText('New file: plan.pdf')).toBeInTheDocument()
+  })
+
   it('links what each step read or created, and opens it', () => {
     const onOpenLink = vi.fn()
     render(

@@ -37,7 +37,7 @@ fn title_of(row: &BlockRow) -> String {
 fn kind_of(change: &ChangeRow) -> &'static str {
     match change.kind.as_str() {
         "created_database" | "added_columns" => "database",
-        "created_page" => "page",
+        "created_page" | "added_file" => "page",
         "created_view" => "view",
         _ => "entry",
     }
@@ -219,6 +219,34 @@ async fn undo_change(
                 .is_ok(),
             None,
         ),
+        // intelligence/attach-files-from-agents — the file leaves the
+        // page wherever it was moved in it; the rest of the body stays.
+        "added_file" => {
+            let url = change
+                .after
+                .as_ref()
+                .and_then(|a| a.get("url"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let body: Vec<Value> = row
+                .properties
+                .get("content")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let (without, removed) = without_file(&body, url);
+            if removed {
+                block_service::update_block_properties_from(
+                    pool,
+                    row.id,
+                    json!({ "content": without }),
+                    Some(body),
+                    user,
+                )
+                .await?;
+            }
+            done(removed, None)
+        }
         // The image goes with the block its task created (above);
         // on its own it is nothing to undo.
         "set_cover" => Ok(none),
@@ -227,6 +255,35 @@ async fn undo_change(
             Ok(none)
         }
     }
+}
+
+/// `nodes` without the image or file at `url`, and whether one was
+/// there. A container left empty (a column) keeps an empty paragraph.
+fn without_file(nodes: &[Value], url: &str) -> (Vec<Value>, bool) {
+    let mut out = Vec::with_capacity(nodes.len());
+    let mut removed = false;
+    for node in nodes {
+        let is_it = matches!(node["type"].as_str(), Some("img" | "file"))
+            && !url.is_empty()
+            && node["url"].as_str() == Some(url);
+        if is_it {
+            removed = true;
+            continue;
+        }
+        let mut node = node.clone();
+        if let Some(children) = node.get("children").and_then(Value::as_array) {
+            let (mut kept, inside) = without_file(children, url);
+            if inside {
+                removed = true;
+                if kept.is_empty() {
+                    kept.push(json!({ "type": "p", "children": [{ "text": "" }] }));
+                }
+                node["children"] = json!(kept);
+            }
+        }
+        out.push(node);
+    }
+    (out, removed)
 }
 
 /// Put back the previous values of the cells that still hold what the

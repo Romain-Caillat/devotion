@@ -1,5 +1,6 @@
 pub mod agent_activity;
 pub mod agent_tokens;
+pub mod agent_uploads;
 pub mod app_passwords;
 pub mod assistant;
 pub mod audit;

@@ -51,8 +51,7 @@ path = "src-rs/lib.rs"
 name = "test_bindings"
 path = "tests/test_bindings.rs"
 
-[dependencies.base64]
-version = "0.21.0"
+# Devotion: upstream also declares base64, which its code never uses.
 
 [dependencies.serde]
 version = "1.0"

@@ -104,7 +104,8 @@
       "modified_entry": "Changed the entry",
       "added_columns": "Added columns to",
       "created_view": "Added the view",
-      "set_cover": "Set an image on"
+      "set_cover": "Set an image on",
+      "added_file": "Added a file to"
     },
     "untitled": "Untitled",
     "gone": "(deleted)",
