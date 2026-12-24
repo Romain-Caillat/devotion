@@ -10,3 +10,10 @@ regexes = [
   '''^(mod|ctrl|shift|alt|meta)\+''',
   '''^slash\.items\.''',
 ]
+
+[[allowlists]]
+description = "The made-up provider key of the spending tests, not a secret"
+regexTarget = "secret"
+regexes = [
+  '''^sk-test-0123456789abcdef$''',
+]
