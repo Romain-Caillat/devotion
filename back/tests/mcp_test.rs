@@ -1706,3 +1706,82 @@ async fn an_uploaded_image_can_be_a_cover_a_document_cannot() {
     assert_eq!(v["result"]["images"][0]["error"], "not an image", "{v}");
     assert_eq!(v["result"]["images"][1]["status"], "done", "{v}");
 }
+
+/// The person closes or reloads the page while a slow server writes what
+/// they approved: the request is dropped, the work is not.
+#[tokio::test]
+async fn an_approval_finishes_when_the_person_leaves_meanwhile() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "leaves").await;
+    let page = ok_tool(
+        &app,
+        &me.agent,
+        "create_page",
+        json!({ "title": "Carnet", "markdown": "Texte" }),
+    )
+    .await;
+    let page_id = page["result"]["pageId"].clone();
+    ok_tool(
+        &app,
+        &me.agent,
+        "finish_task",
+        json!({ "taskId": page["taskId"] }),
+    )
+    .await;
+    retouched_by_the_person(&pool, &page_id).await;
+    let before = body_types(&pool, &page_id).await;
+    let png = sent(&app, &me, "a.png", PNG).await;
+    let asked = ok_tool(
+        &app,
+        &me.agent,
+        "add_files",
+        json!({ "files": [{ "pageId": page_id, "uploadId": png }] }),
+    )
+    .await;
+    assert_eq!(asked["status"], "waiting", "{asked}");
+    let uri = format!(
+        "/api/assistant/tasks/{}/decide",
+        asked["taskId"].as_str().unwrap()
+    );
+
+    // The page's row is held: the write waits, and the person leaves.
+    let mut slow = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM blocks WHERE id = $1 FOR UPDATE")
+        .bind(uuid_of(&page_id))
+        .execute(&mut *slow)
+        .await
+        .unwrap();
+    let left = tokio::time::timeout(
+        std::time::Duration::from_millis(700),
+        rest(
+            &app,
+            Method::POST,
+            &uri,
+            &me.session,
+            Some(json!({ "callId": asked["callId"], "answer": "approve" })),
+        ),
+    )
+    .await;
+    assert!(left.is_err(), "answered before the page was free: {left:?}");
+    slow.rollback().await.unwrap();
+
+    let mut status = Value::Null;
+    for _ in 0..50 {
+        status = ok_tool(
+            &app,
+            &me.agent,
+            "task_status",
+            json!({ "taskId": asked["taskId"] }),
+        )
+        .await;
+        if status["calls"][0]["status"] == "done" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(status["calls"][0]["status"], "done", "{status}");
+    assert_eq!(body_types(&pool, &page_id).await.len(), before.len() + 1);
+}

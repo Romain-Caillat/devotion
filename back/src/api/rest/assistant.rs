@@ -137,14 +137,16 @@ pub async fn decide(
 ) -> Result<impl IntoResponse, AppError> {
     access.user_id()?;
     let axum::Json(decision) = body.map_err(|e| AppError::ValidationError(e.body_text()))?;
-    Ok(ok(assistant::decide(
-        &pool,
-        &engine,
-        access.viewer(),
-        id,
-        decision,
-    )
-    .await?))
+    // In its own task: a person who reloads or closes the page while a
+    // slow server writes drops this request, and with it whatever it was
+    // doing. The answer is claimed by then, so the question would be gone
+    // and the work left half done, for good.
+    let viewer = access.viewer();
+    let done =
+        tokio::spawn(async move { assistant::decide(&pool, &engine, viewer, id, decision).await })
+            .await
+            .map_err(|e| AppError::internal("assistant decision", e))?;
+    Ok(ok(done?))
 }
 
 pub async fn retry(
