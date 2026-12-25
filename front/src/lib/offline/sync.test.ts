@@ -189,8 +189,9 @@ async function titlesShown(client: Client, view: Block): Promise<string[]> {
   return (r.data.collectionEntries as Block[]).map((b) => String(b.properties.title))
 }
 
-async function settle() {
-  await new Promise((r) => setTimeout(r, 10))
+/** A read is kept in the background: wait until `vault` holds `answers`. */
+async function settle(vault: Vault, answers: number) {
+  await vi.waitFor(async () => expect(await vault.list('queries')).toHaveLength(answers))
 }
 
 beforeEach(() => {
@@ -239,14 +240,14 @@ describe('sync between two devices (platform/work-offline)', () => {
     await vaultA.put('blocks', C, { block: server.blocks.get(C), cachedAt: now })
     expect(await titlesShown(clientA, all)).toEqual(['Rent', 'Food'])
     expect(await titlesShown(clientA, done)).toEqual(['Rent'])
-    await settle()
+    await settle(vaultA, 2)
     const ctxA = { vault: vaultA, transport: server.transport(), now: () => now }
     await syncAll(ctxA)
 
     // A goes offline. B, online, edits a cell, creates an entry, trashes one.
     useDevice(vaultB)
     await titlesShown(clientB, all)
-    await settle()
+    await settle(vaultB, 1)
     server.edit('e1', { title: 'Rent (paid)' })
     server.write(block('e3', { parentId: C, sortOrder: 3, properties: { title: 'Gym', status: 'todo' } }))
     server.trash('e2')
@@ -315,7 +316,7 @@ describe('sync between two devices (platform/work-offline)', () => {
     await vault.put('blocks', C, { block: server.blocks.get(C), cachedAt: now })
     const all = server.blocks.get('v-all')!
     await titlesShown(client, all)
-    await settle()
+    await settle(vault, 1)
     startSync(vault, server.transport())
     await vi.waitFor(async () => expect(await vault.get('meta', syncMetaKey(C))).toBeDefined())
     // A page body waiting for the server is never purged.
@@ -345,7 +346,7 @@ describe('sync between two devices (platform/work-offline)', () => {
     await vault.put('blocks', C, { block: server.blocks.get(C), cachedAt: now })
     const all = server.blocks.get('v-all')!
     await titlesShown(client, all)
-    await settle()
+    await settle(vault, 1)
     startSync(vault, server.transport())
     await vi.waitFor(async () => expect(await vault.get('meta', syncMetaKey(C))).toBeDefined())
 

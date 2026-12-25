@@ -63,9 +63,9 @@ describe('LoginForm (access/sign-in-without-password)', () => {
       expect(screen.getByRole('alert')).toHaveTextContent(
         'Too many failed attempts. For your security, try again in 2 minutes.',
       )
+      // a11y — focus lands on the message, in an effect after it shows.
+      expect(document.activeElement).toBe(screen.getByRole('alert'))
     })
-    // a11y — focus lands on the message.
-    expect(document.activeElement).toBe(screen.getByRole('alert'))
   })
 
   it('access/rate-limit-sign-in — the wait reads in seconds or minutes', () => {
