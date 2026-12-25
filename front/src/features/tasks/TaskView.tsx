@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, CircleAlert, CircleSlash, Database, FileText, Hourglass, Loader2, Rows3 } from 'lucide-react'
+import { Check, CircleAlert, CircleSlash, Database, FileText, Hourglass, LayoutDashboard, Loader2, Rows3 } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,9 +17,10 @@ import { apiErrorMessage, codeText } from '@/lib/errorMessages'
 import type { Task, TaskLink, TaskPending, TaskStep, UndoReport, ValidationItem } from '@/lib/assistant'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { ReviewTable } from './ReviewTable'
+import { WidgetChangeLine } from './WidgetChangeLine'
 import { useTask } from './useTask'
 
-const LINK_ICONS = { entry: Rows3, page: FileText, database: Database } as const
+const LINK_ICONS = { entry: Rows3, page: FileText, database: Database, dashboard: LayoutDashboard } as const
 
 const KNOWN_TOOLS = new Set([
   'list_databases',
@@ -36,6 +37,8 @@ const KNOWN_TOOLS = new Set([
   'add_images',
   'add_files',
   'deposit',
+  'create_dashboard',
+  'update_dashboard',
 ])
 
 /**
@@ -391,7 +394,9 @@ function ValidationLine({ item, tool }: { item: ValidationItem; tool: string }) 
       <ul className="ml-3 text-xs">
         {item.changes.map((c, i) => (
           <li key={`${i}-${c.column}`}>
-            {tool === 'add_columns'
+            {tool === 'update_dashboard' && c.column === 'widget' ? (
+              <WidgetChangeLine change={c} />
+            ) : tool === 'add_columns'
               ? t('validation.newColumn', { column: c.column })
               : tool === 'add_files'
                 ? c.after

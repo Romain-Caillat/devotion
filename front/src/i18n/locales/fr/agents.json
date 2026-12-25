@@ -105,7 +105,9 @@
       "added_columns": "A ajouté des colonnes à",
       "created_view": "A ajouté la vue",
       "set_cover": "A posé une image sur",
-      "added_file": "A ajouté un fichier à"
+      "added_file": "A ajouté un fichier à",
+      "created_dashboard": "A créé le tableau de bord",
+      "modified_dashboard": "A modifié le tableau de bord"
     },
     "untitled": "Sans titre",
     "gone": "(supprimé)",

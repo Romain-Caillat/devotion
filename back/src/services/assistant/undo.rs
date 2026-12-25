@@ -10,6 +10,8 @@
 //!   left as it is, listed.
 //! - Columns added to an existing database are removed while no entry
 //!   holds a value in them.
+//! - A dashboard goes, or gets back its previous widgets, while it is as
+//!   the agent left it.
 //! - What the person can no longer write is left, listed.
 //!
 //! The report (`undone`, `kept`) is stored on the task; the task is
@@ -24,7 +26,7 @@ use crate::error::AppError;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::compute_service::Viewer;
 use crate::services::permission_service::{self, Relation};
-use crate::services::{block_service, collection_service, linked_view_service};
+use crate::services::{block_service, collection_service, linked_view_service, widget_service};
 
 fn title_of(row: &BlockRow) -> String {
     row.properties
@@ -39,6 +41,7 @@ fn kind_of(change: &ChangeRow) -> &'static str {
         "created_database" | "added_columns" => "database",
         "created_page" | "added_file" => "page",
         "created_view" => "view",
+        "created_dashboard" | "modified_dashboard" => "dashboard",
         _ => "entry",
     }
 }
@@ -246,6 +249,29 @@ async fn undo_change(
                 .await?;
             }
             done(removed, None)
+        }
+        // dashboards/dashboards-from-agents — a dashboard has no page
+        // history: it is taken back only while it is exactly as the
+        // agent left it.
+        "created_dashboard" => {
+            if change.after.as_ref() == Some(&widget_service::current_state(&row)) {
+                block_service::delete_block(pool, row.id).await?;
+                done(true, None)
+            } else {
+                done(false, Some(kept(&row, change, "edited", vec![])))
+            }
+        }
+        "modified_dashboard" => {
+            let back = match (&change.before, &change.after) {
+                (Some(before), Some(after)) => {
+                    widget_service::replace_state(pool, row.id, after, before).await?
+                }
+                _ => None,
+            };
+            match back {
+                Some(_) => done(true, None),
+                None => done(false, Some(kept(&row, change, "edited", vec![]))),
+            }
         }
         // The image goes with the block its task created (above);
         // on its own it is nothing to undo.

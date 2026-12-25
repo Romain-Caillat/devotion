@@ -10,7 +10,7 @@
  */
 import { streamModelAnswer, type StreamModel } from './llm'
 
-export type CitationKind = 'entry' | 'page' | 'database'
+export type CitationKind = 'entry' | 'page' | 'database' | 'dashboard'
 
 export interface Citation {
   id: string
@@ -130,5 +130,5 @@ export function answerParts(text: string, citations: Citation[], pending = false
 
 /** Where a cited block opens. */
 export function citationPath(c: Citation): string {
-  return c.kind === 'database' ? `/database/${c.id}` : `/page/${c.id}`
+  return c.kind === 'database' || c.kind === 'dashboard' ? `/${c.kind}/${c.id}` : `/page/${c.id}`
 }

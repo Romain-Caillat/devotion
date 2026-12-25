@@ -27,6 +27,8 @@ import { formatRelativeTime } from '@/lib/format'
 function blockPath(block: ActivityBlock): string | null {
   if (!block.alive) return null
   switch (block.blockType) {
+    case 'dashboard':
+      return `/dashboard/${block.id}`
     case 'collection':
       return `/database/${block.id}`
     case 'page':

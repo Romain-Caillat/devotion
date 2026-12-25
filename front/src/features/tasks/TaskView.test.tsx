@@ -115,6 +115,47 @@ describe('TaskView', () => {
     await waitFor(() => expect(api.decideTask).toHaveBeenCalledWith('t1', 'u1', 'decline'))
   })
 
+  it('words every change an agent wants to make to a dashboard', () => {
+    const at = { x: 0, y: 0, w: 2, h: 3 }
+    const waiting = task({
+      status: 'waiting',
+      pending: {
+        kind: 'validation',
+        callId: 'd1',
+        tool: 'update_dashboard',
+        items: [
+          {
+            id: 'b1',
+            title: 'Serveur',
+            kind: 'dashboard',
+            changes: [
+              { column: 'title', before: 'Serveur', after: 'Maison' },
+              { column: 'widget', before: { type: 'text', ...at, config: { markdown: 'Ma note' } }, after: null },
+              {
+                column: 'widget',
+                before: null,
+                after: { type: 'metrics', ...at, x: 6, database: 'Factures', config: { aggregate: 'sum', property: 'Montant' } },
+              },
+              {
+                column: 'widget',
+                before: { type: 'live', ...at, config: { panel: 'music' } },
+                after: { type: 'live', ...at, y: 3, config: { panel: 'server' } },
+              },
+            ],
+          },
+        ],
+      },
+    })
+    render(<TaskView taskId="t1" initial={waiting} onOpenLink={vi.fn()} />)
+    const lines = within(screen.getByRole('region', { name: 'The assistant asks for your approval' }))
+      .getAllByRole('listitem')
+      .map((l) => l.textContent)
+    expect(lines).toContain('Title: Serveur → Maison')
+    expect(lines).toContainEqual(expect.stringMatching(/^Widget removed: Text · Ma note, column 1 row 1/))
+    expect(lines).toContainEqual(expect.stringMatching(/^New widget: .* · Factures · Sum · Montant, column 7 row 1/))
+    expect(lines).toContainEqual(expect.stringMatching(/^Widget: .* · Music, column 1 row 1.* → .* · Server, column 1 row 4/))
+  })
+
   it('names each file an agent wants to add, and where it goes', () => {
     const waiting = task({
       status: 'waiting',

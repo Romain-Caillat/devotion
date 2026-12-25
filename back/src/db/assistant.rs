@@ -415,6 +415,16 @@ pub async fn record_change(
     Ok(row)
 }
 
+/// Drop the record of a write that was refused at the last moment.
+pub async fn forget_change(pool: &PgPool, task_id: Uuid, op_key: &str) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM assistant_task_changes WHERE task_id = $1 AND op_key = $2")
+        .bind(task_id)
+        .bind(op_key)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 /// The task's writes, newest first (the order undo walks them).
 pub async fn changes(pool: &PgPool, task_id: Uuid) -> Result<Vec<ChangeRow>, AppError> {
     let rows = sqlx::query_as::<_, ChangeRow>(

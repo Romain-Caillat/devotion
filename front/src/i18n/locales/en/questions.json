@@ -30,6 +30,7 @@
     "entry": "Entry",
     "page": "Page",
     "database": "Database",
+    "dashboard": "Dashboard",
     "open": "Open {{title}}",
     "untitled": "Untitled"
   },

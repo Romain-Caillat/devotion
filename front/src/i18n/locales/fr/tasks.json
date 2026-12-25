@@ -79,6 +79,8 @@
     "add_images": "Ajout d'images",
     "add_files": "Ajout de fichiers",
     "deposit": "Dépôt d'une réflexion",
+    "create_dashboard": "Création d'un tableau de bord",
+    "update_dashboard": "Modification d'un tableau de bord",
     "other": "{{tool}}"
   },
   "stepStatus": {
@@ -100,6 +102,9 @@
     "newColumn": "Nouvelle colonne {{column}}",
     "newFile": "Nouveau fichier : {{file}}",
     "newFileUnder": "Nouveau fichier sous « {{heading}} » : {{file}}",
+    "widget": "Widget",
+    "newWidget": "Nouveau widget : {{widget}}",
+    "removedWidget": "Widget retiré : {{widget}}",
     "empty": "vide",
     "title_column": "Titre",
     "approve": "Valider",

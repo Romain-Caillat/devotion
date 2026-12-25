@@ -130,7 +130,7 @@ pub struct ChangeView {
     pub op_key: String,
     /// `created_page`, `created_database`, `created_entry`,
     /// `modified_entry`, `added_columns`, `created_view`, `set_cover`,
-    /// `added_file`.
+    /// `added_file`, `created_dashboard`, `modified_dashboard`.
     pub kind: String,
     pub block: BlockRef,
     pub before: Option<Value>,

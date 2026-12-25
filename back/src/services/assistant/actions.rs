@@ -12,7 +12,8 @@
 //!   person corrects, then creates. A date the model was not sure of is
 //!   never stored as a guess: it stays empty until the person types it.
 //! - **Changing what exists waits for "Approve"** (`Pending::Validation`):
-//!   values of existing entries, columns added to an existing database.
+//!   values of existing entries, columns added to an existing database, the
+//!   widgets of a dashboard.
 //!   What this task created itself it may change freely.
 //! - Never a deletion, never a protected column, always with the rights
 //!   of the person (Editor on the target, the linked-view gate first, so
@@ -46,9 +47,11 @@ use crate::services::import_markdown::{self, Links, Target};
 use crate::services::llm::redact;
 use crate::services::llm::types::{ToolCall, ToolSpec};
 use crate::services::permission_service::{self, Relation};
+use crate::services::widget_service::{self, LayoutEdit, Place, WidgetAdd, WidgetChange};
 use crate::services::{agent_upload_service, file_service};
 use crate::services::{block_service, collection_service, linked_view_service, view_service};
 use devotion_shared::models::view::{Filter, Sort, ViewConfig, ViewType};
+use devotion_shared::models::widget::{WidgetLayoutEntry, WidgetType};
 
 pub const MAX_COLUMNS: usize = 30;
 pub const MAX_OPTIONS: usize = 50;
@@ -68,6 +71,9 @@ pub const CREATE_VIEW: &str = "create_view";
 pub const ADD_IMAGES: &str = "add_images";
 pub const ADD_FILES: &str = "add_files";
 pub const DEPOSIT: &str = "deposit";
+pub const CREATE_DASHBOARD: &str = "create_dashboard";
+pub const UPDATE_DASHBOARD: &str = "update_dashboard";
+pub const MAX_WIDGETS_AT_ONCE: usize = 20;
 pub const MAX_DEPOSIT_DATABASES: usize = 5;
 pub const MAX_IMAGES: usize = 20;
 pub const MAX_FILES: usize = 10;
@@ -88,6 +94,8 @@ pub fn is_write_tool(name: &str) -> bool {
             | ADD_IMAGES
             | ADD_FILES
             | DEPOSIT
+            | CREATE_DASHBOARD
+            | UPDATE_DASHBOARD
     )
 }
 
@@ -109,6 +117,31 @@ fn view_schema() -> Value {
         "required": ["type"],
         "additionalProperties": false
     })
+}
+
+/// dashboards/dashboards-from-agents — the settings of a widget and its
+/// place, shared by a new widget and a changed one.
+fn widget_properties() -> Value {
+    json!({
+        "databaseId": { "type": "string", "description": "list, metrics, calendar: the database shown" },
+        "config": { "type": "object", "description": "text: {markdown}; metrics: {aggregate: count|sum|avg|min|max, property: a number column, null for count}; calendar: {dateProperty: a date column or null}; question: {question}; live: {panel: services|minecraft|jellyfin|netbird|downloads|music|deploys|server}, the server's state, which only administrators see; list: {}" },
+        "x": { "type": "integer", "minimum": 0, "maximum": 11, "description": "column of its left edge, out of 12" },
+        "y": { "type": "integer", "minimum": 0, "maximum": 11, "description": "row of its top edge, out of 12" },
+        "w": { "type": "integer", "minimum": 1, "maximum": 4, "description": "width, each unit is 3 columns" },
+        "h": { "type": "integer", "minimum": 1, "maximum": 4, "description": "height in rows" }
+    })
+}
+
+fn new_widget_schema() -> Value {
+    let mut properties = widget_properties();
+    properties["type"] = json!({ "type": "string", "enum": ["list", "metrics", "calendar", "text", "question", "live"] });
+    json!({ "type": "object", "properties": properties, "required": ["type"], "additionalProperties": false })
+}
+
+fn changed_widget_schema() -> Value {
+    let mut properties = widget_properties();
+    properties["widget"] = json!({ "type": "string", "description": "its id, from read_block" });
+    json!({ "type": "object", "properties": properties, "required": ["widget"], "additionalProperties": false })
 }
 
 fn column_schema() -> Value {
@@ -316,6 +349,39 @@ pub fn specs() -> Vec<ToolSpec> {
                     } }
                 },
                 "required": ["files"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: CREATE_DASHBOARD.into(),
+            description: format!(
+                "Create a dashboard with its widgets (at most {MAX_WIDGETS_AT_ONCE}): list, metrics (one number) or calendar of a database, text (a Markdown note), question (asked to Devotion again at each opening), live (the server's state). Check first with search_titles that it does not exist. Without x and y a widget takes the first free spot of the grid, 12 columns by 12 rows; without w and h, its kind's size. One invalid widget and nothing is created."
+            ),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string" },
+                    "widgets": { "type": "array", "items": new_widget_schema() }
+                },
+                "required": ["title", "widgets"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: UPDATE_DASHBOARD.into(),
+            description: format!(
+                "Change a dashboard: its title, and its widgets, by removing, changing (settings, place, size) or adding some (at most {MAX_WIDGETS_AT_ONCE} of each), all in one call or nothing. Read it first with read_block, which gives each widget's id. A config replaces the whole previous one. Runs at once on a dashboard the person's agents created and the person has not changed since; elsewhere the person approves first."
+            ),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "dashboardId": { "type": "string" },
+                    "title": { "type": "string" },
+                    "remove": { "type": "array", "items": { "type": "string" }, "description": "ids of widgets" },
+                    "change": { "type": "array", "items": changed_widget_schema() },
+                    "add": { "type": "array", "items": new_widget_schema() }
+                },
+                "required": ["dashboardId"],
                 "additionalProperties": false
             }),
         },
@@ -2435,6 +2501,318 @@ async fn create_page(ctx: &Ctx<'_>, call: &ToolCall) -> Result<Outcome, AppError
     })
 }
 
+// ------------------------------------------------------------- dashboards
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NewWidgetArg {
+    #[serde(rename = "type")]
+    kind: WidgetType,
+    database_id: Option<Uuid>,
+    config: Option<Value>,
+    x: Option<u8>,
+    y: Option<u8>,
+    w: Option<u8>,
+    h: Option<u8>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ChangedWidgetArg {
+    widget: Uuid,
+    database_id: Option<Uuid>,
+    config: Option<Value>,
+    x: Option<u8>,
+    y: Option<u8>,
+    w: Option<u8>,
+    h: Option<u8>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CreateDashboardArgs {
+    title: String,
+    widgets: Vec<NewWidgetArg>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UpdateDashboardArgs {
+    dashboard_id: Uuid,
+    title: Option<String>,
+    #[serde(default)]
+    remove: Vec<Uuid>,
+    #[serde(default)]
+    change: Vec<ChangedWidgetArg>,
+    #[serde(default)]
+    add: Vec<NewWidgetArg>,
+}
+
+/// New widgets under ids of their own call, so a replay makes the same.
+fn widgets_to_add(ctx: &Ctx<'_>, call: &ToolCall, widgets: Vec<NewWidgetArg>) -> Vec<WidgetAdd> {
+    widgets
+        .into_iter()
+        .enumerate()
+        .map(|(i, w)| WidgetAdd {
+            id: derived_id(ctx.task_id, &format!("{}/widget{i}", call.id)),
+            widget_type: w.kind,
+            data_source_id: w.database_id,
+            config: w.config,
+            place: Place {
+                x: w.x,
+                y: w.y,
+                w: w.w,
+                h: w.h,
+            },
+        })
+        .collect()
+}
+
+/// The layout `edit` makes, or what to tell the agent: a database it
+/// cannot read answers like a missing one, a refusal says what is wrong.
+async fn planned_layout(
+    ctx: &Ctx<'_>,
+    layout: Vec<WidgetLayoutEntry>,
+    edit: LayoutEdit,
+) -> Result<Result<Vec<WidgetLayoutEntry>, Outcome>, AppError> {
+    // New settings are checked against the widget's database, new or
+    // kept; a move or a resize reads nothing of it.
+    let set = edit
+        .change
+        .iter()
+        .filter(|c| c.data_source_id.is_some() || c.config.is_some());
+    let changed = set.filter_map(|c| {
+        let kept = layout.iter().find(|e| e.id == c.id);
+        c.data_source_id.or(kept.and_then(|e| e.data_source_id))
+    });
+    let added = edit.add.iter().filter_map(|a| a.data_source_id);
+    let sources: HashSet<Uuid> = changed.chain(added).collect();
+    for source in sources {
+        if !widget_service::can_show(ctx.viewer, ctx.pool, source).await {
+            return Ok(Err(not_found()));
+        }
+    }
+    match widget_service::plan_layout(ctx.pool, layout, edit).await {
+        Ok(layout) => Ok(Ok(layout)),
+        Err(e) => match e.as_refusal() {
+            Some(r) => Ok(Err(invalid(r.message))),
+            None => Err(e),
+        },
+    }
+}
+
+/// dashboards/dashboards-from-agents — a dashboard and its widgets in one
+/// call, all of them or nothing.
+async fn create_dashboard(ctx: &Ctx<'_>, call: &ToolCall) -> Result<Outcome, AppError> {
+    let a: CreateDashboardArgs = match serde_json::from_value(call.arguments.clone()) {
+        Ok(a) => a,
+        Err(e) => return Ok(invalid(e)),
+    };
+    let title = match clean_title(&a.title) {
+        Ok(t) => t,
+        Err(e) => return Ok(invalid(e)),
+    };
+    if a.widgets.len() > MAX_WIDGETS_AT_ONCE {
+        return Ok(invalid(format!("at most {MAX_WIDGETS_AT_ONCE} widgets")));
+    }
+    let edit = LayoutEdit {
+        add: widgets_to_add(ctx, call, a.widgets),
+        ..Default::default()
+    };
+    let layout = match planned_layout(ctx, Vec::new(), edit).await? {
+        Ok(l) => l,
+        Err(outcome) => return Ok(outcome),
+    };
+    let id = derived_id(ctx.task_id, &format!("{}/dashboard", call.id));
+    let state = widget_service::dashboard_state(&title, &layout);
+    store::record_change(
+        ctx.pool,
+        ctx.task_id,
+        &call.id,
+        id,
+        "created_dashboard",
+        None,
+        Some(&state),
+    )
+    .await?;
+    block_service::create_dashboard_as(ctx.pool, id, state, ctx.user_id, &ctx.viewer.graph).await?;
+    permission_service::share_with_agent(ctx.pool, &ctx.viewer.graph, &ctx.viewer.caller, id)
+        .await?;
+    journal(ctx, CREATE_DASHBOARD, Some(id), &[id]).await;
+    let widgets = widget_service::describe_widgets(ctx.pool, ctx.viewer, &layout).await?;
+    Ok(Outcome::Done {
+        result: result(json!({ "dashboardId": id, "title": title, "widgets": widgets })),
+        links: vec![link(id, &title, "dashboard", None, "created")],
+    })
+}
+
+/// Only what the agent named: an approved call runs with the person's own
+/// rights, and its result goes back to the agent (`task_status`), so it
+/// must not describe widgets whose database the agent cannot read.
+fn dashboard_updated(id: Uuid, title: &str) -> Outcome {
+    Outcome::Done {
+        result: result(json!({ "dashboardId": id, "title": title })),
+        links: vec![link(id, title, "dashboard", None, "modified")],
+    }
+}
+
+/// What the person approves: the title, then each widget added, removed
+/// or changed, whole, for the screen to word.
+async fn dashboard_changes(
+    ctx: &Ctx<'_>,
+    titles: (&str, &str),
+    before: &[WidgetLayoutEntry],
+    after: &[WidgetLayoutEntry],
+) -> Result<Vec<ValidationChange>, AppError> {
+    let mut changes = Vec::new();
+    if titles.0 != titles.1 {
+        changes.push(ValidationChange {
+            column: "title".into(),
+            before: json!(titles.0),
+            after: json!(titles.1),
+        });
+    }
+    let gone = before
+        .iter()
+        .filter(|b| after.iter().all(|a| a.id != b.id))
+        .map(|b| (Some(b), None));
+    let kept = after
+        .iter()
+        .map(|a| (before.iter().find(|b| b.id == a.id), Some(a)))
+        .filter(|(b, a)| *b != *a);
+    for (b, a) in gone.chain(kept) {
+        let mut sides = Vec::new();
+        for side in [b, a] {
+            sides.push(match side {
+                Some(e) => {
+                    let one = std::slice::from_ref(e);
+                    widget_service::describe_widgets(ctx.pool, ctx.viewer, one)
+                        .await?
+                        .remove(0)
+                }
+                None => Value::Null,
+            });
+        }
+        let after = sides.pop().unwrap_or(Value::Null);
+        changes.push(ValidationChange {
+            column: "widget".into(),
+            before: sides.pop().unwrap_or(Value::Null),
+            after,
+        });
+    }
+    Ok(changes)
+}
+
+/// dashboards/dashboards-from-agents — title and widgets changed at once,
+/// after the person's approval on a dashboard that is theirs.
+async fn update_dashboard(
+    ctx: &Ctx<'_>,
+    call: &ToolCall,
+    approved: bool,
+) -> Result<Outcome, AppError> {
+    let a: UpdateDashboardArgs = match serde_json::from_value(call.arguments.clone()) {
+        Ok(a) => a,
+        Err(e) => return Ok(invalid(e)),
+    };
+    if [a.remove.len(), a.change.len(), a.add.len()]
+        .iter()
+        .any(|n| *n > MAX_WIDGETS_AT_ONCE)
+    {
+        return Ok(invalid(format!("at most {MAX_WIDGETS_AT_ONCE} widgets")));
+    }
+    let id = a.dashboard_id;
+    if !can_write(ctx, id).await {
+        return Ok(not_found());
+    }
+    let row = match blocks::get_block(ctx.pool, id).await {
+        Ok(row) if row.block_type == BlockType::Dashboard => row,
+        Ok(_) | Err(AppError::NotFound(_)) => return Ok(not_found()),
+        Err(e) => return Err(e),
+    };
+    let old_title = title_of(&row);
+    let layout = widget_service::read_layout(&row);
+    let before = widget_service::current_state(&row);
+    // A replay finds the change already made.
+    let recorded = store::change(ctx.pool, ctx.task_id, &call.id).await?;
+    if recorded.is_some_and(|c| c.after.as_ref() == Some(&before)) {
+        return Ok(dashboard_updated(id, &old_title));
+    }
+    let title = match a.title.as_deref().map(clean_title) {
+        None => old_title.clone(),
+        Some(Ok(t)) => t,
+        Some(Err(e)) => return Ok(invalid(e)),
+    };
+    let edit = LayoutEdit {
+        remove: a.remove,
+        change: a
+            .change
+            .into_iter()
+            .map(|c| WidgetChange {
+                id: c.widget,
+                data_source_id: c.database_id,
+                config: c.config,
+                place: Place {
+                    x: c.x,
+                    y: c.y,
+                    w: c.w,
+                    h: c.h,
+                },
+            })
+            .collect(),
+        add: widgets_to_add(ctx, call, a.add),
+    };
+    let next = match planned_layout(ctx, layout.clone(), edit).await? {
+        Ok(l) => l,
+        Err(outcome) => return Ok(outcome),
+    };
+    let after = widget_service::dashboard_state(&title, &next);
+    if after == before {
+        return Ok(invalid("nothing to change"));
+    }
+    let ours = store::created_ids(ctx.pool, ctx.task_id)
+        .await?
+        .contains(&id)
+        || !store::agent_owned(ctx.pool, ctx.user_id, ctx.task_id, &[id])
+            .await?
+            .is_empty();
+    if !approved && !ours {
+        let changes = dashboard_changes(ctx, (&old_title, &title), &layout, &next).await?;
+        return Ok(Outcome::Ask(Pending::Validation {
+            call_id: call.id.clone(),
+            tool: UPDATE_DASHBOARD.into(),
+            items: vec![ValidationItem {
+                id,
+                title: old_title,
+                kind: "dashboard".into(),
+                database_id: None,
+                database_title: None,
+                changes,
+            }],
+        }));
+    }
+    store::record_change(
+        ctx.pool,
+        ctx.task_id,
+        &call.id,
+        id,
+        "modified_dashboard",
+        Some(&before),
+        Some(&after),
+    )
+    .await?;
+    if widget_service::replace_state(ctx.pool, id, &before, &after)
+        .await?
+        .is_none()
+    {
+        // Left behind, the record would show a change never made, newer
+        // than the edit that prevented it.
+        store::forget_change(ctx.pool, ctx.task_id, &call.id).await?;
+        return Ok(failed("dashboard_changed_meanwhile"));
+    }
+    journal(ctx, UPDATE_DASHBOARD, Some(id), &[id]).await;
+    Ok(dashboard_updated(id, &title))
+}
+
 // ---------------------------------------------------------------- dispatch
 
 /// The plan a `share_plan` call carries, cleaned.
@@ -2463,6 +2841,8 @@ pub async fn run(ctx: &Ctx<'_>, call: &ToolCall, approved: bool) -> Outcome {
         ADD_IMAGES => add_images(ctx, call).await,
         ADD_FILES => add_files(ctx, call, approved).await,
         DEPOSIT => deposit(ctx, call).await,
+        CREATE_DASHBOARD => create_dashboard(ctx, call).await,
+        UPDATE_DASHBOARD => update_dashboard(ctx, call, approved).await,
         _ => Ok(failed("unknown_tool")),
     };
     outcome.unwrap_or_else(|e| {

@@ -1785,3 +1785,399 @@ async fn an_approval_finishes_when_the_person_leaves_meanwhile() {
     assert_eq!(status["calls"][0]["status"], "done", "{status}");
     assert_eq!(body_types(&pool, &page_id).await.len(), before.len() + 1);
 }
+
+// =====================================================================
+// dashboards/dashboards-from-agents
+// =====================================================================
+
+const PANELS: [&str; 8] = [
+    "services",
+    "minecraft",
+    "jellyfin",
+    "netbird",
+    "downloads",
+    "music",
+    "deploys",
+    "server",
+];
+
+fn live(panel: &str) -> Value {
+    json!({ "type": "live", "config": { "panel": panel } })
+}
+
+/// No widget leaves the 12 × 12 grid nor covers another.
+fn assert_tidy(widgets: &Value) {
+    let boxes: Vec<[u64; 4]> = widgets
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| {
+            let n = |k: &str| w[k].as_u64().unwrap();
+            [n("x"), n("y"), n("x") + 3 * n("w"), n("y") + n("h")]
+        })
+        .collect();
+    for (i, a) in boxes.iter().enumerate() {
+        assert!(a[2] <= 12 && a[3] <= 12, "{widgets}");
+        for b in &boxes[..i] {
+            let apart = a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1];
+            assert!(apart, "{widgets}");
+        }
+    }
+}
+
+async fn dashboards_of(pool: &PgPool, me: &Person) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM blocks WHERE type = 'dashboard' AND created_by = $1 AND alive",
+    )
+    .bind(me.id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn approve(app: &Router, me: &Person, task: &Value) {
+    let uri = format!("/api/assistant/tasks/{}", task.as_str().unwrap());
+    let (_, view) = rest(app, Method::GET, &uri, &me.session, None).await;
+    let (status, body) = rest(
+        app,
+        Method::POST,
+        &format!("{uri}/decide"),
+        &me.session,
+        Some(json!({ "callId": view["data"]["pending"]["callId"], "answer": "approve" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+async fn undo_all(app: &Router, me: &Person, task: &Value) -> Value {
+    ok_tool(app, &me.agent, "finish_task", json!({ "taskId": task })).await;
+    let uri = format!("/api/assistant/tasks/{}/undo", task.as_str().unwrap());
+    let (status, body) = rest(app, Method::POST, &uri, &me.session, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["data"]["undoReport"].clone()
+}
+
+#[tokio::test]
+async fn an_agent_makes_a_dashboard_then_goes_on_changing_it() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "dash").await;
+    let title = format!("Serveur {}", Uuid::new_v4());
+    let made = ok_tool(
+        &app,
+        &me.agent,
+        "create_dashboard",
+        json!({ "title": title, "widgets": PANELS.map(live) }),
+    )
+    .await;
+    assert_eq!(made["status"], "done", "{made}");
+    let id = made["result"]["dashboardId"].clone();
+    let url = made["links"][0]["url"].as_str().unwrap();
+    assert!(
+        url.ends_with(&format!("/dashboard/{}", id.as_str().unwrap())),
+        "{url}"
+    );
+    assert_eq!(made["result"]["widgets"].as_array().unwrap().len(), 8);
+    assert_tidy(&made["result"]["widgets"]);
+
+    // Another conversation finds it by its title and reads its widgets.
+    ok_tool(
+        &app,
+        &me.agent,
+        "finish_task",
+        json!({ "taskId": made["taskId"] }),
+    )
+    .await;
+    let found = ok_tool(&app, &me.agent, "search_titles", json!({ "text": title })).await;
+    assert_eq!(found["results"][0]["id"], id, "{found}");
+    assert_eq!(found["results"][0]["kind"], "dashboard");
+    let read = ok_tool(&app, &me.agent, "read_block", json!({ "id": id })).await;
+    assert_eq!(read["widgets"], made["result"]["widgets"], "{read}");
+    let widget = |i: usize| read["widgets"][i]["widget"].clone();
+
+    // The grid is full: a ninth is refused, and so is a pile.
+    for bad in [
+        json!({ "add": [live("server")] }),
+        json!({ "change": [{ "widget": widget(0), "x": 6 }] }),
+        json!({ "title": "x", "change": [{ "widget": widget(0), "config": { "panel": "nope" } }] }),
+        json!({ "remove": [widget(0), Uuid::new_v4()] }),
+        json!({}),
+    ] {
+        let mut args = bad.clone();
+        args["dashboardId"] = id.clone();
+        let (is_error, v) = tool(&app, &me.agent, "update_dashboard", args).await;
+        assert!(is_error, "{bad}: {v}");
+        assert!(v["result"]["detail"].is_string(), "{bad}: {v}");
+    }
+    let same = ok_tool(&app, &me.agent, "read_block", json!({ "id": id })).await;
+    assert_eq!(same, read, "a refused call changes nothing");
+
+    // Its own work: changed at once, all in one call, twice in a row.
+    let changed = ok_tool(
+        &app,
+        &me.agent,
+        "update_dashboard",
+        json!({
+            "dashboardId": id, "title": "En direct",
+            "remove": [widget(0)],
+            "change": [
+                { "widget": widget(1), "x": 0, "y": 0 },
+                { "widget": widget(2), "config": { "panel": "services" } }
+            ],
+            "add": [{ "type": "text", "config": { "markdown": "Note" } }]
+        }),
+    )
+    .await;
+    assert_eq!(changed["status"], "done", "{changed}");
+    let read = ok_tool(&app, &me.agent, "read_block", json!({ "id": id })).await;
+    assert_eq!(read["title"], "En direct");
+    assert_eq!(read["widgets"].as_array().unwrap().len(), 8);
+    assert_eq!(read["widgets"][0]["x"], 0);
+    assert_eq!(read["widgets"][1]["config"]["panel"], "services");
+    assert_eq!(read["widgets"][7]["config"]["markdown"], "Note");
+    assert_tidy(&read["widgets"]);
+    let again = ok_tool(
+        &app,
+        &me.agent,
+        "update_dashboard",
+        json!({ "dashboardId": id, "title": "Encore" }),
+    )
+    .await;
+    assert_eq!(again["status"], "done", "{again}");
+
+    // Undo puts the previous title and widgets back.
+    let report = undo_all(&app, &me, &again["taskId"]).await;
+    assert_eq!(report["undone"], 2, "{report}");
+    let read = ok_tool(&app, &me.agent, "read_block", json!({ "id": id })).await;
+    assert_eq!(read, same);
+}
+
+#[tokio::test]
+async fn one_bad_widget_and_no_dashboard_is_made() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "dashbad").await;
+    let other = person(&app, &pool, "dashother").await;
+    let theirs = ok_tool(
+        &app,
+        &other.agent,
+        "create_database",
+        json!({ "title": "Secret", "columns": [] }),
+    )
+    .await["result"]["databaseId"]
+        .clone();
+    for bad in [
+        live("nope"),
+        json!({ "type": "list" }),
+        json!({ "type": "text", "config": { "markdown": "x" }, "x": 11, "y": 0 }),
+        json!({ "type": "text", "config": { "markdown": "x" }, "x": 1 }),
+        json!({ "type": "list", "databaseId": theirs }),
+        json!({ "type": "nope" }),
+    ] {
+        let (is_error, v) = tool(
+            &app,
+            &me.agent,
+            "create_dashboard",
+            json!({ "title": "T", "widgets": [live("services"), bad] }),
+        )
+        .await;
+        assert!(is_error, "{bad}: {v}");
+        assert!(!v.to_string().contains("Secret"), "{v}");
+    }
+    assert_eq!(dashboards_of(&pool, &me).await, 0);
+    let recorded: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM assistant_task_changes c
+         JOIN assistant_tasks t ON t.id = c.task_id WHERE t.user_id = $1",
+    )
+    .bind(me.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(recorded, 0);
+}
+
+#[tokio::test]
+async fn the_persons_dashboard_waits_for_them_and_undo_keeps_their_edits() {
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "dashmine").await;
+    let graph = PermissionGraph::build_from_db(&pool).await.unwrap();
+    let mine = devotion_back::services::block_service::create_dashboard(&pool, me.id, &graph)
+        .await
+        .unwrap()
+        .id;
+    let add = json!({ "dashboardId": mine, "add": [live("services")] });
+
+    // Not shared, then shared to read only: as if it did not exist.
+    let claude = agent_subject(&app, &me, "local").await;
+    let (_, v) = tool(&app, &me.agent, "update_dashboard", add.clone()).await;
+    assert_eq!(v["result"]["error"], "not_found", "{v}");
+    share(&app, &me, mine, "agent", &claude, "viewer").await;
+    let (_, v) = tool(&app, &me.agent, "update_dashboard", add.clone()).await;
+    assert_eq!(v["result"]["error"], "not_found", "{v}");
+
+    let (status, body) = share(&app, &me, mine, "agent", &claude, "editor").await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let asked = ok_tool(&app, &me.agent, "update_dashboard", add).await;
+    assert_eq!(asked["status"], "waiting", "{asked}");
+    let read = ok_tool(&app, &me.agent, "read_block", json!({ "id": mine })).await;
+    assert_eq!(read["widgets"], json!([]), "nothing before the answer");
+    approve(&app, &me, &asked["taskId"]).await;
+    let read = ok_tool(&app, &me.agent, "read_block", json!({ "id": mine })).await;
+    assert_eq!(read["widgets"][0]["config"]["panel"], "services", "{read}");
+
+    // The person renames it: undo leaves it all as they made it.
+    devotion_back::services::block_service::update_block_properties(
+        &pool,
+        mine,
+        json!({ "title": "À moi" }),
+        me.id,
+    )
+    .await
+    .unwrap();
+    let report = undo_all(&app, &me, &asked["taskId"]).await;
+    assert_eq!(report["kept"][0]["reason"], "edited", "{report}");
+    let after = ok_tool(&app, &me.agent, "read_block", json!({ "id": mine })).await;
+    assert_eq!(after["title"], "À moi");
+    assert_eq!(after["widgets"], read["widgets"]);
+}
+
+#[tokio::test]
+async fn a_database_not_shared_with_the_agent_stays_unnamed_even_after_approval() {
+    use devotion_back::services::{block_service, widget_service};
+    use devotion_shared::models::widget::WidgetType;
+
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "dashsecret").await;
+    let graph = PermissionGraph::build_from_db(&pool).await.unwrap();
+    let mine = block_service::create_dashboard(&pool, me.id, &graph)
+        .await
+        .unwrap()
+        .id;
+    let secret: Uuid = sqlx::query_scalar(
+        "INSERT INTO blocks (type, properties, created_by)
+         VALUES ('collection', '{\"title\": \"Salaires\", \"schema\": []}', $1) RETURNING id",
+    )
+    .bind(me.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    widget_service::add_widget(&pool, mine, WidgetType::List, Some(secret), None)
+        .await
+        .unwrap();
+    let claude = agent_subject(&app, &me, "local").await;
+    share(&app, &me, mine, "agent", &claude, "editor").await;
+
+    let read = ok_tool(&app, &me.agent, "read_block", json!({ "id": mine })).await;
+    assert_eq!(read["widgets"][0]["notShared"], true, "{read}");
+    let widget = read["widgets"][0]["widget"].clone();
+    // It can be moved; its settings cannot be touched blind.
+    let (_, v) = tool(
+        &app,
+        &me.agent,
+        "update_dashboard",
+        json!({ "dashboardId": mine, "change": [{ "widget": widget, "config": {} }] }),
+    )
+    .await;
+    assert_eq!(v["result"]["error"], "not_found", "{v}");
+    let asked = ok_tool(
+        &app,
+        &me.agent,
+        "update_dashboard",
+        json!({ "dashboardId": mine, "change": [{ "widget": widget, "x": 6 }], "add": [live("server")] }),
+    )
+    .await;
+    assert_eq!(asked["status"], "waiting", "{asked}");
+    approve(&app, &me, &asked["taskId"]).await;
+
+    let status = ok_tool(
+        &app,
+        &me.agent,
+        "task_status",
+        json!({ "taskId": asked["taskId"] }),
+    )
+    .await;
+    let read = ok_tool(&app, &me.agent, "read_block", json!({ "id": mine })).await;
+    assert_eq!(read["widgets"][0]["x"], 6, "{read}");
+    for told in [&read, &status, &asked] {
+        let told = told.to_string();
+        assert!(!told.contains("Salaires"), "{told}");
+        assert!(!told.contains(&secret.to_string()), "{told}");
+    }
+}
+
+#[tokio::test]
+async fn a_dashboard_call_replayed_makes_nothing_twice() {
+    use devotion_back::services::assistant::actions::{self, Ctx, Outcome};
+    use devotion_back::services::auth::{CallerIdentity, DeviceLevel, SubjectType};
+    use devotion_back::services::compute_service::Viewer;
+    use devotion_back::services::llm::types::ToolCall;
+
+    let Some(pool) = connect_pool("mcp").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let me = person(&app, &pool, "dashreplay").await;
+    let task = ok_tool(&app, &me.agent, "start_task", json!({ "request": "x" })).await;
+    let graph = PermissionGraph::build_from_db(&pool).await.unwrap();
+    let caller = CallerIdentity {
+        subject_id: me.id,
+        subject_type: SubjectType::User,
+        device_id: None,
+        device_level: DeviceLevel::Trusted,
+        allowed_databases: None,
+        allowed_dashboards: None,
+        allowed_actions: None,
+        scoped_blocks: None,
+        expires_at: None,
+        agent: None,
+    };
+    let viewer = Viewer::new(std::sync::Arc::new(graph), caller);
+    let ctx = Ctx {
+        pool: &pool,
+        viewer: &viewer,
+        user_id: me.id,
+        task_id: uuid_of(&task["taskId"]),
+        model_id: "test",
+    };
+    let run = async |id: &str, name: &str, arguments: Value| {
+        let call = ToolCall {
+            id: id.into(),
+            name: name.into(),
+            arguments,
+        };
+        match actions::run(&ctx, &call, false).await {
+            Outcome::Done { result, .. } => serde_json::from_str::<Value>(&result).unwrap(),
+            Outcome::Ask(_) => panic!("asked"),
+        }
+    };
+    let create = json!({ "title": "T", "widgets": [live("services")] });
+    let made = run("c1", "create_dashboard", create.clone()).await;
+    assert_eq!(run("c1", "create_dashboard", create).await, made);
+    assert_eq!(dashboards_of(&pool, &me).await, 1);
+    let add = json!({ "dashboardId": made["dashboardId"], "add": [live("server")] });
+    let grown = run("c2", "update_dashboard", add.clone()).await;
+    assert_eq!(run("c2", "update_dashboard", add).await, grown);
+    let widgets: i32 = sqlx::query_scalar(
+        "SELECT jsonb_array_length(properties->'layout') FROM blocks WHERE id = $1",
+    )
+    .bind(uuid_of(&made["dashboardId"]))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(widgets, 2);
+
+    // Undone whole, the dashboard goes too.
+    let report = undo_all(&app, &me, &task["taskId"]).await;
+    assert_eq!(report["undone"], 2, "{report}");
+    assert_eq!(dashboards_of(&pool, &me).await, 0);
+}

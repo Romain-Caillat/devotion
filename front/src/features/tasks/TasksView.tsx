@@ -31,7 +31,7 @@ import { TaskView } from './TaskView'
 
 /** Where a link of a task opens. */
 export function taskLinkPath(link: Pick<TaskLink, 'id' | 'kind'>): string {
-  return link.kind === 'database' ? `/database/${link.id}` : `/page/${link.id}`
+  return link.kind === 'database' || link.kind === 'dashboard' ? `/${link.kind}/${link.id}` : `/page/${link.id}`
 }
 
 /**

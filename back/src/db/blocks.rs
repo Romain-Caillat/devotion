@@ -483,7 +483,11 @@ pub async fn permanent_delete_block(pool: &PgPool, id: Uuid) -> Result<Vec<Uuid>
 /// No `LIMIT` here: the caller drops what the reader cannot see and
 /// only then truncates, so hidden matches never crowd visible ones out
 /// of the result page (access/hide-inaccessible-objects).
-pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, AppError> {
+pub async fn search_titles(
+    pool: &PgPool,
+    query: &str,
+    types: &[&str],
+) -> Result<Vec<BlockRow>, AppError> {
     // LIKE metacharacters in the user-supplied `query` are escaped before
     // being wrapped in `%...%` so a caller typing `100%` or `foo_bar`
     // matches literal `%` / `_` instead of turning into a wildcard that
@@ -498,7 +502,7 @@ pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, A
     let rows = sqlx::query_as::<_, BlockRow>(
         r#"
         SELECT * FROM blocks
-        WHERE type = 'page'
+        WHERE type = ANY($3)
           AND alive = true
           AND (properties->>'title') ILIKE $1 ESCAPE '\'
         ORDER BY
@@ -508,6 +512,7 @@ pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, A
     )
     .bind(&pattern)
     .bind(&prefix_pattern)
+    .bind(types)
     .fetch_all(pool)
     .await?;
     Ok(rows)
