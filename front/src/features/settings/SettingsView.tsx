@@ -23,6 +23,7 @@ import { HouseholdPanel } from '@/features/household/HouseholdPanel'
 import { DebugModeToggle } from '@/features/debug/DebugModeToggle'
 import { AssistantPanel } from '@/features/assistant/AssistantPanel'
 import { AgentsPanel } from '@/features/agents/AgentsPanel'
+import { PluginsPanel } from '@/features/plugins/PluginsPanel'
 import { MailboxesPanel } from '@/features/mail/MailboxesPanel'
 
 interface Section {
@@ -120,6 +121,9 @@ export function SettingsView({ pages }: { pages: Block[] }) {
         },
       ],
     })
+  }
+  if (auditAllowed) {
+    groups[groups.length - 1].sections.push({ id: 'plugins', title: t('sections.plugins'), render: () => <PluginsPanel /> })
   }
   // platform/report-ui-feedback — the Debug button, per device.
   groups.push({

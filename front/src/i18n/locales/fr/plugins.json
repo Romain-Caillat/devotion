@@ -1,0 +1,50 @@
+{
+  "intro": "Un plugin est un service à part que Devotion interroge. Il ajoute des panneaux aux tableaux de bord. Il ne reçoit aucune de vos données et n'exécute aucun code dans Devotion.",
+  "empty": "Aucun plugin pour l'instant.",
+  "listLabel": "Plugins",
+  "waiting": "En attente de votre accord : rien ne s'affiche encore.",
+  "add": "Ajouter un plugin",
+  "check": "Vérifier",
+  "review": "Examiner",
+  "remove": "Retirer",
+  "cancel": "Annuler",
+  "loadFailed": "Impossible de charger les plugins.",
+  "requestFailed": "La demande n'a pas abouti. Réessayez.",
+  "upToDate": "{{name}} demande toujours ce que vous avez accepté.",
+  "approved": "{{name}} est actif. Ajoutez ses panneaux depuis un tableau de bord.",
+  "removed": "{{name}} est retiré.",
+  "removeTitle": "Retirer {{name}} ?",
+  "removeDescription": "Devotion oublie son adresse et son jeton. Ses panneaux restent sur les tableaux de bord, vides, jusqu'à ce que vous les retiriez.",
+  "approve": {
+    "title": "Activer {{name}} ?",
+    "changed": "Ce plugin ne demande plus la même chose qu'à votre dernier accord. Relisez avant d'accepter.",
+    "panels": "Panneaux ajoutés",
+    "actions": "Ce que vous pourrez faire depuis Devotion",
+    "noActions": "Rien : il ne fait qu'afficher.",
+    "data": "Il ne reçoit aucune de vos pages ni de vos bases. Seuls les administrateurs le voient.",
+    "confirm": "Activer"
+  },
+  "form": {
+    "url": "Adresse",
+    "token": "Jeton",
+    "certificate": "Certificat (facultatif)",
+    "certificateHint": "À coller si le service a son propre certificat. Seul celui-ci sera alors accepté.",
+    "submit": "Ajouter"
+  },
+  "widget": {
+    "unavailable": "Ce panneau ne s'affiche que pour un administrateur, sur un appareil de confiance.",
+    "unknown": "Ce panneau n'existe plus.",
+    "loading": "Connexion au plugin…",
+    "failed": "Le plugin ne répond pas.",
+    "actionFailed": "L'action n'a pas abouti.",
+    "review": "Ouvrir les réglages"
+  },
+  "picker": {
+    "loading": "Chargement des plugins…",
+    "none": "Aucun plugin actif. Ajoutez-en un dans Réglages, Plugins."
+  },
+  "order": {
+    "up": "Monter {{name}}",
+    "down": "Descendre {{name}}"
+  }
+}

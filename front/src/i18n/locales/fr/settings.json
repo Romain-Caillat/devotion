@@ -24,7 +24,8 @@
     "offline": "Hors ligne",
     "assistant": "Assistant",
     "agents": "Agents (MCP)",
-    "mailboxes": "Boîtes mail"
+    "mailboxes": "Boîtes mail",
+    "plugins": "Plugins"
   },
   "auditLog": {
     "intro": "Chaque connexion, partage, changement de droits et suppression, avec qui l'a fait et quand.",

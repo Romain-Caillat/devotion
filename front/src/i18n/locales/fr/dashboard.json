@@ -23,6 +23,10 @@
     "live": {
       "label": "En direct",
       "description": "L'état du serveur, en ce moment"
+    },
+    "plugin": {
+      "label": "Plugin",
+      "description": "Un panneau apporté par un plugin"
     }
   },
   "aggregate": {
@@ -118,7 +122,8 @@
       "metrics": "Configurer le widget Indicateur",
       "calendar": "Configurer le widget Calendrier",
       "question": "Question épinglée",
-      "live": "Widget en direct"
+      "live": "Widget en direct",
+      "plugin": "Panneau de plugin"
     },
     "updated": "Widget mis à jour",
     "updateFailed": "Impossible de mettre à jour le widget.",

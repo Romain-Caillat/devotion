@@ -43,6 +43,7 @@ pub mod outbound_http;
 pub mod pagination;
 pub mod passkey_service;
 pub mod permission_service;
+pub mod plugin_service;
 pub mod protected_value;
 pub mod questions;
 pub mod recovery_service;

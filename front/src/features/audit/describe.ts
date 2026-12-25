@@ -354,6 +354,17 @@ export function describeEvent(entry: AuditEntry): string {
       return t('events.spendingCapChanged', { from: euros(d.fromMicros), to: euros(d.toMicros) })
     case 'model_spending_cap_reached':
       return t('events.spendingCapReached', { cap: euros(d.capMicros) })
+    // plugins/declare-capabilities — which plugin, which action; never
+    // the value sent.
+    case 'plugin_approved':
+      return t('events.pluginApproved', { plugin: quoted(d.plugin) })
+    case 'plugin_removed':
+      return t('events.pluginRemoved', { plugin: quoted(d.plugin) })
+    case 'plugin_acted':
+      return t(d.ok === false ? 'events.pluginActedRefused' : 'events.pluginActed', {
+        plugin: quoted(d.plugin),
+        action: quoted(d.action),
+      })
     default:
       // An event this version does not know yet: its raw name.
       return entry.event.replace(/_/g, ' ')

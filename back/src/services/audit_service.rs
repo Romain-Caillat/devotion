@@ -123,10 +123,16 @@ pub enum AuditEvent {
     /// content); a task's writes were undone (how many, how many kept).
     AssistantActed,
     AssistantUndone,
+    /// plugins/declare-capabilities — an administrator approved what a
+    /// plugin offers, removed it, or ran one of its actions (which
+    /// plugin, which action, whether it was accepted; never the value).
+    PluginApproved,
+    PluginRemoved,
+    PluginActed,
 }
 
 impl AuditEvent {
-    pub const ALL: [AuditEvent; 50] = [
+    pub const ALL: [AuditEvent; 53] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
@@ -177,6 +183,9 @@ impl AuditEvent {
         Self::ModelSpendingCapReached,
         Self::AssistantActed,
         Self::AssistantUndone,
+        Self::PluginApproved,
+        Self::PluginRemoved,
+        Self::PluginActed,
     ];
 
     pub fn as_wire_str(self) -> &'static str {
@@ -231,6 +240,9 @@ impl AuditEvent {
             Self::ModelSpendingCapReached => "model_spending_cap_reached",
             Self::AssistantActed => "assistant_acted",
             Self::AssistantUndone => "assistant_undone",
+            Self::PluginApproved => "plugin_approved",
+            Self::PluginRemoved => "plugin_removed",
+            Self::PluginActed => "plugin_acted",
         }
     }
 
@@ -276,7 +288,11 @@ impl AuditEvent {
             | Self::ModelSpendingCapReached
             | Self::AssistantActed
             | Self::AssistantUndone => "data",
-            Self::BackupRestored | Self::AuditPurged => "system",
+            Self::BackupRestored
+            | Self::AuditPurged
+            | Self::PluginApproved
+            | Self::PluginRemoved
+            | Self::PluginActed => "system",
             Self::DeviceRegistered
             | Self::DevicePaired
             | Self::DeviceRevoked

@@ -155,6 +155,10 @@
     "columnProtectionLowered": "made the column {{column}} of {{object}} ordinary, protected until then as {{from}}, confirming with the passkey {{by}}: what is written there next is readable",
     "columnProtectionLoweredToSecret": "moved the column {{column}} of {{object}} from YubiKey to Secret, confirming with the passkey {{by}}",
     "passkeyRemovedNamedWithCopies": "removed the passkey {{name}}, and with it its copy of {{levels}}",
-    "mailSent": "sent a mail"
+    "mailSent": "sent a mail",
+    "pluginApproved": "turned on the plugin {{plugin}}",
+    "pluginRemoved": "removed the plugin {{plugin}}",
+    "pluginActed": "ran the action {{action}} of the plugin {{plugin}}",
+    "pluginActedRefused": "tried the action {{action}} of the plugin {{plugin}}, refused"
   }
 }

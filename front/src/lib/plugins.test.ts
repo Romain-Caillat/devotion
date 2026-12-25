@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest'
+import { parsePanels, pluginText } from './plugins'
+
+const parts = (...items: unknown[]) => parsePanels({ panels: { main: items } }).main
+
+describe('parsePanels', () => {
+  it('keeps the parts it knows and drops the broken ones', () => {
+    const slider = { type: 'slider', action: 'set', key: 'level', label: 'Level', min: 0, max: 10, value: 3 }
+    expect(
+      parts(
+        slider,
+        { ...slider, value: '3' },
+        { ...slider, action: undefined },
+        { ...slider, label: undefined },
+        { type: 'html', html: '<b>' },
+        { type: 'color', action: 'set', label: 'C', value: 'red' },
+        null,
+        'text',
+      ),
+    ).toEqual([slider])
+    for (const nothing of [null, 'x', [], {}, { panels: 3 }]) expect(parsePanels(nothing)).toEqual({})
+  })
+
+  it('only takes pictures carried in the answer', () => {
+    const image = (src: string) => parts({ type: 'image', src, alt: 'x' }).length
+    expect(image('data:image/svg+xml;base64,PHN2Zy8+')).toBe(1)
+    for (const src of [
+      'https://spy.example/pixel.png',
+      '//spy.example/x',
+      'javascript:alert(1)',
+      'data:text/html;base64,PGI+',
+      'data:image/svg+xml,<svg/>',
+    ]) {
+      expect(image(src)).toBe(0)
+    }
+  })
+
+  it('opens one level of sections only', () => {
+    const status = { type: 'status', tone: 'good', text: 'ok' }
+    const inner = { type: 'section', title: 'Inner', items: [status] }
+    expect(parts({ type: 'section', title: 'Outer', items: [status, inner] })).toEqual([
+      { type: 'section', title: 'Outer', items: [status] },
+    ])
+  })
+})
+
+describe('pluginText', () => {
+  it('falls back to English', () => {
+    expect(pluginText({ en: 'Knob', fr: 'Molette' }, 'fr-FR')).toBe('Molette')
+    expect(pluginText({ en: 'Knob' }, 'fr')).toBe('Knob')
+    expect(pluginText('Sonos', 'fr')).toBe('Sonos')
+  })
+})

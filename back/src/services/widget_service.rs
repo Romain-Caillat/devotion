@@ -147,7 +147,13 @@ pub async fn validate_new_widget(
                 "Widget data source forbidden for type 'live'",
             ));
         }
-        (WidgetType::Question | WidgetType::Live, None) => {}
+        (WidgetType::Plugin, Some(_)) => {
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_WIDGET_DATA_SOURCE_FORBIDDEN",
+                "Widget data source forbidden for type 'plugin'",
+            ));
+        }
+        (WidgetType::Question | WidgetType::Live | WidgetType::Plugin, None) => {}
         (WidgetType::List | WidgetType::Metrics | WidgetType::Calendar, None) => {
             return Err(AppError::ValidationError(format!(
                 "Widget data source required for type '{}'",
@@ -219,11 +225,13 @@ fn validate_config(
         }
         WidgetType::Question => question_config_error(),
         WidgetType::Live => live_config_error(),
+        WidgetType::Plugin => plugin_config_error(),
     })?;
 
     match widget_type {
         WidgetType::Question => check_question_config(obj),
         WidgetType::Live => check_live_config(obj),
+        WidgetType::Plugin => check_plugin_config(obj),
         WidgetType::Text => {
             // Exact key set: { markdown }.
             ensure_keys(obj, &["markdown"], "Widget config text shape")?;
@@ -424,6 +432,7 @@ fn wire_str(widget_type: WidgetType) -> &'static str {
         WidgetType::Text => "text",
         WidgetType::Question => "question",
         WidgetType::Live => "live",
+        WidgetType::Plugin => "plugin",
     }
 }
 
@@ -491,6 +500,29 @@ pub(crate) fn check_live_config(
         Ok(())
     } else {
         Err(live_config_error())
+    }
+}
+
+fn plugin_config_error() -> AppError {
+    AppError::refused(
+        "VALIDATION_ERROR_WIDGET_CONFIG_PLUGIN",
+        "Widget config plugin shape: must be exactly { plugin, panel }",
+    )
+}
+
+/// plugins/register-widget-types — the one shape check of a plugin
+/// widget's config. Whether the plugin still exists and has this panel is
+/// said on screen: both change without the dashboard.
+pub(crate) fn check_plugin_config(
+    obj: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), AppError> {
+    let text = |key: &str| obj.get(key).and_then(|v| v.as_str());
+    let plugin = text("plugin").is_some_and(|p| Uuid::parse_str(p).is_ok());
+    let panel = text("panel").is_some_and(crate::services::plugin_service::is_id);
+    if obj.len() == 2 && plugin && panel {
+        Ok(())
+    } else {
+        Err(plugin_config_error())
     }
 }
 
