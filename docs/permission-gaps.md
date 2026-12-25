@@ -84,7 +84,7 @@ This document tracks all identified permission and security gaps. Before startin
 | # | Gap | Criticality | Status |
 |---|-----|-------------|--------|
 | 8 | Audit log: who can read it, visibility of other users' actions | Low | OPEN |
-| 9 | Structural operations: move/duplicate/delete permission rules, encryption tier changes | Medium | OPEN |
+| 9 | Structural operations: move/duplicate/delete permission rules, encryption tier changes | Medium | OPEN (move decided: another parent takes the owner) |
 | 10 | Multi-admin and recovery: what if the sole admin loses access | Medium | OPEN |
 | 11 | Version history: filtered by permissions at consultation time, not creation time | Medium | OPEN |
 | 22 | Trash/archive: permissions on deleted items, restore rights, permanent purge | Low | OPEN |

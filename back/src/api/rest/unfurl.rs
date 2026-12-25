@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::error::AppError;
-use crate::services::outbound_http::validate_public_host;
+use crate::services::outbound_http::{FetchLimits, fetch_public_start};
 
 #[derive(Deserialize)]
 pub struct UnfurlQuery {
@@ -28,8 +28,8 @@ const MAX_BODY_BYTES: usize = 512 * 1024;
 
 /// Fetch a URL and extract Open Graph / meta tags for bookmark previews.
 ///
-/// SSRF protection: parses the URL, resolves the host via DNS, and rejects
-/// any request whose resolved IPs fall into private, loopback, link-local,
+/// SSRF protection: `outbound_http` checks every address before contacting
+/// it, redirects included, and refuses private, loopback, link-local,
 /// CGNAT, or cloud metadata ranges. Set `DEVOTION_UNFURL_ALLOW_PRIVATE=true`
 /// to disable these checks in trusted self-hosted environments.
 pub async fn unfurl_url(
@@ -51,69 +51,24 @@ pub async fn unfurl_url(
     let parsed = url::Url::parse(raw_url).map_err(|e| {
         AppError::refused("VALIDATION_ERROR_URL_INVALID", format!("Invalid URL: {e}"))
     })?;
-    let scheme = parsed.scheme();
-    if scheme != "http" && scheme != "https" {
+    if !matches!(parsed.scheme(), "http" | "https") {
         return Err(AppError::refused(
             "VALIDATION_ERROR_URL_INVALID",
             "Only http:// and https:// URLs are supported",
         ));
     }
 
-    // Extract host
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| AppError::ValidationError("URL must have a host".into()))?;
-
-    // SSRF guard: resolve DNS and reject private/reserved IPs unless explicitly opted in
-    let allow_private = std::env::var("DEVOTION_UNFURL_ALLOW_PRIVATE").as_deref() == Ok("true");
-    if !allow_private {
-        validate_public_host(host, parsed.port_or_known_default().unwrap_or(80))?;
-    }
-
-    // Fetch with timeout and size limit. The reqwest builder error is
-    // internal and should never reach the client (would leak TLS/DNS config).
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .user_agent("Devotion/1.0 URL unfurler")
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .build()
-        .map_err(|e| AppError::internal("Failed to build HTTP client", e))?;
-
-    // reqwest errors on send can expose resolved IPs, TLS chain failures,
-    // and DNS internals. Hide those — the user only needs to know the
-    // fetch failed. Details land in the server log.
-    let response = client
-        .get(parsed.clone())
-        .send()
-        .await
-        .map_err(|e| AppError::bad_request_hidden("Failed to fetch URL", e))?;
-
-    if !response.status().is_success() {
-        return Err(AppError::ValidationError(format!(
-            "URL returned {}",
-            response.status()
-        )));
-    }
-
-    // Re-validate the final URL after redirects — a malicious server could
-    // redirect to an internal IP and we would happily fetch it otherwise.
-    let final_url = response.url().clone();
-    if !allow_private && let Some(final_host) = final_url.host_str() {
-        validate_public_host(final_host, final_url.port_or_known_default().unwrap_or(80))?;
-    }
-
-    // Cap the body size to prevent OOM on huge pages. Internal failure
-    // from reqwest is hidden from the client.
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|e| AppError::internal("Failed to read response body", e))?;
-    let limited = if bytes.len() > MAX_BODY_BYTES {
-        &bytes[..MAX_BODY_BYTES]
-    } else {
-        &bytes[..]
+    let limits = FetchLimits {
+        allow_private: std::env::var("DEVOTION_UNFURL_ALLOW_PRIVATE").as_deref() == Ok("true"),
+        max_bytes: MAX_BODY_BYTES,
+        timeout: std::time::Duration::from_secs(10),
+        max_redirects: 5,
+        user_agent: "Devotion/1.0 URL unfurler",
     };
-    let html = String::from_utf8_lossy(limited);
+    let (final_url, bytes) = fetch_public_start(&parsed, &limits)
+        .await
+        .map_err(|e| AppError::ValidationError(e.to_string()))?;
+    let html = String::from_utf8_lossy(&bytes);
 
     let meta = extract_meta_tags(&html);
     let origin = format!(
@@ -176,7 +131,9 @@ fn resolve_url(origin: &str, href: &str) -> String {
 /// `<meta property="..." content="...">`, and `<link rel="icon" href="...">`.
 fn extract_meta_tags(html: &str) -> std::collections::HashMap<String, String> {
     let mut out = std::collections::HashMap::new();
-    let lower = html.to_lowercase();
+    // ASCII only: `to_lowercase` changes the length of some letters (`İ`),
+    // and `lower` gives the offsets `html` is cut at.
+    let lower = html.to_ascii_lowercase();
 
     // <title>
     if let Some(start) = lower.find("<title>") {
@@ -236,7 +193,7 @@ fn extract_meta_tags(html: &str) -> std::collections::HashMap<String, String> {
 
 /// Find an HTML attribute value, tolerating single or double quotes.
 fn find_attr(tag: &str, name: &str) -> Option<String> {
-    let lower = tag.to_lowercase();
+    let lower = tag.to_ascii_lowercase();
     let name_lower = name.to_lowercase();
     // Try double quotes, then single quotes
     for quote in ['"', '\''] {
@@ -293,6 +250,14 @@ mod tests {
         );
         assert_eq!(meta.get("og:site_name"), Some(&"Example".to_string()));
         assert_eq!(meta.get("link:icon"), Some(&"/favicon.ico".to_string()));
+    }
+
+    #[test]
+    fn letters_that_grow_in_lowercase_do_not_shift_the_cuts() {
+        let html = r#"<title>İstanbul</title><meta name="description" content="İİİ é">"#;
+        let meta = extract_meta_tags(html);
+        assert_eq!(meta["title"], "İstanbul");
+        assert_eq!(meta["description"], "İİİ é");
     }
 
     #[test]

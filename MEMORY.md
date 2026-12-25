@@ -822,6 +822,10 @@ parent, `read` on a widget's data source). Lists go through
 `read_filter_blocks`. A check placed **before** validation is
 deliberate: an unknown id and an unreadable one must both 404.
 
+Moving a block to another parent takes its **owner**, not an editor:
+roles come down from the parent, so whoever picks the parent picks who
+owns the block. Reordering in place stays an edit.
+
 The two WebSocket routes (`/api/collab/{id}`, `/api/graphql/ws`)
 take the access token as `?access_token=` because the browser API
 cannot send headers. The frontend renews the 15-minute token every
