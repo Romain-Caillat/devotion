@@ -7,10 +7,10 @@ GitHub alongside but is **not** waited for.
 ```
 Proxmox host, cron */5: /usr/local/sbin/devotion-deploy (deploy/prod-deploy.sh)
    git fetch main (the host holds the GitHub key; PCT 104 has none)
-               │ main ≠ what PCT 104 runs
+               │ main ≠ /var/lib/devotion-deploy/deployed (the last success)
                ▼
    git bundle ─pct push─► PCT 104 /opt/devotion:
-                           devotion-server backup   (fails → nothing deployed)
+                           devotion-server backup, in its own container   (fails → nothing deployed)
                            checkout + DEVOTION_COMMIT=<sha> docker compose up -d --build --wait
 ```
 

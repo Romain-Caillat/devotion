@@ -1019,18 +1019,25 @@ pub async fn move_page(
                 "Target parent must be a page",
             ));
         }
+    }
+    // Nothing below takes a second connection: moves waiting for the lock
+    // may hold all the others.
+    let mut tx = pool.begin().await?;
+    blocks::lock_moves_in_tx(&mut tx).await?;
+    if let Some(parent_id) = new_parent_id {
         // Detect circular reference in a single recursive CTE query instead
         // of walking the parent chain with N get_block() round-trips. If
         // `parent_id` is a descendant of `page_id`, moving `page_id` under
         // `parent_id` would create a cycle.
-        if blocks::is_descendant(pool, page_id, parent_id).await? {
+        if blocks::is_descendant(&mut *tx, page_id, parent_id).await? {
             return Err(AppError::refused(
                 "VALIDATION_ERROR_MOVE_CYCLE",
                 "Cannot create circular page hierarchy",
             ));
         }
     }
-    let moved = blocks::move_block(pool, page_id, new_parent_id, new_sort_order).await?;
+    let moved = blocks::move_block(&mut *tx, page_id, new_parent_id, new_sort_order).await?;
+    tx.commit().await?;
     // Story 4.2 — mirror the new parent edge into the permission
     // graph so subsequent `can_access` walks resolve against the
     // post-move tuples. SQL is the durability anchor; the in-memory

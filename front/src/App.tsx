@@ -426,8 +426,8 @@ function Layout() {
         setPages((prev) =>
           prev.map((p) => (p.id === updated.id ? updated : p)),
         )
-      } catch {
-        toast.error(t('move.failed'), { duration: Infinity })
+      } catch (err) {
+        toast.error(apiErrorText(err, t('move.failed')), { duration: Infinity })
         refreshPages()
       }
     },

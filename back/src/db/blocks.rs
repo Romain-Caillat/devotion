@@ -2,7 +2,7 @@ use crate::error::AppError;
 use devotion_shared::models::block::BlockType;
 use devotion_shared::models::property::{Property, PropertyType};
 use devotion_shared::models::view::{Filter, FilterOperator, ViewConfig};
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
@@ -276,7 +276,7 @@ pub async fn list_block_parent_pairs(pool: &PgPool) -> Result<Vec<(Uuid, Option<
 /// Used by `move_page` to detect circular references before a reparent:
 /// a page cannot be moved under one of its own descendants.
 pub async fn is_descendant(
-    pool: &PgPool,
+    db: impl sqlx::PgExecutor<'_>,
     ancestor_id: Uuid,
     descendant_id: Uuid,
 ) -> Result<bool, AppError> {
@@ -299,7 +299,7 @@ pub async fn is_descendant(
     )
     .bind(ancestor_id)
     .bind(descendant_id)
-    .fetch_one(pool)
+    .fetch_one(db)
     .await?;
     Ok(row.0)
 }
@@ -1958,8 +1958,17 @@ fn build_order_clause_masked(
 
 // ============================================================
 
+/// One move at a time until the transaction ends: two crossed moves (A
+/// under B, B under A) must not both pass the cycle check.
+pub async fn lock_moves_in_tx(tx: &mut Transaction<'_, Postgres>) -> Result<(), AppError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('blocks.move', 0))")
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 pub async fn move_block(
-    pool: &PgPool,
+    db: impl sqlx::PgExecutor<'_>,
     id: Uuid,
     new_parent_id: Option<Uuid>,
     new_sort_order: f64,
@@ -1975,7 +1984,7 @@ pub async fn move_block(
     .bind(id)
     .bind(new_parent_id)
     .bind(new_sort_order)
-    .fetch_optional(pool)
+    .fetch_optional(db)
     .await?
     .ok_or_else(|| AppError::NotFound(format!("Block {id} not found")))?;
     Ok(row)

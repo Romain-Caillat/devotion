@@ -84,6 +84,31 @@ pub async fn delete_file_in_tx(
     Ok(())
 }
 
+/// Record the moment each upload outside `used` stopped being used (and
+/// forget it for the others); returns those unused for `days`.
+pub async fn note_unused(
+    pool: &PgPool,
+    used: &[Uuid],
+    days: i32,
+) -> Result<Vec<(Uuid, String)>, AppError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "UPDATE files SET unused_since = CASE WHEN id = ANY($1) THEN NULL ELSE now() END
+         WHERE (unused_since IS NULL) <> (id = ANY($1))",
+    )
+    .bind(used)
+    .execute(&mut *tx)
+    .await?;
+    let due = sqlx::query_as(
+        "SELECT id, storage_path FROM files WHERE unused_since < now() - make_interval(days => $1)",
+    )
+    .bind(days)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(due)
+}
+
 pub async fn get_file(pool: &PgPool, id: Uuid) -> Result<FileRow, AppError> {
     sqlx::query_as::<_, FileRow>("SELECT * FROM files WHERE id = $1")
         .bind(id)

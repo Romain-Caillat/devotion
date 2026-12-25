@@ -131,7 +131,11 @@ pub async fn register(
         .chars()
         .take(MAX_CLIENT_NAME_CHARS)
         .collect();
-    if db::oauth::count_clients(pool).await? >= MAX_CLIENTS {
+    // Anyone may register, so the table can be filled from outside: a full
+    // one drops its oldest client nobody ever approved.
+    if db::oauth::count_clients(pool).await? >= MAX_CLIENTS
+        && !db::oauth::delete_oldest_unused_client(pool).await?
+    {
         return Err(OAuthError::new("invalid_client_metadata", "registration closed").into());
     }
     let id = format!("dvc_{}", random_token());

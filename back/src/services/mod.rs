@@ -51,6 +51,7 @@ pub mod semantic_index_service;
 pub mod setup_service;
 pub mod share_token_service;
 pub mod throttle_service;
+pub mod upkeep_service;
 pub mod view_service;
 pub mod visibility_service;
 pub mod widget_service;

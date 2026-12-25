@@ -159,6 +159,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         services::audit_service::AuditConfig::from_env(),
     );
 
+    services::upkeep_service::spawn(pool.clone());
+
     // calendar-server/ingest-external-calendars — periodic refresh of
     // the external calendar subscriptions.
     let external_calendar_config =
@@ -1081,13 +1083,46 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("Server listening on {addr}");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     // The peer address feeds the sign-in throttle (access/rate-limit-sign-in).
-    axum::serve(
+    let server = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .await?;
-
+    .with_graceful_shutdown(stop_asked());
+    tokio::select! {
+        done = async { server.await } => done?,
+        // A request that hangs does not hold the stop back.
+        () = async { stop_asked().await; tokio::time::sleep(HTTP_STOP).await } => {}
+    }
+    // Compose allows a minute in all (`stop_grace_period`).
+    services::mail::send::stop_sending(MAIL_STOP).await;
+    if let Err(e) = services::live_doc_service::LiveDocs::global()
+        .save_all_open()
+        .await
+    {
+        tracing::warn!("open documents not saved on stop: {e:?}");
+    }
+    tracing::info!("Server stopped");
     Ok(())
+}
+
+/// How long requests under way, then a mail being handed over, may take
+/// once the server is asked to stop.
+const HTTP_STOP: std::time::Duration = std::time::Duration::from_secs(10);
+const MAIL_STOP: std::time::Duration = std::time::Duration::from_secs(40);
+
+/// Resolves on SIGTERM (`docker stop`, a deploy). As PID 1 in the
+/// container, the server never receives it unless it listens for it.
+async fn stop_asked() {
+    use tokio::signal::unix::{SignalKind, signal};
+    match signal(SignalKind::terminate()) {
+        Ok(mut term) => {
+            term.recv().await;
+        }
+        Err(e) => {
+            tracing::error!("cannot listen for SIGTERM: {e}");
+            std::future::pending::<()>().await;
+        }
+    }
 }
 
 /// `devotion-server backup` — one backup now, same code path as the

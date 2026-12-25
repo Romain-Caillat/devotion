@@ -96,6 +96,7 @@
     "VALIDATION_ERROR_LAYOUT_ENTRY_GEOMETRY": "This widget goes past the dashboard grid.",
     "VALIDATION_ERROR_LAYOUT_DUPLICATE_ID": "This widget is on the dashboard twice.",
     "INSUFFICIENT_ROLE_TO_MANAGE_GROUP": "Only a household administrator can change a group's members.",
+    "INSUFFICIENT_ROLE_TO_MOVE": "Only this item's owner can move it elsewhere.",
     "VALIDATION_ERROR_EMAIL_INVALID": "Enter a valid email address.",
     "VALIDATION_ERROR_EMAIL_TAKEN": "This email is already a member's or already invited.",
     "VALIDATION_ERROR_TOO_MANY_HIDDEN_COLUMNS": "A view hides at most {{max, number}} columns.",
