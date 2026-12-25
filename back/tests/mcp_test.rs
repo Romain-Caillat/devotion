@@ -1869,7 +1869,11 @@ async fn an_agent_makes_a_dashboard_then_goes_on_changing_it() {
         &app,
         &me.agent,
         "create_dashboard",
-        json!({ "title": title, "widgets": PANELS.map(live) }),
+        json!({ "title": title, "widgets": PANELS.map(|p| {
+            let mut widget = live(p);
+            (widget["w"], widget["h"]) = (json!(2), json!(3));
+            widget
+        }) }),
     )
     .await;
     assert_eq!(made["status"], "done", "{made}");
@@ -2071,7 +2075,7 @@ async fn a_database_not_shared_with_the_agent_stays_unnamed_even_after_approval(
     .fetch_one(&pool)
     .await
     .unwrap();
-    widget_service::add_widget(&pool, mine, WidgetType::List, Some(secret), None)
+    widget_service::add_widget(&pool, mine, WidgetType::List, Some(secret), None, None)
         .await
         .unwrap();
     let claude = agent_subject(&app, &me, "local").await;

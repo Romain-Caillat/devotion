@@ -41,6 +41,19 @@ pub const fn default_geometry(widget_type: WidgetType) -> (u8, u8) {
     }
 }
 
+/// The size a new widget takes: `default_geometry`, except for a live
+/// panel, whose content follows its size (`panelBody` in
+/// `LiveWidgetBody.tsx`): one number is small, a list or gauges medium.
+pub fn default_size(widget_type: WidgetType, config: &serde_json::Value) -> (u8, u8) {
+    if widget_type != WidgetType::Live {
+        return default_geometry(widget_type);
+    }
+    match config["panel"].as_str() {
+        Some("jellyfin" | "netbird" | "minecraft" | "music") => (1, 1),
+        _ => (2, 2),
+    }
+}
+
 /// Story 3.3 — per-type seed config returned by `default_for`. The
 /// shape matches `validate_new_widget`'s rules:
 ///
@@ -71,10 +84,9 @@ fn empty_object() -> serde_json::Value {
 /// Wire shape is camelCase (`#[serde(rename_all = "camelCase")]`); the
 /// `widget_type` field is renamed to `"type"` on the wire to match the
 /// existing block payload convention (`block.type`). Geometry fields
-/// (`x`, `y`, `w`, `h`) are reserved for Story 3.4's drag/resize — for
-/// Story 3.2 every newly-added widget lands at `(0, 0, 2, 2)` and the
-/// frontend grid uses CSS auto-flow, so the values are persisted but not
-/// yet honored at render time.
+/// (`x`, `y`, `w`, `h`) are honored as they are by the frontend grid: two
+/// entries at the same spot cover each other. `widget_service` finds a
+/// new widget its spot.
 ///
 /// `data_source_id` is `Option<Uuid>` (NOT a typed enum) because:
 ///   - `Text` widgets have no source; `List` / `Metrics` / `Calendar`

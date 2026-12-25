@@ -1102,4 +1102,5 @@ Cross-cutting work consciously postponed, with the reason. These are
   cross-cutting work.
 - **Collision detection on widget drag** — free-form positioning is
   deliberate. Overlap is a user choice on a 12-column grid, not a bug
-  to auto-arrange away.
+  to auto-arrange away. A new widget is not one: it takes the first free
+  spot (`widget_service::add_widget`).

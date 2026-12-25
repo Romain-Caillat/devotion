@@ -34,7 +34,7 @@ vi.mock('@/lib/api', () => ({
   },
 }))
 
-import { removeWidget } from '@/lib/api'
+import { addWidget, removeWidget } from '@/lib/api'
 
 function withRouter(node: React.ReactNode) {
   return <MemoryRouter>{node}</MemoryRouter>
@@ -200,6 +200,11 @@ describe('WidgetFrame (Story 3.2)', () => {
     await waitFor(() => {
       expect(screen.getByText(/widget removed/i)).toBeInTheDocument()
     })
+    // Undo puts it back where it was, as it was.
+    vi.mocked(addWidget).mockResolvedValue(collection)
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    const { type, dataSourceId, config, x, y, w, h } = listEntry()
+    expect(addWidget).toHaveBeenCalledWith('dash-1', { type, dataSourceId, config, spot: { x, y, w, h } })
   })
 
   it('halves on a phone only a live panel that comes down to one number', () => {

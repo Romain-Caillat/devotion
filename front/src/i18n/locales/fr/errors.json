@@ -148,7 +148,8 @@
     "INSUFFICIENT_ROLE_FOR_LIVE": "Seul un administrateur du foyer, sur un appareil de confiance, voit l'état du serveur.",
     "LIVE_NOT_CONFIGURED": "Aucun collecteur n'est réglé sur ce serveur.",
     "LIVE_UNREACHABLE": "Le collecteur ne répond pas. Nouvel essai dans quelques secondes.",
-    "VALIDATION_ERROR_WIDGET_CONFIG_LIVE": "Ce panneau n'existe pas."
+    "VALIDATION_ERROR_WIDGET_CONFIG_LIVE": "Ce panneau n'existe pas.",
+    "VALIDATION_ERROR_WIDGET_NO_ROOM": "Plus de place sur ce tableau de bord : réduisez ou retirez un widget."
   },
   "save": {
     "failed": "L'enregistrement a échoué",

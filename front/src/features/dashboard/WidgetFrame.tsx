@@ -156,6 +156,7 @@ export function WidgetFrame({
               // an undo on a Text widget with markdown reset the body
               // to the empty seed.
               config: entry.config,
+              spot: { x: entry.x, y: entry.y, w: entry.w, h: entry.h },
             })
               .then((updated) => onPatched?.(updated))
               .catch((err) => {
@@ -184,9 +185,7 @@ export function WidgetFrame({
     }
   }, [
     dashboardId,
-    entry.dataSourceId,
-    entry.id,
-    entry.type,
+    entry,
     onPatched,
     onRemoved,
     removing,
