@@ -12,7 +12,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::routing::{get, post};
 use devotion_back::services::auth::CallerIdentity;
-use devotion_back::services::permission_service::PermissionGraph;
+use devotion_back::services::permission_service::{PermissionGraph, Relation};
 use devotion_back::services::{block_service, collection_service};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -39,6 +39,10 @@ fn app(pool: PgPool) -> Router {
         .route(
             "/api/blocks/{id}",
             get(devotion_back::api::rest::blocks::get_block),
+        )
+        .route(
+            "/api/blocks/{id}/move",
+            axum::routing::patch(devotion_back::api::rest::blocks::move_page),
         )
         .route(
             "/api/blocks/{id}/properties",
@@ -863,4 +867,108 @@ async fn compute_column_routes_are_gated_by_access() {
         totals.data.into_json().unwrap()["collectionTotals"]["Link"],
         json!(0)
     );
+}
+
+async fn move_to(
+    pool: &PgPool,
+    who: &CallerIdentity,
+    id: Uuid,
+    parent: Option<Uuid>,
+) -> StatusCode {
+    let req = Request::builder()
+        .method("PATCH")
+        .uri(format!("/api/blocks/{id}/move"))
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({ "parentId": parent, "sortOrder": 1.0 }).to_string(),
+        ))
+        .unwrap();
+    as_user(pool, who).oneshot(req).await.unwrap().status()
+}
+
+async fn role_of(pool: &PgPool, user: Uuid, block: Uuid) -> Option<Relation> {
+    PermissionGraph::build_from_db(pool)
+        .await
+        .unwrap()
+        .effective_relation(user, block)
+        .await
+}
+
+/// Roles come down from the parent: an editor who could move a page
+/// under one of their own would become its owner.
+#[tokio::test]
+async fn only_the_owner_moves_a_page_to_another_parent() {
+    let Some(pool) = connect_pool("visibility").await else {
+        return;
+    };
+    let none = PermissionGraph::empty();
+    let (alice, bob) = (insert_user(&pool).await, insert_user(&pool).await);
+    let page = async |user| {
+        block_service::create_page(&pool, user, &none)
+            .await
+            .unwrap()
+            .id
+    };
+    let (shared, bobs, alices) = (page(alice).await, page(bob).await, page(alice).await);
+    let child = page(alice).await;
+    let database = collection_service::create_database(&pool, alice, &none, None)
+        .await
+        .unwrap()
+        .id;
+    let entry = new_entry(&pool, database, "Row", json!({})).await;
+    let (as_alice, as_bob) = (common::user_identity(alice), common::user_identity(bob));
+    assert_eq!(
+        move_to(&pool, &as_alice, child, Some(shared)).await,
+        StatusCode::OK
+    );
+    for relation in ["editor", "admin"] {
+        share(&pool, shared, relation, bob).await;
+        assert_eq!(
+            move_to(&pool, &as_bob, child, Some(bobs)).await,
+            StatusCode::FORBIDDEN,
+            "{relation}"
+        );
+        assert_eq!(
+            move_to(&pool, &as_bob, child, None).await,
+            StatusCode::FORBIDDEN
+        );
+        // Reordering in place stays an edit.
+        assert_eq!(
+            move_to(&pool, &as_bob, child, Some(shared)).await,
+            StatusCode::OK
+        );
+    }
+    assert_ne!(role_of(&pool, bob, child).await, Some(Relation::Owner));
+
+    // An entry has no owner of its own: moved out, it must not be lost.
+    assert_eq!(
+        move_to(&pool, &as_alice, entry, Some(alices)).await,
+        StatusCode::OK
+    );
+    assert_eq!(move_to(&pool, &as_alice, entry, None).await, StatusCode::OK);
+    assert_eq!(role_of(&pool, alice, entry).await, Some(Relation::Owner));
+}
+
+#[tokio::test]
+async fn crossed_moves_never_make_a_loop() {
+    let Some(pool) = connect_pool("visibility").await else {
+        return;
+    };
+    let graph = PermissionGraph::empty();
+    let user = insert_user(&pool).await;
+    for _ in 0..10 {
+        let a = block_service::create_page(&pool, user, &graph)
+            .await
+            .unwrap()
+            .id;
+        let b = block_service::create_page(&pool, user, &graph)
+            .await
+            .unwrap()
+            .id;
+        let (one, two) = tokio::join!(
+            block_service::move_page(&pool, a, Some(b), 0.0, &graph),
+            block_service::move_page(&pool, b, Some(a), 0.0, &graph),
+        );
+        assert!(one.is_ok() != two.is_ok(), "exactly one move wins");
+    }
 }

@@ -13,7 +13,7 @@ use super::response::{created, ok, ok_page};
 use crate::error::AppError;
 use crate::services::audit_service::{self, Actor, AuditEvent};
 use crate::services::pagination::{self, Pagination};
-use crate::services::{block_service, compute_service, widget_service};
+use crate::services::{block_service, compute_service, permission_service, widget_service};
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -291,7 +291,9 @@ pub async fn duplicate_page(
     Ok(created(access.hide_one(&pool, block).await?))
 }
 
-/// Moving writes both the page and its new parent.
+/// Reordering a block under the parent it has takes `Editor`. Another
+/// parent changes who inherits which role on it, the owner's included:
+/// that takes the owner, who also stays the owner where it lands.
 pub async fn move_page(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
@@ -300,12 +302,27 @@ pub async fn move_page(
 ) -> Result<impl IntoResponse, AppError> {
     access.linked_view_gate(&pool, id).await?;
     access.write(id).await?;
+    let reparented = access.graph.parent_of(id).await != Some(body.parent_id);
+    if reparented && access.own(id).await.is_err() {
+        return Err(AppError::Forbidden("INSUFFICIENT_ROLE_TO_MOVE".into()));
+    }
     if let Some(parent) = body.parent_id {
         access.linked_view_gate(&pool, parent).await?;
         access.write(parent).await?;
     }
     let block =
         block_service::move_page(&pool, id, body.parent_id, body.sort_order, &access.graph).await?;
+    // The role may have come from the old parent only (a database entry).
+    if reparented && access.own(id).await.is_err() {
+        permission_service::set_owner_on_create(
+            &pool,
+            &access.graph,
+            id,
+            body.parent_id,
+            access.user_id()?,
+        )
+        .await?;
+    }
     Ok(ok(access.hide_one(&pool, block).await?))
 }
 

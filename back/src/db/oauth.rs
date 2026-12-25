@@ -52,6 +52,24 @@ pub(crate) async fn count_clients(pool: &PgPool) -> Result<i64, AppError> {
         .map_err(internal("count oauth clients"))
 }
 
+/// Delete the oldest client without a grant or a consent under way.
+/// False when every client is in use. Two registrations at once each drop
+/// their own.
+pub(crate) async fn delete_oldest_unused_client(pool: &PgPool) -> Result<bool, AppError> {
+    let done = sqlx::query(
+        "DELETE FROM oauth_clients WHERE id = (
+             SELECT c.id FROM oauth_clients c
+             WHERE NOT EXISTS (SELECT 1 FROM agent_tokens t WHERE t.oauth_client_id = c.id)
+               AND NOT EXISTS (SELECT 1 FROM oauth_codes o
+                               WHERE o.client_id = c.id AND o.expires_at > now())
+             ORDER BY c.created_at LIMIT 1 FOR UPDATE OF c SKIP LOCKED)",
+    )
+    .execute(pool)
+    .await
+    .map_err(internal("drop unused oauth client"))?;
+    Ok(done.rows_affected() > 0)
+}
+
 pub(crate) async fn insert_code(
     pool: &PgPool,
     code_hash: &str,

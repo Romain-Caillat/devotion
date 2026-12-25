@@ -435,3 +435,57 @@ async fn registration_and_consent_refuse_what_they_must() {
         );
     }
 }
+
+/// Registration is open to the Internet: filling the table must not
+/// lock the next real connector out, nor cost anyone their grant.
+#[tokio::test]
+async fn a_full_table_makes_room_by_dropping_an_unused_client() {
+    let Some(pool) = connect_pool("oauth").await else {
+        return;
+    };
+    let app = app(pool.clone());
+    let user = create_user(&pool, &format!("oauth-{}@mcp.test", Uuid::new_v4()), false).await;
+    let tag = Uuid::new_v4();
+    let (used, oldest) = (format!("used-{tag}"), format!("fill-{tag}-1"));
+    sqlx::query(
+        "INSERT INTO oauth_clients (id, name, redirect_uris, created_at)
+         SELECT $1, 'x', '{}'::text[], TIMESTAMPTZ '1999-01-01'
+         UNION ALL
+         SELECT 'fill-' || $2 || '-' || n, 'x', '{}'::text[], TIMESTAMPTZ '2000-01-01' + n * interval '1 s'
+         FROM generate_series(1, 500) n",
+    )
+    .bind(&used)
+    .bind(tag.to_string())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO agent_tokens (user_id, name, token_hash, expires_at, oauth_client_id)
+         VALUES ($1, 'x', $2, now() + interval '1 day', $2)",
+    )
+    .bind(user)
+    .bind(&used)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Several at once: none is refused because another took its place.
+    tokio::join!(
+        register(&app),
+        register(&app),
+        register(&app),
+        register(&app)
+    );
+
+    let left: Vec<String> = sqlx::query_scalar("SELECT id FROM oauth_clients WHERE id = ANY($1)")
+        .bind(vec![used.clone(), oldest])
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM oauth_clients WHERE id LIKE '%' || $1 || '%'")
+        .bind(tag.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, [used]);
+}

@@ -4,60 +4,14 @@
 //!
 //! The rule: never contact a loopback, private, link-local, CGNAT,
 //! unique-local or otherwise reserved address unless the operator opted
-//! in. `validate_public_host` is the check; `fetch_public` is a full
-//! fetch that also pins the checked addresses to the connection (no DNS
-//! rebinding between check and connect), re-checks every redirect hop,
-//! ignores proxy settings from the environment, and caps size and time.
+//! in. `fetch_public` (or `fetch_public_start`, for the top of a page) is
+//! the only way out: it checks every address, pins the checked addresses
+//! to the connection (no DNS rebinding between check and connect),
+//! re-checks every redirect hop, ignores proxy settings from the
+//! environment, and caps size and time.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
-
-use crate::error::AppError;
-
-/// Resolve the host and check that every IP is publicly routable.
-pub fn validate_public_host(host: &str, port: u16) -> Result<(), AppError> {
-    // Handle the edge case where the "host" is literally an IP address string
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        if !is_public_ip(&ip) {
-            return Err(AppError::ValidationError(
-                "Blocked: private, loopback, or reserved IP".into(),
-            ));
-        }
-        return Ok(());
-    }
-
-    // Reject obviously unsafe hostnames even before DNS lookup
-    if host.is_empty() || host == "localhost" || host.ends_with(".localhost") {
-        return Err(AppError::ValidationError(
-            "Blocked: localhost is not allowed".into(),
-        ));
-    }
-
-    // DNS resolve and check every returned IP. OS-level DNS errors can
-    // contain internal hostnames and errno numbers — hide them from the
-    // client and log server-side instead.
-    let addrs = (host, port)
-        .to_socket_addrs()
-        .map_err(|e| AppError::bad_request_hidden("DNS resolution failed", e))?;
-
-    let mut saw_any = false;
-    for addr in addrs {
-        saw_any = true;
-        if !is_public_ip(&addr.ip()) {
-            return Err(AppError::ValidationError(
-                "Blocked: host resolves to a private or reserved IP".into(),
-            ));
-        }
-    }
-
-    if !saw_any {
-        return Err(AppError::ValidationError(
-            "DNS returned no addresses".into(),
-        ));
-    }
-
-    Ok(())
-}
 
 /// Returns true iff the IP is safe to contact over the public Internet.
 pub fn is_public_ip(ip: &IpAddr) -> bool {
@@ -181,13 +135,35 @@ impl std::fmt::Display for FetchError {
 /// the address, every hop checked and pinned. Transport error details
 /// are logged without the address and never returned.
 pub async fn fetch_public(url: &url::Url, limits: &FetchLimits) -> Result<Vec<u8>, FetchError> {
-    match tokio::time::timeout(limits.timeout, fetch_hops(url.clone(), limits)).await {
-        Ok(result) => result,
-        Err(_) => Err(FetchError::Timeout),
-    }
+    let fetch = async {
+        let (_, response) = fetch_hops(url.clone(), limits).await?;
+        read_capped(response, limits.max_bytes, false).await
+    };
+    tokio::time::timeout(limits.timeout, fetch)
+        .await
+        .unwrap_or(Err(FetchError::Timeout))
 }
 
-async fn fetch_hops(mut url: url::Url, limits: &FetchLimits) -> Result<Vec<u8>, FetchError> {
+/// Like `fetch_public`, for a page read only for its `<head>`: a body
+/// past `max_bytes` is cut there rather than refused. Also returns the
+/// address the redirects led to.
+pub async fn fetch_public_start(
+    url: &url::Url,
+    limits: &FetchLimits,
+) -> Result<(url::Url, Vec<u8>), FetchError> {
+    let fetch = async {
+        let (landed, response) = fetch_hops(url.clone(), limits).await?;
+        Ok((landed, read_capped(response, limits.max_bytes, true).await?))
+    };
+    tokio::time::timeout(limits.timeout, fetch)
+        .await
+        .unwrap_or(Err(FetchError::Timeout))
+}
+
+async fn fetch_hops(
+    mut url: url::Url,
+    limits: &FetchLimits,
+) -> Result<(url::Url, reqwest::Response), FetchError> {
     for _ in 0..=limits.max_redirects {
         let response = send_one(&url, limits).await?;
         let status = response.status();
@@ -205,7 +181,7 @@ async fn fetch_hops(mut url: url::Url, limits: &FetchLimits) -> Result<Vec<u8>, 
         if !status.is_success() {
             return Err(FetchError::Status(status.as_u16()));
         }
-        return read_capped(response, limits.max_bytes).await;
+        return Ok((url, response));
     }
     Err(FetchError::TooManyRedirects)
 }
@@ -291,8 +267,12 @@ async fn resolve_public(domain: &str, port: u16) -> Result<Vec<SocketAddr>, Fetc
     Ok(addrs)
 }
 
-async fn read_capped(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, FetchError> {
-    if response.content_length().is_some_and(|n| n > max as u64) {
+async fn read_capped(
+    mut response: reqwest::Response,
+    max: usize,
+    cut: bool,
+) -> Result<Vec<u8>, FetchError> {
+    if !cut && response.content_length().is_some_and(|n| n > max as u64) {
         return Err(FetchError::TooLarge(max));
     }
     let mut body = Vec::new();
@@ -306,6 +286,10 @@ async fn read_capped(mut response: reqwest::Response, max: usize) -> Result<Vec<
         }
     })? {
         if body.len() + chunk.len() > max {
+            if cut {
+                body.extend_from_slice(&chunk[..max - body.len()]);
+                return Ok(body);
+            }
             return Err(FetchError::TooLarge(max));
         }
         body.extend_from_slice(&chunk);
@@ -383,19 +367,6 @@ mod tests {
         // ::ffff:10.0.0.1 should be rejected
         let mapped: Ipv6Addr = "::ffff:10.0.0.1".parse().unwrap();
         assert!(!is_public_ipv6(&mapped));
-    }
-
-    #[test]
-    fn validate_public_host_rejects_localhost() {
-        assert!(validate_public_host("localhost", 80).is_err());
-        assert!(validate_public_host("app.localhost", 80).is_err());
-    }
-
-    #[test]
-    fn validate_public_host_rejects_explicit_private_ips() {
-        assert!(validate_public_host("127.0.0.1", 80).is_err());
-        assert!(validate_public_host("10.0.0.1", 80).is_err());
-        assert!(validate_public_host("169.254.169.254", 80).is_err());
     }
 
     fn limits(allow_private: bool) -> FetchLimits {
@@ -498,6 +469,8 @@ mod tests {
         .await;
         let url = url::Url::parse(&format!("{base}/a")).unwrap();
         assert_eq!(fetch_public(&url, &limits(true)).await.unwrap(), b"done");
+        let (landed, _) = fetch_public_start(&url, &limits(true)).await.unwrap();
+        assert_eq!(landed.path(), "/c");
         let url = url::Url::parse(&format!("{base}/loop")).unwrap();
         assert_eq!(
             fetch_public(&url, &limits(true)).await,
@@ -526,6 +499,8 @@ mod tests {
             fetch_public(&chunked, &limits(true)).await,
             Err(FetchError::TooLarge(1024))
         );
+        let (landed, start) = fetch_public_start(&chunked, &limits(true)).await.unwrap();
+        assert_eq!((landed, start.len()), (chunked, 1024));
         let missing = url::Url::parse(&format!("{base}/missing")).unwrap();
         assert_eq!(
             fetch_public(&missing, &limits(true)).await,

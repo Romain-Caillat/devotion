@@ -98,6 +98,7 @@
     "VALIDATION_ERROR_LAYOUT_ENTRY_GEOMETRY": "Ce widget sort de la grille du tableau de bord.",
     "VALIDATION_ERROR_LAYOUT_DUPLICATE_ID": "Ce widget figure deux fois sur le tableau de bord.",
     "INSUFFICIENT_ROLE_TO_MANAGE_GROUP": "Seul un administrateur du foyer peut changer les membres d'un groupe.",
+    "INSUFFICIENT_ROLE_TO_MOVE": "Seul le propriétaire de cet élément peut le changer d'emplacement.",
     "VALIDATION_ERROR_EMAIL_INVALID": "Saisissez une adresse e-mail valide.",
     "VALIDATION_ERROR_EMAIL_TAKEN": "Cette adresse est déjà celle d'un membre ou d'une invitation en cours.",
     "VALIDATION_ERROR_TOO_MANY_HIDDEN_COLUMNS": "Une vue masque au plus {{max, number}} colonnes.",
