@@ -541,13 +541,13 @@ pub(crate) fn validate_layout_value(layout: &serde_json::Value) -> Result<(), Ap
         validate_geometry_fields(entry.x, entry.y, entry.w, entry.h, i)?;
         // Tuple validation: Text → no source, others → required source.
         match (entry.widget_type, entry.data_source_id) {
-            (WidgetType::Question, Some(_)) => {
+            (WidgetType::Question | WidgetType::Live, Some(_)) => {
                 return Err(AppError::refused(
                     "VALIDATION_ERROR_WIDGET_DATA_SOURCE_FORBIDDEN",
-                    format!("Layout entry {i}: a question widget has no dataSourceId"),
+                    format!("Layout entry {i}: this widget has no dataSourceId"),
                 ));
             }
-            (WidgetType::Question, None) => {}
+            (WidgetType::Question | WidgetType::Live, None) => {}
             (WidgetType::Text, Some(_)) => {
                 return Err(AppError::ValidationError(format!(
                     "Layout entry has invalid type at index {i}: Text widget must not have a dataSourceId"
@@ -593,12 +593,14 @@ pub(crate) fn validate_layout_value(layout: &serde_json::Value) -> Result<(), Ap
                         WidgetType::Metrics => "metrics",
                         WidgetType::Calendar => "calendar",
                         WidgetType::Question => "question",
+                        WidgetType::Live => "live",
                     }
                 ))
             })?
         };
         match entry.widget_type {
             WidgetType::Question => crate::services::widget_service::check_question_config(cfg)?,
+            WidgetType::Live => crate::services::widget_service::check_live_config(cfg)?,
             WidgetType::Text => {
                 // Exact key set: { markdown }.
                 if cfg.len() != 1 || !cfg.contains_key("markdown") {
@@ -1344,6 +1346,7 @@ mod tests {
                 // Not in the list: a question widget has no usable
                 // default (the question is required).
                 WidgetType::Question => "question",
+                WidgetType::Live => "live",
             };
             let layout = serde_json::json!([{
                 "id": id,

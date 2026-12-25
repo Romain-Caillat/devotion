@@ -103,6 +103,13 @@ export function formatCurrency(
   )
 }
 
+/** "18 min", "2 h", "44 j" / "44 days": a length of time in its largest unit. */
+export function formatDuration(seconds: number): string {
+  const [unit, size] =
+    seconds >= 86_400 ? (['day', 86_400] as const) : seconds >= 3600 ? (['hour', 3600] as const) : (['minute', 60] as const)
+  return formatNumber(Math.max(1, Math.floor(seconds / size)), { style: 'unit', unit, unitDisplay: 'short' })
+}
+
 const RELATIVE_STEPS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['second', 60],
   ['minute', 60],

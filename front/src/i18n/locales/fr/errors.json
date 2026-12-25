@@ -143,7 +143,11 @@
     "FILE_PROTECT_OWNER_ONLY": "Seul le propriétaire de la page peut protéger ce fichier : il serait chiffré avec vos clés, et le propriétaire ne pourrait plus jamais l'ouvrir. Rien n'a changé.",
     "FILE_KEPT_ELSEWHERE": "Ce fichier figure aussi dans la corbeille ou l'historique d'une page dont vous n'êtes pas propriétaire, ou parmi les documents lus par quelqu'un d'autre : il ne peut pas être effacé d'ici. Rien n'a changé.",
     "INVALID_APP_SIGN_IN": "Cette connexion a expiré ou a déjà servi. Recommencez depuis l'appli.",
-    "VALIDATION_ERROR_APP_CHALLENGE": "Ce lien est incomplet. Rouvrez la connexion depuis l'appli Devotion."
+    "VALIDATION_ERROR_APP_CHALLENGE": "Ce lien est incomplet. Rouvrez la connexion depuis l'appli Devotion.",
+    "INSUFFICIENT_ROLE_FOR_LIVE": "Seul un administrateur du foyer, sur un appareil de confiance, voit l'état du serveur.",
+    "LIVE_NOT_CONFIGURED": "Aucun collecteur n'est réglé sur ce serveur.",
+    "LIVE_UNREACHABLE": "Le collecteur ne répond pas. Nouvel essai dans quelques secondes.",
+    "VALIDATION_ERROR_WIDGET_CONFIG_LIVE": "Ce panneau n'existe pas."
   },
   "save": {
     "failed": "L'enregistrement a échoué",

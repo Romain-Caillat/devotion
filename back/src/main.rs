@@ -388,6 +388,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/health", get(api::rest::health::health))
         .route("/api/ready", get(api::rest::health::ready))
         .route("/api/backups/status", get(api::rest::backups::status))
+        .route("/api/live", get(api::rest::live::read))
         // global-query/rebuild-index — rebuild the derived semantic
         // index and follow its progress (signed-in users only).
         .route(
@@ -1046,6 +1047,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::Extension(setup_state))
         .layer(axum::Extension(passkey_state))
         .layer(axum::Extension(backup_config))
+        .layer(axum::Extension(
+            services::live_service::LiveConfig::from_env(),
+        ))
         .layer(axum::Extension(external_calendar_config))
         .layer(axum::Extension(mail_config))
         .layer(axum::Extension(

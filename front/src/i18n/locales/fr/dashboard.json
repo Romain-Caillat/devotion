@@ -19,6 +19,10 @@
     "question": {
       "label": "Question",
       "description": "Une question posée à Devotion, reposée à l'ouverture"
+    },
+    "live": {
+      "label": "En direct",
+      "description": "L'état du serveur, en ce moment"
     }
   },
   "aggregate": {
@@ -97,7 +101,8 @@
       "text": "Choisir une base"
     },
     "textNoSource": "Un widget Texte n'a pas de source de données.",
-    "addFailed": "Impossible d'ajouter le widget."
+    "addFailed": "Impossible d'ajouter le widget.",
+    "pickPanel": "Choisir quoi afficher"
   },
   "collections": {
     "loadFailed": "Impossible de charger les bases.",
@@ -112,7 +117,8 @@
       "list": "Configurer le widget Liste",
       "metrics": "Configurer le widget Indicateur",
       "calendar": "Configurer le widget Calendrier",
-      "question": "Question épinglée"
+      "question": "Question épinglée",
+      "live": "Widget en direct"
     },
     "updated": "Widget mis à jour",
     "updateFailed": "Impossible de mettre à jour le widget.",
@@ -175,5 +181,163 @@
   },
   "text": {
     "empty": "Clic droit ou appui long sur le titre, puis <strong>Configurer</strong> pour écrire une note."
+  },
+  "live": {
+    "panel": {
+      "services": {
+        "label": "Services",
+        "description": "Ce qui répond, ce qui est en panne"
+      },
+      "minecraft": {
+        "label": "Minecraft",
+        "description": "Le serveur lancé et les joueurs connectés"
+      },
+      "jellyfin": {
+        "label": "Jellyfin",
+        "description": "Qui regarde quoi, en ce moment"
+      },
+      "netbird": {
+        "label": "NetBird",
+        "description": "Qui est connecté au VPN"
+      },
+      "downloads": {
+        "label": "Téléchargements",
+        "description": "Films et séries en route, demandes à valider"
+      },
+      "music": {
+        "label": "Musique",
+        "description": "Morceaux en attente et en cours"
+      },
+      "deploys": {
+        "label": "Déploiements",
+        "description": "La dernière mise en ligne de chaque projet"
+      },
+      "server": {
+        "label": "Serveur",
+        "description": "Processeur, mémoire, disques et machines"
+      }
+    },
+    "loading": "Lecture de l'état…",
+    "empty": "Rien à afficher.",
+    "failed": "Impossible de lire l'état du serveur.",
+    "unavailable": "L'état du serveur n'est pas disponible sur cet écran.",
+    "unknownPanel": "Ce widget demande une version plus récente de Devotion.",
+    "status": {
+      "up": "En ligne",
+      "slow": "Lent",
+      "down": "En panne"
+    },
+    "ms": "{{value}} ms",
+    "services": {
+      "allUp": "Tout est en ligne",
+      "down_one": "{{count, number}} service en panne",
+      "down_many": "{{count, number}} services en panne",
+      "down_other": "{{count, number}} services en panne"
+    },
+    "minecraft": {
+      "players_one": "joueur sur {{max, number}}",
+      "players_many": "joueurs sur {{max, number}}",
+      "players_other": "joueurs sur {{max, number}}",
+      "more_one": "et {{count, number}} autre",
+      "more_many": "et {{count, number}} autres",
+      "more_other": "et {{count, number}} autres",
+      "offline": "Aucun serveur lancé.",
+      "open": "Ouvrir le panel"
+    },
+    "jellyfin": {
+      "offline": "Jellyfin ne répond pas.",
+      "nobody": "Personne ne regarde.",
+      "playing_one": "{{count, number}} lecture en cours",
+      "playing_many": "{{count, number}} lectures en cours",
+      "playing_other": "{{count, number}} lectures en cours",
+      "paused": "En pause",
+      "progress": "Avancement de {{title}}",
+      "mode": {
+        "direct": "Lecture directe",
+        "light": "Conversion légère",
+        "video": "Conversion de l'image"
+      },
+      "open": "Ouvrir Jellyfin"
+    },
+    "netbird": {
+      "people_one": "personne connectée",
+      "people_many": "personnes connectées",
+      "people_other": "personnes connectées",
+      "devices_one": "{{count, number}} appareil",
+      "devices_many": "{{count, number}} appareils",
+      "devices_other": "{{count, number}} appareils",
+      "serversUp_one": "{{count, number}} serveur, connecté",
+      "serversUp_many": "{{count, number}} serveurs, tous connectés",
+      "serversUp_other": "{{count, number}} serveurs, tous connectés",
+      "serversDown_one": "Serveur absent : {{names}}",
+      "serversDown_many": "{{count, number}} serveurs absents : {{names}}",
+      "serversDown_other": "{{count, number}} serveurs absents : {{names}}",
+      "offline": "NetBird ne répond pas.",
+      "open": "Ouvrir NetBird"
+    },
+    "downloads": {
+      "total_one": "{{count, number}} téléchargement",
+      "total_many": "{{count, number}} téléchargements",
+      "total_other": "{{count, number}} téléchargements",
+      "stuck_one": "{{count, number}} bloqué",
+      "stuck_many": "{{count, number}} bloqués",
+      "stuck_other": "{{count, number}} bloqués",
+      "requests_one": "{{count, number}} demande à valider dans Seerr",
+      "requests_many": "{{count, number}} demandes à valider dans Seerr",
+      "requests_other": "{{count, number}} demandes à valider dans Seerr",
+      "silent_one": "{{names}} ne répond pas.",
+      "silent_many": "{{names}} ne répondent pas.",
+      "silent_other": "{{names}} ne répondent pas.",
+      "none": "Aucun téléchargement en cours.",
+      "progress": "Avancement de {{title}}",
+      "state": {
+        "stuck": "Bloqué",
+        "downloading": "En cours",
+        "importing": "Rangement",
+        "waiting": "En attente"
+      }
+    },
+    "music": {
+      "waiting_one": "morceau en attente",
+      "waiting_many": "morceaux en attente",
+      "waiting_other": "morceaux en attente",
+      "current": "En cours",
+      "direct": "Sortie directe",
+      "ready": "Prête",
+      "resting": "Repos, {{time}}",
+      "offline": "Musique ne répond pas.",
+      "open": "Ouvrir Musique"
+    },
+    "deploys": {
+      "state": {
+        "ok": "À jour",
+        "failed": "Échec",
+        "deferred": "Reporté",
+        "drift": "Écart avec GitHub",
+        "unknown": "Inconnu"
+      }
+    },
+    "server": {
+      "uptime": "Allumé depuis {{time}}",
+      "cpu": "Processeur",
+      "memory": "Mémoire",
+      "of": "{{used}} sur {{total}}",
+      "disk": {
+        "media": "Stockage média",
+        "system": "Disque système"
+      },
+      "diskErrors": "Erreurs détectées sur le disque",
+      "ioWait": "Attente disque",
+      "ioWaitHigh": "Élevée : le serveur peut ralentir",
+      "cores_one": "{{count, number}} cœur",
+      "cores_many": "{{count, number}} cœurs",
+      "cores_other": "{{count, number}} cœurs",
+      "guests_one": "{{count, number}} machine allumée",
+      "guests_many": "{{count, number}} machines, toutes allumées",
+      "guests_other": "{{count, number}} machines, toutes allumées",
+      "stopped_one": "Machine arrêtée : {{names}}",
+      "stopped_many": "{{count, number}} machines arrêtées : {{names}}",
+      "stopped_other": "{{count, number}} machines arrêtées : {{names}}"
+    }
   }
 }

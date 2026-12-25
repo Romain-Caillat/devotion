@@ -9,8 +9,10 @@ import { addWidget, ApiError, removeWidget } from '@/lib/api'
 import { type Block, type WidgetLayoutEntry } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { apiErrorMessage } from '@/lib/errorMessages'
+import { parseLivePanel } from '@/lib/live'
 import { CalendarWidgetBody } from './CalendarWidgetBody'
 import { ListWidgetBody } from './ListWidgetBody'
+import { LiveWidgetBody } from './LiveWidgetBody'
 import { MetricsWidgetBody } from './MetricsWidgetBody'
 import { QuestionWidgetBody } from './QuestionWidgetBody'
 import { TextWidgetBody } from './TextWidgetBody'
@@ -122,9 +124,10 @@ export function WidgetFrame({
     data: { kind: 'resize' as const, widgetId: entry.id },
   })
 
-  // Text and question widgets have no data source.
-  const isTextKind = entry.type === 'text' || entry.type === 'question'
-  const kindLabel = t(`widgetType.${entry.type}.label`)
+  // Text, question and live widgets have no data source.
+  const isTextKind = entry.type === 'text' || entry.type === 'question' || entry.type === 'live'
+  const livePanel = entry.type === 'live' ? parseLivePanel(entry.config) : null
+  const kindLabel = livePanel ? t(`live.panel.${livePanel}.label`) : t(`widgetType.${entry.type}.label`)
   const sourceLabel = isTextKind
     ? null
     : dataSource
@@ -326,8 +329,9 @@ export function WidgetFrame({
             </header>
           }
         >
-          {/* A pinned question has nothing to configure: pin another. */}
-          {entry.type !== 'question' && (
+          {/* Nothing to configure on a pinned question or a live panel:
+           *  add another. */}
+          {entry.type !== 'question' && entry.type !== 'live' && (
             <ItemMenuItem
               onClick={() => {
                 configureChosen.current = true
@@ -374,6 +378,8 @@ export function WidgetFrame({
             />
           ) : entry.type === 'question' ? (
             <QuestionWidgetBody entry={entry} unavailable={wallMode || readOnly} />
+          ) : entry.type === 'live' ? (
+            <LiveWidgetBody entry={entry} unavailable={wallMode || readOnly} />
           ) : (
             <TextWidgetBody entry={entry} />
           )}
