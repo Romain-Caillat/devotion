@@ -27,7 +27,7 @@ export const WAITING_POLL_MS = 30_000
 export const MAX_TASK_FILES = 5
 export const MAX_REQUEST_CHARS = 4000
 
-export type LinkKind = 'entry' | 'page' | 'database'
+export type LinkKind = 'entry' | 'page' | 'database' | 'dashboard'
 
 /** A block a step read, created or changed. */
 export interface TaskLink {

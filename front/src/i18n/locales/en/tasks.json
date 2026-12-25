@@ -77,6 +77,8 @@
     "add_images": "Images added",
     "add_files": "Files added",
     "deposit": "Reflection deposited",
+    "create_dashboard": "Dashboard created",
+    "update_dashboard": "Dashboard changed",
     "other": "{{tool}}"
   },
   "stepStatus": {
@@ -98,6 +100,9 @@
     "newColumn": "New column {{column}}",
     "newFile": "New file: {{file}}",
     "newFileUnder": "New file under “{{heading}}”: {{file}}",
+    "widget": "Widget",
+    "newWidget": "New widget: {{widget}}",
+    "removedWidget": "Widget removed: {{widget}}",
     "empty": "empty",
     "title_column": "Title",
     "approve": "Approve",

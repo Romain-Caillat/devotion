@@ -2997,6 +2997,8 @@ export interface ActivityChange {
     | 'created_view'
     | 'set_cover'
     | 'added_file'
+    | 'created_dashboard'
+    | 'modified_dashboard'
   block: ActivityBlock
   before: Record<string, unknown> | null
   after: Record<string, unknown> | null

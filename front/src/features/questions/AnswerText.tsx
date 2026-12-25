@@ -1,8 +1,8 @@
-import { Database, FileText, Rows3 } from 'lucide-react'
+import { Database, FileText, LayoutDashboard, Rows3 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { answerParts, type Citation } from '@/lib/questions'
 
-const ICONS = { entry: Rows3, page: FileText, database: Database } as const
+const ICONS = { entry: Rows3, page: FileText, database: Database, dashboard: LayoutDashboard } as const
 
 /** One cited block, as a link that opens it. */
 export function CitationLink({ citation, onOpen }: { citation: Citation; onOpen: (c: Citation) => void }) {

@@ -43,6 +43,7 @@ use crate::services::protected_value;
 use crate::services::semantic_index_service::{self, SemanticQuery};
 use crate::services::{
     block_service, collection_service, linked_view_service, view_service, visibility_service,
+    widget_service,
 };
 
 /// Most matches one search returns to the model.
@@ -144,7 +145,7 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "read_block".into(),
-            description: "Read one page, database entry or database by id: its title, its values and its text.".into(),
+            description: "Read one page, database entry, database or dashboard by id: its title, its values and its text, or the widgets of a dashboard (never the live data they show).".into(),
             parameters: json!({
                 "type": "object",
                 "properties": { "id": { "type": "string" } },
@@ -503,7 +504,7 @@ impl<'a> Tools<'a> {
         if text.is_empty() {
             return Ok(invalid("text is required"));
         }
-        let rows = block_service::search_pages(self.pool, &text).await?;
+        let rows = block_service::search_titles(self.pool, &text, &["page", "dashboard"]).await?;
         let mut hits = Vec::new();
         for row in rows {
             if hits.len() >= MAX_TITLE_HITS {
@@ -525,7 +526,11 @@ impl<'a> Tools<'a> {
         for row in &hits {
             let title = title_of(row);
             let database = row.parent_id.filter(|p| collections.contains(p));
-            let kind = if database.is_some() { "entry" } else { "page" };
+            let kind = match row.block_type {
+                BlockType::Dashboard => "dashboard",
+                _ if database.is_some() => "entry",
+                _ => "page",
+            };
             self.remember(row.id, &title, kind, database);
             let mut r = json!({ "id": row.id, "title": title, "kind": kind });
             if let Some(d) = database {
@@ -677,6 +682,16 @@ impl<'a> Tools<'a> {
                         ))
                     }
                 }
+            }
+            BlockType::Dashboard => {
+                let title = title_of(&row);
+                self.remember(id, &title, "dashboard", None);
+                let layout = widget_service::read_layout(&row);
+                let widgets =
+                    widget_service::describe_widgets(self.pool, self.viewer, &layout).await?;
+                Ok(finish(
+                    json!({ "kind": "dashboard", "id": id, "title": title, "widgets": widgets }),
+                ))
             }
             _ => Ok(error("unsupported_kind")),
         }

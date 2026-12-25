@@ -102,7 +102,7 @@ impl Status {
 pub struct Link {
     pub id: Uuid,
     pub title: String,
-    /// `entry`, `page` or `database`.
+    /// `entry`, `page`, `database` or `dashboard`.
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub database_id: Option<Uuid>,

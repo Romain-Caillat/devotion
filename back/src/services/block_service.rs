@@ -183,6 +183,40 @@ pub async fn create_dashboard(
     Ok(block)
 }
 
+/// dashboards/dashboards-from-agents — a dashboard made whole (title and
+/// widgets, already checked) under an id its caller derives, so a replay
+/// answers with the one made before.
+pub async fn create_dashboard_as(
+    pool: &PgPool,
+    id: Uuid,
+    state: serde_json::Value,
+    created_by: Uuid,
+    permission_graph: &PermissionGraph,
+) -> Result<BlockRow, AppError> {
+    let ident = blocks::NewBlockIdentity {
+        id: Some(id),
+        created_by: Some(created_by),
+    };
+    let mut tx = pool.begin().await?;
+    let inserted = blocks::create_block_as_in_tx(&mut tx, ident, "dashboard", None, state).await?;
+    tx.commit().await?;
+    let block = match inserted {
+        Some(block) => block,
+        None => match blocks::block_by_id_any_state(pool, id).await? {
+            Some(b)
+                if b.alive
+                    && b.block_type == BlockType::Dashboard
+                    && b.created_by == Some(created_by) =>
+            {
+                b
+            }
+            _ => return Err(replay_refused()),
+        },
+    };
+    set_owner(pool, permission_graph, &block, created_by).await;
+    Ok(block)
+}
+
 /// Fetch any alive block by ID, regardless of its type.
 ///
 /// Used by the generic `GET /api/blocks/{id}` REST handler so the same
@@ -869,6 +903,15 @@ pub async fn permanent_delete_block(
 pub const SEARCH_RESULT_LIMIT: usize = 50;
 
 pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, AppError> {
+    search_titles(pool, query, &["page"]).await
+}
+
+/// `search_pages` over the given block types.
+pub async fn search_titles(
+    pool: &PgPool,
+    query: &str,
+    types: &[&str],
+) -> Result<Vec<BlockRow>, AppError> {
     let trimmed = query.trim();
     if trimmed.is_empty() {
         return Ok(Vec::new());
@@ -880,7 +923,7 @@ pub async fn search_pages(pool: &PgPool, query: &str) -> Result<Vec<BlockRow>, A
         )
         .with("max", 256));
     }
-    blocks::search_pages(pool, trimmed).await
+    blocks::search_titles(pool, trimmed, types).await
 }
 
 pub async fn duplicate_page(

@@ -105,7 +105,9 @@
       "added_columns": "Added columns to",
       "created_view": "Added the view",
       "set_cover": "Set an image on",
-      "added_file": "Added a file to"
+      "added_file": "Added a file to",
+      "created_dashboard": "Created the dashboard",
+      "modified_dashboard": "Changed the dashboard"
     },
     "untitled": "Untitled",
     "gone": "(deleted)",

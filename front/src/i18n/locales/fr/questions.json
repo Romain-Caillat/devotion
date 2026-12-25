@@ -30,6 +30,7 @@
     "entry": "Fiche",
     "page": "Page",
     "database": "Base",
+    "dashboard": "Tableau de bord",
     "open": "Ouvrir {{title}}",
     "untitled": "Sans titre"
   },

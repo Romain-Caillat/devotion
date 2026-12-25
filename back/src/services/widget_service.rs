@@ -40,7 +40,10 @@
 use crate::db::blocks::{self, BlockRow};
 use crate::error::AppError;
 use crate::services::block_service::validate_geometry_fields;
-use crate::services::collection_service;
+use crate::services::compute_service::Viewer;
+use crate::services::llm::redact;
+use crate::services::permission_service::{self, Relation};
+use crate::services::{collection_service, linked_view_service};
 use devotion_shared::models::block::BlockType;
 use devotion_shared::models::property::PropertyType;
 use devotion_shared::models::widget::{WidgetLayoutEntry, WidgetType, default_config_for};
@@ -692,6 +695,237 @@ pub async fn patch_layout(
     Ok(updated)
 }
 
+/// dashboards/dashboards-from-agents — where a widget goes; what is left
+/// out keeps its value, or for a new widget takes its kind's size and the
+/// first free spot.
+#[derive(Debug, Clone, Copy, Default, serde::Deserialize)]
+pub struct Place {
+    pub x: Option<u8>,
+    pub y: Option<u8>,
+    pub w: Option<u8>,
+    pub h: Option<u8>,
+}
+
+#[derive(Debug, Clone)]
+pub struct WidgetAdd {
+    pub id: Uuid,
+    pub widget_type: WidgetType,
+    pub data_source_id: Option<Uuid>,
+    pub config: Option<serde_json::Value>,
+    pub place: Place,
+}
+
+#[derive(Debug, Clone)]
+pub struct WidgetChange {
+    pub id: Uuid,
+    pub data_source_id: Option<Uuid>,
+    pub config: Option<serde_json::Value>,
+    pub place: Place,
+}
+
+/// Several widget changes made as one.
+#[derive(Debug, Clone, Default)]
+pub struct LayoutEdit {
+    pub remove: Vec<Uuid>,
+    pub change: Vec<WidgetChange>,
+    pub add: Vec<WidgetAdd>,
+}
+
+fn overlap(a: &WidgetLayoutEntry, b: &WidgetLayoutEntry) -> bool {
+    a.x < b.x + b.w * 3 && b.x < a.x + a.w * 3 && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+/// Put `entry` in the first free spot, top to bottom then left to right.
+/// `false` when the 12 × 12 grid has none.
+fn place_first_free(entry: &mut WidgetLayoutEntry, others: &[&WidgetLayoutEntry]) -> bool {
+    for y in 0..=12u8.saturating_sub(entry.h) {
+        for x in 0..=12u8.saturating_sub(entry.w * 3) {
+            (entry.x, entry.y) = (x, y);
+            if !others.iter().any(|o| overlap(entry, o)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// `layout` once `edit` is made: every widget touched is checked, nothing
+/// is written. A widget nobody touches passes as it is (it may predate
+/// today's rules, as in `patch_layout`).
+pub async fn plan_layout(
+    pool: &PgPool,
+    mut layout: Vec<WidgetLayoutEntry>,
+    edit: LayoutEdit,
+) -> Result<Vec<WidgetLayoutEntry>, AppError> {
+    let missing = |id: Uuid| AppError::ValidationError(format!("Widget {id} not found"));
+    for id in edit.remove {
+        let before = layout.len();
+        layout.retain(|e| e.id != id);
+        if layout.len() == before {
+            return Err(missing(id));
+        }
+    }
+    let mut placed: Vec<Uuid> = Vec::new();
+    let mut to_place: Vec<Uuid> = Vec::new();
+    for c in edit.change {
+        let i = layout
+            .iter()
+            .position(|e| e.id == c.id)
+            .ok_or_else(|| missing(c.id))?;
+        let e = &mut layout[i];
+        if c.data_source_id.is_some() || c.config.is_some() {
+            e.data_source_id = c.data_source_id.or(e.data_source_id);
+            e.config = c.config.unwrap_or_else(|| e.config.clone());
+            validate_new_widget(pool, e.widget_type, e.data_source_id, &e.config).await?;
+        }
+        let next = (
+            c.place.x.unwrap_or(e.x),
+            c.place.y.unwrap_or(e.y),
+            c.place.w.unwrap_or(e.w),
+            c.place.h.unwrap_or(e.h),
+        );
+        if next != (e.x, e.y, e.w, e.h) {
+            validate_geometry_fields(next.0, next.1, next.2, next.3, i)?;
+            (e.x, e.y, e.w, e.h) = next;
+            placed.push(e.id);
+        }
+    }
+    for a in edit.add {
+        let mut e = WidgetLayoutEntry::default_for(a.widget_type, a.data_source_id);
+        e.id = a.id;
+        if let Some(config) = a.config {
+            e.config = config;
+        }
+        validate_new_widget(pool, e.widget_type, e.data_source_id, &e.config).await?;
+        e.w = a.place.w.unwrap_or(e.w);
+        e.h = a.place.h.unwrap_or(e.h);
+        match (a.place.x, a.place.y) {
+            (Some(x), Some(y)) => {
+                (e.x, e.y) = (x, y);
+                placed.push(e.id);
+            }
+            (None, None) => to_place.push(e.id),
+            _ => {
+                return Err(AppError::ValidationError(
+                    "give both x and y, or neither".into(),
+                ));
+            }
+        }
+        validate_geometry_fields(e.x, e.y, e.w, e.h, layout.len())?;
+        layout.push(e);
+    }
+    for id in &to_place {
+        let i = layout
+            .iter()
+            .position(|e| e.id == *id)
+            .ok_or_else(|| missing(*id))?;
+        let mut e = layout[i].clone();
+        let others: Vec<&WidgetLayoutEntry> = layout
+            .iter()
+            .filter(|o| !to_place.contains(&o.id))
+            .collect();
+        // Those already given a spot in this loop count too.
+        let earlier: Vec<&WidgetLayoutEntry> = layout[..i]
+            .iter()
+            .filter(|o| to_place.contains(&o.id))
+            .collect();
+        if !place_first_free(&mut e, &[others, earlier].concat()) {
+            return Err(AppError::ValidationError(format!(
+                "no free spot for a widget of w={} h={}: the grid has 12 columns (w counts 3 each) and 12 rows",
+                e.w, e.h
+            )));
+        }
+        layout[i] = e;
+    }
+    for id in &placed {
+        let Some(e) = layout.iter().find(|e| e.id == *id) else {
+            continue;
+        };
+        if let Some(o) = layout.iter().find(|o| o.id != e.id && overlap(e, o)) {
+            return Err(AppError::ValidationError(format!(
+                "the widget at x={} y={} w={} h={} overlaps the one at x={} y={} w={} h={}",
+                e.x, e.y, e.w, e.h, o.x, o.y, o.w, o.h
+            )));
+        }
+    }
+    Ok(layout)
+}
+
+/// The widgets as an agent reads them. One whose database `viewer` cannot
+/// read says so and nothing else: its settings name that database's
+/// columns.
+pub async fn describe_widgets(
+    pool: &PgPool,
+    viewer: &Viewer,
+    layout: &[WidgetLayoutEntry],
+) -> Result<Vec<serde_json::Value>, AppError> {
+    let mut out = Vec::with_capacity(layout.len());
+    for e in layout {
+        // `widget`, not `id`: the read journal lists every `id` as a block.
+        let mut w = serde_json::json!({
+            "widget": e.id, "type": e.widget_type, "x": e.x, "y": e.y, "w": e.w, "h": e.h,
+        });
+        match e.data_source_id {
+            Some(source) if !can_show(viewer, pool, source).await => {
+                w["notShared"] = serde_json::json!(true);
+            }
+            Some(source) => {
+                let title = match blocks::get_block(pool, source).await {
+                    Ok(row) => redact::prompt_value(&row.properties["title"]),
+                    Err(AppError::NotFound(_)) => None,
+                    Err(e) => return Err(e),
+                };
+                w["databaseId"] = serde_json::json!(source);
+                w["database"] = serde_json::json!(title);
+                w["config"] = e.config.clone();
+            }
+            None => w["config"] = e.config.clone(),
+        }
+        out.push(w);
+    }
+    Ok(out)
+}
+
+/// Whether `viewer` may put `source` on a dashboard: a widget displays
+/// its database (the linked-view gate first, as in the REST route).
+pub async fn can_show(viewer: &Viewer, pool: &PgPool, source: Uuid) -> bool {
+    linked_view_service::ensure_readable_id(pool, &viewer.graph, &viewer.caller, source)
+        .await
+        .is_ok()
+        && permission_service::ensure_role(&viewer.graph, &viewer.caller, source, Relation::Viewer)
+            .await
+            .is_ok()
+}
+
+/// What an agent's change to a dashboard replaces and undo puts back.
+pub fn dashboard_state(title: &str, layout: &[WidgetLayoutEntry]) -> serde_json::Value {
+    serde_json::json!({ "title": title, "layout": layout })
+}
+
+/// `dashboard_state` of a dashboard as it is now.
+pub fn current_state(block: &BlockRow) -> serde_json::Value {
+    let title = block.properties.get("title").and_then(|t| t.as_str());
+    dashboard_state(title.unwrap_or_default(), &read_layout(block))
+}
+
+/// Write `next` (a `dashboard_state`) if the dashboard is still in the
+/// state `expected`; `None`, and nothing written, when it changed since.
+pub async fn replace_state(
+    pool: &PgPool,
+    dashboard_id: Uuid,
+    expected: &serde_json::Value,
+    next: &serde_json::Value,
+) -> Result<Option<BlockRow>, AppError> {
+    let mut tx = pool.begin().await?;
+    let block = blocks::lock_block_in_tx(&mut tx, dashboard_id, BlockType::Dashboard).await?;
+    if current_state(&block) != *expected {
+        return Ok(None);
+    }
+    let row = merge_in_tx(&mut tx, dashboard_id, next).await?;
+    tx.commit().await?;
+    Ok(Some(row))
+}
+
 /// Read the dashboard's `properties.layout` as a typed Vec. Defaults to
 /// an empty Vec when the key is missing (defensive — Story 3.1 seeds
 /// every dashboard with `layout: []` so this is unreachable in
@@ -705,7 +939,7 @@ pub async fn patch_layout(
 /// dashboard as empty so the user can re-add widgets through the UI.
 /// The next successful add/patch will overwrite the corrupted value
 /// via `write_layout_in_tx`'s strip+merge.
-fn read_layout(block: &BlockRow) -> Vec<WidgetLayoutEntry> {
+pub fn read_layout(block: &BlockRow) -> Vec<WidgetLayoutEntry> {
     let Some(layout_json) = block.properties.get("layout") else {
         return Vec::new();
     };
@@ -739,7 +973,15 @@ async fn write_layout_in_tx(
     dashboard_id: Uuid,
     layout: &[WidgetLayoutEntry],
 ) -> Result<BlockRow, AppError> {
-    let partial = serde_json::json!({ "layout": layout });
+    merge_in_tx(tx, dashboard_id, &serde_json::json!({ "layout": layout })).await
+}
+
+/// `write_layout_in_tx` for any partial that carries `layout`.
+async fn merge_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    dashboard_id: Uuid,
+    partial: &serde_json::Value,
+) -> Result<BlockRow, AppError> {
     let row = sqlx::query_as::<_, BlockRow>(
         r#"
         UPDATE blocks
