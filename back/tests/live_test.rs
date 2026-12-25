@@ -134,15 +134,11 @@ async fn a_live_widget_names_a_known_panel_and_no_database() {
     let uri = format!("/api/blocks/{}/widgets", dashboard.as_str().unwrap());
 
     let live = |config: Value, source: Value| json!({ "type": "live", "dataSourceId": source, "config": config });
-    let (status, body) = send(
-        uri.clone(),
-        live(json!({ "panel": "jellyfin" }), Value::Null),
-    )
-    .await;
+    let (status, body) = send(uri.clone(), live(json!({ "panel": "server" }), Value::Null)).await;
     assert!(status.is_success(), "{body}");
     assert_eq!(
         body["data"]["properties"]["layout"][0]["config"]["panel"],
-        "jellyfin"
+        "server"
     );
 
     for config in [

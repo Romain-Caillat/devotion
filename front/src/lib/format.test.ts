@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { i18n } from '@/i18n'
-import { formatCurrency, formatDate, formatNumber, formatRelativeTime } from './format'
+import { formatCurrency, formatDate, formatDuration, formatNumber, formatRelativeTime } from './format'
 
 // platform/translate-the-interface — formats follow the language on
 // screen, not the browser. Intl inserts narrow no-break spaces in
@@ -37,5 +37,10 @@ describe('lib/format', () => {
     await i18n.changeLanguage('fr')
     expect(formatRelativeTime(new Date(2026, 8, 27, 11, 55), now)).toBe('il y a 5 minutes')
     expect(formatRelativeTime(new Date(2026, 8, 29, 12, 0), now)).toBe('après-demain')
+  })
+
+  it('writes a length of time in its largest unit', async () => {
+    await i18n.changeLanguage('fr')
+    expect([5, 1080, 7200, 3_859_846].map((n) => plain(formatDuration(n)))).toEqual(['1 min', '18 min', '2 h', '44 j'])
   })
 })

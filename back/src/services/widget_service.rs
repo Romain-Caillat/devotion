@@ -445,7 +445,16 @@ pub(crate) fn check_question_config(
 
 /// The panels a live widget can show; the screen has one body for each
 /// (`LIVE_PANELS` in `front/src/lib/live.ts`).
-const LIVE_PANELS: [&str; 3] = ["services", "minecraft", "jellyfin"];
+const LIVE_PANELS: [&str; 8] = [
+    "services",
+    "minecraft",
+    "jellyfin",
+    "netbird",
+    "downloads",
+    "music",
+    "deploys",
+    "server",
+];
 
 fn live_config_error() -> AppError {
     AppError::refused(

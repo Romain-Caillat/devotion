@@ -195,6 +195,26 @@
       "jellyfin": {
         "label": "Jellyfin",
         "description": "Qui regarde quoi, en ce moment"
+      },
+      "netbird": {
+        "label": "NetBird",
+        "description": "Qui est connecté au VPN"
+      },
+      "downloads": {
+        "label": "Téléchargements",
+        "description": "Films et séries en route, demandes à valider"
+      },
+      "music": {
+        "label": "Musique",
+        "description": "Morceaux en attente et en cours"
+      },
+      "deploys": {
+        "label": "Déploiements",
+        "description": "La dernière mise en ligne de chaque projet"
+      },
+      "server": {
+        "label": "Serveur",
+        "description": "Processeur, mémoire, disques et machines"
       }
     },
     "loading": "Lecture de l'état…",
@@ -238,6 +258,86 @@
         "video": "Conversion de l'image"
       },
       "open": "Ouvrir Jellyfin"
+    },
+    "netbird": {
+      "people_one": "personne connectée",
+      "people_many": "personnes connectées",
+      "people_other": "personnes connectées",
+      "devices_one": "{{count, number}} appareil",
+      "devices_many": "{{count, number}} appareils",
+      "devices_other": "{{count, number}} appareils",
+      "serversUp_one": "{{count, number}} serveur, connecté",
+      "serversUp_many": "{{count, number}} serveurs, tous connectés",
+      "serversUp_other": "{{count, number}} serveurs, tous connectés",
+      "serversDown_one": "Serveur absent : {{names}}",
+      "serversDown_many": "{{count, number}} serveurs absents : {{names}}",
+      "serversDown_other": "{{count, number}} serveurs absents : {{names}}",
+      "offline": "NetBird ne répond pas.",
+      "open": "Ouvrir NetBird"
+    },
+    "downloads": {
+      "total_one": "{{count, number}} téléchargement",
+      "total_many": "{{count, number}} téléchargements",
+      "total_other": "{{count, number}} téléchargements",
+      "stuck_one": "{{count, number}} bloqué",
+      "stuck_many": "{{count, number}} bloqués",
+      "stuck_other": "{{count, number}} bloqués",
+      "requests_one": "{{count, number}} demande à valider dans Seerr",
+      "requests_many": "{{count, number}} demandes à valider dans Seerr",
+      "requests_other": "{{count, number}} demandes à valider dans Seerr",
+      "silent_one": "{{names}} ne répond pas.",
+      "silent_many": "{{names}} ne répondent pas.",
+      "silent_other": "{{names}} ne répondent pas.",
+      "none": "Aucun téléchargement en cours.",
+      "progress": "Avancement de {{title}}",
+      "state": {
+        "stuck": "Bloqué",
+        "downloading": "En cours",
+        "importing": "Rangement",
+        "waiting": "En attente"
+      }
+    },
+    "music": {
+      "waiting_one": "morceau en attente",
+      "waiting_many": "morceaux en attente",
+      "waiting_other": "morceaux en attente",
+      "current": "En cours",
+      "direct": "Sortie directe",
+      "ready": "Prête",
+      "resting": "Repos, {{time}}",
+      "offline": "Musique ne répond pas.",
+      "open": "Ouvrir Musique"
+    },
+    "deploys": {
+      "state": {
+        "ok": "À jour",
+        "failed": "Échec",
+        "deferred": "Reporté",
+        "drift": "Écart avec GitHub",
+        "unknown": "Inconnu"
+      }
+    },
+    "server": {
+      "uptime": "Allumé depuis {{time}}",
+      "cpu": "Processeur",
+      "memory": "Mémoire",
+      "of": "{{used}} sur {{total}}",
+      "disk": {
+        "media": "Stockage média",
+        "system": "Disque système"
+      },
+      "diskErrors": "Erreurs détectées sur le disque",
+      "ioWait": "Attente disque",
+      "ioWaitHigh": "Élevée : le serveur peut ralentir",
+      "cores_one": "{{count, number}} cœur",
+      "cores_many": "{{count, number}} cœurs",
+      "cores_other": "{{count, number}} cœurs",
+      "guests_one": "{{count, number}} machine allumée",
+      "guests_many": "{{count, number}} machines, toutes allumées",
+      "guests_other": "{{count, number}} machines, toutes allumées",
+      "stopped_one": "Machine arrêtée : {{names}}",
+      "stopped_many": "{{count, number}} machines arrêtées : {{names}}",
+      "stopped_other": "{{count, number}} machines arrêtées : {{names}}"
     }
   }
 }

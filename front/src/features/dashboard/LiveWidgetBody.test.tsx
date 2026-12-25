@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
-import { parseLive } from '@/lib/live'
+import { LIVE_PANELS, parseLive } from '@/lib/live'
 import type { WidgetLayoutEntry } from '@/lib/types'
 import { LiveWidgetBody } from './LiveWidgetBody'
 
@@ -40,6 +40,56 @@ const answer = {
       ],
     },
     minecraft: { online: true, title: 'Create', address: 'mc.test', playersOnline: 3, playersMax: 20, players: ['Noa'] },
+    netbird: {
+      online: true,
+      url: 'https://netbird.test',
+      people: [
+        { name: 'Alex', devices: ['pc', 'phone'] },
+        { name: 'Sam', devices: ['laptop'] },
+      ],
+      servers: 9,
+      serversDown: ['radarr'],
+    },
+    downloads: {
+      apps: [
+        { name: 'Radarr', url: 'https://radarr.test', online: true },
+        { name: 'Sonarr', url: 'https://sonarr.test', online: false },
+      ],
+      requests: 2,
+      total: 2,
+      stuck: 1,
+      items: [
+        { title: 'Metropolis', detail: null, state: 'stuck', percent: 8, left: null },
+        { title: 'Les Vampires', detail: 'S1E3', state: 'downloading', percent: 47, left: 1080 },
+      ],
+    },
+    music: {
+      online: true,
+      waiting: 17,
+      current: [{ title: 'Gymnopédie', artist: 'Satie' }],
+      exits: [
+        { name: 'direct', rest: 0 },
+        { name: 'vpn2', rest: 720 },
+      ],
+    },
+    deploys: {
+      deploys: [
+        { name: 'devotion', state: 'failed', commit: 'e437d24', subject: 'A change', url: 'https://github.test/c', at: 1 },
+        { name: 'homeserver', state: 'drift' },
+      ],
+    },
+    server: {
+      uptime: 3_859_846,
+      cpu: 38,
+      cores: 16,
+      memory: { used: 1, total: 2 },
+      ioWait: 28,
+      disks: [{ name: 'media', used: 3, total: 4, healthy: false }],
+      guests: [
+        { name: 'media', running: true },
+        { name: 'party', running: false },
+      ],
+    },
   },
 }
 
@@ -74,6 +124,51 @@ describe('LiveWidgetBody', () => {
     expect(screen.getAllByRole('progressbar')).toHaveLength(1)
     expect(screen.getByText('Sam · Phone')).toBeInTheDocument()
     expect(screen.getByText(/converting the picture/i)).toBeInTheDocument()
+  })
+
+  it('shows people on the VPN and the servers that left it', async () => {
+    ask.mockResolvedValue(answer)
+    render(<LiveWidgetBody entry={widget('netbird')} />)
+    expect(await screen.findByText('people connected')).toBeInTheDocument()
+    expect(screen.getByText('2 devices')).toBeInTheDocument()
+    expect(screen.getByText('laptop')).toBeInTheDocument()
+    expect(screen.getByText('Server missing: radarr')).toBeInTheDocument()
+  })
+
+  it('shows downloads, the stuck ones, and an app that is silent', async () => {
+    ask.mockResolvedValue(answer)
+    render(<LiveWidgetBody entry={widget('downloads')} />)
+    expect(await screen.findByText('Sonarr is not answering.')).toBeInTheDocument()
+    expect(screen.getByText('Stuck')).toBeInTheDocument()
+    expect(screen.getByText('Les Vampires · S1E3')).toBeInTheDocument()
+    expect(screen.getByText('18 mins')).toBeInTheDocument()
+    expect(screen.getByText('2 requests to approve in Seerr')).toBeInTheDocument()
+  })
+
+  it('shows the music queue and its ways out', async () => {
+    ask.mockResolvedValue(answer)
+    render(<LiveWidgetBody entry={widget('music')} />)
+    expect(await screen.findByText('17')).toBeInTheDocument()
+    expect(screen.getByText('Gymnopédie · Satie')).toBeInTheDocument()
+    expect(screen.getByText('Resting, 12 mins')).toBeInTheDocument()
+  })
+
+  it('shows the last deployment of each project', async () => {
+    ask.mockResolvedValue(answer)
+    render(<LiveWidgetBody entry={widget('deploys')} />)
+    expect(await screen.findByText('Failed')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'A change' })).toHaveAttribute('href', 'https://github.test/c')
+    expect(screen.getByText('Differs from GitHub')).toBeInTheDocument()
+  })
+
+  it('shows the load, a damaged disk and a stopped machine', async () => {
+    ask.mockResolvedValue(answer)
+    render(<LiveWidgetBody entry={widget('server')} />)
+    expect(await screen.findByText('Up for 44 days')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Media storage' })).toHaveAttribute('aria-valuenow', '75')
+    expect(screen.getByText('Errors found on the disk')).toBeInTheDocument()
+    expect(screen.getByText(/High/)).toBeInTheDocument()
+    expect(screen.getByText('Machine stopped: party')).toBeInTheDocument()
   })
 
   it('tells a panel the collector does not send from a server that is off', async () => {
@@ -118,7 +213,11 @@ describe('parseLive', () => {
 
   it('survives any shape', () => {
     for (const raw of [null, 'x', {}, { panels: { services: { services: [null, 3] } } }]) {
-      expect(parseLive(raw)).toEqual({ services: [], minecraft: null, jellyfin: null })
+      const { services, ...others } = parseLive(raw)
+      expect(services).toEqual([])
+      expect(Object.values(others).every((panel) => panel === null)).toBe(true)
     }
+    const junk = Object.fromEntries(LIVE_PANELS.map((p) => [p, { items: 3, disks: [null], guests: 'x', deploys: [4] }]))
+    expect(parseLive({ panels: junk })).toMatchObject({ deploys: [], server: { disks: [], guests: [] } })
   })
 })

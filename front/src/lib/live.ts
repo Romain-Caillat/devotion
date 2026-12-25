@@ -8,7 +8,16 @@ import { apiRequest } from './api'
  */
 
 /** Mirrors `LIVE_PANELS` in `widget_service.rs`. */
-export const LIVE_PANELS = ['services', 'minecraft', 'jellyfin'] as const
+export const LIVE_PANELS = [
+  'services',
+  'minecraft',
+  'jellyfin',
+  'netbird',
+  'downloads',
+  'music',
+  'deploys',
+  'server',
+] as const
 export type LivePanel = (typeof LIVE_PANELS)[number]
 
 export interface LiveService {
@@ -49,11 +58,76 @@ export interface LiveJellyfin {
   streams: LiveStream[]
 }
 
+export interface LiveNetbird {
+  online: boolean
+  url: string | null
+  people: { name: string; devices: string[] }[]
+  servers: number
+  serversDown: string[]
+}
+
+const DOWNLOAD_STATES = ['stuck', 'downloading', 'importing', 'waiting'] as const
+
+export interface LiveDownload {
+  title: string
+  detail: string
+  state: (typeof DOWNLOAD_STATES)[number]
+  percent: number
+  /** Seconds; 0 when unknown. */
+  left: number
+}
+
+export interface LiveDownloads {
+  apps: { name: string; url: string | null; online: boolean }[]
+  /** Requests to approve; 0 when the collector does not read them. */
+  requests: number
+  total: number
+  stuck: number
+  items: LiveDownload[]
+}
+
+export interface LiveMusic {
+  online: boolean
+  url: string | null
+  waiting: number
+  current: { title: string; artist: string }[]
+  /** `rest`: seconds before this way out is used again, 0 when ready. */
+  exits: { name: string; rest: number }[]
+}
+
+const DEPLOY_STATES = ['ok', 'failed', 'deferred', 'drift'] as const
+
+export interface LiveDeploy {
+  name: string
+  state: (typeof DEPLOY_STATES)[number] | 'unknown'
+  commit: string
+  subject: string
+  url: string | null
+  /** Milliseconds; 0 when unknown. */
+  at: number
+}
+
+export interface LiveServer {
+  /** Seconds. */
+  uptime: number
+  cpu: number
+  cores: number
+  memory: { used: number; total: number }
+  ioWait: number
+  disks: { name: 'media' | 'system'; used: number; total: number; healthy: boolean }[]
+  guests: { name: string; running: boolean }[]
+}
+
 export interface LiveData {
   services: LiveService[]
   /** null when the collector does not send this panel. */
   minecraft: LiveMinecraft | null
   jellyfin: LiveJellyfin | null
+  netbird: LiveNetbird | null
+  downloads: LiveDownloads | null
+  music: LiveMusic | null
+  deploys: LiveDeploy[] | null
+  server: LiveServer | null
 }
 
 export type LiveState =
@@ -93,10 +167,17 @@ export function parseLive(raw: unknown): LiveData {
         icon: text(s.icon).startsWith('data:image/png;base64,') ? text(s.icon) : null,
       }),
     )
+  const panel = <T>(value: unknown, parse: (raw: Record<string, unknown>) => T): T | null =>
+    value ? parse(record(value)) : null
   return {
     services,
-    minecraft: panels.minecraft ? parseMinecraft(record(panels.minecraft)) : null,
-    jellyfin: panels.jellyfin ? parseJellyfin(record(panels.jellyfin)) : null,
+    minecraft: panel(panels.minecraft, parseMinecraft),
+    jellyfin: panel(panels.jellyfin, parseJellyfin),
+    netbird: panel(panels.netbird, parseNetbird),
+    downloads: panel(panels.downloads, parseDownloads),
+    music: panel(panels.music, parseMusic),
+    deploys: panel(panels.deploys, parseDeploys),
+    server: panel(panels.server, parseServer),
   }
 }
 
@@ -129,6 +210,78 @@ function parseJellyfin(j: Record<string, unknown>): LiveJellyfin {
         position: count(s.position),
         duration: count(s.duration),
       })),
+  }
+}
+
+const records = (value: unknown) => list(value).map(record)
+const named = (value: unknown) => records(value).filter((r) => text(r.name))
+const percent = (value: unknown) => Math.min(100, count(value))
+
+function parseNetbird(n: Record<string, unknown>): LiveNetbird {
+  return {
+    online: n.online === true,
+    url: webUrl(n.url),
+    people: named(n.people).map((p) => ({ name: text(p.name), devices: list(p.devices).map(text).filter(Boolean) })),
+    servers: count(n.servers),
+    serversDown: list(n.serversDown).map(text).filter(Boolean),
+  }
+}
+
+function parseDownloads(d: Record<string, unknown>): LiveDownloads {
+  return {
+    apps: named(d.apps).map((a) => ({ name: text(a.name), url: webUrl(a.url), online: a.online === true })),
+    requests: count(d.requests),
+    total: count(d.total),
+    stuck: count(d.stuck),
+    items: records(d.items)
+      .filter((i) => text(i.title))
+      .map((i) => ({
+        title: text(i.title),
+        detail: text(i.detail),
+        state: DOWNLOAD_STATES.find((s) => s === i.state) ?? 'waiting',
+        percent: percent(i.percent),
+        left: count(i.left),
+      })),
+  }
+}
+
+function parseMusic(m: Record<string, unknown>): LiveMusic {
+  return {
+    online: m.online === true,
+    url: webUrl(m.url),
+    waiting: count(m.waiting),
+    current: records(m.current)
+      .filter((c) => text(c.title))
+      .map((c) => ({ title: text(c.title), artist: text(c.artist) })),
+    exits: named(m.exits).map((e) => ({ name: text(e.name), rest: count(e.rest) })),
+  }
+}
+
+function parseDeploys(d: Record<string, unknown>): LiveDeploy[] {
+  return named(d.deploys).map((p) => ({
+    name: text(p.name),
+    state: DEPLOY_STATES.find((s) => s === p.state) ?? 'unknown',
+    commit: text(p.commit),
+    subject: text(p.subject),
+    url: webUrl(p.url),
+    at: count(p.at),
+  }))
+}
+
+function parseServer(s: Record<string, unknown>): LiveServer {
+  const memory = record(s.memory)
+  return {
+    uptime: count(s.uptime),
+    cpu: percent(s.cpu),
+    cores: count(s.cores),
+    memory: { used: count(memory.used), total: count(memory.total) },
+    ioWait: percent(s.ioWait),
+    disks: records(s.disks).flatMap((d) =>
+      d.name === 'media' || d.name === 'system'
+        ? [{ name: d.name, used: count(d.used), total: count(d.total), healthy: d.healthy === true }]
+        : [],
+    ),
+    guests: named(s.guests).map((g) => ({ name: text(g.name), running: g.running === true })),
   }
 }
 

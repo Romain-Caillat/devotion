@@ -194,6 +194,26 @@
       "jellyfin": {
         "label": "Jellyfin",
         "description": "Who is watching what, right now"
+      },
+      "netbird": {
+        "label": "NetBird",
+        "description": "Who is connected to the VPN"
+      },
+      "downloads": {
+        "label": "Downloads",
+        "description": "Films and series on their way, requests to approve"
+      },
+      "music": {
+        "label": "Music",
+        "description": "Tracks waiting and in progress"
+      },
+      "deploys": {
+        "label": "Deployments",
+        "description": "The latest release of each project"
+      },
+      "server": {
+        "label": "Server",
+        "description": "Processor, memory, disks and machines"
       }
     },
     "loading": "Reading the state…",
@@ -233,6 +253,74 @@
         "video": "Converting the picture"
       },
       "open": "Open Jellyfin"
+    },
+    "netbird": {
+      "people_one": "person connected",
+      "people_other": "people connected",
+      "devices_one": "{{count, number}} device",
+      "devices_other": "{{count, number}} devices",
+      "serversUp_one": "{{count, number}} server, connected",
+      "serversUp_other": "{{count, number}} servers, all connected",
+      "serversDown_one": "Server missing: {{names}}",
+      "serversDown_other": "{{count, number}} servers missing: {{names}}",
+      "offline": "NetBird is not answering.",
+      "open": "Open NetBird"
+    },
+    "downloads": {
+      "total_one": "{{count, number}} download",
+      "total_other": "{{count, number}} downloads",
+      "stuck_one": "{{count, number}} stuck",
+      "stuck_other": "{{count, number}} stuck",
+      "requests_one": "{{count, number}} request to approve in Seerr",
+      "requests_other": "{{count, number}} requests to approve in Seerr",
+      "silent_one": "{{names}} is not answering.",
+      "silent_other": "{{names}} are not answering.",
+      "none": "Nothing is downloading.",
+      "progress": "Progress of {{title}}",
+      "state": {
+        "stuck": "Stuck",
+        "downloading": "Downloading",
+        "importing": "Importing",
+        "waiting": "Waiting"
+      }
+    },
+    "music": {
+      "waiting_one": "track waiting",
+      "waiting_other": "tracks waiting",
+      "current": "In progress",
+      "direct": "Direct connection",
+      "ready": "Ready",
+      "resting": "Resting, {{time}}",
+      "offline": "Music is not answering.",
+      "open": "Open Music"
+    },
+    "deploys": {
+      "state": {
+        "ok": "Up to date",
+        "failed": "Failed",
+        "deferred": "Postponed",
+        "drift": "Differs from GitHub",
+        "unknown": "Unknown"
+      }
+    },
+    "server": {
+      "uptime": "Up for {{time}}",
+      "cpu": "Processor",
+      "memory": "Memory",
+      "of": "{{used}} of {{total}}",
+      "disk": {
+        "media": "Media storage",
+        "system": "System disk"
+      },
+      "diskErrors": "Errors found on the disk",
+      "ioWait": "Waiting for disks",
+      "ioWaitHigh": "High: the server may slow down",
+      "cores_one": "{{count, number}} core",
+      "cores_other": "{{count, number}} cores",
+      "guests_one": "{{count, number}} machine running",
+      "guests_other": "{{count, number}} machines, all running",
+      "stopped_one": "Machine stopped: {{names}}",
+      "stopped_other": "{{count, number}} machines stopped: {{names}}"
     }
   }
 }
