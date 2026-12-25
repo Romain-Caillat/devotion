@@ -100,6 +100,10 @@ services:
       # /etc/devotion/tls: see deploy/compose.netbird.example.yml).
       DEVOTION_TLS: ${DEVOTION_TLS:-internal}
       DEVOTION_TLS_RELOAD_SECONDS: ${DEVOTION_TLS_RELOAD_SECONDS:-300}
+      # Who else may show Devotion in a frame, and the only address the MCP
+      # door (:8480) answers to: see deploy/Caddyfile.
+      DEVOTION_FRAME_ANCESTORS: ${DEVOTION_FRAME_ANCESTORS:-}
+      DEVOTION_MCP_PROXY: ${DEVOTION_MCP_PROXY:-192.168.1.75}
     volumes:
       # Certificates (and the local authority's root, in "internal" mode).
       # Keep this volume: losing it means new certificates to trust.
