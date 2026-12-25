@@ -549,12 +549,26 @@ pub fn spawn_outbox(pool: PgPool, cfg: MailConfig) {
     });
 }
 
+/// Held shared while a mail is claimed and handed over; taken alone, and
+/// for good, by the stop.
+static SENDING: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+
+/// Wait for the mail being sent, at most `wait`, and send no other: cut
+/// in the middle, nobody knows whether it left.
+pub async fn stop_sending(wait: Duration) {
+    match tokio::time::timeout(wait, SENDING.write()).await {
+        Ok(guard) => std::mem::forget(guard),
+        Err(_) => tracing::warn!("stopping while a mail is still being sent"),
+    }
+}
+
 /// One round of the outbox (the tests call it directly).
 pub async fn run_outbox_once(pool: &PgPool, cfg: &MailConfig) {
     if let Err(e) = drafts::expire_sending(pool, SENDING_LEASE_SECS).await {
         tracing::error!("outbox: {e:?}");
     }
     loop {
+        let _sending = SENDING.read().await;
         match drafts::claim_due(pool).await {
             Ok(Some(draft)) => deliver_one(pool, cfg, draft).await,
             Ok(None) => break,
