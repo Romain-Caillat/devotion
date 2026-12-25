@@ -1,7 +1,8 @@
 # Live widgets
 
 A dashboard's "Live" widget shows the current state of the machine around
-Devotion: which services answer, who is on the Minecraft server. Nothing is
+Devotion: which services answer, who is on the Minecraft server, what is being
+played on Jellyfin. Nothing is
 stored and there is no history.
 
 Devotion does not probe anything itself. The operator runs a collector and names
@@ -35,12 +36,18 @@ most, no redirect:
         "icon": "data:image/png;base64,…" }
     ] },
     "minecraft": { "online": true, "title": "…", "address": "…", "url": "https://…",
-      "playersOnline": 1, "playersMax": 20, "players": ["Noa"] }
+      "playersOnline": 1, "playersMax": 20, "players": ["Noa"] },
+    "jellyfin": { "online": true, "url": "https://…", "streams": [
+      { "user": "Noa", "title": "…", "detail": "S1E2 · …", "device": "TV",
+        "paused": false, "mode": "direct", "position": 60, "duration": 5400 }
+    ] }
   }
 }
 ```
 
-`status` is `up`, `slow` or `down`. Visible widgets share one request every
+`status` is `up`, `slow` or `down`. `mode` is `direct`, `light` (sound or
+container converted) or `video` (picture converted); times are in seconds. A
+panel left out shows "Nothing to show". Visible widgets share one request every
 15 seconds; a hidden tab asks nothing.
 
 ## Adding a panel

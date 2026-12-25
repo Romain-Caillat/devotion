@@ -8,7 +8,7 @@ import { apiRequest } from './api'
  */
 
 /** Mirrors `LIVE_PANELS` in `widget_service.rs`. */
-export const LIVE_PANELS = ['services', 'minecraft'] as const
+export const LIVE_PANELS = ['services', 'minecraft', 'jellyfin'] as const
 export type LivePanel = (typeof LIVE_PANELS)[number]
 
 export interface LiveService {
@@ -29,9 +29,31 @@ export interface LiveMinecraft {
   players: string[]
 }
 
+export interface LiveStream {
+  user: string
+  title: string
+  detail: string
+  device: string
+  paused: boolean
+  /** What the server does for it: nothing, sound or container only, or the picture. */
+  mode: 'direct' | 'light' | 'video'
+  /** Seconds. */
+  position: number
+  /** Seconds; 0 when unknown (live TV). */
+  duration: number
+}
+
+export interface LiveJellyfin {
+  online: boolean
+  url: string | null
+  streams: LiveStream[]
+}
+
 export interface LiveData {
   services: LiveService[]
+  /** null when the collector does not send this panel. */
   minecraft: LiveMinecraft | null
+  jellyfin: LiveJellyfin | null
 }
 
 export type LiveState =
@@ -71,19 +93,42 @@ export function parseLive(raw: unknown): LiveData {
         icon: text(s.icon).startsWith('data:image/png;base64,') ? text(s.icon) : null,
       }),
     )
-  if (!panels.minecraft) return { services, minecraft: null }
-  const m = record(panels.minecraft)
   return {
     services,
-    minecraft: {
-      online: m.online === true,
-      title: text(m.title),
-      address: text(m.address),
-      url: webUrl(m.url),
-      playersOnline: count(m.playersOnline),
-      playersMax: count(m.playersMax),
-      players: list(m.players).map(text).filter(Boolean),
-    },
+    minecraft: panels.minecraft ? parseMinecraft(record(panels.minecraft)) : null,
+    jellyfin: panels.jellyfin ? parseJellyfin(record(panels.jellyfin)) : null,
+  }
+}
+
+function parseMinecraft(m: Record<string, unknown>): LiveMinecraft {
+  return {
+    online: m.online === true,
+    title: text(m.title),
+    address: text(m.address),
+    url: webUrl(m.url),
+    playersOnline: count(m.playersOnline),
+    playersMax: count(m.playersMax),
+    players: list(m.players).map(text).filter(Boolean),
+  }
+}
+
+function parseJellyfin(j: Record<string, unknown>): LiveJellyfin {
+  return {
+    online: j.online === true,
+    url: webUrl(j.url),
+    streams: list(j.streams)
+      .map(record)
+      .filter((s) => text(s.title))
+      .map((s) => ({
+        user: text(s.user),
+        title: text(s.title),
+        detail: text(s.detail),
+        device: text(s.device),
+        paused: s.paused === true,
+        mode: s.mode === 'light' || s.mode === 'video' ? s.mode : 'direct',
+        position: count(s.position),
+        duration: count(s.duration),
+      })),
   }
 }
 

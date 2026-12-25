@@ -191,6 +191,10 @@
       "minecraft": {
         "label": "Minecraft",
         "description": "Le serveur lancé et les joueurs connectés"
+      },
+      "jellyfin": {
+        "label": "Jellyfin",
+        "description": "Qui regarde quoi, en ce moment"
       }
     },
     "loading": "Lecture de l'état…",
@@ -219,6 +223,21 @@
       "more_other": "et {{count, number}} autres",
       "offline": "Aucun serveur lancé.",
       "open": "Ouvrir le panel"
+    },
+    "jellyfin": {
+      "offline": "Jellyfin ne répond pas.",
+      "nobody": "Personne ne regarde.",
+      "playing_one": "{{count, number}} lecture en cours",
+      "playing_many": "{{count, number}} lectures en cours",
+      "playing_other": "{{count, number}} lectures en cours",
+      "paused": "En pause",
+      "progress": "Avancement de {{title}}",
+      "mode": {
+        "direct": "Lecture directe",
+        "light": "Conversion légère",
+        "video": "Conversion de l'image"
+      },
+      "open": "Ouvrir Jellyfin"
     }
   }
 }

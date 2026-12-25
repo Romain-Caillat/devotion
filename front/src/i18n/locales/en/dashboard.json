@@ -190,6 +190,10 @@
       "minecraft": {
         "label": "Minecraft",
         "description": "The running server and who is on it"
+      },
+      "jellyfin": {
+        "label": "Jellyfin",
+        "description": "Who is watching what, right now"
       }
     },
     "loading": "Reading the state…",
@@ -215,6 +219,20 @@
       "more_other": "and {{count, number}} others",
       "offline": "No server is running.",
       "open": "Open the panel"
+    },
+    "jellyfin": {
+      "offline": "Jellyfin is not answering.",
+      "nobody": "Nobody is watching.",
+      "playing_one": "{{count, number}} playing now",
+      "playing_other": "{{count, number}} playing now",
+      "paused": "Paused",
+      "progress": "Progress of {{title}}",
+      "mode": {
+        "direct": "Direct play",
+        "light": "Light conversion",
+        "video": "Converting the picture"
+      },
+      "open": "Open Jellyfin"
     }
   }
 }

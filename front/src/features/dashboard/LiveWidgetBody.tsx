@@ -1,7 +1,15 @@
 import { useTranslation } from 'react-i18next'
 import { apiErrorMessage } from '@/lib/errorMessages'
 import { formatNumber } from '@/lib/format'
-import { parseLivePanel, useLive, type LiveMinecraft, type LivePanel, type LiveService } from '@/lib/live'
+import {
+  parseLivePanel,
+  useLive,
+  type LiveJellyfin,
+  type LiveMinecraft,
+  type LivePanel,
+  type LiveService,
+  type LiveStream,
+} from '@/lib/live'
 import type { WidgetLayoutEntry } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -36,6 +44,9 @@ function LivePanelBody({ panel }: { panel: LivePanel }) {
     return <Note alert>{apiErrorMessage(live.error, 'dashboard') ?? t('live.failed')}</Note>
   }
   if (panel === 'services') return <Services services={live.data.services} />
+  if (panel === 'jellyfin') {
+    return live.data.jellyfin ? <Jellyfin server={live.data.jellyfin} /> : <Note>{t('live.empty')}</Note>
+  }
   return live.data.minecraft ? <Minecraft server={live.data.minecraft} /> : <Note>{t('live.empty')}</Note>
 }
 
@@ -138,6 +149,72 @@ function Minecraft({ server }: { server: LiveMinecraft }) {
           </a>
         )}
       </div>
+    </div>
+  )
+}
+
+function Jellyfin({ server }: { server: LiveJellyfin }) {
+  const { t } = useTranslation('dashboard')
+  const playing = server.streams.filter((s) => !s.paused).length
+  return (
+    <div className="flex h-full flex-col gap-3 overflow-y-auto text-sm">
+      {!server.online ? (
+        <Note>{t('live.jellyfin.offline')}</Note>
+      ) : server.streams.length === 0 ? (
+        <Note>{t('live.jellyfin.nobody')}</Note>
+      ) : (
+        <>
+          <p className="text-xs text-muted-foreground">{t('live.jellyfin.playing', { count: playing })}</p>
+          <ul className="flex flex-col gap-3">
+            {/* One person may play the same thing twice: the place is the key. */}
+            {server.streams.map((s, i) => (
+              <li key={i}>
+                <Stream stream={s} />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {server.url && (
+        <a
+          href={server.url}
+          target="_blank"
+          rel="noreferrer"
+          className={cn('mt-auto self-start text-xs text-muted-foreground underline', LINK)}
+        >
+          {t('live.jellyfin.open')}
+        </a>
+      )}
+    </div>
+  )
+}
+
+function Stream({ stream: s }: { stream: LiveStream }) {
+  const { t } = useTranslation('dashboard')
+  const percent = s.duration > 0 ? Math.min(100, Math.round((s.position / s.duration) * 100)) : null
+  return (
+    <div className={cn('flex flex-col gap-1', s.paused && 'opacity-70')}>
+      <span className="truncate font-medium">{s.title}</span>
+      {s.detail && <span className="truncate text-xs text-muted-foreground">{s.detail}</span>}
+      {percent !== null && (
+        <div
+          role="progressbar"
+          aria-label={t('live.jellyfin.progress', { title: s.title })}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          className="h-1.5 overflow-hidden rounded-full bg-muted"
+        >
+          <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
+        </div>
+      )}
+      <span className="flex flex-wrap gap-x-1.5 text-xs text-muted-foreground">
+        <span>{[s.user, s.device].filter(Boolean).join(' · ')}</span>
+        {s.paused && <span>· {t('live.jellyfin.paused')}</span>}
+        <span className={cn(s.mode === 'video' && 'font-medium text-foreground')}>
+          · {t(`live.jellyfin.mode.${s.mode}`)}
+        </span>
+      </span>
     </div>
   )
 }

@@ -31,6 +31,14 @@ const answer = {
         { name: 'Bibliotek', url: 'javascript:alert(1)', status: 'down', ms: null, icon: 'https://x.test/a.png' },
       ],
     },
+    jellyfin: {
+      online: true,
+      url: 'https://jellyfin.test',
+      streams: [
+        { user: 'Alex', title: 'Nosferatu', device: 'TV', paused: false, mode: 'video', position: 1350, duration: 5400 },
+        { user: 'Sam', title: 'Pilot', device: 'Phone', paused: true, mode: 'direct', position: 5, duration: null },
+      ],
+    },
     minecraft: { online: true, title: 'Create', address: 'mc.test', playersOnline: 3, playersMax: 20, players: ['Noa'] },
   },
 }
@@ -56,6 +64,26 @@ describe('LiveWidgetBody', () => {
     expect(screen.getByText('Noa')).toBeInTheDocument()
     expect(screen.getByText('and 2 others')).toBeInTheDocument()
     expect(ask).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows who plays what, how far, and what the server converts', async () => {
+    ask.mockResolvedValue(answer)
+    render(<LiveWidgetBody entry={widget('jellyfin')} />)
+    expect(await screen.findByText('1 playing now')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: /Nosferatu/ })).toHaveAttribute('aria-valuenow', '25')
+    expect(screen.getAllByRole('progressbar')).toHaveLength(1)
+    expect(screen.getByText('Sam · Phone')).toBeInTheDocument()
+    expect(screen.getByText(/converting the picture/i)).toBeInTheDocument()
+  })
+
+  it('tells a panel the collector does not send from a server that is off', async () => {
+    ask.mockResolvedValueOnce({ panels: {} })
+    const { unmount } = render(<LiveWidgetBody entry={widget('jellyfin')} />)
+    expect(await screen.findByText('Nothing to show.')).toBeInTheDocument()
+    unmount()
+    ask.mockResolvedValueOnce({ panels: { jellyfin: { online: false } } })
+    render(<LiveWidgetBody entry={widget('jellyfin')} />)
+    expect(await screen.findByText('Jellyfin is not answering.')).toBeInTheDocument()
   })
 
   it('asks again every 15 seconds, and stops once off screen', async () => {
@@ -90,7 +118,7 @@ describe('parseLive', () => {
 
   it('survives any shape', () => {
     for (const raw of [null, 'x', {}, { panels: { services: { services: [null, 3] } } }]) {
-      expect(parseLive(raw)).toEqual({ services: [], minecraft: null })
+      expect(parseLive(raw)).toEqual({ services: [], minecraft: null, jellyfin: null })
     }
   })
 })

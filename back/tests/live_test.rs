@@ -136,13 +136,13 @@ async fn a_live_widget_names_a_known_panel_and_no_database() {
     let live = |config: Value, source: Value| json!({ "type": "live", "dataSourceId": source, "config": config });
     let (status, body) = send(
         uri.clone(),
-        live(json!({ "panel": "minecraft" }), Value::Null),
+        live(json!({ "panel": "jellyfin" }), Value::Null),
     )
     .await;
     assert!(status.is_success(), "{body}");
     assert_eq!(
         body["data"]["properties"]["layout"][0]["config"]["panel"],
-        "minecraft"
+        "jellyfin"
     );
 
     for config in [
