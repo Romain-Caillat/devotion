@@ -17,6 +17,9 @@ pub enum WidgetType {
     /// asks it with that reader's own rights (never a stored answer:
     /// a dashboard is shared, the answer is not).
     Question,
+    /// dashboards/live-widgets — one panel of the operator's live
+    /// collector (`config.panel`). Only the panel's name is stored.
+    Live,
 }
 
 /// Story 3.3 — default geometry per widget kind. Each unit of `w` maps
@@ -34,7 +37,7 @@ pub const fn default_geometry(widget_type: WidgetType) -> (u8, u8) {
         WidgetType::List => (2, 3),
         WidgetType::Metrics => (1, 2),
         WidgetType::Calendar => (4, 4),
-        WidgetType::Question => (2, 3),
+        WidgetType::Question | WidgetType::Live => (2, 3),
     }
 }
 
@@ -52,6 +55,7 @@ pub fn default_config_for(widget_type: WidgetType) -> serde_json::Value {
         WidgetType::Calendar => serde_json::json!({ "dateProperty": null }),
         WidgetType::List => serde_json::json!({}),
         WidgetType::Question => serde_json::json!({ "question": "" }),
+        WidgetType::Live => serde_json::json!({ "panel": "services" }),
     }
 }
 

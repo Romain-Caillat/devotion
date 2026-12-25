@@ -19,6 +19,10 @@
     "question": {
       "label": "Question",
       "description": "A question to Devotion, asked again on open"
+    },
+    "live": {
+      "label": "Live",
+      "description": "The state of the server, right now"
     }
   },
   "aggregate": {
@@ -96,7 +100,8 @@
       "text": "Pick a database"
     },
     "textNoSource": "Text widgets don't have a data source.",
-    "addFailed": "Failed to add widget"
+    "addFailed": "Failed to add widget",
+    "pickPanel": "Pick what to show"
   },
   "collections": {
     "loadFailed": "Failed to load databases",
@@ -111,7 +116,8 @@
       "list": "Configure list widget",
       "metrics": "Configure metrics widget",
       "calendar": "Configure calendar widget",
-      "question": "Pinned question"
+      "question": "Pinned question",
+      "live": "Live widget"
     },
     "updated": "Widget updated",
     "updateFailed": "Failed to update widget",
@@ -174,5 +180,41 @@
   },
   "text": {
     "empty": "Right-click or long-press the title, then choose <strong>Configure</strong> to add a note."
+  },
+  "live": {
+    "panel": {
+      "services": {
+        "label": "Services",
+        "description": "What answers and what is down"
+      },
+      "minecraft": {
+        "label": "Minecraft",
+        "description": "The running server and who is on it"
+      }
+    },
+    "loading": "Reading the state…",
+    "empty": "Nothing to show.",
+    "failed": "Could not read the server's state.",
+    "unavailable": "The server's state is not available on this screen.",
+    "unknownPanel": "This widget needs a newer version of Devotion.",
+    "status": {
+      "up": "Online",
+      "slow": "Slow",
+      "down": "Down"
+    },
+    "ms": "{{value}} ms",
+    "services": {
+      "allUp": "Everything is online",
+      "down_one": "{{count, number}} service down",
+      "down_other": "{{count, number}} services down"
+    },
+    "minecraft": {
+      "players_one": "player of {{max, number}}",
+      "players_other": "players of {{max, number}}",
+      "more_one": "and {{count, number}} other",
+      "more_other": "and {{count, number}} others",
+      "offline": "No server is running.",
+      "open": "Open the panel"
+    }
   }
 }

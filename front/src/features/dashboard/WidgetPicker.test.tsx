@@ -185,4 +185,19 @@ describe('WidgetPicker (Story 3.2)', () => {
       expect(screen.getByText(/database not found/i)).toBeInTheDocument()
     })
   })
+
+  it('asks which panel a live widget shows, never a database', async () => {
+    vi.mocked(addWidget).mockResolvedValue({ id: 'dash-1' } as Block)
+    render(<WidgetPicker dashboardId="dash-1" triggerLabel="+ Widget" />)
+    fireEvent.click(screen.getByRole('button'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Live/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Minecraft/ }))
+    await waitFor(() =>
+      expect(addWidget).toHaveBeenCalledWith('dash-1', {
+        type: 'live',
+        dataSourceId: null,
+        config: { panel: 'minecraft' },
+      }),
+    )
+  })
 })

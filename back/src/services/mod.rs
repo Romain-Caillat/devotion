@@ -34,6 +34,7 @@ pub mod key_service;
 pub mod linked_view_service;
 pub mod live_doc_convert;
 pub mod live_doc_service;
+pub mod live_service;
 pub mod llm;
 pub mod mail;
 pub mod oauth_service;

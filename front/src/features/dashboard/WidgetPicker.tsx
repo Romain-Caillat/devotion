@@ -6,6 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { addWidget, ApiError } from '@/lib/api'
 import { PICKABLE_WIDGET_TYPES, type Block, type PickableWidgetType } from '@/lib/types'
 import { apiErrorMessage } from '@/lib/errorMessages'
+import { LIVE_PANELS } from '@/lib/live'
 import { CollectionListPicker } from './CollectionListPicker'
 
 interface WidgetPickerProps {
@@ -32,13 +33,13 @@ interface WidgetPickerProps {
   onWidgetAdded?: (updated: Block) => void
 }
 
-type Step = 'type' | 'source'
+type Step = 'type' | 'source' | 'panel'
 
 /**
  * Story 3.2 — two-step widget picker. The user first picks a
  * `WidgetType`; for `text` we immediately call `addWidget` and close,
  * for `list` / `metrics` / `calendar` we advance to a collection
- * picker.
+ * picker, for `live` to the choice of its panel.
  *
  * Wraps a shadcn `<Popover>`. The trigger is caller-supplied so the
  * empty-state CTA AND the dashboard-header `+ Widget` button can both
@@ -60,7 +61,7 @@ export function WidgetPicker({
   const { t } = useTranslation(['dashboard', 'common'])
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState<Step>('type')
-  const [pickedType, setPickedType] = useState<PickableWidgetType | null>(null)
+  const [pickedType, setPickedType] = useState<Exclude<PickableWidgetType, 'live'> | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
   const reset = useCallback(() => {
@@ -69,11 +70,11 @@ export function WidgetPicker({
   }, [])
 
   const submit = useCallback(
-    async (type: PickableWidgetType, dataSourceId: string | null) => {
+    async (type: PickableWidgetType, dataSourceId: string | null, config?: Record<string, unknown>) => {
       if (submitting) return
       setSubmitting(true)
       try {
-        const updated = await addWidget(dashboardId, { type, dataSourceId })
+        const updated = await addWidget(dashboardId, { type, dataSourceId, ...(config && { config }) })
         onWidgetAdded?.(updated)
         setOpen(false)
         reset()
@@ -114,6 +115,10 @@ export function WidgetPicker({
         void submit('text', null)
         return
       }
+      if (type === 'live') {
+        setStep('panel')
+        return
+      }
       setPickedType(type)
       setStep('source')
     },
@@ -134,10 +139,10 @@ export function WidgetPicker({
   // (bubble phase) loses the race. We listen at document level in the
   // CAPTURE phase and call `stopImmediatePropagation` so base-ui's
   // handler never fires while Step 2 is active. The listener is only
-  // installed when both `open` and `step === 'source'`, so Step 1 + Esc
+  // installed when `open` and past Step 1, so Step 1 + Esc
   // still hits base-ui's default close behaviour.
   useEffect(() => {
-    if (!open || step !== 'source') return
+    if (!open || step === 'type') return
     const handler = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.preventDefault()
@@ -213,18 +218,41 @@ export function WidgetPicker({
                 <ArrowLeft size={12} aria-hidden /> {t('common:actions.back')}
               </button>
               <h3 className="text-sm font-medium">
-                {pickedType
-                  ? t(`picker.pickDatabaseFor.${pickedType}`)
-                  : t('picker.pickDatabase')}
+                {step === 'panel'
+                  ? t('picker.pickPanel')
+                  : pickedType
+                    ? t(`picker.pickDatabaseFor.${pickedType}`)
+                    : t('picker.pickDatabase')}
               </h3>
             </div>
-            <CollectionListPicker
-              value={undefined}
-              onSelect={(collectionId) => {
-                if (!pickedType) return
-                void submit(pickedType, collectionId)
-              }}
-            />
+            {step === 'panel' ? (
+              <ul role="menu" aria-label={t('picker.pickPanel')} className="flex flex-col gap-1">
+                {LIVE_PANELS.map((panel) => (
+                  <li key={panel} role="none">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => void submit('live', null, { panel })}
+                      disabled={submitting}
+                      className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
+                    >
+                      <div className="font-medium">{t(`live.panel.${panel}.label`)}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {t(`live.panel.${panel}.description`)}
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <CollectionListPicker
+                value={undefined}
+                onSelect={(collectionId) => {
+                  if (!pickedType) return
+                  void submit(pickedType, collectionId)
+                }}
+              />
+            )}
           </div>
         )}
       </PopoverContent>

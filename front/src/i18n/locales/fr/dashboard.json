@@ -19,6 +19,10 @@
     "question": {
       "label": "Question",
       "description": "Une question posée à Devotion, reposée à l'ouverture"
+    },
+    "live": {
+      "label": "En direct",
+      "description": "L'état du serveur, en ce moment"
     }
   },
   "aggregate": {
@@ -97,7 +101,8 @@
       "text": "Choisir une base"
     },
     "textNoSource": "Un widget Texte n'a pas de source de données.",
-    "addFailed": "Impossible d'ajouter le widget."
+    "addFailed": "Impossible d'ajouter le widget.",
+    "pickPanel": "Choisir quoi afficher"
   },
   "collections": {
     "loadFailed": "Impossible de charger les bases.",
@@ -112,7 +117,8 @@
       "list": "Configurer le widget Liste",
       "metrics": "Configurer le widget Indicateur",
       "calendar": "Configurer le widget Calendrier",
-      "question": "Question épinglée"
+      "question": "Question épinglée",
+      "live": "Widget en direct"
     },
     "updated": "Widget mis à jour",
     "updateFailed": "Impossible de mettre à jour le widget.",
@@ -175,5 +181,44 @@
   },
   "text": {
     "empty": "Clic droit ou appui long sur le titre, puis <strong>Configurer</strong> pour écrire une note."
+  },
+  "live": {
+    "panel": {
+      "services": {
+        "label": "Services",
+        "description": "Ce qui répond, ce qui est en panne"
+      },
+      "minecraft": {
+        "label": "Minecraft",
+        "description": "Le serveur lancé et les joueurs connectés"
+      }
+    },
+    "loading": "Lecture de l'état…",
+    "empty": "Rien à afficher.",
+    "failed": "Impossible de lire l'état du serveur.",
+    "unavailable": "L'état du serveur n'est pas disponible sur cet écran.",
+    "unknownPanel": "Ce widget demande une version plus récente de Devotion.",
+    "status": {
+      "up": "En ligne",
+      "slow": "Lent",
+      "down": "En panne"
+    },
+    "ms": "{{value}} ms",
+    "services": {
+      "allUp": "Tout est en ligne",
+      "down_one": "{{count, number}} service en panne",
+      "down_many": "{{count, number}} services en panne",
+      "down_other": "{{count, number}} services en panne"
+    },
+    "minecraft": {
+      "players_one": "joueur sur {{max, number}}",
+      "players_many": "joueurs sur {{max, number}}",
+      "players_other": "joueurs sur {{max, number}}",
+      "more_one": "et {{count, number}} autre",
+      "more_many": "et {{count, number}} autres",
+      "more_other": "et {{count, number}} autres",
+      "offline": "Aucun serveur lancé.",
+      "open": "Ouvrir le panel"
+    }
   }
 }

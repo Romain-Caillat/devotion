@@ -126,7 +126,13 @@ pub async fn validate_new_widget(
                 "Widget data source forbidden for type 'question'",
             ));
         }
-        (WidgetType::Question, None) => {}
+        (WidgetType::Live, Some(_)) => {
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_WIDGET_DATA_SOURCE_FORBIDDEN",
+                "Widget data source forbidden for type 'live'",
+            ));
+        }
+        (WidgetType::Question | WidgetType::Live, None) => {}
         (WidgetType::List | WidgetType::Metrics | WidgetType::Calendar, None) => {
             return Err(AppError::ValidationError(format!(
                 "Widget data source required for type '{}'",
@@ -197,10 +203,12 @@ fn validate_config(
             AppError::ValidationError("Widget config calendar shape: must be an object".into())
         }
         WidgetType::Question => question_config_error(),
+        WidgetType::Live => live_config_error(),
     })?;
 
     match widget_type {
         WidgetType::Question => check_question_config(obj),
+        WidgetType::Live => check_live_config(obj),
         WidgetType::Text => {
             // Exact key set: { markdown }.
             ensure_keys(obj, &["markdown"], "Widget config text shape")?;
@@ -400,6 +408,7 @@ fn wire_str(widget_type: WidgetType) -> &'static str {
         WidgetType::Calendar => "calendar",
         WidgetType::Text => "text",
         WidgetType::Question => "question",
+        WidgetType::Live => "live",
     }
 }
 
@@ -431,6 +440,33 @@ pub(crate) fn check_question_config(
         Ok(())
     } else {
         Err(question_config_error())
+    }
+}
+
+/// The panels a live widget can show; the screen has one body for each
+/// (`LIVE_PANELS` in `front/src/lib/live.ts`).
+const LIVE_PANELS: [&str; 2] = ["services", "minecraft"];
+
+fn live_config_error() -> AppError {
+    AppError::refused(
+        "VALIDATION_ERROR_WIDGET_CONFIG_LIVE",
+        "Widget config live shape: must be exactly { panel } with a known panel",
+    )
+}
+
+/// dashboards/live-widgets — the one shape check of a live widget's
+/// config, shared like `check_question_config`.
+pub(crate) fn check_live_config(
+    obj: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), AppError> {
+    let known = obj
+        .get("panel")
+        .and_then(|v| v.as_str())
+        .is_some_and(|p| LIVE_PANELS.contains(&p));
+    if obj.len() == 1 && known {
+        Ok(())
+    } else {
+        Err(live_config_error())
     }
 }
 
