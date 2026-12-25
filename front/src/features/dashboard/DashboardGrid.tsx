@@ -159,7 +159,7 @@ export function DashboardGrid({
       ref={gridRef}
       data-testid="dashboard-grid"
       data-edit-mode={editMode || undefined}
-      className="grid grid-cols-1 gap-4 md:grid-cols-12 md:gap-8 xl:gap-4"
+      className="grid grid-flow-row-dense grid-cols-2 gap-4 md:grid-cols-12 md:gap-8 xl:gap-4"
       style={{
         contain: 'layout paint',
         gridAutoRows: `${ROW_HEIGHT_PX}px`,
