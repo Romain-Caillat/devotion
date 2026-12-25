@@ -11,14 +11,14 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }))
 const ask = vi.mocked(api.apiRequest)
 
-const widget = (panel: string): WidgetLayoutEntry => ({
+const widget = (panel: string, w = 2, h = 3): WidgetLayoutEntry => ({
   id: `w-${panel}`,
   type: 'live',
   dataSourceId: null,
   x: 0,
   y: 0,
-  w: 2,
-  h: 3,
+  w,
+  h,
   config: { panel },
 })
 
@@ -169,6 +169,64 @@ describe('LiveWidgetBody', () => {
     expect(screen.getByText('Errors found on the disk')).toBeInTheDocument()
     expect(screen.getByText(/High/)).toBeInTheDocument()
     expect(screen.getByText('Machine stopped: party')).toBeInTheDocument()
+  })
+
+  it('keeps one number and one line when narrow, the whole of it a link', async () => {
+    ask.mockResolvedValue(answer)
+    render(
+      <>
+        <LiveWidgetBody entry={widget('jellyfin', 1, 2)} />
+        <LiveWidgetBody entry={widget('netbird', 1, 2)} />
+        <LiveWidgetBody entry={widget('minecraft', 1, 2)} />
+        <LiveWidgetBody entry={widget('music', 1, 2)} />
+      </>,
+    )
+    const jellyfin = await screen.findByRole('link', { name: /1 playing now/ })
+    expect(jellyfin).toHaveAttribute('href', 'https://jellyfin.test')
+    expect(jellyfin).toHaveTextContent('Alex · Nosferatu')
+    // On pause: not counted.
+    expect(jellyfin).not.toHaveTextContent('Sam')
+    // A server that left matters more than who is there.
+    expect(screen.getByRole('link', { name: /2 people connected/ })).toHaveTextContent('Server missing: radarr')
+    expect(screen.getByText('players of 20')).toBeInTheDocument()
+    expect(screen.getByText('Gymnopédie · Satie')).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+
+  it('keeps the essential when short, what is wrong first', async () => {
+    const deploys = [
+      { name: 'a', state: 'ok', at: 4 },
+      { name: 'b', state: 'ok', at: 5 },
+      { name: 'c', state: 'ok', at: 3 },
+      { name: 'devotion', state: 'failed', url: 'https://github.test/c', at: 1 },
+    ]
+    const apps = [...answer.panels.downloads.apps, { name: 'Seerr', url: 'https://seerr.test', online: true }]
+    const downloads = { ...answer.panels.downloads, apps }
+    ask.mockResolvedValue({ panels: { ...answer.panels, deploys: { deploys }, downloads } })
+    render(
+      <>
+        {['services', 'server', 'downloads', 'deploys'].map((p) => (
+          <LiveWidgetBody key={p} entry={widget(p, 2, 2)} />
+        ))}
+      </>,
+    )
+    expect(await screen.findByText('1 service down')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Jellyfin' })).toHaveAttribute('href', 'https://jellyfin.test')
+    expect(screen.getByText('Down')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Media' })).toHaveAttribute('aria-valuenow', '75')
+    expect(
+      screen.getByText('Errors found on the disk · Machine stopped: party · Disks very busy'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Sonarr is not answering.')).toBeInTheDocument()
+    expect(screen.getByText('Les Vampires · S1E3')).toBeInTheDocument()
+    expect(screen.getByText('3 projects up to date of 4')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'devotion' })).toHaveAttribute('href', 'https://github.test/c')
+    expect(screen.getByRole('link', { name: /2 requests/ })).toHaveAttribute('href', 'https://seerr.test')
+    expect(screen.getByText('devotion').compareDocumentPosition(screen.getByText('b'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    expect(screen.queryByText('c')).not.toBeInTheDocument()
+    expect(screen.getByText('and 1 other')).toBeInTheDocument()
   })
 
   it('tells a panel the collector does not send from a server that is off', async () => {

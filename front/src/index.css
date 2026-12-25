@@ -216,11 +216,17 @@ html {
   }
 
   /* Dashboard widgets carry their 12-column desktop placement as inline
-   * styles. On the single-column phone grid that placement would create
-   * implicit columns and push widgets off-screen; stack them instead,
-   * keeping each widget's height (its row span). */
+   * styles. On the phone grid that placement would create implicit
+   * columns and push widgets off-screen; stack them instead, keeping each
+   * widget's height (its row span). */
   [data-widget-frame] {
     grid-column: 1 / -1 !important;
     grid-row-start: auto !important;
+  }
+
+  /* One number: two side by side, as small widgets on an iPhone. */
+  [data-widget-frame='glance'] {
+    grid-column: span 1 !important;
+    grid-row-end: span 1 !important;
   }
 }

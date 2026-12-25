@@ -257,7 +257,10 @@
         "light": "Conversion légère",
         "video": "Conversion de l'image"
       },
-      "open": "Ouvrir Jellyfin"
+      "open": "Ouvrir Jellyfin",
+      "playingUnit_one": "lecture en cours",
+      "playingUnit_many": "lectures en cours",
+      "playingUnit_other": "lectures en cours"
     },
     "netbird": {
       "people_one": "personne connectée",
@@ -315,7 +318,10 @@
         "deferred": "Reporté",
         "drift": "Écart avec GitHub",
         "unknown": "Inconnu"
-      }
+      },
+      "upToDate_one": "{{count, number}} projet à jour sur {{total, number}}",
+      "upToDate_many": "{{count, number}} projets à jour sur {{total, number}}",
+      "upToDate_other": "{{count, number}} projets à jour sur {{total, number}}"
     },
     "server": {
       "uptime": "Allumé depuis {{time}}",
@@ -337,7 +343,12 @@
       "guests_other": "{{count, number}} machines, toutes allumées",
       "stopped_one": "Machine arrêtée : {{names}}",
       "stopped_many": "{{count, number}} machines arrêtées : {{names}}",
-      "stopped_other": "{{count, number}} machines arrêtées : {{names}}"
+      "stopped_other": "{{count, number}} machines arrêtées : {{names}}",
+      "ioWaitShort": "Disques très sollicités",
+      "diskShort": {
+        "media": "Média",
+        "system": "Système"
+      }
     }
   }
 }

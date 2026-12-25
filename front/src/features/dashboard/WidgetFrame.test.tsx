@@ -202,6 +202,21 @@ describe('WidgetFrame (Story 3.2)', () => {
     })
   })
 
+  it('halves on a phone only a live panel that comes down to one number', () => {
+    for (const [panel, w, halved] of [
+      ['jellyfin', 1, 'glance'],
+      ['jellyfin', 2, ''],
+      ['services', 1, ''],
+    ] as const) {
+      const entry = listEntry({ type: 'live', dataSourceId: null, w, config: { panel } })
+      const { container, unmount } = render(
+        withRouter(<WidgetFrame entry={entry} dataSource={null} dashboardId="dash-1" readOnly />),
+      )
+      expect(container.querySelector('[data-widget-frame]')).toHaveAttribute('data-widget-frame', halved)
+      unmount()
+    }
+  })
+
   it('frame wrapper applies inline contain: layout paint', () => {
     const { container } = render(
       withRouter(

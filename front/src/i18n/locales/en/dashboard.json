@@ -252,7 +252,9 @@
         "light": "Light conversion",
         "video": "Converting the picture"
       },
-      "open": "Open Jellyfin"
+      "open": "Open Jellyfin",
+      "playingUnit_one": "playing now",
+      "playingUnit_other": "playing now"
     },
     "netbird": {
       "people_one": "person connected",
@@ -301,7 +303,9 @@
         "deferred": "Postponed",
         "drift": "Differs from GitHub",
         "unknown": "Unknown"
-      }
+      },
+      "upToDate_one": "{{count, number}} project up to date of {{total, number}}",
+      "upToDate_other": "{{count, number}} projects up to date of {{total, number}}"
     },
     "server": {
       "uptime": "Up for {{time}}",
@@ -320,7 +324,12 @@
       "guests_one": "{{count, number}} machine running",
       "guests_other": "{{count, number}} machines, all running",
       "stopped_one": "Machine stopped: {{names}}",
-      "stopped_other": "{{count, number}} machines stopped: {{names}}"
+      "stopped_other": "{{count, number}} machines stopped: {{names}}",
+      "ioWaitShort": "Disks very busy",
+      "diskShort": {
+        "media": "Media",
+        "system": "System"
+      }
     }
   }
 }

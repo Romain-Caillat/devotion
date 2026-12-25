@@ -32,7 +32,7 @@ export function LiveWidgetBody({ entry, unavailable = false }: { entry: WidgetLa
   const panel = parseLivePanel(entry.config)
   if (unavailable) return <Note>{t('live.unavailable')}</Note>
   if (!panel) return <Note>{t('live.unknownPanel')}</Note>
-  return <LivePanelBody panel={panel} />
+  return <LivePanelBody panel={panel} w={entry.w} h={entry.h} />
 }
 
 function Note({ children, alert = false }: { children: React.ReactNode; alert?: boolean }) {
@@ -43,36 +43,113 @@ function Note({ children, alert = false }: { children: React.ReactNode; alert?: 
   )
 }
 
-function LivePanelBody({ panel }: { panel: LivePanel }) {
+function LivePanelBody({ panel, w, h }: { panel: LivePanel; w: number; h: number }) {
   const { t } = useTranslation('dashboard')
   const live = useLive()
   if (live.status === 'loading') return <Note>{t('live.loading')}</Note>
   if (live.status === 'failed') {
     return <Note alert>{apiErrorMessage(live.error, 'dashboard') ?? t('live.failed')}</Note>
   }
-  return panelBody(panel, live.data) ?? <Note>{t('live.empty')}</Note>
+  return panelBody(panel, live.data, w === 1, w === 1 || h <= 2) ?? <Note>{t('live.empty')}</Note>
 }
 
-/** null when the collector does not send this panel. */
-function panelBody(panel: LivePanel, data: LiveData): React.ReactNode {
+/**
+ * null when the collector does not send this panel. As on an iPhone, the
+ * size decides what is shown: a panel that comes down to one number keeps
+ * only that when `narrow`, a list or a set of gauges keeps the essential
+ * when `short`; more room gives the detail.
+ */
+function panelBody(panel: LivePanel, data: LiveData, narrow: boolean, short: boolean): React.ReactNode {
   switch (panel) {
     case 'services':
-      return <Services services={data.services} />
+      return short ? <ServicesGlance services={data.services} /> : <Services services={data.services} />
     case 'minecraft':
-      return data.minecraft && <Minecraft server={data.minecraft} />
+      return data.minecraft && (narrow ? <MinecraftGlance server={data.minecraft} /> : <Minecraft server={data.minecraft} />)
     case 'jellyfin':
-      return data.jellyfin && <Jellyfin server={data.jellyfin} />
+      return data.jellyfin && (narrow ? <JellyfinGlance server={data.jellyfin} /> : <Jellyfin server={data.jellyfin} />)
     case 'netbird':
-      return data.netbird && <Netbird network={data.netbird} />
+      return data.netbird && (narrow ? <NetbirdGlance network={data.netbird} /> : <Netbird network={data.netbird} />)
     case 'downloads':
-      return data.downloads && <Downloads downloads={data.downloads} />
+      return data.downloads && (short ? <DownloadsGlance downloads={data.downloads} /> : <Downloads downloads={data.downloads} />)
     case 'music':
-      return data.music && <Music music={data.music} />
+      return data.music && (narrow ? <MusicGlance music={data.music} /> : <Music music={data.music} />)
     case 'deploys':
-      return data.deploys && <Deploys deploys={data.deploys} />
+      return data.deploys && (short ? <DeploysGlance deploys={data.deploys} /> : <Deploys deploys={data.deploys} />)
     case 'server':
-      return data.server && <Server server={data.server} />
+      return data.server && (short ? <ServerGlance server={data.server} /> : <Server server={data.server} />)
   }
+}
+
+/** One number, what it counts, one line of detail; the whole of it opens
+ *  the app. */
+function Glance({
+  url,
+  value,
+  unit,
+  detail,
+  alert = false,
+}: {
+  url: string | null
+  /** null when the app is off: `unit` says so. */
+  value: number | null
+  unit: string
+  detail?: string
+  alert?: boolean
+}) {
+  const content = (
+    <>
+      {value !== null && <span className="text-3xl font-semibold tabular-nums">{formatNumber(value)}</span>}
+      {/* Read out as two words. */}{' '}
+      <span className="block truncate text-xs text-muted-foreground">{unit}</span>
+      {detail && (
+        <span className={cn('block truncate text-xs', alert ? 'font-medium text-destructive' : 'font-medium')}>
+          {detail}
+        </span>
+      )}
+    </>
+  )
+  const className = 'flex h-full min-w-0 flex-col justify-end rounded'
+  return url ? (
+    <a href={url} target="_blank" rel="noreferrer" className={cn(className, LINK)}>
+      {content}
+    </a>
+  ) : (
+    <div className={className}>{content}</div>
+  )
+}
+
+/** The state in one line, red when something is wrong. */
+function Summary({ alert, children }: { alert: boolean; children: React.ReactNode }) {
+  return (
+    <p className={cn('text-xs', alert ? 'font-medium text-destructive' : 'text-muted-foreground')}>{children}</p>
+  )
+}
+
+const GLANCE_ROWS = 3
+
+/** The first lines of a list, then how many are left out. */
+function GlanceRows({ rows, total }: { rows: { name: string; url?: string | null; state: React.ReactNode; alert: boolean }[]; total: number }) {
+  const { t } = useTranslation('dashboard')
+  const more = total - Math.min(rows.length, GLANCE_ROWS)
+  return (
+    <ul className="flex flex-col gap-2">
+      {rows.slice(0, GLANCE_ROWS).map((r, i) => (
+        <li key={i} className="flex items-baseline justify-between gap-2">
+          {r.url ? (
+            <a href={r.url} target="_blank" rel="noreferrer" className={cn('truncate font-medium', LINK)}>
+              {r.name}
+            </a>
+          ) : (
+            <span className="truncate font-medium">{r.name}</span>
+          )}
+          <span className={cn('shrink-0 text-xs', r.alert ? 'font-medium text-destructive' : 'text-muted-foreground')}>
+            {r.state}
+          </span>
+        </li>
+      ))}
+      {more > 0 && <li className="text-xs text-muted-foreground">{t('live.minecraft.more', { count: more })}</li>}
+    </ul>
+  )
 }
 
 function Column({ children }: { children: React.ReactNode }) {
@@ -137,20 +214,64 @@ function Services({ services }: { services: LiveService[] }) {
   )
 }
 
+function ServicesGlance({ services }: { services: LiveService[] }) {
+  const { t } = useTranslation('dashboard')
+  if (services.length === 0) return <Note>{t('live.empty')}</Note>
+  const down = services.filter((s) => s.status === 'down').length
+  return (
+    <Column>
+      <Summary alert={down > 0}>
+        {down > 0 ? t('live.services.down', { count: down }) : t('live.services.allUp')}
+      </Summary>
+      <ul className="my-auto grid grid-cols-5 gap-x-1 gap-y-2">
+        {services.map((s) => (
+          <li key={s.name} className="min-w-0">
+            <ServiceIcon service={s} />
+          </li>
+        ))}
+      </ul>
+    </Column>
+  )
+}
+
+function ServiceIcon({ service: s }: { service: LiveService }) {
+  const { t } = useTranslation('dashboard')
+  const content = (
+    <>
+      <ServiceLogo service={s} />
+      <span className="w-full truncate text-center text-xs">{s.name}</span>
+      {s.status !== 'up' && <span className="w-full truncate text-center text-xs">{t(`live.status.${s.status}`)}</span>}
+    </>
+  )
+  const className = cn(
+    'flex flex-col items-center gap-1 rounded-md p-1',
+    s.status === 'down' && 'bg-destructive/10 font-medium text-destructive',
+    s.status === 'slow' && 'bg-warning/15 font-medium',
+  )
+  return s.url ? (
+    <a href={s.url} target="_blank" rel="noreferrer" className={cn(className, LINK)}>
+      {content}
+    </a>
+  ) : (
+    <div className={className}>{content}</div>
+  )
+}
+
+function ServiceLogo({ service: s }: { service: LiveService }) {
+  return s.icon ? (
+    <img src={s.icon} alt="" className="size-8 shrink-0 object-contain" />
+  ) : (
+    <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded bg-background text-sm font-medium">
+      {s.name.charAt(0)}
+    </span>
+  )
+}
+
 function ServiceTile({ service: s }: { service: LiveService }) {
   const { t } = useTranslation('dashboard')
   const content = (
     <>
-      {s.icon ? (
-        <img src={s.icon} alt="" className="size-8 shrink-0 object-contain" />
-      ) : (
-        <span
-          aria-hidden
-          className="flex size-8 shrink-0 items-center justify-center rounded bg-background text-sm font-medium"
-        >
-          {s.name.charAt(0)}
-        </span>
-      )}
+      <ServiceLogo service={s} />
       <span className="min-w-0">
         <span className="block truncate text-sm font-medium">{s.name}</span>
         <span
@@ -217,6 +338,22 @@ function Minecraft({ server }: { server: LiveMinecraft }) {
   )
 }
 
+function MinecraftGlance({ server: s }: { server: LiveMinecraft }) {
+  const { t } = useTranslation('dashboard')
+  return (
+    <Glance
+      url={s.url}
+      value={s.online ? s.playersOnline : null}
+      unit={
+        s.online
+          ? t('live.minecraft.players', { count: s.playersOnline, max: s.playersMax })
+          : t('live.minecraft.offline')
+      }
+      detail={s.players.join(', ') || s.title}
+    />
+  )
+}
+
 function Jellyfin({ server }: { server: LiveJellyfin }) {
   const { t } = useTranslation('dashboard')
   const playing = server.streams.filter((s) => !s.paused).length
@@ -241,6 +378,19 @@ function Jellyfin({ server }: { server: LiveJellyfin }) {
       )}
       <OpenLink url={server.url}>{t('live.jellyfin.open')}</OpenLink>
     </Column>
+  )
+}
+
+function JellyfinGlance({ server: { online, url, streams } }: { server: LiveJellyfin }) {
+  const { t } = useTranslation('dashboard')
+  const playing = streams.filter((s) => !s.paused)
+  return (
+    <Glance
+      url={url}
+      value={online ? playing.length : null}
+      unit={online ? t('live.jellyfin.playingUnit', { count: playing.length }) : t('live.jellyfin.offline')}
+      detail={playing.map((s) => [s.user, s.title].filter(Boolean).join(' · ')).join(', ')}
+    />
   )
 }
 
@@ -295,26 +445,29 @@ function Netbird({ network }: { network: LiveNetbird }) {
   )
 }
 
+function NetbirdGlance({ network: n }: { network: LiveNetbird }) {
+  const { t } = useTranslation('dashboard')
+  const down = n.serversDown
+  return (
+    <Glance
+      url={n.url}
+      value={n.online ? n.people.length : null}
+      unit={n.online ? t('live.netbird.people', { count: n.people.length }) : t('live.netbird.offline')}
+      detail={
+        down.length > 0
+          ? t('live.netbird.serversDown', { count: down.length, names: down.join(', ') })
+          : n.people.map((p) => p.name).join(', ')
+      }
+      alert={down.length > 0}
+    />
+  )
+}
+
 function Downloads({ downloads: d }: { downloads: LiveDownloads }) {
   const { t } = useTranslation('dashboard')
-  const silent = d.apps.filter((a) => !a.online).map((a) => a.name)
   return (
     <Column>
-      {silent.length > 0 && (
-        <p className="text-xs font-medium text-destructive">
-          {t('live.downloads.silent', { count: silent.length, names: silent.join(', ') })}
-        </p>
-      )}
-      {d.total > 0 ? (
-        <p className="text-xs text-muted-foreground">
-          {t('live.downloads.total', { count: d.total })}
-          {d.stuck > 0 && (
-            <span className="font-medium text-destructive"> · {t('live.downloads.stuck', { count: d.stuck })}</span>
-          )}
-        </p>
-      ) : (
-        silent.length === 0 && <Note>{t('live.downloads.none')}</Note>
-      )}
+      <DownloadsStatus downloads={d} />
       <ul className="flex flex-col gap-3">
         {d.items.map((item, i) => (
           <li key={i}>
@@ -334,6 +487,68 @@ function Downloads({ downloads: d }: { downloads: LiveDownloads }) {
   )
 }
 
+/** The app that is silent, then how many downloads and how many are stuck. */
+function DownloadsStatus({ downloads: d }: { downloads: LiveDownloads }) {
+  const { t } = useTranslation('dashboard')
+  const silent = d.apps.filter((a) => !a.online).map((a) => a.name)
+  return (
+    <>
+      {silent.length > 0 && (
+        <p className="text-xs font-medium text-destructive">
+          {t('live.downloads.silent', { count: silent.length, names: silent.join(', ') })}
+        </p>
+      )}
+      {d.total > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {t('live.downloads.total', { count: d.total })}
+          {d.stuck > 0 && (
+            <span className="font-medium text-destructive"> · {t('live.downloads.stuck', { count: d.stuck })}</span>
+          )}
+        </p>
+      ) : (
+        silent.length === 0 && <Note>{t('live.downloads.none')}</Note>
+      )}
+    </>
+  )
+}
+
+function DownloadsGlance({ downloads: d }: { downloads: LiveDownloads }) {
+  const { t } = useTranslation('dashboard')
+  const seerr = d.apps.find((a) => a.name === 'Seerr')?.url
+  const requests = t('live.downloads.requests', { count: d.requests })
+  return (
+    <Column>
+      <DownloadsStatus downloads={d} />
+      <GlanceRows
+        total={d.total}
+        rows={d.items.map((item) => ({
+          name: [item.title, item.detail].filter(Boolean).join(' · '),
+          state: <DownloadState item={item} />,
+          alert: item.state === 'stuck',
+        }))}
+      />
+      {d.requests > 0 && (
+        <p className="text-xs font-medium">
+          {seerr ? (
+            <a href={seerr} target="_blank" rel="noreferrer" className={cn('underline', LINK)}>
+              {requests}
+            </a>
+          ) : (
+            requests
+          )}
+        </p>
+      )}
+    </Column>
+  )
+}
+
+function DownloadState({ item }: { item: LiveDownload }) {
+  const { t } = useTranslation('dashboard')
+  return item.state === 'downloading' && item.left > 0
+    ? formatDuration(item.left)
+    : t(`live.downloads.state.${item.state}`)
+}
+
 function Download({ item }: { item: LiveDownload }) {
   const { t } = useTranslation('dashboard')
   const stuck = item.state === 'stuck'
@@ -342,9 +557,7 @@ function Download({ item }: { item: LiveDownload }) {
       <span className="flex justify-between gap-2">
         <span className="truncate font-medium">{[item.title, item.detail].filter(Boolean).join(' · ')}</span>
         <span className={cn('shrink-0 text-xs', stuck ? 'font-medium text-destructive' : 'text-muted-foreground')}>
-          {item.state === 'downloading' && item.left > 0
-            ? formatDuration(item.left)
-            : t(`live.downloads.state.${item.state}`)}
+          <DownloadState item={item} />
         </span>
       </span>
       <Bar label={t('live.downloads.progress', { title: item.title })} percent={item.percent} alert={stuck} />
@@ -382,6 +595,18 @@ function Music({ music }: { music: LiveMusic }) {
       )}
       <OpenLink url={music.url}>{t('live.music.open')}</OpenLink>
     </Column>
+  )
+}
+
+function MusicGlance({ music: m }: { music: LiveMusic }) {
+  const { t } = useTranslation('dashboard')
+  return (
+    <Glance
+      url={m.url}
+      value={m.online ? m.waiting : null}
+      unit={m.online ? t('live.music.waiting', { count: m.waiting }) : t('live.music.offline')}
+      detail={m.current.map((c) => [c.title, c.artist].filter(Boolean).join(' · ')).join(', ')}
+    />
   )
 }
 
@@ -424,13 +649,106 @@ function Deploys({ deploys }: { deploys: LiveDeploy[] }) {
   )
 }
 
+/** What needs a look comes first, then the most recent. */
+const DEPLOY_ORDER = ['failed', 'drift', 'deferred', 'unknown', 'ok'] as const
+
+function DeploysGlance({ deploys }: { deploys: LiveDeploy[] }) {
+  const { t } = useTranslation('dashboard')
+  if (deploys.length === 0) return <Note>{t('live.empty')}</Note>
+  const rank = (d: LiveDeploy) => DEPLOY_ORDER.indexOf(d.state)
+  const sorted = [...deploys].sort((a, b) => rank(a) - rank(b) || b.at - a.at)
+  return (
+    <Column>
+      <Summary alert={deploys.some((d) => d.state === 'failed')}>
+        {t('live.deploys.upToDate', {
+          count: deploys.filter((d) => d.state === 'ok').length,
+          total: deploys.length,
+        })}
+      </Summary>
+      <GlanceRows
+        total={deploys.length}
+        rows={sorted.map((d) => ({
+          name: d.name,
+          url: d.url,
+          state: d.state === 'ok' && d.at > 0 ? formatRelativeTime(d.at) : t(`live.deploys.state.${d.state}`),
+          alert: d.state === 'failed',
+        }))}
+      />
+    </Column>
+  )
+}
+
 /** Above this share of the last minute spent waiting for a disk, everything feels slow. */
 const IO_WAIT_HIGH = 25
+
+const share = (part: number, total: number) => (total > 0 ? Math.min(100, Math.round((part / total) * 100)) : 0)
+
+function ServerGlance({ server: s }: { server: LiveServer }) {
+  const { t } = useTranslation('dashboard')
+  const stopped = s.guests.filter((g) => !g.running).map((g) => g.name)
+  const wrong = [
+    s.disks.some((d) => !d.healthy) && t('live.server.diskErrors'),
+    stopped.length > 0 && t('live.server.stopped', { count: stopped.length, names: stopped.join(', ') }),
+    s.ioWait >= IO_WAIT_HIGH && t('live.server.ioWaitShort'),
+  ].filter(Boolean)
+  return (
+    <Column>
+      <Summary alert={wrong.length > 0}>
+        {wrong.join(' · ') || t('live.server.uptime', { time: formatDuration(s.uptime) })}
+      </Summary>
+      <div className="my-auto flex flex-wrap justify-around gap-2">
+        <Ring label={t('live.server.cpu')} percent={s.cpu} />
+        <Ring label={t('live.server.memory')} percent={share(s.memory.used, s.memory.total)} />
+        {s.disks.map((d) => (
+          <Ring
+            key={d.name}
+            label={t(`live.server.diskShort.${d.name}`)}
+            percent={share(d.used, d.total)}
+            alert={!d.healthy}
+          />
+        ))}
+      </div>
+    </Column>
+  )
+}
+
+/** A share as a ring, like the batteries of an iPhone. */
+function Ring({ label, percent, alert = false }: { label: string; percent: number; alert?: boolean }) {
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <div
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        className="relative flex size-16 items-center justify-center"
+      >
+        <svg viewBox="0 0 36 36" aria-hidden className="absolute inset-0 -rotate-90 fill-none stroke-[3.5]">
+          <circle cx="18" cy="18" r="16" className="stroke-border" />
+          {/* A round cap would draw a dot at 0. */}
+          {percent > 0 && (
+            <circle
+              cx="18"
+              cy="18"
+              r="16"
+              pathLength={100}
+              strokeDasharray={`${percent} 100`}
+              strokeLinecap="round"
+              className={alert ? 'stroke-destructive' : 'stroke-primary'}
+            />
+          )}
+        </svg>
+        <span className="text-sm font-medium tabular-nums">{formatNumber(percent / 100, { style: 'percent' })}</span>
+      </div>
+      <span className="text-xs">{label}</span>
+    </div>
+  )
+}
 
 function Server({ server: s }: { server: LiveServer }) {
   const { t } = useTranslation('dashboard')
   const stopped = s.guests.filter((g) => !g.running).map((g) => g.name)
-  const share = (part: number, total: number) => (total > 0 ? Math.min(100, Math.round((part / total) * 100)) : 0)
   return (
     <Column>
       <p className="text-xs text-muted-foreground">{t('live.server.uptime', { time: formatDuration(s.uptime) })}</p>

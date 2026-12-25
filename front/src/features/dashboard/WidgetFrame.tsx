@@ -128,6 +128,10 @@ export function WidgetFrame({
   const isTextKind = entry.type === 'text' || entry.type === 'question' || entry.type === 'live'
   const livePanel = entry.type === 'live' ? parseLivePanel(entry.config) : null
   const kindLabel = livePanel ? t(`live.panel.${livePanel}.label`) : t(`widgetType.${entry.type}.label`)
+  // A panel that comes down to one number (`panelBody` in
+  // `LiveWidgetBody.tsx`): less room around it, and two side by side on a
+  // phone (`index.css`).
+  const isGlance = entry.w === 1 && livePanel !== null && ['jellyfin', 'netbird', 'minecraft', 'music'].includes(livePanel)
   const sourceLabel = isTextKind
     ? null
     : dataSource
@@ -276,13 +280,13 @@ export function WidgetFrame({
         ref={dragHandle.setNodeRef}
         // Hook for the phone stacking rule in `index.css`: the inline grid
         // placement below is desktop-only.
-        data-widget-frame=""
+        data-widget-frame={isGlance ? 'glance' : ''}
         role="region"
         aria-label={ariaLabel}
         aria-live={editMode ? 'polite' : undefined}
         tabIndex={editMode ? 0 : undefined}
         onKeyDown={handleKeyDown}
-        className="relative flex flex-col rounded-md border border-border bg-card p-4 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className={`relative flex flex-col rounded-md border border-border bg-card shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isGlance ? 'p-3' : 'p-4'}`}
         style={{
           gridColumnStart: colStart,
           gridColumnEnd: `span ${colSpan}`,
@@ -356,7 +360,7 @@ export function WidgetFrame({
          *  + `aria-hidden` so chip clicks / QuickAddInput opens
          *  cannot fire while the user lays out the dashboard. */}
         <div
-          className={`mt-2 min-h-[120px] flex-1 overflow-hidden ${editMode ? 'pointer-events-none opacity-80' : ''}`}
+          className={`${isGlance ? 'min-h-0' : 'mt-2 min-h-[120px]'} flex-1 overflow-hidden ${editMode ? 'pointer-events-none opacity-80' : ''}`}
           aria-hidden={editMode || undefined}
         >
           {entry.type === 'list' ? (

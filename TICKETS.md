@@ -24,7 +24,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | --- | --- | --- |
 | `databases` | 1 | Une base affichée dans une autre page, avec ses propres filtres |
 | `editor` | 2 | Page intégrée modifiable sur place, boutons d'action |
-| `dashboards` | 1 | Le tableau de bord est l'écran d'accueil ; dashboards from agents |
+| `dashboards` | 2 | Le tableau de bord est l'écran d'accueil ; dashboards from agents |
 | `access` | 5 | Connexion sans mot de passe, foyer, niveaux de chiffrement, menu du compte |
 | `global-query` | 0 | Terminé : chercher et voir à travers toutes les bases |
 | `calendar-server` | 3 | Devotion vu comme un serveur d'agenda et de contacts, événements avec lieu et alarme |
@@ -566,6 +566,22 @@ base Réunions, y insère l'ordre du jour et l'ouvre, en un clic.
 ---
 
 ## Épic `dashboards`
+
+### `dashboards/size-live-panels` · doing (written and tested, real trial left)
+
+**Why** — Every live panel took the same large card, even to show one
+number: the server's dashboard ran over two screens.
+
+**Scope** — As on an iPhone, the size decides the content. One unit wide,
+Jellyfin, NetBird, Minecraft and Music keep a number and a line, which
+open the app. Two rows high, services become icons, the
+server becomes rings, downloads and deployments keep three lines, what is
+wrong first. Bigger, a panel shows all it did before. On a phone the one
+unit wide ones sit two by two. Other widgets do not change.
+
+**Done when** — « Serveur en direct » fits on one computer screen.
+
+**Origin** — Conversation of 25 Dec 2026.
 
 ### `dashboards/dashboards-from-agents` · doing (written and tested, real trial left)
 
