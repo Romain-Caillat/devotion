@@ -146,7 +146,8 @@
     "INSUFFICIENT_ROLE_FOR_LIVE": "Only an administrator of the household, on a trusted device, sees the server's state.",
     "LIVE_NOT_CONFIGURED": "No collector is set on this server.",
     "LIVE_UNREACHABLE": "The collector is not answering. Trying again in a few seconds.",
-    "VALIDATION_ERROR_WIDGET_CONFIG_LIVE": "This panel does not exist."
+    "VALIDATION_ERROR_WIDGET_CONFIG_LIVE": "This panel does not exist.",
+    "VALIDATION_ERROR_WIDGET_NO_ROOM": "No room left on this dashboard: shrink or remove a widget."
   },
   "save": {
     "failed": "Failed to save",

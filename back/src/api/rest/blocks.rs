@@ -344,6 +344,9 @@ pub struct AddWidgetBody {
     /// the per-type schema.
     #[serde(default)]
     pub config: Option<serde_json::Value>,
+    /// Absent → the first free spot.
+    #[serde(default)]
+    pub spot: Option<widget_service::Spot>,
 }
 
 /// Story 3.2 + 3.3 — body for `PATCH /api/blocks/{id}/widgets/{widget_id}`.
@@ -387,6 +390,7 @@ pub async fn add_widget(
         body.widget_type,
         body.data_source_id,
         body.config,
+        body.spot,
     )
     .await?;
     Ok(created(block))

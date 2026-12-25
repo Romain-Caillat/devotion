@@ -46,7 +46,9 @@ use crate::services::permission_service::{self, Relation};
 use crate::services::{collection_service, linked_view_service};
 use devotion_shared::models::block::BlockType;
 use devotion_shared::models::property::PropertyType;
-use devotion_shared::models::widget::{WidgetLayoutEntry, WidgetType, default_config_for};
+use devotion_shared::models::widget::{
+    WidgetLayoutEntry, WidgetType, default_config_for, default_size,
+};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -57,6 +59,16 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy)]
 pub struct PatchedGeometry {
     pub id: Uuid,
+    pub x: u8,
+    pub y: u8,
+    pub w: u8,
+    pub h: u8,
+}
+
+/// A widget's place and size, all four given.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spot {
     pub x: u8,
     pub y: u8,
     pub w: u8,
@@ -494,24 +506,38 @@ pub(crate) fn check_live_config(
 /// `config` is `Option<serde_json::Value>`: `None` → fall back to the
 /// per-type seed via `default_config_for(widget_type)`; `Some(_)` →
 /// validate against the per-type schema (AC2 rules).
+///
+/// `spot`: where it goes, as given (Undo puts a removed widget back,
+/// even over another: overlap is the person's choice). `None` → its
+/// kind's size in the first free spot, refused when there is none.
 pub async fn add_widget(
     pool: &PgPool,
     dashboard_id: Uuid,
     widget_type: WidgetType,
     data_source_id: Option<Uuid>,
     config: Option<serde_json::Value>,
+    spot: Option<Spot>,
 ) -> Result<BlockRow, AppError> {
-    let mut tx = pool.begin().await?;
-    let _block = blocks::lock_block_in_tx(&mut tx, dashboard_id, BlockType::Dashboard).await?;
-    let resolved_config = config.unwrap_or_else(|| default_config_for(widget_type));
-    validate_new_widget(pool, widget_type, data_source_id, &resolved_config).await?;
-    // Re-read the layout under the lock (the `_block` snapshot above is
-    // already correct, but we keep the read explicit so future changes
-    // can splice extra mutations atomically before the merge).
-    let block = blocks::lock_block_in_tx(&mut tx, dashboard_id, BlockType::Dashboard).await?;
-    let mut layout = read_layout(&block);
     let mut entry = WidgetLayoutEntry::default_for(widget_type, data_source_id);
-    entry.config = resolved_config;
+    if let Some(config) = config {
+        entry.config = config;
+    }
+    let mut tx = pool.begin().await?;
+    let block = blocks::lock_block_in_tx(&mut tx, dashboard_id, BlockType::Dashboard).await?;
+    validate_new_widget(pool, widget_type, data_source_id, &entry.config).await?;
+    let mut layout = read_layout(&block);
+    if let Some(s) = spot {
+        validate_geometry_fields(s.x, s.y, s.w, s.h, layout.len())?;
+        (entry.x, entry.y, entry.w, entry.h) = (s.x, s.y, s.w, s.h);
+    } else {
+        (entry.w, entry.h) = default_size(widget_type, &entry.config);
+        if !place_first_free(&mut entry, &layout.iter().collect::<Vec<_>>()) {
+            return Err(AppError::refused(
+                "VALIDATION_ERROR_WIDGET_NO_ROOM",
+                "No free spot on the dashboard for this widget",
+            ));
+        }
+    }
     layout.push(entry);
     let updated = write_layout_in_tx(&mut tx, dashboard_id, &layout).await?;
     tx.commit().await?;
@@ -797,8 +823,9 @@ pub async fn plan_layout(
             e.config = config;
         }
         validate_new_widget(pool, e.widget_type, e.data_source_id, &e.config).await?;
-        e.w = a.place.w.unwrap_or(e.w);
-        e.h = a.place.h.unwrap_or(e.h);
+        let (w, h) = default_size(e.widget_type, &e.config);
+        e.w = a.place.w.unwrap_or(w);
+        e.h = a.place.h.unwrap_or(h);
         match (a.place.x, a.place.y) {
             (Some(x), Some(y)) => {
                 (e.x, e.y) = (x, y);
@@ -1434,6 +1461,7 @@ mod tests {
             WidgetType::Metrics,
             Some(coll_a.id),
             Some(cfg),
+            None,
         )
         .await
         .unwrap();
@@ -1471,7 +1499,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let after_add = add_widget(pool, dashboard.id, WidgetType::Text, None, None)
+        let after_add = add_widget(pool, dashboard.id, WidgetType::Text, None, None, None)
             .await
             .unwrap();
         let id = after_add.properties["layout"][0]["id"]
@@ -1676,9 +1704,16 @@ mod tests {
         )
         .await
         .unwrap();
-        let after_add = add_widget(&pool, dashboard.id, WidgetType::List, Some(coll.id), None)
-            .await
-            .unwrap();
+        let after_add = add_widget(
+            &pool,
+            dashboard.id,
+            WidgetType::List,
+            Some(coll.id),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         let widget_id = after_add.properties["layout"][0]["id"]
             .as_str()
             .and_then(|s| s.parse::<Uuid>().ok())

@@ -1337,8 +1337,8 @@ export function createDashboard(): Promise<Block> {
 
 /**
  * Story 3.2 — append a widget to a dashboard's `properties.layout`.
- * The backend mints the entry id server-side (per AC2) and seeds the
- * geometry at `(0, 0, 2, 2)`. Returns the full updated dashboard
+ * The backend mints the entry id server-side (per AC2) and gives it the
+ * first free spot, or `spot` as it is (Undo). Returns the full updated dashboard
  * `Block`; callers diff `properties.layout` to find the new entry.
  *
  * Wire shape: `{ type, dataSourceId? }`. The `dataSourceId` field is
@@ -1359,6 +1359,7 @@ export function addWidget(
      * `default_config_for(type)`.
      */
     config?: Record<string, unknown>
+    spot?: { x: number; y: number; w: number; h: number }
   },
 ): Promise<Block> {
   return request<Block>(`/blocks/${dashboardId}/widgets`, {

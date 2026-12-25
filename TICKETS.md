@@ -24,7 +24,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | --- | --- | --- |
 | `databases` | 1 | Une base affichée dans une autre page, avec ses propres filtres |
 | `editor` | 2 | Page intégrée modifiable sur place, boutons d'action |
-| `dashboards` | 2 | Le tableau de bord est l'écran d'accueil ; dashboards from agents |
+| `dashboards` | 3 | Le tableau de bord est l'écran d'accueil ; dashboards from agents |
 | `access` | 5 | Connexion sans mot de passe, foyer, niveaux de chiffrement, menu du compte |
 | `global-query` | 0 | Terminé : chercher et voir à travers toutes les bases |
 | `calendar-server` | 3 | Devotion vu comme un serveur d'agenda et de contacts, événements avec lieu et alarme |
@@ -566,6 +566,22 @@ base Réunions, y insère l'ordre du jour et l'ouvre, en un clic.
 ---
 
 ## Épic `dashboards`
+
+### `dashboards/place-new-widgets` · doing (written and tested, real trial left)
+
+**Why** — A widget added by hand, a pinned question and a widget put back
+by Undo all landed at the top left, over what was there: the server always
+gave them the same spot, and the grid shows spots as they are.
+
+**Scope** — A new widget takes the first free spot, or the person is told
+there is no room. Undo puts a removed widget back with its place and size.
+A live panel arrives at the size its content needs. Dragging one widget
+over another stays allowed, and dashboards already piled up are not
+rearranged.
+
+**Done when** — Adding three widgets in a row shows three widgets.
+
+**Origin** — Conversation of 25 Dec 2026.
 
 ### `dashboards/size-live-panels` · doing (written and tested, real trial left)
 

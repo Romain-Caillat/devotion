@@ -633,6 +633,7 @@ async fn patch_widget_updates_data_source() {
         devotion_shared::models::widget::WidgetType::List,
         Some(coll_a.id),
         None,
+        None,
     )
     .await
     .unwrap();
@@ -723,6 +724,7 @@ async fn remove_widget_removes_entry_idempotent() {
         &pool,
         dashboard.id,
         devotion_shared::models::widget::WidgetType::Text,
+        None,
         None,
         None,
     )
@@ -822,6 +824,7 @@ async fn add_widget_concurrent_appends_serialize() {
             devotion_shared::models::widget::WidgetType::Text,
             None,
             None,
+            None
         ),
         devotion_back::services::widget_service::add_widget(
             &p2,
@@ -829,6 +832,7 @@ async fn add_widget_concurrent_appends_serialize() {
             devotion_shared::models::widget::WidgetType::Text,
             None,
             None,
+            None
         ),
         devotion_back::services::widget_service::add_widget(
             &p3,
@@ -836,6 +840,7 @@ async fn add_widget_concurrent_appends_serialize() {
             devotion_shared::models::widget::WidgetType::Text,
             None,
             None,
+            None
         ),
     );
     assert!(r1.is_ok() && r2.is_ok() && r3.is_ok());
@@ -851,6 +856,74 @@ async fn add_widget_concurrent_appends_serialize() {
         ids.insert(entry["id"].as_str().unwrap().to_string());
     }
     assert_eq!(ids.len(), 3, "all widget ids must be distinct");
+    let spots: Vec<_> = layout.iter().map(|e| (&e["x"], &e["y"])).collect();
+    assert_eq!(
+        serde_json::json!(spots),
+        serde_json::json!([[0, 0], [6, 0], [0, 2]]),
+        "each takes the first free spot"
+    );
+}
+
+/// A widget goes where there is room, at the size its content needs; one
+/// put back by Undo returns to its own spot; a full grid says so.
+#[tokio::test]
+async fn add_widget_never_covers_another_by_itself() {
+    use devotion_back::services::widget_service::{Spot, add_widget};
+    use devotion_shared::models::widget::WidgetType;
+
+    let Some(pool) = setup_pool().await else {
+        return;
+    };
+    let id = devotion_back::services::block_service::create_dashboard(
+        &pool,
+        common::TEST_USER_ID,
+        &devotion_back::services::permission_service::PermissionGraph::empty(),
+    )
+    .await
+    .unwrap()
+    .id;
+    let add = async |kind, config, spot| add_widget(&pool, id, kind, None, config, spot).await;
+    let live = |panel: &str| Some(serde_json::json!({ "panel": panel }));
+    let last = |block: devotion_back::db::blocks::BlockRow| {
+        let e = block.properties["layout"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
+        serde_json::json!([e["x"], e["y"], e["w"], e["h"]])
+    };
+    let block = add(WidgetType::Live, live("music"), None).await.unwrap();
+    assert_eq!(last(block), serde_json::json!([0, 0, 1, 1]));
+    let block = add(WidgetType::Live, live("server"), None).await.unwrap();
+    assert_eq!(last(block), serde_json::json!([3, 0, 2, 2]));
+    let back = Spot {
+        x: 3,
+        y: 0,
+        w: 4,
+        h: 4,
+    };
+    assert!(
+        add(WidgetType::Text, None, Some(back)).await.is_err(),
+        "leaves the grid"
+    );
+    let back = Spot {
+        x: 0,
+        y: 0,
+        w: 4,
+        h: 4,
+    };
+    let block = add(WidgetType::Text, None, Some(back)).await.unwrap();
+    assert_eq!(last(block), serde_json::json!([0, 0, 4, 4]));
+    // Rows 4 to 11 hold eight notes of 2 × 2.
+    for _ in 0..8 {
+        add(WidgetType::Text, None, None).await.unwrap();
+    }
+    let full = add(WidgetType::Text, None, None).await.unwrap_err();
+    assert_eq!(
+        full.as_refusal().unwrap().code,
+        "VALIDATION_ERROR_WIDGET_NO_ROOM"
+    );
 }
 
 // ============================================================
@@ -1093,6 +1166,7 @@ async fn patch_widget_metrics_changes_aggregate_revalidates() {
         devotion_shared::models::widget::WidgetType::Metrics,
         Some(coll.id),
         None,
+        None,
     )
     .await
     .unwrap();
@@ -1151,6 +1225,7 @@ async fn patch_widget_text_updates_markdown_only() {
         &pool,
         dashboard.id,
         devotion_shared::models::widget::WidgetType::Text,
+        None,
         None,
         None,
     )
@@ -1218,6 +1293,7 @@ async fn patch_layout_endpoint_moves_geometry() {
         devotion_shared::models::widget::WidgetType::Text,
         None,
         None,
+        None,
     )
     .await
     .unwrap();
@@ -1277,6 +1353,7 @@ async fn patch_layout_endpoint_rejects_extra_fields_per_entry() {
         &pool,
         dashboard.id,
         devotion_shared::models::widget::WidgetType::Text,
+        None,
         None,
         None,
     )
@@ -1342,6 +1419,7 @@ async fn patch_layout_concurrent_with_add_widget_serializes() {
         devotion_shared::models::widget::WidgetType::Text,
         None,
         None,
+        None,
     )
     .await
     .unwrap();
@@ -1370,6 +1448,7 @@ async fn patch_layout_concurrent_with_add_widget_serializes() {
             devotion_shared::models::widget::WidgetType::Text,
             None,
             None,
+            None
         ),
     );
     assert!(r_patch.is_ok(), "patch_layout failed: {:?}", r_patch.err());
@@ -1410,6 +1489,7 @@ async fn patch_layout_preserves_concurrent_title_patch() {
         &pool,
         dashboard_id,
         devotion_shared::models::widget::WidgetType::Text,
+        None,
         None,
         None,
     )
@@ -1543,6 +1623,7 @@ async fn two_dashboards_have_independent_layouts() {
         devotion_shared::models::widget::WidgetType::Text,
         None,
         None,
+        None,
     )
     .await
     .unwrap();
@@ -1566,6 +1647,7 @@ async fn two_dashboards_have_independent_layouts() {
         dash_b.id,
         devotion_shared::models::widget::WidgetType::List,
         Some(coll_b.id),
+        None,
         None,
     )
     .await
