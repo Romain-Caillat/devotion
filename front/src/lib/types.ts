@@ -610,6 +610,8 @@ const WIDGET_TYPE_DEFS = [
   { id: 'question' },
   // dashboards/live-widgets — a panel of the operator's live collector.
   { id: 'live' },
+  // plugins/register-widget-types — a panel of a plugin.
+  { id: 'plugin' },
 ] as const
 
 export type WidgetType = (typeof WIDGET_TYPE_DEFS)[number]['id']
@@ -668,6 +670,7 @@ export interface WidgetLayoutEntry {
    * - metrics  → `{ aggregate: 'count'|'sum'|'avg'|'min'|'max'; property: string | null }`
    * - calendar → `{ dateProperty: string | null }`
    * - live     → `{ panel }`, one of `LIVE_PANELS` (`lib/live.ts`)
+   * - plugin   → `{ plugin, panel }` (`lib/plugins.ts`)
    *
    * Use `parseTextConfig` / `parseMetricsConfig` / `parseCalendarConfig`
    * rather than direct casts — they default gracefully on shape drift

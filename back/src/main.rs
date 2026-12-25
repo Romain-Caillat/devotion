@@ -117,6 +117,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         services::llm::LlmEngine::http(key.as_deref())
     };
+    let plugin_config = services::plugin_service::PluginConfig::new(
+        services::auth::configured_hmac_key(&config).ok().as_deref(),
+    );
     let auth_state = services::auth::AuthState {
         pool: pool.clone(),
         hmac_key: services::auth::resolve_hmac_key(&config),
@@ -391,6 +394,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/ready", get(api::rest::health::ready))
         .route("/api/backups/status", get(api::rest::backups::status))
         .route("/api/live", get(api::rest::live::read))
+        // plugins/declare-capabilities — administrators only.
+        .route(
+            "/api/plugins",
+            get(api::rest::plugins::list)
+                .post(api::rest::plugins::add)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    api::rest::plugins::BODY_LIMIT,
+                )),
+        )
+        .route(
+            "/api/plugins/{id}",
+            axum::routing::delete(api::rest::plugins::remove),
+        )
+        .route("/api/plugins/{id}/offer", get(api::rest::plugins::offer))
+        .route(
+            "/api/plugins/{id}/approve",
+            post(api::rest::plugins::approve).layer(axum::extract::DefaultBodyLimit::max(
+                api::rest::plugins::BODY_LIMIT,
+            )),
+        )
+        .route("/api/plugins/{id}/events", get(api::rest::plugins::events))
+        .route(
+            "/api/plugins/{id}/action",
+            post(api::rest::plugins::action).layer(axum::extract::DefaultBodyLimit::max(
+                api::rest::plugins::BODY_LIMIT,
+            )),
+        )
         // global-query/rebuild-index — rebuild the derived semantic
         // index and follow its progress (signed-in users only).
         .route(
@@ -1052,6 +1082,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::Extension(
             services::live_service::LiveConfig::from_env(),
         ))
+        .layer(axum::Extension(plugin_config))
         .layer(axum::Extension(external_calendar_config))
         .layer(axum::Extension(mail_config))
         .layer(axum::Extension(

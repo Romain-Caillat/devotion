@@ -550,6 +550,24 @@ rule is silent when broken:
   enrich-calendar-events): columns are named, read through
   `protected_value::cleartext`.
 
+### Plugins: Devotion calls them, and trusts nothing they say
+
+(plugins/connect-services, `services/plugin_service.rs`,
+`docs/plugins.md`.) Each rule is silent when broken:
+- **A plugin gets nothing of Devotion**: no address, token, user or data.
+  A feature that sends it a block or a name needs its own approval line
+  in the manifest first.
+- **Every route goes through `Access::admin_in_person`**, the stream
+  included. A shared dashboard shares the widget's place, not the plugin.
+- **What was approved is stored, what is offered is compared**
+  (`Manifest`, known fields only). A new field that widens what a plugin
+  may do must enter that struct, or it changes without anyone asked.
+- **`lib/plugins.ts` is the only reader of a plugin's state.** Never
+  render its markup, open its links or load a picture by address: an SVG
+  is safe because it sits in an `<img>` from a `data:` URL.
+- The stream ends every 10 minutes on purpose: that is when rights and
+  manifest are checked again.
+
 ### Mailboxes: read-only, sealed, guarded, apart
 
 (capture/sync-mailboxes, `back/src/services/mail/`.) Each rule is silent

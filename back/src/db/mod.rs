@@ -22,6 +22,7 @@ pub mod mailboxes;
 pub mod oauth;
 pub mod passkeys;
 pub mod permissions;
+pub mod plugins;
 pub mod recovery_links;
 pub mod revisions;
 pub mod semantic_index;

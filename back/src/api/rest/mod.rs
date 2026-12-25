@@ -29,6 +29,7 @@ pub mod mailboxes;
 pub mod oauth;
 pub mod passkeys;
 pub mod permissions;
+pub mod plugins;
 pub mod questions;
 pub mod recovery;
 pub mod response;

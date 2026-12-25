@@ -20,6 +20,10 @@ pub enum WidgetType {
     /// dashboards/live-widgets — one panel of the operator's live
     /// collector (`config.panel`). Only the panel's name is stored.
     Live,
+    /// plugins/register-widget-types — one panel of a plugin
+    /// (`config.plugin`, `config.panel`). Only that is stored: what it
+    /// shows comes from the plugin, for administrators.
+    Plugin,
 }
 
 /// Story 3.3 — default geometry per widget kind. Each unit of `w` maps
@@ -38,6 +42,7 @@ pub const fn default_geometry(widget_type: WidgetType) -> (u8, u8) {
         WidgetType::Metrics => (1, 2),
         WidgetType::Calendar => (4, 4),
         WidgetType::Question | WidgetType::Live => (2, 3),
+        WidgetType::Plugin => (2, 4),
     }
 }
 
@@ -69,6 +74,8 @@ pub fn default_config_for(widget_type: WidgetType) -> serde_json::Value {
         WidgetType::List => serde_json::json!({}),
         WidgetType::Question => serde_json::json!({ "question": "" }),
         WidgetType::Live => serde_json::json!({ "panel": "services" }),
+        // Not usable as it is: the plugin is required.
+        WidgetType::Plugin => serde_json::json!({ "plugin": null, "panel": "" }),
     }
 }
 

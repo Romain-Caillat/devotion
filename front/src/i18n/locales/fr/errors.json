@@ -149,7 +149,19 @@
     "LIVE_NOT_CONFIGURED": "Aucun collecteur n'est réglé sur ce serveur.",
     "LIVE_UNREACHABLE": "Le collecteur ne répond pas. Nouvel essai dans quelques secondes.",
     "VALIDATION_ERROR_WIDGET_CONFIG_LIVE": "Ce panneau n'existe pas.",
-    "VALIDATION_ERROR_WIDGET_NO_ROOM": "Plus de place sur ce tableau de bord : réduisez ou retirez un widget."
+    "VALIDATION_ERROR_WIDGET_NO_ROOM": "Plus de place sur ce tableau de bord : réduisez ou retirez un widget.",
+    "INSUFFICIENT_ROLE_FOR_PLUGINS": "Seul un administrateur du foyer, sur un appareil de confiance, utilise les plugins.",
+    "PLUGIN_UNREACHABLE": "Le plugin ne répond pas, ou refuse le jeton.",
+    "PLUGIN_CHANGED": "Ce plugin ne demande plus la même chose qu'à votre dernier accord. Il est fermé en attendant.",
+    "PLUGIN_NOT_APPROVED": "Ce plugin attend votre accord.",
+    "PLUGIN_BAD_MANIFEST": "Ce service ne se présente pas comme un plugin Devotion.",
+    "PLUGIN_ACTION_UNKNOWN": "Ce plugin n'a pas demandé le droit de faire cela.",
+    "PLUGIN_TOKEN_UNREADABLE": "Le jeton de ce plugin n'est plus lisible. Retirez-le, puis ajoutez-le de nouveau.",
+    "PLUGIN_SERVER_SECRET_MISSING": "Ce serveur n'a pas de clé secrète (DEVOTION_TOKEN_HMAC_KEY) : il ne peut pas garder un jeton.",
+    "VALIDATION_ERROR_PLUGIN_URL": "L'adresse doit commencer par https://.",
+    "VALIDATION_ERROR_PLUGIN_TOKEN": "Le jeton est vide ou mal formé.",
+    "VALIDATION_ERROR_PLUGIN_CERTIFICATE": "Collez un seul certificat, au format PEM.",
+    "VALIDATION_ERROR_WIDGET_CONFIG_PLUGIN": "Ce panneau n'existe pas."
   },
   "save": {
     "failed": "L'enregistrement a échoué",

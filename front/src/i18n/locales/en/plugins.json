@@ -1,0 +1,50 @@
+{
+  "intro": "A plugin is a separate service that Devotion asks. It adds panels to dashboards. It gets none of your data and runs no code in Devotion.",
+  "empty": "No plugin yet.",
+  "listLabel": "Plugins",
+  "waiting": "Waiting for your approval: nothing is shown yet.",
+  "add": "Add a plugin",
+  "check": "Check",
+  "review": "Review",
+  "remove": "Remove",
+  "cancel": "Cancel",
+  "loadFailed": "Could not load the plugins.",
+  "requestFailed": "The request did not go through. Try again.",
+  "upToDate": "{{name}} still asks for what you accepted.",
+  "approved": "{{name}} is on. Add its panels from a dashboard.",
+  "removed": "{{name}} is removed.",
+  "removeTitle": "Remove {{name}}?",
+  "removeDescription": "Devotion forgets its address and token. Its panels stay on dashboards, empty, until you remove them.",
+  "approve": {
+    "title": "Turn on {{name}}?",
+    "changed": "This plugin no longer asks for what you last accepted. Read again before accepting.",
+    "panels": "Panels it adds",
+    "actions": "What you will be able to do from Devotion",
+    "noActions": "Nothing: it only shows.",
+    "data": "It gets none of your pages or databases. Only administrators see it.",
+    "confirm": "Turn on"
+  },
+  "form": {
+    "url": "Address",
+    "token": "Token",
+    "certificate": "Certificate (optional)",
+    "certificateHint": "Paste it when the service has its own certificate. Only that one is then accepted.",
+    "submit": "Add"
+  },
+  "widget": {
+    "unavailable": "This panel only shows for an administrator, on a trusted device.",
+    "unknown": "This panel no longer exists.",
+    "loading": "Connecting to the plugin…",
+    "failed": "The plugin does not answer.",
+    "actionFailed": "The action did not go through.",
+    "review": "Open the settings"
+  },
+  "picker": {
+    "loading": "Loading plugins…",
+    "none": "No plugin is on. Add one in Settings, Plugins."
+  },
+  "order": {
+    "up": "Move {{name}} up",
+    "down": "Move {{name}} down"
+  }
+}

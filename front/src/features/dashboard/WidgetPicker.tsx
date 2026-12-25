@@ -7,6 +7,7 @@ import { addWidget, ApiError } from '@/lib/api'
 import { PICKABLE_WIDGET_TYPES, type Block, type PickableWidgetType } from '@/lib/types'
 import { apiErrorMessage } from '@/lib/errorMessages'
 import { LIVE_PANELS } from '@/lib/live'
+import { PluginPanelList } from '@/features/plugins/PluginPanelList'
 import { CollectionListPicker } from './CollectionListPicker'
 
 interface WidgetPickerProps {
@@ -33,7 +34,7 @@ interface WidgetPickerProps {
   onWidgetAdded?: (updated: Block) => void
 }
 
-type Step = 'type' | 'source' | 'panel'
+type Step = 'type' | 'source' | 'panel' | 'plugin'
 
 /**
  * Story 3.2 — two-step widget picker. The user first picks a
@@ -61,7 +62,7 @@ export function WidgetPicker({
   const { t } = useTranslation(['dashboard', 'common'])
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState<Step>('type')
-  const [pickedType, setPickedType] = useState<Exclude<PickableWidgetType, 'live'> | null>(null)
+  const [pickedType, setPickedType] = useState<Exclude<PickableWidgetType, 'live' | 'plugin'> | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
   const reset = useCallback(() => {
@@ -117,6 +118,10 @@ export function WidgetPicker({
       }
       if (type === 'live') {
         setStep('panel')
+        return
+      }
+      if (type === 'plugin') {
+        setStep('plugin')
         return
       }
       setPickedType(type)
@@ -218,7 +223,7 @@ export function WidgetPicker({
                 <ArrowLeft size={12} aria-hidden /> {t('common:actions.back')}
               </button>
               <h3 className="text-sm font-medium">
-                {step === 'panel'
+                {step === 'panel' || step === 'plugin'
                   ? t('picker.pickPanel')
                   : pickedType
                     ? t(`picker.pickDatabaseFor.${pickedType}`)
@@ -244,6 +249,11 @@ export function WidgetPicker({
                   </li>
                 ))}
               </ul>
+            ) : step === 'plugin' ? (
+              <PluginPanelList
+                disabled={submitting}
+                onPick={(plugin, panel) => void submit('plugin', null, { plugin, panel })}
+              />
             ) : (
               <CollectionListPicker
                 value={undefined}

@@ -14,9 +14,10 @@ use axum::http::request::Parts;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::db::audit::is_admin;
 use crate::db::blocks::BlockRow;
 use crate::error::AppError;
-use crate::services::auth::{CallerIdentity, SubjectType};
+use crate::services::auth::{CallerIdentity, DeviceLevel, SubjectType};
 use crate::services::permission_service::{self, PermissionGraph, PermissionGraphExt, Relation};
 use crate::services::visibility_service;
 
@@ -51,6 +52,20 @@ impl Access {
         match self.caller.subject_type {
             SubjectType::User => Ok(self.caller.subject_id),
             _ => Err(AppError::Unauthorized("INVALID_ACCESS_TOKEN".into())),
+        }
+    }
+
+    /// An administrator, in person, on a trusted device: no guest link,
+    /// wall screen or agent. 403 with `code` rather than 401: their
+    /// session is fine, a refresh would not help.
+    pub async fn admin_in_person(&self, pool: &PgPool, code: &str) -> Result<(), AppError> {
+        let in_person = self.caller.subject_type == SubjectType::User
+            && self.caller.device_level == DeviceLevel::Trusted
+            && self.caller.agent.is_none();
+        if in_person && is_admin(pool, self.caller.subject_id).await? {
+            Ok(())
+        } else {
+            Err(AppError::Forbidden(code.into()))
         }
     }
 

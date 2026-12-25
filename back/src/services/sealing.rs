@@ -35,6 +35,8 @@ pub enum SealPurpose {
     /// capture/send-mails — a mailbox's sending password, when it is not
     /// the reading one.
     MailboxSmtpPassword,
+    /// plugins/declare-capabilities — what Devotion shows a plugin.
+    PluginToken,
 }
 
 impl SealPurpose {
@@ -43,6 +45,7 @@ impl SealPurpose {
             Self::LlmProviderKey => b"devotion/llm-provider-key/v1",
             Self::MailboxPassword => b"devotion/mailbox-password/v1",
             Self::MailboxSmtpPassword => b"devotion/mailbox-smtp-password/v1",
+            Self::PluginToken => b"devotion/plugin-token/v1",
         }
     }
 }

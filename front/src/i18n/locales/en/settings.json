@@ -24,7 +24,8 @@
     "offline": "Offline",
     "assistant": "Assistant",
     "agents": "Agents (MCP)",
-    "mailboxes": "Mailboxes"
+    "mailboxes": "Mailboxes",
+    "plugins": "Plugins"
   },
   "auditLog": {
     "intro": "Every sign-in, share, permission change and deletion, with who did it and when.",

@@ -36,6 +36,7 @@ import documents from './documents.json'
 import mail from './mail.json'
 import tasks from './tasks.json'
 import agents from './agents.json'
+import plugins from './plugins.json'
 
 export default {
   common,
@@ -71,4 +72,5 @@ export default {
   mail,
   tasks,
   agents,
+  plugins,
 }

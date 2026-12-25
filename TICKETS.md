@@ -32,7 +32,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `intelligence` | 15 | Questions, assistant qui agit dans l'espace, agents extérieurs (MCP) depuis tous les appareils, partage page par page avec Claude et son activité, dépôt d'une réflexion, plafond de dépense, cache des modèles, automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
 | `platform` | 7 | Applis natives (plus tard), hors-ligne, mobile (fin), menus, signalement, démarrage avec la machine, tests instables |
-| `plugins` | 7 | Extension du produit par des modules métier |
+| `plugins` | 8 | Services outside Devotion that bring panels and actions; the desk knob first |
 
 ---
 
@@ -3361,11 +3361,30 @@ barre latérale paresseuse à traiter en même temps)
 
 ## Épic `plugins`
 
-Extension du produit par des modules métier (finances, administratif,
-maison, santé…). **Épic entièrement à spécifier** : il n'existe
-aujourd'hui qu'une liste d'intentions. À reconsidérer une fois les
-épics précédents avancés — c'est un choix d'architecture lourd et
-irréversible.
+Panels and actions brought by services outside Devotion. Decided on
+2026-12-25: a plugin is a **separate service that Devotion calls**, never
+code loaded into it. That gives isolation without a WASM runtime, and the
+sandbox, event bus and conflict tickets below only matter if a plugin one
+day has to run inside Devotion. Protocol: `docs/plugins.md`.
+
+### `plugins/connect-services` · doing (written and tested, real trial left)
+
+**Why**: set up, watch and drive the desk knob from a dashboard, without
+code about it in Devotion, and let the next service do the same.
+
+**Scope**: covers the first version of `declare-capabilities`,
+`validate-permissions` and `register-widget-types`. Settings → Plugins
+(add, approve, remove), a `plugin` widget, live panels, declared actions,
+journal. Administrators only, in person.
+
+**Left out**: any access to Devotion's data; rights per person (Voir /
+Contrôler / Gérer through the permission graph, a ticket of its own);
+new block types.
+
+**Verification**: `plugins_test.rs`, `plugins.test.ts`,
+`PluginWidgetBody.test.tsx`; then the real knob.
+
+**Risks**: a plugin only has the parts Devotion knows how to draw.
 
 ### `plugins/declare-capabilities` · todo · à spécifier
 
