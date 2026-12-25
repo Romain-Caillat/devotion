@@ -235,6 +235,14 @@ CSV carries the values computed for the exporting reader, its
 - Restore replaces a blank install (no blocks, no uploads) freely and
   needs `--force` otherwise; old uploads are moved aside, not deleted.
 
+### Unused uploads are deleted, a month late
+
+`upkeep_service` deletes an upload once no table has named its id for
+30 days. It searches every table except `NOT_KEEPERS`: a new feature
+that stores a file id as text, JSON or UUID is covered; one that stores
+it in `BYTEA`, or inside ciphertext, is not, and would lose its files
+(File columns are not protectable).
+
 ### Protected values: the server never decrypts
 
 (access/enforce-encryption-tiers; design in `docs/security-model.md`,

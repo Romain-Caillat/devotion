@@ -69,6 +69,8 @@ services:
       # (NAS mount, USB drive, synced folder): a backup on the disk that
       # dies does not help.
       - ${DEVOTION_BACKUP_HOST_DIR:-./backups}:/backups
+    # Time to finish the requests and the mail under way before a stop.
+    stop_grace_period: 1m
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3333/api/ready"]
       interval: 30s
