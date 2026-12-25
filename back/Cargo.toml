@@ -34,7 +34,7 @@ regex = "1"
 age = "0.11"
 tar = "0.4"
 fs4 = "0.13"
-zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 tokio-util = { version = "0.7.19", features = ["io"] }
 # databases/compute-columns — sandboxed formula evaluator and exact sums.
 rhai = { version = "1.24", features = ["sync", "no_module", "no_custom_syntax", "no_function"] }
@@ -43,7 +43,7 @@ rust_decimal = "1.41"
 csv = "1"
 pulldown-cmark = { version = "0.13", default-features = false }
 # calendar-server/serve-caldav — namespace-aware parsing of WebDAV request bodies.
-quick-xml = "0.38"
+quick-xml = "0.41"
 webauthn-rs = { version = "0.5", features = ["conditional-ui"] }
 webauthn-rs-proto = "0.5"
 # access/enforce-encryption-tiers — read the AAGUID and flags out of a

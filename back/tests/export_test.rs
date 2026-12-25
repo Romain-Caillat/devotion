@@ -96,7 +96,7 @@ fn unzip(file: std::fs::File) -> HashMap<String, Vec<u8>> {
     let mut out = HashMap::new();
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).unwrap();
-        let name = entry.name().to_string();
+        let name = entry.name().unwrap().to_string();
         let (root, rest) = name
             .split_once('/')
             .expect("everything under one root folder");

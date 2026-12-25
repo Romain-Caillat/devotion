@@ -265,8 +265,15 @@ impl Source {
             if entry.is_dir() {
                 continue;
             }
-            let Some(path) = clean_name(entry.name()) else {
-                tracing::warn!(name = entry.name(), "import: unsafe entry name skipped");
+            let name = match entry.name() {
+                Ok(name) => name,
+                Err(error) => {
+                    tracing::warn!(%error, "import: unreadable entry name skipped");
+                    continue;
+                }
+            };
+            let Some(path) = clean_name(&name) else {
+                tracing::warn!(name = %name, "import: unsafe entry name skipped");
                 continue;
             };
             if is_litter(&path) {

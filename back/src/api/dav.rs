@@ -1215,7 +1215,9 @@ fn parse_body(body: &[u8]) -> Result<Parsed, AppError> {
                     if name.is(NS_CALDAV, "time-range") {
                         for attr in e.attributes().flatten() {
                             let key = attr.key.local_name();
-                            let value = attr.unescape_value().map_err(|_| {
+                            let value = attr
+                                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                                .map_err(|_| {
                                 AppError::ValidationError("Malformed XML body".into())
                             })?;
                             match key.as_ref() {
