@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, listAuditEvents } from '@/lib/api'
+import { SETTINGS_SECTIONS } from '@/features/search/settingsSections'
 import { SettingsView } from './SettingsView'
 
 vi.mock('@/lib/api', async (importOriginal) => {
@@ -45,6 +46,7 @@ function renderSettings(entry = '/settings') {
         <Route path="/audit" element={<p>audit view</p>} />
       </Routes>
       <Where />
+      <Link to="/settings#theme">from the palette</Link>
     </MemoryRouter>,
   )
 }
@@ -101,6 +103,7 @@ describe('SettingsView', () => {
   it('opens on the section named in the address', async () => {
     vi.mocked(listAuditEvents).mockResolvedValue({ entries: [], nextCursor: null })
     const scrolled: string[] = []
+    const before = Element.prototype.scrollIntoView
     Element.prototype.scrollIntoView = function (this: Element) {
       scrolled.push(this.id)
     }
@@ -108,9 +111,23 @@ describe('SettingsView', () => {
       renderSettings('/settings#audit-log')
       await waitFor(() => expect(scrolled).toContain('audit-log'))
     } finally {
-      // @ts-expect-error jsdom has no scrollIntoView; put that back.
-      delete Element.prototype.scrollIntoView
+      Element.prototype.scrollIntoView = before
     }
+  })
+
+  it('goes to each section the command palette names, even when already here', async () => {
+    vi.mocked(listAuditEvents).mockRejectedValue(new ApiError('Not found', 'NOT_FOUND', undefined, 404))
+    const { container } = renderSettings('/settings#backups')
+    const here = [...container.querySelectorAll('section[id]')].map((s) => s.id)
+    expect(SETTINGS_SECTIONS.map((s) => s.id).sort()).toEqual(here.sort())
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView')
+    fireEvent.click(screen.getByRole('link', { name: 'from the palette' }))
+    expect(scrolled.mock.instances.map((el) => (el as unknown as Element).id)).toEqual(['theme'])
+    // The table of contents scrolls once, smoothly: arriving adds nothing.
+    scrolled.mockClear()
+    fireEvent.click(screen.getByRole('link', { name: 'Devices' }))
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith({ behavior: 'smooth', block: 'start' })
+    scrolled.mockRestore()
   })
 
   it('on a phone, the strip hides its scrollbar and keeps the active link in view', () => {

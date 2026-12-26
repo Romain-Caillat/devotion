@@ -47,9 +47,12 @@ export function SettingsView({ pages }: { pages: Block[] }) {
   const { t } = useTranslation(['settings', 'household'])
   useDocumentTitle(t('title'))
   const navigate = useNavigate()
-  const { hash } = useLocation()
+  const { hash, key } = useLocation()
   const isMobile = useIsMobile()
   const scrollRef = useRef<HTMLDivElement>(null)
+  /** The arrival already scrolled to, and a jump being recorded. */
+  const honouredRef = useRef<string | null>(null)
+  const jumpingRef = useRef(false)
   // The audit log is for administrators only. The server is the judge:
   // the section appears once a one-row read of the log succeeds (anyone
   // else gets 404). `null` while the probe is in flight.
@@ -143,22 +146,29 @@ export function SettingsView({ pages }: { pages: Block[] }) {
 
   const handleJump = (id: string) => {
     scrollTo(id, true)
+    jumpingRef.current = true
     navigate({ hash: id }, { replace: true })
   }
 
   // Honour the hash on arrival. The view is a lazy chunk, so the browser
   // has already given up looking for the anchor. `#audit-log` waits for
   // the admin probe to put the section on the page.
-  const honouredRef = useRef(false)
+  // A link to another section while already here (the command palette) is a
+  // new arrival; a jump from the table of contents has scrolled already.
   useEffect(() => {
-    if (honouredRef.current) return
-    const id = hash.replace(/^#/, '')
-    if (!id) {
-      honouredRef.current = true
+    if (honouredRef.current === key) return
+    if (jumpingRef.current) {
+      jumpingRef.current = false
+      honouredRef.current = key
       return
     }
-    if (scrollTo(id, false) || auditAllowed !== null) honouredRef.current = true
-  }, [hash, auditAllowed, scrollTo])
+    const id = hash.replace(/^#/, '')
+    if (!id) {
+      honouredRef.current = key
+      return
+    }
+    if (scrollTo(id, false) || auditAllowed !== null) honouredRef.current = key
+  }, [hash, key, auditAllowed, scrollTo])
 
   // Highlight the section at the top of the scroll area.
   useEffect(() => {

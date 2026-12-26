@@ -1,18 +1,43 @@
 {
   "palette": {
-    "ariaLabel": "Search pages",
-    "placeholder": "Search pages...",
+    "ariaLabel": "Search and commands",
+    "placeholder": "Search or do something…",
     "searching": "Searching…",
-    "noMatch": "No pages match \"{{query}}\"",
-    "startTyping": "Start typing to search pages…",
-    "createHeading": "Create",
-    "createKeywords": "new,create",
+    "noMatch": "Nothing matches “{{query}}”",
+    "failed": "The search did not answer: some pages may be missing.",
     "recentHeading": "Recent",
-    "results_one": "{{count, number}} result",
-    "results_other": "{{count, number}} results",
-    "escapeKey": "esc",
-    "viewsHeading": "Saved views",
+    "resultsHeading": "Results",
+    "hereHeading": "On “{{title}}”",
+    "createHeading": "Create",
+    "goHeading": "Go to",
+    "appHeading": "App",
     "askHeading": "Ask Devotion",
-    "ask": "Ask: “{{query}}”"
+    "ask": "Ask: “{{query}}”",
+    "escapeKey": "Esc",
+    "inParent": "in {{parent}}",
+    "kind": {
+      "database": "Database",
+      "dashboard": "Dashboard",
+      "view": "View"
+    },
+    "command": {
+      "settings": "Settings",
+      "settingsSection": "Settings › {{section}}",
+      "themeDark": "Switch to the dark theme",
+      "themeLight": "Switch to the light theme",
+      "linkFailed": "The link could not be copied."
+    },
+    "keywords": {
+      "create": "new create add",
+      "go": "go open",
+      "theme": "theme dark light appearance",
+      "settings": "settings preferences",
+      "copyLink": "share url",
+      "sidebar": "menu"
+    },
+    "shortcut": {
+      "sidebarMac": "⌘/",
+      "sidebarOther": "Ctrl+/"
+    }
   }
 }

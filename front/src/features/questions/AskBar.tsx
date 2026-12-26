@@ -1,11 +1,8 @@
 import { Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useEgressText } from '@/features/assistant/useEgressText'
+import { isMac } from '@/lib/isMac'
 import type { QuestionModelState } from './useQuestionModel'
-
-function isMac(): boolean {
-  return typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
-}
 
 /**
  * intelligence/answer-questions — "Demander à Devotion", at the top of

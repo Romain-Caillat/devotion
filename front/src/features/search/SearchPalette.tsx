@@ -1,265 +1,295 @@
-import { Command } from 'cmdk'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Database, FileText, LayoutDashboard, Plus, Search, Sparkles } from 'lucide-react'
-import { searchPages } from '@/lib/api'
-import type { Block } from '@/lib/types'
-import { blockTitle } from '@/lib/utils'
+import { Search, Sparkles, type LucideIcon } from 'lucide-react'
+import { Command as CommandPrimitive } from 'cmdk'
 import { BlockIcon } from '@/components/BlockIcon'
+import { CommandGroup, CommandItem, CommandList, CommandShortcut } from '@/components/ui/command'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { searchPages } from '@/lib/api'
+import { isMac } from '@/lib/isMac'
+import type { Block } from '@/lib/types'
+import { blockKind, blockTitle } from '@/lib/utils'
+import { findBlocks, matchesCommand } from './paletteMatch'
 
-/** Typing one of these shows the Create group, whatever the language. */
-const ENGLISH_CREATE_WORDS = ['new', 'create']
+export type CommandGroupId = 'here' | 'create' | 'go' | 'app'
+
+export interface PaletteCommand {
+  id: string
+  group: CommandGroupId
+  label: string
+  icon: LucideIcon
+  /** Other words that find it. */
+  keywords?: string
+  shortcut?: string
+  /** Shown only once something is typed. */
+  whenTyped?: boolean
+  /** Leaves the person where they were: the keyboard goes back there. */
+  stays?: boolean
+  run: () => void
+}
+
+const GROUPS: readonly CommandGroupId[] = ['here', 'create', 'go', 'app']
 
 interface SearchPaletteProps {
   open: boolean
   onClose: () => void
-  // Pass the full Block (not just the id) so callers can branch on
-  // `block.type` without a second lookup. Search results can surface
-  // pages/collections that aren't in the currently-loaded sidebar tree,
-  // so resolving by id against an in-memory list is unreliable.
-  onSelectPage: (target: Block) => void
-  onCreatePage?: () => void
-  onCreateDatabase?: () => void
-  /** Story 3.1 — surface "New dashboard" in the Create group. */
-  onCreateDashboard?: () => void
+  /** Everything in the sidebar's tree: found at once, without the server,
+   *  which only searches pages. */
+  pages?: Block[]
   recentPages?: Block[]
-  /** global-query/save-global-views — saved views, matched by title on
-   *  this list (the sidebar no longer lists them). */
-  views?: Block[]
-  /** intelligence/answer-questions — "Ask: <query>" opens the answer
-   *  panel with the typed text. */
+  commands?: PaletteCommand[]
+  /** Title of the open page, naming the "here" commands. */
+  hereTitle?: string
+  // The full Block (not just the id): results can surface pages that are
+  // not in the loaded tree, and the caller routes on `block.type`.
+  onSelectPage: (target: Block) => void
+  /** "Ask: <query>" opens the answer panel with the typed text. */
   onAsk?: (question: string) => void
 }
 
-/**
- * Cmd+K search palette for quickly finding pages by title.
- * Shows recent pages when query is empty, falls back to backend search otherwise.
- */
-export function SearchPalette({
-  open,
-  onClose,
-  onSelectPage,
-  onCreatePage,
-  onCreateDatabase,
-  onCreateDashboard,
-  recentPages = [],
-  views = [],
-  onAsk,
-}: SearchPaletteProps) {
-  const { t } = useTranslation(['search', 'common'])
-  const [query, setQuery] = useState('')
-  const [results, setResults] = useState<Block[]>([])
-  const [loading, setLoading] = useState(false)
-
-  // Debounced search on query change
-  useEffect(() => {
+/** Cmd+K: find a page, go to a screen, or act, from the keyboard. */
+export function SearchPalette({ open, onClose, ...body }: SearchPaletteProps) {
+  const { t } = useTranslation('search')
+  // Whether what was chosen takes the focus elsewhere.
+  const leaving = useRef(false)
+  const cameFrom = useRef<HTMLElement | null>(null)
+  // Before the field takes the focus.
+  useLayoutEffect(() => {
     if (!open) return
-    if (!query.trim()) {
-      setResults([])
-      return
-    }
-    setLoading(true)
-    const timer = setTimeout(() => {
-      searchPages(query)
-        .then(setResults)
-        .catch(() => setResults([]))
-        .finally(() => setLoading(false))
-    }, 150)
-    return () => clearTimeout(timer)
-  }, [query, open])
-
-  // Reset on close
-  useEffect(() => {
-    if (!open) {
-      setQuery('')
-      setResults([])
-    }
+    leaving.current = false
+    cameFrom.current = document.activeElement as HTMLElement | null
   }, [open])
-
-  // Keep onClose in a ref so the Escape listener effect depends only on
-  // `open` — otherwise a parent re-render producing a new onClose identity
-  // would re-attach the window listener each time, stacking handlers.
-  const onCloseRef = useRef(onClose)
-  useEffect(() => {
-    onCloseRef.current = onClose
-  }, [onClose])
-
-  // Close on Escape
-  useEffect(() => {
-    if (!open) return
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        onCloseRef.current()
-      }
-    }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [open])
-
-  if (!open) return null
-
-  const needle = query.trim().toLocaleLowerCase()
-  const matchingViews = needle
-    ? views.filter((v) => blockTitle(v).toLocaleLowerCase().includes(needle)).slice(0, 5)
-    : []
-  const showRecent = query.trim() === '' && recentPages.length > 0
-  const showResults = query.trim() !== '' && results.length > 0
-  const showEmpty = query.trim() !== '' && !loading && results.length === 0 && matchingViews.length === 0
-
-  const handleSelect = (page: Block) => {
-    onSelectPage(page)
-    onClose()
-  }
-
-  const handleCreateAction = (action: () => void) => {
-    action()
-    onClose()
-  }
-
-  // Show creation actions when:
-  // - the palette is open with no query (alongside Recent), OR
-  // - the user typed a create word (intent-based filter): the displayed
-  //   language's ("nouv", "créer") plus the English ones, always.
-  const typed = query.trim().toLocaleLowerCase()
-  const createWords = new Set(
-    [...t('palette.createKeywords').split(','), ...ENGLISH_CREATE_WORDS].map((w) =>
-      w.trim().toLocaleLowerCase(),
-    ),
-  )
-  const showCreateActions =
-    (onCreatePage != null || onCreateDatabase != null || onCreateDashboard != null) &&
-    (typed === '' || [...createWords].some((w) => w && typed.startsWith(w)))
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 backdrop-blur-sm pt-[15vh]"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('palette.ariaLabel')}
-    >
-      <div
-        className="w-full max-w-[640px] rounded-lg border border-border bg-popover text-popover-foreground shadow-2xl mx-4"
-        onClick={(e) => e.stopPropagation()}
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent
+        showCloseButton={false}
+        // The field's `autoFocus` is what opens an iPhone's keyboard: the
+        // dialog's own focus comes too late after the tap, and would note
+        // the field as the place to go back to.
+        initialFocus={false}
+        finalFocus={() => (leaving.current ? false : cameFrom.current)}
+        className="top-[calc(env(safe-area-inset-top)+1rem)] translate-y-0 gap-0 overflow-hidden p-0 motion-reduce:animate-none! sm:max-w-[640px] md:top-[15vh]"
       >
-        <Command shouldFilter={false} className="flex flex-col">
-          <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-            <Search size={16} className="text-muted-foreground" />
-            <Command.Input
-              autoFocus
-              value={query}
-              onValueChange={setQuery}
-              placeholder={t('palette.placeholder')}
-              className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-            />
-            <kbd className="hidden rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground sm:inline-block">
-              {t('palette.escapeKey')}
-            </kbd>
-          </div>
-          <Command.List className="max-h-[50vh] overflow-y-auto p-1">
-            {loading && (
-              <div className="px-3 py-6 text-center text-sm text-muted-foreground">{t('palette.searching')}</div>
-            )}
-            {showEmpty && (
-              <div className="px-3 py-6 text-center text-sm text-muted-foreground">
-                {t('palette.noMatch', { query })}
-              </div>
-            )}
-            {!loading && query.trim() === '' && recentPages.length === 0 && !showCreateActions && (
-              <div className="px-3 py-6 text-center text-sm text-muted-foreground">
-                {t('palette.startTyping')}
-              </div>
-            )}
-            {onAsk && query.trim() !== '' && (
-              <Command.Group heading={t('palette.askHeading')}>
-                <Command.Item
-                  value="ask-devotion"
-                  onSelect={() => {
-                    onAsk(query.trim())
-                    onClose()
-                  }}
-                  className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm pointer-coarse:min-h-11 aria-selected:bg-accent aria-selected:text-accent-foreground"
-                >
-                  <Sparkles size={14} className="shrink-0 text-muted-foreground" />
-                  <span className="truncate">{t('palette.ask', { query: query.trim() })}</span>
-                </Command.Item>
-              </Command.Group>
-            )}
-            {showCreateActions && (
-              <Command.Group heading={t('palette.createHeading')}>
-                {onCreatePage && (
-                  <Command.Item
-                    value="new-page"
-                    onSelect={() => handleCreateAction(onCreatePage)}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm pointer-coarse:min-h-11 aria-selected:bg-accent aria-selected:text-accent-foreground"
-                  >
-                    <Plus size={14} className="shrink-0 text-muted-foreground" />
-                    <FileText size={14} className="shrink-0 text-muted-foreground" />
-                    <span>{t('common:create.page')}</span>
-                  </Command.Item>
-                )}
-                {onCreateDatabase && (
-                  <Command.Item
-                    value="new-database"
-                    onSelect={() => handleCreateAction(onCreateDatabase)}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm pointer-coarse:min-h-11 aria-selected:bg-accent aria-selected:text-accent-foreground"
-                  >
-                    <Plus size={14} className="shrink-0 text-muted-foreground" />
-                    <Database size={14} className="shrink-0 text-muted-foreground" />
-                    <span>{t('common:create.database')}</span>
-                  </Command.Item>
-                )}
-                {onCreateDashboard && (
-                  <Command.Item
-                    value="new-dashboard"
-                    onSelect={() => handleCreateAction(onCreateDashboard)}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm pointer-coarse:min-h-11 aria-selected:bg-accent aria-selected:text-accent-foreground"
-                  >
-                    <Plus size={14} className="shrink-0 text-muted-foreground" />
-                    <LayoutDashboard size={14} className="shrink-0 text-muted-foreground" />
-                    <span>{t('common:create.dashboard')}</span>
-                  </Command.Item>
-                )}
-              </Command.Group>
-            )}
-            {showRecent && (
-              <Command.Group heading={t('palette.recentHeading')}>
-                {recentPages.slice(0, 5).map((page) => (
-                  <ResultItem key={page.id} page={page} onSelect={handleSelect} />
-                ))}
-              </Command.Group>
-            )}
-            {matchingViews.length > 0 && (
-              <Command.Group heading={t('palette.viewsHeading')}>
-                {matchingViews.map((view) => (
-                  <ResultItem key={view.id} page={view} onSelect={handleSelect} />
-                ))}
-              </Command.Group>
-            )}
-            {showResults && (
-              <Command.Group heading={t('palette.results', { count: results.length })}>
-                {results.map((page) => (
-                  <ResultItem key={page.id} page={page} onSelect={handleSelect} />
-                ))}
-              </Command.Group>
-            )}
-          </Command.List>
-        </Command>
-      </div>
-    </div>
+        <DialogTitle className="sr-only">{t('palette.ariaLabel')}</DialogTitle>
+        <PaletteBody
+          {...body}
+          choose={(action, stays = false) => {
+            leaving.current = !stays
+            onClose()
+            action()
+          }}
+        />
+      </DialogContent>
+    </Dialog>
   )
 }
 
-function ResultItem({ page, onSelect }: { page: Block; onSelect: (page: Block) => void }) {
+function PaletteBody({
+  pages = [],
+  recentPages = [],
+  commands = [],
+  hereTitle,
+  onSelectPage,
+  onAsk,
+  choose,
+}: Omit<SearchPaletteProps, 'open' | 'onClose'> & {
+  choose: (action: () => void, stays?: boolean) => void
+}) {
+  const { t } = useTranslation(['search', 'questions'])
+  const [query, setQuery] = useState('')
+  const [found, setFound] = useState<Block[]>([])
+  const [status, setStatus] = useState<'idle' | 'loading' | 'failed'>('idle')
+  const typed = query.trim()
+  const [selected, setSelected] = useState('')
+  // Whether the person picked a row themselves since they last typed.
+  const picked = useRef(false)
+
+  useEffect(() => {
+    if (!typed) return
+    let stale = false
+    const timer = setTimeout(() => {
+      searchPages(typed).then(
+        (blocks) => {
+          if (stale) return
+          setFound(blocks)
+          setStatus('idle')
+        },
+        () => {
+          if (stale) return
+          setFound([])
+          setStatus('failed')
+        },
+      )
+    }, 150)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [typed])
+
+  const results = typed ? findBlocks(typed, pages, found) : []
+  const shown = commands.filter((c) => (typed ? matchesCommand(typed, c.label, c.keywords) : !c.whenTyped))
+  const empty = results.length === 0 && shown.length === 0
+
+  // The server's answer lands above what was there: Enter goes to the first
+  // result, unless a row was picked.
+  const first = results[0]?.id
+  useEffect(() => {
+    if (first && !picked.current) setSelected(first)
+  }, [first, found])
+  const byId = new Map(pages.map((p) => [p.id, p]))
+
+  const hint = (block: Block): string | null => {
+    const kind = blockKind(block)
+    if (kind !== 'page') return t(`palette.kind.${kind}`)
+    const parent = block.parentId ? byId.get(block.parentId) : undefined
+    return parent ? t('palette.inParent', { parent: blockTitle(parent) }) : null
+  }
+  const blockItem = (block: Block) => (
+    <Item
+      key={block.id}
+      value={block.id}
+      icon={<BlockIcon block={block} />}
+      label={blockTitle(block)}
+      hint={hint(block)}
+      onSelect={() => choose(() => onSelectPage(block))}
+    />
+  )
+
   return (
-    <Command.Item
-      value={page.id}
-      onSelect={() => onSelect(page)}
-      className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm pointer-coarse:min-h-11 aria-selected:bg-accent aria-selected:text-accent-foreground"
+    // The arrows and Enter only: Ctrl+K closes the palette.
+    <CommandPrimitive
+      shouldFilter={false}
+      vimBindings={false}
+      value={selected}
+      onValueChange={setSelected}
+      onPointerMove={() => (picked.current = true)}
+      onKeyDown={(e) => {
+        if (e.key.startsWith('Arrow')) picked.current = true
+        // The shortcut shown beside "Ask": with something typed, it asks it.
+        if (onAsk && typed && (e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'k') {
+          e.preventDefault()
+          // The shell's own handler would open an empty question.
+          e.nativeEvent.stopImmediatePropagation()
+          e.stopPropagation()
+          choose(() => onAsk(typed))
+        }
+      }}
+      label={t('palette.ariaLabel')}
+      // The dialog is a grid: a long title would widen it past the screen.
+      className="min-w-0"
     >
-      <BlockIcon block={page} />
-      <span className="truncate">{blockTitle(page)}</span>
-    </Command.Item>
+      <div className="flex items-center gap-2 border-b border-border px-3">
+        <Search size={16} aria-hidden className="shrink-0 text-muted-foreground" />
+        <CommandPrimitive.Input
+          autoFocus
+          value={query}
+          onValueChange={(next) => {
+            setQuery(next)
+            picked.current = false
+            // The answers to other words would sit among these.
+            setFound([])
+            setStatus(next.trim() ? 'loading' : 'idle')
+          }}
+          placeholder={t('palette.placeholder')}
+          className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+        />
+        <Key>{t('palette.escapeKey')}</Key>
+      </div>
+      <CommandList className="max-h-[50dvh]">
+        {results.length > 0 && (
+          <CommandGroup heading={t('palette.resultsHeading')}>{results.map(blockItem)}</CommandGroup>
+        )}
+        {!typed && recentPages.length > 0 && (
+          <CommandGroup heading={t('palette.recentHeading')}>{recentPages.slice(0, 5).map(blockItem)}</CommandGroup>
+        )}
+        {GROUPS.map((group) => {
+          const items = shown.filter((c) => c.group === group)
+          if (items.length === 0) return null
+          return (
+            <CommandGroup
+              key={group}
+              heading={
+                group === 'here' ? t('palette.hereHeading', { title: hereTitle }) : t(`palette.${group}Heading`)
+              }
+            >
+              {items.map((c) => (
+                <Item
+                  key={c.id}
+                  value={`command:${c.id}`}
+                  icon={<c.icon aria-hidden className="text-muted-foreground" />}
+                  label={c.label}
+                  shortcut={c.shortcut}
+                  onSelect={() => choose(c.run, c.stays)}
+                />
+              ))}
+            </CommandGroup>
+          )
+        })}
+        {empty && typed && (
+          <p role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">
+            {status === 'loading'
+              ? t('palette.searching')
+              : t(status === 'failed' ? 'palette.failed' : 'palette.noMatch', { query: typed })}
+          </p>
+        )}
+        {!empty && status === 'failed' && (
+          <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+            {t('palette.failed')}
+          </p>
+        )}
+        {/* Last, and not while a page may still come: Enter must open what
+            was typed, not send it to the assistant. */}
+        {onAsk && typed && !(empty && status === 'loading') && (
+          <CommandGroup heading={t('palette.askHeading')}>
+            <Item
+              value="ask-devotion"
+              icon={<Sparkles aria-hidden className="text-muted-foreground" />}
+              label={t('palette.ask', { query: typed })}
+              shortcut={isMac() ? t('questions:bar.shortcutMac') : t('questions:bar.shortcutOther')}
+              onSelect={() => choose(() => onAsk(typed))}
+            />
+          </CommandGroup>
+        )}
+      </CommandList>
+    </CommandPrimitive>
+  )
+}
+
+function Key({ children }: { children: ReactNode }) {
+  return (
+    <kbd className="hidden shrink-0 rounded border border-border px-1.5 py-0.5 font-sans text-xs text-muted-foreground pointer-fine:inline-block">
+      {children}
+    </kbd>
+  )
+}
+
+function Item({
+  value,
+  icon,
+  label,
+  hint,
+  shortcut,
+  onSelect,
+}: {
+  value: string
+  icon: ReactNode
+  label: string
+  hint?: string | null
+  shortcut?: string
+  onSelect: () => void
+}) {
+  return (
+    <CommandItem
+      value={value}
+      onSelect={onSelect}
+      className="min-h-9 cursor-pointer data-selected:ring-1 data-selected:ring-foreground/50 data-selected:ring-inset pointer-coarse:min-h-11"
+    >
+      {icon}
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <CommandShortcut className="max-w-[45%] shrink-0 truncate tracking-normal">
+        {shortcut ? <Key>{shortcut}</Key> : hint}
+      </CommandShortcut>
+    </CommandItem>
   )
 }

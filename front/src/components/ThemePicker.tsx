@@ -1,6 +1,6 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { THEME_CHOICES, getThemeChoice, setThemeChoice, type ThemeChoice } from '@/lib/theme'
+import { THEME_CHOICES, THEME_EVENT, getThemeChoice, setThemeChoice, type ThemeChoice } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 /** Light, dark or follow the system — remembered on this device. */
@@ -8,6 +8,12 @@ export function ThemePicker({ className }: { className?: string }) {
   const { t } = useTranslation('settings')
   const id = useId()
   const [value, setValue] = useState<ThemeChoice>(getThemeChoice)
+  // The command palette switches it too.
+  useEffect(() => {
+    const follow = () => setValue(getThemeChoice())
+    window.addEventListener(THEME_EVENT, follow)
+    return () => window.removeEventListener(THEME_EVENT, follow)
+  }, [])
 
   return (
     <div className={cn('flex flex-col gap-1 text-sm', className)}>
