@@ -31,7 +31,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `capture` | 9 | Photo, voix, mail (lecture, recherche, lu/non lu, envoi) : la saisie sans saisie |
 | `intelligence` | 15 | Questions, assistant qui agit dans l'espace, agents extérieurs (MCP) depuis tous les appareils, partage page par page avec Claude et son activité, dépôt d'une réflexion, plafond de dépense, cache des modèles, automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
-| `platform` | 7 | Applis natives (plus tard), hors-ligne, mobile (fin), menus, signalement, démarrage avec la machine, tests instables |
+| `platform` | 8 | Applis natives (plus tard), hors-ligne, mobile (fin), menus, signalement, démarrage avec la machine, tests instables |
 | `plugins` | 8 | Services outside Devotion that bring panels and actions; the desk knob first |
 
 ---
@@ -3189,6 +3189,30 @@ les huit défauts recommandés (entre parenthèses) sont retenus.
    visibility chokepoints as `collectionEntries`, 404-on-deny kept).
 4. `properties.offline` on collections, validated in both write paths.
 None of these touches the single-write-source rule for live bodies.
+
+### `platform/act-from-the-palette` · doing (written and tested, real trial left)
+
+**Why** — `Cmd+K` found neither databases nor dashboards, and Enter asked
+the assistant a question instead of opening the page typed.
+
+**Scope** — `front/` only. The search covers everything in the sidebar's
+tree, accents ignored, then what the server finds; each result says what
+it is or where it sits. The question to Devotion comes last. New commands:
+go to a screen or a section of the settings; add the open page to the
+favourites, copy its link, show a dashboard on the wall; create, with a
+view and a document; switch the theme, fold the sidebar. Shortcuts show
+beside their command, the keyboard stays inside, opening is animated
+unless the device asks for less motion.
+
+**Left out** — Nothing destructive: no delete, no sign-out. Export and
+history stay in the page menu. The two administrator sections of the
+settings are not listed. Finding "Réunion" from "reunion" works for the
+sidebar's tree only: the server's own search still minds accents.
+
+**Done when** — Typing a database's name then Enter opens it, and every
+command works from the keyboard alone, in English and French.
+
+**Origin** — Owner's request, 26 Dec 2026.
 
 ### `platform/integrate-with-os` · todo · à spécifier
 

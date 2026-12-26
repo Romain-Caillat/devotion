@@ -1,19 +1,43 @@
 {
   "palette": {
-    "ariaLabel": "Rechercher des pages",
-    "placeholder": "Rechercher des pages…",
+    "ariaLabel": "Recherche et commandes",
+    "placeholder": "Rechercher ou agir…",
     "searching": "Recherche…",
-    "noMatch": "Aucune page ne correspond à « {{query}} »",
-    "startTyping": "Tapez pour rechercher des pages…",
-    "createHeading": "Créer",
-    "createKeywords": "nouv,créer,creer",
+    "noMatch": "Rien ne correspond à « {{query}} »",
+    "failed": "La recherche n'a pas répondu : des pages peuvent manquer.",
     "recentHeading": "Récents",
-    "results_one": "{{count, number}} résultat",
-    "results_many": "{{count, number}} résultats",
-    "results_other": "{{count, number}} résultats",
-    "escapeKey": "Échap",
-    "viewsHeading": "Vues enregistrées",
+    "resultsHeading": "Résultats",
+    "hereHeading": "Sur « {{title}} »",
+    "createHeading": "Créer",
+    "goHeading": "Aller à",
+    "appHeading": "Application",
     "askHeading": "Demander à Devotion",
-    "ask": "Demander : « {{query}} »"
+    "ask": "Demander : « {{query}} »",
+    "escapeKey": "Échap",
+    "inParent": "dans {{parent}}",
+    "kind": {
+      "database": "Base de données",
+      "dashboard": "Tableau de bord",
+      "view": "Vue"
+    },
+    "command": {
+      "settings": "Réglages",
+      "settingsSection": "Réglages › {{section}}",
+      "themeDark": "Passer au thème sombre",
+      "themeLight": "Passer au thème clair",
+      "linkFailed": "Le lien n'a pas pu être copié."
+    },
+    "keywords": {
+      "create": "nouveau nouvelle créer ajouter new create",
+      "go": "aller ouvrir",
+      "theme": "thème sombre clair apparence",
+      "settings": "réglages paramètres préférences",
+      "copyLink": "partager url",
+      "sidebar": "menu"
+    },
+    "shortcut": {
+      "sidebarMac": "⌘/",
+      "sidebarOther": "Ctrl+/"
+    }
   }
 }

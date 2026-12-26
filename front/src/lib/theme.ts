@@ -7,6 +7,8 @@ export type ThemeChoice = 'system' | 'light' | 'dark'
 
 export const THEME_CHOICES: readonly ThemeChoice[] = ['system', 'light', 'dark']
 const STORAGE_KEY = 'devotion.theme'
+/** Sent on `window` when the choice changes. */
+export const THEME_EVENT = 'devotion:theme'
 const media = () => window.matchMedia('(prefers-color-scheme: dark)')
 
 export function getThemeChoice(): ThemeChoice {
@@ -31,6 +33,7 @@ export function setThemeChoice(choice: ThemeChoice) {
     // Not remembered, but still applied for this visit.
   }
   applyTheme(choice)
+  window.dispatchEvent(new Event(THEME_EVENT))
 }
 
 /** Applies the saved choice now and keeps "system" in step with the OS. */

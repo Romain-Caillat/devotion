@@ -43,7 +43,7 @@ import { useSingleFlight } from '@/lib/useSingleFlight'
 import { rootedSubset } from '@/features/sidebar/pageTreeUtils'
 import { useFavorites } from '@/lib/useFavorites'
 import { useRecentPages } from '@/lib/useRecentPages'
-import { SearchPalette } from '@/features/search'
+import { SearchPalette, usePaletteCommands } from '@/features/search'
 import { AnswerPanel } from '@/features/questions/AnswerPanel'
 import { useWaitingTasks } from '@/features/tasks/useWaitingTasks'
 import { useUnreadMails } from '@/features/mail/useUnreadMails'
@@ -659,6 +659,23 @@ function Layout() {
     handleGoHome()
   }, [closeDrawer, handleGoHome])
 
+  const here = pages.find((p) => p.id === activePageId)
+  const commands = usePaletteCommands({
+    here,
+    isFavorite,
+    onToggleFavorite: toggleFavorite,
+    navigate,
+    onGoHome: handleGoHome,
+    ownDevice: onOwnDevice(user),
+    onCreatePage: handleCreatePage,
+    onCreateDatabase: handleCreateDatabase,
+    onCreateDashboard: handleCreateDashboard,
+    onCreateView: handleCreateView,
+    onAddDocument: handleAddDocument,
+    onToggleSidebar: isMobile ? undefined : handleToggleCollapse,
+    sidebarCollapsed,
+  })
+
   return (
     <div className="flex h-screen supports-[height:100dvh]:h-dvh bg-background text-foreground">
       <Sidebar
@@ -968,15 +985,16 @@ function Layout() {
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
         onSelectPage={handleSelectPage}
-        onCreatePage={handleCreatePage}
-        onCreateDatabase={handleCreateDatabase}
-        onCreateDashboard={handleCreateDashboard}
+        pages={pages}
+        commands={commands}
+        hereTitle={here && blockTitle(here)}
         recentPages={
           recent
+            // Not the open page: Enter would go nowhere.
+            .filter((id) => id !== activePageId)
             .map((id) => pages.find((p) => p.id === id))
             .filter((p): p is Block => p !== undefined)
         }
-        views={pages.filter((p) => p.type === 'global-view')}
         onAsk={(question) => setAsk({ open: true, question })}
       />
       <AnswerPanel

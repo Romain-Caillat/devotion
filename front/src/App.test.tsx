@@ -213,9 +213,9 @@ describe('App', () => {
     await screen.findByRole('button', { name: /ask devotion/i })
     fireEvent.keyDown(window, { key: 'K', ctrlKey: true, shiftKey: true })
     expect(await screen.findByRole('dialog', { name: 'Ask Devotion' })).toBeInTheDocument()
-    expect(screen.queryByPlaceholderText('Search pages...')).not.toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('Search or do something…')).not.toBeInTheDocument()
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
-    expect(screen.getByPlaceholderText('Search pages...')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Search or do something…')).toBeInTheDocument()
   })
 
   it('opens on the first dashboard of the sidebar (dashboards/set-home-screen)', async () => {
