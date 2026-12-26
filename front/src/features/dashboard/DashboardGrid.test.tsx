@@ -436,6 +436,11 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
     expect(grid.style.gridAutoRows).toBe('120px')
   })
 
+  it('grows its rows with the wall\'s larger text, so they do not cut it', () => {
+    render(withRouter(<DashboardGrid entries={[]} dashboardId={DASHBOARD_ID} wallMode />))
+    expect(screen.getByTestId('dashboard-grid').style.gridAutoRows).toBe('7.5rem')
+  })
+
   it('edit-mode marks the grid container with data-edit-mode="true" and draws no guide lines', () => {
     const entry: WidgetLayoutEntry = {
       id: 'w-1',

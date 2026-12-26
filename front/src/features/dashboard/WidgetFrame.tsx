@@ -412,7 +412,7 @@ export function WidgetFrame({
               readOnly={readOnly}
             />
           ) : entry.type === 'metrics' ? (
-            <MetricsWidgetBody entry={entry} dataSource={dataSource ?? null} wallMode={wallMode} />
+            <MetricsWidgetBody entry={entry} dataSource={dataSource ?? null} />
           ) : entry.type === 'calendar' ? (
             <CalendarWidgetBody
               entry={entry}
