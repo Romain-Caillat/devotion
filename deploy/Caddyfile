@@ -28,10 +28,21 @@
 		# carries its token) to sites they link to.
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Content-Type-Options nosniff
-		# Who may show Devotion in a frame: itself, plus the origins in
-		# DEVOTION_FRAME_ANCESTORS (space-separated, e.g. an apps portal
-		# https://apps.example.org). Empty = same as X-Frame-Options SAMEORIGIN.
-		Content-Security-Policy "frame-ancestors 'self' {$DEVOTION_FRAME_ANCESTORS:}"
+		# What a page of Devotion may run and reach. The keys of protected
+		# values live in the page once unlocked, so a script slipped into it
+		# must neither run nor send anything:
+		# - script-src: the built files only, no inline script, no eval;
+		# - connect-src: this server only (hostport: older Safari does not
+		#   count wss as 'self'), plus the service that reads embedded posts;
+		# - images, videos and frames may come from any https site, because
+		#   covers, bookmarks and embeds do;
+		# - style-src: the editor and the grid write inline styles.
+		# The installed app has the same policy in src-tauri/tauri.conf.json.
+		#
+		# frame-ancestors is who may show Devotion in a frame: itself, plus
+		# the origins in DEVOTION_FRAME_ANCESTORS (space-separated, e.g. an
+		# apps portal https://apps.example.org).
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' blob: https:; connect-src 'self' wss://{hostport} https://react-tweet.vercel.app; frame-src 'self' blob: https:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' {$DEVOTION_FRAME_ANCESTORS:}"
 		-Server
 	}
 
