@@ -1,7 +1,6 @@
 import { useCallback, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ItemMenu, ItemMenuItem } from '@/components/ui/item-menu'
@@ -80,7 +79,7 @@ function clampResize(x: number, y: number, w: number, h: number) {
 
 /**
  * Story 3.2 → 3.4 — per-widget frame. Story 3.4 adds the edit-mode
- * affordance: drag handle + resize corner, header menu off, body frozen,
+ * affordance: the whole card drags, a resize arc hugs its corner, header menu off, body frozen,
  * keyboard arrows / Shift+arrows wired to the same `onGeometryChange`
  * the DnD `onDragEnd` calls.
  *
@@ -215,7 +214,7 @@ export function WidgetFrame({
       e.preventDefault()
       const dxMove = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
       const dyMove = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
-      if (e.shiftKey) {
+      if (e.shiftKey || (e.target as HTMLElement).hasAttribute('data-resize-handle')) {
         // Resize: ArrowRight/Left = w±1; ArrowDown/Up = h±1.
         const next = clampResize(
           entry.x,
@@ -269,7 +268,7 @@ export function WidgetFrame({
   // and the transform is cleared.
   const dragStyle: CSSProperties = dragHandle.transform
     ? {
-        transform: CSS.Translate.toString(dragHandle.transform),
+        transform: `${CSS.Translate.toString(dragHandle.transform)} scale(1.03)`,
         zIndex: 10,
       }
     : {}
@@ -281,18 +280,22 @@ export function WidgetFrame({
         // Hook for the phone stacking rule in `index.css`: the inline grid
         // placement below is desktop-only.
         data-widget-frame={isGlance ? 'glance' : ''}
+        data-widget-id={entry.id}
+        data-jiggle={(editMode && !dragHandle.isDragging && !resizeHandle.isDragging) || undefined}
+        {...(editMode ? dragHandle.listeners : undefined)}
         role="region"
         aria-label={ariaLabel}
         aria-live={editMode ? 'polite' : undefined}
         tabIndex={editMode ? 0 : undefined}
         onKeyDown={handleKeyDown}
-        className={`relative flex flex-col rounded-md border border-border bg-card shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isGlance ? 'p-3' : 'p-4'}`}
+        className={`relative flex flex-col rounded-2xl border border-border bg-card transition-shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isGlance ? 'p-3' : 'p-4'} ${dragHandle.isDragging ? 'cursor-grabbing shadow-2xl' : 'shadow-sm'} ${editMode ? 'touch-manipulation select-none' : ''} ${editMode && !dragHandle.isDragging ? 'cursor-grab' : ''}`}
         style={{
           gridColumnStart: colStart,
           gridColumnEnd: `span ${colSpan}`,
           gridRowStart: rowStart,
           gridRowEnd: `span ${rowSpan}`,
-          contain: 'layout paint',
+          // The resize arc sits on the card's edge: painting must reach past it.
+          contain: editMode ? 'layout' : 'layout paint',
           ...dragStyle,
         }}
       >
@@ -309,18 +312,6 @@ export function WidgetFrame({
               className="-m-1 flex items-center justify-between rounded p-1 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <div className="flex items-start gap-2">
-                {editMode && (
-                  <button
-                    ref={dragHandle.setActivatorNodeRef}
-                    {...dragHandle.listeners}
-                    {...dragHandle.attributes}
-                    type="button"
-                    aria-label={t('frame.moveAriaLabel')}
-                    className="-ml-1 cursor-grab rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring active:cursor-grabbing"
-                  >
-                    <GripVertical size={16} aria-hidden />
-                  </button>
-                )}
                 <div className="flex flex-col">
                   <span>{kindLabel}</span>
                   {sourceLabel && (
@@ -360,7 +351,7 @@ export function WidgetFrame({
          *  + `aria-hidden` so chip clicks / QuickAddInput opens
          *  cannot fire while the user lays out the dashboard. */}
         <div
-          className={`${isGlance ? 'min-h-0' : 'mt-2 min-h-[120px]'} flex-1 overflow-hidden ${editMode ? 'pointer-events-none opacity-80' : ''}`}
+          className={`${isGlance ? 'min-h-0' : 'mt-2 min-h-[120px]'} flex-1 overflow-hidden ${editMode ? 'pointer-events-none' : ''}`}
           aria-hidden={editMode || undefined}
         >
           {entry.type === 'list' ? (
@@ -394,11 +385,21 @@ export function WidgetFrame({
           <button
             ref={resizeHandle.setNodeRef}
             {...resizeHandle.listeners}
-            {...resizeHandle.attributes}
             type="button"
+            data-resize-handle=""
             aria-label={t('frame.resizeAriaLabel')}
-            className="absolute bottom-1 right-1 h-3 w-3 cursor-se-resize rounded-sm border-b-2 border-r-2 border-muted-foreground/40 bg-transparent hover:border-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-          />
+            className="absolute -bottom-1.5 -right-1.5 size-11 cursor-nwse-resize touch-none rounded-2xl text-muted-foreground hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {/* Follows the card's rounded corner, centred on its border. */}
+            <svg viewBox="0 0 44 44" className="size-full" fill="none" aria-hidden>
+              <path
+                d="M38 15V20A18 18 0 0 1 20 38H15"
+                stroke="currentColor"
+                strokeWidth="5"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
         )}
       </section>
       <WidgetConfigDialog

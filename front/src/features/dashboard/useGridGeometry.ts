@@ -156,3 +156,65 @@ export function snapDragDelta(
   const newH = Math.max(1, Math.min(maxH, current.h + dhCells))
   return { x: current.x, y: current.y, w: newW, h: newH }
 }
+
+interface Box {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** `w` counts 3-column units, `x`, `y` and `h` count single cells. */
+function overlaps(a: Box, b: Box): boolean {
+  return (
+    a.x < b.x + b.w * 3 && b.x < a.x + a.w * 3 && a.y < b.y + b.h && b.y < a.y + a.h
+  )
+}
+
+/**
+ * Puts one widget at `geom` and makes the widgets it lands on step aside,
+ * into the place it left when they have its size, else to the nearest
+ * free one. Widgets that do not move keep their
+ * reference. Returns `null` when one of them has nowhere to go.
+ */
+export function placeWidget<T extends Box & { id: string }>(
+  entries: T[],
+  id: string,
+  geom: Box,
+): T[] | null {
+  const left = entries.find((e) => e.id === id)
+  const taken: Box[] = [geom]
+  const displaced: T[] = []
+  for (const e of entries) {
+    if (e.id === id) continue
+    if (overlaps(e, geom)) displaced.push(e)
+    else taken.push(e)
+  }
+  displaced.sort((a, b) => a.y - b.y || a.x - b.x)
+
+  const moved = new Map<string, Box>([[id, geom]])
+  for (const e of displaced) {
+    let best: Box | null = null
+    let bestDistance = Infinity
+    for (let y = 0; y <= 12 - e.h; y++) {
+      for (let x = 0; x <= 12 - e.w * 3; x++) {
+        // Stay on the widget columns, or on the one the widget was on.
+        if (x % 3 !== 0 && x !== e.x) continue
+        const spot = { x, y, w: e.w, h: e.h }
+        const swap = left?.x === x && left.y === y && left.w === e.w && left.h === e.h
+        const distance = swap ? -1 : Math.abs(x - e.x) / 3 + Math.abs(y - e.y)
+        if (distance < bestDistance && !taken.some((o) => overlaps(o, spot))) {
+          best = spot
+          bestDistance = distance
+        }
+      }
+    }
+    if (!best) return null
+    taken.push(best)
+    moved.set(e.id, best)
+  }
+  return entries.map((e) => {
+    const to = moved.get(e.id)
+    return to ? { ...e, x: to.x, y: to.y, w: to.w, h: to.h } : e
+  })
+}

@@ -435,7 +435,7 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
     expect(grid.style.gridAutoRows).toBe('120px')
   })
 
-  it('edit-mode marks the grid container with data-edit-mode="true" + grid-line background', () => {
+  it('edit-mode marks the grid container with data-edit-mode="true" and draws no guide lines', () => {
     const entry: WidgetLayoutEntry = {
       id: 'w-1',
       type: 'list',
@@ -458,7 +458,7 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
     )
     const grid = container.querySelector('[data-testid="dashboard-grid"]') as HTMLElement
     expect(grid.getAttribute('data-edit-mode')).toBe('true')
-    expect(grid.style.backgroundImage).not.toBe('')
+    expect(grid.style.backgroundImage).toBe('')
   })
 
   describe('wall mode (Story 3.6)', () => {

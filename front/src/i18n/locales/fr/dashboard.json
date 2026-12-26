@@ -80,7 +80,6 @@
     "position_one": "{{label}}, colonne {{column}}, ligne {{row}}, {{width}} colonnes de large, {{count, number}} ligne de haut",
     "position_many": "{{label}}, colonne {{column}}, ligne {{row}}, {{width}} colonnes de large, {{count, number}} lignes de haut",
     "position_other": "{{label}}, colonne {{column}}, ligne {{row}}, {{width}} colonnes de large, {{count, number}} lignes de haut",
-    "moveAriaLabel": "Déplacer le widget",
     "resizeAriaLabel": "Redimensionner le widget",
     "configure": "Configurer",
     "configureAriaLabel": "Configurer le widget",

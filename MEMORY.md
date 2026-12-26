@@ -1118,7 +1118,8 @@ Cross-cutting work consciously postponed, with the reason. These are
 - **Accessibility auditing** — no axe-core in the suite. Adding the
   dependency and retrofitting the existing test files is
   cross-cutting work.
-- **Collision detection on widget drag** — free-form positioning is
-  deliberate. Overlap is a user choice on a 12-column grid, not a bug
-  to auto-arrange away. A new widget is not one: it takes the first free
-  spot (`widget_service::add_widget`).
+- **Compaction of the dashboard grid** — a dragged or resized widget makes
+  the ones it covers step aside (`placeWidget`, owner decision of
+  25 December 2026, replacing free overlap), but holes are never closed:
+  an empty space is a choice. The server still accepts an overlap. A new
+  widget takes the first free spot (`widget_service::add_widget`).
