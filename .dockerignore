@@ -11,4 +11,4 @@ backups
 !.env.production.example
 .git
 .claude
-archive
+docs/archive

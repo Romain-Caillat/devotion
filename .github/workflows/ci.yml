@@ -24,6 +24,21 @@ env:
 # Production deploys every commit on main without waiting for this
 # workflow (docs/continuous-deployment.md).
 jobs:
+  docs:
+    name: Documentation (templates, links, citations)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - run: python3 scripts/doc_kit.py check
+
+      - if: ${{ !cancelled() }}
+        run: python3 scripts/doc_kit.py citations --check
+
   rust-lint:
     name: Rust lint (fmt, clippy, unused deps)
     runs-on: ubuntu-latest

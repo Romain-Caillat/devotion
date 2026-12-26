@@ -1,7 +1,7 @@
 /**
  * platform/translate-the-interface — no UI text written in code.
  *
- * Every word a person reads comes from `t()` (see MEMORY.md,
+ * Every word a person reads comes from `t()` (see docs/platform/web-app/interface-text.md,
  * "No UI text in code"). This rule reports the places where a literal
  * reaches the screen directly:
  * - JSX text containing a letter (`<p>Save</p>`);
