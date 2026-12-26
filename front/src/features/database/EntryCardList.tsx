@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react'
+import { useEntryPath } from '@/lib/entryPath'
 import type { Block, Property } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { CellRenderer } from './cells'
@@ -129,6 +130,7 @@ function CardList({
   actions?: EntryActions
 }) {
   const { t } = useTranslation(['databaseLayouts', 'common'])
+  const entryPath = useEntryPath()
   if (entries.length === 0) return null
   return (
     <ul className="flex flex-col gap-2">
@@ -143,7 +145,7 @@ function CardList({
               disabled={!actions}
               render={
                 <Link
-                  to={`/page/${entry.id}`}
+                  to={entryPath(entry.id)}
                   aria-label={t('cardList.openEntry', { title })}
                   className="flex min-h-11 flex-col gap-1 rounded-lg border border-border bg-background px-3 py-2.5 text-left shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >

@@ -476,7 +476,10 @@
     "importedMarkdown": "Imported Markdown",
     "importedHtml": "Imported HTML",
     "unsupportedFile": "Unsupported file type. Use .md or .html",
-    "importFailed": "Import failed"
+    "importFailed": "Import failed",
+    "importConfirmTitle": "Replace this page?",
+    "importConfirmBody": "The content of \"{{file}}\" replaces everything written on this page. The page history keeps the current text.",
+    "importConfirm": "Replace"
   },
   "pageView": {
     "loadFailed": "Failed to load page",

@@ -212,13 +212,11 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(
       },
       replaceWithMarkdown: (markdown: string) =>
         whenEditable(() => {
-          try {
-            const nodes = editor.getApi(MarkdownPlugin).markdown.deserialize(markdown)
-            editor.tf.reset()
-            editor.tf.insertNodes(nodes, { at: [0] })
-          } catch {
-            // swallow — UI shows toast at call site
-          }
+          // Read first: a file that cannot be read throws to the caller
+          // and leaves the page as it was.
+          const nodes = editor.getApi(MarkdownPlugin).markdown.deserialize(markdown)
+          editor.tf.reset()
+          editor.tf.insertNodes(nodes, { at: [0] })
         }),
       replaceWithHtml: (html: string) =>
         whenEditable(() => {

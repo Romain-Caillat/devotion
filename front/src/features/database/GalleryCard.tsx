@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Image as ImageIcon } from 'lucide-react'
+import { useEntryPath } from '@/lib/entryPath'
 import { blockCover, type Block, type Property } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { CellRenderer } from './cells'
@@ -29,6 +30,7 @@ interface GalleryCardProps {
 export function GalleryCard({ entry, schema, actions }: GalleryCardProps) {
   const { t } = useTranslation(['databaseLayouts', 'common'])
   const navigate = useNavigate()
+  const entryPath = useEntryPath()
   const title = blockTitle(entry, t('common:untitled'))
   const cover = blockCover(entry)
   const coverSrc = useSignedFileUrl(cover, entry.id)
@@ -43,7 +45,7 @@ export function GalleryCard({ entry, schema, actions }: GalleryCardProps) {
         render={
           <button
             type="button"
-            onClick={() => navigate(`/page/${entry.id}`)}
+            onClick={() => navigate(entryPath(entry.id))}
             aria-label={t('gallery.cardLabel', { title })}
             className="group flex w-full flex-col overflow-hidden rounded-lg border border-border bg-background text-left shadow-sm transition-all duration-150 hover:border-foreground/20 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >

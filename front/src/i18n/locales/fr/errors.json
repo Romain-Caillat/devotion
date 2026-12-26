@@ -161,7 +161,8 @@
     "VALIDATION_ERROR_PLUGIN_URL": "L'adresse doit commencer par https://.",
     "VALIDATION_ERROR_PLUGIN_TOKEN": "Le jeton est vide ou mal formé.",
     "VALIDATION_ERROR_PLUGIN_CERTIFICATE": "Collez un seul certificat, au format PEM.",
-    "VALIDATION_ERROR_WIDGET_CONFIG_PLUGIN": "Ce panneau n'existe pas."
+    "VALIDATION_ERROR_WIDGET_CONFIG_PLUGIN": "Ce panneau n'existe pas.",
+    "VALIDATION_ERROR_VALUE_PROTECTED": "« {{column}} » contient une valeur protégée : rien n’a été modifié. Ouvrez la fiche pour la modifier, ou pour la rendre d’abord ordinaire."
   },
   "save": {
     "failed": "L'enregistrement a échoué",

@@ -1,4 +1,4 @@
-import { type StepUpProof, listCollectionEntries, setPropertyProtection, stepUpOptions, updateEntryValues } from '@/lib/api'
+import { type StepUpProof, listCollectionEntries, setPropertyProtection, stepUpOptions, writeOrdinaryValue } from '@/lib/api'
 import { CryptoError } from '@/lib/crypto/errors'
 import type { Level } from '@/lib/crypto/keys'
 import { ensureUnlocked } from '@/lib/crypto/protect'
@@ -79,7 +79,7 @@ export async function makeColumnOrdinary(
   const written: Block[] = []
   opts.onProgress?.(0, clear.length)
   for (const { id, value } of clear) {
-    written.push(await updateEntryValues(id, { [property.name]: value }))
+    written.push(await writeOrdinaryValue(id, property.name, value))
     opts.onProgress?.(written.length, clear.length)
   }
   return { collection, entries: written }

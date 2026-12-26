@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { createPlatePlugin } from 'platejs/react';
-import { PlateElement, type PlateElementProps, useEditorRef } from 'platejs/react';
+import { PlateElement, type PlateElementProps, useEditorRef, useReadOnly } from 'platejs/react';
 import type { TElement } from 'platejs';
 import { BookmarkIcon, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -39,6 +39,7 @@ interface TBookmarkElement extends TElement {
  */
 export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
   const editor = useEditorRef();
+  const readOnly = useReadOnly();
   const element = props.element;
   const hasData = !!element.url && !!element.title;
   const hasError = !!element.errorMessage;
@@ -118,8 +119,9 @@ export function BookmarkElement(props: PlateElementProps<TBookmarkElement>) {
       .catch(() => toast.error(t('blockMenu.copyFailed'), { duration: Infinity }));
   }, [element.url, t]);
 
-  // Empty state — show a small URL input form
+  // Empty state — show a small URL input form (nothing to a reader)
   if (!hasUrl && !loading) {
+    if (readOnly) return <PlateElement {...props} />;
     return (
       <PlateElement
         {...props}

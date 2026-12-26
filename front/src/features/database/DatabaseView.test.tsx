@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Routes, Route } from 'react-router'
 import { Toaster } from 'sonner'
 import { DatabaseView } from './DatabaseView'
+import { GuestBaseContext } from '@/lib/entryPath'
 import type { Block, ViewType } from '@/lib/types'
 
 const { ApiError } = vi.hoisted(() => {
@@ -142,6 +143,47 @@ describe('deleting a column (polish-columns)', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete property' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(getCollectionViews).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('button', { name: 'Edit property Status' })).toBeNull()
+  })
+})
+
+describe('a reader or a guest', () => {
+  const row = {
+    ...makeCollection(),
+    id: 'entry-1',
+    type: 'page',
+    parentId: 'collection-uuid-1',
+    properties: { title: 'Rent', values: { Status: 'To do' } },
+  } as Block
+
+  it('gets the values as text and a mention once the server says viewer', async () => {
+    vi.mocked(getEffectiveRoleOnBlock).mockResolvedValue('viewer')
+    const ui = withRouter('table')
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([row])
+    render(ui)
+    expect(await screen.findByText('Read only')).toBeInTheDocument()
+    expect(await screen.findByText('To do')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /New entry|Create new entry|Add property|Edit property/ })).toBeNull()
+  })
+
+  it('stays editable while the role is unknown', async () => {
+    render(withRouter('table'))
+    expect(await screen.findByRole('button', { name: 'Edit property Status' })).toBeInTheDocument()
+    expect(screen.queryByText('Read only')).toBeNull()
+  })
+
+  it.each(['gallery', 'kanban'] as const)('offers no new card in a %s', async (type) => {
+    vi.mocked(getEffectiveRoleOnBlock).mockResolvedValue('viewer')
+    render(withRouter(type))
+    expect(await screen.findByText('Read only')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /new/i })).toBeNull()
+  })
+
+  it('opens an entry inside the share', async () => {
+    const ui = withRouter('table')
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([row])
+    render(<GuestBaseContext.Provider value="/share/tok">{ui}</GuestBaseContext.Provider>)
+    expect(await screen.findByRole('link', { name: /Rent/ })).toHaveAttribute('href', '/share/tok/block/entry-1')
     expect(screen.queryByRole('button', { name: 'Edit property Status' })).toBeNull()
   })
 })

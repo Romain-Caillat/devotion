@@ -242,6 +242,10 @@ pub struct GlobalMatch {
     pub value_number: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value_text: Option<String>,
+    /// The cell is encrypted: the value above is its clear hint only, and
+    /// must never be written back.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub protected: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -302,6 +306,11 @@ pub async fn query_across_databases(
         .map(|(id, _, title)| (id, title))
         .collect();
 
+    let protected: HashSet<(Uuid, String)> = db::protected_cells(pool, &entry_ids)
+        .await?
+        .into_iter()
+        .collect();
+
     let matches: Vec<GlobalMatch> = rows
         .into_iter()
         .filter_map(|r| {
@@ -313,6 +322,7 @@ pub async fn query_across_databases(
                 entry_id: r.block_id,
                 entry_title: title.clone().unwrap_or_default(),
                 database_id: r.collection_id,
+                protected: protected.contains(&(r.block_id, r.property.clone())),
                 property: r.property,
                 tag: r.tag,
                 value_date: r.value_date,

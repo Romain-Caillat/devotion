@@ -180,7 +180,12 @@
       "empty": "No entries yet",
       "noMatch": "No entries match `{{query}}`",
       "createAriaLabel": "Create new entry: {{query}}",
-      "create": "+ Create \"{{query}}\""
+      "create": "+ Create \"{{query}}\"",
+      "change": "Change the relation",
+      "changeAriaLabel": "Change {{label}}"
+    },
+    "number": {
+      "unreadable": "Enter a number"
     }
   },
   "filter": {
@@ -250,7 +255,7 @@
     "typeAriaLabel": "Property type",
     "comingSoon": "Coming soon",
     "typeComingSoon": "{{label}} — Coming soon",
-    "apiEmbedNote": "The API/Embed type is coming soon.",
+    "apiEmbedNote": "Multi-select, File and API/Embed are coming soon.",
     "advanced": "Advanced",
     "semanticTags": "Semantic Tags",
     "decorators": "Decorators",

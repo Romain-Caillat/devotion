@@ -106,12 +106,12 @@ describe('PropertyEditor', () => {
     expect(screen.getByLabelText('Property type')).toBeInTheDocument()
   })
 
-  it('lists every supported property type in the picker', async () => {
+  it('lists every property type, those without an editor disabled', async () => {
     renderEditor()
     fireEvent.click(screen.getByRole('button', { name: 'Add property' }))
     const select = (await screen.findByLabelText('Property type')) as HTMLSelectElement
     const labels = Array.from(select.options).map((o) => o.text)
-    expect(labels).toEqual(
+    expect(labels.map((l) => l.split(' — ')[0])).toEqual(
       expect.arrayContaining([
         'Text',
         'Number',
@@ -124,7 +124,7 @@ describe('PropertyEditor', () => {
       ]),
     )
     const disabled = Array.from(select.options).filter((o) => o.disabled)
-    expect(disabled.map((o) => o.value)).toEqual(['api-embed'])
+    expect(disabled.map((o) => o.value)).toEqual(['multi-select', 'file', 'api-embed'])
   })
 
   it('submits a valid name + type and calls addProperty', async () => {
@@ -322,7 +322,9 @@ describe('PropertyEditor', () => {
 
     // Toggle one chip from each group.
     fireEvent.click(screen.getByRole('checkbox', { name: /Deadline/i }))
-    fireEvent.click(screen.getByRole('checkbox', { name: /Encrypted at rest/i }))
+    // Labels that promised encryption without doing any are not offered.
+    expect(screen.queryByRole('checkbox', { name: /Encrypted|Zero-knowledge/i })).toBeNull()
+    fireEvent.click(screen.getByRole('checkbox', { name: /Workflow/i }))
     fireEvent.click(screen.getByRole('checkbox', { name: /Required/i }))
 
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
@@ -330,7 +332,7 @@ describe('PropertyEditor', () => {
     await waitFor(() => {
       expect(addProperty).toHaveBeenCalledWith(collectionId, 'Due Date', 'date', {
         semanticTags: ['is-deadline'],
-        decorators: ['encrypted-rest'],
+        decorators: ['workflow'],
         behavioralTags: ['required'],
       })
     })

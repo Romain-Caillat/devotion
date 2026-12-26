@@ -163,7 +163,8 @@
     "pickColumn": "Pick the date column to display.",
     "setColumnFailed": "Failed to set date column",
     "previousMonth": "Previous month",
-    "nextMonth": "Next month"
+    "nextMonth": "Next month",
+    "notSetUp": "This calendar has no date column yet."
   },
   "metrics": {
     "caption": {
@@ -178,9 +179,7 @@
       "avg": "Average of entries",
       "min": "Min of entries",
       "max": "Max of entries"
-    },
-    "tooMany": "Too many entries — full aggregate awaits server-side pushdown",
-    "firstN": "~ first {{limit, number}}"
+    }
   },
   "text": {
     "empty": "Right-click or long-press the title, then choose <strong>Configure</strong> to add a note."

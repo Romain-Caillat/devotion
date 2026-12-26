@@ -3,7 +3,7 @@ import { Tag } from 'lucide-react'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
-import { ApiError, getBlocksByIds, getPage, updateEntryValues } from '@/lib/api'
+import { ApiError, getBlocksByIds, getPage, writeOrdinaryValue } from '@/lib/api'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import {
   isComputedType,
@@ -32,6 +32,8 @@ interface EntryPropertiesHeaderProps {
   onEntryUpdated: (updated: Block) => void
   /** The collection changed here (a column made ordinary again). */
   onParentUpdated?: (updated: Block) => void
+  /** Values shown, none editable. */
+  readOnly?: boolean
 }
 
 /**
@@ -48,6 +50,7 @@ export function EntryPropertiesHeader({
   parent,
   onEntryUpdated,
   onParentUpdated,
+  readOnly = false,
 }: EntryPropertiesHeaderProps) {
   const { t } = useTranslation('database')
   const schema = useMemo(() => {
@@ -123,7 +126,7 @@ export function EntryPropertiesHeader({
   }
   const handleMadeOrdinary = async (propertyName: string, clear: unknown) => {
     assertMakeOrdinaryWritable()
-    const updated = await updateEntryValues(entry.id, { [propertyName]: clear })
+    const updated = await writeOrdinaryValue(entry.id, propertyName, clear)
     onEntryUpdated(updated)
     toast.success(i18n.t('protection:ordinary.done', { name: propertyName }))
   }
@@ -208,6 +211,7 @@ export function EntryPropertiesHeader({
               value={values[property.name]}
               entry={entry}
               parent={parent}
+              readOnly={readOnly}
               resolvedRelationTarget={resolvedTarget}
               onCommit={(v) => void handleCellCommit(property.name, v)}
               onMadeOrdinary={(v) => handleMadeOrdinary(property.name, v)}
@@ -231,6 +235,7 @@ interface PropertyRowProps {
   value: unknown
   entry: Block
   parent: Block
+  readOnly: boolean
   resolvedRelationTarget?: Block | null
   onCommit: (next: unknown) => void
   /** A protected value written back readable ("Rendre ordinaire…"). */
@@ -246,6 +251,7 @@ function PropertyRow({
   value,
   entry,
   parent,
+  readOnly,
   resolvedRelationTarget,
   onCommit,
   onMadeOrdinary,
@@ -260,9 +266,9 @@ function PropertyRow({
   // protected).
   const type = property.type
   const canProtect =
-    isProtectableType(type) && !property.protection && !isProtected(value)
+    !readOnly && isProtectableType(type) && !property.protection && !isProtected(value)
   const canMakeOrdinary =
-    isProtectableType(type) && !isRedacted(value) && (!!property.protection || isEnvelope(value))
+    !readOnly && isProtectableType(type) && !isRedacted(value) && (!!property.protection || isEnvelope(value))
   const hasMenu = canProtect || canMakeOrdinary
   const [protecting, setProtecting] = useState(false)
   const [unprotecting, setUnprotecting] = useState(false)
@@ -336,6 +342,7 @@ function PropertyRow({
           resolvedRelationTarget={resolvedRelationTarget}
           sourceEntryId={entry.id}
           sourceCollectionId={parent.id}
+          readOnly={readOnly}
         />
       </dd>
     </>

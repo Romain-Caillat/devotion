@@ -2,6 +2,7 @@ import { useMemo, type Dispatch, type MutableRefObject, type SetStateAction } fr
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
+import { useEntryPath } from '@/lib/entryPath'
 import { duplicatePage } from '@/lib/api'
 import { trashBlock } from '@/features/offline/writes'
 import type { Block } from '@/lib/types'
@@ -45,8 +46,9 @@ export function useEntryActions({
 }: UseEntryActionsOptions): EntryActions {
   const { t } = useTranslation('database')
   const navigate = useNavigate()
+  const entryPath = useEntryPath()
   return useMemo(() => {
-    const open = onOpen ?? ((entry: Block) => navigate(`/page/${entry.id}`))
+    const open = onOpen ?? ((entry: Block) => navigate(entryPath(entry.id)))
     if (readOnly) return { onOpen: open }
     return {
       onOpen: open,
@@ -71,5 +73,5 @@ export function useEntryActions({
         }
       },
     }
-  }, [readOnly, setEntries, refetchSeqRef, refetchEntries, onOpen, navigate, t])
+  }, [readOnly, setEntries, refetchSeqRef, refetchEntries, onOpen, navigate, entryPath, t])
 }

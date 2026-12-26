@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react'
 import { isValid, parseISO } from 'date-fns'
 import { useTranslation } from 'react-i18next'
+import { useEntryPath } from '@/lib/entryPath'
 import { i18n } from '@/i18n'
 import {
   listFilteredCollectionEntries,
@@ -36,6 +37,7 @@ import { DatePropertyPicker } from './DatePropertyPicker'
 import {
   formatUtcDate,
   formatUtcDayKey,
+  moveToDay,
   isSameUtcMonth,
   utcAddMonths,
   utcStartOfCurrentMonth,
@@ -136,6 +138,9 @@ export function CalendarView({
   }, [])
 
   const navigate = useNavigate()
+
+  const entryPath = useEntryPath()
+
   const isMobile = useIsMobile()
 
   /** Entry point for user-initiated config edits (toolbar popovers,
@@ -320,7 +325,7 @@ export function CalendarView({
       setEntries((prev) => prev.map((e) => (e.id === tempId ? created : e)))
       localDirty.current = false
       onEntryCreated?.(created)
-      navigate(`/page/${created.id}`)
+      navigate(entryPath(created.id))
     } catch (err) {
       if (!mountedRef.current) {
         localDirty.current = false
@@ -339,7 +344,7 @@ export function CalendarView({
   }
 
   const handleChipClick = (entryId: string) => {
-    navigate(`/page/${entryId}`)
+    navigate(entryPath(entryId))
   }
 
   // Drag-to-reschedule. Mirrors TimelineView's handleBarDrag flow:
@@ -372,7 +377,7 @@ export function CalendarView({
   //     ever have one in-flight drag per entry, so the snapshot is
   //     always present in `.catch` (we deleted it explicitly only on
   //     success).
-  const handleChipDrop = (entryId: string, newIso: string) => {
+  const handleChipDrop = (entryId: string, dayIso: string) => {
     if (readOnly) return
     if (!dateAxisProperty) return
     // Bug-1 guard: a previous drag of this entry is still committing.
@@ -397,10 +402,11 @@ export function CalendarView({
       const parsed = parseISO(currentRaw)
       if (isValid(parsed)) currentDayKey = formatUtcDayKey(parsed)
     }
-    const parsedNew = parseISO(newIso)
+    const parsedNew = parseISO(dayIso)
     if (!isValid(parsedNew)) return
     const newDayKey = formatUtcDayKey(parsedNew)
     if (currentDayKey === newDayKey) return // M14 no-op gate
+    const newIso = moveToDay(currentRaw, dayIso)
     preDragEntriesRef.current.set(entryId, entries)
     refetchSeq.current++
     setEntries((prev) =>

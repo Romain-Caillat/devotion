@@ -46,6 +46,8 @@ interface CellRendererProps {
   /** Story 2.10 — source collection id, used by RelationCell to detect
    *  the self-relation case. */
   sourceCollectionId?: string
+  /** The value shown, never an editor. */
+  readOnly?: boolean
 }
 
 /**
@@ -66,6 +68,7 @@ export function CellRenderer({
   resolvedRelationTarget,
   sourceEntryId,
   sourceCollectionId,
+  readOnly = false,
 }: CellRendererProps) {
   const t: PropertyType = property.type
 
@@ -80,6 +83,7 @@ export function CellRenderer({
         onCommit={onCommit}
         ariaLabel={ariaLabel}
         compact={variant === 'card'}
+        readOnly={readOnly}
       />
     )
   }
@@ -90,6 +94,20 @@ export function CellRenderer({
   // untouched.
   if (variant === 'card') {
     return <CardPreviewCell property={property} value={value} ariaLabel={ariaLabel} />
+  }
+
+  if (readOnly && READ_ONLY_TYPES.has(t)) {
+    return (
+      <div className={`truncate px-3 py-1.5 text-sm ${t === 'number' ? 'text-right' : ''}`}>
+        {value == null || value === '' ? (
+          <span className="text-muted-foreground">—</span>
+        ) : t === 'date' && typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? (
+          formatDate(value, { dateStyle: 'medium', timeZone: 'UTC' })
+        ) : (
+          <CardPreviewCell property={property} value={value} ariaLabel={ariaLabel} />
+        )}
+      </div>
+    )
   }
 
   switch (t) {
@@ -154,6 +172,7 @@ export function CellRenderer({
           onCommit={onCommit as (next: string | null) => void}
           ariaLabel={ariaLabel}
           alwaysEditing={alwaysEditing}
+          readOnly={readOnly}
         />
       )
     case 'formula':
@@ -165,6 +184,9 @@ export function CellRenderer({
       return <PlaceholderCell propertyType={t} value={value} ariaLabel={ariaLabel} />
   }
 }
+
+/** The types edited in place: a reader gets their value as text. */
+const READ_ONLY_TYPES = new Set<PropertyType>(['text', 'number', 'date', 'boolean', 'select'])
 
 interface CardPreviewCellProps {
   property: Property

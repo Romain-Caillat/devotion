@@ -33,7 +33,8 @@ interface KanbanColumnHeaderProps {
   colorClass: string
   count: number
   orphan?: boolean
-  onAddEntry: () => void
+  /** Absent on a read-only board: no "+ New". */
+  onAddEntry?: () => void
   /** Saves an edited option, or deletes it on `null`. Absent: no menu
    *  (read-only board, synthetic columns). */
   onEditOption?: (next: SelectOption | null) => void
@@ -92,7 +93,7 @@ export function KanbanColumnHeader({
         </span>
       )}
       <span className="text-xs text-muted-foreground">· {count}</span>
-      {!orphan && (
+      {!orphan && onAddEntry && (
         <button
           type="button"
           className="ml-auto rounded px-1.5 py-0.5 text-xs text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11 hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"

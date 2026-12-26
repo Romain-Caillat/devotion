@@ -7,6 +7,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ItemMenu, ItemMenuItem, ItemMenuSeparator } from '@/components/ui/item-menu'
@@ -63,6 +73,7 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
   const [url, setUrl] = useState('')
   const [adding, setAdding] = useState(false)
   const [refreshing, setRefreshing] = useState<string | null>(null)
+  const [pendingRemove, setPendingRemove] = useState<ExternalCalendar | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -112,6 +123,7 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
   }
 
   async function handleRemove(id: string) {
+    setPendingRemove(null)
     try {
       await deleteExternalCalendar(id)
       setCalendars((prev) => (prev ?? []).filter((c) => c.id !== id))
@@ -204,7 +216,7 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
                           variant="ghost"
                           size="sm"
                           aria-label={t('external.removeLabel', { name: c.name })}
-                          onClick={() => void handleRemove(c.id)}
+                          onClick={() => setPendingRemove(c)}
                         >
                           {t('common:actions.remove')}
                         </Button>
@@ -218,7 +230,7 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
                       {t('external.refresh')}
                     </ItemMenuItem>
                     <ItemMenuSeparator />
-                    <ItemMenuItem variant="destructive" onClick={() => void handleRemove(c.id)}>
+                    <ItemMenuItem variant="destructive" onClick={() => setPendingRemove(c)}>
                       {t('common:actions.remove')}
                     </ItemMenuItem>
                   </ItemMenu>
@@ -227,6 +239,35 @@ export function ExternalCalendarsDialog({ open, onOpenChange, onChanged }: Exter
             </ul>
           )}
         </div>
+
+        {/* The address is never shown again: removed by mistake, it has
+            to be found again where the calendar lives. */}
+        <AlertDialog
+          open={pendingRemove !== null}
+          onOpenChange={(o) => {
+            if (!o) setPendingRemove(null)
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {t('external.confirmTitle', { name: pendingRemove?.name ?? '' })}
+              </AlertDialogTitle>
+              <AlertDialogDescription>{t('external.confirmBody')}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{t('common:actions.cancel')}</AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                onClick={() => {
+                  if (pendingRemove) void handleRemove(pendingRemove.id)
+                }}
+              >
+                {t('common:actions.remove')}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </DialogContent>
     </Dialog>
   )

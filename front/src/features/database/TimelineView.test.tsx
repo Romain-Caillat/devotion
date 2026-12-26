@@ -227,7 +227,7 @@ describe('TimelineView', () => {
     fireEvent.pointerUp(bar, { clientX: 260, pointerId: 1 })
     await waitFor(() => {
       expect(updateEntryValues).toHaveBeenCalledWith('e1', {
-        Due: expect.stringMatching(/2026-05-/),
+        Due: '2026-05-15T00:00:00Z',
       })
     })
   })
@@ -634,12 +634,15 @@ describe('TimelineView on a phone', () => {
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/page/new-entry-1'))
   })
 
-  it('moves an entry to another day from the menu a long press on its row opens', async () => {
+  it.each([
+    ['an entry', '2026-04-28T00:00:00Z', '2026-04-30T00:00:00Z'],
+    ['an entry and its time', '2026-04-28T07:25:00Z', '2026-04-30T07:25:00Z'],
+  ])('moves %s to another day from the menu a long press on its row opens', async (_, from, to) => {
     vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
-      makeEntry('late', 'Dentist', { Due: '2026-04-28T00:00:00Z' }),
+      makeEntry('late', 'Dentist', { Due: from }),
     ])
     vi.mocked(updateEntryValues).mockResolvedValue(
-      makeEntry('late', 'Dentist', { Due: '2026-04-30T00:00:00Z' }),
+      makeEntry('late', 'Dentist', { Due: to }),
     )
     render(
       withRouter(
@@ -672,7 +675,7 @@ describe('TimelineView on a phone', () => {
     fireEvent.change(within(sheet).getByLabelText('New day'), { target: { value: '2026-04-30' } })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Move' }))
     await waitFor(() =>
-      expect(updateEntryValues).toHaveBeenCalledWith('late', { Due: '2026-04-30T00:00:00Z' }),
+      expect(updateEntryValues).toHaveBeenCalledWith('late', { Due: to }),
     )
   })
 

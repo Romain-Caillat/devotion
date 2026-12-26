@@ -32,6 +32,8 @@ export interface ProtectedValueProps {
   ariaLabel: string
   /** Kanban and gallery cards: the masked hint only. */
   compact?: boolean
+  /** Shown and copied, never edited. */
+  readOnly?: boolean
 }
 
 /**
@@ -43,7 +45,7 @@ export interface ProtectedValueProps {
  * maintenant"). In the browser a YubiKey value offers "Ouvrir dans
  * l'application" instead: it never opens there.
  */
-export function ProtectedValue({ type, columnLevel, value, onCommit, ariaLabel, compact }: ProtectedValueProps) {
+export function ProtectedValue({ type, columnLevel, value, onCommit, ariaLabel, compact, readOnly }: ProtectedValueProps) {
   const { t } = useTranslation(['protection', 'common'])
   const envelope = isEnvelope(value) ? value : null
   const redacted = isRedacted(value) ? value : null
@@ -167,17 +169,21 @@ export function ProtectedValue({ type, columnLevel, value, onCommit, ariaLabel, 
           >
             <Copy size={14} aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={busy}
-            onClick={() => void edit()}
-            aria-label={t('value.editAriaLabel', { label: ariaLabel })}
-            title={t('value.edit')}
-          >
-            <Pencil size={13} aria-hidden="true" />
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={busy}
+              onClick={() => void edit()}
+              aria-label={t('value.editAriaLabel', { label: ariaLabel })}
+              title={t('value.edit')}
+            >
+              <Pencil size={13} aria-hidden="true" />
+            </button>
+          )}
         </>
+      ) : readOnly ? (
+        <span className="text-muted-foreground">—</span>
       ) : (
         <button
           type="button"

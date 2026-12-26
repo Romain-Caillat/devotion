@@ -104,6 +104,19 @@ describe('ListWidgetBody (Story 3.3)', () => {
     expect(screen.queryByText('Row 20')).toBeNull()
   })
 
+  it('shows the newest entries first, even past the cap', async () => {
+    const fakes = Array.from({ length: 25 }, (_, i) => ({
+      ...makeEntry(`p${i}`, `Row ${i}`),
+      createdAt: new Date(Date.UTC(2026, 0, i + 1)).toISOString(),
+    }))
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue(fakes)
+    renderWith(<ListWidgetBody entry={entryFor()} dataSource={collection} />)
+    const rows = await screen.findAllByText(/^Row /)
+    expect(rows).toHaveLength(20)
+    expect(rows[0]).toHaveTextContent('Row 24')
+    expect(screen.queryByText('Row 0')).toBeNull()
+  })
+
   it('clicking an entry navigates to /page/<id>', async () => {
     vi.mocked(listFilteredCollectionEntries).mockResolvedValue([makeEntry('p1', 'First')])
     renderWith(<ListWidgetBody entry={entryFor()} dataSource={collection} />)

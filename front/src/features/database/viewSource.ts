@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { useEntryPath } from '@/lib/entryPath'
 import { i18n } from '@/i18n'
 import {
   listFilteredCollectionEntries,
@@ -46,6 +47,13 @@ export const nativeViewSource: ViewSource = {
   canEditSchema: true,
 }
 
+/** What a reader gets: the view as it was set, nothing to change. */
+export const readerViewSource: ViewSource = {
+  ...nativeViewSource,
+  canEditConfig: false,
+  canEditSchema: false,
+}
+
 export const ViewSourceContext = createContext<ViewSource>(nativeViewSource)
 
 export function useViewSource(): ViewSource {
@@ -62,6 +70,7 @@ export function useViewSource(): ViewSource {
  */
 export function useCreateEntryInView(collection: Block, viewBlock: Block, config: ViewConfig) {
   const navigate = useNavigate()
+  const entryPath = useEntryPath()
   return useCallback(
     async (body?: { title?: string; values?: EntryValues }): Promise<Block> => {
       // platform/work-offline — offline, queued (without the view's
@@ -77,7 +86,7 @@ export function useCreateEntryInView(collection: Block, viewBlock: Block, config
                 database: blockTitle(collection, i18n.t('common:untitledDatabase')),
               }),
               {
-                action: { label: i18n.t('linkedViews:toast.open'), onClick: () => navigate(`/page/${created.id}`) },
+                action: { label: i18n.t('linkedViews:toast.open'), onClick: () => navigate(entryPath(created.id)) },
               },
             )
           })
@@ -87,6 +96,6 @@ export function useCreateEntryInView(collection: Block, viewBlock: Block, config
       }
       return created
     },
-    [collection, viewBlock.id, config, navigate],
+    [collection, viewBlock.id, config, navigate, entryPath],
   )
 }
