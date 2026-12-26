@@ -20,12 +20,24 @@ vi.mock('@/lib/api', () => ({
   },
 }))
 
+let fakeToday: string | null = null
+vi.mock('./useToday', async (original) => {
+  const { useToday } = await original<typeof import('./useToday')>()
+  return {
+    useToday: () => {
+      const today = useToday()
+      return fakeToday ?? today
+    },
+  }
+})
+
 import { listFilteredCollectionEntries, patchWidget } from '@/lib/api'
 import { CalendarWidgetBody } from './CalendarWidgetBody'
 
 afterEach(() => {
   vi.clearAllMocks()
   lastChangeCallback = null
+  fakeToday = null
 })
 
 function makeCollection(schema: unknown[]): Block {
@@ -222,6 +234,57 @@ describe('CalendarWidgetBody (Story 3.3)', () => {
     await waitFor(() =>
       expect(listFilteredCollectionEntries).toHaveBeenCalledTimes(2),
     )
+  })
+
+  it('lists what comes next, in order, when it is small', async () => {
+    const day = (offset: number) => {
+      const d = new Date()
+      d.setDate(d.getDate() + offset)
+      const two = (n: number) => String(n).padStart(2, '0')
+      return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T00:00:00Z`
+    }
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeRow('later', { Due: day(1) }),
+      makeRow('past', { Due: day(-1) }),
+      makeRow('now', { Due: day(0) }),
+    ])
+    renderWith(
+      <CalendarWidgetBody
+        entry={calendarEntry({ w: 2, h: 2 })}
+        dataSource={makeCollection([dateColumn('Due')])}
+        dashboardId="dash-1"
+      />,
+    )
+    const items = await screen.findAllByRole('listitem')
+    expect(items.map((i) => i.textContent)).toEqual(['Todaynow', 'Tomorrowlater'])
+    expect(screen.queryByRole('grid')).toBeNull()
+  })
+
+  it("marks the reader's today, not the UTC one", async () => {
+    fakeToday = '2020-02-10'
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
+    const { container } = renderWith(
+      <CalendarWidgetBody
+        entry={calendarEntry()}
+        dataSource={makeCollection([dateColumn('Due')])}
+        dashboardId="dash-1"
+      />,
+    )
+    await screen.findByRole('grid')
+    expect(container.querySelector('[aria-current="date"]')).toHaveAttribute('data-day-key', '2020-02-10')
+  })
+
+  it('offers no "add an entry" in the month: the widget creates nothing', async () => {
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([])
+    renderWith(
+      <CalendarWidgetBody
+        entry={calendarEntry()}
+        dataSource={makeCollection([dateColumn('Due')])}
+        dashboardId="dash-1"
+      />,
+    )
+    await screen.findByRole('grid')
+    expect(screen.queryByRole('button', { name: /add/i })).toBeNull()
   })
 
   it('renders the database-not-found state when dataSource is null', () => {

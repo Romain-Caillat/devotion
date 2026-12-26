@@ -99,6 +99,8 @@ export function DashboardView({
   const [dataSources, setDataSources] = useState<Map<string, Block | null>>(
     () => new Map(),
   )
+  const [sourcesFailed, setSourcesFailed] = useState(false)
+  const [sourcesTry, setSourcesTry] = useState(0)
   // Story 3.4 — edit-mode state machine. `editingDraft` holds the
   // user's pending geometry edits; `editMode` toggles the layout
   // editor surface. `editModeRef` is read by the realtime subscription
@@ -266,6 +268,7 @@ export function DashboardView({
       return
     }
     let cancelled = false
+    setSourcesFailed(false)
     getBlocksByIds(ids)
       .then((blocks) => {
         if (cancelled) return
@@ -276,17 +279,14 @@ export function DashboardView({
       })
       .catch((err) => {
         if (cancelled) return
-        // Review patch (P13) — AC8.4 prescribes a SILENT fallback when
-        // a data-source title fails to resolve; WidgetFrame already
-        // shows "Unknown source" + a header-menu hint, so a toast on
-        // top of that is duplicate noise. Log the error for ops/dev
-        // but don't disrupt the user.
+        // Each widget says so and offers to try again: no toast on top.
+        setSourcesFailed(true)
         console.warn('Failed to resolve widget sources:', errorMessage(err, ''))
       })
     return () => {
       cancelled = true
     }
-  }, [dataSourceIdsKey])
+  }, [dataSourceIdsKey, sourcesTry])
 
   // Story 3.2 / 2.9 — per-dashboard subscription. UPDATE events on
   // our id refetch the canonical block (cross-tab widget sync).
@@ -580,6 +580,7 @@ export function DashboardView({
         <DashboardGrid
           entries={editMode && editingDraft ? editingDraft : entries}
           dataSources={dataSources}
+          onRetrySources={sourcesFailed ? () => setSourcesTry((n) => n + 1) : undefined}
           dashboardId={block.id}
           onWidgetPatched={applyServerBlock}
           onWidgetRemoved={refetchDashboard}

@@ -89,7 +89,11 @@
     "undoFailed": "Impossible de remettre le widget.",
     "alreadyRemoved": "Ce widget a déjà été retiré. Le tableau de bord s'actualise.",
     "dashboardGone": "Tableau de bord introuvable : il a peut-être été supprimé.",
-    "removeFailed": "Impossible de retirer le widget."
+    "removeFailed": "Impossible de retirer le widget.",
+    "menuAriaLabel": "Options du widget",
+    "openSource": "Ouvrir {{database}}",
+    "sourcesFailed": "Ce widget n'a pas pu être chargé.",
+    "loading": "Chargement…"
   },
   "picker": {
     "ariaLabel": "Choix du widget",
@@ -145,12 +149,18 @@
   },
   "widget": {
     "databaseNotFound": "Base introuvable.",
-    "loadEntriesFailed": "Impossible de charger les entrées."
+    "loadEntriesFailed": "Impossible de charger les entrées.",
+    "stale": "Pas à jour : la dernière actualisation a échoué."
   },
   "list": {
     "pickOtherSource": "Modifiez le widget pour choisir une autre source.",
     "empty": "Aucune entrée pour l'instant.",
-    "addAriaLabel": "Ajouter une entrée à {{database}}"
+    "addAriaLabel": "Ajouter une entrée à {{database}}",
+    "shown": "{{shown, number}} sur {{count, number}}",
+    "seeAll": "Tout voir",
+    "seeAllOf": "Tout voir dans {{database}}",
+    "tick": "{{column}} : {{title}}",
+    "tickFailed": "Impossible d'enregistrer la modification."
   },
   "quickAdd": {
     "placeholder": "Ajouter une entrée…",
@@ -165,7 +175,13 @@
     "setColumnFailed": "Impossible d'enregistrer la colonne de dates.",
     "previousMonth": "Mois précédent",
     "nextMonth": "Mois suivant",
-    "notSetUp": "Ce calendrier n'a pas encore de colonne de date."
+    "notSetUp": "Ce calendrier n'a pas encore de colonne de date.",
+    "nothingAhead": "Rien de prévu.",
+    "today": "Aujourd'hui",
+    "tomorrow": "Demain",
+    "moreAhead_one": "{{count, number}} autre plus tard",
+    "moreAhead_many": "{{count, number}} autres plus tard",
+    "moreAhead_other": "{{count, number}} autres plus tard"
   },
   "metrics": {
     "caption": {
@@ -180,10 +196,15 @@
       "avg": "Moyenne des entrées",
       "min": "Minimum des entrées",
       "max": "Maximum des entrées"
-    }
+    },
+    "thisMonth": "{{value}} ce mois-ci",
+    "monthsLabel": "Ajouts par mois : {{months}}",
+    "leftOut_one": "{{count, number}} valeur protégée non comptée",
+    "leftOut_many": "{{count, number}} valeurs protégées non comptées",
+    "leftOut_other": "{{count, number}} valeurs protégées non comptées"
   },
   "text": {
-    "empty": "Clic droit ou appui long sur le titre, puis <strong>Configurer</strong> pour écrire une note."
+    "empty": "Ouvrez le menu « … » ci-dessus, puis <strong>Configurer</strong> pour écrire une note."
   },
   "live": {
     "panel": {

@@ -88,7 +88,11 @@
     "undoFailed": "Failed to undo widget removal",
     "alreadyRemoved": "Widget already removed. Refreshing dashboard.",
     "dashboardGone": "Dashboard not found — it may have been deleted.",
-    "removeFailed": "Failed to remove widget"
+    "removeFailed": "Failed to remove widget",
+    "menuAriaLabel": "Widget options",
+    "openSource": "Open {{database}}",
+    "sourcesFailed": "This widget could not be loaded.",
+    "loading": "Loading…"
   },
   "picker": {
     "ariaLabel": "Widget picker",
@@ -144,12 +148,18 @@
   },
   "widget": {
     "databaseNotFound": "Database not found.",
-    "loadEntriesFailed": "Failed to load entries"
+    "loadEntriesFailed": "Failed to load entries",
+    "stale": "Not up to date: the last refresh failed."
   },
   "list": {
     "pickOtherSource": "Edit the widget to pick a different source.",
     "empty": "No entries yet.",
-    "addAriaLabel": "Add an entry to {{database}}"
+    "addAriaLabel": "Add an entry to {{database}}",
+    "shown": "{{shown, number}} of {{count, number}}",
+    "seeAll": "See all",
+    "seeAllOf": "See all of {{database}}",
+    "tick": "{{column}}: {{title}}",
+    "tickFailed": "Could not save the change."
   },
   "quickAdd": {
     "placeholder": "Add an entry…",
@@ -164,7 +174,12 @@
     "setColumnFailed": "Failed to set date column",
     "previousMonth": "Previous month",
     "nextMonth": "Next month",
-    "notSetUp": "This calendar has no date column yet."
+    "notSetUp": "This calendar has no date column yet.",
+    "nothingAhead": "Nothing coming up.",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "moreAhead_one": "{{count, number}} more later",
+    "moreAhead_other": "{{count, number}} more later"
   },
   "metrics": {
     "caption": {
@@ -179,10 +194,14 @@
       "avg": "Average of entries",
       "min": "Min of entries",
       "max": "Max of entries"
-    }
+    },
+    "thisMonth": "{{value}} this month",
+    "monthsLabel": "Added per month: {{months}}",
+    "leftOut_one": "{{count, number}} protected value not counted",
+    "leftOut_other": "{{count, number}} protected values not counted"
   },
   "text": {
-    "empty": "Right-click or long-press the title, then choose <strong>Configure</strong> to add a note."
+    "empty": "Open the “…” menu above, then choose <strong>Configure</strong> to add a note."
   },
   "live": {
     "panel": {

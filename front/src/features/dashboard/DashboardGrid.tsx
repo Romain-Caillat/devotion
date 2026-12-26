@@ -19,10 +19,12 @@ interface DashboardGridProps {
    * when the target is missing/soft-deleted). `DashboardView` populates
    * this via the batched `blocksByIds` resolver (Story 2.10 carryover).
    * Only the data sources that the visible widget set actually points
-   * at need to land here; missing ids fall back to "Unknown source"
-   * inside `<WidgetFrame>`.
+   * at need to land here; an id that is not in the map yet shows as
+   * loading.
    */
   dataSources?: Map<string, Block | null>
+  /** Set when `dataSources` could not be read: asks again. */
+  onRetrySources?: () => void
   /** Identifier of the parent dashboard — passed through to each
    * `<WidgetFrame>` so the frame's mutations can target the right
    * resource. */
@@ -160,6 +162,7 @@ function useGlide(
 export function DashboardGrid({
   entries,
   dataSources,
+  onRetrySources,
   dashboardId,
   onWidgetRemoved,
   onWidgetPatched,
@@ -273,9 +276,8 @@ export function DashboardGrid({
         <WidgetFrame
           key={entry.id}
           entry={entry}
-          dataSource={
-            entry.dataSourceId ? dataSources?.get(entry.dataSourceId) ?? null : null
-          }
+          dataSource={entry.dataSourceId ? dataSources?.get(entry.dataSourceId) : null}
+          onRetrySource={onRetrySources}
           dashboardId={dashboardId}
           onRemoved={onWidgetRemoved}
           onPatched={onWidgetPatched}

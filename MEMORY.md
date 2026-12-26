@@ -1069,6 +1069,8 @@ Client-side aggregation reduces over JS doubles. Sums approaching
   `features/database/EntryMenu.tsx`). Never a "..." button on the
   item, never a hover-only control. Exception: the page header menu,
   because the title is editable text and must keep the native menu.
+  Exception: a dashboard widget's header also has a "..." button (same
+  menu), because nothing else hints at the only way to set it up.
   A long press on a drag grip means drag, not menu. Exception: the
   editor's block grip and table row grip open their menu on long
   press, because the editor's drag-and-drop is mouse-only; moving the

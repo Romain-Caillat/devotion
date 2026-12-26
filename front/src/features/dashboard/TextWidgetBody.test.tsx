@@ -19,7 +19,7 @@ function textEntry(markdown: string): WidgetLayoutEntry {
 describe('TextWidgetBody (Story 3.3)', () => {
   it('renders the empty-state copy when markdown is blank', () => {
     render(<TextWidgetBody entry={textEntry('')} />)
-    expect(screen.getByText(/click/i)).toBeInTheDocument()
+    expect(screen.getByText(/menu above/i)).toBeInTheDocument()
     expect(screen.getByText(/configure/i)).toBeInTheDocument()
   })
 

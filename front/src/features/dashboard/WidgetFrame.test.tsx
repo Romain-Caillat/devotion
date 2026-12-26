@@ -54,8 +54,8 @@ function withDndAndRouter(node: React.ReactNode) {
 afterEach(() => vi.clearAllMocks())
 
 /** `platform/unify-item-menus` — the widget menu opens from the header. */
-function widgetHeader(kind: string) {
-  return screen.getByText(kind).closest('header') as HTMLElement
+function widgetHeader(title: string) {
+  return screen.getByRole('heading', { name: title }).closest('header') as HTMLElement
 }
 
 const collection: Block = {
@@ -114,6 +114,36 @@ describe('WidgetFrame (Story 3.2)', () => {
     expect(screen.getByRole('region', { name: /list of tasks/i })).toBeInTheDocument()
   })
 
+  it('is titled by its database, which it opens, or by the heading its note starts with', () => {
+    const { rerender } = render(
+      withRouter(<WidgetFrame entry={listEntry()} dataSource={collection} dashboardId="dash-1" />),
+    )
+    expect(screen.getByRole('link', { name: 'Tasks' })).toHaveAttribute('href', '/database/coll-1')
+    const note = (markdown: string) =>
+      rerender(
+        withRouter(<WidgetFrame entry={textEntry({ config: { markdown } })} dataSource={null} dashboardId="dash-1" />),
+      )
+    note('# Groceries\n\nMilk')
+    expect(screen.getAllByText('Groceries')).toHaveLength(1)
+    expect(widgetHeader('Groceries')).toContainElement(screen.getByText('Groceries'))
+    note('# Groceries')
+    expect(widgetHeader('Text')).toBeInTheDocument()
+  })
+
+  it('waits for a database not read yet, and offers to try again when it could not be', () => {
+    const onRetrySource = vi.fn()
+    const frame = (retry?: () => void) =>
+      withRouter(
+        <WidgetFrame entry={listEntry()} dataSource={undefined} onRetrySource={retry} dashboardId="dash-1" />,
+      )
+    const { rerender } = render(frame())
+    expect(screen.queryByText(/not found/i)).toBeNull()
+    rerender(frame(onRetrySource))
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }))
+    expect(onRetrySource).toHaveBeenCalledOnce()
+  })
+
   it('right-click on the header shows "Configure" + "Remove" for non-Text', async () => {
     render(
       withRouter(
@@ -124,7 +154,7 @@ describe('WidgetFrame (Story 3.2)', () => {
         />,
       ),
     )
-    fireEvent.contextMenu(widgetHeader('List'))
+    fireEvent.contextMenu(widgetHeader('Tasks'))
     await waitFor(() => {
       expect(
         screen.getByRole('menuitem', { name: /configure widget/i }),
@@ -185,11 +215,8 @@ describe('WidgetFrame (Story 3.2)', () => {
         </>,
       ),
     )
-    // Keyboard path: Shift+F10 on the focused header.
-    const header = widgetHeader('List')
-    expect(header).toHaveAttribute('tabindex', '0')
-    header.focus()
-    fireEvent.keyDown(header, { key: 'F10', shiftKey: true })
+    // Keyboard path: Shift+F10 anywhere on the header.
+    fireEvent.keyDown(screen.getByRole('link', { name: 'Tasks' }), { key: 'F10', shiftKey: true })
     fireEvent.click(await screen.findByRole('menuitem', { name: /remove widget/i }))
     await waitFor(() => {
       expect(removeWidget).toHaveBeenCalledWith('dash-1', 'w-1')
@@ -249,7 +276,7 @@ describe('WidgetFrame (Story 3.2)', () => {
       ),
     )
     // TextWidgetBody empty-state copy.
-    expect(screen.getByText(/click/i)).toBeInTheDocument()
+    expect(screen.getByText(/menu above/i)).toBeInTheDocument()
     expect(screen.getByText(/configure/i)).toBeInTheDocument()
     // The Story 3.2 "Configured" placeholder must be gone.
     expect(screen.queryByText('Configured')).toBeNull()
@@ -339,13 +366,13 @@ describe('WidgetFrame (Story 3.2)', () => {
         ),
       )
       expect(screen.getByRole('button', { name: /resize widget/i })).toBeInTheDocument()
-      const header = widgetHeader('Metrics')
-      expect(header).not.toHaveAttribute('tabindex')
+      const header = widgetHeader('Tasks')
+      expect(screen.queryByRole('button', { name: /widget options/i })).toBeNull()
       fireEvent.contextMenu(header)
       expect(screen.queryByRole('menuitem', { name: /configure widget/i })).toBeNull()
     })
 
-    it('has no "..." button and NO resize handle when editMode=false', () => {
+    it('opens the menu from the "..." button, with NO resize handle, when editMode=false', async () => {
       render(
         withRouter(
           <WidgetFrame
@@ -355,10 +382,11 @@ describe('WidgetFrame (Story 3.2)', () => {
           />,
         ),
       )
-      // `platform/unify-item-menus` — the menu lives on the header.
-      expect(screen.queryByRole('button', { name: /widget options/i })).toBeNull()
-      expect(widgetHeader('Metrics')).toHaveAttribute('tabindex', '0')
       expect(screen.queryByRole('button', { name: /resize widget/i })).toBeNull()
+      const button = screen.getByRole('button', { name: /widget options/i })
+      fireEvent.click(button)
+      fireEvent.keyDown(await screen.findByRole('menuitem', { name: /configure widget/i }), { key: 'Escape' })
+      await waitFor(() => expect(button).toHaveFocus())
     })
 
     it('body wrapper sets aria-hidden + pointer-events:none in edit-mode', () => {
@@ -558,8 +586,8 @@ describe('WidgetFrame (Story 3.2)', () => {
           />,
         ),
       )
-      const header = widgetHeader('Metrics')
-      expect(header).not.toHaveAttribute('tabindex')
+      const header = widgetHeader('Tasks')
+      expect(screen.queryByRole('button', { name: /widget options/i })).toBeNull()
       fireEvent.contextMenu(header)
       expect(screen.queryByRole('menuitem', { name: /remove widget/i })).toBeNull()
     })

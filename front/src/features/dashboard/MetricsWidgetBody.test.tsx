@@ -203,6 +203,49 @@ describe('MetricsWidgetBody (Story 3.3)', () => {
     await waitFor(() => expect(screen.getByText('2')).toBeInTheDocument())
   })
 
+  it('says what this month added, for a count or a sum only', async () => {
+    const at = (monthsAgo: number) => {
+      const now = new Date()
+      return new Date(now.getFullYear(), now.getMonth() - monthsAgo, 1, 12).toISOString()
+    }
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      { ...makeRow('a', { Amount: 100 }), createdAt: at(8) },
+      { ...makeRow('b', { Amount: 20 }), createdAt: at(1) },
+      { ...makeRow('c', { Amount: 7 }), createdAt: at(0) },
+    ])
+    const figure = (aggregate: string) => (
+      <MetricsWidgetBody
+        entry={metricsEntry({ config: { aggregate, property: 'Amount' } })}
+        dataSource={collection}
+      />
+    )
+    const { rerender } = render(figure('sum'))
+    expect(await screen.findByText('127')).toBeInTheDocument()
+    expect(screen.getByText('+7 this month')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: / 20, \S+ 7$/ })).toBeInTheDocument()
+    rerender(figure('max'))
+    expect(await screen.findByText('100')).toBeInTheDocument()
+    expect(screen.queryByText(/this month/)).toBeNull()
+    expect(screen.queryByRole('img')).toBeNull()
+  })
+
+  it('says how many protected values it could not count', async () => {
+    const sealed = { v: 1, level: 'secret', redacted: true }
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue([
+      makeRow('a', { Amount: 10 }),
+      makeRow('b', { Amount: sealed }),
+      makeRow('c', { Amount: { ...sealed, preview: 5 } }),
+    ])
+    render(
+      <MetricsWidgetBody
+        entry={metricsEntry({ config: { aggregate: 'sum', property: 'Amount' } })}
+        dataSource={collection}
+      />,
+    )
+    expect(await screen.findByText('15')).toBeInTheDocument()
+    expect(screen.getByText('1 protected value not counted')).toBeInTheDocument()
+  })
+
   it('renders the database-not-found state when dataSource is null', () => {
     render(<MetricsWidgetBody entry={metricsEntry()} dataSource={null} />)
     expect(screen.getByText(/database not found/i)).toBeInTheDocument()
